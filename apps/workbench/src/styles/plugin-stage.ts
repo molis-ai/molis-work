@@ -16,6 +16,7 @@ export const PLUGIN_STAGE_STYLES = `
       > summary {
         display: flex; align-items: center; gap: 8px; height: 32px; min-height: 32px;
         padding: 0 8px; border-radius: 8px; color: var(--ink-soft); list-style: none; cursor: pointer;
+        @media (pointer: coarse) { min-height: 44px; }
         &::-webkit-details-marker, &::marker { display: none; }
         &:hover { color: var(--ink); background: var(--nav-hover); }
         strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: var(--weight-control, 500); }
@@ -168,6 +169,7 @@ export const PLUGIN_STAGE_LAYER_STYLES = STAGE_ENTRY_LAYER_STYLES + `
       margin: 0 0 12px; border: 0;
       > summary {
         display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 8px; color: var(--ink-soft); list-style: none; cursor: pointer;
+        @media (pointer: coarse) { min-height: 44px; }
         &::-webkit-details-marker { display: none; }
         &:hover { color: var(--ink); background: var(--nav-hover); }
         strong { flex: 1; font-size: 12px; font-weight: var(--weight-control); }
@@ -292,6 +294,12 @@ export const PLUGIN_STAGE_FINISH_STYLES = `
           display: flex; flex-wrap: wrap; gap: 8px; min-height: 0; margin: 0 0 16px;
           &::before { order: -2; flex: 1 0 100%; font-size: 20px; }
           &::after { order: -1; flex: 1 0 100%; margin: -4px 0 4px; }
+          @container plugin-stage (max-width: 480px) {
+            > [data-mw-help-auto] {
+              flex: none; min-width: 44px; padding-inline: 0;
+              > [data-slot="button-label"] { display: none; }
+            }
+          }
         }
         .mw-stage-entry { min-height: 48px; }
       }

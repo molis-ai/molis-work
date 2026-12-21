@@ -283,7 +283,10 @@ export const PRIMITIVE_PLUGIN_CONTROLS = `
     &:hover:not(:disabled):not(.is-current) { color: var(--ink); background: var(--nav-hover); }
     &:disabled { opacity: .42; cursor: not-allowed; }
     &.is-current { background: var(--paper); color: var(--ink); box-shadow: var(--lift-1), inset 0 1px 0 var(--edge-highlight); }
-    &:not(.mw-toggle-group .mw-toggle) { min-height: 28px; font-size: 13px; color: var(--ink-soft); }
+    &:not(.mw-toggle-group .mw-toggle) {
+      min-height: 28px; font-size: 13px; color: var(--ink-soft);
+      @media (pointer: coarse) { min-height: 44px; }
+    }
     &.is-current:not(.mw-toggle-group .mw-toggle) { background: var(--nav-active); color: var(--ink); box-shadow: none; }
   }
   /* Choice: a few options side by side; the chosen one is graphite with its check. */
@@ -533,6 +536,12 @@ import { PRIMITIVE_PLUGIN_DIR, PRIMITIVE_PLUGIN_DIR_COMPACT } from "./primitives
 export { PRIMITIVE_PLUGIN_DIR, PRIMITIVE_PLUGIN_DIR_COMPACT };
 
 export const PRIMITIVE_PLUGIN_MEDIA = `
+  /* Compact variants shrink the chrome for a mouse. A finger still needs the
+     full target in both directions, including buttons inserted after mount. */
+  @media (pointer: coarse) {
+    body :is(button.mw-btn:not(.mw-btn--link), summary.mw-btn, button.mw-toggle, .mw-tabs__tab) { min-width: 44px; min-height: 44px; }
+    .mw-form label.mw-check-row { min-height: 44px; align-items: center; }
+  }
   @media (max-width: 760px), (pointer: coarse) {
     .mw-form__footer .mw-btn:not(.mw-btn--icon-only), .mw-btn--lg, .mw-menu__item, .mw-select-picker > .mw-select-picker__trigger { min-height: 44px; }
     .mw-menu.mw-select-picker__menu .mw-select-picker__item { min-height: 44px; font-size: 15px; }

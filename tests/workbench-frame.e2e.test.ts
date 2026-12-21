@@ -477,6 +477,34 @@ test("a split stands in the top strip: each pane's tabs over its own sheet, clea
   await b.click("[data-directory-toggle]");
   assert.equal(await b.evaluate("document.querySelector('[data-workspace]').dataset.directory"), "open");
   assert.equal(await b.evaluate("document.querySelectorAll('[data-directory-list] .mw-text-dir__group').length"), 2, "both panes' plugins are listed");
+  // UXP-14: a real 600px pane beside another document with both rails open.
+  await b.setViewport(1910, 940);
+  await b.click('[data-side-tool="files"]');
+  await b.waitFor("document.querySelector('[data-side-body=files]')?.checkVisibility()");
+  await b.settle();
+  const pages = await pluginFrameBrowser(t, b, PAGES);
+  const todo = await pluginFrameBrowser(t, b, TODO);
+  await todo.click("[data-todo-quick-input]");
+  const draft = "Confirm chairs and lights";
+  await b.command("Input.insertText", { text: draft }, b.sessionId);
+  const sash = await b.box("[data-tab-sash]"), start = sash.left + sash.width / 2, y = sash.top + sash.height / 2;
+  const pane = await b.box(`iframe[data-plugin-frame="${PAGES}"]`);
+  const target = start + (pane.left < start ? 1 : -1) * (600 - pane.width);
+  for (const [type, x] of [["mouseMoved", start], ["mousePressed", start], ["mouseMoved", (start + target) / 2], ["mouseMoved", target], ["mouseReleased", target]] as const) {
+    await b.command("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 }, b.sessionId);
+  }
+  await b.settle();
+  const width = await pages.evaluate<number>("innerWidth");
+  assert.ok(Math.abs(width - 600) <= 1, `Pages at ${width}px after dragging from ${start} to ${target} (was ${pane.width})`);
+  await pages.click("[data-pages-search]");
+  await pages.waitFor("document.activeElement?.matches('[data-pages-search]')");
+  await b.command("Input.insertText", { text: "agenda" }, b.sessionId);
+  assert.equal(await pages.evaluate("document.querySelector('[data-pages-search]').value"), "agenda");
+  for (const frame of [pages, todo]) assert.equal(await frame.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  assert.equal(await todo.evaluate("document.querySelector('[data-todo-quick-input]').value"), draft);
+  const [a, z] = await read();
+  assert.ok((await b.box("[data-directory-list]")).right <= a!.sheet + 1 && a!.end <= z!.sheet + 1);
+  assert.ok(z!.end <= (await b.box("[data-side-body=files]")).left + 1);
   await b.click("[data-layout-open]");
   await b.click('[data-layout-action="turn"]');
   await b.waitFor("document.querySelectorAll('[data-tab-pane][data-at-top]').length === 1");
@@ -520,6 +548,16 @@ test("a stacked sheet keeps the upper sheet's shadow on three sides and fades on
   await b.setViewport(1440, 1000);
   await b.settle();
   assert.equal((await b.box(content)).bottom, top.bottom, "no space for the bar in the upper pane");
+
+  // A 44px button can still be clipped by the lower strip or hand a touch to the sash.
+  await b.command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 }, b.sessionId);
+  await b.waitFor("matchMedia('(pointer: coarse)').matches");
+  await b.settle();
+  assert.ok(await b.evaluate(`(() => {
+    const close = document.querySelector('${lower} .tab-item.is-active .tab-item-close');
+    const r = close.getBoundingClientRect();
+    return r.height >= 44 && [r.top + 2, r.bottom - 2].every(y => close.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+  })()`), "the lower close button owns both touch edges");
 });
 
 test("the project home opened beside the work comes back after a reload, with every tab and the split", sandboxTimeout, async t => {

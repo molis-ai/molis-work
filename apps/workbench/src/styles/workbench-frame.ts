@@ -354,7 +354,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${BAR} [data-bar-menu="publish"]{order:0}
   ${BAR} .mw-bar-tools{grid-column:2;padding:0 4px 8px}
   ${BAR} .work-line-slot{grid-column:1/-1;grid-row:2}
-  ${BAR} .mw-bar-tool[data-side-more]{width:44px;height:44px;border-radius:50%;background:var(--paper);color:var(--ink-soft);box-shadow:var(--lift-1)}
+  ${BAR} .mw-bar-tool[data-side-more]{width:44px;height:44px;border-radius:50%;background:var(--paper);color:var(--ink-soft);box-shadow:var(--bar-circle-shadow)}
   .bar-panel{width:calc(100vw - 22px)}
   .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
 }

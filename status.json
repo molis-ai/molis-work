@@ -1,23 +1,23 @@
 {
   "revision": "698188c3d302ed3966e7276a9b63a713f47f3b3f",
-  "generatedAt": "2026-12-21T03:45:59Z",
+  "generatedAt": "2026-12-21T03:54:28Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 1,
+    "active": 2,
     "next": 0,
-    "ready": 3,
+    "ready": 2,
     "design": 13,
     "check": 0,
     "paused": 1
   },
   "groups": {
     "active": [
+      "65-0",
       "131-1"
     ],
     "next": [],
     "ready": [
       "62-4B-2",
-      "65-0",
       "91B-4"
     ],
     "design": [
@@ -4086,17 +4086,20 @@
       "batch": "65",
       "title": "Prologue 窗口 C 接线和双平台运行隔离",
       "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
+      "condition": "",
+      "group": "active",
       "prs": [
-        "3195"
+        "3195",
+        "3605"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "3605"
+      ],
       "parts": [],
-      "who": "",
-      "note": "65-0：窗口 C 的换包随 62-0 #3195 完成（决定 98）；余下 Work 侧接线与 macOS、Linux 实际隔离验证",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3605 65-0-command-sandbox。此前65-0：窗口 C 的换包随 62-0 #3195 完成（决定 98）；余下 Work 侧接线与 macOS、Linux 实际隔离验证",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

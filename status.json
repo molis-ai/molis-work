@@ -1,6 +1,6 @@
 {
   "revision": "d3257521ed57abdd1427d4f3bf6240b4d788eb29",
-  "generatedAt": "2026-12-21T17:52:19Z",
+  "generatedAt": "2026-12-21T17:53:01Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -6728,8 +6728,8 @@
       "batch": "123",
       "title": "文稿与数据定样",
       "kind": "定样设计",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

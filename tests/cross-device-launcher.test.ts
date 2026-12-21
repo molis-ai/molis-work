@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { PAGES_SUBJECT_KIND, pagesManifest } from '@molis-ai/molis-work-plugin-pages';
 import { PAGES_ARTIFACT_TYPE_ID } from '@molis-ai/molis-work-plugin-pages/contract';
-import { openServerDatabase, Identity, ServerEvents, ContinuityService, memberClientId } from '@molis-ai/molis-work-module-local-collab';
+import { createLocalCollabService, memberClientId } from '@molis-ai/molis-work-module-local-collab';
 import { artifactContentDigest, canonicalArtifactJson, libraryBodyUuid } from '@molis-ai/molis-work-module-artifacts';
 
 const launcher=new URL('../dist/cli/main.js',import.meta.url).pathname;
@@ -64,10 +64,10 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     const body = await view.json();
     assert.equal(view.status,200,body.code);
     assert.deepEqual(body.artifacts, []);
-    const storage=openServerDatabase(join(directory,'server')),identity=new Identity(storage.db);
+    const collab=createLocalCollabService({directory:join(directory,'server')});
     let joinCode:string,unusedCode:string;
-    try {joinCode=identity.code('invite',ownerId,{projectId:scope.id,role:'editor'}).code;unusedCode=identity.code('invite',ownerId,{projectId:scope.id,role:'editor'}).code;}
-    finally {storage.close();}
+    try {joinCode=collab.identity.code('invite',ownerId,{projectId:scope.id,role:'editor'}).code;unusedCode=collab.identity.code('invite',ownerId,{projectId:scope.id,role:'editor'}).code;}
+    finally {collab.close();}
     const joined=await post('/connect',{code:joinCode,display_name:'Member',device_label:'Member device'});
     assert.equal(joined.status,200);const memberCookie=joined.headers.get('set-cookie')!.split(';')[0]!;
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
@@ -177,10 +177,9 @@ test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores
 // used to run SQL on mw_* themselves; scripts/gates/table-owners.mjs now refuses that).
 test('the server package answers owner, role, member and closing questions itself, and the launcher lists members through it',{timeout:120000},async()=>{
   const directory=await mkdtemp(join(tmpdir(),'continuity-owner-api-'));
-  const storage=openServerDatabase(join(directory,'server'));
+  const collab=createLocalCollabService({directory:join(directory,'server'),actions:()=>{throw new Error('no host actions in this test');}});
   try {
-    const identity=new Identity(storage.db),events=new ServerEvents(storage.db);
-    const continuity=new ContinuityService(storage.db,identity,events,()=>{throw new Error('no host actions in this test');});
+    const {identity,continuity}=collab;
     const owner=identity.createMember('Owner'),member=identity.createMember('Member'),stranger=identity.createMember('Stranger');
     const scope=(id:string)=>({id,title:'Project '+id,item_ids:[],artifacts:[]});
     assert.equal(continuity.projectOwner('kept'),null,'a project that is not registered has no owner');
@@ -205,5 +204,5 @@ test('the server package answers owner, role, member and closing questions itsel
     assert.equal(continuity.projectOwner('closed')?.id,owner.id,'history stays');
     const listed=await command(['members','--state',join(directory,'server')]);
     assert.deepEqual(listed,JSON.parse(JSON.stringify(identity.memberAccess())));
-  } finally {storage.close();await rm(directory,{recursive:true,force:true});}
+  } finally {collab.close();await rm(directory,{recursive:true,force:true});}
 });

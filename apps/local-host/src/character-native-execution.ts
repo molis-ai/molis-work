@@ -5,7 +5,7 @@ import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-t
 import { characterErrors, type CharacterContent, type CharacterImportRuntimeId } from "@molis-ai/molis-work-contracts/modules/characters";
 import { directoryReadOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
-import { createCharactersStore, type CharacterRunRecord, type CharactersImportPorts } from "@molis-ai/molis-work-module-characters";
+import { createCharactersOwner, type CharacterRunRecord, type CharactersImportPorts } from "@molis-ai/molis-work-module-characters";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openOwnPromptTexts } from "@molis-ai/molis-work-service-prompts";
 import { localSearchPath } from "@molis-ai/molis-work-service-runtime-host";
@@ -13,7 +13,7 @@ import { folderBusyNotice } from "./directory-access.js";
 import { readWorkbenchText, resolveActionErrorText } from "./ui-error-words.js";
 
 /** The Home's Characters, with the prompt register's tables keeping what the roles are told. */
-export const charactersStore = createCharactersStore(openOwnPromptTexts);
+export const charactersOwner = createCharactersOwner(openOwnPromptTexts);
 
 const characterNativeNotice = () => readWorkbenchText("workbench.characters.native-notice");
 
@@ -65,8 +65,8 @@ export function characterNativeExecution(options: { home: string; actorId: strin
   writable(workspaceId: string): Promise<boolean>;
   prepare?(workspaceId: string): Promise<void>;
   spawn(request: PtySpawnRequest): PtySpawnResult; executable(runtime: CharacterImportRuntimeId): string | null }): Pick<CharactersImportPorts, "execution" | "launch" | "runs"> {
-  const runs = <T>(action: (store: ReturnType<typeof charactersStore.openRuns>["runs"]) => T): T => {
-    const handle = charactersStore.openRuns(options.home, options.actorId, options.projectId);
+  const runs = <T>(action: (store: ReturnType<typeof charactersOwner.openRuns>["runs"]) => T): T => {
+    const handle = charactersOwner.openRuns(options.home, options.actorId, options.projectId);
     try { return action(handle.runs); } finally { handle.close(); }
   };
   const present = (run: CharacterRunRecord["run"]) => run.status === "failed"

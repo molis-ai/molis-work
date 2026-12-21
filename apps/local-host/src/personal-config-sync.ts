@@ -27,7 +27,7 @@ import {
 import { homePrompts } from "./agent-definitions/instructions.js";
 import { attentionChanged } from "./attention-reader.js";
 import { cachedSyncCatalog, projectSyncCatalog, projectSyncMap, teamProjectSyncMap } from "./catalog-lookup.js";
-import { charactersStore } from "./character-native-execution.js";
+import { charactersOwner } from "./character-native-execution.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
 import { liveObservation } from "./observation-live.js";
 import { ATTENTION_OVERVIEW_SOURCE, personSettingsChanged } from "./partition-platform-services.js";
@@ -535,14 +535,14 @@ export function createPersonalCharacterRegistration(home: string, spaceId: strin
   const space = ensureStorageSpace(home);
   if (space.kind !== "personal" || space.spaceId !== spaceId || space.ownerUserId !== userId) throw new Error("SYNC_PERSONAL_SPACE_REQUIRED");
   const declaration = PLATFORM_SYNC_COLLECTIONS.find(row => row.owner === "characters")!;
-  const borrow = syncOwnerConnection<ReturnType<typeof charactersStore.replication>>();
+  const borrow = syncOwnerConnection<ReturnType<typeof charactersOwner.replication>>();
   return versionedSyncRegistration({
     selection: declaration.selection, dependencies: [], title: declaration.title,
     content: createSyncJsonContent({ spaceId, authorize: check }), locate: () => "/settings/characters/",
     async refresh() { check(); }, async prepare() { check(); },
     withReplica(run) {
       check();
-      const { db: opened, release } = borrow(home, () => charactersStore.replication(home, userId));
+      const { db: opened, release } = borrow(home, () => charactersOwner.replication(home, userId));
       try {
         return run(opened.replica({
           spaceId, authorize: check, conflictState: createSyncConflictState, canUploadProject: () => false,

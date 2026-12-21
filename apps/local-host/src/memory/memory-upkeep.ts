@@ -1,20 +1,19 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
 import { ActionError, findSubjectReader, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type {
-  AgentMemoryExtractionDraft, AgentMemoryExtractionRequest, AgentMemoryExtractor,
-  AgentScheduleCapability, AgentScheduledTask,
-} from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryExtractionRequest, AgentMemoryExtractor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryUpkeepReport } from "@molis-ai/molis-work-contracts/services/memory";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import {
   reportedPromptTotal, reportedTokenTotal,
   type PrologueNodeAdapterOptions, type PrologueStructuredRequest, type PrologueTextResult,
 } from "@molis-ai/molis-work-service-agent-host";
-import { sameText, sameWords, type MemoryCaller, type MemoryService } from "@molis-ai/molis-work-service-memory";
+import {
+  memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, prepareMemoryExtraction, projectMemoryExtractionDrafts,
+  queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask,
+  type MemoryCaller, type MemoryExtractionModelDraft, type MemoryService,
+} from "@molis-ai/molis-work-service-memory";
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
@@ -25,6 +24,8 @@ import { localWebActionContext } from "../local-web-actions.js";
 import { createHostObservation } from "../observation-host.js";
 import { liveObservation } from "../observation-live.js";
 import type { MolisWorkLocalHost } from "../project-host.js";
+
+export { memoryObjectKey, memoryUpkeepSlots, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask };
 
 /** A background memory call has no draft form. Its paid reply belongs to the run's work record. */
 function recordKeptMemoryReply(home: string, caller: { actor_id: string; project_id: string | null }, promptId: string,
@@ -43,12 +44,6 @@ function recordKeptMemoryReply(home: string, caller: { actor_id: string; project
 }
 
 // --- Memory extraction model ---
-
-interface ExtractionDraft {
-  slot_id: string; text: string; applies_when?: { task: string };
-  suggested_basis: "explicit" | "inferred";
-  evidence: Array<{ source_id: string; quote: string }>;
-}
 
 /**
  * The shape of one draft: what it names and that it cites this round's sources. No length or count of the platform's own: the SDK, which
@@ -84,26 +79,8 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
     input.signal.throwIfAborted();
     // The model sees one short ID per destination and kind: the SDK slots behind it differ only in what the model cannot see,
     // so each draft that names it takes the next free one (BL-1073: listing every slot cost tokens on every formation).
-    const slots = new Map<string, AgentMemoryExtractionRequest["slots"][number][]>();
-    const memories = new Map(input.context?.existing.map((entry, index) => [entry.memory_id, `m${index}`]));
-    const destinations = new Map<string, { scope: string; replacement?: string; task?: string; slots: Record<string, string> }>();
-    for (const slot of input.slots) {
-      const target = slot.replacement?.memory_id, task = slot.meta.applies_when?.task;
-      if (target && !memories.has(target)) memories.set(target, `m${memories.size}`);
-      const key = JSON.stringify([slot.scope, target ?? null, task ?? null]);
-      const group = destinations.get(key) ?? { scope: slot.scope, ...(target ? { replacement: memories.get(target)! } : {}),
-        ...(task === undefined ? {} : { task }), slots: {} };
-      const id = group.slots[slot.meta.kind!] ??= `d${slots.size}`;
-      slots.set(id, [...slots.get(id) ?? [], slot]); destinations.set(key, group);
-    }
-    const existing = input.context?.existing ?? [], pending = input.context?.pending ?? [];
-    const data = fencedMaterials({ work_title: input.context?.work_title ?? null,
-      sources: input.sources.map((source, index) => ({ id: `s${index}`, text: source.text })),
-      ...(existing.length ? { existing: existing.map(({ memory_id, version: _version, ...entry }) => ({ id: memories.get(memory_id)!, ...entry })) } : {}),
-      ...(pending.length ? { pending: pending.map(({ scope, kind, text, work_title }, index) =>
-        ({ id: `p${index}`, scope, kind, text, ...(work_title === undefined ? {} : { work_title }) })) } : {}),
-      destinations: [...destinations.values()],
-    }, randomBytes(8).toString("hex"));
+    const { slots, payload } = prepareMemoryExtraction(input);
+    const data = fencedMaterials(payload, randomBytes(8).toString("hex"));
     // The Host checks again once the answer has arrived (its receipt comes first): from then on the recheck is told so, and a change
     // the person made meanwhile marks the suggestions for review instead of refusing an answer already paid for (decision 70).
     let arrived = false;
@@ -117,36 +94,8 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
     result.validateResult(); input.signal.throwIfAborted();
     if (result.structured === undefined) recordKeptMemoryReply(homeDirectory, caller, MEMORY_EXTRACT.prompt_id, result);
     const wellFormed = compileActionSchema(draftSchema(input, [...slots.keys()]));
-    const drafts = ((result.structured as { drafts: unknown[] } | undefined)?.drafts ?? []).filter((draft): draft is ExtractionDraft => wellFormed(draft));
-    const sources = new Map(input.sources.map((source, index) => [`s${index}`, source]));
-    const taken = new Map<string, number>();
-    const slotFor = (id: string): string | undefined => {
-      const index = taken.get(id) ?? 0, slot = slots.get(id)?.[index];
-      if (!slot) return undefined;
-      taken.set(id, index + 1); return slot.id;
-    };
-    const projected: AgentMemoryExtractionDraft[] = drafts.flatMap(draft => {
-      const slot_id = slotFor(draft.slot_id);
-      return slot_id ? [{ slot_id, text: draft.text,
-        ...(draft.applies_when?.task.trim() ? { applies_when: { task: draft.applies_when.task } } : {}), suggested_basis: draft.suggested_basis,
-        evidence: draft.evidence.map(evidence => {
-          const source = sources.get(evidence.source_id)!;
-          return { source: { event_id: source.event_id, version: source.version }, quote: evidence.quote };
-        }) }] : [];
-    }).filter(draft => {
-      const slot = input.slots.find(slot => slot.id === draft.slot_id)!;
-      if (input.context?.replaying || slot.replacement) return true;
-      if (input.context?.existing.some(entry => entry.scope === slot.scope && sameWords(entry.text, draft.text))) return false;
-      const applies = { ...slot.meta.applies_when, ...draft.applies_when };
-      return !input.context?.pending.some(entry => entry.scope === slot.scope && entry.kind === slot.meta.kind
-        && sameText(entry.text, draft.text) && isDeepStrictEqual(entry.applies ?? {}, applies)
-        && entry.sources?.length && draft.evidence.every(evidence => entry.sources!.some(source =>
-          source.event_id === evidence.source.event_id && source.version === evidence.source.version)));
-    });
-    // The SDK stops at the first proposal it cannot commit. A correction is refused there when the person changed its memory
-    // meanwhile (they approve every replacement, D-18), so corrections go last and never take the new suggestions down with them.
-    const replaces = (draft: AgentMemoryExtractionDraft) => input.slots.find(slot => slot.id === draft.slot_id)!.replacement ? 1 : 0;
-    projected.sort((a, b) => replaces(a) - replaces(b));
+    const drafts = ((result.structured as { drafts: unknown[] } | undefined)?.drafts ?? []).filter((draft): draft is MemoryExtractionModelDraft => wellFormed(draft));
+    const projected = projectMemoryExtractionDrafts(input, slots, drafts);
     const outputTokens = reportedTokenTotal(result.usage, "output");
     // The SDK counts cached input inside input (it rejects cached > input). How a Provider reports input depends on its protocol,
     // so the whole prompt follows the Host's one rule for it; without that rule the input is left unknown rather than guessed.
@@ -199,11 +148,6 @@ const PAIRS_SCHEMA = {
     conflicts: { type: "array", items: { type: "object", properties: { a: { type: "string" }, b: { type: "string" }, why: { type: "string" } } } } },
   required: ["duplicates", "conflicts"],
 } satisfies PrologueStructuredRequest["schema"];
-const isPair = (value: unknown): value is [string, string] => Array.isArray(value) && value.length === 2 && value.every(id => typeof id === "string");
-const conflictOf = (value: unknown): { a: string; b: string; why: string } | undefined => {
-  const { a, b, why } = (value ?? {}) as { a?: unknown; b?: unknown; why?: unknown };
-  return typeof a === "string" && typeof b === "string" ? { a, b, why: typeof why === "string" ? why : "" } : undefined;
-};
 
 /**
  * One upkeep pass (specs/archive/memory-system §6.4): the memory service's deterministic rules, with the model only asked for
@@ -236,12 +180,12 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
       await input.beforeDispatch?.();
       signal?.throwIfAborted();
       result.validateResult();
-      if (result.structured === undefined) {
+      const parsed = parseMemoryTidyPairs(result.structured);
+      if (!parsed) {
         recordKeptMemoryReply(input.homeDirectory, { actor_id: caller.actor_id, project_id }, MEMORY_TIDY.prompt_id, result);
         return null;
       }
-      const { duplicates, conflicts } = result.structured as { duplicates: unknown[]; conflicts: unknown[] };
-      return { duplicates: duplicates.filter(isPair), conflicts: conflicts.flatMap(one => conflictOf(one) ?? []) };
+      return parsed;
     } } : {}),
     objectState: ref => objectState(input.localHost, ref, contextFor, signal),
   });
@@ -263,9 +207,6 @@ function upkeepContexts(host: MolisWorkLocalHost): (reference: LocalHostProjectR
     return context;
   };
 }
-
-/** The key of a memory's associated object in `objectTitles`' answer: its plugin, kind and id. */
-export const memoryObjectKey = (object: { plugin_id: string; kind: string; id: string }) => `${object.plugin_id}/${object.kind}:${object.id}`;
 
 /**
  * The names of the objects memories are limited to, read through their owners' readers: each object's kind's one reader in this
@@ -316,66 +257,4 @@ async function objectState(localHost: MolisWorkLocalHost, ref: { kind: string; i
     }
   }
   return allMissing ? "missing" : "unknown";
-}
-
-/**
- * What a reader's refusal says about the object: gone, archived or no longer ours to read (the platform's
- * `actions.subject_unavailable` among them) pauses what rests on it — reversibly, it resumes once readable again;
- * anything else (a busy or failing service) tells nothing, and nothing changes.
- */
-const MISSING_EXACT_CODES = new Set([
-  "actions.subject_unavailable",
-  "actions.forbidden",
-  "actions.not_found",
-  "actions.permission_denied",
-]);
-const MISSING_CODE_SUFFIXES = new Set(["not_found", "missing", "deleted", "forbidden", "permission", "permission_denied"]);
-
-export function readerOutcome(code: string): "missing" | "unknown" {
-  if (MISSING_EXACT_CODES.has(code)) return "missing";
-  const suffix = code.slice(code.lastIndexOf(".") + 1);
-  return MISSING_CODE_SUFFIXES.has(suffix) ? "missing" : "unknown";
-}
-
-const UPKEEP_STALE_MS = 26 * 3_600_000;
-const localDay = (at: Date) => formatLocalDate(at);
-
-/**
- * Where the next daily upkeep goes, in order of preference: one key per local calendar day, so the key always names the
- * day the upkeep is for. The regular slot is four in the morning local time. When the last upkeep is more than a day old
- * (Molis Work was not running), a catch-up comes first, soon after `now`, under its own key for that local day.
- */
-export function memoryUpkeepSlots(after: Date, lastAt: string | undefined, now: Date): { key: string; due_at: string }[] {
-  const due = new Date(after);
-  due.setHours(4, 0, 0, 0);
-  if (due.getTime() <= after.getTime()) due.setDate(due.getDate() + 1);
-  const regular = { key: `memory-upkeep:${localDay(due)}`, due_at: due.toISOString() };
-  if (lastAt !== undefined && !(now.getTime() - Date.parse(lastAt) > UPKEEP_STALE_MS)) return [regular];
-  return [{ key: `memory-upkeep:catch-up:${localDay(now)}`, due_at: new Date(now.getTime() + 60_000).toISOString() }, regular];
-}
-
-const PENDING: ReadonlySet<AgentScheduledTask["state"]> = new Set(["queued", "running", "reconcile-required"]);
-
-/**
- * Queues the next upkeep unless one is already waiting. A slot whose task has finished (done, failed or cancelled), or is
- * the task now running and asking for its successor (`current`), is passed over for the next one: a failed catch-up falls
- * back to four o'clock rather than leaving nothing queued.
- */
-export async function queueMemoryUpkeep(input: { schedule: Pick<AgentScheduleCapability, "find" | "enqueue">; kind: string; after: Date;
-  lastAt: string | undefined; now?: Date; current?: string; session(): Promise<string>; assertCurrent(): void }): Promise<void> {
-  for (const slot of memoryUpkeepSlots(input.after, input.lastAt, input.now ?? new Date())) {
-    const found = input.schedule.find(slot.key);
-    if (found && found.key !== input.current && PENDING.has(found.state)) return;
-    if (found) continue;
-    const session_id = await input.session();
-    input.assertCurrent();
-    await input.schedule.enqueue({ key: slot.key, session_id, kind: input.kind, payload: {}, due_at: slot.due_at, max_attempts: 2 });
-    return;
-  }
-}
-
-/** One upkeep task: whether it succeeds or fails, the next one is queued before the task returns or rethrows. */
-export async function runMemoryUpkeepTask(run: () => Promise<unknown>, queueNext: () => Promise<void>, warn: (error: unknown) => void): Promise<void> {
-  try { await run(); }
-  finally { await queueNext().catch(warn); }
 }

@@ -25,8 +25,8 @@ Public entry: [src/index.ts](src/index.ts). Contract: `@molis-ai/molis-work-cont
 | [src/forgetting.ts](src/forgetting.ts) | Source-link suppression, automatic promotion gate, independent forgetting (`related` / `exact-identities`), and `purgeProjectMemories` |
 | [src/session-clear.ts](src/session-clear.ts) | Fixed session cleanup and batch disable/remove plans |
 | [src/operations.ts](src/operations.ts) | Operation identity marks, recovery helpers, and clear/session plan validators |
-| [src/upkeep.ts](src/upkeep.ts) | Periodic upkeep, duplicate merging, and pair resolution |
-| [src/formation.ts](src/formation.ts) | Formation slots/context/sources and learning orchestration (`worthLearning`, `formationPending`) |
+| [src/upkeep.ts](src/upkeep.ts) | Periodic upkeep, duplicate merging, pair resolution (`parseMemoryTidyPairs`), `readerOutcome`, and daily/catch-up upkeep scheduling (`memoryObjectKey`, `memoryUpkeepSlots`, `queueMemoryUpkeep`, `runMemoryUpkeepTask`) |
+| [src/formation.ts](src/formation.ts) | Formation slots/context/sources, extraction target/draft projection (`prepareMemoryExtraction`, `projectMemoryExtractionDrafts`), and learning orchestration (`worthLearning`, `formationPending`) |
 | [src/storage/memory-ledger.ts](src/storage/memory-ledger.ts), [src/storage/memory-forgetting.ts](src/storage/memory-forgetting.ts) | Side tables and retention fences in `home/home.db`, and `memory-forgetting.json` |
 | [src/preferences.ts](src/preferences.ts) | `formationAllowed` global gate, presets, preference layers, settings handlers, and effective preferences |
 | [src/policy.ts](src/policy.ts) | Automatic approval/upkeep policy identifiers, class restrictions, and classification checks |

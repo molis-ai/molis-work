@@ -4,7 +4,7 @@ import { resolve, join, dirname, relative, isAbsolute } from "node:path";
 import { tmpdir } from "node:os";
 import { parseArgs } from "node:util";
 import { randomUUID } from "node:crypto";
-import { openServerDatabase, Identity, ServerEvents, ContinuityService, CONTINUITY_BASE_ACTIONS, startServer, memberClientId, createImDomain, type ActionFactory } from "@molis-ai/molis-work-module-local-collab";
+import { createLocalCollabService, CONTINUITY_BASE_ACTIONS, startServer, memberClientId, type ActionFactory } from "@molis-ai/molis-work-module-local-collab";
 import { documentGenerationRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 
@@ -99,12 +99,13 @@ const factory: ActionFactory = ({ memberId, validate, signal }) => {
     caller: { actor_id: memberClientId(memberId), project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: memberClientId(memberId) }, permissions: memberPermissions, allowed_actions: permitted, validate_authority: validate, signal },
     client: {
       discover: caller => client.discover(caller),
+      discoverOne: (caller, reference) => client.discoverOne(caller, reference),
       invoke: (caller, action, input) => client.invoke(caller, action, input),
     },
   };
 };
-const storage = openServerDatabase(join(directory, "server")), identity = new Identity(storage.db), events = new ServerEvents(storage.db);
-const continuity = new ContinuityService(storage.db, identity, events, factory);
+const collab = createLocalCollabService({ directory: join(directory, "server"), actions: factory });
+const { identity, continuity } = collab;
 const existingOwner = continuity.projectOwner(sharedProjectId);
 const owner = existingOwner ?? identity.createMember("隔离实操 · 拥有者");
 if (!existingOwner) {
@@ -119,9 +120,9 @@ continuity.registerProject({ id: sharedProjectId, title: projectTitle, item_ids:
 await writeFile(join(directory, "connect.json"), JSON.stringify(identity.code("bootstrap", owner.id)), { mode: 0o600 });
 let running: Awaited<ReturnType<typeof startServer>> | undefined;
 let closing: Promise<void> | undefined;
-const close = () => closing ??= (async () => { await running?.close(); storage.close(); await host.close(); })();
+const close = () => closing ??= (async () => { await running?.close(); collab.close(); await host.close(); })();
 try {
-  running = await startServer({ identity, continuity, events, im: createImDomain({ db: storage.db, identity, events }), port });
+  running = await startServer({ ...collab.serverOptions(), port });
 } catch (error) { await close(); throw error; }
 process.stdout.write(`Molis Work QA: ${running.origin}/continuity\nPairing code in ${join(directory, "connect.json")}\n`);
 const stop = () => { void close().then(() => process.exit(0), error => { process.stderr.write(String(error) + "\n"); process.exit(1); }); };

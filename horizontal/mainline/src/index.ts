@@ -15,8 +15,8 @@ import { PRESENTATION_VALUES_INPUT_TYPE, PRESENTATION_VALUES_OUTPUT_TYPE, type O
 import { checkItemPlacement, itemLineScope, placeInItem, taskBelongsToItem, type ItemLineScope, type MainlineItemPorts } from "./items.js";
 import { actionReferenceOf, compareCodeUnits, createExecutionLifetime, isProjectReadQuery, isRecord as record, resolveActionSubject, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 
-export { MAINLINE_HOME_TABLES, MainlineStore, completeItem, convertItem, createItem, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease,
-  moveItem, readContents, readItemSubject, readMainline, removeItem, renameItem, switchItem, type ItemDeclaration, type MainlineItemPorts } from "./items.js";
+export { MAINLINE_HOME_TABLES, completeItem, convertItem, createItem, createMainlineService, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease,
+  moveItem, readContents, readItemSubject, readMainline, removeItem, renameItem, switchItem, type ItemDeclaration, type MainlineItemPorts, type MainlineService } from "./items.js";
 
 // The mainline service (specs/work-line §5–§6): discovers a project's event registrants and task providers in the caller's own
 // directory, asks each once and checks every row before a page draws it. Nothing is stored here; every call asks again.

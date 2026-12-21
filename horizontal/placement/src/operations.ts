@@ -2,10 +2,11 @@ import { createHash } from "node:crypto";
 import { CONTEXT_RELATION_TYPES, type ContextAccess, type ContextEdge, type ContextLedgerApi, type ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import {
   ActionError, defineErrorCodes, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, isPlacementRelationPart, isSharedRefusalTextKey, isSubjectReader,
-  type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView,
+  type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type BoundActionClient,
   type PlacementExport, type PlacementRelationCandidates, type PlacementRelationRole, type PlacementRelationResult, type PlacementResult, type WorkflowItemRef,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { listArg, say } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -522,4 +523,122 @@ export async function convertPlacement(ports: PlacementPorts, access: PlacementI
   const createdRead = actual ?? await access.read(created);
   const open = actual ? actual.context?.open && { ...actual.context.open, project_id: created.project_id } || null : await access.openOf(created);
   return { object: created, title: createdRead.context?.title ?? title, location: placementLocation(ports, created.project_id, spaces), open, ...(noun ? { noun } : {}) };
+}
+
+/** One convert destination offered to the workbench: a content station (`receive`) or an unambiguous creatable attach kind. */
+export interface PlacementConvertTargetView {
+  kind: "station" | "attach";
+  id: string;
+  title: string;
+  icon?: string;
+}
+
+/**
+ * Discovers convert destinations from an already-authorized catalog view list: available `workflow_content` receivers
+ * (deduplicated by station id) followed by unambiguous `placement_relation` target kinds that offer both `list` and `create`.
+ */
+export function discoverConvertTargets(views: readonly ActionView[]): PlacementConvertTargetView[] {
+  const targets: PlacementConvertTargetView[] = [];
+  const seenStations = new Set<string>();
+  for (const view of views) {
+    const station = view.action.workflow_content;
+    if (station?.role === "receive" && view.availability.available && !seenStations.has(station.id)) {
+      seenStations.add(station.id);
+      targets.push({ kind: "station", id: station.id, title: station.title, icon: station.icon });
+    }
+  }
+  const byRelation = new Map<string, { providerId: string; listTarget?: { kind: string; noun: string }; hasCreate: boolean; ambiguous: boolean }>();
+  for (const view of views) {
+    const rel = view.action.placement_relation;
+    if (!rel || !view.availability.available) continue;
+    let entry = byRelation.get(rel.relation);
+    if (!entry) { entry = { providerId: view.provider.provider_id, hasCreate: false, ambiguous: false }; byRelation.set(rel.relation, entry); }
+    else if (entry.providerId !== view.provider.provider_id) { entry.ambiguous = true; continue; }
+    if (rel.role === "list" && rel.target) entry.listTarget = { kind: rel.target.kind, noun: rel.target.noun };
+    if (rel.role === "create") entry.hasCreate = true;
+  }
+  const attachCounts = new Map<string, number>();
+  for (const entry of byRelation.values()) {
+    if (!entry.ambiguous && entry.hasCreate && entry.listTarget) {
+      attachCounts.set(entry.listTarget.kind, (attachCounts.get(entry.listTarget.kind) ?? 0) + 1);
+    }
+  }
+  for (const entry of byRelation.values()) {
+    if (!entry.ambiguous && entry.hasCreate && entry.listTarget && attachCounts.get(entry.listTarget.kind) === 1) {
+      targets.push({ kind: "attach", id: entry.listTarget.kind, title: entry.listTarget.noun });
+    }
+  }
+  return targets;
+}
+
+/** Lists convert destinations available through the caller's bound action client. */
+export async function listConvertTargets(client: Pick<BoundActionClient, "discover">): Promise<{ targets: PlacementConvertTargetView[] }> {
+  return { targets: discoverConvertTargets(await client.discover()) };
+}
+
+/** One partition library's kept-version rows, opened by the Host for a single carry pass. */
+export interface KeptVersionLibraryPort {
+  list(objectKind: string, objectId: string): readonly PluginFixedVersion[];
+  /** Atomically inserts any missing versions (already stripped of partition-local refs) and renumbers `(objectKind, objectId)`. */
+  putAndRenumber(objectKind: string, objectId: string, versions: readonly PluginFixedVersion[]): void;
+  /** Atomically deletes carried version rows from the source partition after target write and blob relocation succeed. */
+  remove(versionUuids: readonly string[]): void;
+}
+
+/** Narrow Host storage port for carrying an object's kept versions across partitions without exposing SQLite to placement. */
+export interface KeptVersionCarryPorts {
+  /** Opens a partition library supporting kept versions and closes it when `use` finishes; returns `undefined` when absent or unsupported. */
+  withLibrary<T>(partitionId: string, ownerPluginId: string, use: (library: KeptVersionLibraryPort) => T): T | undefined;
+  /** Which of `versionUuids` were published from the personal space and therefore remain there instead of moving. */
+  publishedVersionUuids(versionUuids: readonly string[]): ReadonlySet<string>;
+  /** Moves local asset-blob accounting for `versionUuids` to `toPartitionId`. */
+  relocateBlobs(ownerPluginId: string, versionUuids: readonly string[], toPartitionId: string): void;
+}
+
+/**
+ * Selects kept versions that follow an object out of `from`: personal-space versions already published stay in the
+ * personal space, and carried copies clear partition-local subject remapping (`local_refs_json`).
+ */
+export function prepareCarriedKeptVersions(
+  versions: readonly PluginFixedVersion[],
+  from: string,
+  publishedVersionUuids: (versionUuids: readonly string[]) => ReadonlySet<string>,
+): PluginFixedVersion[] {
+  if (!versions.length) return [];
+  const published = from === PERSONAL_SPACE_PROJECT_ID
+    ? publishedVersionUuids(versions.map(version => version.version_uuid))
+    : new Set<string>();
+  return versions
+    .filter(version => !published.has(version.version_uuid))
+    .map(version => ({ ...version, local_refs_json: null }));
+}
+
+/**
+ * Carries an object's movable kept versions from `from` to `to` through narrow Host storage ports:
+ * target insert+renumber -> blob relocation -> source removal. Idempotent across retries and cuts.
+ */
+export function carryObjectKeptVersions(
+  ports: KeptVersionCarryPorts,
+  object: { readonly kind: string; readonly id: string },
+  ownerPluginId: string,
+  from: string,
+  to: string,
+): boolean {
+  if (from === to) return false;
+  return ports.withLibrary(from, ownerPluginId, source => {
+    const carry = prepareCarriedKeptVersions(source.list(object.kind, object.id), from, ports.publishedVersionUuids);
+    if (!carry.length) return false;
+    const written = ports.withLibrary(to, ownerPluginId, target => {
+      target.putAndRenumber(object.kind, object.id, carry);
+      return true;
+    });
+    if (!written) {
+      throw new ActionError("placement.target_unavailable", "Target project has no kept-version library for this plugin",
+        { text_key: "workbench.kept-version.error.target-unavailable" });
+    }
+    const uuids = carry.map(version => version.version_uuid);
+    ports.relocateBlobs(ownerPluginId, uuids, to);
+    source.remove(uuids);
+    return true;
+  }) ?? false;
 }

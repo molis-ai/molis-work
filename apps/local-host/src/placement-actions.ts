@@ -18,9 +18,9 @@ import { CONTEXT_LEDGER_HOME_TABLES, createContextLedger } from "@molis-ai/molis
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  CarrySettling, PLACEMENT_LEDGER_ACCESS, PlacementService, placementRelationsFor,
+  CarrySettling, PLACEMENT_LEDGER_ACCESS, PlacementService, carryObjectKeptVersions, listConvertTargets, placementRelationsFor,
   publishedVersionUuids as readPublishedVersionUuids,
-  type PlacementPorts, type PublishingService,
+  type KeptVersionLibraryPort, type PlacementPorts, type PublishingService,
 } from "@molis-ai/molis-work-service-placement";
 import {
   FIXED_VERSIONS_TABLE, fixedVersionRows, openAssetBlobStore, openHomeBlockDatabase, openHomeSqliteFile, registerHomeTables,
@@ -176,39 +176,40 @@ export function surfacePlacementCallPorts(ports: PlacementPorts, origin: ActionE
 // ---- Kept-version carry on cross-partition move ----
 
 export function carryKeptVersions(home: string, object: { readonly kind: string; readonly id: string }, ownerPluginId: string, from: string, to: string): boolean {
-  if (from === to) return false;
-  const source = libraryFile(home, from, ownerPluginId);
-  if (!source) return false;
-  const sourceDb = openHomeSqliteFile(source, { waitForLock: true });
+  return carryObjectKeptVersions({
+    withLibrary: (partitionId, pluginId, use) => withFixedVersionLibrary(home, partitionId, pluginId, use),
+    publishedVersionUuids: versionUuids => publishedVersionUuids(home, versionUuids),
+    relocateBlobs: (pluginId, versionUuids, toPartition) => openAssetBlobStore(home).relocate(pluginId, versionUuids, toPartition),
+  }, object, ownerPluginId, from, to);
+}
+
+function withFixedVersionLibrary<T>(home: string, partitionId: string, pluginId: string, use: (library: KeptVersionLibraryPort) => T): T | undefined {
+  const file = libraryFile(home, partitionId, pluginId);
+  if (!file) return undefined;
+  const db = openHomeSqliteFile(file, { waitForLock: true });
   try {
-    if (!hasFixedVersionsTable(sourceDb)) return false;
-    const versions = fixedVersionRows(sourceDb as unknown as FixedVersionsDatabase).list(object.kind, object.id);
-    if (!versions.length) return false;
-    const published = from === PERSONAL_SPACE_PROJECT_ID ? publishedVersionUuids(home, versions.map(version => version.version_uuid)) : new Set<string>();
-    const carry = versions.filter(version => !published.has(version.version_uuid));
-    if (!carry.length) return false;
-    const target = libraryFile(home, to, ownerPluginId);
-    if (!target) throw new ActionError("placement.target_unavailable", "Target project has no library for this plugin", { text_key: "workbench.kept-version.error.target-unavailable" });
-    const targetDb = openHomeSqliteFile(target, { waitForLock: true });
-    try {
-      if (!hasFixedVersionsTable(targetDb)) throw new ActionError("placement.target_unavailable", "Target library does not support fixed versions", { text_key: "workbench.kept-version.error.target-unavailable" });
-      const rows = fixedVersionRows(targetDb as unknown as FixedVersionsDatabase);
-      targetDb.exec("BEGIN IMMEDIATE");
-      try {
-        for (const version of carry) if (!rows.get(version.version_uuid)) rows.insert({ ...version, local_refs_json: null });
-        rows.renumber(object.kind, object.id);
-        targetDb.exec("COMMIT");
-      } catch (error) { targetDb.exec("ROLLBACK"); throw error; }
-    } finally { targetDb.close(); }
-    openAssetBlobStore(home).relocate(ownerPluginId, carry.map(version => version.version_uuid), to);
-    sourceDb.exec("BEGIN IMMEDIATE");
-    try {
-      const remove = sourceDb.prepare(`DELETE FROM ${FIXED_VERSIONS_TABLE} WHERE version_uuid = ?`);
-      for (const version of carry) remove.run(version.version_uuid);
-      sourceDb.exec("COMMIT");
-    } catch (error) { sourceDb.exec("ROLLBACK"); throw error; }
-    return true;
-  } finally { sourceDb.close(); }
+    if (!hasFixedVersionsTable(db)) return undefined;
+    const rows = fixedVersionRows(db as unknown as FixedVersionsDatabase);
+    return use({
+      list: (objectKind, objectId) => rows.list(objectKind, objectId),
+      putAndRenumber(objectKind, objectId, versions) {
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          for (const version of versions) if (!rows.get(version.version_uuid)) rows.insert(version);
+          rows.renumber(objectKind, objectId);
+          db.exec("COMMIT");
+        } catch (error) { db.exec("ROLLBACK"); throw error; }
+      },
+      remove(versionUuids) {
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const remove = db.prepare(`DELETE FROM ${FIXED_VERSIONS_TABLE} WHERE version_uuid = ?`);
+          for (const versionUuid of versionUuids) remove.run(versionUuid);
+          db.exec("COMMIT");
+        } catch (error) { db.exec("ROLLBACK"); throw error; }
+      },
+    });
+  } finally { db.close(); }
 }
 
 function libraryFile(home: string, partitionId: string, pluginId: string): string | null {
@@ -374,41 +375,6 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
 }
 
 // ---- Placement HTTP routes ----
-
-async function listConvertTargets(client: BoundActionClient) {
-  const views = await client.discover();
-  const targets: Array<{ kind: "station" | "attach"; id: string; title: string; icon?: string }> = [];
-  const seenStations = new Set<string>();
-  for (const view of views) {
-    const station = view.action.workflow_content;
-    if (station?.role === "receive" && view.availability.available && !seenStations.has(station.id)) {
-      seenStations.add(station.id);
-      targets.push({ kind: "station", id: station.id, title: station.title, icon: station.icon });
-    }
-  }
-  const byRelation = new Map<string, { providerId: string; listTarget?: { kind: string; noun: string }; hasCreate: boolean; ambiguous: boolean }>();
-  for (const view of views) {
-    const rel = view.action.placement_relation;
-    if (!rel || !view.availability.available) continue;
-    let entry = byRelation.get(rel.relation);
-    if (!entry) { entry = { providerId: view.provider.provider_id, hasCreate: false, ambiguous: false }; byRelation.set(rel.relation, entry); }
-    else if (entry.providerId !== view.provider.provider_id) { entry.ambiguous = true; continue; }
-    if (rel.role === "list" && rel.target) entry.listTarget = { kind: rel.target.kind, noun: rel.target.noun };
-    if (rel.role === "create") entry.hasCreate = true;
-  }
-  const attachCounts = new Map<string, number>();
-  for (const entry of byRelation.values()) {
-    if (!entry.ambiguous && entry.hasCreate && entry.listTarget) {
-      attachCounts.set(entry.listTarget.kind, (attachCounts.get(entry.listTarget.kind) ?? 0) + 1);
-    }
-  }
-  for (const entry of byRelation.values()) {
-    if (!entry.ambiguous && entry.hasCreate && entry.listTarget && attachCounts.get(entry.listTarget.kind) === 1) {
-      targets.push({ kind: "attach", id: entry.listTarget.kind, title: entry.listTarget.noun });
-    }
-  }
-  return { targets };
-}
 
 export async function handlePlacementHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: () => BoundActionClient): Promise<boolean> {
   const match = url.pathname.match(/^\/api\/placement\/(describe|spaces|related|attach-targets|convert-targets|link|unlink|move|copy|convert|attach|create)$/u);

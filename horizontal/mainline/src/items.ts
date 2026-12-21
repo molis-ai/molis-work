@@ -11,7 +11,7 @@ import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainl
   type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest, type MainlineIssue, type MainlineItemCompleteRequest, type MainlineItemConvertRequest,
   type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
   type MainlineItemSource, type MainlineReadRequest, type MainlineReadResult, type MainlineResult, type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
-import { homeTransaction, readSqliteKeysetPage, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
+import { homeTransaction, readSqliteKeysetPage, withHomeDatabase, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
 
 // The mainline's store (specs/work-mainline/contract-design.md §6) and work-item actions (§2–§5): one person's container of work in
 // one project. Only names of light items, references and the arrangement are kept (MLN-12); an object's title, state and body are read
@@ -105,7 +105,7 @@ function insertHoldRow(store: MainlineStore, scope: StoreScope, itemId: string, 
 }
 
 /** One person's mainline in one project. */
-export class MainlineStore {
+class MainlineStore {
   private readonly scope: StoreScope;
   constructor(private readonly db: DatabaseSync, private readonly actorId: string, private readonly projectId: string,
     private readonly now: () => string = () => new Date().toISOString()) {
@@ -309,10 +309,17 @@ export class MainlineStore {
 
 // ---- item sources and actions -----------------------------------------------------------------------------------------------------
 
-/** What the Host gives the service for one call: the person's store, and the item sources its trusted catalog declares in this project. */
+/** What the Host gives the service for one call: the Home directory and the item sources its trusted catalog declares in this project. */
 export interface MainlineItemPorts {
-  withStore<T>(caller: ActionCallContext, work: (store: MainlineStore) => HomeDatabaseResult<T>): T;
+  readonly homeDirectory: string;
   declarations(caller: ActionCallContext): Promise<readonly ItemDeclaration[]>;
+  readonly now?: () => string;
+}
+
+function withMainlineStore<T>(ports: MainlineItemPorts, caller: ActionCallContext, work: (store: MainlineStore) => HomeDatabaseResult<T>): T {
+  const projectId = caller.project_id;
+  if (!projectId) throw new ActionError("actions.project_required", "Mainline needs a project", { text_key: "workbench.mainline.error.project-required" });
+  return withHomeDatabase(ports.homeDirectory, MAINLINE_HOME_TABLES, library => work(new MainlineStore(library.writer, caller.actor_id, projectId, ports.now)));
 }
 export type ItemDeclaration = OwnedPresentationObject & { readonly provider_id: string };
 
@@ -379,7 +386,7 @@ export function taskBelongsToItem(task: { subject: ActionSubject; serves: readon
 export async function readMainline(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineReadRequest,
   taskTable?: (directory: readonly ActionView[]) => Promise<{ tasks: Array<{ subject: ActionSubject; serves: ActionSubject[]; waiting: boolean; running: boolean }> }>): Promise<MainlineReadResult> {
   const directory = await client.discover(caller);
-  const [mainline, held] = ports.withStore(caller, store => {
+  const [mainline, held] = withMainlineStore(ports, caller, store => {
     const read = store.read();
     const holds = request.counts ? new Map(read.items.map(item => [item.item_id, store.held(item.item_id)])) : new Map<string, ActionSubject[]>();
     return [read, holds] as const;
@@ -415,7 +422,7 @@ function countsOf(mainline: Mainline, held: ReadonlyMap<string, ActionSubject[]>
 }
 
 export async function readItemSubject(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: SubjectContextRequest): Promise<ActionSubjectContext> {
-  const current = ports.withStore(caller, store => store.itemWithRevision(request.subject_id));
+  const current = withMainlineStore(ports, caller, store => store.itemWithRevision(request.subject_id));
   if (!current) throw missing();
   const { item } = current;
   const source = item.source && await readable(caller, client, item.source);
@@ -424,7 +431,7 @@ export async function readItemSubject(caller: ActionExecutionContext, client: Ac
 }
 
 export async function readContents(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineContentsRequest): Promise<MainlineContentsResult> {
-  const [item, page] = ports.withStore(caller, store => {
+  const [item, page] = withMainlineStore(ports, caller, store => {
     const found = store.item(request.item_id);
     if (!found) throw missing();
     return [found, store.heldPage(found.item_id, request, pageCaller(caller))] as const;
@@ -452,7 +459,7 @@ export async function createItem(caller: ActionExecutionContext, client: ActionC
     source = await makeSource(caller, client, sourceOf(await itemSources(caller, client, ports), kind, "create"), name, sourceRequestId(caller, request.request_id, kind, ["name", name]));
   }
   await caller.beforeEffect();
-  return ports.withStore(caller, store => {
+  return withMainlineStore(ports, caller, store => {
     const item = source ? store.createFromSource(source, request.group_id).item : store.createLight(request.name!, request.group_id);
     return { mainline: store.read(), item };
   });
@@ -461,7 +468,7 @@ export async function createItem(caller: ActionExecutionContext, client: ActionC
 export async function convertItem(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineItemConvertRequest): Promise<MainlineItemResult> {
   const source = sourceOf(await itemSources(caller, client, ports), request.kind, "create");
   await caller.beforeEffect();
-  const attempt = ports.withStore(caller, store => store.beginConversion(request.item_id, {
+  const attempt = withMainlineStore(ports, caller, store => store.beginConversion(request.item_id, {
     kind: request.kind, provider_id: source.provider_id, request_id: sourceRequestId(caller, "convert", request.kind, ["item", request.item_id]),
   }));
   try {
@@ -470,17 +477,17 @@ export async function convertItem(caller: ActionExecutionContext, client: Action
       const kind = error instanceof ActionError ? error.kind ?? platformErrorKind(error.code) : undefined;
       if (previous !== undefined && (kind === "invalid" || kind === "forbidden")) {
         await caller.beforeEffect();
-        ports.withStore(caller, store => store.refuseConversion(request.item_id, previous));
+        withMainlineStore(ports, caller, store => store.refuseConversion(request.item_id, previous));
       }
       throw error;
     });
     await caller.beforeEffect();
-    return ports.withStore(caller, store => ({ mainline: store.read(), item: store.convert(request.item_id, subject, name) }));
+    return withMainlineStore(ports, caller, store => ({ mainline: store.read(), item: store.convert(request.item_id, subject, name) }));
   } finally { attempt.release(); }
 }
 
 const arranged = (caller: ActionExecutionContext, ports: MainlineItemPorts, change: (store: MainlineStore) => void): Promise<MainlineResult> =>
-  caller.beforeEffect().then(() => ports.withStore(caller, store => { change(store); return { mainline: store.read() }; }));
+  caller.beforeEffect().then(() => withMainlineStore(ports, caller, store => { change(store); return { mainline: store.read() }; }));
 
 export const renameItem = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineItemRenameRequest) =>
   arranged(caller, ports, store => store.rename(request.item_id, request.name));
@@ -513,19 +520,19 @@ function itemTarget(target: ActionSubject): string {
 }
 
 export const holdsList = (caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationSubjectInput) =>
-  ports.withStore(caller, store => targetsOf(store, input.subject));
+  withMainlineStore(ports, caller, store => targetsOf(store, input.subject));
 export async function holdsBind(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: PlacementRelationTargetInput): Promise<PlacementRelationResult> {
   const itemId = itemTarget(input.target), subject = (await readable(caller, client, input.subject)).subject;
   await caller.beforeEffect();
-  return ports.withStore(caller, store => { store.hold(itemId, subject); return targetsOf(store, subject); });
+  return withMainlineStore(ports, caller, store => { store.hold(itemId, subject); return targetsOf(store, subject); });
 }
 export async function holdsRelease(caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationTargetInput): Promise<PlacementRelationResult> {
   const itemId = itemTarget(input.target);
   await caller.beforeEffect();
-  return ports.withStore(caller, store => { store.release(itemId, input.subject); return targetsOf(store, input.subject); });
+  return withMainlineStore(ports, caller, store => { store.release(itemId, input.subject); return targetsOf(store, input.subject); });
 }
 export const holdsCandidates = async (caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationSubjectInput & PageRequest): Promise<PlacementRelationCandidates> =>
-  ports.withStore(caller, store => {
+  withMainlineStore(ports, caller, store => {
     const open = store.read().groups.flatMap(group => group.items.map(entry => entry.item_id));
     const holding = new Set(store.holding(input.subject));
     const ordered = [
@@ -547,7 +554,7 @@ export const holdsCandidates = async (caller: ActionExecutionContext, ports: Mai
 export async function holdsCreate(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: PlacementRelationCreateInput): Promise<PlacementRelationResult> {
   const subject = (await readable(caller, client, input.subject)).subject;
   await caller.beforeEffect();
-  return ports.withStore(caller, store => {
+  return withMainlineStore(ports, caller, store => {
     const item = store.createLight(input.name); store.hold(item.item_id, subject);
     const made = asTarget(item.item_id), rest = targetsOf(store, subject).targets.filter(target => target.id !== made.id);
     return { targets: [made, ...rest] };
@@ -558,7 +565,7 @@ export async function checkItemPlacement(caller: ActionExecutionContext, ports: 
   item: { kind: "item" | "none"; item_id?: string }, visible: () => Promise<boolean>): Promise<void> {
   if (!await visible()) throw mainlineErrors.subject_unreadable("Task is unreadable", { key: "workbench.mainline.error.task-unreadable" });
   await caller.validate_permissions?.([MAINLINE_ARRANGE_PERMISSION]);
-  if (item.item_id !== undefined) ports.withStore(caller, store => { store.checkHold(item.item_id!, subject); });
+  if (item.item_id !== undefined) withMainlineStore(ports, caller, store => { store.checkHold(item.item_id!, subject); });
 }
 
 export async function placeInItem(caller: ActionExecutionContext, ports: MainlineItemPorts, subject: ActionSubject,
@@ -567,7 +574,7 @@ export async function placeInItem(caller: ActionExecutionContext, ports: Mainlin
   const required = [MAINLINE_ARRANGE_PERMISSION];
   await caller.beforeEffect();
   requireSynchronous(caller.assert_authority_current?.(undefined, required));
-  return ports.withStore(caller, store => store.placeOnly(item.item_id ?? null, subject));
+  return withMainlineStore(ports, caller, store => store.placeOnly(item.item_id ?? null, subject));
 }
 
 export interface ItemLineScope {
@@ -580,7 +587,7 @@ export interface ItemLineScope {
 }
 
 export async function itemLineScope(caller: ActionCallContext, client: ActionClient, ports: MainlineItemPorts, itemId: string, directory: readonly ActionView[]): Promise<ItemLineScope> {
-  const [item, held] = ports.withStore(caller, store => [store.item(itemId), store.item(itemId) ? store.held(itemId) : []] as const);
+  const [item, held] = withMainlineStore(ports, caller, store => [store.item(itemId), store.item(itemId) ? store.held(itemId) : []] as const);
   if (!item) throw missing();
   const subjects = new Set([...held, ...(item.source ? [item.source] : [])].map(subjectKey)), issues: MainlineIssue[] = [];
   subjects.add(subjectKey({ kind: WORK_ITEM_KIND, id: item.item_id }));
@@ -603,3 +610,29 @@ export async function itemLineScope(caller: ActionCallContext, client: ActionCli
   }
   return { item, declarations, subjects, held, ...(next ? { next } : {}), issues };
 }
+
+/** Bound mainline item service over a Home directory without exposing MainlineStore. */
+export function createMainlineService(ports: MainlineItemPorts) {
+  return {
+    ports,
+    read: (caller: ActionExecutionContext, client: ActionClient, request: MainlineReadRequest,
+      taskTable?: Parameters<typeof readMainline>[4]) => readMainline(caller, client, ports, request, taskTable),
+    readSubject: (caller: ActionExecutionContext, client: ActionClient, request: SubjectContextRequest) => readItemSubject(caller, client, ports, request),
+    readContents: (caller: ActionExecutionContext, client: ActionClient, request: MainlineContentsRequest) => readContents(caller, client, ports, request),
+    create: (caller: ActionExecutionContext, client: ActionClient, request: MainlineItemCreateRequest) => createItem(caller, client, ports, request),
+    convert: (caller: ActionExecutionContext, client: ActionClient, request: MainlineItemConvertRequest) => convertItem(caller, client, ports, request),
+    rename: (caller: ActionExecutionContext, request: MainlineItemRenameRequest) => renameItem(caller, ports, request),
+    move: (caller: ActionExecutionContext, request: MainlineItemMoveRequest) => moveItem(caller, ports, request),
+    complete: (caller: ActionExecutionContext, request: MainlineItemCompleteRequest) => completeItem(caller, ports, request),
+    remove: (caller: ActionExecutionContext, request: MainlineItemRemoveRequest) => removeItem(caller, ports, request),
+    editGroups: (caller: ActionExecutionContext, request: MainlineGroupEditRequest) => editGroups(caller, ports, request),
+    switchTo: (caller: ActionExecutionContext, request: MainlineSwitchRequest) => switchItem(caller, ports, request),
+    holdsList: (caller: ActionExecutionContext, input: PlacementRelationSubjectInput) => holdsList(caller, ports, input),
+    holdsBind: (caller: ActionExecutionContext, client: ActionClient, input: PlacementRelationTargetInput) => holdsBind(caller, client, ports, input),
+    holdsRelease: (caller: ActionExecutionContext, input: PlacementRelationTargetInput) => holdsRelease(caller, ports, input),
+    holdsCandidates: (caller: ActionExecutionContext, input: PlacementRelationSubjectInput & PageRequest) => holdsCandidates(caller, ports, input),
+    holdsCreate: (caller: ActionExecutionContext, client: ActionClient, input: PlacementRelationCreateInput) => holdsCreate(caller, client, ports, input),
+  };
+}
+
+export type MainlineService = ReturnType<typeof createMainlineService>;

@@ -13,6 +13,10 @@ export function isSafePositiveId(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) > 0;
 }
 
+export function safeBridgeKey(key: unknown): key is string {
+  return typeof key === "string" && key.length > 0 && key !== "__proto__" && key !== "constructor" && key !== "prototype";
+}
+
 export function plainRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }

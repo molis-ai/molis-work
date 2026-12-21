@@ -1,7 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
-import type { AgentMemoryMeta, AgentMemoryPreviewMutation } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type {
+  AgentMemoryMeta, AgentMemoryPreviewMutation, AgentScheduleCapability, AgentScheduledTask,
+} from "@molis-ai/molis-work-contracts/services/agent-host";
 import type {
   MemoryApplies, MemoryChangeKind, MemoryChangeRecord, MemoryDisabledReason, MemoryEvidence,
   MemoryFormalKind, MemoryLedgerPort, MemoryPair, MemoryScope, MemorySource, MemoryUndoPlan, MemoryUpkeepReport,
@@ -344,4 +346,107 @@ export function createMemoryUpkeep(ports: {
       return { resolved: true };
     },
   };
+}
+
+/* ---- Pure upkeep scheduling, eligibility & pair-parsing rules ---- */
+
+const isTidyPair = (value: unknown): value is [string, string] =>
+  Array.isArray(value) && value.length === 2 && value.every(id => typeof id === "string");
+
+const tidyConflictOf = (value: unknown): { a: string; b: string; why: string } | undefined => {
+  const { a, b, why } = (value ?? {}) as { a?: unknown; b?: unknown; why?: unknown };
+  return typeof a === "string" && typeof b === "string" ? { a, b, why: typeof why === "string" ? why : "" } : undefined;
+};
+
+/** Parses structured model output for memory tidying, dropping malformed individual pairs without discarding the batch. */
+export function parseMemoryTidyPairs(structured: unknown): {
+  duplicates: Array<[string, string]>;
+  conflicts: Array<{ a: string; b: string; why: string }>;
+} | null {
+  if (!structured || typeof structured !== "object") return null;
+  const { duplicates, conflicts } = structured as { duplicates?: unknown; conflicts?: unknown };
+  return {
+    duplicates: Array.isArray(duplicates) ? duplicates.filter(isTidyPair) : [],
+    conflicts: Array.isArray(conflicts) ? conflicts.flatMap(one => tidyConflictOf(one) ?? []) : [],
+  };
+}
+
+/** The key of a memory's associated object in object-title answers: its plugin, kind and id. */
+export const memoryObjectKey = (object: { plugin_id: string; kind: string; id: string }): string =>
+  `${object.plugin_id}/${object.kind}:${object.id}`;
+
+/**
+ * What a reader's refusal says about the object: gone, archived or no longer ours to read (the platform's
+ * `actions.subject_unavailable` among them) pauses what rests on it — reversibly, it resumes once readable again;
+ * anything else (a busy or failing service) tells nothing, and nothing changes.
+ */
+const MISSING_EXACT_CODES = new Set([
+  "actions.subject_unavailable",
+  "actions.forbidden",
+  "actions.not_found",
+  "actions.permission_denied",
+]);
+const MISSING_CODE_SUFFIXES = new Set(["not_found", "missing", "deleted", "forbidden", "permission", "permission_denied"]);
+
+export function readerOutcome(code: string): "missing" | "unknown" {
+  if (MISSING_EXACT_CODES.has(code)) return "missing";
+  const suffix = code.slice(code.lastIndexOf(".") + 1);
+  return MISSING_CODE_SUFFIXES.has(suffix) ? "missing" : "unknown";
+}
+
+const UPKEEP_STALE_MS = 26 * 3_600_000;
+
+export interface MemoryUpkeepSlot {
+  key: string;
+  due_at: string;
+}
+
+/**
+ * Where the next daily upkeep goes, in order of preference: one key per local calendar day, so the key always names the
+ * day the upkeep is for. The regular slot is four in the morning local time. When the last upkeep is more than a day old
+ * (Molis Work was not running), a catch-up comes first, soon after `now`, under its own key for that local day.
+ */
+export function memoryUpkeepSlots(after: Date, lastAt: string | undefined, now: Date): MemoryUpkeepSlot[] {
+  const due = new Date(after);
+  due.setHours(4, 0, 0, 0);
+  if (due.getTime() <= after.getTime()) due.setDate(due.getDate() + 1);
+  const regular: MemoryUpkeepSlot = { key: `memory-upkeep:${formatLocalDate(due)}`, due_at: due.toISOString() };
+  if (lastAt !== undefined && !(now.getTime() - Date.parse(lastAt) > UPKEEP_STALE_MS)) return [regular];
+  return [{ key: `memory-upkeep:catch-up:${formatLocalDate(now)}`, due_at: new Date(now.getTime() + 60_000).toISOString() }, regular];
+}
+
+const PENDING_UPKEEP_STATES: ReadonlySet<AgentScheduledTask["state"]> = new Set(["queued", "running", "reconcile-required"]);
+
+export interface QueueMemoryUpkeepInput {
+  schedule: Pick<AgentScheduleCapability, "find" | "enqueue">;
+  kind: string;
+  after: Date;
+  lastAt: string | undefined;
+  now?: Date;
+  current?: string;
+  session(): Promise<string>;
+  assertCurrent(): void;
+}
+
+/**
+ * Queues the next upkeep unless one is already waiting. A slot whose task has finished (done, failed or cancelled), or is
+ * the task now running and asking for its successor (`current`), is passed over for the next one: a failed catch-up falls
+ * back to four o'clock rather than leaving nothing queued.
+ */
+export async function queueMemoryUpkeep(input: QueueMemoryUpkeepInput): Promise<void> {
+  for (const slot of memoryUpkeepSlots(input.after, input.lastAt, input.now ?? new Date())) {
+    const found = input.schedule.find(slot.key);
+    if (found && found.key !== input.current && PENDING_UPKEEP_STATES.has(found.state)) return;
+    if (found) continue;
+    const session_id = await input.session();
+    input.assertCurrent();
+    await input.schedule.enqueue({ key: slot.key, session_id, kind: input.kind, payload: {}, due_at: slot.due_at, max_attempts: 2 });
+    return;
+  }
+}
+
+/** One upkeep task: whether it succeeds or fails, the next one is queued before the task returns or rethrows. */
+export async function runMemoryUpkeepTask(run: () => Promise<unknown>, queueNext: () => Promise<void>, warn: (error: unknown) => void): Promise<void> {
+  try { await run(); }
+  finally { await queueNext().catch(warn); }
 }

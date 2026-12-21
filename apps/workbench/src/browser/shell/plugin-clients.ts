@@ -3,6 +3,7 @@ import { PLATFORM_SURFACE_CLIENT_PATHS } from "@molis-ai/molis-work-ui-host/plat
 import { pluginFrameDeclarations, readClientPluginDirectory } from "../../client-directory.js";
 import { toastFailure } from "../browser-utils.js";
 import type { FramePack, FrameScope } from "../plugin-frame/types.js";
+import { shelfSurfaceBridge } from "../shelf-bridge.js";
 import { setSurfaceState, slowSurface } from "./pane-messages.js";
 import type { DeferredHost, MarketHost, PrepareIntent, Route } from "./ports.js";
 
@@ -13,19 +14,7 @@ type ScopedFrame = FrameScope & {
 type PendingRecord = { placeKey?: string; ask: { signal?: AbortSignal; reply(shown: boolean): void } };
 type PendingSelection = { placeKey?: string; detail: unknown };
 
-interface DeferredState {
-  host: DeferredHost;
-  scope: ScopedFrame;
-  deferredPacks: FramePack[];
-  mounting: WeakMap<HTMLElement, Promise<boolean | FrameScope>>;
-  selections: WeakMap<HTMLElement, PendingSelection>;
-  records: WeakMap<HTMLElement, PendingRecord>;
-  loadPlatformClient: (id: string) => Promise<void>;
-  noted: <T>(root: HTMLElement, pending: Promise<T>) => Promise<T>;
-  frameAssets: (root: HTMLElement) => Promise<typeof globalThis.molisPluginFrames.assets>;
-  releaseRecord: (root: HTMLElement, mounted: boolean) => void;
-  prepare: (root: HTMLElement | null | undefined, request?: PrepareIntent) => Promise<boolean | FrameScope>;
-}
+type PrepareSurface = (root: HTMLElement | null | undefined, request?: PrepareIntent) => Promise<boolean | FrameScope>;
 
 // The same scope waits for a hidden place, opens the grant and owns the frame. A narrow
 // pane can stay hidden indefinitely, without downloading its bundle or reporting failure.
@@ -129,13 +118,13 @@ function createScriptLoader(scope: ScopedFrame) {
     await noted(root, load("/assets/molis-work-plugin-frame.js"));
     return globalThis.molisPluginFrames.assets;
   };
-  return { loadPlatformClient, noted, frameAssets };
+  return [loadPlatformClient, noted, frameAssets] as const;
 }
 
 function bindDeferredObservers(
   scope: FrameScope,
   packs: FramePack[],
-  prepare: DeferredState["prepare"],
+  prepare: PrepareSurface,
   records: WeakMap<HTMLElement, PendingRecord>,
   selections: WeakMap<HTMLElement, PendingSelection>,
   releaseRecord: (root: HTMLElement, mounted: boolean) => void,
@@ -222,12 +211,18 @@ function bindDeferredObservers(
 }
 
 async function mountDeferredSurface(
-  state: DeferredState,
+  host: DeferredHost,
+  scope: ScopedFrame,
+  mounting: WeakMap<HTMLElement, Promise<boolean | FrameScope>>,
+  selections: WeakMap<HTMLElement, PendingSelection>,
+  loader: ReturnType<typeof createScriptLoader>,
+  releaseRecord: (root: HTMLElement, mounted: boolean) => void,
+  prepare: PrepareSurface,
   root: HTMLElement,
   base: NonNullable<ReturnType<typeof resolveSurfaceClient>>,
   mountObject: Exclude<PrepareIntent, string>["mountObject"],
 ): Promise<boolean | FrameScope> {
-  const { host, scope, mounting, selections, loadPlatformClient, noted, frameAssets, releaseRecord, prepare } = state;
+  const [loadPlatformClient, noted, frameAssets] = loader;
   let client: FrameScope | null | undefined;
   try {
     if (base.plugin_id) {
@@ -248,9 +243,12 @@ async function mountDeferredSurface(
         client.assertCurrent();
         setSurfaceState(root, "loading");
       }
+      const surfaceBridge = shelfSurfaceBridge(base.plugin_id);
       const mounted = await globalThis.molisPluginFrames.mount(
         root,
-        mountObject ? { ...host, mountObject } : host,
+        mountObject || surfaceBridge
+          ? { ...host, ...(mountObject && { mountObject }), ...(surfaceBridge && { surfaceBridge }) }
+          : host,
         buildSurfacePack(root, base),
         { scope: client },
       );
@@ -309,7 +307,7 @@ export const createDeferredClients = (host: DeferredHost, deferredPacks: FramePa
   const selections = new WeakMap<HTMLElement, PendingSelection>();
   const records = new WeakMap<HTMLElement, PendingRecord>();
   const scope = host.scope as ScopedFrame;
-  const { loadPlatformClient, noted, frameAssets } = createScriptLoader(scope);
+  const loader = createScriptLoader(scope);
   // A record asked of a framed page that is not mounted yet (`open-record`) is handed to its frame once the frame listens.
   const releaseRecord = (root: HTMLElement, mounted: boolean) => {
     const pending = records.get(root);
@@ -324,7 +322,7 @@ export const createDeferredClients = (host: DeferredHost, deferredPacks: FramePa
     )
       ask.reply(false);
   };
-  const prepare: DeferredState["prepare"] = (root, request = "open") => {
+  const prepare: PrepareSurface = (root, request = "open") => {
     const { intent, mountObject } = typeof request === "string" ? { intent: request } : request;
     if (!root?.isConnected || scope.signal.aborted || (intent === "restore" && root.dataset.uiClientState === "failed"))
       return Promise.resolve(false);
@@ -344,30 +342,26 @@ export const createDeferredClients = (host: DeferredHost, deferredPacks: FramePa
       root.append(template.content);
       template.remove();
     }
-    const pending = mountDeferredSurface(state, root, base, mountObject);
+    const pending = mountDeferredSurface(
+      host, scope, mounting, selections, loader, releaseRecord, prepare, root, base, mountObject,
+    );
     mounting.set(root, pending);
     return pending;
   };
-  const state: DeferredState = {
-    host,
-    scope,
-    deferredPacks,
-    mounting,
-    selections,
-    records,
-    loadPlatformClient,
-    noted,
-    frameAssets,
-    releaseRecord,
-    prepare,
-  };
   bindDeferredObservers(scope, deferredPacks, prepare, records, selections, releaseRecord);
-  return { prepare, loadPlatformClient, frameAssets };
+  return { prepare, loadPlatformClient: loader[0], frameAssets: loader[2] };
 };
 
 export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (source: HTMLElement) => () => void) {
   // Targets declaring a placement_relation are read when the person opens the control, not with every detail.
   const targetReads = new WeakMap<HTMLDetailsElement, AbortController>();
+  const artifactTargetOf = (form: HTMLFormElement) => {
+    const project_id = document.body.dataset.projectId || "";
+    const ref = JSON.parse(form.dataset.artifactReference!);
+    return { project_id, object: { kind: "artifact", id: ref.version_uuid, project_id } };
+  };
+  const showTargetFailure = (status: HTMLElement, error: unknown) =>
+    molisWorkRequest.show(status, error, globalThis.t.text("common.request-client.can-t-do-that-right-now-try-again"));
   document.addEventListener(
     "toggle",
     async (event) => {
@@ -380,9 +374,7 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
       const form = box.querySelector<HTMLFormElement>("[data-artifact-attach-target-form]")!,
         select = box.querySelector("select")!,
         status = box.querySelector<HTMLElement>("[data-artifact-attach-target-status]")!;
-      const projectId = document.body.dataset.projectId || "";
-      const ref = JSON.parse(form.dataset.artifactReference!);
-      const object = { kind: "artifact", id: ref.version_uuid, project_id: projectId };
+      const subject = artifactTargetOf(form);
       const pending: PlacementTargetPage[] = [];
       box.querySelector<HTMLElement>("[data-attach-more]")?.remove();
       const more = document.createElement("button");
@@ -400,7 +392,7 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
           const payload = await molisWorkRequest<{ kinds: PlacementAttachKindView[] }>(
             route("/api/placement/attach-targets"),
             {
-              body: { project_id: projectId, object, ...page },
+              body: { ...subject, ...page },
               signal: lifetime.signal,
               fallback: globalThis.t.text("workbench.attach-target-client.could-not-load-targets"),
             },
@@ -424,11 +416,7 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
         } catch (error) {
           if (lifetime.signal.aborted) return;
           pending.unshift(page);
-          molisWorkRequest.show(
-            status,
-            error,
-            globalThis.t.text("common.request-client.can-t-do-that-right-now-try-again"),
-          );
+          showTargetFailure(status, error);
         } finally {
           more.hidden = !pending.length;
           more.disabled = false;
@@ -451,22 +439,14 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
     button.disabled = true;
     status.textContent = "";
     try {
-      const projectId = document.body.dataset.projectId || "";
-      const ref = JSON.parse(form.dataset.artifactReference!);
-      const target = JSON.parse(chosen);
-      const object = { kind: "artifact", id: ref.version_uuid, project_id: projectId };
       await molisWorkRequest(route("/api/placement/attach"), {
-        body: { project_id: projectId, object, target, mode: "fixed" },
+        body: { ...artifactTargetOf(form), target: JSON.parse(chosen), mode: "fixed" },
         fallback: globalThis.t.text("workbench.attach-target-client.input-was-not-recorded"),
       });
       // The detail reloads so 「被谁引用」 shows the target.
       refresh();
     } catch (error) {
-      molisWorkRequest.show(
-        status,
-        error,
-        globalThis.t.text("common.request-client.can-t-do-that-right-now-try-again"),
-      );
+      showTargetFailure(status, error);
     } finally {
       button.disabled = false;
     }
@@ -475,6 +455,11 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
 
 export function createHandoff(detail: HTMLElement | null | undefined, host: MarketHost) {
   let knownExecutors: ReturnType<typeof host.executors> | null = null;
+  const removeExecutors = (scope: ParentNode | null | undefined, match?: (id: string) => boolean) => {
+    scope?.querySelectorAll<HTMLElement>("[data-artifact-executor]").forEach((button) => {
+      if (!match || match(button.dataset.artifactExecutor!)) button.remove();
+    });
+  };
   const paintHandoff = (fromLiveOffers = false) => {
     const row = detail?.querySelector<HTMLElement>("[data-artifact-handoff]");
     if (!row) return;
@@ -486,12 +471,10 @@ export function createHandoff(detail: HTMLElement | null | undefined, host: Mark
       const unusable = new Set(
         offers.filter((item) => item && item.plugin_id && item.problem).map((item) => item.plugin_id),
       );
-      row.querySelectorAll<HTMLElement>("[data-artifact-executor]").forEach((button) => {
-        if (unusable.has(button.dataset.artifactExecutor!)) button.remove();
-      });
+      removeExecutors(row, (id) => unusable.has(id));
       return;
     }
-    row.querySelectorAll<HTMLElement>("[data-artifact-executor]").forEach((button) => button.remove());
+    removeExecutors(row);
     for (const item of offers) {
       if (!item || !item.plugin_id || item.problem) continue;
       const button = document.createElement("button");
@@ -517,9 +500,7 @@ export function createHandoff(detail: HTMLElement | null | undefined, host: Mark
       came = (event as CustomEvent)?.detail?.came || [];
     if (gone.length) {
       if (Array.isArray(knownExecutors)) knownExecutors = knownExecutors.filter((one) => !gone.includes(one.plugin_id));
-      detail?.querySelectorAll<HTMLElement>("[data-artifact-executor]").forEach((button) => {
-        if (gone.includes(button.dataset.artifactExecutor)) button.remove();
-      });
+      removeExecutors(detail, (id) => gone.includes(id));
     }
     if (came.length) knownExecutors = null;
   });

@@ -10,7 +10,7 @@ import { pageLanguage } from "./appearance.js";
 import { toastFailure } from "../browser-utils.js";
 import type { FrameGestureCheck } from "./interaction-credential.js";
 import { embeddedView } from "./over-frame.js";
-import { createSvgIcon, errorMessage, focusPaneOf, plainRecord, shellTopWindow } from "./port-rpc.js";
+import { createSvgIcon, errorMessage, focusPaneOf, isSafePositiveId, plainRecord, safeBridgeKey, shellTopWindow } from "./port-rpc.js";
 import type { FrameConfig, FrameDown, FrameHost, FramePack, FrameScope, FrameUp } from "./types.js";
 
 /* ─── Declared subject surfaces (BL-458) ─── */
@@ -170,7 +170,7 @@ export function childToolbarActions(scope: FrameScope): {
   };
 }
 
-/* ─── Shell navigation, UI boundary, grant, document binding & shelf relay ─── */
+/* ─── Shell navigation, UI boundary, grant, document binding & surface bridge ─── */
 
 export function readStoredPrefix(prefix: string): FrameConfig["storage"] {
   const storage: FrameConfig["storage"] = { localStorage: {}, sessionStorage: {} };
@@ -309,20 +309,40 @@ function openPlugin(host: FrameHost, surface: unknown, prefix: string, claimRelo
   shell.location.assign(prefix + "/?openSurface=" + encodeURIComponent(surface));
 }
 
-type ShelfEventName = "molis:shelf-refresh" | "molis:shelf-notice";
-export function relayShelfEvents(pluginId: string, scope: FrameScope, port: MessagePort, isReady: () => boolean): () => void {
-  if (pluginId !== "system.shelf") return () => {};
-  const queue: Array<{ name: ShelfEventName; detail: unknown }> = [];
-  const post = (name: ShelfEventName, detail: unknown) => {
-    try { port.postMessage({ type: "shelf-event", name, detail }); } catch { /* ignore uncloneable detail */ }
+export function surfaceBridgeConfig(bridge: FrameHost["surfaceBridge"]): FrameConfig["bridge"] {
+  if (!bridge) return undefined;
+  const globalName = safeBridgeKey(bridge.globalName) ? bridge.globalName : undefined;
+  const methods = globalName && bridge.methods ? Object.keys(bridge.methods).filter(safeBridgeKey) : [];
+  const events = bridge.events ? [...new Set(bridge.events.filter(safeBridgeKey))] : [];
+  return methods.length || events.length ? { globalName, methods, events } : undefined;
+}
+
+export function handleSurfaceBridgeMessage(
+  message: Extract<FrameUp, { type: "bridge" }>,
+  bridge: FrameHost["surfaceBridge"],
+  scope: FrameScope,
+  port: MessagePort,
+): void {
+  const { id, method, args } = message;
+  if (!bridge?.methods || !isSafePositiveId(id) || !Array.isArray(args) || args.length > 4 || !Object.hasOwn(bridge.methods, method)) return;
+  const handler = bridge.methods[method];
+  if (typeof handler !== "function") return;
+  void Promise.resolve().then(() => handler(...args)).catch(() => null)
+    .then(value => { if (scope.alive) port.postMessage({ type: "bridge-result", id, value } satisfies FrameDown); });
+}
+
+export function relayFrameEvents(events: readonly string[] | undefined, scope: FrameScope, port: MessagePort, isReady: () => boolean): () => void {
+  if (!events?.length) return () => {};
+  const queue: Array<{ name: string; detail: unknown }> = [];
+  const post = (name: string, detail: unknown) => {
+    try { port.postMessage({ type: "bridge-event", name, detail } satisfies FrameDown); } catch { /* ignore uncloneable detail */ }
   };
-  const relay = (name: ShelfEventName) => (event: Event) => {
+  const relay = (name: string) => (event: Event) => {
     const detail = (event as CustomEvent).detail ?? null;
     if (!isReady()) { if (queue.length < 64) queue.push({ name, detail }); }
     else if (scope.alive) post(name, detail);
   };
-  scope.listen(window, "molis:shelf-refresh", relay("molis:shelf-refresh"));
-  scope.listen(window, "molis:shelf-notice", relay("molis:shelf-notice"));
+  for (const name of new Set(events)) scope.listen(window, name, relay(name));
   return () => { while (queue.length && scope.alive) { const next = queue.shift()!; post(next.name, next.detail); } };
 }
 

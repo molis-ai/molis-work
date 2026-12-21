@@ -19,12 +19,11 @@ import { quotedFrom } from "../horizontal/memory/dist/spoken.js";
 import { formationPending } from "../horizontal/memory/dist/formation.js";
 import { pathPattern } from "../horizontal/knowledge/dist/glob.js";
 import { characterNativeExecution } from "../apps/local-host/dist/character-native-execution.js";
-import { readerOutcome } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { addFollowUpInput, addRuleInput, roleInput } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
 import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RULE_ACTIONS } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
 import { assistantSettingActions } from "../apps/local-host/dist/assistant/assistant-setting-records.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MemoryService } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, readerOutcome } from "@molis-ai/molis-work-service-memory";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 
 test("P1-25: surface review localizes IRREVERSIBLE warnings and accepts negative drag/hover coordinates", async () => {

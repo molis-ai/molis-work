@@ -23,7 +23,7 @@ import { childModal } from "./over-frame.js";
 import { childPackageInstall } from "./package-install.js";
 import { childToolbarActions } from "./parent-shell.js";
 import { childIntake, childMaterialsPicker, childSkillPicks, childWorkspaces } from "./pickers.js";
-import { createSvgIcon } from "./port-rpc.js";
+import { createSvgIcon, safeBridgeKey } from "./port-rpc.js";
 import { childProjectReview } from "./review-permission.js";
 import { childReviews } from "./review-slots.js";
 import { frameBoardFollower, frameRealtime, frameRunFollower, pageEventSource } from "./streams.js";
@@ -116,16 +116,17 @@ function startStaticChild(port: MessagePort, config: FrameConfig, settingsSlot: 
   send({ type: "ready" });
 }
 
-function installShelfSettingsBridge(scope: FrameScope, send: (message: FrameUp) => void) {
-  const shelfCalls = new Map<number, (value: unknown) => void>();
-  let shelfSeq = 0;
-  globalThis.molisShelfSettingsBridge = {
-    invoke: name => new Promise(resolve => { const id = ++shelfSeq; shelfCalls.set(id, resolve); send({ type: "shelf-settings-invoke", id, name }); }),
-    refreshPreferences: () => new Promise<void>(resolve => { const id = ++shelfSeq; shelfCalls.set(id, () => resolve()); send({ type: "shelf-settings-refresh-prefs", id }); }),
-    notifyRefresh: () => send({ type: "shelf-settings-notify" }),
-  };
-  scope.own(() => { for (const resolve of shelfCalls.values()) resolve(null); shelfCalls.clear(); globalThis.molisShelfSettingsBridge = undefined; });
-  return shelfCalls;
+function installSurfaceBridge(bridge: FrameConfig["bridge"], scope: FrameScope, send: (message: FrameUp) => void) {
+  const calls = new Map<number, (value: unknown) => void>();
+  const globalName = bridge?.globalName, methods = bridge?.methods?.filter(safeBridgeKey);
+  if (!safeBridgeKey(globalName) || !methods?.length) return calls;
+  let seq = 0;
+  const api: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
+  for (const method of methods) api[method] = (...args) => new Promise(resolve => { const id = ++seq; calls.set(id, resolve); send({ type: "bridge", id, method, args }); });
+  const globals = globalThis as Record<string, unknown>;
+  globals[globalName] = api;
+  scope.own(() => { for (const resolve of calls.values()) resolve(null); calls.clear(); if (globals[globalName] === api) globals[globalName] = undefined; });
+  return calls;
 }
 
 function bindChildReadingsAndFocus(scope: FrameScope, side: boolean, send: (message: FrameUp) => void) {
@@ -166,7 +167,7 @@ function bindChildMessages(ctx: {
   refresh: ReturnType<typeof createRefreshHandlers>; updateAppearance: ReturnType<typeof frameAppearance>;
   focus: ReturnType<typeof bindChildReadingsAndFocus>; select: ReturnType<typeof pageSelection>;
   records: ReturnType<typeof childOpenRecords>; toolbarActions: ReturnType<typeof childToolbarActions>;
-  shelfCalls: Map<number, (value: unknown) => void>; undos: Map<string, () => void>;
+  bridgeCalls: Map<number, (value: unknown) => void>; bridgeEvents: ReadonlySet<string>; undos: Map<string, () => void>;
   syncStorage: ReturnType<typeof bindStorage>;
   setItemTab: (tab: FrameConfig["itemTab"]) => void; getItemTab: () => FrameConfig["itemTab"];
   setPlaceKey: (key: string) => void; getPlaceKey: () => string;
@@ -205,12 +206,13 @@ function bindChildMessages(ctx: {
     else if (message.type === "locate-text") ctx.records.locate(message);
     else if (message.type === "collapse") collapsePage(root);
     else if (message.type === "model-ready") document.dispatchEvent(new CustomEvent("molis-work:model-ready"));
-    else if (message.type === "shelf-event") {
-      const init = message.detail !== null && message.detail !== undefined ? { detail: message.detail } : undefined;
-      if (message.name === "molis:shelf-refresh") window.dispatchEvent(new CustomEvent("molis:shelf-refresh", init));
-      else if (message.name === "molis:shelf-notice") window.dispatchEvent(new CustomEvent("molis:shelf-notice", init));
-    } else if (message.type === "shelf-settings-result") {
-      const done = ctx.shelfCalls.get(message.id); if (done) { ctx.shelfCalls.delete(message.id); done(message.value); }
+    else if (message.type === "bridge-event") {
+      if (ctx.bridgeEvents.has(message.name)) {
+        const init = message.detail !== null && message.detail !== undefined ? { detail: message.detail } : undefined;
+        window.dispatchEvent(new CustomEvent(message.name, init));
+      }
+    } else if (message.type === "bridge-result") {
+      const done = ctx.bridgeCalls.get(message.id); if (done) { ctx.bridgeCalls.delete(message.id); done(message.value); }
     } else if (message.type === "own-url-changed") ctx.onOwnUrl(message.pathname, message.hash);
     else if (message.type === "side-reading-back") { const back = focus.readings.get(message.reading); focus.readings.delete(message.reading); back?.(); }
     else if (message.type === "toast-undo") { const undo = ctx.undos.get(message.token); ctx.undos.delete(message.token); undo?.(); }
@@ -318,7 +320,8 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   const ui = globalThis.molisFrameUi(), scope = ui.mountPluginClient(document.body);
   if (!scope) throw new Error("Cannot mount plugin document");
   const credentials = installChildInteractionWallet(port, scope, { claimSecret: config.interactionClaimSecret });
-  const shelfCalls = config.pluginId === "system.shelf" && settingsSlot ? installShelfSettingsBridge(scope, send) : new Map<number, (value: unknown) => void>();
+  const bridgeCalls = installSurfaceBridge(config.bridge, scope, send);
+  const bridgeEvents = new Set(config.bridge?.events ?? []);
   const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
   childComposer(port, scope, config.bar, credentials.take);
   childIntake(port, scope, credentials.take); childMaterialsPicker(port, scope, credentials.take); childSkillPicks(port, scope, credentials.take);
@@ -361,7 +364,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   const focus = bindChildReadingsAndFocus(scope, config.side, send);
   const canTakeCharacterRun = !config.side && !settingsSlot;
   bindChildMessages({
-    port, scope, root, config, canTakeCharacterRun, refresh, updateAppearance, focus, select, records, toolbarActions, shelfCalls, undos, syncStorage,
+    port, scope, root, config, canTakeCharacterRun, refresh, updateAppearance, focus, select, records, toolbarActions, bridgeCalls, bridgeEvents, undos, syncStorage,
     setItemTab: tab => { itemTab = tab; }, getItemTab: () => itemTab, setPlaceKey: key => { placeKey = key; }, getPlaceKey: () => placeKey,
     onOwnUrl: (p, h) => { ownPathname = p; ownHash = h; for (const listener of [...ownUrlListeners]) listener({ pathname: ownPathname, hash: ownHash }); },
   });

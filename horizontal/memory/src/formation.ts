@@ -1,4 +1,8 @@
-import type { AgentMemoryFormationResult, AgentMemorySourceRef, AgentMemorySourceSnapshot } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isDeepStrictEqual } from "node:util";
+import type {
+  AgentMemoryExtractionDraft, AgentMemoryExtractionRequest, AgentMemoryFormationResult,
+  AgentMemorySourceRef, AgentMemorySourceSnapshot,
+} from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   MEMORY_KINDS, type MemoryApplies, type MemoryBasis, type MemoryCandidate, type MemoryCandidateRecord,
   type MemoryEvidenceInput, type MemoryKind, type MemoryLedgerPort, type MemoryMetaRecord, type MemoryPrefs,
@@ -348,4 +352,111 @@ export function createMemoryLearning(ports: LearningPorts) {
       return { learned, formation };
     },
   };
+}
+
+/* ---- Pure extraction target preparation & draft projection ---- */
+
+/** One structured extraction draft returned by a model before mapping back to SDK slots and canonical sources. */
+export interface MemoryExtractionModelDraft {
+  slot_id: string;
+  text: string;
+  applies_when?: { task: string };
+  suggested_basis: "explicit" | "inferred";
+  evidence: Array<{ source_id: string; quote: string }>;
+}
+
+/** Compact model-facing extraction payload alongside the destination-alias-to-SDK-slot queue. */
+export interface PreparedMemoryExtraction {
+  slots: Map<string, AgentMemoryExtractionRequest["slots"][number][]>;
+  payload: {
+    work_title: string | null;
+    sources: Array<{ id: string; text: string }>;
+    existing?: Array<Omit<NonNullable<AgentMemoryExtractionRequest["context"]>["existing"][number], "memory_id" | "version"> & { id: string }>;
+    pending?: Array<{ id: string; scope: string; kind: string; text: string; work_title?: string | null }>;
+    destinations: Array<{ scope: string; replacement?: string; task?: string; slots: Record<string, string> }>;
+  };
+}
+
+/**
+ * Compresses SDK formation slots into one short ID per `(scope, replacement, task)` destination and kind
+ * (BL-1073), alongside short `s*`/`m*`/`p*` aliases for sources, existing memories and pending suggestions.
+ */
+export function prepareMemoryExtraction(
+  input: Pick<AgentMemoryExtractionRequest, "slots" | "sources" | "context">,
+): PreparedMemoryExtraction {
+  const slots = new Map<string, AgentMemoryExtractionRequest["slots"][number][]>();
+  const memories = new Map(input.context?.existing.map((entry, index) => [entry.memory_id, `m${index}`]));
+  const destinations = new Map<string, { scope: string; replacement?: string; task?: string; slots: Record<string, string> }>();
+  for (const slot of input.slots) {
+    const target = slot.replacement?.memory_id, task = slot.meta.applies_when?.task;
+    if (target && !memories.has(target)) memories.set(target, `m${memories.size}`);
+    const key = JSON.stringify([slot.scope, target ?? null, task ?? null]);
+    const group = destinations.get(key) ?? {
+      scope: slot.scope,
+      ...(target ? { replacement: memories.get(target)! } : {}),
+      ...(task === undefined ? {} : { task }),
+      slots: {},
+    };
+    const id = group.slots[slot.meta.kind!] ??= `d${slots.size}`;
+    slots.set(id, [...slots.get(id) ?? [], slot]);
+    destinations.set(key, group);
+  }
+  const existing = input.context?.existing ?? [], pending = input.context?.pending ?? [];
+  return {
+    slots,
+    payload: {
+      work_title: input.context?.work_title ?? null,
+      sources: input.sources.map((source, index) => ({ id: `s${index}`, text: source.text })),
+      ...(existing.length ? { existing: existing.map(({ memory_id, version: _version, ...entry }) => ({ id: memories.get(memory_id)!, ...entry })) } : {}),
+      ...(pending.length ? { pending: pending.map(({ scope, kind, text, work_title }, index) =>
+        ({ id: `p${index}`, scope, kind, text, ...(work_title === undefined ? {} : { work_title }) })) } : {}),
+      destinations: [...destinations.values()],
+    },
+  };
+}
+
+/**
+ * Projects validated model extraction drafts back onto SDK slots and source references, deduplicates non-replay
+ * new drafts against existing memories and matching pending suggestions, and places replacements last (D-18) so a
+ * refused replacement never aborts earlier new suggestions.
+ */
+export function projectMemoryExtractionDrafts(
+  input: Pick<AgentMemoryExtractionRequest, "slots" | "sources" | "context">,
+  slots: ReadonlyMap<string, readonly AgentMemoryExtractionRequest["slots"][number][]>,
+  drafts: readonly MemoryExtractionModelDraft[],
+): AgentMemoryExtractionDraft[] {
+  const sources = new Map(input.sources.map((source, index) => [`s${index}`, source]));
+  const taken = new Map<string, number>();
+  const slotFor = (id: string): string | undefined => {
+    const index = taken.get(id) ?? 0, slot = slots.get(id)?.[index];
+    if (!slot) return undefined;
+    taken.set(id, index + 1);
+    return slot.id;
+  };
+  const projected: AgentMemoryExtractionDraft[] = drafts.flatMap(draft => {
+    if (!draft.evidence.every(evidence => sources.has(evidence.source_id))) return [];
+    const slot_id = slotFor(draft.slot_id);
+    return slot_id ? [{
+      slot_id,
+      text: draft.text,
+      ...(draft.applies_when?.task.trim() ? { applies_when: { task: draft.applies_when.task } } : {}),
+      suggested_basis: draft.suggested_basis,
+      evidence: draft.evidence.map(evidence => {
+        const source = sources.get(evidence.source_id)!;
+        return { source: { event_id: source.event_id, version: source.version }, quote: evidence.quote };
+      }),
+    }] : [];
+  }).filter(draft => {
+    const slot = input.slots.find(entry => entry.id === draft.slot_id)!;
+    if (input.context?.replaying || slot.replacement) return true;
+    if (input.context?.existing.some(entry => entry.scope === slot.scope && sameWords(entry.text, draft.text))) return false;
+    const applies = { ...slot.meta.applies_when, ...draft.applies_when };
+    return !input.context?.pending.some(entry => entry.scope === slot.scope && entry.kind === slot.meta.kind
+      && sameText(entry.text, draft.text) && isDeepStrictEqual(entry.applies ?? {}, applies)
+      && entry.sources?.length && draft.evidence.every(evidence => entry.sources!.some(source =>
+        source.event_id === evidence.source.event_id && source.version === evidence.source.version)));
+  });
+  const replaces = (draft: AgentMemoryExtractionDraft) => input.slots.find(slot => slot.id === draft.slot_id)!.replacement ? 1 : 0;
+  projected.sort((a, b) => replaces(a) - replaces(b));
+  return projected;
 }

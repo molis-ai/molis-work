@@ -19,9 +19,9 @@ import { embeddedView, pageEmbeds, pageModal } from "./over-frame.js";
 import { pagePackageInstall } from "./package-install.js";
 import {
   bindFrameDocument, claimShellRefresh, codePageFiles, createPluginFrame, frameAssistantContext,
-  frameUi, matchesDeclaredRoute, navigate, openFrameGrant, ownItemTab, ownProjectRouteUrl,
-  pageToolbarActions, readShellPluginTitles, readStoredPrefix, relayShelfEvents,
-  sanitizeFrameToastOptions, saveSetting, subjectSurfaces, trustedMount, writeFrameStorage,
+  frameUi, handleSurfaceBridgeMessage, matchesDeclaredRoute, navigate, openFrameGrant, ownItemTab, ownProjectRouteUrl,
+  pageToolbarActions, readShellPluginTitles, readStoredPrefix, relayFrameEvents,
+  sanitizeFrameToastOptions, saveSetting, subjectSurfaces, surfaceBridgeConfig, trustedMount, writeFrameStorage,
 } from "./parent-shell.js";
 import { pageComposerSourcePicker, pageIntake, pageMaterialsPicker, pageSkillPicks, pageWorkspaces } from "./pickers.js";
 import { focusPaneOf } from "./port-rpc.js";
@@ -42,7 +42,7 @@ function taskMessages(
 ) {
   const open = pageTaskFloat({ root, frame, scope, port, pageId, route, mount: (child, context) => {
     const fresh = { ...pack }; delete fresh.authorization;
-    return mountFrame(child, { ...host, side: false }, fresh, { task: context });
+    return mountFrame(child, { ...host, side: false, surfaceBridge: undefined }, fresh, { task: context });
   } });
   return (message: FrameUp) => {
     if (message.type === "task-close") { task?.close(); return true; }
@@ -120,7 +120,7 @@ interface MessageRouterDeps {
   setChildSubscribed: (active: boolean) => void;
   takePasted: (value: string | null) => void; getPasted: () => string | null;
   claimReload: () => boolean; settleSlow: () => void; fail: (error: Error) => void;
-  readyResolve: () => void; state: () => void; flushShelf: () => void;
+  readyResolve: () => void; state: () => void; flushBridge: () => void;
   handlers: {
     contextMessage: ReturnType<typeof frameContext>; characterRun: ReturnType<typeof pageCharacterRun>;
     toolbar: ReturnType<typeof pageToolbarActions>; drafts: ReturnType<typeof pageDrafts>;
@@ -174,23 +174,8 @@ function handleEarlyFrameMessage(message: FrameUp, d: MessageRouterDeps): boolea
   }
   if (transition.preparing && !["draft", "storage", "fetch", "abort", "pull", "ready", "context-placement-flushed"].includes(message.type)) return true;
   if (message.type === "interaction-claim") { d.handlers.interactionGate.onClaim(message.secret, message.claimId); return true; }
-  if (message.type === "shelf-settings-invoke") {
-    if (d.pack.plugin_id === "system.shelf" && d.settingsSlot && (message.name === "shelf_hotkey_status" || message.name === "shelf_setup_status")) {
-      const invoke = (globalThis as typeof globalThis & { __TAURI__?: { core?: { invoke?: (name: string, payload?: unknown) => Promise<unknown> } } }).__TAURI__?.core?.invoke;
-      void (typeof invoke === "function" ? invoke(message.name) : Promise.resolve(null)).catch(() => null)
-        .then(value => { if (scope.alive) port.postMessage({ type: "shelf-settings-result", id: message.id, value } satisfies FrameDown); });
-    }
-    return true;
-  }
-  if (message.type === "shelf-settings-refresh-prefs") {
-    if (d.pack.plugin_id === "system.shelf" && d.settingsSlot) {
-      void Promise.resolve(globalThis.molisWorkRefreshShelfPreferences?.()).catch(() => undefined)
-        .then(() => { if (scope.alive) port.postMessage({ type: "shelf-settings-result", id: message.id, value: true } satisfies FrameDown); });
-    }
-    return true;
-  }
-  if (message.type === "shelf-settings-notify") {
-    if (d.pack.plugin_id === "system.shelf" && d.settingsSlot) window.dispatchEvent(new CustomEvent("molis:shelf-refresh"));
+  if (message.type === "bridge") {
+    handleSurfaceBridgeMessage(message, d.staticFrame ? undefined : d.host.surfaceBridge, scope, port);
     return true;
   }
   return false;
@@ -317,7 +302,7 @@ function dispatchFrameUiEffect(message: FrameUp, d: MessageRouterDeps): void {
       if (own) setSurfaceState(root, "ready");
       const sideRoot = root.closest<HTMLElement>("[data-side-view-root]");
       if (sideRoot) { sideRoot.inert = false; sideRoot.removeAttribute("aria-busy"); }
-      root.removeAttribute("data-deferred-surface"); h.toolbar.enable(); d.state(); h.navigation.focus(); d.flushShelf(); d.readyResolve();
+      root.removeAttribute("data-deferred-surface"); h.toolbar.enable(); d.state(); h.navigation.focus(); d.flushBridge(); d.readyResolve();
     } else if (message.type === "failed") d.fail(new Error(message.message));
     else if (message.type === "ui") frameUi(host, pack, message, route(""), ownItemTab(root, pack)?.tabId, root, d.claimReload, port, scope, h.interactionGate.consume);
     else if (message.type === "link") {
@@ -486,7 +471,8 @@ export async function mountFrame(
     scope.whenVisible(() => { state(); handlers.navigation.focus(); return state; });
     const fail = (error: Error) => { settleSlow(); if (own) setSurfaceState(root, "failed"); readyReject(error); };
     const project = (data: UiPageData) => { handlers.assets.project(data); return handlers.connectionSlot.project(data); };
-    const flushShelf = relayShelfEvents(pack.plugin_id, scope, port, () => childReady);
+    const bridge = surfaceBridgeConfig(staticFrame ? undefined : host.surfaceBridge);
+    const flushBridge = relayFrameEvents(bridge?.events, scope, port, () => childReady);
     port.onmessage = createFrameMessageRouter({
       root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame, settingsSlot, pageRoutes, editor,
       transition, visible: environment.visible, own, flushes, draftWork, pageReads, project,
@@ -495,13 +481,14 @@ export async function mountFrame(
       setChildExpanded: value => { childExpanded = value; }, setChildSubscribed,
       takePasted: v => { pasted = v; }, getPasted: () => pasted,
       claimReload: () => { if (!claimShellRefresh(grant.storage_scope, shellRefreshed)) return false; shellRefreshed = true; return true; },
-      settleSlow, fail, readyResolve, state, flushShelf, handlers,
+      settleSlow, fail, readyResolve, state, flushBridge, handlers,
     }, slot);
     setupFrameStorageSync(staticFrame, storagePrefix, scope, port);
     setupFrameFocusAndSelection(root, frame, pack, scope, port, environment.visible, state, () => stateChanges.takeRecords(), placeKey, () => childExpanded);
     bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, code.module, content, code.style), channel.port2, async () => ({
       initial: content?.query ? project(await readFrameData(root, route, grant.page_id, businessScope, { input: content.request })) : content?.initial,
       ...(staticFrame ? { static: true, settingsForm: editor?.form } : {}),
+      ...(bridge ? { bridge } : {}),
       interactionClaimSecret: handlers.interactionGate.claimSecret,
       teamDrafts: grant.team_drafts, realtime: grant.realtime, mount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),
       search: slot ? "" : location.search, origin: location.origin, pluginId: pack.plugin_id, bundle: pack.bundle, surface: pack.id,

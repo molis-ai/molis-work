@@ -14,6 +14,14 @@ export {
 } from "./preferences.js";
 export { sameText, sameWords, looksLikeInstruction } from "./text.js";
 export { DO_NOT_REMEMBER, quotedFrom, theirMessage, theirWords } from "./spoken.js";
+export {
+  prepareMemoryExtraction, projectMemoryExtractionDrafts,
+  type MemoryExtractionModelDraft, type PreparedMemoryExtraction,
+} from "./formation.js";
+export {
+  memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask,
+  type MemoryUpkeepSlot, type QueueMemoryUpkeepInput,
+} from "./upkeep.js";
 export type { MemoryPageLimits } from "./scope-commands.js";
 export {
   parseMemoryForgetting, serializeMemoryForgetting, mergeMemoryForgetting, inspectMemoryForgetting,

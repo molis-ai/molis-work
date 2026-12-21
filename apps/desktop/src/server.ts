@@ -3,13 +3,9 @@ import { resolve, join } from "node:path";
 import { parseArgs } from "node:util";
 import type { ActionClient, ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  openServerDatabase,
-  transaction,
-  Identity,
-  ServerEvents,
+  createLocalCollabService,
   ContinuityService,
   startServer,
-  createImDomain,
   memberClientId,
   CONTINUITY_BASE_ACTIONS,
   type ProjectScope,
@@ -66,9 +62,9 @@ export async function runServer(args: string[], ports: ServerCompositionPorts): 
     const command = positionals[0] ?? "help";
     if (command === "members") {
       if (!values.state) throw Error("members requires --state");
-      const storage = openServerDatabase(resolve(values.state));
-      try { await writeOutput(JSON.stringify(new Identity(storage.db).memberAccess(), null, 2) + "\n"); }
-      finally { storage.close(); }
+      const collab = createLocalCollabService({ directory: resolve(values.state) });
+      try { await writeOutput(JSON.stringify(collab.identity.memberAccess(), null, 2) + "\n"); }
+      finally { collab.close(); }
     } else if (command === "restore") {
       if (!values.bundle || !values.destination) throw Error("restore requires --bundle and --destination");
       await writeOutput(JSON.stringify(await restoreWorkAssets(JSON.parse(await readFile(resolve(values.bundle), "utf8")), resolve(values.destination)), null, 2) + "\n");
@@ -92,13 +88,11 @@ export async function runServer(args: string[], ports: ServerCompositionPorts): 
       const tls = values.cert && values.key ? { cert: await readFile(resolve(values.cert), "utf8"), key: await readFile(resolve(values.key), "utf8") } : undefined;
       const state = resolve(values.state);
       await mkdir(state, { recursive: true, mode: 0o700 });
-      const storage = openServerDatabase(state);
-      let transport: Awaited<ReturnType<typeof startServer>> | undefined;
-      try {
-        const identity = new Identity(storage.db), events = new ServerEvents(storage.db);
-        const continuityActions = ports.continuityActions ?? CONTINUITY_BASE_ACTIONS;
-        const hostHome = resolve(values["host-home"]);
-        const continuity = new ContinuityService(storage.db, identity, events, ({ projectId, memberId, validate, signal }) => {
+      const continuityActions = ports.continuityActions ?? CONTINUITY_BASE_ACTIONS;
+      const hostHome = resolve(values["host-home"]);
+      const collab = createLocalCollabService({
+        directory: state,
+        actions: ({ projectId, memberId, validate, signal }) => {
           const clientId = memberClientId(memberId);
           return {
             client: createActionGatewayClient({ url: values["host-url"] ?? ports.homeHostUrl(hostHome), homeDirectory: hostHome, clientId, projectId }),
@@ -107,7 +101,11 @@ export async function runServer(args: string[], ports: ServerCompositionPorts): 
               permissions: [], allowed_actions: continuityActions, validate_authority: validate, signal,
             },
           };
-        });
+        },
+      });
+      let transport: Awaited<ReturnType<typeof startServer>> | undefined;
+      try {
+        const { identity, continuity } = collab;
         const ownerFile = join(state, "owner.json");
         let owner: { id: string; display_name: string };
         try {
@@ -118,7 +116,7 @@ export async function runServer(args: string[], ports: ServerCompositionPorts): 
           owner = identity.createMember(values.name ?? "Owner");
           await writeFile(ownerFile, JSON.stringify(owner), { mode: 0o600, flag: "wx" });
         }
-        transaction(storage.db, () => {
+        collab.transaction(() => {
           const allowed = new Set<string>();
           for (const project of configuredProjects) {
             continuity.registerProject(project as ProjectScope, owner.id);
@@ -131,7 +129,7 @@ export async function runServer(args: string[], ports: ServerCompositionPorts): 
         const bootstrap = identity.code("bootstrap", owner.id);
         await writeFile(join(state, "connect.json"), JSON.stringify(bootstrap, null, 2), { mode: 0o600 });
         const running = await startServer({
-          pageLocale: ports.pageLocale, identity, continuity, events, im: createImDomain({ db: storage.db, identity, events }),
+          pageLocale: ports.pageLocale, ...collab.serverOptions(),
           port: listenPort, hostname: values.hostname, publicOrigin: values.origin, tls,
         });
         transport = running;
@@ -148,7 +146,7 @@ export async function runServer(args: string[], ports: ServerCompositionPorts): 
           let exitCode = 0;
           try { await running.close(); }
           catch (error) { exitCode = 1; diagnostics.error("shutdown_failed", error, { phase: "transport" }); }
-          try { storage.close(); }
+          try { collab.close(); }
           catch (error) { exitCode = 1; diagnostics.error("shutdown_failed", error, { phase: "storage" }); }
           process.exit(exitCode);
         };
@@ -156,7 +154,7 @@ export async function runServer(args: string[], ports: ServerCompositionPorts): 
         process.on("SIGTERM", () => close("SIGTERM"));
         return "serving";
       } catch (error) {
-        try { await transport?.close(); } finally { storage.close(); }
+        try { await transport?.close(); } finally { collab.close(); }
         throw error;
       }
     } else {

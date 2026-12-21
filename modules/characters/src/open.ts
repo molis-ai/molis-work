@@ -127,8 +127,8 @@ CREATE TABLE IF NOT EXISTS character_adoptions (
 /** Current personal originals, project memberships, native runs and sync records in `home/home.db` (`SLIM-05`). */
 export const CHARACTERS_STORE_BASELINE: SqliteBaseline = { version: 1, schema: CHARACTERS_SCHEMA };
 
-/** What opens the Characters store: its tables for the Host's list, and one way in for each use. */
-export interface CharactersStore {
+/** What opens the Characters service: its tables for the Host's list, and one way in for each use. */
+export interface CharactersOwner {
   readonly tables: HomeTables;
   /** The person's current original roles and their project memberships. */
   open(homeDirectory: string, actorId: string): { service: CharactersService; close(): void };
@@ -142,7 +142,7 @@ export interface CharactersStore {
  * The Host makes the store once, with the keeper of the roles' instructions (`openTexts`): their text is the person's own prompt, kept in the same
  * file beside these tables, so a role and its text are saved, synced and forgotten in one transaction.
  */
-export function createCharactersStore(openTexts: OpenOwnPromptTexts): CharactersStore {
+export function createCharactersOwner(openTexts: OpenOwnPromptTexts): CharactersOwner {
   const textsOn = (db: Parameters<OpenOwnPromptTexts>[0]) => openTexts(db, CHARACTER_TEXTS_OWNER);
   const tables: HomeTables = {
     block: "home",

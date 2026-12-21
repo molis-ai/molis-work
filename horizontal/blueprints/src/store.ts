@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import type { SQLInputValue, SQLOutputValue } from "node:sqlite";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Blueprint, BlueprintPart } from "@molis-ai/molis-work-contracts/platform/blueprints";
@@ -9,7 +8,7 @@ import { blueprintsErrors, type BlueprintAdoptionPreviewResult, type BlueprintAp
   type BlueprintDraftSaveInput, type BlueprintDraftSnapshot, type BlueprintLibraryInput, type BlueprintLibraryPageInput, type BlueprintLibraryResult, type BlueprintOwnerReceipt, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { canonicalJsonText, inspectBlueprint, readFields } from "@molis-ai/molis-work-plugin-sdk";
 import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { homeSqlitePath, openHomeBlockDatabase, readKeysetPage, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { openHomeBlockDatabase, readKeysetPage, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { personalConfigJournal, personalConfigReplica, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 
 const namespace = "personal_blueprints";
@@ -338,10 +337,5 @@ export class AdoptionStore {
       if (row.undo_request === request && row.undo_operation !== op) throw blueprintsErrors.step_conflict("Request ID reused for another operation", { key: "common.error.conflict" });
       db.prepare("UPDATE adoptions SET undo_operation=?, undo_request=? WHERE adoption_id=?").run(op, request, adoptionId);
     });
-  }
-
-  clearProject(projectId: string): void {
-    if (!existsSync(homeSqlitePath(this.home, BLUEPRINTS_STORE))) return;
-    this.transaction(db => forgetBlueprintsProject(db, projectId));
   }
 }

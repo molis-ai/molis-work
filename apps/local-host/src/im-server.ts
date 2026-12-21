@@ -4,8 +4,8 @@ import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/pl
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
-  ContinuityService, createImDomain, createServerRequestHandler, Identity, ImError, openServerDatabase,
-  ServerEvents, type ImRequest, type ImSession, type ServerOptions,
+  createLocalCollabService, createServerRequestHandler, ImError,
+  type ContinuityService, type Identity, type ImDomain, type ImRequest, type ImSession, type ServerOptions,
 } from "@molis-ai/molis-work-module-local-collab";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { CloudImClient } from "./cloud-im-client.js";
@@ -35,7 +35,6 @@ type DiscussionIntent = {
   correction?: NonNullable<ReturnType<typeof positionCorrection>>;
   recovery?: ReturnType<typeof positionRecovery>;
 };
-type ImDomain = ReturnType<typeof createImDomain>;
 
 const imErrors = defineErrorCodes("im", { stopping: "unavailable" });
 const serverErrors = defineErrorCodes("im.server", { host_denied: "forbidden", catalog_unavailable: "internal" });
@@ -188,27 +187,16 @@ export function createLocalImServer(
 
   function initialize() {
     // The standalone launcher takes an explicit --state; use this directory to share state.
-    const storage = openServerDatabase(join(homeDirectory, DISCUSSION_HOME_STORE.path));
-    try {
-      const identity = new Identity(storage.db), events = new ServerEvents(storage.db);
-      const unlisten = events.onNotify(() => platformChanged(homeDirectory, "discussion"));
-      const continuity = new ContinuityService(storage.db, identity, events, () => {
+    const collab = createLocalCollabService({
+      directory: join(homeDirectory, DISCUSSION_HOME_STORE.path),
+      actions: () => {
         throw new Error("The local IM mount does not expose project continuity actions");
-      });
-      return {
-        storage,
-        events,
-        unlisten,
-        identity,
-        continuity,
-        options: {
-          identity,
-          events,
-          continuity,
-          im: createImDomain({ db: storage.db, identity, events }),
-        },
-      };
-    } catch (error) { storage.close(); throw error; }
+      },
+    });
+    try {
+      const unlisten = collab.events.onNotify(() => platformChanged(homeDirectory, "discussion"));
+      return { collab, unlisten, options: collab.serverOptions() };
+    } catch (error) { collab.close(); throw error; }
   }
 
   return {
@@ -252,19 +240,19 @@ export function createLocalImServer(
             return true;
           }
           if (!project) throw new ActionError("actions.forbidden", "Discussion project not found", { text_key: "common.error.not-found" });
-          let session = current.identity.session(request);
-          const stored = current.continuity.projectOwner(project.id);
+          let session = current.collab.identity.session(request);
+          const stored = current.collab.continuity.projectOwner(project.id);
           // Possession of the host control token authorizes this local operator.
           // The persisted project owner is the authority; no browser-supplied ID/name is accepted.
           if (!session?.member_id && stored) {
-            const { code } = current.identity.code("bootstrap", stored.id);
-            session = current.identity.connect({ code, display_name: stored.display_name, device_label: readWorkbenchText("workbench.discussion.local-device-label") }, request, response, false);
+            const { code } = current.collab.identity.code("bootstrap", stored.id);
+            session = current.collab.identity.connect({ code, display_name: stored.display_name, device_label: readWorkbenchText("workbench.discussion.local-device-label") }, request, response, false);
           }
           if (session?.member_id) {
-            const member = current.identity.requireMember(session);
-            if (!stored) current.continuity.registerProject({ id: project.id, title: project.title, item_ids: [], artifacts: [] }, member.id);
-            current.identity.access(session, project.id);
-            if (stored) current.continuity.syncProjectTitle(project);
+            const member = current.collab.identity.requireMember(session);
+            if (!stored) current.collab.continuity.registerProject({ id: project.id, title: project.title, item_ids: [], artifacts: [] }, member.id);
+            current.collab.identity.access(session, project.id);
+            if (stored) current.collab.continuity.syncProjectTitle(project);
           }
           // A new project without an owner still needs the normal name form.
           response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
@@ -282,7 +270,7 @@ export function createLocalImServer(
         ...current.options,
         im: {
           ...im,
-          handleImRequest: input => discussionSurfaces(localHost, projectFor, current.identity, current.continuity, im, authenticated, input),
+          handleImRequest: input => discussionSurfaces(localHost, projectFor, current.collab.identity, current.collab.continuity, im, authenticated, input),
         },
       } : current.options;
       await createServerRequestHandler(options, () => origin)(request, response);
@@ -292,7 +280,7 @@ export function createLocalImServer(
     stop(): void {
       stopping = true;
       cloud?.close();
-      resources?.events.close();
+      resources?.collab.events.close();
     },
     /** The host calls this after HTTP requests finish; no request can use a closed DB. */
     close(): void {
@@ -300,7 +288,7 @@ export function createLocalImServer(
       stopping = true;
       const current = resources;
       resources = null;
-      if (current) { current.unlisten(); current.events.close(); current.storage.close(); }
+      if (current) { current.unlisten(); current.collab.close(); }
     },
   };
 }

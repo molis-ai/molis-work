@@ -27,7 +27,7 @@ import {
 } from "@molis-ai/molis-work-storage";
 import { AGENT_DECLARATIONS_HOME_TABLES } from "./agent-definitions/skill-settings.js";
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automation-recommender/index.js";
-import { charactersStore } from "./character-native-execution.js";
+import { charactersOwner } from "./character-native-execution.js";
 import { CLOUD_IM_TABLES } from "./cloud-im-client.js";
 import { CONNECTORS_HOME_TABLES } from "./connectors/store.js";
 import { CONTEXT_ONBOARDING_HOME_STORE, CONTEXT_ONBOARDING_HOME_TABLES } from "./context-onboarding-store.js";
@@ -82,7 +82,7 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   CONVERSATION_ATTACHMENTS_HOME_TABLES,
   FUNCTIONS_HOME_TABLES,
   DUE_REGISTRY_HOME_TABLES,
-  charactersStore.tables,
+  charactersOwner.tables,
   BLUEPRINTS_HOME_TABLES,
   EXTERNAL_SESSIONS_HOME_TABLES,
   MEMORY_LEDGER_HOME_TABLES,

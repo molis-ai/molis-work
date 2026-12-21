@@ -1,5 +1,6 @@
 import { toastFailure } from "../../browser-utils.js";
 import type { FrameHost, FramePack, FrameScope } from "../../plugin-frame/types.js";
+import { shelfSettingsBridge } from "../../shelf-bridge.js";
 import type { SettingsContainer } from "../elements.js";
 
 interface Page {
@@ -14,17 +15,13 @@ declare global {
 }
 
 function resolveFramePack(frameRoot: HTMLElement, packs: Record<string, FramePack>): FramePack {
-  const source = frameRoot.dataset.pluginPageSource;
-  const id = frameRoot.dataset.pluginClient || frameRoot.dataset.settingsSurface || "";
+  const d = frameRoot.dataset;
+  const source = d.pluginPageSource;
+  const id = d.pluginClient || d.settingsSurface || "";
   const base = source
-    ? {
-        id: frameRoot.dataset.settingsSurface || id,
-        plugin_id: frameRoot.dataset.installedPlugin || frameRoot.dataset.pluginOwner || "",
-        bundle: id,
-        projection: source,
-      }
-    : packs[id] || { id, plugin_id: frameRoot.dataset.pluginOwner || "", bundle: id };
-  return frameRoot.dataset.pluginStatic === "true" ? { ...base, static: true } : base;
+    ? { id: d.settingsSurface || id, plugin_id: d.installedPlugin || d.pluginOwner || "", bundle: id, projection: source }
+    : packs[id] || { id, plugin_id: d.pluginOwner || "", bundle: id };
+  return d.pluginStatic === "true" ? { ...base, static: true } : base;
 }
 
 function mountFrameRoot(
@@ -32,7 +29,7 @@ function mountFrameRoot(
   container: HTMLElement,
   packs: Record<string, FramePack>,
   baseMountPluginClient: Mount,
-  mountedByRoot: WeakMap<HTMLElement, { alive(): boolean; dispose(): void }>,
+  mountedByRoot: WeakMap<HTMLElement, FrameScope>,
   scopes: FrameScope[],
   isDisposed: () => boolean,
   disposeFrames: (container: HTMLElement) => void,
@@ -55,9 +52,9 @@ function mountFrameRoot(
       if (s && el === frameRoot) {
         rootScope = s;
         scopes.push(s);
-        mountedByRoot.set(frameRoot, { alive: () => s.alive, dispose: () => s.dispose() });
+        mountedByRoot.set(frameRoot, s);
         s.own(() => {
-          if (mountedByRoot.get(frameRoot)?.dispose) mountedByRoot.delete(frameRoot);
+          if (mountedByRoot.get(frameRoot) === s) mountedByRoot.delete(frameRoot);
         });
         if (frameRoot.closest("[data-work-surface]") && !frameRoot.hasAttribute("data-settings-editor")) {
           s.whenVisible(() => () => {
@@ -74,6 +71,7 @@ function mountFrameRoot(
         : document.body.dataset.projectId || "",
     projectTitle: () => "",
     showToast,
+    surfaceBridge: pack.static ? undefined : shelfSettingsBridge(pack.plugin_id),
   };
   void globalThis.molisPluginFrames.mount(frameRoot, frameHost, pack).then(
     (mounted) => {
@@ -114,7 +112,7 @@ function installStandaloneLinkListener() {
 export function install(surfaces: [string, FramePack][], lifecycle: () => Mount) {
   const packs = Object.fromEntries(surfaces);
   const mountedByContainer = new WeakMap<HTMLElement, { dispose(): void }>();
-  const mountedByRoot = new WeakMap<HTMLElement, { alive(): boolean; dispose(): void }>();
+  const mountedByRoot = new WeakMap<HTMLElement, FrameScope>();
   let frameScript: Promise<void> | null = null;
   const ensureFrameBridge = () => {
     if (typeof globalThis.molisPluginFrames?.mount === "function") return Promise.resolve();
@@ -157,8 +155,7 @@ export function install(surfaces: [string, FramePack][], lifecycle: () => Mount)
     const pending = targets.filter((frameRoot) => {
       const live = mountedByRoot.get(frameRoot);
       return !(
-        live &&
-        live.alive() &&
+        live?.alive &&
         frameRoot.isConnected &&
         (frameRoot.dataset.uiClientState === "loading" ||
           frameRoot.querySelector(":scope > iframe[data-plugin-frame]")?.isConnected)

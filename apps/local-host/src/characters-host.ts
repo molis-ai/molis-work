@@ -12,7 +12,7 @@ import { bindCharactersActions, CHARACTERS_ACTIONS, charactersActions, createCha
 import { charactersManageLink } from "./agent-definitions/kit-report.js";
 import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "./board-permission.js";
 import { createCharacterDiscovery } from "./character-import-discovery.js";
-import { characterNativeExecution, charactersStore } from "./character-native-execution.js";
+import { characterNativeExecution, charactersOwner } from "./character-native-execution.js";
 import { LOCAL_JSON_CONTROL_BYTES, matchesNativePluginPrefix, readNativePluginJsonBody, writeNativePluginJsonResponse } from "./native-plugin-http.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { characterPluginTemplates } from "./plugin-local-tools-service.js";
@@ -90,13 +90,13 @@ function characterActionPorts(options: CharactersHostOptions, actorId: string, p
           : (options.workspaceFor ? await options.workspaceFor(projectId) : null)?.workspace_id === workspaceId,
         prepare: async workspaceId => { await options.prepareDirectory?.(projectId, workspaceId, "write"); } }),
     },
-    open: () => charactersStore.open(home, actorId),
+    open: () => charactersOwner.open(home, actorId),
   };
 }
 
 export function resolveRoleCharacter(homeDirectory: string | undefined, actorId: string, projectId: string,
   choice: PersonalCharacterRef | ProjectCharacterMemberRef): AgentFrozenCharacter {
-  const handle = charactersStore.open(resolveConfiguredHome(homeDirectory), actorId);
+  const handle = charactersOwner.open(resolveConfiguredHome(homeDirectory), actorId);
   try {
     const resolved = handle.service.roles.effective(projectId, choice);
     if (resolved.kind !== "role") throw characterErrors.invalid("Missing role selection", { key: "workbench.characters.error.select-role" });
@@ -105,7 +105,7 @@ export function resolveRoleCharacter(homeDirectory: string | undefined, actorId:
 }
 
 export function readCurrentRole(homeDirectory: string | undefined, actorId: string, projectId: string, ref: CharacterRoleRef): AgentFrozenCharacter {
-  const handle = charactersStore.open(resolveConfiguredHome(homeDirectory), actorId);
+  const handle = charactersOwner.open(resolveConfiguredHome(homeDirectory), actorId);
   try { return handle.service.roles.snapshot(projectId, ref); } finally { handle.close(); }
 }
 

@@ -11,14 +11,13 @@ import { isPresentationValuesReader, presentationFormFields } from "@molis-ai/mo
 import { pluginTextOwner, renderPresentationForm, stateRingFamily } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import {
-  MAINLINE_HOME_TABLES, MainlineStore, completeItem, convertItem, createItem, decideBackgroundTask, editGroups,
+  completeItem, convertItem, createItem, decideBackgroundTask, editGroups,
   holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease, moveItem, openObject, placeTask,
   readBackgroundTasks, readContents, readItemSubject, readItemTasks, readMainline, readWaiting, readWorkLine,
   removeItem, renameItem, runBackgroundTaskCommand, switchItem, workLineContains,
   type ItemDeclaration, type MainlineItemPorts, type TaskReviewPorts, type WorkEventSliceReader,
 } from "@molis-ai/molis-work-service-mainline";
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
-import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { isReviewDocumentReadable, projectReviewForTask } from "./agent-review-http.js";
 import type { ComputerRoundHolder } from "./computer/computer-policy.js";
@@ -47,11 +46,7 @@ export function mainlineHost(homeDirectory: string, plugins: ProjectPluginHost):
 
 export function mainlineItemPorts(host: MainlineHostPorts): MainlineItemPorts {
   return {
-    withStore: (caller, work) => {
-      const projectId = caller.project_id;
-      if (!projectId) throw new ActionError("actions.project_required", "Mainline needs a project", { text_key: "workbench.mainline.error.project-required" });
-      return withHomeDatabase(host.homeDirectory, MAINLINE_HOME_TABLES, library => work(new MainlineStore(library.writer, caller.actor_id, projectId)));
-    },
+    homeDirectory: host.homeDirectory,
     declarations: caller => host.declarations(caller),
   };
 }

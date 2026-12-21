@@ -35,7 +35,7 @@ export interface ImRequest {
 }
 
 type Row = Record<string, string | number | null>;
-type DiscussionMessagePart = { message_id: string; part: "message" | "quote" | "share" };
+export type DiscussionMessagePart = { message_id: string; part: "message" | "quote" | "share" };
 
 /** Search page size when the caller names none; any caller may ask for another. */
 const SEARCH_PAGE_SIZE = 50;
@@ -502,3 +502,5 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
     },
   };
 }
+
+export type ImDomain = ReturnType<typeof createImDomain>;

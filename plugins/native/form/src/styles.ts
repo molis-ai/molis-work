@@ -184,8 +184,9 @@ export const FORM_STYLES = `
     .form-result p { grid-template-columns: minmax(0, 1fr); }
   }
   @media (pointer: coarse) {
-    .form-option-add, .form-add-type, .form-preview-option { min-height: 44px; }
-    .form-question .mw-btn, .form-question > label { min-height: 44px; }
+    .form-option-add, .form-add-type, .form-preview-option { min-height: 44px; min-width: 44px; }
+    .form-identity :is(.form-title, .form-description), .form-question .mw-btn, .form-question > label { min-height: 44px; }
+    .form-assist-reason a { display: inline-flex; align-items: center; min-height: 44px; }
     .form-question .mw-btn { min-width: 44px; }
     .form-identity .form-description, .form-question [data-question-title], .form-option-row .mw-input { font-size: 16px; }
   }

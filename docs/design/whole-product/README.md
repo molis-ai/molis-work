@@ -2,7 +2,7 @@
 
 打开 [index.html](index.html)，点「按批次看」。每一批是一排屏，能前后翻；网址后面加 `#屏名` 直接到那一屏，例如 `index.html#mem-one`。
 
-**已定稿（用户 2026-12-14，[决定 101](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-101)）**：工作台骨架，包括上下分工、选插件、左边的目录、右边的一块块、分区的光影；以及 121-1 的「下一步建议放输入框里」。91-2T 任务板也已定稿（用户 2026-12-15），111-3a 空间、发布与引用已定稿（用户 2026-12-17）。其余各批是初版，开工时在第 ① 步细化，再由用户确认。
+**已定稿（用户 2026-12-14，[决定 101](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-101)）**：工作台骨架，包括上下分工、选插件、左边的目录、右边的一块块、分区的光影；以及 121-1 的「下一步建议放输入框里」。91-2T 任务板也已定稿（用户 2026-12-15），111-3a 空间、发布与引用已定稿（用户 2026-12-17），116-1 记忆已定稿（用户 2026-12-20）。其余各批是初版，开工时在第 ① 步细化，再由用户确认。
 
 **怎么接着用**：各批开工时从这里对应的一组接着细化，不另起一版。对照实码，补全状态、键盘和三语；要改这里的做法可以改，在该批写清改了什么、为什么。
 
@@ -33,7 +33,7 @@
 | 114-2 创作台 | 一句话开始，最多问两句，三个样子挑一个；谁在搭哪块看得见，搭好的先能点；试用时要真做的事只列出来；验收分「行的、修过的、要你试的」 | `studio` `studio-ask` `studio-pick` `studio-make` `studio-qa` `studio-code` `studio-install` |
 | 115-1 Coding 日常 | 主路径四样：标准或 Goal、联网、旁问、分叉。任务板见 91-2T。重启后本地的自己核对，对外发没发出去要你定，定之前只看不写 | `coding` `goal` `recover` `net` `approve-out` `approve-box` `hooks` `browser` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` |
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
-| 116-1 记忆（2026-12-20 第 ① 步细化，[待用户确认](../../../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-review)） | 分类、卡片、一条条三层；一条只有一份，范围是「到处 / 只在个人空间 / 指定项目（多选）」三选一，多勾一个项目不复制；会过期的单列在「当前例外」并写日期，会变的写「用前先查」，14 天没用的收起来、能放回；归纳出来的挂着依据、一键否掉；改你写的、升成每次都带着、扩到所有项目，都在「整理过的」里一次问一句；同一种改名改了 4 次才来问，记下后起名照做；资料里的话只当资料，要记你点一下；卡和分类同样四样能改，「怎么想起来」是三行单选；键盘：上下走、回车开、X 勾上（动作收进输入框）、/ 找、⌫ 忘掉能撤销；补上正在读、还没有、没读到、翻不了四种状态和「设置 › 记忆」；日文写全 | `knows` `mem-short` `mem-one` `mem-rule` `mem-card` `mem-cat` `mem-dream` `mem-habit` `mem-name` `mem-past` `mem-find` `mem-many` `mem-used` `mem-said` `mem-outside` `mem-inc` `mem-set` `mem-none` `mem-load` `mem-bad` `mem-off` |
+| 116-1 记忆（**已定稿**，用户 2026-12-20；[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-review)） | 分类、卡片、一条条三层；一条只有一份，范围是「到处 / 只在个人空间 / 指定项目（多选）」三选一，多勾一个项目不复制；会过期的单列在「当前例外」并写日期，会变的写「用前先查」，14 天没用的收起来、能放回；归纳出来的挂着依据、一键否掉；改你写的、升成每次都带着、扩到所有项目，都在「整理过的」里一次问一句；同一种改名改了 4 次才来问，记下后起名照做；资料里的话只当资料，要记你点一下；卡和分类同样四样能改，「怎么想起来」是三行单选；键盘：上下走、回车开、X 勾上（动作收进输入框）、/ 找、⌫ 忘掉能撤销；补上正在读、还没有、没读到、翻不了四种状态和「设置 › 记忆」；日文写全 | `knows` `mem-short` `mem-one` `mem-rule` `mem-card` `mem-cat` `mem-dream` `mem-habit` `mem-name` `mem-past` `mem-find` `mem-many` `mem-used` `mem-said` `mem-outside` `mem-inc` `mem-set` `mem-none` `mem-load` `mem-bad` `mem-off` |
 | 117-1 助理 | 自己拆活派人，也能直接 @；「每步先问我」「一直办到完」在对话右边开；设置三块：认识你、定时简报、主动帮手；安静准备的只有一行虚线 | `team` `ask-step` `as-goal` `dock` `intro` `intro-done` `briefing` `brief-page` `helper` `offers` `terminal` |
 | 118-1 引导 | 第一问、最多两句补问、一屏预览，每步都能跳过；中途走了都还在；存摆法不存内容 | `welcome` `ob-ask` `ob-preview` `ob-resume` `ob-new` `ob-open` `prep` `ob-save` |
 | 119-1 情境与置物架 | 划选条五个位置固定，停半秒第四个换成推荐；轻的松手就放加撤销，重的先看样子；在一行上按 M 能用键盘放 | `pick` `pick-date` `pick-more` `make` `drag-light` `drag-heavy` `drag-key` `shelf` `recipe` `edge` `service` |

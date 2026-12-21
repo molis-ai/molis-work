@@ -7,7 +7,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml, renderBadge } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { toastFailure } from "../failure-toast.js";
+import { toastFailure } from "../browser-utils.js";
 import {
   bindSourcesEvents,
   createDiscoveryPoller,

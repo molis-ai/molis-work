@@ -2,15 +2,15 @@ import { readFileSync } from "node:fs";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { settingsEntries, settingsPath, type SettingsEntry } from "../browser/settings/assets.js";
-import { CHARACTERS_SETTINGS_LOADER_SCRIPT } from "../characters/client-asset.js";
-import { FUNCTIONS_SETTINGS_CLIENT_SCRIPT } from "../judgment-rules/settings-client.js";
+import { CHARACTERS_SETTINGS_LOADER_SCRIPT } from "../characters/ui.js";
+import { FUNCTIONS_SETTINGS_CLIENT_SCRIPT } from "../judgment-rules/client.js";
 import { pluginSurfaceClients } from "../plugin-workbench.js";
-import { HOME_SETTINGS_QUERY_EXTRAS, SETTINGS_ADDRESS_DEFAULTS } from "../settings-address-params.js";
-import { EVALUATION_SETTINGS_LOADER_SCRIPT } from "../settings-evaluation.js";
-import { KIT_SETTINGS_LOADER_SCRIPT } from "../settings-kit.js";
-import { MEMORY_SETTINGS_CLIENT_SCRIPT } from "../settings-memory.js";
+import { HOME_SETTINGS_QUERY_EXTRAS, SETTINGS_ADDRESS_DEFAULTS } from "../platform-settings-registry.js";
+import { EVALUATION_SETTINGS_LOADER_SCRIPT } from "../settings-capability-tabs.js";
+import { KIT_SETTINGS_LOADER_SCRIPT } from "../settings-capability-tabs.js";
+import { MEMORY_SETTINGS_CLIENT_SCRIPT } from "../settings-capability-tabs.js";
 import { SYNC_SETTINGS_CLIENT_SCRIPT } from "../settings-sync.js";
-import { WORK_RECORDS_SETTINGS_LOADER_SCRIPT } from "../settings-work-records.js";
+import { WORK_RECORDS_SETTINGS_LOADER_SCRIPT } from "../settings-capability-tabs.js";
 import {
   CONNECTORS_SETTINGS_CLIENT_SCRIPT,
   MCP_ACCESS_CLIENT_SCRIPT,

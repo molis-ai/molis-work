@@ -1,6 +1,141 @@
+import { t as uiText, escapeHtml, renderSkeleton, renderButton, renderSettingRow, renderSettingsSection, renderSwitch, t, icon, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { ConnectorSettingsCardView, ConnectorSettingsConnection, MolisWorkSettingsView } from "./settings-view.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { scriptJson } from "./plugin-directory.js";
+import { renderPriceFields } from "./settings-models.js";
 import { retainedWords } from "./browser/settings/plugins/retained.js";
 import type { PluginRetainedKind } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { t as uiText, icon, renderButton, renderSettingsSection, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+interface PluginSlotsPrimitives {
+  readText(text: string, values?: Record<string, string | number>): string;
+  escapeHtml(value: unknown): string;
+  /** The service's mark, drawn as the connection rows above draw it. */
+  mark(serviceId: string): string;
+}
+
+/**
+ * 服务连接 › 插件用的账号 (BL-350): for each installation slot a plugin declares, which of the person's accounts it sends with. Choosing
+ * saves at once (`connectors.plugin_slot.bind@1`, the person's own call); a service with no account offers the way to connect one.
+ * Only the person's own connections of that service are offered: a project's MCP connection is not an account a plugin can use.
+ */
+export function renderPluginSlots(view: Pick<MolisWorkSettingsView, "plugin_slots" | "context_project">, cards: readonly ConnectorSettingsCardView[],
+  connections: readonly ConnectorSettingsConnection[], p: PluginSlotsPrimitives): string {
+  const { escapeHtml: e } = p, slots = view.plugin_slots ?? [];
+  if (!slots.length) return "";
+  const rows = slots.map(slot => {
+    const service = cards.find(card => card.connector_id === slot.service_id)?.title ?? slot.service_id;
+    const accounts = connections.filter(connection => connection.service_id === slot.service_id && !connection.project_id
+      && (connection.state !== "disconnected" || connection.connection_id === slot.connection_id));
+    // A tenant's account saved before its site was pinned (BL-595) sends nothing until it is connected again: it says so, and only the
+    // one already bound can stay chosen.
+    const stale = (connection: ConnectorSettingsConnection) => Boolean(connection.confirmation) || slot.tenant && !connection.target_origin;
+    const options = accounts.map(connection => {
+      const chosen = connection.connection_id === slot.connection_id, note = connection.state === "disconnected" ? uiText.text("workbench.settings-plugin-slots.disconnected") : connection.confirmation ? uiText.text("workbench.settings-connector-account.confirm-required") : stale(connection) ? uiText.text("workbench.settings-plugin-slots.needs-reconnecting") : "";
+      return `<option value="${e(connection.connection_id)}"${chosen ? " selected" : stale(connection) ? " disabled" : ""}${stale(connection) ? " data-needs-reconnect" : ""}>${e(connection.display_name)}${connection.account_label ? ` · ${e(connection.account_label)}` : ""}${note ? ` · ${note}` : ""}</option>`;
+    }).join("");
+    const reconnect = accounts.find(connection => connection.connection_id === slot.connection_id && stale(connection));
+    return `<div class="settings-connection-row settings-plugin-slot" data-plugin-slot="${e(JSON.stringify({ install_id: slot.install_id, plugin_id: slot.plugin_id, slot_id: slot.slot_id, service_id: slot.service_id }))}">
+      ${p.mark(slot.service_id)}
+      <div class="settings-connection-row__identity"><strong>${e(slot.plugin_name)}</strong><small>${e(service)} · ${e(slot.reason)}</small></div>
+      <div class="settings-connection-row__actions">
+        <label class="settings-connector-field"><span>${uiText("workbench.settings-plugin-slots.account-used")}</span><select class="mw-input" data-plugin-slot-account data-saved="${e(slot.connection_id ?? "")}"${slot.tenant ? " data-tenant" : ""}>
+          <option value=""${slot.connection_id ? "" : " selected"}>${slot.tenant ? uiText("workbench.settings-plugin-slots.no-account-plugin-cannot-send-requests-service") : uiText("workbench.settings-plugin-slots.no-account-requests-carry-no-credentials")}</option>${options}</select></label>
+        ${!accounts.length || reconnect ? `<button class="mw-btn mw-btn--secondary" type="button" data-connector-open="${e(slot.service_id)}">${reconnect?.confirmation ? uiText("workbench.settings-connector-account.confirm-required") : uiText(reconnect ? "workbench.settings-plugin-slots.reconnect-service" : "workbench.settings-plugin-slots.connect-service", { service })}</button>` : ""}
+      </div>
+      <div class="settings-connection-result" data-plugin-slot-result hidden></div>
+    </div>`;
+  }).join("");
+  const project = view.context_project;
+  return `<section class="settings-connection-section settings-plugin-slots" aria-label="${e(uiText.text("workbench.settings-plugin-slots.accounts-plugins-use"))}" data-plugin-slots="${e("plugin-slots" + (project ? "?project=" + encodeURIComponent(project.project_id) : ""))}">
+    <header><div><h2>${uiText("workbench.settings-plugin-slots.accounts-plugins-use")}</h2><p>${uiText("workbench.settings-plugin-slots.which-account-plugin-uses-when-sends-requests-these")}${project ? "" : ` ${uiText.text("workbench.settings-plugin-slots.only-personal-plugins-listed-here-open-settings-project")}`}</p></div></header>
+    <div class="settings-connection-list">${rows}</div>
+  </section>`;
+}
+
+/**
+ * 设置 › 存储占用 (batch 111-3a). Nothing is measured to draw it: its program (`browser/settings/storage/entry.ts`), loaded with the page, asks for
+ * the sizes when the page is on screen. It frees nothing itself and only says where that is done.
+ */
+export function renderStorageSettings(projectId: string | null): string {
+  const pluginsHref = `/projects/${encodeURIComponent(projectId ?? PERSONAL_SPACE_PROJECT_ID)}/settings/plugins`;
+  const by = (view: "space" | "plugin", label: string) => `<button type="button" aria-pressed="${view === "space"}" data-storage-by="${view}">${label}</button>`;
+  return `<section class="settings-document storage-page" data-storage-settings aria-labelledby="settings-title">
+    <header class="settings-heading"><h1 id="settings-title">${uiText("workbench.settings-storage.title")}</h1></header>
+    <div class="storage-head">
+      <p role="status"><strong data-storage-total></strong><span class="settings-muted mw-loading" data-storage-measuring>${uiText("workbench.settings-storage.measuring")}</span></p>
+      <div class="mw-toggle-group settings-segmented" role="group" aria-label="${uiText("workbench.settings-storage.view")}" data-storage-views hidden>${
+        by("space", uiText("workbench.settings-storage.by-space"))}${by("plugin", uiText("workbench.settings-storage.by-plugin"))}</div>
+    </div>
+    <p class="settings-form-error" role="alert" data-storage-error hidden></p>
+    <button type="button" class="mw-btn mw-btn--secondary" data-storage-measure data-storage-retry hidden>${uiText("common.control.retry")}</button>
+    <ul class="storage-rows" data-storage-rows aria-busy="true">${["100%", "62%", "40%"].map(width => `<li class="storage-waiting" style="width:${width}">${renderSkeleton()}</li>`).join("")}</ul>
+    <p class="storage-note">${uiText("workbench.settings-storage.what-counts")}</p>
+    <p class="storage-note">${uiText("workbench.settings-storage.free-up")} <a href="${escapeHtml(pluginsHref)}">${uiText("workbench.settings-storage.uninstall-plugins")}</a> <a href="/settings/projects">${uiText("workbench.settings-storage.delete-projects")}</a></p>
+  </section>`;
+}
+
+/**
+ * 运行 (specs/proactive-assistant/resident-runtime-design.md §5): whether the desktop opens at login and whether Molis Work keeps running
+ * with the window closed. Both are the desktop's own (the system's login items, `config/desktop.json`), read and changed through its native
+ * commands, so the section stays hidden until the page program finds them (`molisWorkBindUpdateSettings`): a page fetched into the
+ * settings area carries no desktop marker, and a browser has no such switches at all.
+ */
+function runningSection(): string {
+  const toggle = (key: "launch_at_login" | "keep_running", title: string, description: string) => renderSettingRow({
+    name: uiText.text(title), nameAttrs: { id: `running-${key}` }, hint: uiText.text(description), label: true,
+    control: renderSwitch({ disabled: true, attrs: { "data-running-setting": key, "aria-labelledby": `running-${key}` } }),
+  });
+  return renderSettingsSection({
+    title: uiText.text("workbench.settings-running.title"), className: "settings-section", attrs: { "data-running-switches": true, hidden: true },
+    body: toggle("launch_at_login", "workbench.settings-running.launch-at-login", "workbench.settings-running.launch-at-login-hint")
+      + toggle("keep_running", "workbench.settings-running.keep-running", "workbench.settings-running.keep-running-hint")
+      + `<p class="settings-form-error" role="alert" data-running-error hidden></p>`,
+  });
+}
+
+/**
+ * 设置 › 运行与更新 (运行 folded in by batch 113): the desktop's two running switches and the version in use. There is no way back to an
+ * earlier version: the Home has no upgrade or rollback engine (zero migration, decision 70).
+ */
+export function renderUpdateSettings(view: MolisWorkSettingsView): string {
+  const current = view.diagnostics.version ?? uiText.text("workbench.settings-update.unknown-version");
+  const version = renderSettingsSection({ className: "settings-section", attrs: { "aria-label": uiText.text("workbench.settings-update.version") },
+    body: renderSettingRow({ name: uiText.text("workbench.settings-update.current-version"), hint: "Molis Work", control: `<span class="setting-number">${escapeHtml(current)}</span>` }) });
+  return `<section class="settings-document" aria-labelledby="settings-title" data-update-settings>
+    <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title" tabindex="-1">${uiText("workbench.settings-sections.running-and-updates")}</h1></div></header>
+    <div hidden data-running-open>${renderButton({ label: uiText.text("workbench.settings-running.open"), variant: "secondary", size: "sm" })}</div>
+    ${runningSection()}${version}
+  </section>`;
+}
+
+/** Settings loads the panel and its styles on demand. No counts or model settings go into the page. */
+export function renderUsageSettings(view: Pick<MolisWorkSettingsView, "projects" | "usage_names">): string {
+  const names = { ...view.usage_names, project: view.projects.map(row => [row.project_id, row.display_name]) };
+  return `<section class="settings-document usage-page" data-usage-settings data-usage-names="${escapeHtml(scriptJson(names))}" aria-labelledby="usage-title">
+    <header class="settings-heading">
+      <h1 id="usage-title">${t("workbench.settings-usage.title")}</h1>
+      <p>${t("workbench.settings-usage.local")}</p>
+    </header>
+    ${renderSettingsSection({ body: renderSettingRow({
+      name: t.text("workbench.settings-usage.show"), nameAttrs: { id: "usage-toggle" },
+      hint: t.text("workbench.settings-usage.excluded"),
+      control: renderSwitch({ disabled: true, attrs: { "data-usage-enabled": "", "aria-labelledby": "usage-toggle" } }),
+    }) })}
+    <div data-usage-body><p class="mw-loading" role="status">${t("workbench.settings-usage.loading")}</p></div>
+    <dialog class="mw-dialog usage-editor" data-slot="dialog" aria-labelledby="usage-model">
+      <form data-usage-form>
+        <h2 id="usage-model"></h2>
+        <p class="settings-muted">${t("workbench.model-price.per-million")}</p>
+        ${renderPriceFields()}
+        <p class="settings-muted">${t("workbench.model-price.explain")}</p>
+        <div role="alert" data-usage-price-error></div>
+        <footer><button type="button" class="mw-btn mw-btn--ghost" data-usage-cancel>${t("common.control.cancel")}</button>
+        <button type="submit" class="mw-btn mw-btn--primary">${t("common.control.save")}</button></footer>
+      </form>
+    </dialog>
+  </section>`;
+}
+
 /**
  * 插件 in a project's settings (ac-trust T7, specs/archive/repository-anti-corruption/slices/ac-trust-install.md): what is installed in the project
  * with where each came from, what it asked for and why (each permission by the platform's plain name, permission-words.ts), what it keeps doing in the

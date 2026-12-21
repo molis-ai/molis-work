@@ -54,9 +54,9 @@ test("Memory panel reload checks the original publication after a lost response 
     if(sent.length===1)throw new Error("receipt lost");
     return Response.json({id});
   });
-  const source=new URL("../apps/workbench/src/browser/team-memory.ts",import.meta.url);
+  const source=new URL("../apps/workbench/src/browser/team-space-switcher.ts",import.meta.url);
   const bundled=await build({stdin:{resolveDir:dirname(fileURLToPath(source)),contents:`
-    export {teamMemoryPanel} from "./team-memory.ts";
+    export {teamMemoryPanel} from "./team-space-switcher.ts";
     export {installTextForTest,t} from "@molis-ai/molis-work-plugin-sdk/ui";
   `},bundle:true,write:false,format:"iife",globalName:"Memory"});
   const packs=new Map<string,Record<string,string>>();

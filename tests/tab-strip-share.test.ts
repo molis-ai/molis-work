@@ -8,7 +8,7 @@ import {
   tabScrollAllotment,
   tabShareMin,
   tabShareWidth,
-} from "../apps/workbench/src/tab-strip-share.js";
+} from "../apps/workbench/src/tab-split-drop.js";
 
 // PFG-26 (07-1 S3, scheme A): the desktop minimum went from 72px to the settled 96px (docs/design/workbench-navigation,
 // "最窄 96px"); the expectations that name the minimum follow it, the rest are unchanged.

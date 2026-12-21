@@ -1,14 +1,80 @@
+import { readFileSync } from "node:fs";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { stageOpeningView, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import type { StagePagePresentation, UiStageProjection, UiPageContribution, UiRenderRequest, UiSurfaceDescriptor, UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { MolisWorkWebView } from "./page-view.js";
+import type { StagePagePresentation, UiClientMount, UiHelpDeclaration, UiPageContribution, UiPageData, UiRenderRequest, UiStageProjection, UiSurfaceDescriptor, UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { MolisWorkWebView } from "./document-shell.js";
 import { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 import { renderWorkbenchContribution, WORKBENCH_UI_SLOTS } from "./ui-composition.js";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { drawCatalogText } from "./plugin-text.js";
-import { renderPlatformFrameSurface, renderPluginFrameSurface } from "./plugin-frame.js";
+import { pluginSurfaceClients } from "./plugin-workbench.js";
+
+/** Only declared inputs live in a dormant mount. The frame obtains its data when opened. */
+export interface FramePageSource {
+  readonly request?: UiPageData["request"];
+  readonly query?: boolean;
+  /** Settings are requested explicitly by opening their URL and are scoped to its current installation. */
+  readonly initial?: UiPageData;
+  readonly editor?: import("./settings-view.js").SettingsEditor;
+  readonly assets?: Readonly<Record<string, string>>;
+}
+
+export interface FrameSurface {
+  readonly id: string;
+  readonly title: string;
+  readonly hidden?: boolean;
+  readonly pluginId?: string;
+  readonly bundle?: string;
+  readonly mount?: UiClientMount;
+  readonly producer?: string;
+  readonly installed?: { readonly owner: string; readonly page: string };
+  readonly packaged?: boolean;
+  readonly help?: UiHelpDeclaration;
+  readonly settings?: { readonly routePrefix: string; readonly styleFeatures?: readonly string[]; readonly static?: boolean };
+}
+
+/** Plugins only ever receive an empty client root and their declared page data. */
+export function renderPluginFrameSurface(surface: FrameSurface, source: FramePageSource = {}): string {
+  return frameSurface(surface, source);
+}
+
+/** Only the workbench’s own framed tools and settings have markup in the parent. */
+export function renderPlatformFrameSurface(surface: FrameSurface, markup: string): string {
+  return frameSurface(surface, {}, markup);
+}
+
+function frameSurface({ id, title, hidden = true, pluginId, bundle = pluginId ?? id, mount, producer, installed, packaged, help, settings }: FrameSurface,
+  source: FramePageSource, platformMarkup?: string): string {
+  const client = installed || packaged ? undefined : pluginSurfaceClients().find(client => client.id === bundle);
+  const styles = source.editor ? [] : [...(settings?.styleFeatures ?? []).map(name => "feature-" + name), ...(client?.styles ?? [])];
+  const settingsSlot = mount?.target_slot_id === "workbench.settings";
+  const metadata = mount
+    ? ` data-plugin-client="${escapeHtml(bundle)}" data-plugin-owner="${escapeHtml(pluginId ?? "")}" data-plugin-contribution="${escapeHtml(mount.contribution_id)}" data-plugin-surface="${escapeHtml(mount.surface)}" data-plugin-slot="${escapeHtml(mount.target_slot_id)}"${producer ? ` data-plugin-producer="${escapeHtml(producer)}"` : ""}`
+    : !installed
+      ? ` data-plugin-client="${escapeHtml(bundle)}"${pluginId ? ` data-plugin-owner="${escapeHtml(pluginId)}"` : ""}`
+      : "";
+  const stageId = installed ? ` id="installed-plugin-stage-${escapeHtml(id)}"` : "";
+  const installedSource = installed ? `${stageId} data-installed-plugin="${escapeHtml(installed.owner)}" data-plugin-page-source="${escapeHtml(installed.page)}"` : "";
+  const settingsAttrs = settings
+    ? ` data-settings-route-prefix="${escapeHtml(settings.routePrefix)}"${settings.static ? ' data-plugin-static="true"' : ""}${source.editor ? " data-settings-editor" : ""}` : "";
+  const resolvedHelp = help ?? (!settingsSlot && !installed ? HOST_FRAMED_SURFACES.find(entry => entry.manifest.plugin_uuid === pluginId)?.manifest.ui.help : undefined);
+  const helpNode = resolvedHelp ? `<script type="application/json" data-plugin-help>${JSON.stringify(resolvedHelp).replaceAll("<", "\\u003c")}</script>` : "";
+  const markup = mount && platformMarkup !== undefined ? `<div data-ui-client-root>${platformMarkup}</div>` : platformMarkup;
+  const payload = markup === undefined
+    ? `<script type="application/json" data-plugin-initial>${JSON.stringify({ ...source, styles }).replaceAll("<", "\\u003c")}</script>`
+    : `<script type="application/json" data-platform-content>${JSON.stringify({ markup, styles }).replaceAll("<", "\\u003c")}</script>`;
+  const surfaceAttr = settingsSlot ? `data-settings-surface="${escapeHtml(id)}"` : `data-work-surface="${escapeHtml(id)}"`;
+  return `<section class="desktop-work-surface plugin-stage-shell" ${surfaceAttr} data-work-surface-label="${escapeHtml(title)}"${metadata}${installedSource}${settingsAttrs}${settingsSlot ? "" : " data-deferred-surface"}${hidden ? " hidden" : ""}>${payload}${helpNode}</section>`;
+}
+
+let frameClient: string | undefined;
+
+/** The frame program already includes its shared controls and lifecycle. */
+export function renderPluginFrameClientScript(): string {
+  return frameClient ??= readFileSync(new URL("./plugin-frame-client.js", import.meta.url), "utf8");
+}
 
 export { stageOpeningView };
 

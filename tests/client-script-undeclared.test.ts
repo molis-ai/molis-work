@@ -5,10 +5,10 @@ import ts from "typescript";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { ARRIVAL_MOTION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { CLIENT_SCRIPT, ONBOARDING_DISMISS_CLIENT_SCRIPT } from "../apps/workbench/dist/browser-assets.js";
-import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/dist/arrival/chooser-client.js";
-import { renderMolisWorkChooserSearchClientScript } from "../apps/workbench/dist/arrival/chooser-search.js";
+import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/dist/arrival/shell.js";
+import { renderMolisWorkChooserSearchClientScript } from "../apps/workbench/dist/arrival/shell.js";
 import { CONTEXT_ONBOARDING_CLIENT } from "../apps/workbench/dist/scripts/context-onboarding.js";
-import { SCENE_ONBOARDING_CLIENT } from "../apps/workbench/dist/scene-onboarding-renderer.js";
+import { SCENE_ONBOARDING_CLIENT } from "../apps/workbench/dist/onboarding-renderer.js";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { pluginWorkbenchPacks, pluginWorkbenchClientAsset } from "../apps/workbench/dist/plugin-workbench.js";
 

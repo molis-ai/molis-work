@@ -622,9 +622,9 @@ const { bindPreferences, readMemorySummary } = await import("../apps/workbench/s
 const { mount: mountCrossSpace } = await import("../apps/workbench/src/browser/settings/cross-space.js");
 const { bindKnowledgePicker } = await import("../apps/workbench/src/browser/knowledge/picker.js");
 const { mountMainlineSwitcher } = await import("../apps/workbench/src/browser/mainline-switcher.js");
-const { mountWorkItemContents } = await import("../apps/workbench/src/browser/work-item-contents.js");
+const { mountWorkItemContents } = await import("../apps/workbench/src/browser/work-item-page.js");
 const { createPositionViews } = await import("../apps/workbench/src/browser/project-position.js");
-const { mountDiscussionObjects } = await import("../apps/workbench/src/browser/project-position-discussion.js");
+const { mountDiscussionObjects } = await import("../apps/workbench/src/browser/project-position.js");
 
 const SAMPLE_WORK = {
   work_id: "w-1",

@@ -7,7 +7,7 @@ import type {
   PlacementSpaceView,
 } from "@molis-ai/molis-work-contracts/services/placement";
 import type { ClientDirectoryEntry } from "../../plugin-directory.js";
-import { platformSearchRows } from "../../search-rows.js";
+import { platformSearchRows } from "../../client-directory.js";
 import {
   addTargetInput,
   bindToTarget,

@@ -1,16 +1,15 @@
 // What the component board (`src/board/`, `./board`, developer mode only) draws with: the product's own parts, so a specimen is exactly what a page draws.
 // The board reaches them only here; nothing in the product imports this entry.
-export { appearanceHead, type WorkbenchAppearance } from "./appearance-document.js";
+export { appearanceHead, type WorkbenchAppearance } from "./settings-appearance.js";
 export { AGENT_REVIEW_STYLES, renderAgentReviewSurface } from "./agent-review-surface.js";
-export { assistantComposerLabels } from "./assistant-composer-labels.js";
+export { assistantComposerLabels, subtaskConversationLabels } from "./assistant-composer-labels.js";
 export { CONNECTION_NEED_HEIGHTS, connectionNeedHtml, type ConnectionNeedView } from "./connection-need-card.js";
 export { NO_FAVICON_LINK } from "./document-shell.js";
 export { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 export { DEFAULT_WEB_LOCALE, WEB_LOCALES, type WebLocale } from "./i18n.js";
 export { renderImmersiveHeader, renderPluginRail, renderWorkbenchBar } from "./immersive-shell.js";
-export { renderInlinePageText, renderLanguageHead } from "./language-resource.js";
+export { renderInlinePageText, renderLanguageHead, readWorkbenchSubPacks, WORKBENCH_LANGUAGES, workbenchPlatformText } from "./language-resource.js";
 export { packageInstallHeight, packageInstallHtml, type PackageInstallPermission, type PackageInstallSheet, type PackageInstallView } from "./package-install-card.js";
-export { readWorkbenchSubPacks, WORKBENCH_LANGUAGES, workbenchPlatformText } from "./platform-languages.js";
 export { hostSurfaceDirectory, railEntries } from "./plugin-catalog.js";
 export { clientPluginDirectory, type PluginDirectory } from "./plugin-directory.js";
 export { pluginSurfaceClients } from "./plugin-workbench.js";
@@ -19,10 +18,6 @@ export { assistantTextHtml } from "./scripts/client/assistant-island.js";
 
 export { type ConnectionProgressState, renderConnectionCard, renderConnectionItem, renderConnectionProgress, renderConnectionUseMatrix, SERVICE_CONNECTION_PART_STYLES } from "./service-connection-parts.js";
 export { renderConnectorMark } from "./settings-connectors.js";
-export { renderPersonalMenuItems } from "./settings-directory.js";
-export { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
-export { CONNECTION_NEED_AREA_STYLES } from "./styles/platform-area.js";
-export { PACKAGE_INSTALL_AREA_STYLES } from "./styles/platform-area.js";
-export { PLATFORM_AREA_STYLES } from "./styles/platform-area.js";
-export { subtaskConversationLabels } from "./subtask-conversation-labels.js";
+export { renderPersonalMenuItems, createWorkbenchSettingsNavigation } from "./settings-navigation.js";
+export { CONNECTION_NEED_AREA_STYLES, PACKAGE_INSTALL_AREA_STYLES, PLATFORM_AREA_STYLES } from "./styles/platform-area.js";
 export { type LineEventState, type LineEventView, type LineOwnerView, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup, renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting, renderStackCard, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine, workState, type TaskRowView } from "./work-line-parts.js";

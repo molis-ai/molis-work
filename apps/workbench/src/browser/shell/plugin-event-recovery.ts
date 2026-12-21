@@ -3,7 +3,7 @@ import type {
   PluginEventResolutionRecord,
 } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { readRefusedResponse } from "@molis-ai/molis-work-ui-host";
-import { toastFailure } from "../failure-toast.js";
+import { toastFailure } from "../browser-utils.js";
 import type { FrameScope } from "../plugin-frame/types.js";
 import type { MarketHost, Route } from "./ports.js";
 

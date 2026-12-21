@@ -1,4 +1,4 @@
-import { createPageTerminal } from "./terminal/page-terminal.js";
+import { createPageTerminal } from "./terminal/index.js";
 import { mountTerminalView } from "./terminal-view.js";
 
 // What the platform gives every page that wants a terminal (PG-053): the renderer and, on a page the shell draws itself, the page

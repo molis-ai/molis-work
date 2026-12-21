@@ -6,7 +6,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/search";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ClientDirectoryEntry } from "../../plugin-directory.js";
-import { platformSearchRows } from "../../search-rows.js";
+import { platformSearchRows } from "../../client-directory.js";
 import {
   buildRemoteGroups,
   createSearchLocator,

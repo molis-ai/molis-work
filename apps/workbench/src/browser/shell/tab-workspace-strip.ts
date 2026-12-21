@@ -1,4 +1,4 @@
-import { TAB_SHARE_MAX, TAB_SHARE_MIN, tabScrollAllotment, tabShareMin, tabShareWidth } from "../../tab-strip-share.js";
+import { TAB_SHARE_MAX, TAB_SHARE_MIN, tabScrollAllotment, tabShareMin, tabShareWidth } from "../../tab-split-drop.js";
 import type { Pane, Tab, Workspace } from "./ports.js";
 
 type StripWorkspace = Pick<

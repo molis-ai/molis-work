@@ -1,5 +1,5 @@
 import { TAB_SASH_GUTTER, TAB_SASH_HIT } from "../tab-split-drop.js";
-import { TAB_SHARE_MAX } from "../tab-strip-share.js";
+import { TAB_SHARE_MAX } from "../tab-split-drop.js";
 
 // At 760 and under only the focused pane shows, so a tile's 「在旁边打开」 (PFG-23) would have nothing to open beside; it is left
 // out, and the tile's hover buttons stop at the pin and add or remove instead of covering the middle of a 268px row.

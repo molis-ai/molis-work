@@ -2,8 +2,8 @@ import type { SurfaceDisplayCorrection, SurfaceHomeDisplay, SurfaceHomeRowDispla
 import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FramedSurfaceControl } from "../project-home-render.js";
 import type * as SurfaceRenderer from "../project-home.js";
-import { positionMenuKey } from "../project-position-menu.js";
-import { unsettledSurfaceActions } from "../unsettled-surface-actions.js";
+import { positionMenuKey } from "../browser-utils.js";
+import { unsettledSurfaceActions } from "../browser-utils.js";
 import type { FramedArea, PageFramedAreas } from "./framed-area.js";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import { frameLayout } from "./over-frame.js";

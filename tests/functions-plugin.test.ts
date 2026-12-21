@@ -19,7 +19,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { INTERACTION_TEXTURE_STYLES } from "@molis-ai/molis-work-design-system";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { renderSettingsDirectorySection } from "../apps/workbench/dist/settings-directory.js";
+import { renderSettingsDirectorySection } from "../apps/workbench/dist/settings-navigation.js";
 import { choiceCriteriaFollowContext, HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleAuthoringCatalog, type TypeSafeEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_NEXT_SCENE_ID } from "@molis-ai/molis-work-plugin-inbox";
 import {
@@ -35,7 +35,7 @@ import { FunctionsHttpRouteTable } from "../apps/local-host/dist/judgment-rules-
 import { createFunctionsRouteHandlers } from "../apps/local-host/dist/judgment-rules-http/route-handlers.js";
 import { browserBundle, browserModule } from "./fixtures/workbench-browser-module.js";
 import { renderFunctionsWorkbench } from "../apps/workbench/dist/judgment-rules/ui.js";
-import { renderFunctionsSettings } from "../apps/workbench/dist/judgment-rules/settings-ui.js";
+import { renderFunctionsSettings } from "../apps/workbench/dist/judgment-rules/ui.js";
 
 const primitives = {
   escape: (value: unknown) => String(value ?? "")

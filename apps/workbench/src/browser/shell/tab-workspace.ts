@@ -1,6 +1,6 @@
 import { directorySurface, readClientPluginDirectory, readClientPluginTitles } from "../../client-directory.js";
 import { KIT_SETTINGS_SECTIONS } from "../../platform-settings-registry.js";
-import { platformSearchRows } from "../../search-rows.js";
+import { platformSearchRows } from "../../client-directory.js";
 import { snapSplitRatio, splitRatioRange, TAB_SPLIT_RATIO } from "../../tab-split-drop.js";
 import {
   createTabWorkspaceOps,

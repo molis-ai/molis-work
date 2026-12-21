@@ -15,7 +15,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { installAnchoredMenu } from "@molis-ai/molis-work-design-system/browser";
 import { escapeHtml, icon, renderButton, renderMenuItem } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { toastFailure } from "../failure-toast.js";
+import { toastFailure } from "../browser-utils.js";
 
 /** Writing a question from nothing, from a reply of the Assistant (`project:work:run`), or a new version of one the person has. */
 export type FormStart = { readonly mode: "write" } | { readonly mode: "from"; readonly draft: string } | { readonly mode: "edit"; readonly sample: EvaluationSampleView };

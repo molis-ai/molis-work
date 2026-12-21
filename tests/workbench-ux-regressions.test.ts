@@ -8,7 +8,7 @@ import { setImmediate as settle } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
-import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/dist/arrival/chooser-client.js";
+import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/dist/arrival/shell.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
 

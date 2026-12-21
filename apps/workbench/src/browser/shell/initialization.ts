@@ -11,7 +11,7 @@ import { mountPersonalPublishing, type PersonalPublishing } from "../publishing/
 import type { DirectoryPublishing } from "../publishing/ports.js";
 import { mountProjectReferences } from "../publishing/personal.js";
 import { bindSync } from "../settings/sync/loader.js";
-import { createSettingsReturn } from "../settings-return.js";
+import { createSettingsReturn } from "../return-trips.js";
 import { mountFiles } from "../side-tools/files/entry.js";
 import {
   createBarMenus,

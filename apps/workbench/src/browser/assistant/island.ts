@@ -1,6 +1,6 @@
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
-import { afterPress } from "../after-press.js";
+import { afterPress } from "../browser-utils.js";
 import { createBrowserHandback } from "./browser-handback.js";
 import { createCatalog, createStarters } from "./catalog.js";
 import { createChoosers } from "./choosers.js";

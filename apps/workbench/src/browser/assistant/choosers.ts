@@ -3,7 +3,7 @@ import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-wo
 import type {
   AssistantWork, AssistantExecutorOffer, AssistantCharacterRef, AssistantCharacter,
 } from "@molis-ai/molis-work-contracts/services/assistant";
-import { CHARACTERS_CLIENT_PATH } from "../../characters/client-path.js";
+import { CHARACTERS_CLIENT_PATH } from "../../client-directory.js";
 import type { ReadText, Host, Session, Selection, View, Api } from "./types.js";
 
 interface Options {

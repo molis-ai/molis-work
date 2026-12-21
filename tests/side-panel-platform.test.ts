@@ -33,7 +33,7 @@ import {
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { browserAddress, loadFailureProblem, safeFilename } from "../apps/local-host/dist/browser/browser-host.js";
 import { pluginSideTab, renderSidePanel, renderSideTools } from "../apps/workbench/dist/side-panel.js";
-import { SIDE_BROWSER_SCRIPT } from "../apps/workbench/dist/side-panel-browser.js";
+import { SIDE_BROWSER_SCRIPT } from "../apps/workbench/dist/side-panel.js";
 import { pluginLocaleReader, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTextScript, withPageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";

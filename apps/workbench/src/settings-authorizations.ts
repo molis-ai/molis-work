@@ -1,8 +1,92 @@
+import { escapeHtml, icon, renderButton, renderSettingRow, renderSettingsSection, renderSwitch, t as uiText, renderInput, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readFileSync } from "node:fs";
-import { escapeHtml, icon, renderButton, renderInput, renderSettingRow, renderSettingsSection, renderStatusMark, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AUTHORIZATION_OWNERS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { WebProjectNavigation } from "./settings-navigation.js";
-import { PERSONAL_CROSS_SPACE_STYLES } from "./settings-personal-cross-space.js";
+
+/**
+ * Personal Space › Space Settings › 跨空间使用 (Decision 70 · approved U-design `crossPage`, wired to `GET/POST /api/settings/personal/cross-space` from #30).
+ * Replaces the old 22-field `overview_grants` matrix in Assistant settings.
+ */
+export function renderPersonalCrossSpaceSection(): string {
+  const ways = `<div class="up-ways" data-cross-space-ways data-off>
+    <div class="up-way"><span class="up-way-icon">${icon("eye")}</span><div><strong>${escapeHtml(uiText.text("workbench.cross-space.way-in"))}</strong><span>${escapeHtml(uiText.text("workbench.cross-space.way-in-body"))}</span></div></div>
+    <div class="up-ways-mid" aria-hidden="true">${icon("switch")}</div>
+    <div class="up-way"><span class="up-way-icon">${icon("sparkles")}</span><div><strong>${escapeHtml(uiText.text("workbench.cross-space.way-out"))}</strong><span>${escapeHtml(uiText.text("workbench.cross-space.way-out-body"))}</span></div></div>
+  </div>
+  <div class="up-ways-safe">${icon("shield")}<span>${escapeHtml(uiText.text("workbench.cross-space.way-safe"))}</span></div>`;
+
+  const listBody = `<div data-cross-space-list-wrap>
+    <div class="up-list-head" data-cross-space-toolbar>
+      <input class="mw-input" type="search" data-cross-space-search placeholder="${escapeHtml(uiText.text("workbench.cross-space.search-spaces"))}" aria-label="${escapeHtml(uiText.text("workbench.cross-space.search-spaces"))}" disabled>
+      ${renderButton({ label: uiText.text("workbench.cross-space.select-all"), variant: "ghost", size: "sm", attrs: { "data-cross-space-select-all": true, disabled: true } })}
+      <span class="up-count" data-cross-space-count></span>
+    </div>
+    <div class="up-pick-list" data-cross-space-projects aria-live="polite"><p class="mw-settings-section__note mw-loading">${uiText("workbench.settings-assistant.loading")}</p></div>
+    <div class="mw-empty up-empty-dashed" data-cross-space-empty hidden>
+      <strong class="mw-empty__title">${escapeHtml(uiText.text("workbench.cross-space.empty-title"))}</strong>
+      <p class="mw-empty__body">${escapeHtml(uiText.text("workbench.cross-space.empty-body"))}</p>
+      ${renderButton({ label: uiText.text("workbench.cross-space.new-project"), variant: "secondary", size: "sm", icon: "plus", href: "/onboarding?mode=new-project" })}
+    </div>
+    <div data-cross-space-auto-wrap>
+      ${renderSettingRow({
+        name: uiText.text("workbench.cross-space.auto-new"),
+        hint: uiText.text("workbench.cross-space.auto-new-hint"),
+        label: true,
+        control: renderSwitch({ disabled: true, attrs: { "data-cross-space-all-projects": true } }),
+      })}
+    </div>
+  </div>`;
+
+  return `<section class="settings-document up-cross-space" data-personal-cross-space aria-labelledby="personal-cross-space-title">
+    <header class="settings-heading">
+      <h2 id="personal-cross-space-title">${escapeHtml(uiText.text("workbench.cross-space.title"))}</h2>
+      <p>${escapeHtml(uiText.text("workbench.cross-space.lead"))}</p>
+    </header>
+    <p class="settings-form-error" data-cross-space-error role="alert" hidden></p>
+    ${renderSettingsSection({
+      body: renderSettingRow({
+        name: uiText.text("workbench.cross-space.switch"),
+        hint: uiText.text("workbench.cross-space.off-hint"),
+        hintAttrs: { "data-cross-space-switch-hint": true },
+        label: true,
+        control: renderSwitch({ disabled: true, attrs: { "data-cross-space-master": true } }),
+      }),
+    })}
+    ${renderSettingsSection({ title: uiText.text("workbench.cross-space.ways-title"), body: ways })}
+    ${renderSettingsSection({ title: uiText.text("workbench.cross-space.list-title"), body: listBody })}
+    <p class="up-foot-note">${icon("link")}<span>${escapeHtml(uiText.text("workbench.cross-space.refs-note"))}</span></p>
+  </section>`;
+}
+
+export const PERSONAL_CROSS_SPACE_STYLES = `
+.up-cross-space{margin-top:20px}
+.up-ways{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;padding:12px 14px;border-radius:var(--r-control);background:var(--surface-soft);transition:opacity var(--dur-hover) var(--ease-out)}
+.up-ways[data-off]{opacity:.55}
+.up-way{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.up-way-icon{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border-radius:var(--r-control);background:var(--surface);border:1px solid var(--line);color:var(--ink)}
+.up-way-icon svg,.up-ways-mid svg,.up-pick-tile svg{width:15px;height:15px;display:block}
+.up-way strong{display:block;font-size:var(--type-control-size,13px);font-weight:var(--weight-control);color:var(--ink)}
+.up-way span{display:block;margin-top:2px;font-size:var(--type-note-size,12px);line-height:var(--type-note-line-height,1.5);color:var(--muted)}
+.up-ways-mid{color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
+.up-ways-safe{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:var(--type-note-size,12px);line-height:var(--type-note-line-height,1.5);color:var(--muted)}
+.up-ways-safe svg{width:14px;height:14px;flex:none;color:var(--accent)}
+.up-list-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+.up-list-head .mw-input{flex:1 1 180px;min-width:0}
+.up-count{margin-inline-start:auto;font-size:var(--type-note-size,12px);color:var(--muted);font-variant-numeric:tabular-nums}
+.up-pick-list{display:grid;gap:6px;margin-bottom:10px}
+.up-pick{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:var(--r-control);background:var(--paper);cursor:pointer;min-width:0;transition:opacity var(--dur-hover) var(--ease-out),border-color var(--dur-hover) var(--ease-out)}
+.up-pick[data-off]{opacity:.55;cursor:default}
+.up-pick-tile{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border-radius:var(--r-control);background:var(--surface-soft);color:var(--muted)}
+.up-pick-copy{flex:1 1 0;min-width:0}
+.up-pick-copy strong{display:block;font-size:var(--type-control-size,13px);font-weight:var(--weight-control);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.up-pick-state{flex:none;font-size:var(--type-note-size,12px);padding:2px 8px;border-radius:var(--r-tag,6px);background:var(--surface-soft);color:var(--accent)}
+.up-foot-note{display:flex;align-items:flex-start;gap:6px;margin:14px 0 0;font-size:var(--type-note-size,12px);line-height:var(--type-note-line-height,1.55);color:var(--muted)}
+.up-foot-note svg{width:14px;height:14px;flex:none;margin-top:2px}
+.up-empty-dashed{border:1px dashed var(--line-strong,var(--line));border-radius:var(--r-card);padding:24px 18px;text-align:center;display:grid;justify-items:center;gap:6px}
+.up-empty-dashed .mw-empty__title{font-size:var(--type-section-size,15px);color:var(--ink)}
+.up-empty-dashed .mw-empty__body{margin:0;font-size:var(--type-note-size,12px);color:var(--muted);max-width:42ch}
+@media(max-width:640px){.up-ways{grid-template-columns:minmax(0,1fr)}.up-ways-mid{transform:rotate(90deg)}}
+`;
 
 const OWNER_WORD = {
   "work-delegation": "workbench.authorization.work-delegation",

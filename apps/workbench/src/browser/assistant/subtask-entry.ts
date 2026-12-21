@@ -1,6 +1,6 @@
 import type { AssistantActivity } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { createPermissions } from "./permissions.js";
-import type { AssistantWorkReviewMount } from "../assistant-subtask-reviews.js";
+import type { AssistantWorkReviewMount } from "../assistant-subtasks.js";
 import type { createReview } from "./review.js";
 import type { ReadText, Host } from "./types.js";
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import type { SkillImportPreview } from "@molis-ai/molis-work-contracts/services/skills";
-import { SKILL_SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/src/settings-skills.js";
+import { SKILL_SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/src/settings-capability-tabs.js";
 import { pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 /** Minimal DOM tree for exercising `SKILL_SETTINGS_CLIENT_SCRIPT` directly in an isolated VM realm. */

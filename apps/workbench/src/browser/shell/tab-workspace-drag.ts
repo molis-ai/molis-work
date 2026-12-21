@@ -1,4 +1,4 @@
-import { TAB_REORDER_MS, tabIdsAfterMove } from "../../tab-reorder.js";
+import { TAB_REORDER_MS, tabIdsAfterMove } from "../../tab-split-drop.js";
 import { focusedPaneBoxAfterDrop, splitDropEdge, TAB_SASH_INSET } from "../../tab-split-drop.js";
 import type { DirectoryDrop, DragTab, DropTarget, LayoutNode, Workspace } from "./ports.js";
 

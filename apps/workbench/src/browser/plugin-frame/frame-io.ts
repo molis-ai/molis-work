@@ -1,9 +1,9 @@
 import { MATERIAL_PASTED_FIELD_HEADER, type UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import { editedInputs, watchTypedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import { escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { FramePageSource } from "../../plugin-frame.js";
+import type { FramePageSource } from "../../declared-stages.js";
 import { appearanceRef, type AppearanceProjection } from "../appearance-view.js";
-import { flushTypedDrafts, pageDraftStore } from "../page-drafts.js";
+import { flushTypedDrafts, pageDraftStore } from "../browser-utils.js";
 import type { FrameAnswer, FrameDown, FrameFetch, FramePack, FrameRequest, FrameScope, FrameUp } from "./types.js";
 
 /* ─── Document & CSP policy ─── */

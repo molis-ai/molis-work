@@ -1,4 +1,5 @@
-import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { renderIconSprite, THEME_BOOTSTRAP_SCRIPT as BASE_THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { createWorkbenchShellPageRenderer } from "./shell-page-renderer.js";
 import { createWorkbenchOnboardingRenderer } from "./onboarding-renderer.js";
@@ -9,16 +10,15 @@ import {
   renderMolisWorkWorkbenchClientScript as renderWorkbenchClient,
   renderMolisWorkWorkbenchStylesheet as renderWorkbenchCss,
 } from "./page-assets.js";
-import type { MolisWorkWebView } from "./page-view.js";
-import { createWorkbenchProjectChooserRenderer } from "./arrival/chooser.js";
-import { renderServiceUnavailablePage } from "./arrival/shell.js";
+import { createWorkbenchProjectChooserRenderer, renderServiceUnavailablePage } from "./arrival/shell.js";
 import { createWorkbenchProjectSettingsPages, type ProjectSettingsPagePorts } from "./project-settings-pages.js";
-import { controlTokenMeta, createRendererHelpers, type RendererLocale } from "./renderer-helpers.js";
+import { controlTokenMeta, createRendererHelpers, createWorkbenchDocumentRenderer, renderWorkbenchDocument, type MolisWorkWebView, type RendererLocale } from "./document-shell.js";
 import { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
 import { createWorkbenchSettingsRenderer } from "./settings-renderer.js";
-import { createWorkbenchDocumentRenderer } from "./document-shell.js";
 import { renderSideViewDocument as renderSideView, type SideViewDocumentInput } from "./side-view-document.js";
-import type { WorkbenchAppearancePorts } from "./appearance-document.js";
+import type { WorkbenchAppearancePorts } from "./settings-appearance.js";
+import { OWNER_UNAVAILABLE_COPY_CLIENT_SCRIPT } from "./scripts/control.js";
+import { renderOwnerUnavailableCard, type OwnerUnavailableCard } from "./unavailable-plugin-stage.js";
 export interface WorkbenchRendererPorts {
   locale: RendererLocale;
   /** The desktop shell's page script: it marks the app's own window and does nothing in a browser. */
@@ -98,3 +98,34 @@ export function createWorkbenchRenderer(ports: WorkbenchRendererPorts) {
 }
 
 export type WorkbenchRenderer = ReturnType<typeof createWorkbenchRenderer>;
+
+/**
+ * A page for a part that has no page of its own to hold the card: the project list, a whole project, the Home plugin ledger. It has no
+ * plugin client, snapshot or execution authority. `membership` is the stored display projection, given only for the Home plugin ledger,
+ * whose page also lists the project's saved plugins and the Home plugins it stopped.
+ */
+export function renderOwnerUnavailablePage(input: {
+  project: { project_id: string; display_name: string } | null;
+  card: OwnerUnavailableCard;
+  membership?: ProjectPluginMembership;
+}, locale: { readText(text: string, values?: Record<string, string | number>): string; htmlLang(): string; desktop: WorkbenchRendererPorts["desktop"] }): string {
+  const membership = input.membership;
+  const members = membership ? [...new Set(membership.plugins)].map((pluginId, index) =>
+    `<li data-stored-project-plugin="${escapeHtml(pluginId)}">${escapeHtml(uiText.text("workbench.plugin-store-unavailable.saved-project-plugin", { number: index + 1 }))}</li>`).join("") : "";
+  const statuses = membership ? `<p data-home-plugin-unavailable="workbench">${escapeHtml(uiText.text("workbench.plugin-store-unavailable.home-plugin-store-unavailable"))}</p>` : "";
+  const saved = membership && input.project ? `<section><h2>${escapeHtml(uiText.text("workbench.plugin-store-unavailable.saved-project-plugins"))}</h2>${members ? `<ul>${members}</ul>` : `<p>${escapeHtml(uiText.text("workbench.plugin-store-unavailable.no-saved-project-plugins"))}</p>`}</section>` : "";
+  const back = uiText.text("workbench.plugin-store-unavailable.back-projects");
+  return renderWorkbenchDocument({
+    lang: locale.htmlLang(), title: uiText.text("workbench.owner-unavailable.title", { part: input.card.title }),
+    head_html: `<script>${BASE_THEME_BOOTSTRAP_SCRIPT}${locale.desktop.bootstrapScript}${OWNER_UNAVAILABLE_COPY_CLIENT_SCRIPT}</script><link rel="stylesheet" href="/assets/molis-work-settings.css"><style>body[data-owner-unavailable-page] .mw-btn { min-height: var(--control-h); min-width: var(--control-h); }</style>`,
+    body_attributes: { class: "settings-page project-preferences-page global-preferences-page", "data-owner-unavailable-page": true,
+      ...(membership ? { "data-home-plugin-store-unavailable": true } : {}),
+      "data-desktop-shell": "false", style: "--control-h:44px" },
+    body_html: `${renderIconSprite()}<header class="project-preferences-chrome" data-tauri-drag-region="deep"><span>${escapeHtml(input.project?.display_name ?? "Molis Work")}</span><a class="mw-btn mw-btn--ghost mw-btn--icon-only" href="/" aria-label="${escapeHtml(back)}" title="${escapeHtml(back)}">${icon("x")}</a></header>
+      <main class="settings-shell settings-shell--standalone"><div class="settings-content" style="overflow-wrap:anywhere;min-width:0">
+        ${renderOwnerUnavailableCard(input.card)}
+        ${saved}
+        ${statuses}
+      </div></main>`,
+  }, { languageScript: false });
+}

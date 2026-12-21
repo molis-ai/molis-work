@@ -1,5 +1,5 @@
 import { readRefusedResponse } from "@molis-ai/molis-work-ui-host";
-import { toastFailure } from "../failure-toast.js";
+import { toastFailure } from "../browser-utils.js";
 import { downloadPageBlob, responseFileName } from "../plugin-frame/links.js";
 import { bindAttachTarget, createHandoff, createWorks } from "./plugin-clients.js";
 import {

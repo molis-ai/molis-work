@@ -6,7 +6,7 @@ import {
   type FileHandlerTarget,
   type MatchedFileHandler,
 } from "../../file-handlers.js";
-import { toastFailure } from "../failure-toast.js";
+import { toastFailure } from "../browser-utils.js";
 import { mountAttention } from "./attention.js";
 import type { Shell } from "./initialization.js";
 import type { Tab, TabOps, Workspace, WorkspaceState } from "./ports.js";

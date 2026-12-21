@@ -1,4 +1,4 @@
-import { toastFailure } from "../../failure-toast.js";
+import { toastFailure } from "../../browser-utils.js";
 import type { FrameHost, FramePack, FrameScope } from "../../plugin-frame/types.js";
 import type { SettingsContainer } from "../elements.js";
 

@@ -1,7 +1,8 @@
-import type { MolisWorkWebView, PreparedStageView } from "./page-view.js";
+import { readFileSync } from "node:fs";
+import type { MolisWorkWebView, PreparedStageView } from "./document-shell.js";
 import { escapeHtml, renderHelpDeclarationScript, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchSurfaceHelpDeclaration } from "./settings-help-topics.js";
-import { renderMaterialsStage } from "./materials-stage.js";
+import { renderMaterialsStage, pluginSideTab, renderSidePanel } from "./side-panel.js";
 import { renderUnavailablePluginStage, type UnavailablePluginStage } from "./unavailable-plugin-stage.js";
 import { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 import { directorySettingsNavItems } from "./plugin-settings-catalog.js";
@@ -10,21 +11,27 @@ import type { UiRenderRequest, WorkbenchDocumentRenderRequest } from "@molis-ai/
 import type { PluginIconName as PageIcon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderDialog } from "@molis-ai/molis-work-design-system";
 import { renderDirectoryPane, renderImmersiveHeader, renderWorkbenchBar, renderPluginRail, renderProjectHome, renderPluginMarket, renderGlobalSearchOverlay } from "./immersive-shell.js";
-import { directoryWidthPreferenceScript } from "./directory-width.js";
 import { hostSurfaceDirectory, islandEntries, pluginDirectoryFor, pluginStageSummaries, pluginTabTitles, railEntries, sideEntries, sidePlaces } from "./plugin-catalog.js";
-import { shownPagePlugins } from "./page-plugin-visibility.js";
+import { shownPagePlugins } from "./client-directory.js";
 import { renderPluginDirectoryData, renderPluginTabTitlesData, type PluginDirectory } from "./plugin-directory.js";
 import { renderDeclaredStages, type RenderedStagePage } from "./declared-stages.js";
-import { homePluginSideTabs } from "./home-plugin-navigation.js";
-import { pluginSideTab, renderSidePanel } from "./side-panel.js";
-import { renderPersonalMenuItems, renderProjectSettingsDirectorySection, renderProjectSettingsWorkSurface, renderSettingsDirectorySection, renderSettingsWorkSurface } from "./settings-directory.js";
-import { renderAppearanceNotice, renderRuntimePlanDialog } from "./settings-appearance.js";
+import { homePluginSideTabs } from "./side-view-document.js";
+import { renderPersonalMenuItems, renderProjectSettingsDirectorySection, renderProjectSettingsWorkSurface, renderSettingsDirectorySection, renderSettingsWorkSurface } from "./settings-navigation.js";
+import { appearanceHead, renderAppearanceNotice, renderRuntimePlanDialog, type WorkbenchAppearancePorts } from "./settings-appearance.js";
 import { renderSessionsOverlays, renderSessionsStage } from "./sessions/ui.js";
-import { appearanceHead, type WorkbenchAppearancePorts } from "./appearance-document.js";
-import { knowledgeClientTag } from "./settings-knowledge.js";
+import { knowledgeClientTag } from "./settings-capability-tabs.js";
 import { renderInlinePageText } from "./language-resource.js";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ProjectSettingsPagePorts } from "./project-settings-pages.js";
+
+export { directoryWidth } from "./browser/shell/directory-width.js";
+
+const restoreWidth = readFileSync(new URL("./restore-width.js", import.meta.url), "utf8").trim();
+
+/** The session's directory preference applies before the workspace paints. */
+export function directoryWidthPreferenceScript(projectId: string, collection: "current" | "archive" | "trash"): string {
+  return projectId ? restoreWidth + "(" + JSON.stringify(projectId).replaceAll("<", "\\u003c") + "," + JSON.stringify(collection) + ");" : "";
+}
 type Translate = (text: string, values?: Record<string, string | number>) => string;
 function projectSideTabs(enabled: readonly string[], routePrefix: string, directory: PluginDirectory) {
   const home = homePluginSideTabs(routePrefix, directory);

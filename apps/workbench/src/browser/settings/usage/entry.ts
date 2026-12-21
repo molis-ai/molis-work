@@ -8,7 +8,7 @@ import type {
   ObservationSummaryInput,
 } from "@molis-ai/molis-work-contracts/services/observation";
 import { activeUiIntlLocale, addLocalDays, dateArg, escapeHtml, listArg, localDate, numberArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { runBusy } from "../../busy.js";
+import { runBusy } from "../../browser-utils.js";
 import { invalidateUsage, watchUsage } from "../../work-records/usage-consent.js";
 import { priceOf } from "../models/entry.js";
 

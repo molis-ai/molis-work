@@ -45,7 +45,7 @@ import {
 } from "@molis-ai/molis-work-app-workbench";
 import { findPluginSettingsNavItem, isHostGlobalSettingsSection, listPluginSettingsNavItems, pluginSettingsNavItemsFrom } from "@molis-ai/molis-work-app-workbench";
 import { renderAppearanceSettingsDocument } from "../apps/workbench/dist/settings-appearance.js";
-import { renderSettingsDirectorySection } from "../apps/workbench/dist/settings-directory.js";
+import { renderSettingsDirectorySection } from "../apps/workbench/dist/settings-navigation.js";
 
 const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = browserExport("shell/plugin-membership", "createMembership");
 const SETTINGS_DIRECTORY_FACTORY_SCRIPT = browserExport("shell/settings-directory", "createSettingsDirectory");

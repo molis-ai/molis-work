@@ -6,7 +6,7 @@ import {
   conversationTaskLines, conversationTaskProgress, foldTaskLines, followConversationBoard, renderButton,
   renderTaskBoard, renderTaskGlance, renderTaskMark, type ConversationBoardState, type TaskLine, type TaskWorker,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readEventStream } from "../event-stream.js";
+import { readEventStream } from "../browser-utils.js";
 import type { Host, ReadText, Round, Session, StableReply, View } from "./types.js";
 
 function tail<T>(old: T[], next: { from: number; entries: readonly T[] }) {

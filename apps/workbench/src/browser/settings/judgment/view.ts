@@ -3,7 +3,7 @@ import type {
   JudgmentRuleRecord as Rule,
 } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { ActionAvailability, ActionSceneTarget, ActionSceneUsage } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionRefusalText } from "../../../action-availability.js";
+import { actionRefusalText } from "../../../permission-words.js";
 import { actionButton, element as el } from "../elements.js";
 import type { Context, Destination, Fields } from "./context.js";
 

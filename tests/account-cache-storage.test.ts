@@ -2,7 +2,7 @@
 // assistant draft detection, SSE cursor partitioning, and IndexedDB upload partitioning/cleanup.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { installAccountCache, isAccountDraftKey, isAccountStorageOwned, ONBOARDING_UPLOADS_DB } from "../apps/workbench/src/browser/account-cache.js";
+import { installAccountCache, isAccountDraftKey, isAccountStorageOwned, ONBOARDING_UPLOADS_DB } from "../apps/workbench/src/browser/account-transition.js";
 
 function installFakeBrowserStorage(t: test.TestContext) {
   class FakeStorage {

@@ -65,7 +65,7 @@ export interface FramePack { id: string; plugin_id: string; view_id?: string; bu
   projection?: string;
   authorization?: { page_id: string; storage_scope: string; team_drafts?: true; realtime?: true; refresh?: PageRefreshScope } }
 export interface FrameConfig {
-  settingsForm?: import("../../settings-editor.js").SettingsEditor["form"];
+  settingsForm?: import("../../settings-view.js").SettingsEditor["form"];
   initial?: UiPageView["initial"];
   static?: boolean;
   teamDrafts?: boolean;

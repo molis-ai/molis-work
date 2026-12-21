@@ -1,7 +1,7 @@
 import type { RealtimeBridge, RealtimeEvent } from "@molis-ai/molis-work-contracts/platform/realtime";
 import { applyAgentRunFrame, freezeAgentRunView, type AgentConversationBoardFrame, type AgentConversationBoardView, type AgentRunStreamFrame, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { UiBoardFollower, UiRunFollower } from "@molis-ai/molis-work-contracts/platform/ui";
-import { readEventStream } from "../event-stream.js";
+import { readEventStream } from "../browser-utils.js";
 import type { FrameScope } from "./types.js";
 
 /** Opens an SSE stream over the frame fetch bridge and releases unread bodies on refusal or abort. */

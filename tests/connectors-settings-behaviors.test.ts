@@ -29,8 +29,8 @@ import { connectorAccountActions, readConnectorAccount } from "../apps/local-hos
 import { connectorDirectory, listConnectorSettingsCards } from "../apps/local-host/dist/connectors/directory.js";
 import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
 import { renderConnectorsSettings } from "../apps/workbench/dist/settings-connectors.js";
-import { renderConnectorRequest } from "../apps/workbench/dist/settings-connector-request.js";
-import { renderConnectionAccount } from "../apps/workbench/dist/settings-connector-account.js";
+import { renderConnectorRequest } from "../apps/workbench/dist/settings-connector-guide.js";
+import { renderConnectionAccount } from "../apps/workbench/dist/settings-connectors.js";
 import { bindLocalFeedSourceAccount, createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { pageText } from "./fixtures/page-text.js";
 import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -487,7 +487,7 @@ test("Functions and judgment sources do not talk to GitHub", async () => {
     "modules/judgment-rules/src/service.ts",
     "apps/local-host/src/judgment-rules-http/route-handlers.ts",
     "apps/workbench/src/judgment-rules/client.ts",
-    ...["entry", "bootstrap", "context", "catalog", "fields", "view", "records", "events", "connection"]
+    ...["entry", "bootstrap", "context", "view", "connection"]
       .map(name => `apps/workbench/src/browser/settings/judgment/${name}.ts`),
   ];
   for (const relative of files) {

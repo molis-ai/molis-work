@@ -1,9 +1,84 @@
-import { escapeHtml, renderButton, renderComposer, renderMenu, renderMenuItem, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderDialog } from "@molis-ai/molis-work-design-system";
+import { escapeHtml, renderButton, renderComposer, renderMenu, renderMenuItem, renderRadioGroup, renderSelect, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantComposerLabels } from "./assistant-composer-labels.js";
-import { renderAssistantPermissions, renderReviewPermission } from "./assistant-permissions.js";
-import { renderAutomationRecommendations } from "./automation-recommendations.js";
 import { renderContextCard, renderInfoLists, renderInfoTabs } from "./work-line-parts.js";
 import { renderDiscussionBottomStream, renderDiscussionSidePane } from "./discussion-unified.js";
+
+const MODE_WORD = {
+  "read-only": "workbench.authorization.read-only",
+  confirm: "workbench.authorization.confirm",
+  automatic: "workbench.authorization.automatic",
+} as const;
+
+function renderPermissionDialog(labelledBy: string, dialogAttr: string, defaultMode: "confirm" | "automatic"): string {
+  return renderDialog({
+    labelledBy, title: uiText.text("workbench.authorization.choose"), closeLabel: uiText.text("common.control.close"),
+    className: "assistant-permission-dialog", attrs: { [dialogAttr]: true },
+    body: `<p class="settings-muted" data-permission-work></p><div class="authorization-layout">
+      <div>
+        ${renderRadioGroup({ legend: uiText.text("workbench.authorization.mode"), name: "mode", items: (["read-only", "confirm", "automatic"] as const).map(value =>
+          ({ value, label: uiText.text(MODE_WORD[value]), checked: value === defaultMode })) })}
+        <p data-permission-mode-note></p>
+      </div>
+      <div class="authorization-detail">
+        <h3>${uiText.text("workbench.authorization.allowed")}</h3><div data-permission-scope></div>
+        ${renderRadioGroup({ legend: uiText.text("workbench.authorization.lifetime"), name: "lifetime", items: [
+          { value: "work", label: uiText.text("workbench.authorization.work"), checked: true }, { value: "ongoing", label: uiText.text("workbench.authorization.ongoing") },
+        ] })}
+        <p data-permission-lifetime-note></p>
+      </div>
+    </div><p role="status" data-permission-status></p><p class="settings-form-error" role="alert" data-permission-error hidden></p>`,
+    footer: renderButton({ variant: "ghost", label: uiText.text("common.control.cancel"), attrs: { "data-dialog-close": true } })
+      + renderButton({ variant: "primary", label: uiText.text("workbench.authorization.save"), type: "submit", attrs: { "data-permission-save": true, disabled: true } }),
+  });
+}
+
+export function renderAssistantPermissions() {
+  return renderPermissionDialog("assistant-permission-title", "data-assistant-permission-dialog", "confirm");
+}
+
+/** Uses the same permission layout for an exact command or tool proposal in the Host's review surface. */
+export function renderReviewPermission() {
+  return renderPermissionDialog("review-permission-title", "data-review-permission-dialog", "automatic");
+}
+
+export const AUTHORIZATION_LAYOUT_STYLES = [
+  ".assistant-permission-dialog{width:min(690px,calc(100% - 24px))}",
+  ".assistant-permission-dialog .mw-form__body{overflow:auto}",
+  ".authorization-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:16px;align-items:start}",
+  ".authorization-detail{border:1px solid var(--line);border-radius:var(--radius-control);padding:16px;min-width:0;overflow-wrap:anywhere}",
+  ".authorization-detail :is(h3,h4){margin:0 0 8px}",
+  ".authorization-detail pre{max-height:12em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}",
+  ".authorization-detail fieldset{margin-top:12px}",
+  ".authorization-detail p,.assistant-permission-dialog [data-permission-mode-note]{color:var(--muted)}",
+  ".authorization-detail label:has(input[type=checkbox]){display:flex;align-items:center;min-height:44px;gap:8px}",
+  "@media(max-width:600px){.authorization-layout{grid-template-columns:1fr}}",
+].join("");
+
+export function renderAutomationRecommendations() {
+  return renderDialog({
+    labelledBy: "automation-title", title: uiText.text("workbench.automation.title"), closeLabel: uiText.text("common.control.close"),
+    className: "automation-dialog", attrs: { "data-automation-dialog": true },
+    body: '<p data-automation-progress role="status"></p><p data-automation-error role="alert" hidden></p><div data-automation-result></div>',
+    footer: renderButton({ label: uiText.text("common.control.retry"), variant: "ghost", attrs: { "data-automation-retry": true, hidden: true } })
+      + '<div data-automation-destination hidden>' + renderSelect({ attrs: { "aria-label": uiText.text("workbench.automation.choose-plugin") } }) + '</div>'
+      + renderButton({ label: uiText.text("workbench.automation.save"), variant: "primary", attrs: { "data-automation-save": true, hidden: true } }),
+  });
+}
+
+export const AUTOMATION_STYLES = `
+.automation-dialog { width: min(680px, calc(100% - 24px)); }
+.automation-dialog .mw-form__body { overflow: auto; }
+.automation-dialog section { padding-block: 12px; border-bottom: 1px solid var(--line); }
+.automation-dialog :is(section h3,details summary) { color: var(--ink); }
+.automation-dialog h3 { font-size: 13px; margin: 0 0 8px; }
+.automation-dialog details { padding-block: 6px; }
+.automation-dialog summary { cursor: pointer; line-height: 1.5; }
+.automation-dialog [data-automation-error] { color: var(--danger, var(--ink)); }
+.automation-dialog :is(p, li) { overflow-wrap: anywhere; }
+.automation-dialog .automation-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.automation-dialog p:empty { display: none; }
+`;
 
 /** The glyphs the side pane draws for kinds of things and states, rendered once from the shared icon set. */
 const ASSISTANT_GLYPHS: readonly PluginIconName[] = ["file", "note", "image", "zap", "check", "circle", "clock", "flag", "undo", "edit", "alert", "circle-alert", "sparkles", "package",

@@ -1,7 +1,7 @@
 import type { PlacementAttachKindView, PlacementTargetPage } from "@molis-ai/molis-work-contracts/services/placement";
 import { PLATFORM_SURFACE_CLIENT_PATHS } from "@molis-ai/molis-work-ui-host/platform-client-paths";
 import { pluginFrameDeclarations, readClientPluginDirectory } from "../../client-directory.js";
-import { toastFailure } from "../failure-toast.js";
+import { toastFailure } from "../browser-utils.js";
 import type { FramePack, FrameScope } from "../plugin-frame/types.js";
 import { setSurfaceState, slowSurface } from "./pane-messages.js";
 import type { DeferredHost, MarketHost, PrepareIntent, Route } from "./ports.js";

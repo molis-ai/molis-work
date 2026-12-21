@@ -1,6 +1,6 @@
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImMessage, ImSearchPage, ImThread } from "@molis-ai/molis-work-contracts/services/im";
-import type { DiscussionObjectBridge } from "../../project-position-discussion.js";
+import type { DiscussionObjectBridge } from "../../project-position.js";
 import { el, imApi, projectId, type DiscussionState, type Drafts, type Room } from "./room.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 

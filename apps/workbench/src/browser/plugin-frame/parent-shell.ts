@@ -4,10 +4,10 @@ import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/set
 import { UI_ITEM_TITLE_LIMIT, type ToolbarActionEvent, type UiClientMount, type UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sanitizeSvgDataUri, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DirectoryViewToolbarAction } from "@molis-ai/molis-work-ui-host";
-import type { SettingsEditor } from "../../settings-editor.js";
+import type { SettingsEditor } from "../../settings-view.js";
 import { accountTransition } from "../account-transition.js";
 import { pageLanguage } from "./appearance.js";
-import { toastFailure } from "../failure-toast.js";
+import { toastFailure } from "../browser-utils.js";
 import type { FrameGestureCheck } from "./interaction-credential.js";
 import { embeddedView } from "./over-frame.js";
 import { createSvgIcon, errorMessage, focusPaneOf, plainRecord, shellTopWindow } from "./port-rpc.js";

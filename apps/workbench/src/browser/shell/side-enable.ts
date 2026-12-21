@@ -1,4 +1,4 @@
-import { enablePlugin } from "../enable-plugin.js";
+import { enablePlugin } from "../browser-utils.js";
 
 export function bindEnable(space: string, id: string) {
   const button = document.querySelector<HTMLButtonElement>("[data-side-enable-confirm]")!,

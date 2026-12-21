@@ -1,4 +1,4 @@
-import { editable, historyShortcut } from "../history-shortcuts.js";
+import { editable, historyShortcut } from "../browser-utils.js";
 import type { Pane, Tab, Workspace } from "./ports.js";
 
 type PlacesWorkspace = Workspace;

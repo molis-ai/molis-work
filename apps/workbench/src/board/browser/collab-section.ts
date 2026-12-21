@@ -1,7 +1,7 @@
 import { t as uiText, type MwSubtaskMessage } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createSubtaskConversation, type SubtaskConversationSource } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import { assistantComposerLabels } from "../../assistant-composer-labels.js";
-import { subtaskConversationLabels } from "../../subtask-conversation-labels.js";
+import { subtaskConversationLabels } from "../../assistant-composer-labels.js";
 import { subtaskSpecimenView, type SubtaskSpecimenState } from "../subtask-specimen-view.js";
 
 /** Board-owned sample facts, consumed through the same public controller as a plugin. No task is started. */

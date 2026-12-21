@@ -18,7 +18,7 @@ import {
 import { assertJsonMatches } from "@molis-ai/molis-work-plugin-sdk";
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { blueprintProvider, type DiscoveredSetting, type SettingBinding, type SettingsAccess } from "@molis-ai/molis-work-service-blueprints";
-import { renderSceneReview, sceneReviewPage } from "../apps/workbench/src/browser/scene-review-view.js";
+import { renderSceneReview, sceneReviewPage } from "../apps/workbench/src/browser/scene-onboarding.js";
 import { shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 const PLUGIN_OWNER = "com.example.notes";

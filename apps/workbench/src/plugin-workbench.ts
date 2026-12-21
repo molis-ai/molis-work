@@ -30,21 +30,16 @@ import {
   SOURCE_LADDER_STYLES,
   SUBTASK_CONVERSATION_STYLES,
 } from "@molis-ai/molis-work-design-system";
-import { ARTIFACT_EMBED_STYLES } from "./artifact-ui.js";
-import { TREE_DOCUMENT_STYLES } from "./styles/base.js";
-import { COMPANION_PANEL_STYLES } from "./styles/plugin-stage.js";
-import { DETAIL_READING_STYLES } from "./styles/plugin-stage.js";
-import { FOCUS_SECTION_STYLES } from "./styles/plugin-stage.js";
-import { MORE_STYLES } from "./styles/base.js";
+import { ARTIFACT_EMBED_STYLES } from "./artifacts/index.js";
+import { TREE_DOCUMENT_STYLES, MORE_STYLES } from "./styles/base.js";
+import { COMPANION_PANEL_STYLES, DETAIL_READING_STYLES, FOCUS_SECTION_STYLES, SURFACE_LANGUAGE_STYLES } from "./styles/plugin-stage.js";
 import { PLACEMENT_LINKED_STYLES } from "./styles/platform-area.js";
-import { SURFACE_LANGUAGE_STYLES } from "./styles/plugin-stage.js";
 
 export interface PlatformFramePack extends Omit<HostSurfaceRegistration["workbench"], "order" | "contributions" | "clientFactory"> {
   readonly plugin_uuid: string;
   /** The contributions as the platform registers them: each owned by the plugin its catalog entry's Manifest names (PG-098), never by what the contribution says. */
   readonly contributions: readonly OwnedUiContribution[];
 }
-
 
 /** Only the platform's own framed surfaces register shell renderers and static assets. */
 export function pluginWorkbenchPacks(catalog: readonly HostSurfaceRegistration[] = HOST_FRAMED_SURFACES): PlatformFramePack[] {
@@ -155,3 +150,6 @@ export function pluginWorkbenchClientAsset(id: string, packs: readonly PlatformF
   const pack = packs.find(pack => pack.plugin_uuid === id);
   return pack?.platformClient ? `;${register}(${JSON.stringify(id)}, ${pack.platformClient});` : null;
 }
+
+/** Recovery stays in the Host when an installed package cannot start. */
+export const INSTALLED_PLUGIN_PAGE_CLASS = "installed-plugin-page";

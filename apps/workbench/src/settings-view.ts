@@ -1,12 +1,46 @@
+import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
+import type { SettingLayer, SettingSource } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { ModelSettingsModel } from "./settings-models.js";
-import type { ConnectorAuthKind, ConnectorConnectionView, ConnectorDirectoryAvailability, ConnectorDirectoryGroupId, ConnectorDirectoryEntry, ConnectorMethodOption, ConnectorSetupLink } from "@molis-ai/molis-work-contracts/services/connector-host";
-import type { ConnectorCardView, ConnectorConnectionStatus, ConnectorUse } from "@molis-ai/molis-work-contracts/services/connector-host";
-
-export type ConnectorSettingsConnection = ConnectorConnectionView & { status?: ConnectorConnectionStatus; project_id?: string; revision?: string; reauth_note?: string };
+import type { ConnectorAuthKind, ConnectorConnectionView, ConnectorDirectoryAvailability, ConnectorDirectoryGroupId, ConnectorDirectoryEntry, ConnectorMethodOption, ConnectorSetupLink, ConnectorCardView, ConnectorConnectionStatus, ConnectorUse } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { RuntimeIntegrationDetection, MolisWorkWebServiceDetection } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { WebProjectNavigation, WebSettingsSection } from "./settings-navigation.js";
-import type { CallRowView } from "./call-row.js";
+import type { CallRowView } from "./settings-call-diagnostics.js";
 import type { AgentDefinitionSource } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+
+/** The workbench edits settings_entries without loading any code from the field owner. */
+export interface SettingsEditor {
+  words: readonly import("@molis-ai/molis-work-contracts/platform/ui").UiLocalePack[];
+  identity: {
+    plugin_id: string;
+    scope: "home" | "project";
+    project_id: string | null;
+    plugin_install_id: string;
+    manifest_digest: string;
+    installation_generation: string;
+  };
+  form: {
+    title: string;
+    sources: Record<SettingSource | "unavailable", string>;
+    apply: string;
+    saved: string;
+    invalid: string;
+    rows: Array<{
+      key: string;
+      title: string;
+      hint?: string;
+      field?: {
+        kind: "string" | "boolean" | "json";
+        options?: JsonValue[];
+        value: JsonValue;
+        layer: SettingLayer;
+        revision: string;
+        source: SettingSource;
+      };
+    }>;
+  };
+}
+
+export type ConnectorSettingsConnection = ConnectorConnectionView & { status?: ConnectorConnectionStatus; project_id?: string; revision?: string; reauth_note?: string };
 
 /** Transient UI words from verified registrations; language previews omit prompt bodies and user content. */
 export type AgentDisplayModel = Record<string, { source: AgentDefinitionSource;
@@ -97,8 +131,8 @@ export interface DynamicPluginSettingsNavItem {
 }
 
 type SettingsFrame = {
-  surface: import("./plugin-frame.js").FrameSurface & { mount: import("@molis-ai/molis-work-contracts/platform/ui").UiClientMount };
-} & ({ source: import("./plugin-frame.js").FramePageSource }
+  surface: import("./declared-stages.js").FrameSurface & { mount: import("@molis-ai/molis-work-contracts/platform/ui").UiClientMount };
+} & ({ source: import("./declared-stages.js").FramePageSource }
   | { platform: Omit<import("@molis-ai/molis-work-contracts/platform/ui").SettingsPageModel, "primitives"> });
 
 export type SettingsNotice = { plugin_id: string; label: string } & (
@@ -110,7 +144,7 @@ export interface MolisWorkSettingsView {
   agent_display_model?: AgentDisplayModel;
   section: WebSettingsSection | string;
   capabilities?: import("./settings-capability-library.js").CapabilitiesView;
-  functions_settings?: Omit<import("./judgment-rules/settings-ui.js").FunctionsSettingsUiModel, "primitives">;
+  functions_settings?: Omit<import("./judgment-rules/ui.js").FunctionsSettingsUiModel, "primitives">;
   characters?: Omit<import("./characters/ui.js").CharactersUiModel, "primitives">;
   settings_frame?: SettingsFrame;
   settings_notice?: SettingsNotice;
@@ -133,10 +167,10 @@ export interface MolisWorkSettingsView {
   /** The plugins the settings context shows, as the Host works it out (W5-02 B1); their settings pages are listed. */
   shown_plugins?: readonly string[];
   runtimes: RuntimeIntegrationDetection[];
-  mcp_access?: import("./mcp-access.js").McpAccessModel;
+  mcp_access?: import("./settings-runtimes.js").McpAccessModel;
   connectors?: readonly ConnectorSettingsCardView[];
   connector_connections?: readonly ConnectorSettingsConnection[];
-  connector_setup?: import("./settings-connector-request.js").ConnectorSetupView | null;
+  connector_setup?: import("./settings-connector-guide.js").ConnectorSetupView | null;
   /** 设置 › 网页搜索: the sources and the one default (§13.7 ②B); absent when the Home's connections cannot be read. */
   web_search?: import("@molis-ai/molis-work-contracts/services/web-search").WebSearchSettingsView;
   /**
@@ -184,4 +218,3 @@ export interface ConnectorSettingsCardView extends Pick<ConnectorDirectoryEntry,
   /** Which uses have a currently accepted account in this Home. */
   readonly ready_uses?: readonly ConnectorUse[];
 }
-

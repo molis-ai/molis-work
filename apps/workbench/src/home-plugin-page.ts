@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, type TextArgs, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pluginSurfaceClients } from "./plugin-workbench.js";
-import { sideViewPlaceKey } from "./side-view-document.js";
-import { renderPlatformFrameSurface } from "./plugin-frame.js";
+import { sideViewPlaceKey, homePluginKeys, homeToolKeysScript } from "./side-view-document.js";
+import { renderPlatformFrameSurface } from "./declared-stages.js";
 import { t as uiText, escapeHtml, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEVICE_PREFERENCES_CLIENT_SCRIPT, renderIconSprite, THEME_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { pluginNameWords, type DirectoryViewToolbarAction, type PluginNameWordSource } from "@molis-ai/molis-work-ui-host";
@@ -10,13 +10,10 @@ import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/con
 import { renderWorkbenchDocument } from "./document-shell.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOME_MODEL_SETTINGS_CLIENT_SCRIPT } from "./scripts/settings.js";
-import { homePluginKeys, homeToolKeysScript } from "./home-plugin-navigation.js";
 import type { WorkbenchRendererPorts } from "./renderer.js";
-import { appearanceClientTag, appearanceHead, type WorkbenchAppearance } from "./appearance-document.js";
-import { renderAppearanceNotice } from "./settings-appearance.js";
+import { appearanceClientTag, appearanceHead, type WorkbenchAppearance, renderAppearanceNotice } from "./settings-appearance.js";
 import { scriptJson, pluginFrameDeclarations } from "./plugin-directory.js";
 import { drawCatalogText } from "./plugin-text.js";
-
 
 function resolveToolbarLabel(label: string | TextRef, fallback: string, locale: Pick<WorkbenchRendererPorts["locale"], "readText">): string {
   if (typeof label === "string") return label;

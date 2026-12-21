@@ -7,7 +7,7 @@ import { UI_HOST_CLIENT_CODES, type OpenRecordRequest, type UiPageData, type UiP
 import { createOpenRecordHandler, markRecordText } from "@molis-ai/molis-work-plugin-sdk/open-record";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import { subscribeShellEvents } from "../shell-event-stream.js";
-import { closeTaskFloatContent, forgetTaskFloatContent, openTaskFloatContent } from "../task-float-content.js";
+import { closeTaskFloatContent, forgetTaskFloatContent, openTaskFloatContent } from "../work-line-layout.js";
 import { framePage } from "./frame-io.js";
 import { childEmbeds } from "./over-frame.js";
 import { checkPageGrant, isSafePositiveId } from "./port-rpc.js";

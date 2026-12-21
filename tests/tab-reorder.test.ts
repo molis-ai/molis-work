@@ -6,7 +6,7 @@ import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { LINEAR_DENSITY_STYLES } from "../apps/workbench/src/styles/immersive-navigation.js";
 import { TAB_WORKSPACE_STYLES } from "../apps/workbench/src/styles/tab-workspace.js";
 import { createTabWorkspaceOps } from "../apps/workbench/src/tab-workspace-ops.js";
-import { tabIdsAfterMove, TAB_REORDER_MS } from "../apps/workbench/src/tab-reorder.js";
+import { tabIdsAfterMove, TAB_REORDER_MS } from "../apps/workbench/src/tab-split-drop.js";
 
 test("moveTab preview order matches the drop that will commit", () => {
   const ops = createTabWorkspaceOps(undefined, undefined);

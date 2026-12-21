@@ -2,8 +2,8 @@ import {
   PROJECT_ID_HASH_SECTION,
   PROJECT_SETTINGS_QUERY_EXTRAS,
   SETTINGS_ADDRESS_DEFAULTS,
-} from "../../settings-address-params.js";
-import { settingsContentOf } from "../../settings-content.js";
+} from "../../platform-settings-registry.js";
+import { settingsContentOf } from "../../platform-settings-registry.js";
 import {
   KIT_SETTINGS_SECTIONS,
   MOVED_SETTINGS_ADDRESSES,
@@ -588,8 +588,8 @@ function bindSettingsKindPanel(
             (section === "general" ? projectPrefix + "/settings" : projectPrefix + "/settings/" + section) + "?embed=1",
         };
   return createSettingsPanel(
-    document.querySelector<HTMLElement>('[data-directory-panel="' + kind + '"]')!,
-    document.querySelector<HTMLElement>('[data-work-surface="' + kind + '"]')!,
+    document.querySelector<HTMLElement>("[data-directory-panel=" + kind + "]")!,
+    document.querySelector<HTMLElement>("[data-work-surface=" + kind + "]")!,
     options,
     panelEnv,
   );

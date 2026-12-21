@@ -7,7 +7,7 @@ import { createContext, runInContext } from "node:vm";
 import { SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/dist/browser-assets.js";
 import { workbenchClientSource } from "../apps/workbench/dist/page-assets.js";
 import { settingsClientAsset, type WebLocale, type WebPartitionStorageUse, type WebPluginStorageUse, type WebStorageUse } from "@molis-ai/molis-work-app-workbench";
-import { renderStorageSettings } from "../apps/workbench/dist/settings-storage.js";
+import { renderStorageSettings } from "../apps/workbench/dist/settings-plugins.js";
 
 const MB = 1e6;
 const plugin = (plugin_id: string, title: string | null, data: number | null, files: number | null = 0, fixed = 0): WebPluginStorageUse => ({ plugin_id, title, data, files, fixed });

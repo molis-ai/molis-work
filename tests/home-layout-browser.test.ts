@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
 import type { HomeLayout } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { homeBlocks, editLayout, rowOverridesOf } from "../apps/workbench/src/browser/project-home-layout.js";
+import { homeBlocks, editLayout, rowOverridesOf } from "../apps/workbench/src/browser/project-home-render.js";
 import { buildCustomPageBlockSrcdoc } from "../apps/workbench/src/browser/project-home-custom-block.js";
 
 test("HOME-0B User 12-06 #13: newly installed plugins append to end and show by default, and can be hidden in Adjust", () => {
@@ -62,7 +62,7 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
   const resolveDir = fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url));
   const homeBundle = buildSync({
     stdin: {
-      contents: `export * from "./project-home.js"; export { installLanguageText } from "./language-text.js";`,
+      contents: `export * from "./project-home.js"; export { installLanguageText } from "./appearance-view.js";`,
       resolveDir,
       loader: "ts",
     },

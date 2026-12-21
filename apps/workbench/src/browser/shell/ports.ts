@@ -1,12 +1,12 @@
 import type { UiRequestInit, UiShowToastOptions, UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ClientDirectoryEntry } from "../../plugin-directory.js";
-import { RELOAD_IN_PLACE_KEY } from "../../reload-in-place.js";
+import { RELOAD_IN_PLACE_KEY } from "../../language-asset.js";
 import type { SplitDropTarget, SplitNode } from "../../tab-split-drop.js";
 import type { Host as AssistantHost } from "../assistant/types.js";
 import type { MakeToolbar } from "../contextual/view.js";
 import type { FrameHost, FramePack, FrameScope } from "../plugin-frame/types.js";
 import type { PersonalPublishing } from "../publishing/personal.js";
-import type { createSettingsReturn } from "../settings-return.js";
+import type { createSettingsReturn } from "../return-trips.js";
 import type { createClones, createPluginGroups } from "./pane-clones.js";
 import type { createMembership } from "./plugin-membership.js";
 import type { createSidePane } from "./side-panel.js";

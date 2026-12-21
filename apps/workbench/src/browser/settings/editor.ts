@@ -1,6 +1,6 @@
 import type { UiFailureView } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml, renderSettingRow, renderSettingsSection } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { SettingsEditor } from "../../settings-editor.js";
+import type { SettingsEditor } from "../../settings-view.js";
 import type { FrameDown, FrameScope, FrameUp } from "../plugin-frame/types.js";
 import type { TakeInteractionCredential } from "../plugin-frame/interaction-credential.js";
 

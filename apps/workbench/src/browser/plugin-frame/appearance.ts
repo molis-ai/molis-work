@@ -1,7 +1,7 @@
 import type { UiFrameLanguage, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { frameUiLanguage, isFrameUiLanguage, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { announceAppearance, prepareAppearance, readDocumentAppearance, setAppearanceScope, withDocumentDevice, type AppearanceProjection } from "../appearance-view.js";
-import { installLanguageText } from "../language-text.js";
+import { installLanguageText } from "../appearance-view.js";
 import type { FrameScope } from "./types.js";
 
 function projectedAppearance(): AppearanceProjection | undefined {

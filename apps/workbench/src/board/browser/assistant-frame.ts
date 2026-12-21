@@ -4,7 +4,7 @@ import { subscribeShellEvents } from "../../browser/shell-event-stream.js";
 import type { ShellUi } from "../../browser/shell/ports.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { accountTransition } from "../../browser/account-transition.js";
-import { installTaskFloatShell } from "../../browser/task-float-shell.js";
+import { installTaskFloatShell } from "../../browser/work-line-layout.js";
 import type { AssistantBoardSamples } from "../assistant-board-frame.js";
 /**
  * The component board's Assistant frame (apps/workbench/src/assistant-board-frame.ts, specs/visual-ui-experience VUX-39): a

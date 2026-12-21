@@ -3,7 +3,7 @@ import { preinstalledPackageOf } from "./preinstalled-packages.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { homeInstallationDirectory, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
-import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
+import { inLanguagePreview, languagePreviewUnavailable, hostLog } from "@molis-ai/molis-work-host-base";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -22,7 +22,6 @@ import { ensureProjectPlugins, refreshRunningProjectPlugins } from "./project-pl
 import { runningProjectPluginState, type ProjectPluginState } from "./project-plugin-state.js";
 import { readCatalogAccess } from "./team-catalog-access.js";
 import { partitionMembersMoved } from "./project-workspace-actions.js";
-import { hostLog } from "./host-log.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
 import type { ShelfPart } from "./shelf-part.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";

@@ -158,6 +158,7 @@ export const WORKSPACE_PACKAGES = [
       "local-host.single-writer.v1"
     ],
     extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-module-sync-replication",
       "@molis-ai/molis-work-service-prompts",
       "@molis-ai/molis-work-service-code-intelligence",
@@ -269,6 +270,18 @@ export const WORKSPACE_PACKAGES = [
   entry("packages/sync-journal", "@molis-ai/molis-work-contracts/platform/sync-transport", {
     maturity: "production",
     extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"]
+  }),
+  // 62-4B-2e: what every part of the local Host shares below its services (logging, Host errors, outbound requests,
+  // socket authority, the request's language and error wording); the Host registers the workbench's words at start.
+  entry("packages/host-base", "@molis-ai/molis-work-contracts/platform/app-host", {
+    maturity: "production",
+    extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-kernel",
+      "@molis-ai/molis-work-plugin-runtime",
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-storage",
+      "@molis-ai/molis-work-ui-host"
+    ]
   }),
   entry("packages/ui-host", "@molis-ai/molis-work-contracts/platform/ui", {
     maturity: "slice",

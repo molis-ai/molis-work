@@ -5,14 +5,8 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import {
-  MolisWorkLocalHost,
-  RuntimeIntegrationService,
-  runWithLocale,
-  readRuntimeConfigBackup,
-  type RuntimeIntegrationServiceOptions,
-  type SupportedRuntimeId,
-} from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, RuntimeIntegrationService, readRuntimeConfigBackup, type RuntimeIntegrationServiceOptions, type SupportedRuntimeId } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { validateMolisWorkMcpLauncher } from "@molis-ai/molis-work-app-mcp";
 import { RUNTIME_DISPLAY_NAMES, SUPPORTED_RUNTIME_IDS } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { runtimeContextHostFromEnvironment } from "../apps/desktop/launchers/mcp/server.js";

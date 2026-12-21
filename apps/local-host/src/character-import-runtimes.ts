@@ -4,7 +4,7 @@ import type { CharacterImportRuntimeId } from "@molis-ai/molis-work-contracts/mo
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installedPluginSkillRoots } from "./character-import-plugins.js";
 import type { CharacterScan } from "./character-import-scan.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 /** Where one runtime is read: its configuration directory, the person's home, and the directories the person chose. */
 export interface RuntimeSources {

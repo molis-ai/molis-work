@@ -13,25 +13,8 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveLoginShell } from "@molis-ai/molis-work-service-runtime-host";
 import { homeSqlitePath, pluginLibraryFile, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
-import {
-  connectorProtocolSecrets,
-  createLocalOnboardingHttp,
-  createMolisWorkLocalHost,
-  DEMO_PROJECT_ID,
-  installHostUiText,
-  LocalProjectDatabase,
-  molisWorkOnboardingStatus,
-  openHomePluginStore,
-  openProjectVersionStores,
-  pluginInstallRecords,
-  PluginPackageStore,
-  projectDeletedHooksFor,
-  readCodePackage,
-  runWithLocale,
-  seedDemoBoard,
-  sendUnhandledWebError,
-  withConnectorConnections,
-} from "@molis-ai/molis-work-app-local-host";
+import { connectorProtocolSecrets, createLocalOnboardingHttp, createMolisWorkLocalHost, DEMO_PROJECT_ID, installHostUiText, LocalProjectDatabase, molisWorkOnboardingStatus, openHomePluginStore, openProjectVersionStores, pluginInstallRecords, PluginPackageStore, projectDeletedHooksFor, readCodePackage, seedDemoBoard, sendUnhandledWebError, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { sourceAccountRequests } from "../apps/local-host/dist/connectors/access.js";
 import { handleConnectorConnectionsHttp } from "../apps/local-host/dist/web-connector-connections.js";
 import { effectivePageDirectory, pagePluginDirectory } from "../apps/local-host/dist/plugin-directory.js";

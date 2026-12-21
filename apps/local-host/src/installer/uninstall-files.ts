@@ -1,4 +1,4 @@
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { exists, readTextOrNull } from "../file-reads.js";
 import { createHash } from "node:crypto";

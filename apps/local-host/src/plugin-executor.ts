@@ -13,7 +13,7 @@ import { StoppedServiceCalls, type PluginEventBus, type PluginHostEvents, type P
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import type { PluginPlatformHome } from "./home-side.js";
 import { openHostSession, type HostSession } from "./plugin-host-services.js";
-import { runWithPluginText } from "./web-locale.js";
+import { runWithPluginText } from "@molis-ai/molis-work-host-base";
 import { forgetPluginAgentDefinitions } from "./plugin-instructions.js";
 import { removePluginOwnerFiles } from "./plugin-sandbox-owner-files.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";

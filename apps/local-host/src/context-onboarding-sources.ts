@@ -1,5 +1,5 @@
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codeRootFile, contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import { connectorAccountControl } from "./connectors/oauth.js";

@@ -5,7 +5,7 @@ import type { ContinuityService, Identity, ImRequest, ImSession, createImDomain 
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { discussionSurfaceRequest } from "./surface-project-read.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
-import { captureWebSessionAuthority } from "./web-sessions.js";
+import { captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { confirmPositionOffer, positionOfferScope } from "./surface-position-http.js";
 import { positionOfferIntent, takePositionOffer, withPositionOfferWindow } from "./surface-position-offers.js";

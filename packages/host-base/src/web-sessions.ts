@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { controlTokenMatches } from "./web-control-token.js";
+import { controlTokenMatches } from "./control-token.js";
 
 export const WEB_PAGE_SESSION_HEADER = "x-molis-work-page-session";
 export const UI_LANGUAGE_PREVIEW_HEADER = "x-molis-work-ui-locale";

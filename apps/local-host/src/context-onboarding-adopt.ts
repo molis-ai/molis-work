@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { textArgs, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { ActionError, objectLink, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import type { OnboardingDocumentsInput, OnboardingDraftBatch, OnboardingTakeResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";

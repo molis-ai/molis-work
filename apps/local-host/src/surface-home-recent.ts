@@ -5,7 +5,7 @@ import { startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { createHomeEventReader, homeEventWindow } from "./home-event-actions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { MolisWorkProjectRuntime } from "./project-host.js";
-import { webSurfaceSession } from "./web-sessions.js";
+import { webSurfaceSession } from "@molis-ai/molis-work-host-base";
 
 type Recent = NonNullable<SurfaceHomeDisplay["recent"]>;
 const ownerOf = (view: ActionView, project: string) => ({ owner: view.provider.plugin_id ?? view.provider.provider_id,

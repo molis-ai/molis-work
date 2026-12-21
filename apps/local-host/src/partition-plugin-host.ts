@@ -2,7 +2,7 @@ import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platf
 import { servesSyncCollection } from "./declared-plugin-sync.js";
 import { existsSync, mkdirSync } from "node:fs";
 import { readPartitionReachSync } from "./partition-plugin-reach.js";
-import { resolveActionErrorText } from "./ui-error-words.js";
+import { resolveActionErrorText, hostLog } from "@molis-ai/molis-work-host-base";
 import { storedPluginFailureText } from "./installed-recovery-errors.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
@@ -15,7 +15,6 @@ import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-con
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
 import { everyShippedPluginWithoutCatalog } from "./home-side.js";
 import { isHomePluginStoreRefusal, openHomePluginStore } from "./home-plugin-store.js";
-import { hostLog } from "./host-log.js";
 import { inPluginChangeRound } from "./plugin-manifest-changes.js";
 import { partitionReachesPlugin, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { forgetInstalledPackageEntry, partitionInstallationIds, readInstalledPackageEntries } from "./partition-installed-entries.js";

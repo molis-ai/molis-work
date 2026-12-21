@@ -8,7 +8,7 @@ import type { RuntimeIntegrationService } from "./installer/runtime-integration.
 import { isSupportedRuntimeId, type SupportedRuntimeId } from "./installer/runtime-integration-contract.js";
 import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import type { MolisWorkWebServiceAction } from "./installer/web-service-contract.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 export function serviceProcessId(): number {
   const inherited = Number(readProductEnv("WEB_SERVICE_PROCESS_ID"));

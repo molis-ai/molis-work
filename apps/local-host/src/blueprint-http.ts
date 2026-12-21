@@ -10,7 +10,7 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 import type { LocalWebComposition } from "./web-composition.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { readLocalWebBody, refuseLocalWebRequest, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
-import { captureWebSessionAuthority, webManagementAuthenticated } from "./web-sessions.js";
+import { captureWebSessionAuthority, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { installedProjectPlugins, partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { isAvailableInstallState } from "./installed-release.js";
 import { readPartitionReachSync } from "./partition-plugin-reach.js";

@@ -19,7 +19,7 @@ import {
 import { decodePreferenceSetting, MEMORY_SETTING_KEYS, memorySettingActions, memorySettingHandlers, memoryErrors,
   MemoryService, type MemoryCaller, type MemoryServicePorts, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
-import { localizeActionErrorResponse } from "../ui-error-words.js";
+import { localizeActionErrorResponse, hostLog } from "@molis-ai/molis-work-host-base";
 import { localWebActionContext } from "../local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
 import type { MolisWorkLocalHost } from "../project-host.js";
@@ -30,7 +30,6 @@ import { objectTitles, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from 
 import { controlledMemoryService, memoryCallService, memoryCaller, memoryCommandBody, memoryEditBinding, memoryEditCheck } from "./memory-effect.js";
 import { bindMemorySession, type AssistantMemoryBindingReader, type MemorySessionOwnerView } from "./memory-session-binding.js";
 import { memorySources } from "./memory-sources.js";
-import { hostLog } from "../host-log.js";
 import { prologueMemoryBackend } from "./memory-backend.js";
 import { memorySceneChoices, pluginMemoryScene } from "./memory-plugin-scene.js";
 import type { MemoryRuntimePolicyOwner } from "./memory-runtime-policy.js";

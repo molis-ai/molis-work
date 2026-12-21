@@ -1,4 +1,4 @@
-import { runWithLocale } from "../web-locale.js";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import type { SkillAvailability, SkillConnectionBinding } from "@molis-ai/molis-work-contracts/services/skills";

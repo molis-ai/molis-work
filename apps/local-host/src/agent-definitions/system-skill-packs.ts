@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import type { PluginManifest, PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { pluginPackageDigest } from '@molis-ai/molis-work-plugin-runtime';
 import { completeContentPackagePayload } from '@molis-ai/molis-work-plugin-sdk';
-import { hostLog } from '../host-log.js';
+import { hostLog } from '@molis-ai/molis-work-host-base';
 import { readKeptPackage, type KeptPackage } from '../plugin-package.js';
 
 /** A system pack's place in a `SkillSelection`: there is no installation, so its id is the pack's. */

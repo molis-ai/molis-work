@@ -1,4 +1,4 @@
-import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
+import { readWorkbenchText, resolveActionErrorText, eachListener } from "@molis-ai/molis-work-host-base";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createHash } from "node:crypto";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -12,7 +12,6 @@ import { ComputerDriver, type AppState, type DeskContext, type Target } from "./
 import type { ComputerRecords } from "./computer-records.js";
 import type { ComputerSettings } from "./computer-settings.js";
 import { type HelperConnection, type HelperEvent, type HelperStatus } from "./helper-connection.js";
-import { eachListener } from "../host-log.js";
 
 /** The helper methods the desk calls. A real connection satisfies this, and a test can stand in without starting one. */
 type ComputerHelper = Pick<HelperConnection, "on" | "ensure" | "call" | "status" | "unsupported" | "problem" | "ready" | "generation">;

@@ -1,7 +1,7 @@
 import { homeEventActions, type HomeEventOpenInput } from "./home-event-actions.js";
 import { readSurfaceRecent } from "./surface-home-recent.js";
 import { HOME_PROVIDER_ID } from "./home-actions.js";
-import { webSurfaceSession } from "./web-sessions.js";
+import { webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { randomUUID } from "node:crypto";
 import { ActionError, actionResultSubject, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";

@@ -3,7 +3,7 @@ import type {PersonalAuth} from './personal-auth.js';
 import type {AccountRefreshPages} from './account-refresh-pages.js';
 import { sendLocalWebJson, writeLocalJson, respondLocalWebRefusal, sendLocalWebRefusal } from './web-http.js';
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { CommonErrorKey } from "./ui-error-words.js";
+import type { CommonErrorKey } from "@molis-ai/molis-work-host-base";
 
 /** The account protocol uses 401 to ask for sign-in. Other refusals use their ordinary status. */
 export function personalSignInRequired(response: ServerResponse, text_key: CommonErrorKey = "common.error.account-session-expired") {

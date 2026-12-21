@@ -15,11 +15,10 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import { handlePersonActionRoutes, invokePersonPageAction } from "./person-action-http.js";
 import { handleMainlineViewHttp } from "./mainline-view-http.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { manifestWordResolver, platformSurfaceText } from "./ui-text-provider.js";
 import { projectActionLocaleReaders } from "./web-capabilities.js";
 import { resolveActionLibraryWords } from "./action-words.js";
-import { webManagementAuthenticated } from "./web-sessions.js";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const ROUTES = new Map<string, ActionDefinition>([

@@ -4,7 +4,7 @@ import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cliText, dispatchCli, type CliCommandPorts, cliFlagValue, resolveEnvCliLocale, withCliText, type CliTextFn } from "@molis-ai/molis-work-app-cli";
 import { UI_LOCALE_FILE, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 import { resolveConfiguredHome } from "./product-home.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { DEFAULT_WEB_LOCALE, WEB_LOCALES, isWebLocale, type WebLocale } from "./web-locale.js";
 import { runLocalInstallCli, runLocalServiceCli } from "./cli-install-service.js";
 import { runLocalUninstallCli } from "./cli-project-maintenance.js";

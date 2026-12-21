@@ -1,4 +1,5 @@
-import { installHostUiText, pagePluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError as ContractsError } from "@molis-ai/molis-work-contracts/platform/actions";

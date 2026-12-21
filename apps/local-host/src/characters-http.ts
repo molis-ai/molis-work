@@ -4,7 +4,7 @@ import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contrac
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
-import { localizeActionErrorResponse } from "./ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { invokePersonPageAction } from "./person-action-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { matchesNativePluginPrefix, readNativePluginJsonBody, writeNativePluginJsonResponse } from "./native-plugin-http.js";

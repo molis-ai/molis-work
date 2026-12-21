@@ -158,7 +158,7 @@ export function createPluginModelPort(
           const source = error instanceof Error ? error as HostTextGenerationFailure : undefined;
           // A blank response can be rejected before the plugin sees any text. Keep the platform reason, never provider prose.
           const empty = error instanceof PrologueInferenceError && error.code === "agent.inference.empty";
-          // The provider's reason travels as data beside the plugin's code; the Host's exits pick the words from it (`ui-error-words.ts`).
+          // The provider's reason travels as data beside the plugin's code; the Host's exits pick the words from it (`@molis-ai/molis-work-host-base`'s error wording).
           // Only the provider's own reason, as the Host's model client read it: one the plugin's code raised (its `onText`) is not the Host's.
           const provider = error instanceof ActionError && error.code.startsWith("model_provider.") && !isPluginRaised(error) ? error : undefined;
           const reason = provider?.code.slice("model_provider.".length);

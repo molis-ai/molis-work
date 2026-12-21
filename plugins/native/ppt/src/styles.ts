@@ -37,6 +37,7 @@ export const PPT_STYLES = `
     }
     > .ppt-title { min-height: 40px; font-size: 24px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; color: var(--ink); }
     > .ppt-description { min-height: 32px; padding-block: 5px; font-size: 13px; line-height: 1.65; color: var(--ink-soft); }
+    @media (pointer: coarse) { > .mw-input { min-height: 44px; } }
   }
   .ppt-field { display: grid; gap: 8px; font-size: 12px; color: var(--muted); }
 
@@ -75,7 +76,8 @@ export const PPT_STYLES = `
     > .mw-btn { flex: none; inline-size: 0; min-inline-size: 0; padding: 0; border-width: 0; overflow: hidden; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint); }
     &:is(:hover, :focus-within, .is-selected) > .mw-btn { inline-size: 28px; opacity: 1; }
   }
-  @media (hover: none) { .ppt-slide-row > .mw-btn { inline-size: 40px; opacity: 1; } }
+  @media (hover: none) { .ppt-slide-row > .mw-btn { inline-size: 44px; opacity: 1; } }
+  @media (pointer: coarse) { .ppt-slide-row > button:first-child { min-height: 44px; } }
   .ppt-slide-index { flex: none; min-inline-size: 1.25em; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: end; }
   .ppt-slide-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ppt-slide-copy { flex: none; margin-inline-start: auto; }

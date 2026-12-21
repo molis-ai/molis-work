@@ -73,7 +73,7 @@ The Runtime project entry also consumes the bounded public catalog application t
 
 Language in Host code: `web-locale.ts` supplies the request-scoped language from `languages.json`. Backend services must not add a binary `zh`/`en` branch, a fixed `Intl.DateTimeFormat("zh-CN")` or `.toLocaleString("en-US")`, a hardcoded Chinese enumeration comma `.join("、")` or a fixed `accept-language: zh-CN`. The exits are `web-http.ts` and each route that answers directly. Never modify the upstream snapshot in `horizontal/account/src/upstream/`.
 
-The 20-second queue warning goes through the Host log (`apps/local-host/src/host-log.ts`). The guardrail `tests/action-model-scheduling.test.ts` requires every action that declares `model:invoke` to declare `scheduling: "concurrent"`; each exception is listed with its reason.
+The 20-second queue warning goes through the Host log (`packages/host-base/src/host-log.ts`). The guardrail `tests/action-model-scheduling.test.ts` requires every action that declares `model:invoke` to declare `scheduling: "concurrent"`; each exception is listed with its reason.
 
 ### Existing in-Host services and their production consumers
 
@@ -101,6 +101,8 @@ This table comes from a check of the current production references and call site
 | `agent-*`, `system-agent-service.ts`, `prologue-inference-host.ts`, `host-complete-text.ts`, `configured-models.ts` | Agent Host assembly, Home inference binding, model choice |
 | `web-*` | The Web entry: request routing, page view projections, settings pages |
 | `installer/`, `plugin-builder/`, `judgment-rules-http/` | Self-contained subsystems |
+
+**What the Host's parts share below its services lives in [`packages/host-base`](../../packages/host-base/README.md)** (`@molis-ai/molis-work-host-base`, split out in `62-4B-2e`): the Host log, the Host's error codes, the two doors to a public address, page sessions and socket authority, the control-token comparison, the request's language scope and error wording. A part of the Host that becomes a package of its own takes these from there, never from `@molis-ai/molis-work-app-local-host`. The package imports no Workbench code: the Workbench's words and languages reach it through `providePlatformText`, which the Host's text tools (`ui-text-provider.ts`) call when they load, and the Host's entry loads them. A test that imports Host modules one by one instead of through the entry imports `tests/fixtures/host-text-tools.ts` (or `host-text-tools-source.ts` when it runs the Host from its source). The Workbench's own language helpers bound to the request (`resolveWebLocale`, `localeSetCookie`, `renderLocaleSwitch`) stay in `web-locale.ts`.
 
 Put a new file under the matching prefix in the table above. A new plugin's business logic and routes live in its own package (its HTTP is declared in the Manifest). Do not create a `<plugin>-actions.ts` or `<plugin>-native-plugin-http.ts` in the Host. Built-in plugins are packed into standard code packages by `scripts/build-builtin-plugins.mjs` under `dist/preinstalled-plugins/` and listed in `preinstalled.json` ([`skills/molis-plugin-dev/host.md`](../../skills/molis-plugin-dev/host.md)).
 

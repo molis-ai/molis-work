@@ -26,13 +26,12 @@ import {
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { createContextualJudgmentService } from "../apps/local-host/dist/contextual/judgment-service.js";
 import { handleContextualHttp, recallForJudgment, surfaceKinds } from "../apps/local-host/dist/contextual/contextual-http.js";
-import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
+import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { prepareSearchFragmentOffers, searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { lingguangActions, prepareLingguangFragmentOffers } from "../plugins/native/lingguang/dist/actions.js";
 import { createTodoActionHandlers, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { LINGGUANG_PLUGIN_ID } from "../plugins/native/lingguang/dist/contract.js";
 import { installHostUiText } from "../apps/local-host/dist/ui-text-provider.js";
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { pagesSchema as s } from "@molis-ai/molis-work-plugin-pages";
 import {
   applyToPagesFrozen, freezePagesFocus, pagesFocusPlugin, readPagesFocus, releasePagesFrozen, resolvePagesFrozen,

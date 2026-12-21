@@ -9,7 +9,7 @@ import { listConnectorConnectionViews } from "./connectors/access.js";
 import { cancelConnectorAuthorization, connectorAuthorizationStatus } from "./connectors/oauth.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-import { captureWebSessionAuthority } from "./web-sessions.js";
+import { captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
 import { withConnectorConnections } from "./connectors/store.js";
 import { controlConnectorConnection } from "./connectors/actions.js";
 import { connectorMethodsOf } from "./host-connector-methods.js";

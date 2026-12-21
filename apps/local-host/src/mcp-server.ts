@@ -33,7 +33,7 @@ import type { EnsureMcpResidentHost } from "./mcp-resident-start.js";
 import { localMcpContextTools, lookupContextTool } from "./mcp-context-tools.js";
 import { frozenRuntimeHost, type ContextCacheUpdate } from "./mcp-context-envelope.js";
 import { forwardMcpContext } from "./mcp-context-client.js";
-import { localizeWebErrorMessage } from "./ui-error-words.js";
+import { localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
 import { lastUsedLocale } from "./ui-locale-memory.js";
 
 export type MolisWorkMcpAudience = "runtime" | "management";

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { type PersonalAuth, type PersonalAccountLease } from './personal-auth.js';
-import { connectionClosed, pageOwnRequest, type WebSessionConnection } from './web-sessions.js';
+import { connectionClosed, pageOwnRequest, type WebSessionConnection } from '@molis-ai/molis-work-host-base';
 
 export interface AccountNavigation { id:string;returnTo:string;complete:boolean;expires:number }
 export interface WebAccountSession { id:string;auth:PersonalAuth;expires:number;navigation:AccountNavigation|null;space:'local'|'account'; generation:number; authenticated:boolean; lease?:PersonalAccountLease;

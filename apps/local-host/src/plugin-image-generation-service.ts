@@ -10,7 +10,7 @@ import { forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnector
 import { onPluginAuthorityChanged } from "./permission-host.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { imageBaseUrl, imageConnectionSnapshot, imageConnectionViews, imagePortErrors } from "./plugin-image-connections.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 /**
  * The namespace a plugin's image slots are bound under in `connectors.db` (scope `home`): derived by the Host from the plugin's UUID, never

@@ -8,7 +8,8 @@ import { agentQuestionView } from "./agent-question-card.js";
 import { CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps } from "./agent-next-steps.js";
 import { assistantCardView } from "./assistant/assistant-card-view.js";
 import { installHostUiText } from "./ui-text-provider.js";
-import { isWebLocale, readText, pageLocale, runWithLocale } from "./web-locale.js";
+import { isWebLocale } from "./web-locale.js";
+import { readText, pageLocale, runWithLocale } from "@molis-ai/molis-work-host-base";
 
 const interactionErrors = defineErrorCodes("host", { plugin_interaction_invalid: "invalid" });
 

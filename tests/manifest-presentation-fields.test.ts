@@ -1,4 +1,5 @@
-import { installHostUiText, pagePluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { listedWord, WORDED_LOCALES } from "./fixtures/worded-installations.js";

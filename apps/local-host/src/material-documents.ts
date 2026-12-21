@@ -5,7 +5,7 @@ import { materialErrors } from "./material-text.js";
 import { runMaterialWorker } from "./material-worker.js";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DocumentWorkerWarning, RawMaterialDocumentBatch } from "./material-documents-parser.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 function formatDocumentWarning(warning: DocumentWorkerWarning): string {
   switch (warning.kind) {

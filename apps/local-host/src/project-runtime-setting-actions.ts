@@ -4,7 +4,7 @@ import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platfor
 import { defaultAgentRuntime, resolveProjectRuntime, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { bindSettingsHandlers, defineSettingsActions, type SettingsOwner, type SettingsOwnerScope, type SettingSnapshot } from "@molis-ai/molis-work-plugin-sdk";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { hostErrors } from "./host-errors.js";
+import { hostErrors } from "@molis-ai/molis-work-host-base";
 import { ProjectRuntimeSettings } from "./project-runtime-settings.js";
 
 export const PROJECT_RUNTIME_KEY = "projects.runtime";

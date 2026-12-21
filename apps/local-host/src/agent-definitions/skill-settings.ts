@@ -1,7 +1,7 @@
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillSettingsSetRequest, SkillState } from "@molis-ai/molis-work-contracts/services/skills";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 // A Skill's state in a scope and the record of its uses (specs/skill-packs/contract-design.md §7, §8): two tables of the Agent definitions
 // store, read and written only here. An absent setting inherits the next layer; a use is recorded only after a

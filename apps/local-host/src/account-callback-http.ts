@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { accountErrors } from "@molis-ai/molis-work-service-account";
 import type { AccountHostBinding } from "./account-host.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { resolveWebLocale } from "./web-locale.js";
 import { requestHost } from "./web-http.js";
 

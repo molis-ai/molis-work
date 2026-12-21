@@ -6,7 +6,7 @@ import { workReference } from "./assistant-service-shared.js";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { roleKey } from "./assistant-characters.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentReportRange } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { partSteps } from "./assistant-subtask-binding.js";
@@ -27,7 +27,6 @@ import { handoffBlocked, roundLimit, savedFailure } from "./assistant-saved-text
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { identity } from "./assistant-relations.js";
 import { assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect, stopOriginalRun } from "./assistant-work-permissions.js";
-import { repeatingFailure } from "../host-log.js";
 import type { AssistantStepGate } from "./assistant-step-gate.js";
 
 const continueFailures = repeatingFailure("assistant", "hand_back_round_failed");

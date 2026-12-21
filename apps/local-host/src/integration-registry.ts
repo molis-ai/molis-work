@@ -37,7 +37,7 @@ import {
   type RegisteredConnectionService,
   type RegisteredIntegration,
 } from "./integration-declarations.js";
-import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
+import { inLanguagePreview, languagePreviewUnavailable } from "@molis-ai/molis-work-host-base";
 import { existingHomeTable, homeSlot, homeTable } from "./home-tables.js";
 
 export type { IntegrationDeclarationsView } from "./integration-declarations.js";

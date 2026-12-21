@@ -2,7 +2,7 @@ import { acquireStorageOwner, type StorageOwner } from "@molis-ai/molis-work-sto
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
 import { acquireHomeOwner, ensureHomeStorageOwner, retainHomeStorageResources } from "../home-storage-lifetime.js";
-import { hostErrors } from "../host-errors.js";
+import { hostErrors } from "@molis-ai/molis-work-host-base";
 import type { MolisWorkLocalHost } from "../project-host.js";
 
 /** Admission and retention are synchronous; the existing Host close waits for the operation's final settlement. */

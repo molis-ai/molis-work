@@ -1,4 +1,4 @@
-import { readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterRoleCatalog, type CharacterRoleResolution, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AssistantCharacter, AssistantCharacterRef, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PersonActions } from "./assistant-executor.js";

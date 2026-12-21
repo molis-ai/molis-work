@@ -11,7 +11,7 @@ import { ownerOf } from "./assistant-round-start.js";
 import { assistantEndControl, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 const RUNTIME = "prologue";
 /** How often its owner is asked: after 15 s, then twice as long each time, at most every 5 minutes. */

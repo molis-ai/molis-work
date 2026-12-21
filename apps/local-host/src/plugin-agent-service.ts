@@ -8,7 +8,7 @@ import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { PROLOGUE_RUNTIME_ID, roleWorksInFolder } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { pluginAgentRuntime, type PluginPlatformHome } from "./home-side.js";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { onPluginAuthorityChanged } from "./permission-host.js";
 import { AGENT_RUN_PERMISSION } from "./plugin-service-permissions.js";
 

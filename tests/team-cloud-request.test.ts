@@ -1,4 +1,4 @@
-import { readErrorWord } from "../apps/local-host/dist/ui-error-words.js";
+import { readErrorWord } from "@molis-ai/molis-work-host-base";
 import { extractFencedMaterials } from './fixtures/fenced-materials.js';
 import { allowedEditor } from './fixtures/agent-prompts.js';
 import { PrologueInferenceError, ROLE_POINTER } from '@molis-ai/molis-work-service-agent-host';

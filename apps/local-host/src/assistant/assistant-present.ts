@@ -3,8 +3,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantTokenUsage } from "./assistant-usage-ledger.js";
 import { workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
 import { actionKey, actionReference } from "./assistant-round-actions.js";
-import { hostLog } from "../host-log.js";
-import { activeLocale } from "../web-locale.js";
+import { hostLog, activeLocale, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryKey, roundMaterialId } from "./assistant-method-materials.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -15,7 +14,6 @@ import { failedStep } from "./activity-failure.js";
 import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 import { desktopVerb } from "./desktop-activity.js";
-import { readWorkbenchText } from "../ui-error-words.js";
 import { format, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** How a work's state, rounds and activity read to the person and on the diagnostics page: pure functions, no Host. */

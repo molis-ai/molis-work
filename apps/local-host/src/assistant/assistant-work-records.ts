@@ -2,7 +2,7 @@ import { workPartition } from "./assistant-service-shared.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantStore } from "./assistant-store.js";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { liveObservation } from "../observation-live.js";
 
 /**

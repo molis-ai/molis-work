@@ -1,0 +1,35 @@
+{
+  "name": "@molis-ai/molis-work-host-base",
+  "version": "0.0.0",
+  "private": true,
+  "description": "What every part of the local Host shares below its services: logging, Host error codes, outbound requests, socket authority, the request's language and error wording.",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@molis-ai/molis-work-contracts": "workspace:*",
+    "@molis-ai/molis-work-kernel": "workspace:*",
+    "@molis-ai/molis-work-plugin-runtime": "workspace:*",
+    "@molis-ai/molis-work-plugin-sdk": "workspace:*",
+    "@molis-ai/molis-work-storage": "workspace:*",
+    "@molis-ai/molis-work-ui-host": "workspace:*"
+  }
+}

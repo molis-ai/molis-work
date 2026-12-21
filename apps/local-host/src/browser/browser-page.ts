@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import type { BrowserClientMessage, BrowserDownload, BrowserLoadFailureDetail, BrowserPageCapture, BrowserPageProblem, BrowserPageState, BrowserViewport, BrowserAssistantActivity, BrowserControlMode } from "@molis-ai/molis-work-contracts/services/browser";
 import { CdpConnection, CdpError, type CdpParams } from "./cdp.js";
 import type { BrowserHost } from "./browser-host.js";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 export interface BrowserListener {
   state(state: BrowserPageState): void;

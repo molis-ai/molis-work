@@ -19,7 +19,7 @@ import { ProjectDeletionService, type ProjectDeletionPorts } from "./project-del
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { requestAbortSignal, sendLocalGatewayJson as sendLocalWebJson, writeLocalJson } from "./web-http.js";
 import { homeHostUrl } from "./host-endpoint.js";
-import { gatewayActionErrorResponse, type GatewayActionErrorOptions } from "./ui-error-words.js";
+import { gatewayActionErrorResponse, type GatewayActionErrorOptions } from "@molis-ai/molis-work-host-base";
 import { lastUsedLocale } from "./ui-locale-memory.js";
 
 export interface ContextGatewayOwner {

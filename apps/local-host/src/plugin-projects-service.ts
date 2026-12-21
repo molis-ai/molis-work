@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginProjectsClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginProjectsClient, type PluginProjectsPort } from "@molis-ai/molis-work-plugin-runtime";
-import { hostLog } from "./host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { pluginCatalogFor } from "./home-side.js";
 
 /**

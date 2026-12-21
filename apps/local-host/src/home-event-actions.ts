@@ -4,8 +4,7 @@ import { ActionError, bindActionHandler, assertWorkEventWindow, withinWorkEventW
 import { gatherWorkEvents, type WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
 import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { hostLog } from "./host-log.js";
-import { localizeWebErrorMessage } from "./ui-error-words.js";
+import { hostLog, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
 import { matchingActions, type HostActionClient } from "./local-host-types.js";
 
 export type { WorkEventView } from "@molis-ai/molis-work-contracts/platform/actions";

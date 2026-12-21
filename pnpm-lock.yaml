@@ -46,6 +46,9 @@ importers:
       '@molis-ai/molis-work-design-system':
         specifier: workspace:*
         version: link:packages/design-system
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:packages/host-base
       '@molis-ai/molis-work-kernel':
         specifier: workspace:*
         version: link:packages/kernel
@@ -251,6 +254,9 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
+      postcss:
+        specifier: 8.5.34
+        version: 8.5.34
       prosemirror-model:
         specifier: ^1.25.11
         version: 1.25.11
@@ -318,6 +324,9 @@ importers:
       '@molis-ai/molis-work-design-system':
         specifier: workspace:*
         version: link:../../packages/design-system
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
       '@molis-ai/molis-work-kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -907,6 +916,27 @@ importers:
       lucide:
         specifier: ^1.31.0
         version: 1.31.0
+
+  packages/host-base:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@molis-ai/molis-work-kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      '@molis-ai/molis-work-plugin-runtime':
+        specifier: workspace:*
+        version: link:../plugin-runtime
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../plugin-sdk
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../storage
+      '@molis-ai/molis-work-ui-host':
+        specifier: workspace:*
+        version: link:../ui-host
 
   packages/kernel:
     dependencies:

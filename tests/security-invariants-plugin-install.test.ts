@@ -1,5 +1,5 @@
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
-import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { caller, installedPackageHost } from "./fixtures/installed-package-host.js";
 import { packageMethod } from "./fixtures/code-package.js";
 import { extensionHostCodeRoots, extensionHostLaunch, homeAgentDefinitions, readCodePackage } from "@molis-ai/molis-work-app-local-host";

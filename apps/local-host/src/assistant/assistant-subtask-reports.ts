@@ -9,7 +9,7 @@ import { ownerOf } from "./assistant-round-start.js";
 import { assistantErrors, delegationError } from "./assistant-errors.js";
 import { assistantEndControl, assistantWorkEnding, originalRunEnded } from "./assistant-work-permissions.js";
 import { assertSubtaskGraph } from "./assistant-subtask-binding.js";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
 interface Ports {
   store: AssistantStore; actorId: string; signal: AbortSignal;

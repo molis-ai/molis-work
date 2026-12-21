@@ -7,7 +7,7 @@ import { pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
 import { currentPluginAction, inPluginInstance, enclosingPluginsOf, pluginHoldsNow } from "@molis-ai/molis-work-plugin-runtime";
 import { carries } from "./plugin-service-permissions.js";
 import { pluginActionProvider } from "./plugin-action-provider.js";
-import { activeLocale } from "./web-locale.js";
+import { activeLocale } from "@molis-ai/molis-work-host-base";
 
 /**
  * A provider id is only ever matched exactly against the directory, so every id the platform makes must pass here, and none follows one

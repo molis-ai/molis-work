@@ -5,8 +5,8 @@ import { Socket } from "node:net";
 import test from "node:test";
 import { EventEmitter, once } from "node:events";
 import { WebSocket } from "ws";
-import { WebSessions, authorizeLocalWebRequest, bindSocketAuthority, bindWebSocketAuthority, type AuthoritySocket } from "@molis-ai/molis-work-app-local-host";
-import { resolveActionErrorText } from "../apps/local-host/dist/ui-error-words.js";
+import { authorizeLocalWebRequest } from "@molis-ai/molis-work-app-local-host";
+import { WebSessions, bindSocketAuthority, bindWebSocketAuthority, resolveActionErrorText, type AuthoritySocket } from "@molis-ai/molis-work-host-base";
 import { deferred, grantHomeProbe, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 const HEADER = "x-molis-work-page-session";

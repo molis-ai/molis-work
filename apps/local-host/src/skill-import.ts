@@ -9,7 +9,7 @@
  * the confirmation, the preview only pre-selecting it from the source (spec §9, 2026-11-08 用户定). The Host never fills it in itself.
  */
 import { SkillImportDirectories } from "./skill-import-directory.js";
-import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
+import { localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { externalTool } from '@molis-ai/molis-work-contracts/platform/external-tools';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync } from 'node:fs';

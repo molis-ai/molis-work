@@ -5,6 +5,7 @@ import type { WebProjectNavigation } from "@molis-ai/molis-work-app-workbench";
 import { handlePluginPageHttp } from "./plugin-page-http.js";
 import { handleDirectoryGrantHttp } from "./plugin-directory-http.js";
 import { handlePluginConsentSettingsHttp } from "./plugin-consent-settings-http.js";
+import { handlePluginContextSettingsHttp } from "./plugin-context-settings-http.js";
 import { handlePluginPermissionSettingsHttp } from "./plugin-permission-settings-http.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { assistantNotices, assistantServiceFor, handleAssistantHttp, type AssistantHttpPorts } from "./assistant/assistant-http.js";
@@ -44,6 +45,7 @@ export const CATALOG_INDEX_ROUTES: readonly WebRoute<CatalogIndexContext>[] = [
   { id: "directory-grant", handle: context => handleDirectoryGrantHttp(context) },
   { id: "plugin-consents", handle: handlePluginConsentSettingsHttp },
   { id: "plugin-permissions", handle: handlePluginPermissionSettingsHttp },
+  { id: "plugin-context", handle: handlePluginContextSettingsHttp },
   { id: "authorization-management", handle: handleAuthorizationManagementHttp },
   { id: "personal-cross-space", handle: handlePersonalCrossSpaceHttp },
   { id: "assistant-session-memory-settings", handle: ({ request, response, url, assistant, serverOptions }) => {

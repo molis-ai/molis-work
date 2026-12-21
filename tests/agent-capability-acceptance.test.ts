@@ -255,7 +255,7 @@ test("ACC-06 A reader child inherits the folder and gateway but cannot use its p
       host_tools: ["read-file", "list", "search"] }] },
   };
   const authority: AgentStartAuthority = { manifest, prompts: [agentPrompt("reader", "Compare the evidence.")],
-    authorizedDirectories: [f.directory.canonical_path], actions: async (_runtime, _validate, target) => {
+    authorizedDirectories: [f.directory.canonical_path], actions: async (_runtime, { session: target } = {}) => {
       assert.ok(target);
       return { ...book.client, invoke: (...args) => { childCalls.push(target.session_id); return book.client.invoke(...args); } };
     } };

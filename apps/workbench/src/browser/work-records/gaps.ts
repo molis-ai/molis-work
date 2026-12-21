@@ -50,6 +50,7 @@ function reasonCause(reason: string | null | undefined, count: number): string {
   if (reason === "sandbox_callbacks_outside_scope") return readText("workbench.settings-work-records.cause-sandbox-scope");
   if (reason === "isolated_page_scroll_not_seen") return readText("workbench.settings-work-records.cause-plugin-scroll");
   if (reason === "page_read_result_digest_only") return readText("workbench.settings-work-records.cause-page-digest");
+  if (reason === "context_read_digest_only") return readText("workbench.settings-work-records.cause-context-digest");
   if (reason === "no_home_no_records") return readText("workbench.settings-work-records.cause-no-home");
   if (reason === "no_desktop_work_entry") return readText("workbench.settings-work-records.cause-desktop-ipc");
   if (reason === "unsent_draft_not_kept") return readText("workbench.settings-work-records.cause-unsent-draft");

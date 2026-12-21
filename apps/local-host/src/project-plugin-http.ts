@@ -15,7 +15,7 @@ import { installedPageSelection, pluginPageRequest, pluginPagesFor } from "./plu
 import { projectRouteControl } from "./plugin-actions-client.js";
 import { webEntryMessage } from "./entry-user-action.js";
 import { handlePluginEventHttp, isPluginEventManagementPath } from "./plugin-event-http.js";
-import { clientPageContext, pluginRouteControl } from "./plugin-route-control.js";
+import { pageContextReader, pluginRouteControl } from "./plugin-route-control.js";
 import { dispatchRuntimePluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { ensureProjectPlugins, type ProjectPluginPorts } from "./project-plugins.js";
@@ -107,12 +107,11 @@ export async function handleProjectPluginHttp(request: IncomingMessage, response
   let routed: ReturnType<typeof projectRouteControl> | undefined;
   try {
     const current = () => { if (platform.supervisor.state(pluginId)?.status !== "running") throw new ActionError("actions.plugin_unavailable", "Plugin stopped", { text_key: "workbench.project-plugin-stages.plugin-not-running" }); };
-    const plain = { ...pluginRouteControl(pageAuthority ? AbortSignal.any([abort.signal, pageAuthority.signal]) : abort.signal, current, pageAuthority?.assertCurrent),
-      page_context: clientPageContext(request, url) };
+    const plain = pluginRouteControl(pageAuthority ? AbortSignal.any([abort.signal, pageAuthority.signal]) : abort.signal, current, pageAuthority?.assertCurrent);
     abort.signal.throwIfAborted();
     const caller = await ports.routeCaller?.();
     abort.signal.throwIfAborted();
-    if (caller) routed = projectRouteControl(plain, ports.projectId, ports.actions.client, async () => { current(); }, caller, webEntryMessage(request),
+    if (caller) routed = projectRouteControl(plain, ports.projectId, ports.actions.client, async () => { current(); }, { ...caller, context_reader: pageContextReader(request, url) }, webEntryMessage(request),
       pageAuthority);
     return await dispatchRuntimePluginRoute(platform, pluginId, pluginRoute![2]!, request, response, url, ports.actorId, {
       async afterDispatch() { await platform.wiring.drain(); },

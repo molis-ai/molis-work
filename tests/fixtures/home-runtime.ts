@@ -150,7 +150,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
   const ask = { ...serial, capability_id: `${name}.ask`, action: { ...serial.action, scheduling: "concurrent" as const } };
   const scenes = (["home", "project"] as const).map(declared => ({ scene_id: `${name}.${declared}-review`, version: 1, title: `${declared} 审核位置`, description: "Home 提供方的消费场景",
     trigger: "读取材料", scope: scope === "project" ? "project" as const : declared, permissions: [read], configuration_permissions: [configure], subject_kinds: [], input_schema: empty, result_schema: empty }));
-  const seen: Array<Pick<ActionExecutionContext, "project_id" | "page_context" | "audience" | "principal">> = [];
+  const seen: Array<Pick<ActionExecutionContext, "project_id" | "audience" | "principal">> = [];
   const behavior = { ask: async (context: PluginStartContext) => (await context.services!.model!.complete(promptCall(instruction, "  原始材料\n"))).text,
     stop: async (_context: PluginStartContext) => {} };
   const definition: PluginDefinition = { manifest: { prompts: declarationsOf([instruction]), plugin_uuid: id, name, summary: "Revision " + version,
@@ -165,7 +165,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
       contexts.push(context);
       const stateRoute = bindPluginActionRoute(context, state, () => ({}), "state");
       return { actions: [
-        { ...state, handle(caller) { seen.push({ project_id: caller.project_id, page_context: caller.page_context, audience: caller.audience, principal: caller.principal }); return { value: context.services!.storage!.get("note"), project_id: caller.project_id }; } },
+        { ...state, handle(caller) { seen.push({ project_id: caller.project_id, audience: caller.audience, principal: caller.principal }); return { value: context.services!.storage!.get("note"), project_id: caller.project_id }; } },
         { ...save, async handle(caller, input) { await caller.beforeEffect(); context.services!.storage!.set("note", (input as { text: string }).text); return "stored"; } },
         { ...project, handle: caller => caller.project_id },
         ...[ask, serial].map(action => ({ ...action, handle: () => behavior.ask(context) })),

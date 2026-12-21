@@ -19,7 +19,7 @@ import { HostAvailability } from "./local-host-availability.js";
 import { callSignal, hostAuthorityContext, snapshotCaller } from "./local-host-caller.js";
 import { ProjectLine, normalizeReference, runsBesideLine } from "./local-host-project-line.js";
 import { createSceneClient, type SceneHost } from "./local-host-scenes.js";
-import { createSyncActionClient, type SyncClientHost } from "./local-host-sync-client.js";
+import { admitSyncCall, createSyncActionClient, type SyncClientHost } from "./local-host-sync-client.js";
 import type { HostActionClient, HostCapabilityHandler, HostSceneClient, LocalHostOptions } from "./local-host-types.js";
 import { isMcpToolCapability } from "./connectors/outbound-mcp.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
@@ -45,6 +45,7 @@ export class LocalHost<Runtime> {
     if (this.state !== "running" || this.line.scopeClosing()) throw new ActionError("actions.host_closed", "Action host closed", { text_key: "common.error.unavailable" });
   }, beforeEffect: (caller, reference) => this.availability.check(caller, reference),
     admit: (caller, reference) => this.availability.check(caller, reference),
+    admitSync: (caller, reference) => admitSyncCall(this.syncHost, caller, reference),
     inputAuthority: (caller, definition, provider, input) => this.options.inputAuthority?.(caller, definition, provider, input),
     pluginPermits: (caller, definition, provider) => this.options.pluginPermits?.(caller, definition, provider) === true, ...this.reports });
   private readonly line: ProjectLine<Runtime>;

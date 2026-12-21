@@ -147,8 +147,9 @@ export class ActionService implements ActionClient, ActionRegistryPort {
 
   constructor(readonly registry = new CapabilityRegistry<ActionCallContext>(),
     private readonly effects: CallReports & ActionExecutionEffects & {
-      /** Host policy, before anything is resolved or dispatched. Asynchronous, so a synchronous call is never offered to it. */
+      /** Host policy, before anything is resolved or dispatched: for an ordinary call, and for a synchronous one, which cannot wait for the first. */
       admit?(context: CallContext, reference: ActionReference): void | Promise<void>;
+      admitSync?(context: CallContext, reference: ActionReference): void;
       /**
        * Whether the plugin calling as itself (`pluginPrincipalCall`), the plugin whose action directory handed this call on (`delegated_by`),
        * and the plugins whose calls this one is made inside (`enclosing_plugins`) may call this action now: the Host's one permission service, asked
@@ -530,12 +531,12 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     }, given);
   }
 
-  /** `entryCheck`: the caller's own synchronous checks, made inside the settled call so that what they refuse is settled too. */
-  invokeSync(context: ActionCallContext, reference: ActionReference, input: unknown, entryCheck?: () => void): unknown {
+  /** As `invoke`, without waiting: what `admitSync` refuses is settled like any other refusal. */
+  invokeSync(context: ActionCallContext, reference: ActionReference, input: unknown): unknown {
     let resolved: HostCapabilityDescriptor | undefined;
     const given: CallInput = { value: input };
     return settleCallSync(this.effects, bindCall(context), call => describeCall(this.registry, call, reference, resolved), call => {
-      entryCheck?.();
+      this.effects.admitSync?.(call, reference);
       const definition = resolved = this.actionDefinition(call, reference);
       const kept = declaredOnly(definition, given);
       const registration = this.registry.registrationToken(definition);

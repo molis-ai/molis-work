@@ -125,5 +125,9 @@ export function permissionWords(table: typeof PERMISSION_WORDS, permission: stri
     : Object.hasOwn(table.kinds, kind) ? table.kinds[kind]! : table.platformKinds.includes(kind) ? table.platform : table.own;
 }
 
+/** What every plugin may see of the person's work without asking, as an install preview says it; with going online where the package does that. */
+export const seesWorkKey = (permissions: readonly string[]): string => permissions.some(permission => permissionWords(PERMISSION_WORDS, permission).online)
+  ? "workbench.package-install-card.sees-work-online" : "workbench.package-install-card.sees-work";
+
 /** What follows a permission's first colon (`network:api.example.com` → the site): the `{target}` its meaning names. */
 export const permissionTarget = (permission: string): string => { const at = permission.indexOf(":"); return at >= 0 ? permission.slice(at + 1) : ""; };

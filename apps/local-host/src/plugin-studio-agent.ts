@@ -79,7 +79,7 @@ export function pluginStudioAgentPort(ports: PluginStudioAgentPorts): StudioAgen
       beforeStart: async () => { signal?.throwIfAborted(); await beforeEffect?.(); signal?.throwIfAborted(); },
       assertBeforeStart: () => { signal?.throwIfAborted(); if (ports.lifecycle() !== "running") throw closed(); },
       assertBeforeDispatch: () => { if (ports.lifecycle() !== "running") throw closed(); },
-      actions: async (id, validate, session) => roundActions(ports, round, id, callId, validate, session),
+      actions: async (id, { validate, session } = {}) => roundActions(ports, round, id, callId, validate, session),
     };
   };
   return {

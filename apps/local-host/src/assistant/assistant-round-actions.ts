@@ -1,6 +1,6 @@
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { workReference, workPartition } from "./assistant-service-shared.js";
-import { actionCancelledBeforeDispatch, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { actionCancelledBeforeDispatch, namedSkills, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionOffer, AgentDelegation, AgentDelivery, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
@@ -19,6 +19,7 @@ import { CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID } from "../connectors/action-sche
 import { assistantErrors } from "./assistant-errors.js";
 import { assistantActionDelegation } from "./assistant-action-delegation.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
+import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { assistantWorkConnections } from "./assistant-work-connections.js";
 
 /** The Assistant acts for the local person; its calls are audited as the Assistant's, and its policy state lives in UnifiedPermissionService. */
@@ -127,7 +128,8 @@ export function assistantRoundActions(
   confirmAlways?: () => ReadonlySet<string>,
   /** Told the moment a change is really handed to its owner (a stopped round's step that never was reads as not run). */
   dispatched?: (view: ActionView) => void,
-  pageContext?: () => ActionCallContext["page_context"],
+  /** What the Assistant knows of the turn itself (`assistantTurnContext`); what the Agent host knows of the round joins it when the round starts. */
+  turn?: PluginContextReader,
   locale?: WebLocale,
   /** The Skills the person named for this round (its materials): the round's frozen list, so a `manual` one can be read. */
   roundSkills: readonly SkillSelection[] = [],
@@ -148,7 +150,8 @@ export function assistantRoundActions(
   // The Skills the round's role works with, as the Agent Host froze them when the round started (`skill_round.assembled`).
   let assembled: readonly SkillRef[] | undefined;
   const supplemented = new Set<string>();
-  const base = (sessionId = work.session_id ?? undefined, signal?: AbortSignal): ActionCallContext => ({ ...assistantActionContext(work, { call_id: callId, locale, signal }), selected_files, runtime_session_id: sessionId, page_context: pageContext?.(),
+  let context_reader = turn;
+  const base = (sessionId = work.session_id ?? undefined, signal?: AbortSignal): ActionCallContext => ({ ...assistantActionContext(work, { call_id: callId, locale, signal }), selected_files, runtime_session_id: sessionId, context_reader,
     // This round's Skill reads are the Assistant's (`skill_round`, specs/capability-pack/contract-design.md §2.3): the catalog lets
     // through the Skills `applies_to: assistant` and those the person named, and refuses the rest. Host-written, never from input.
     // The round's number lets the catalog add up the Skills the round reads of its own choice against their budget (SKL-02).
@@ -248,8 +251,10 @@ export function assistantRoundActions(
       if (!metadata) return [];
       return (await service().invoke({ ...caller, skill_round: { ...caller.skill_round!, assembled: refs } }, SKILL_LIST, { view: "model" }) as { skills: SkillCatalogEntry[] }).skills;
     },
-    actions: async (_runtimeId, validate, session, skillRound) => {
+    actions: async (_runtimeId, { validate, session, skillRound, context: round } = {}) => {
       if (skillRound?.assembled) assembled = skillRound.assembled;
+      // The Skills the person named are this round's own list, which a supplement may add to.
+      if (round) context_reader = { ...round, skills: () => namedSkills(roundSkills), ...turn };
       const sessionId = session?.session_id ?? work.session_id ?? undefined;
       const currentContext = (signal?: AbortSignal) => context(validate, signal, sessionId);
       return {

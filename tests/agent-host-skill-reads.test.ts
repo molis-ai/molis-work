@@ -7,7 +7,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentRoundSkillCatalog } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentRoundCalls, type AgentRoundSkillCatalog } from "@molis-ai/molis-work-service-agent-host";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { roundSkillCatalog } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -247,7 +247,7 @@ async function skillRoundCarried(folder: boolean) {
   const { directory, ...request } = startRequest([]);
   await host.start("probe", { ...request, ...(folder ? { directory } : {}), action_tools: [selected] }, authority);
   assert.deepEqual(lookups, [selected]);
-  const round = seen[0]?.[3] as { consumer: string; named: unknown[]; round?: string };
+  const round = (seen[0]?.[1] as AgentRoundCalls).skillRound!;
   assert.deepEqual({ consumer: round.consumer, named: round.named }, { consumer: "coding", named: [] }, "the round's tool calls read the catalog as that round");
   // SKL-02: the round's number is what the catalog counts its three automatic Skills against.
   assert.match(round.round ?? "", /^[0-9a-f-]{36}$/, "and carry the round's own number");

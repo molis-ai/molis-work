@@ -42,7 +42,7 @@ test("RAC-2675 RAC-2676 an action switched off for the Assistant is refused with
   const authority = assistantRoundActions(home.host, work, () => disabled);
   // `validate` is the first thing the dispatch-time re-check runs, after this round's grants were worked out: switching the action off
   // there is the person switching it off while the call was on its way.
-  const actions = (await authority.actions!("prologue", () => { if (offAtDispatch) disabled = new Set([knowledgeListKey]); }))!;
+  const actions = (await authority.actions!("prologue", { validate: () => { if (offAtDispatch) disabled = new Set([knowledgeListKey]); } }))!;
   const knowledgeList = { capability_id: "knowledge.list", provider_id: "system.knowledge" };
   offAtDispatch = true;
   let atDispatch: unknown;

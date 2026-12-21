@@ -207,7 +207,7 @@ test("Host rejects wrong source, missing grant, non-Agent audience, duplicate se
 test("ROLE-07 ROLE-08: the role guard is carried to dispatch; turning the role off later does not stop the round, removing it does, and history never changes", async () => {
   const f = fixture(); f.request.action_tools = [actionRef]; let dispatchGuard: (() => void | Promise<void>) | undefined;
   f.authority.reply_language = { locale: "en", name: "English" };
-  f.authority.actions = async (_runtime, validate) => { dispatchGuard = validate; return { discover: async () => [actionView], invoke: async () => ({}) }; };
+  f.authority.actions = async (_runtime, round) => { dispatchGuard = round?.validate; return { discover: async () => [actionView], invoke: async () => ({}) }; };
   const result = await f.host.start("probe", f.request, f.authority), history = structuredClone(result.frozen);
   const prompts = f.captured[0]!.role!.prompts;
   assert.equal(prompts.find(prompt => prompt.prompt_id === "reader")?.body, "reader");

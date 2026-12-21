@@ -6,7 +6,8 @@ import { pluginActionAvailability, pluginActionAvailabilityAsync, pluginReadOnly
 import { currentPluginInvocation, currentReadCheckGeneration, pluginActionBeforeEffect, pluginCallCaller, reservePluginInvocationPlace, runInPluginAction, type PluginInstance } from "./action-scope.js";
 import { pluginSceneHandler } from "./scene-provider.js";
 import { pluginRefusalDoor } from "./plugin-refusal-door.js";
-import { pluginCallbackContext, withoutIssuedIdentity } from "./callback-context.js";
+import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
+import { pluginCallbackContext } from "./callback-context.js";
 import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** Host policy for fully redeemed actions; Runtime owns registration withdrawal on every lifecycle path. */
@@ -89,7 +90,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
       catch { return platformActionUnavailable("actions.plugin_permission", "Missing required plugin grant"); }
       const mismatch = ownerMismatch(context);
       if (mismatch) return mismatch;
-      return own ? refusals.availability(own(withoutIssuedIdentity(context))) : { available: true };
+      return own ? refusals.availability(own(callFieldsFor(context, "plugin"))) : { available: true };
     };
     if (!own || !hasNonBlockingCall(own)) return sync;
     return attachNonBlockingCall(sync, async ([context], options) => {
@@ -97,7 +98,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
       catch { return platformActionUnavailable("actions.plugin_permission", "Missing required plugin grant"); }
       const mismatch = ownerMismatch(context);
       if (mismatch) return mismatch;
-      const stripped = withoutIssuedIdentity(context);
+      const stripped = callFieldsFor(context, "plugin");
       const pending = tryNonBlockingCall(own, [stripped], options);
       return refusals.availability(pending ? await pending : own(stripped));
     });

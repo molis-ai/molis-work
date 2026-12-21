@@ -26,7 +26,7 @@ async function withConnectionActions<T>(home: string, localHost: MolisWorkLocalH
     };
     // The role this work carries is the round's own: its pinned version is checked by the round's guards, not again here.
     const authority = assistantRoundActions(localHost, work, () => store.disabledActions(scope.actor_id));
-    const actions = await authority.actions!("prologue", current);
+    const actions = await authority.actions!("prologue", { validate: current });
     const expected = required;
     const available = !!(await exactBoundActionView(actions, { ...expected, provider_id: "system.connectors" }))?.availability.available;
     if (!available) throw new ActionError("actions.forbidden", "Assistant cannot read connection status", { text_key: "workbench.assistant.error.connection-forbidden" });

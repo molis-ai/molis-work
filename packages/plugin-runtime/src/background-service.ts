@@ -70,7 +70,7 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
         lifetime = createExecutionLifetime({ signal: signals.length === 1 ? signals[0]! : AbortSignal.any(signals),
           // Events cover Home revocations; this interval covers a caller's own pull-only authority (`assert_authority_current`), which only asking can notice.
           monitor: { intervalMs: 200, check } });
-        control = { ...caller, signal: lifetime.signal, on_progress: undefined, original_input: undefined,
+        control = { ...caller, signal: lifetime.signal, on_progress: undefined, original_input: undefined, context_reader: undefined,
           retainAuthority: undefined, retainBackgroundAuthority: undefined, retain_background_authority: undefined,
           assert_authority_current: () => { lifetime.assertActive(); check(); },
           beforeEffect: pluginActionBeforeEffect(async () => { lifetime.assertActive(); check(); await authority!(); lifetime.assertActive(); check(); }, checked, lifetime.signal) };
@@ -78,7 +78,7 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
       const pending = Promise.resolve().then(() => {
         control.assert_authority_current!();
         const run = (locale?: ActionLocale) => runInPluginAction({ ...scope, source: undefined, caller: { ...control, locale }, signal: control.signal, checked }, () => work({ signal: control.signal, beforeEffect: control.beforeEffect,
-          assert_authority_current: control.assert_authority_current, page_context: control.page_context, locale, ...(control.project_id ? { project_id: control.project_id } : {}) }));
+          assert_authority_current: control.assert_authority_current, locale, ...(control.project_id ? { project_id: control.project_id } : {}) }));
         return gate.withLocale ? gate.withLocale(run) : run(control.locale);
       }).then(value => { control.assert_authority_current!(); return value; });
       const result = lifetime.wait(pending).finally(() => { running = false; unsubscribeGrants?.(); active.delete(controller); lifetime.dispose(); authority?.dispose?.(); });

@@ -17,7 +17,7 @@ export { assertJson, assertJsonSchema, assertJsonMatches, type JsonSchemaFailure
 export { parsePluginManifest } from "./manifest.js";
 export { regexPatternSafetyProblem } from "./oauth-pattern.js";
 export { manifestAdvisories, type ManifestAdvisory } from "./manifest-advisories.js";
-export { bindPresentationOverviewHandler, collectPages, collectPagesSync, encodeTupleCursor, finishCursorPage, pageByKey, pageSize, PAGE_REQUEST_PROPERTIES, parseTupleCursor, readPages, readPresentationOverview, workflowListCursor, workflowStartPage } from "./pagination.js";
+export { bindPresentationOverviewHandler, collectPages, collectPagesSync, encodeTupleCursor, finishCursorPage, pageByKey, pageInOrder, pageSize, PAGE_REQUEST_PROPERTIES, parseTupleCursor, readPages, readPresentationOverview, workflowListCursor, workflowStartPage } from "./pagination.js";
 export { PARTITION_SCHEMA_LIMITS, partitionSchemaProblems } from "./database-declarations.js";
 export { pageCaller, pageCursor } from "./page-cursor.js";
 export { addLocalDays, firstDayOfWeek, localDate } from "./local-date.js";
@@ -328,6 +328,8 @@ export { canonicalJsonText, canonicalJsonValue, compareCodeUnits, isRecord, pars
 export { portableCell, readFields, readRow, splitFields } from "./portable-fields.js";
 
 export { controlledConnectorFetch } from "./connector-call.js";
+export { readPluginContext } from "./plugin-context.js";
+export type { PluginContextItem, PluginContextValue, PluginTurnFacts } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 export { parseRetryAfter } from "./retry-after.js";
 
 export type { PluginSyncClient, SyncAggregateDefinition, SyncAggregateRecords, SyncPortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';

@@ -49,6 +49,19 @@ function renderCommandTierSection(): string {
 }
 
 /**
+ * 「插件能看到的工作内容」 (62-4B-2c, the person's decision of 2026-12-20): on for every plugin until the person turns it off, for all of them,
+ * for one, or for one item. Drawn once; the client (`browser/settings/authorizations/plugin-context.ts`) fills in the switches and the last reads.
+ */
+function renderPluginContextSection(): string {
+  return `<div class="up-tier-section" data-authorization-context hidden>${renderSettingsSection({ title: uiText.text("workbench.plugin-context-settings.title"), id: "plugin-context-title", body:
+    renderSettingRow({ name: uiText.text("workbench.plugin-context-settings.all"), hint: "", hintAttrs: { "data-authorization-context-hint": true }, label: true,
+      control: renderSwitch({ attrs: { "data-authorization-context-all": true } }) })
+    + renderSettingRow({ name: uiText.text("workbench.plugin-context-settings.by-plugin"), attrs: { "data-authorization-context-plugins": true }, fold: { label: uiText.text("workbench.plugin-context-settings.show"),
+      body: `<p class="mw-settings-section__note" data-authorization-context-records role="status" hidden></p><div data-authorization-context-list></div>` } })
+    + `<p class="settings-form-error" data-authorization-context-error role="alert" hidden></p>` })}</div>`;
+}
+
+/**
  * Single "Permissions & Allowances" page (Decision 70 · approved U-design `permPage` + 4 approved drafts A–D):
  * - No top tab bar: 4-way scope segmented control (All / This device / All spaces / current space, collapsing to a compact dropdown <=520px — Draft C).
  * - Summary bar with live totals by origin (Set by you / Agreed at install / You chose Allow).
@@ -88,6 +101,7 @@ export function renderAuthorizationSettings(
       </select>
     </div>
     ${renderCommandTierSection()}
+    ${renderPluginContextSection()}
     <div class="up-sum" data-authorization-summary aria-live="polite"></div>
     <div class="authorization-tools up-tools">
       ${renderInput({ type: "search", placeholder: uiText.text("workbench.authorization.search-perm"), attrs: { "aria-label": uiText.text("workbench.authorization.search-perm"), "data-authorization-search": true } })}

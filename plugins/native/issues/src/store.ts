@@ -1,15 +1,18 @@
 import { randomBytes } from "node:crypto";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginDatabaseReader, PluginSqlRow, PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginContextValue } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { IssueCreate, IssueDelete, IssueDiscard, IssueList, IssueType, IssueUpdate } from "./action-schema.js";
 import { validateIssueImages, type IssueImage } from "./images.js";
 export { ISSUES_DATABASE } from "./database.js";
 export type { IssueImage } from "./images.js";
 
+export type IssuePage = PluginContextValue<"page">;
 export interface IssueContext {
   recorded_at: string;
-  page: { url: string | null; title: string | null; provenance: "host_snapshot" | "client_reported" } | null;
+  /** Where the person was, when the platform or the page could say and the person leaves it readable to Issues. */
+  page: IssuePage | null;
   caller: { actor_id: string; audience: string };
 }
 export interface IssueSummary {
@@ -67,13 +70,13 @@ export class IssueStore {
     return { items, next_cursor: rows.length > limit && last ? JSON.stringify([last.created_at, last.id]) : null };
   }
   /** `capture.named`: the title and type came from Issue's own model call, so the list says it was named for the person. */
-  async create(input: IssueCreate, caller: ActionExecutionContext, capture?: { id: string; validate: () => void; named?: boolean }): Promise<CreatedIssue> {
+  async create(input: IssueCreate, caller: ActionExecutionContext, page: IssuePage | null = null, capture?: { id: string; validate: () => void; named?: boolean }): Promise<CreatedIssue> {
     fields(input);
     return this.db.transaction(caller.beforeEffect, db => {
       capture?.validate();
       if (capture && db.get("SELECT id FROM issues WHERE id=? AND submitter_id=?", [capture.id, this.owner])) return this.read(capture.id, db);
       const now = new Date().toISOString(), id = capture?.id ?? crypto.randomUUID();
-      const context: IssueContext = { recorded_at: now, page: caller.page_context ? { ...caller.page_context } : null,
+      const context: IssueContext = { recorded_at: now, page,
         caller: { actor_id: caller.actor_id, audience: caller.audience } };
       const entered = caller.audience === "mcp" ? "mcp" : caller.audience === "agent" || capture?.named ? "assistant" : "manual";
       db.run("INSERT INTO issues (id,title,type,description,context_json,images_json,submitter_id,entered_via,created_at,updated_at,version) VALUES (?,?,?,?,?,?,?,?,?,?,1)",

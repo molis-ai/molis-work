@@ -1,3 +1,4 @@
+import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
 import { isDeepStrictEqual } from "node:util";
 import {
   ActionError,
@@ -12,6 +13,7 @@ import {
   type ActionView,
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_CONTEXT_ITEM_IDS, PLUGIN_CONTEXT_PROVIDER_ID, pluginContextActions, pluginTurnAction, type PluginContextItem, type PluginContextValue, type PluginTurnFacts } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { actionViewFor, fakeActionClient } from "./action-fakes.js";
 
 /** A lightweight plugin definition mounted inside `createIsolatedPluginHarness` with zero unrelated built-in plugins. */
@@ -47,11 +49,28 @@ export interface IsolatedActionStub {
   readonly invoke: (input: unknown, caller: ActionCallContext) => unknown | Promise<unknown>;
 }
 
+/** What the person is working on, for the plugin's `readPluginContext`: an item left out is not there (`null`), `"off"` is one the person turned off. `turn`: the turn's model, language and time zone. */
+export type IsolatedPluginContext = { readonly [K in PluginContextItem]?: PluginContextValue<K> | "off" } & { readonly turn?: PluginTurnFacts };
+
+// Who may read an item is the permission service's answer in a Host, not the caller's list: here `"off"` stands for it.
+const contextView = (definition: Pick<ActionView, "capability_id" | "operation" | "action">): ActionView => ({ ...definition, action: { ...definition.action, permissions: [] }, availability: { available: true },
+  provider: { provider_id: PLUGIN_CONTEXT_PROVIDER_ID, title: "Context", kind: "system" } });
+const contextStubs = (context: IsolatedPluginContext): IsolatedActionStub[] => [...PLUGIN_CONTEXT_ITEM_IDS.map(id => ({
+  view: contextView(pluginContextActions[id]),
+  invoke: () => {
+    const value = context[id] ?? null;
+    if (value === "off") throw new ActionError("actions.plugin_permission", "The person keeps this item from plugins", { text_key: "common.error.forbidden" });
+    return { value };
+  },
+})), { view: contextView(pluginTurnAction), invoke: () => ({ value: context.turn ?? null }) }];
+
 export interface IsolatedPluginHarnessOptions {
   /** Plugins to mount. Defaults to empty — zero unrelated built-in plugins are ever auto-loaded. */
   readonly plugins?: readonly IsolatedPluginDefinition[];
   /** Optional explicit stubs for external/platform actions needed by the plugin under test. */
   readonly stubs?: readonly IsolatedActionStub[];
+  /** Mounts `context.*` (`{}`: no turn). Absent, reading it is refused like any other call that was not stubbed. */
+  readonly context?: IsolatedPluginContext;
   /** Default caller context used by `harness.boundActions`. */
   readonly defaultCaller?: ActionCallContext;
   /** Default owner actor id used when enforcing `owner_only: true` actions without a plugin-specific `ownerActorId`. */
@@ -329,17 +348,11 @@ function isVisibleToCaller(view: ActionView, caller: ActionCallContext): boolean
 }
 
 function derivePluginCaller(plugin: IsolatedPluginDefinition, caller: ActionCallContext): ActionCallContext {
-  const {
-    user_action: _userAction,
-    stage_scene_metadata: _stageSceneMetadata,
-    delegated_from_person: _delegatedFromPerson,
-    memory_session: _memorySession,
-    memory_context_selection: _memoryContextSelection,
-    named_skills: _namedSkills,
-    ...safeCaller
-  } = caller;
+  // The plugin calls as itself, with its own declared permissions: what the Host proved about the person's own act stays behind,
+  // like everything the call-field table keeps from a further call.
+  const { user_action: _userAction, delegated_from_person: _delegatedFromPerson, ...kept } = callFieldsFor(caller, "nested");
   return {
-    ...safeCaller,
+    ...kept,
     audience: "plugin",
     principal: { kind: "plugin", plugin_uuid: plugin.id },
     delegated_by: plugin.id,
@@ -359,7 +372,7 @@ function derivePluginCaller(plugin: IsolatedPluginDefinition, caller: ActionCall
  */
 export function createIsolatedPluginHarness(options: IsolatedPluginHarnessOptions = {}): IsolatedPluginHarness {
   const plugins = options.plugins ?? [];
-  const stubs = options.stubs ?? [];
+  const stubs = [...options.stubs ?? [], ...(options.context ? contextStubs(options.context) : [])];
   const defaultCaller = options.defaultCaller ?? DEFAULT_CALLER;
 
   const mountedIds = new Set<string>();

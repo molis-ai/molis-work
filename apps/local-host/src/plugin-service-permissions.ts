@@ -1,5 +1,6 @@
 // Manifest permission names the Host's plugin services are built for.
 import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";
+import { PLUGIN_CONTEXT_ITEM_IDS, pluginContextPermission } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 
 export const AGENT_RUN_PERMISSION = "agent:run";
 export const NOTIFICATIONS_WRITE_PERMISSION = "notifications:write";
@@ -25,6 +26,8 @@ export const HOST_SERVICE_EFFECTS: Readonly<Record<string, HostServiceEffect>> =
   "artifact:read": "read", "artifacts:read": "read", "projects:exist": "read", [PLUGINS_READ_PERMISSION]: "read", [DIRECTORY_READ_PERMISSION]: "read",
   "attention:read": "read", "context-ledger:read": "read", "model:read": "read",
   "materials:read": "read", "materials:original": "read",
+  // What the person is working on (62-4B-2c): an ordinary read, so every enabled plugin has it until the person turns it off. No Manifest names it.
+  ...Object.fromEntries(PLUGIN_CONTEXT_ITEM_IDS.map(id => [pluginContextPermission(id), "read" as const])),
   "artifact:write": "local_write", [NOTIFICATIONS_WRITE_PERMISSION]: "local_write",
   "attention:write": "local_write", "context-ledger:write": "local_write", "storage:private": "local_write",
   "model:invoke": "local_write", [AGENT_RUN_PERMISSION]: "local_write", "evidence:collect": "local_write",

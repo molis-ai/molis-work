@@ -374,7 +374,10 @@ export const GOAL_CANVAS_STYLES = `
   }
   @media (pointer: coarse) {
     body.immersive-workbench .goal-stage-list { --goal-row-h: 44px; }
-    body.immersive-workbench .goal-stage-list :is(.tree-toggle, .tree-guide) { width: 44px; height: 44px; }
+    /* Keep compact rows, but do not let their mouse-sized flex basis shrink the disclosure target. */
+    body.immersive-workbench .goal-stage-list .tree-leading :is(.tree-toggle, .tree-guide) { flex: none; width: 44px; height: 44px; }
+    body.immersive-workbench .goal-stage-list .tree-relations :is(summary, .tree-dep),
+    body.immersive-workbench [data-goal-stage-chrome] :is([data-clear-status-filter], .tree-filter-option) { min-height: 44px; min-width: 44px; }
     .goal-stage-list .mw-collection-fold > summary { min-height: 44px; }
     body.immersive-workbench [data-goal-stage-chrome] :is([data-tree-filter-trigger], .goal-work-planning-toggle, .mw-toggle) { min-width: 44px; min-height: 44px; }
     @container plugin-stage (max-width: 420px) {

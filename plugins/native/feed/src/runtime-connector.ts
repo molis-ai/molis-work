@@ -6,11 +6,11 @@ import type { PluginConnectionsClient } from "@molis-ai/molis-work-contracts/pla
 import type { PluginConnectorSourceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { ConnectorHostApi, ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { listenerErrors } from "./store/listener.js";
-import type { ConnectorAuthStatus } from "./connector-auth-status.js";
+import type { ConnectorAuthStatus } from "./source-sync-support.js";
 import type { FeedApplication } from "./application.js";
 import type { FeedInboxActionPorts } from "./inbox-actions.js";
 import { FeedConnectorSync } from "./connector-sync.js";
-import { accountSyncKind, connectorSlotOf, integrationKeyOf } from "./integration-key.js";
+import { accountSyncKind, connectorSlotOf, integrationKeyOf } from "./helpers.js";
 import type { FeedSourceRecord } from "./projection.js";
 import { ListenerHost, readListenerCheckpoint, type FeedRawEventAdapter, type FeedSql } from "./store/index.js";
 
@@ -19,12 +19,12 @@ import { ListenerHost, readListenerCheckpoint, type FeedRawEventAdapter, type Fe
 // platform reads that binding and pulls through the Home's integration, and Feed never holds a connection, a credential or a token reference.
 // The listener is the Host's own (`ListenerHost`); what changes is the connector under it and that every write after a wait is a commit.
 
-export interface RuntimeConnectorServices {
+interface RuntimeConnectorServices {
   readonly connector: PluginConnectorSourceClient;
   readonly connections: PluginConnectionsClient;
 }
 
-export interface RuntimeConnectorSyncPorts {
+interface RuntimeConnectorSyncPorts {
   readonly feed: FeedApplication;
   readonly projectId: string;
   readonly sql: FeedSql;

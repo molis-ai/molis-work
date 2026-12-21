@@ -1,12 +1,49 @@
+import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isCraftStill, reflow, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { GOALS_PLUGIN_ID } from "../identity.js";
+import { FEED_PAGE_SIZE, GOALS_PLUGIN_ID } from "../constants.js";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { FEED_PAGE_SIZE } from "../contract/feed-page.js";
-import type { FeedPage } from "./factory.js";
-import { feedDetail } from "./refresh.js";
-import { feedFocusReplacement } from "./focus.js";
+import type { FeedStageData, FeedReaderData } from "../query-actions.js";
+import type { FeedHost, FeedPage } from "./factory.js";
+import { buildFeedStageUiModel, buildFeedReaderUiModel } from "./stage-ui.js";
+import { renderFeedWorkbench, renderPersistedFeedItemDetail, renderSourceWorkbench } from "./workbench.js";
 
 const uiText = globalThis.t;
+
+const CONTROL_KEYS = ["data-feed-view", "data-feed-current-sync", "data-feed-entry-id", "data-feed-page", "data-feed-material-page",
+  "data-feed-action", "data-open-source-record", "data-retry-feed-detail"] as const;
+
+/** Find the same reading control after a refresh or a language change. */
+export function feedFocusReplacement(focused: Element, next: ParentNode): HTMLElement | null {
+  const key = CONTROL_KEYS.find(name => focused.hasAttribute(name));
+  if (key === "data-feed-page" || key === "data-feed-material-page") return next.querySelector<HTMLElement>(`[${key}]:not([hidden])`);
+  if (key) return next.querySelector<HTMLElement>(`[${key}="${CSS.escape(focused.getAttribute(key)!)}"]`);
+  if (focused.localName !== "summary") return null;
+  const details = focused.parentElement;
+  if (details?.matches(".feed-materials")) return next.querySelector<HTMLElement>(".feed-materials > summary");
+  const material = details?.dataset.feedMaterialContent;
+  return material === undefined ? null : next.querySelector<HTMLElement>(`[data-feed-material-content="${CSS.escape(material)}"] > summary`);
+}
+
+/** Initial mount, source history and subsequent updates use the same detached page. */
+export function feedSurface(host: FeedHost, reply: UiPageData<unknown>): HTMLElement {
+  const model = buildFeedStageUiModel(reply as UiPageData<FeedStageData>, host.route(""));
+  const template = document.createElement("template");
+  const draw = host.mount?.surface === "source-workbench" ? renderSourceWorkbench : renderFeedWorkbench;
+  template.innerHTML = draw(model);
+  const element = template.content.firstElementChild;
+  if (!(element instanceof HTMLElement)) throw new Error(globalThis.t.text("feed.factory.could-not-refresh-feed"));
+  return element;
+}
+
+export async function refreshSurface(host: FeedHost, input: Record<string, string>, signal: AbortSignal): Promise<HTMLElement> {
+  const page = await host.view.readData({ input, signal });
+  signal.throwIfAborted();
+  return feedSurface(host, page);
+}
+
+function feedDetail(host: FeedHost, reply: UiPageData<unknown>): string {
+  return renderPersistedFeedItemDetail(buildFeedReaderUiModel(reply as UiPageData<FeedReaderData>, host.route("")));
+}
 
 const ENTRY = "[data-feed-entry-id]";
 /** How long typing in search pauses before the list is read again (the same pause as Todo's search). */

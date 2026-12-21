@@ -6,8 +6,7 @@ import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { FeedApplication } from "./application.js";
-import { FEED_PAGE_SIZE } from "./contract/feed-page.js";
-import { FEED_PLUGIN_ID } from "./identity.js";
+import { FEED_PAGE_SIZE, FEED_PLUGIN_ID } from "./constants.js";
 import { FEED_STAGE_INBOX_READ } from "./query-actions.js";
 
 const ACTIVE = new Set(["open", "in_progress"]);

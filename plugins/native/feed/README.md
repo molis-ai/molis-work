@@ -105,7 +105,7 @@ Four parts, formerly four packages (merged in by FI-5). The tables are declared 
 
 | File | Contents | Tables |
 | --- | --- | --- |
-| `store/items/` | `FeedModule` (`query` / `commands` / `events`), import and material writes, handling / read state / promotion / deletion with the source, and the Feed-to-Goal link port | `feed_items`, `feed_materials`, `feed_item_events` |
+| `store/items.ts`, `store/items-model.ts`, `store/items-records.ts`, `store/items-ingest.ts` | `FeedModule` (`query` / `commands` / `events`), import and material writes, handling / read state / promotion / deletion with the source, schema, row mapping, replication, and the Feed-to-Goal link port | `feed_items`, `feed_materials`, `feed_item_events` |
 | `store/sources.ts` | `SourcesModule`: source identity, the desired listening state, scope, schedule intent and the Provider binding reference | `feed_sources`, `source_events` |
 | `store/signals.ts` | `SignalsModule`: normalized external events, deduplication identity, revisions and sources | `signals`, `signal_revisions`, `signal_events` |
 | `store/listener.ts` | `ListenerHost`: durable cursors, leases, retries, quarantine, raw event delivery and run receipts | `listener_instances`, `listener_deliveries`, `feed_source_runs` |

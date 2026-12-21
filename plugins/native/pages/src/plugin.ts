@@ -1,23 +1,25 @@
 import { PAGES_ARTIFACT_TYPE_ID } from "./contract.js";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { pagesCollection } from "./replication.js";
-import { createPagesSyncContent } from "./sync-content.js";
+import { createPagesSyncContent, pagesCollection } from "./replication.js";
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, isSharedRefusalTextKey, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionAvailability, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginMaterialsClient, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pagesManifest } from "./manifest.js";
-import { createPagesActionHandlers, pagesActions, PAGES_SUBJECT_KIND, type PagesActionPorts } from "./actions.js";
+import { pagesManifest, pagesSkills } from "./manifest.js";
+import { PAGES_SUBJECT_KIND, createPagesActionHandlers, pagesActions } from "./actions.js";
+import type { PagesActionPorts } from "./actions.js";
 import { pagesCommentActions } from "./comment-actions.js";
 import { createPagesContentHandlers } from "./content-actions.js";
-import { pagesErrors } from "./error.js";
+import { pagesErrors } from "./document.js";
 import type { PagesImportFile } from "./action-schema.js";
-import { preparePagesImport, type PreparedPagesImport } from "./import-files.js";
-import { PagesStore, type PagesSql, type PagesStores } from "./store.js";
+import { preparePagesImport } from "./import-content.js";
+import type { PreparedPagesImport } from "./import-content.js";
+import { PagesStore } from "./store.js";
+import type { PagesSql, PagesStores } from "./store.js";
 import { pagesUiContribution } from "./ui.js";
-import { promotePagesDocument, readPagesFixedVersion } from "./promote.js";
-import { pagesSkills } from "./skills.js";
+import { promotePagesDocument, readPagesFixedVersion } from "./operations.js";
 import { promptBodies } from "./native-markdown.js";
-import { PagesChanges } from "./refresh.js";
+import { createPagesChanges } from "./store-support.js";
 
 /**
  * Pages as a Plugin Runtime plugin, one instance per partition. Its library is that partition's
@@ -55,7 +57,7 @@ export function createPagesPlugin(): PluginDefinition {
       pendingSaves: new Map(),
       read: run => run(new PagesStore(readOnly, partition, attempts).withFixedVersions(fixedOrdinals)),
       async write(caller, run) {
-        const changes = new PagesChanges();
+        const changes = createPagesChanges();
         const result = await database.transaction(() => caller.beforeEffect(), transaction =>
           run(new PagesStore(transaction, partition, attempts, undefined, undefined, changes.record).withFixedVersions(fixedOrdinals)));
         changes.publish(context.services?.ui, caller);
@@ -70,7 +72,7 @@ export function createPagesPlugin(): PluginDefinition {
       kept: versionUuid => fixed.readJson(versionUuid, PAGES_ARTIFACT_TYPE_ID),
       async promote(id, goalId, caller) {
         const result = await promotePagesDocument(stores, fixed, id, caller, goalId);
-        const changes = new PagesChanges();
+        const changes = createPagesChanges();
         changes.record("document", result.document.id);
         changes.publish(context.services?.ui, caller);
         return result;

@@ -2,10 +2,10 @@ import { ActionError, type ActionDefinition, type ActionExecutionContext, type A
 import type { PluginDatabase, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { FeedApplication } from "./application.js";
-import { runWithJudgmentCommitGate } from "./judgment-queue.js";
+import { runWithJudgmentCommitGate } from "./application.js";
 import { captureFeedItem, feedCaptureFailure } from "./out-rules.js";
 import type { FeedRuntimePorts, PendingFeedCapture } from "./runtime-ports.js";
-import { FeedChanges } from "./refresh.js";
+import { createFeedChanges, type FeedChanges } from "./application-support.js";
 
 /**
  * How a Runtime Feed writes (113-4): Feed commits its own WAL partition library transaction first (`body` runs synchronously inside
@@ -63,7 +63,7 @@ export function createFeedWriter(
     body: () => T,
     afterCommit?: () => void,
   ): Promise<T> => {
-    const changes = new FeedChanges();
+    const changes = createFeedChanges();
     const captures: PendingFeedCapture[] = [];
     let gate: { commit(): void; rollback(): void } | undefined;
     let result: T;

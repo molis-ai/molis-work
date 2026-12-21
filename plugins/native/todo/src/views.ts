@@ -1,7 +1,6 @@
 import type { TodoItem, TodoView } from "./contract.js";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { addDays, localDate } from "./dates.js";
-import { cursorKey, finishPage, pageSize } from "./pagination.js";
+import { addDays, cursorKey, finishPage, localDate, pageSize } from "./action-schema.js";
 
 /** Marks beside the status; none of them changes it. */
 export type TodoFlag = "overdue" | "due_today" | "planned_past" | "planned_today" | "stale";

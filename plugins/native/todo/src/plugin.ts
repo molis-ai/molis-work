@@ -3,14 +3,13 @@ import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createTodoActionHandlers, todoActions } from "./actions.js";
-import { todoModelRequired } from "./error.js";
-import { todoManifest } from "./manifest.js";
-import { todoOrganizeActions } from "./organize-actions.js";
-import { todoDateActions } from "./date-actions.js";
-import { todoSkills } from "./roles.js";
+import { todoModelRequired } from "./action-schema.js";
+import { todoManifest, todoSkills } from "./manifest.js";
+import { todoOrganizeActions } from "./organize.js";
+import { todoDateActions } from "./date-reading.js";
 import { promptBodies } from "./native-markdown.js";
+import { todoDue } from "./store-support.js";
 import { TodoStore, type TodoStores } from "./store.js";
-import { todoDue } from "./overview.js";
 import { todoUiContribution } from "./ui.js";
 
 /**

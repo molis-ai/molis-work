@@ -1,7 +1,7 @@
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
-import { FEED_CAPTURE_SCENE_ID, FEED_OPEN_OPTION_ID, INBOX_ADMIT_OPTION_ID } from "../scene-options.js";
+import { FEED_CAPTURE_SCENE_ID, FEED_OPEN_OPTION_ID, INBOX_ADMIT_OPTION_ID } from "../constants.js";
 import type { FeedPage } from "./factory.js";
 
 const uiText = globalThis.t;

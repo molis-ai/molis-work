@@ -1,18 +1,14 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { listenerErrors } from "./store/listener.js";
-import { isAccountConnectorSyncKind } from "./contract/sources.js";
-import { feedErrors } from "./contract/feed.js";
-import { type ListenerRunReceipt } from "./contract/listener.js";
 import type { IntegrationAccountPresentation } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { FeedApplication } from "./application.js";
+import { toFeedPublicError } from "./application-support.js";
+import { feedErrors } from "./contract/feed.js";
+import type { ListenerRunReceipt } from "./contract/signals.js";
+import { isAccountConnectorSyncKind } from "./contract/sources.js";
+import { journalReason } from "./helpers.js";
 import type { FeedSourceRecord } from "./projection.js";
-import type { FeedSourceSyncResult, FeedSourceSyncInput } from "./source-ports.js";
-import { createFeedSourceSyncGuard } from "./source-sync-guard.js";
-import type { FeedConnectorSyncPorts, FeedConnectorListener, ConnectorSyncMode } from "./connector-sync-ports.js";
-import { stableId } from "./source-input.js";
-import { toFeedPublicError } from "./application-errors.js";
-import { resolveSourceFaults, safeErrorCode } from "./source-sync-result.js";
-import { journalReason } from "./journal-reason.js";
+import { createFeedSourceSyncGuard, recordSourceFault, resolveSourceFaults, safeErrorCode, stableId, type ConnectorSyncMode, type FeedConnectorListener, type FeedConnectorSyncPorts, type FeedSourceSyncInput, type FeedSourceSyncResult } from "./source-sync-support.js";
+import { listenerErrors } from "./store/listener.js";
 
 type AfterAccepted = Parameters<FeedConnectorSyncPorts["createListener"]>[1];
 
@@ -183,30 +179,12 @@ export class FeedConnectorSync {
     return this.ports.commit ? await this.ports.commit(operation) : this.ports.transaction(operation);
   }
 
-  private recordActionableSourceFault(
-    source: FeedSourceRecord,
-    errorCode: string,
-    at: string,
-  ): void {
+  private recordActionableSourceFault(source: FeedSourceRecord, errorCode: string, at: string): void {
     const publicError = toFeedPublicError({ code: errorCode });
     if (publicError.retryable || !["auth", "configuration", "stale_cursor"].includes(publicError.category)) return;
-    const stored = this.feed.createInboxEntry({
-      projectId: this.projectId,
-      subjectType: "source_fault",
-      subjectId: source.source_id,
-      reason: "source_fault",
-      detail: {
-        error_code: publicError.code,
-        category: publicError.category,
-        retryable: publicError.retryable,
-        user_action: publicError.user_action,
-        detected_at: at,
-      },
-      at,
-    });
-    if (stored.entry.status === "done" || stored.entry.status === "dismissed") {
-      this.feed.setInboxEntryStatus(this.projectId, stored.entry.entry_id, "open");
-    }
+    recordSourceFault(this.feed, this.projectId, source.source_id, {
+      error_code: publicError.code, category: publicError.category, retryable: publicError.retryable, user_action: publicError.user_action,
+    }, at);
   }
 
 }

@@ -1,6 +1,6 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bindListboxSelection } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { TodoPage } from "./types.js";
+import type { TodoPage } from "./page.js";
 
 export function installSelect(page: TodoPage): void {
   page.paintPicks = bindListboxSelection(page.el.rowsEl, {

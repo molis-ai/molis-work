@@ -2,7 +2,7 @@ import type { PagesAiRequest, PagesGenerate } from "./action-schema.js";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FragmentActionOffer, FragmentOfferChoice, FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGES_PLUGIN_ID } from "./contract.js";
-import { readPagesText as localized } from "./ui-text-safe.js";
+import { readPagesText as localized } from "./schema-attrs.js";
 
 const OFFER_TITLE_KEYS: Readonly<Record<string, string>> = {
   explain: "pages.offer.explain",

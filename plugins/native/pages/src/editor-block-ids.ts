@@ -1,9 +1,12 @@
-import { Fragment, Mark, Slice, type Node } from "prosemirror-model";
-import { EditorState, Plugin, TextSelection, type Transaction } from "prosemirror-state";
-import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
+import { Fragment, Mark, Slice } from "prosemirror-model";
+import type { Node } from "prosemirror-model";
+import { EditorState, Plugin, TextSelection } from "prosemirror-state";
+import type { Transaction } from "prosemirror-state";
+import { Decoration, DecorationSet } from "prosemirror-view";
+import type { EditorView } from "prosemirror-view";
 import { pagesSchema } from "./schema.js";
-import type { Translate } from "./editor-types.js";
-import { t } from "./editor-view-ui.js";
+import { t } from "./editor-ui.js";
+import type { Translate } from "./editor-ui.js";
 
 /**
  * Keeps every top-level block's `id` (roadmap item 75): a save made on an older read merges by these. A block without one

@@ -1,9 +1,26 @@
-import type { FeedItemPage } from "./feed-page.js";
 import type { AttentionApi } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export type FeedItemDisposition = "inbox" | "saved" | "promoted" | "archived";
-export const FEED_CONTENT_REPLICA_ID = 'feed_content';
+export const FEED_CONTENT_REPLICA_ID = "feed_content";
+
+/** Owner-side selection. Every field is data, never SQL supplied by a caller. */
+export interface FeedItemPage {
+  limit: number;
+  offset: number;
+  /** Exclusive stable sort key of the previous page, independent of its row's continued existence. */
+  cursor?: string | null;
+  source_id?: string;
+  item_id?: string;
+  after_id?: string;
+  search?: string;
+  status?: FeedItemDisposition | "active" | "all";
+  unread?: boolean;
+  since?: string;
+  provider?: string;
+  source_label?: string;
+  sort?: "newest" | "oldest" | "title" | "source" | "id";
+}
 
 export interface FeedMaterialRecord {
   project_id: string;
@@ -162,8 +179,6 @@ export interface FeedModuleDependencies {
 /**
  * Feed's own error codes, every one `feed.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status
  * (plugin SDK `actionHttpStatus`), so Feed keeps no status table of its own.
- * Every status is the one the Feed route answered for the code's old name: the missing things 404, the changed-under-you things 409,
- * caller refusals 400; an internal deletion-contract violation remains 500.
  */
 export const feedErrors = defineErrorCodes("feed", {
   contract_source_history_decision_required: "internal",

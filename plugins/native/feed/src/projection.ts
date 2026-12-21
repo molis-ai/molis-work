@@ -1,10 +1,10 @@
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import type { FeedOutRuleMatch } from "./action-schema.js";
+import type { FeedOutRuleMatch } from "./page-schema.js";
 import type { FeedUiPreset } from "./ui.js";
 import type { FeedItemRecord as CanonicalFeedItem, FeedMaterialRecord as CanonicalFeedMaterial } from "./contract/feed.js";
 import type { SourceRecord, SourceSchedule } from "./contract/sources.js";
 import type { AttentionEntryRecord, AttentionReason, AttentionStatus, AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import type { ListenerRunRecord } from "./contract/listener.js";
+import type { ListenerRunRecord } from "./contract/signals.js";
 export type { FeedItemDisposition } from "./contract/feed.js";
 export type { SourceHistoryDecision } from "./contract/sources.js";
 

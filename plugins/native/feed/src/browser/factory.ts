@@ -2,12 +2,10 @@ import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { markRecordText } from "@molis-ai/molis-work-plugin-sdk/open-record";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { FEED_PAGE_SIZE } from "../contract/feed-page.js";
-import { feedSurface, refreshSurface } from "./refresh.js";
-import { feedStage, FILTER_FIELDS } from "./stage.js";
+import { FEED_PAGE_SIZE } from "../constants.js";
+import { feedFocusReplacement, feedStage, feedSurface, FILTER_FIELDS, refreshSurface } from "./stage.js";
 import { feedSources } from "./sources.js";
 import { feedRules } from "./rule-authoring.js";
-import { feedFocusReplacement } from "./focus.js";
 
 const uiText = globalThis.t;
 type FeedField = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;

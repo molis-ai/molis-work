@@ -2,17 +2,16 @@ import type { PluginSyncProjection, PluginSyncProjector } from "@molis-ai/molis-
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FEED_CONTENT_REPLICA_ID } from "./contract/feed.js";
 import { SIGNAL_CONTENT_REPLICA_ID } from "./contract/signals.js";
-import { isFeedBodyRef } from "./content-ledger.js";
-import { feedRuleCollection } from "./replication.js";
-import { feedBodyHolder, PROJECT_BODY_BATCH_SIZE } from "./history-pages.js";
-import { messageSections, sourceSections } from "./sync-sections.js";
+import { isFeedBodyRef } from "./constants.js";
+import { feedRuleCollection, messageSections, sourceSections } from "./replication.js";
+import { feedBodyHolder, PROJECT_BODY_BATCH_SIZE } from "./source-history.js";
 
-export interface FeedSyncBodyGroup {
+interface FeedSyncBodyGroup {
   readonly source_id: string;
   readonly refs: readonly string[];
 }
 
-export interface FeedSyncHooks {
+interface FeedSyncHooks {
   /** Registers synced evidence bodies in Feed's Home reference ledger for this project. */
   holdSyncedBodies?(groups: readonly FeedSyncBodyGroup[]): Promise<void>;
   /** Wakes background reconciliation after synced message rows are applied or recovered. */

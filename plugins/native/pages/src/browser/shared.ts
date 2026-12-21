@@ -1,7 +1,7 @@
-import type { PlacementPutInput, ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionReference, PlacementPutInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pageTail } from "./page.js";
 import type { PagesPage } from "./page.js";
-import type { DocumentAnswer, PagesRecord } from "./types.js";
-import { pageTail } from "./request.js";
+import type { DocumentAnswer, PagesRecord } from "./dom.js";
 
 interface SharedPage {
   host: Pick<PagesPage["host"], "projectId" | "realtime"> & {

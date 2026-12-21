@@ -1,5 +1,5 @@
 import type { FeedSql } from "./sql.js";
-import { cursorPair } from "../pagination.js";
+import { cursorPair } from "../page-schema.js";
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
@@ -15,7 +15,7 @@ import type {
   ListenerHostApi,
   ListenerRunReceipt,
   ListenerRunRecord,
-} from "../contract/listener.js";
+} from "../contract/signals.js";
 import type { RawEventAdapter } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 
 type Row = Record<string, unknown>;

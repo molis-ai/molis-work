@@ -1,14 +1,14 @@
 import { workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
-import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionDefinition, ActionExecutionContext, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGES_PLUGIN_ID } from "./contract.js";
-import { pagesActions, PAGES_SUBJECT_KIND } from "./actions.js";
-import { nodeFromUnknown, pagesNodeJSON } from "./schema.js";
-import { nodesToMarkdown } from "./to-markdown.js";
-import { blocksFromMarkdown } from "./paste-markdown.js";
-import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PagesRecord } from "./contract.js";
-import { readPagesText as localized } from "./ui-text-safe.js";
+import { PAGES_SUBJECT_KIND, pagesActions } from "./actions.js";
+import { nodeFromUnknown, pagesNodeJSON } from "./schema.js";
+import { blocksFromMarkdown, nodesToMarkdown } from "./markdown.js";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPagesText as localized } from "./schema-attrs.js";
 
 const content = defineWorkflowContentActions({ id: "pages", title: "Pages", icon: "note", create: { title: "文档", title_text: { key: "pages.create.kind-title" } }, subject_kind: PAGES_SUBJECT_KIND,
   read_permissions: ["pages:read"], write_permissions: ["pages:write"] });

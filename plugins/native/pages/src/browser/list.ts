@@ -1,10 +1,9 @@
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { chosen, paintPicked, reportFocus, togglePicked } from "./context.js";
+import { chosen, closeMove, openMove, paintPicked, reportFocus, togglePicked } from "./context.js";
 import { ICON, make } from "./dom.js";
-import { closeMove, openMove } from "./menus.js";
+import type { PagesRecord } from "./dom.js";
 import type { PagesPage } from "./page.js";
-import type { PagesRecord } from "./types.js";
 
 const uiText = globalThis.t;
 

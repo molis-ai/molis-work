@@ -1,6 +1,70 @@
-import type { DeepReadonly } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { DeepReadonly, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
-import { OFFSET_TIMESTAMP_FORMAT, nullableSchema as nullable, objectSchema as object, arraySchema as array, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
+import { OFFSET_TIMESTAMP_FORMAT, arraySchema as array, defineErrorCodes, finishCursorPage, nullableSchema as nullable, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+
+/**
+ * Todo's own error codes, every one `todo.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status
+ * (SDK `actionHttpStatus`), so Todo keeps no status table of its own.
+ */
+export const todoErrors = defineErrorCodes("todo", {
+  not_found: "not_found",
+  conflict: "conflict",
+  forbidden: "forbidden",
+  invalid: "invalid",
+  /** The model answered, but not with a result Todo can use. */
+  model_invalid: "invalid",
+});
+
+export const todoModelRequired = () => ({
+  available: false, code: "actions.model_required", reason: "Todo needs a configured text model", text_key: "common.error.model-required",
+} as const);
+
+/** Calendar dates are YYYY-MM-DD in the person's own time zone (this computer's). */
+const DATE = /^\d{4}-\d{2}-\d{2}$/u;
+const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/u;
+const OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/u;
+
+export function isTodoDate(value: unknown): value is string {
+  if (typeof value !== "string" || !DATE.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number) as [number, number, number];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+export function isTodoTime(value: unknown): value is string {
+  return typeof value === "string" && TIME.test(value);
+}
+
+/** An instant must carry its offset so "09:00" never silently means another zone's morning. */
+export function isTodoInstant(value: unknown): value is string {
+  return typeof value === "string" && OFFSET.test(value.trim()) && Number.isFinite(Date.parse(value));
+}
+
+/** Today's date and whole-day steps are the SDK's shared calendar helpers: `YYYY-MM-DD` in this computer's time zone. */
+export { addLocalDays as addDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+export const pageFields = PAGE_REQUEST_PROPERTIES;
+export const pageOutput = (item: object) => object({ items: array(item), next_cursor: pageFields.cursor });
+
+/** Read a page plus one lookahead row. Fifty is Todo's default, not a collection limit. */
+export function pageSize(request: PageRequest): number {
+  return Math.min(request.page_size ?? 50, Number.MAX_SAFE_INTEGER - 1);
+}
+
+export function cursorKey(request: PageRequest, length?: number): string[] | null {
+  if (request.cursor == null) return null;
+  try {
+    const key: unknown = JSON.parse(request.cursor);
+    if (Array.isArray(key) && key.length && (length === undefined || key.length === length) && key.every(part => typeof part === "string")) return key;
+  } catch { /* Report malformed cursors through the action's normal error channel. */ }
+  throw todoErrors.invalid("Invalid page cursor", { key: "common.error.invalid" });
+}
+
+export function finishPage<R, T>(rows: readonly R[], size: number, key: (row: R) => readonly string[], item: (row: R) => T): Page<T> {
+  const page = finishCursorPage(rows, size, last => JSON.stringify(key(last)));
+  return { items: page.items.map(item), next_cursor: page.next_cursor };
+}
 
 export const text = { type: "string" } as const;
 // R8 identifier/timestamp protocol bounds.

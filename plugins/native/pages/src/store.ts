@@ -1,22 +1,19 @@
 import type { NewDocument, PagesCreateFolder, PagesImportDocuments, PagesUpdate, PagesUpdateFolder } from "./action-schema.js";
-import type { PagesVersionChoice } from "./version-diff.js";
-import { PagesComments } from "./comments-store.js";
-import { extractFromPagesBody, unpublishedKnowledgePages } from "./extract.js";
-import { isActionError, type ActionError } from "@molis-ai/molis-work-plugin-sdk";
-import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PagesVersionChoice } from "./operations.js";
+import { PAGES_DATABASE, PAGES_SUBJECT_KIND as PAGES_DOCUMENT_KIND, PagesComments, PagesGenerationStore, allItems, pageSize, pagesDisplayTitle, readPage, readPagesPresentation } from "./store-support.js";
+import type { PendingGenerationSave, RecordChange } from "./store-support.js";
+import { EMPTY_PAGES_BODY, extractFromPagesBody, mergeBody, pagesErrors, parseBlockStamps, parsePagesBody, sameBody, stampBody, unpublishedKnowledgePages } from "./document.js";
+import type { StampedBody } from "./document.js";
+import { isActionError } from "@molis-ai/molis-work-plugin-sdk";
+import type { ActionError } from "@molis-ai/molis-work-plugin-sdk";
+import { sameCarriedRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionExecutionContext, PlacementExport, PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PagesBody, PagesCommentThread, PagesFolder, PagesRecord } from "./contract.js";
-import { EMPTY_PAGES_BODY, parsePagesBody } from "./document.js";
-import { mergeBody, parseBlockStamps, sameBody, stampBody, type StampedBody } from "./block-merge.js";
-import { pagesErrors } from "./error.js";
-import { PagesGenerationStore, type PendingGenerationSave } from "./store-generations.js";
 import { pagesTemplateById } from "./templates.js";
-import { PAGES_DATABASE } from "./database.js";
-import { PAGES_SUBJECT_KIND as PAGES_DOCUMENT_KIND, pagesDisplayTitle, readPagesPresentation } from "./presentation.js";
 import { createHash, randomBytes } from "node:crypto";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { allItems, pageSize, readPage } from "./pagination.js";
-import type { RecordChange } from "./refresh.js";
 import type { PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+
 export { PAGES_DATABASE };
 
 /** The SQL the store runs: its own connection, or the library the Runtime gives the plugin, read or inside one write transaction. */
@@ -281,9 +278,7 @@ export class PagesStore extends PagesGenerationStore {
       const row = this.db.get("SELECT version FROM pages WHERE id = ?", [id]);
       if (!row) return false;
       if (String(row.version) !== revision) throw pagesErrors.conflict("Document changed before move", { key: "pages.error.move-conflict" });
-      this.db.run("DELETE FROM page_changes WHERE page_id = ?", [id]);
-      this.db.run("DELETE FROM page_creations WHERE page_id = ?", [id]);
-      this.db.run("DELETE FROM pages_editor_versions WHERE id = ?", [id]);
+      clearPageLedgers(this.db, id, true);
       const removed = this.db.run("DELETE FROM pages WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
       if (removed) this.changed?.("document", id);
       return removed;
@@ -293,8 +288,7 @@ export class PagesStore extends PagesGenerationStore {
   delete(id: string): void {
     this.atomically(() => {
       this.get(id);
-      this.db.run("DELETE FROM page_changes WHERE page_id = ?", [id]);
-      this.db.run("DELETE FROM page_creations WHERE page_id = ?", [id]);
+      clearPageLedgers(this.db, id, false);
       this.db.run("DELETE FROM pages WHERE id = ?", [id]);
       this.changed?.("document", id);
     });
@@ -419,6 +413,12 @@ export class PagesStore extends PagesGenerationStore {
       this.changed?.("folder", id);
     });
   }
+}
+
+function clearPageLedgers(db: PagesSql, id: string, includeEditorVersion: boolean): void {
+  db.run("DELETE FROM page_changes WHERE page_id = ?", [id]);
+  db.run("DELETE FROM page_creations WHERE page_id = ?", [id]);
+  if (includeEditorVersion) db.run("DELETE FROM pages_editor_versions WHERE id = ?", [id]);
 }
 
 function keepPagesChange(db: PagesSql, before: PagesRecord, after: PagesRecord): string {

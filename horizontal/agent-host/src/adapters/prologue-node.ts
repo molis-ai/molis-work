@@ -102,7 +102,8 @@ export function createPrologueNodeAdapter(
   options: PrologueNodeAdapterOptions,
 ): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; pluginOperations?: ProloguePluginOperationPort; writeCheckers: AgentWriteCheckerStore; delegations: WorkDelegationStore;
   bindChildPromptDispatch(dispatch: ChildPromptDispatch): void;
-  surfaces?: { decide(decision: Parameters<PrologueSurfaces["decide"]>[0]): void }; activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void> }> & { close(): Promise<void> } {
+  surfaces?: { decide(decision: Parameters<PrologueSurfaces["decide"]>[0]): void }; activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void>;
+  setCommandSandboxConsent(approved: boolean): Promise<void> }> & { close(): Promise<void> } {
   let release: (() => void) | undefined, closeAdapter: (() => Promise<void>) | undefined, closing: Promise<void> | undefined;
   let storageCleanup: (() => Promise<void>) | undefined;
   const cleanup = new Set<() => Promise<void>>();
@@ -163,6 +164,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const node = createNodeHost({
     storageRoot: options.storageRoot,
     ...commandBoundary(options.storageRoot),
+    // Only on a computer without a working system sandbox, and only after the person's informed consent (D-28).
+    ...(options.commandSandboxConsent === true ? { sandboxUnavailable: "user-approved" as const } : {}),
     beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
     // A single call checks the target of each model send it makes (104-1); an Agent round or a probe sets no check.
     beforeModelDispatch: attempt => attempt && dispatchGuards.getStore()?.approveModelAttempt?.(attempt),
@@ -441,6 +444,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     bindChildPromptDispatch(dispatch: ChildPromptDispatch) { state.childPromptDispatch = dispatch; },
     // The Host's own report, read as the command reviews read it (prologue-review-documents): only `present` is a working sandbox.
     commandSandbox: () => runtime.capabilities.sandbox === "present",
+    setCommandSandboxConsent: (approved: boolean) => node.setSandboxUnavailableConsent(approved),
     /** The person's standing site decisions for the side panel's browser, applied to the running runtime. */
     surfaces: surfaceHost ? { decide: (decision: Parameters<PrologueSurfaces["decide"]>[0]) => surfaceHost!.decide(decision) } : undefined,
     /** Synchronous count of currently live AI runs in this runtime (for bounded `/health.active_work`). */

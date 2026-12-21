@@ -336,7 +336,7 @@ test("105-1: only the person switches a space's command tier; the read shows the
   t.after(service.onRevoked(event => { if (event.capability === permissionCapability.workspaceAuto) revoked.push(event); }));
 
   for (const space of [project.project_id, PERSONAL_SPACE_PROJECT_ID]) {
-    assert.deepEqual(await read(space), { partition_id: space, exists: true, tier: "cautious", set_at: null, sandbox: reported });
+    assert.deepEqual(await read(space), { partition_id: space, exists: true, tier: "cautious", set_at: null, sandbox: reported, unsandboxed: { allowed: false, set_at: null } });
     assert.equal(service.check(command(space)).verdict, "prompt", "a cautious space asks before a command");
 
     // No one but the person: not an Agent, an outside client, a plugin or a call that did not come through the page's door, and not
@@ -372,7 +372,7 @@ test("105-1: only the person switches a space's command tier; the read shows the
 
   // A space that is gone reads as gone and cannot be switched.
   const gone = randomUUID();
-  assert.deepEqual(await read(gone), { partition_id: gone, exists: false, tier: "cautious", set_at: null, sandbox: reported });
+  assert.deepEqual(await read(gone), { partition_id: gone, exists: false, tier: "cautious", set_at: null, sandbox: reported, unsandboxed: { allowed: false, set_at: null } });
   await assert.rejects(change(gone, "workspace-auto"), { code: "actions.missing" });
   assert.equal(service.listGrantsSync({ scopeKey: `partition:${gone}`, capabilityPrefix: permissionCapability.workspaceAuto }).length, 0);
 
@@ -386,4 +386,60 @@ test("105-1: only the person switches a space's command tier; the read shows the
     else Reflect.deleteProperty(runtime, "commandSandbox");
   });
   assert.equal((await read(project.project_id)).sandbox, !reported);
+});
+
+// 65-0 (D-28, C-05, C-09): the consent to run commands while this computer has no working sandbox is the person's alone. Giving it
+// reaches the running Runtime; withdrawing it, in 「命令执行」 or from the permissions list under 「这台电脑」, is a revocation that
+// reaches the Runtime before the withdrawal answers.
+test("65-0: only the person gives or withdraws consent to run commands without a sandbox, and the Runtime follows each decision", { timeout: 60_000 }, async t => {
+  const f = await openTestHome(t), project = await f.createProject("No sandbox");
+  const service = f.host.permissions!.service, path = "/api/settings/authorizations/command-tier?project=" + encodeURIComponent(project.project_id);
+  const read = () => settingsRead<CommandTierState>(f, { project: project.project_id }, "/api/settings/authorizations/command-tier");
+  const agents = ensureSystemAgentService(f.host, f.home);
+  await agents.ready;
+  const runtime = agents.agentHost.adapter("prologue");
+  // What the Runtime was told, in order (the real Host ignores it where the sandbox works; here only the decisions matter).
+  const told: boolean[] = [];
+  const real = runtime.setCommandSandboxConsent!.bind(runtime);
+  Object.defineProperty(runtime, "setCommandSandboxConsent", { value: async (approved: boolean) => { told.push(approved); await real(approved); }, configurable: true });
+  t.after(() => Reflect.deleteProperty(runtime, "setCommandSandboxConsent"));
+  const revoked: PermissionRevokedEvent[] = [];
+  t.after(service.onRevoked(event => { if (event.capability === permissionCapability.commandsWithoutSandbox) revoked.push(event); }));
+  const stored = () => service.listGrantsSync({ scopeKey: "home", subjectKey: "human", capabilityPrefix: permissionCapability.commandsWithoutSandbox });
+
+  assert.deepEqual((await read()).unsandboxed, { allowed: false, set_at: null });
+  // No one but the person: not an Agent, an outside client or a plugin, and not the permission service for any of them (C-05).
+  for (const audience of ["user", "agent", "mcp", "plugin"] as const) {
+    await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience, principal: simulatedPrincipal(audience, "runtime:test"),
+      project_id: null, permissions: [] }, commandTierActions.unsandboxed.definition, { allowed: true }),
+      { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" }, audience);
+  }
+  for (const principal of [{ kind: "plugin", plugin_uuid: randomUUID() }, { kind: "assistant" }, { kind: "mcp_client", client_id: "runtime:test" }] as const) {
+    await assert.rejects(service.patchToggle({ principal, project_id: null }, { scope: { kind: "home" }, subjectKey: "human", capability: permissionCapability.commandsWithoutSandbox, enabled: true }),
+      { code: "actions.forbidden", details: { floor: "C-05" } }, principal.kind);
+  }
+  await assert.rejects(f.web.post(path, { unsandboxed: "yes" }), { code: "actions.input_invalid" }, "only a yes or a no");
+  assert.deepEqual([stored().length, told], [0, []], "nothing was stored or told");
+
+  const on = await f.web.post<CommandTierState>(path, { unsandboxed: true });
+  assert.equal(on.unsandboxed.allowed, true);
+  assert.equal(typeof on.unsandboxed.set_at, "string");
+  assert.deepEqual(told, [true], "giving it reaches the running Runtime");
+  assert.deepEqual(stored().map(row => row.effect), ["allow"]);
+
+  // Withdrawn from the permissions list, under 「这台电脑」: a revocation, and the Runtime is told before the list answers.
+  const entry = (await settingsRead<AuthorizationList>(f)).entries.find(row => row.owner === "unsandboxed-commands");
+  assert.ok(entry && entry.project_id === null && entry.status === "active", JSON.stringify(entry));
+  await f.web.post<AuthorizationDetail>("/api/settings/authorizations", { owner: "unsandboxed-commands", id: entry.id, expected: entry.expected, kind: "revoke" });
+  assert.deepEqual(told, [true, false]);
+  assert.equal(revoked.length, 1);
+  assert.deepEqual((await read()).unsandboxed, { allowed: false, set_at: null });
+
+  // Given again and withdrawn in 「命令执行」 itself: the same revocation path.
+  await f.web.post<CommandTierState>(path, { unsandboxed: true });
+  const off = await f.web.post<CommandTierState>(path, { unsandboxed: false });
+  assert.deepEqual(off.unsandboxed, { allowed: false, set_at: null });
+  assert.deepEqual(told, [true, false, true, false]);
+  assert.equal(revoked.length, 2);
+  assert.equal(stored().length, 0);
 });

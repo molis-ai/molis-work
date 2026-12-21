@@ -133,7 +133,8 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
     if (permit && index) permit(commandPermission(index.owner, { executable: review.executable, argv: review.argv, cwd: review.cwd,
       envAllowlist: review.envAllowlist, timeoutMs: review.timeoutMs, escalate: review.escalate, ...(review.grants !== undefined ? { grants: review.grants } : {}),
       background: review.background === true, outlivesRun: review.outlivesRun === true, workspacePath: directory },
-    Boolean(directory && attempt?.frozen.directory?.realpath_verified && run?.stop && run.usePolicy && !run.workSelection)));
+    // No lasting allow is offered for a command that runs without a working sandbox: none would ever answer it (D-28).
+    Boolean(directory && attempt?.frozen.directory?.realpath_verified && run?.stop && run.usePolicy && !run.workSelection && deps.runtime.capabilities.sandbox === "present")));
     if (hold && index && !index.parent_run && work && run?.useExact && directories && directory && !grants && review.escalate === false
       && !check && ordinary) {
       const input = reusableInput({ command: review.executable, args: review.argv, cwd: review.cwd, timeout_ms: review.timeoutMs,

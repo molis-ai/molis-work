@@ -21,8 +21,8 @@ const permissionOf = (document: AgentReviewDocument, rulesAllowed = true): Revie
     envAllowlist: document.env_allowlist ?? [], timeoutMs: document.timeout_ms, escalate: document.escalate !== false,
     ...(document.grants ? { grants: document.grants } : {}) }, rulesAllowed);
 
-function harness(options: { sandboxed?: boolean } = {}) {
-  const permissions = testPermissionService();
+function harness(options: { sandboxed?: boolean; permissions?: ReturnType<typeof testPermissionService> } = {}) {
+  const permissions = options.permissions ?? testPermissionService();
   const queue = new AgentReviewQueue({ permissions, decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
   const executed: string[] = [];
   /** Asks, then answers the way the adapter does: one rule lookup from the permission target, through the same decision path. */
@@ -145,6 +145,20 @@ test("105-1a: the efficient workspace runs an in-boundary command in a working s
 
 // Spec §5.9 item 38 (user 2026-12-02, and 2026-12-15 for the AI's own edits): a write into the round's folder, read-write when the round
 // started, is answered by that folder while the person has not switched it to read-only; switching it takes the answer away before the write.
+// 65-0 (D-28): on a computer without a working sandbox a command runs unconfined, so even the person's lasting allow of exactly that
+// command answers nothing there; every command is asked, as the tier already is.
+test("65-0: without a working sandbox a lasting allow of the exact command answers nothing and the command is asked", async () => {
+  const sandboxed = harness();
+  await sandboxed.ask("first", "s1", sandboxed.command(["test"]));
+  await sandboxed.queue.respond({ review_id: "first", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "permanent" });
+  await sandboxed.ask("repeat", "s1", sandboxed.command(["test"]));
+  assert.equal(sandboxed.queue.receipt("repeat")!.status, "approved", "with the sandbox the lasting allow answers");
+  const unsandboxed = harness({ sandboxed: false, permissions: sandboxed.permissions });
+  await unsandboxed.ask("again", "s2", unsandboxed.command(["test"]));
+  assert.equal(unsandboxed.queue.receipt("again")!.status, "pending", "without the sandbox the same lasting allow lets nothing through");
+  assert.deepEqual(unsandboxed.executed, []);
+});
+
 test("105-1a: a write into the round's read-write folder is answered by the folder until it is switched to read-only", async () => {
   const { queue, permissions } = harness();
   const owner = { project_id: BOARD, plugin_id: PLUGIN };

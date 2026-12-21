@@ -26,7 +26,7 @@
    - 项目文件夹仅按稳定 `dir_id` 存 `dir:read:<dir_id>` / `dir:write:<dir_id>`（绝不用 inode）；文件写入**只看 `dir:write:<dir_id>`**（不看项目信任档位），只读目录对本人也拒写；任何 `local_write` 若带未解析到已登记目录的 `resourcePath`，即使持单次授权也绝不得放行。
    - 插件经 OS 选择器获授的单目录读取统一记 `plugin:dir:<canonical_path>`（`action_as_grant`）。
 2. **项目命令信任档位与精确命令放行**：
-   - 项目信任档位（`trust:workspace-auto` vs `cautious`）经 `UPS.setProjectTrustTier` 读写；高效档只在宿主报告系统沙箱可用、命令不出沙箱也不点名额外访问时作答，求值带档位授权 id，自动答复记为 `agent.workspace-tier` 来源。长期命令放行的键是 `exec:cmd:<摘要>`，摘要覆盖程序、全部参数、目录、环境变量名、时限、后台方式、是否出沙箱与点名的额外访问（`review-permissions.ts` 的 `commandPermission`），不是可见前缀：核对实际键和参与匹配的输入，不能凭命令开头相同断定覆盖。权限目标由执行方从原提案得出，审批卡上的字段与说明不参与；绝不在 Coding 或助理私存命令白名单。
+   - 项目信任档位（`trust:workspace-auto` vs `cautious`）经 `UPS.setProjectTrustTier` 读写；高效档只在宿主报告系统沙箱可用、命令不出沙箱也不点名额外访问时作答，求值带档位授权 id，自动答复记为 `agent.workspace-tier` 来源；没有可用沙箱时长期命令放行也不作答、也不提供「长期允许」（D-28），命令只在本人对这台电脑知情放行（`trust:commands-without-sandbox`，只经 `settings.command_tier.unsandboxed` 由本人改）后才能跑，撤回走撤权并停下还在跑的命令。核查任何新的命令自动答复都先看沙箱，任何给宿主同意的入口都只认本人。长期命令放行的键是 `exec:cmd:<摘要>`，摘要覆盖程序、全部参数、目录、环境变量名、时限、后台方式、是否出沙箱与点名的额外访问（`review-permissions.ts` 的 `commandPermission`），不是可见前缀：核对实际键和参与匹配的输入，不能凭命令开头相同断定覆盖。权限目标由执行方从原提案得出，审批卡上的字段与说明不参与；绝不在 Coding 或助理私存命令白名单。
 3. **插件本机访问与宿主平台服务**：
    - `local:files`、`local:network` 存于 `home` 域，仅凭已存 allow 放行（绝不走 `scope_default`），撤销或关开关必须写同键显式 `deny` 防重装自开；`supersedes` 读旧库统一走 `plugin:read-predecessor:<uuid>`。
    - 插件使用一切宿主平台服务（`services.*` -> `service:<permission>`）**必须 100% 调 `UPS.holdsService`**（效应由宿主服务表唯一决定，绝不信插件自报效应；分区显式 `deny` 优先于 `home` allow；触及本机的服务绝不借 `use: "read"` 走默认放行）。

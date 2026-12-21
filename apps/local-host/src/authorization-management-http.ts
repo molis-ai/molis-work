@@ -6,7 +6,7 @@ import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/serv
 import { agentAuthorizationActions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { authorizationOwnerTitles } from "./authorization-action-owners.js";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
-import { commandSandbox, commandTierCall, type CommandTier } from "./command-tier-entry.js";
+import { commandSandbox, commandSandboxConsent, commandTierCall, type CommandTier } from "./command-tier-entry.js";
 import { invokeAuthorizationManagement, type AuthorizationManagementPorts } from "./authorization-management.js";
 import type { WebRequestContext } from "./web-route-table.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
@@ -47,9 +47,11 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
       const permissions = host.permissions?.service;
       if (!permissions) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "workbench.authorization.failed" });
       // A space that is gone reads as gone rather than failing the page; only a space the catalog has can be changed.
-      const entry = { partitionId: projectId, exists: projects.has(projectId), permissions, sandbox: () => commandSandbox(context.agentHost, context.agentReady) };
+      const entry = { partitionId: projectId, exists: projects.has(projectId), permissions, sandbox: () => commandSandbox(context.agentHost, context.agentReady),
+        consent: (approved: boolean) => commandSandboxConsent(context.agentHost, context.agentReady, approved) };
       const body = request.method === "POST" ? await readLocalWebBody(request) : undefined;
-      const answer = await commandTierCall({ host, request, entry, assertCurrent: control.assertCurrent }, body && { tier: body.tier as CommandTier });
+      const change = body === undefined ? undefined : typeof body.unsandboxed === "boolean" ? { unsandboxed: body.unsandboxed } : { tier: body.tier as CommandTier };
+      const answer = await commandTierCall({ host, request, entry, assertCurrent: control.assertCurrent }, change);
       control.assertCurrent();
       sendLocalWebJson(response, 200, answer);
       return true;

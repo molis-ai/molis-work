@@ -75,6 +75,7 @@ function mount(root: HTMLElement) {
     "mcp-client": "workbench.authorization.mcp-client",
     "assistant-policy": "workbench.authorization.assistant-policy",
     "uninstalled-plugin": "workbench.authorization.uninstalled-plugin",
+    "unsandboxed-commands": "workbench.authorization.unsandboxed-commands",
   };
   const ORIGIN_WORD = {
     hand: "workbench.authorization.origin-hand",
@@ -137,8 +138,8 @@ function mount(root: HTMLElement) {
   };
   const request = <T = AuthorizationDetail>(params: URLSearchParams, suffix = "", options?: UiRequestInit) =>
     molisWorkRequest<T>(path + suffix + (params.toString() ? "?" + params : ""), options);
-  const commandTier = commandTierView(part, (project, tier) =>
-    request<CommandTierState>(new URLSearchParams({ project }), "/command-tier", tier ? { method: "POST", body: { tier } } : undefined),
+  const commandTier = commandTierView(part, (project, change) =>
+    request<CommandTierState>(new URLSearchParams({ project }), "/command-tier", change ? { method: "POST", body: change } : undefined),
   );
 
   const syncScopeUi = () => {
@@ -174,12 +175,14 @@ function mount(root: HTMLElement) {
       changes: ["revoke"],
       raw: g,
     }));
+    // D-28: the consent to run commands without a sandbox is the platform's own record; it reads in the page's words.
+    const unsandboxed = (g: { owner: string }) => g.owner === "unsandboxed-commands";
     const authRows = grants.map((g) => ({
       kind: "grant" as const,
       owner: g.owner,
       id: g.id,
-      title: g.title,
-      hint: [
+      title: unsandboxed(g) ? ui("workbench.authorization.unsandboxed-commands-title") : g.title,
+      hint: unsandboxed(g) ? ui("workbench.authorization.unsandboxed-commands-hint") : [
         g.project_id ? projectLabelOf(g.project_id) : "",
         g.reason || (g.scope && g.scope[0]) || "",
         g.recent_use_at ? date(g.recent_use_at) : "",

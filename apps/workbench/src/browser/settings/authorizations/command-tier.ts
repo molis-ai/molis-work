@@ -6,8 +6,11 @@ export interface CommandTierState {
   readonly tier: "cautious" | "workspace-auto";
   readonly sandbox: boolean;
   readonly set_at: string | null;
+  /** The person's consent to run commands on this computer while it has no working sandbox (D-28); shown only then. */
+  readonly unsandboxed: { readonly allowed: boolean; readonly set_at: string | null };
 }
 type Tier = CommandTierState["tier"];
+export type CommandTierChange = { readonly tier: Tier } | { readonly unsandboxed: boolean };
 const HINT = {
   cautious: "workbench.authorization.command-tier-hint-cautious",
   "workspace-auto": "workbench.authorization.command-tier-hint-workspace",
@@ -15,17 +18,22 @@ const HINT = {
 
 export function commandTierView(
   part: (name: string) => HTMLElement,
-  request: (project: string, tier?: Tier) => Promise<CommandTierState>,
+  request: (project: string, change?: CommandTierChange) => Promise<CommandTierState>,
 ) {
   const ui = globalThis.t.text;
   const section = part("tier"), row = part("tier-row"), toggle = part("tier-switch"), hint = part("tier-hint");
   const status = part("tier-status"), statusText = part("tier-status-text"), undo = part("tier-undo");
   const error = part("tier-error"), preview = part("tier-preview"), sandboxHint = part("tier-sandbox-hint"), set = part("tier-set");
   const choices = toggle.querySelectorAll<HTMLButtonElement>("[data-authorization-tier-choice]");
+  const consent = part("tier-consent"), consentTitle = part("tier-consent-title"), consentCheck = part("tier-consent-check") as HTMLInputElement;
+  const consentStatus = part("tier-consent-status"), consentMark = part("tier-consent-mark"), consentText = part("tier-consent-status-text");
+  const consentUndo = part("tier-consent-undo"), consentSet = part("tier-consent-set");
   let project: string | null = null;
   let state: CommandTierState | null = null;
   let undoTo: Tier | null = null;
   let saving = false;
+  // The consent's own outcome line: what was just done, and whether 「撤销」 can put it back.
+  let consentSaving = false, consentUndoTo: boolean | null = null;
 
   function paint() {
     section.hidden = !project || (!state && error.hidden);
@@ -45,15 +53,58 @@ export function commandTierView(
     }
     if (paused) row.setAttribute("data-paused", "");
     else row.removeAttribute("data-paused");
-    hint.textContent = state ? ui(paused ? "workbench.authorization.command-tier-hint-paused" : HINT[state.tier]) : "";
+    hint.textContent = !state ? "" : ui(paused ? "workbench.authorization.command-tier-hint-paused"
+      : state.tier === "cautious" && !sandbox ? "workbench.authorization.command-tier-hint-cautious-nosb" : HINT[state.tier]);
     preview.hidden = on;
+    const allowed = state?.unsandboxed.allowed === true;
     sandboxHint.textContent = state
-      ? ui(sandbox ? "workbench.authorization.command-tier-sandbox-present-hint" : "workbench.authorization.command-tier-sandbox-missing-hint")
+      ? ui(sandbox ? "workbench.authorization.command-tier-sandbox-present-hint"
+        : allowed ? "workbench.authorization.command-tier-sandbox-missing-hint-on" : "workbench.authorization.command-tier-sandbox-missing-hint")
       : "";
+    paintConsent(allowed);
     set.hidden = !on || !state?.set_at;
     set.textContent = on && state?.set_at
       ? ui("workbench.authorization.command-tier-set", { time: { kind: "date", at: state.set_at, style: "datetime" } })
       : "";
+  }
+
+  /** Only while there is no working sandbox: the three facts, the person's tick, and what the last change did. */
+  function paintConsent(allowed: boolean) {
+    consent.hidden = !state || state.sandbox;
+    if (consent.hidden) return;
+    consentTitle.textContent = ui(allowed ? "workbench.authorization.command-tier-consent-title-on" : "workbench.authorization.command-tier-consent-title");
+    consentCheck.checked = consentSaving ? consentCheck.checked : allowed;
+    consentCheck.disabled = consentSaving;
+    consentCheck.setAttribute("aria-busy", String(consentSaving));
+    const outcome = consentSaving || consentUndoTo !== null;
+    consentStatus.hidden = !outcome;
+    consentMark.hidden = consentSaving;
+    consentUndo.hidden = consentSaving;
+    consentText.textContent = consentSaving ? ui("workbench.authorization.command-tier-consent-saving")
+      : consentUndoTo === null ? "" : ui(allowed ? "workbench.authorization.command-tier-consent-on" : "workbench.authorization.command-tier-consent-off");
+    const setAt = state?.unsandboxed.set_at;
+    consentSet.hidden = outcome || !allowed || !setAt;
+    consentSet.textContent = !consentSet.hidden && setAt ? ui("workbench.authorization.command-tier-consent-set", { time: { kind: "date", at: setAt, style: "datetime" } }) : "";
+  }
+
+  async function saveConsent(allowed: boolean, undoing: boolean) {
+    if (!state || consentSaving) return;
+    const { partition_id: pid } = state, before = state.unsandboxed.allowed;
+    consentSaving = true;
+    error.hidden = true;
+    paint();
+    try {
+      const next = await request(pid, { unsandboxed: allowed });
+      if (project !== pid || !section.isConnected) return;
+      state = next;
+      consentUndoTo = undoing ? null : before;
+    } catch (failure) {
+      if (project === pid && section.isConnected) problem(error, failure);
+    } finally {
+      consentSaving = false;
+      paint();
+      if (undoing && project === pid) consentCheck.focus({ preventScroll: true });
+    }
   }
 
   async function save(tier: Tier, undoing: boolean) {
@@ -63,7 +114,7 @@ export function commandTierView(
     error.hidden = true;
     paint();
     try {
-      const next = await request(pid, tier);
+      const next = await request(pid, { tier });
       if (project !== pid || !section.isConnected) return;
       state = next;
       undoTo = undoing ? null : before;
@@ -88,12 +139,20 @@ export function commandTierView(
   undo.addEventListener("click", () => {
     if (undoTo) void save(undoTo, true);
   });
+  consentCheck.addEventListener("change", () => {
+    if (!state || consentSaving) return;
+    void saveConsent(consentCheck.checked, false);
+  });
+  consentUndo.addEventListener("click", () => {
+    if (consentUndoTo !== null) void saveConsent(consentUndoTo, true);
+  });
 
   function read(pid: string | null) {
     if (project !== pid) {
       project = pid;
       state = null;
       undoTo = null;
+      consentUndoTo = null;
       status.hidden = error.hidden = section.hidden = true;
     }
     return pid ? request(pid) : Promise.resolve(null);

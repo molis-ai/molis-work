@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { escapeHtml, icon, renderButton, renderInput, renderSettingRow, renderSettingsSection, renderStatusMark, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, renderButton, renderCheckbox, renderInput, renderSettingRow, renderSettingsSection, renderStatusMark, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AUTHORIZATION_OWNERS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { WebProjectNavigation } from "./settings-navigation.js";
 import { PERSONAL_CROSS_SPACE_STYLES } from "./settings-personal-cross-space.js";
@@ -12,6 +12,7 @@ const OWNER_WORD = {
   "mcp-client": "workbench.authorization.mcp-client",
   "assistant-policy": "workbench.authorization.assistant-policy",
   "uninstalled-plugin": "workbench.authorization.uninstalled-plugin",
+  "unsandboxed-commands": "workbench.authorization.unsandboxed-commands",
 } as const;
 
 /**
@@ -44,8 +45,28 @@ function renderCommandTierSection(): string {
       name: uiText.text("workbench.authorization.command-tier-sandbox"), hint: "", hintAttrs: { "data-authorization-tier-sandbox-hint": true },
       control: `<span id="command-tier-sandbox"><span data-authorization-tier-sandbox="present" hidden>${renderStatusMark({ label: uiText.text("workbench.authorization.command-tier-sandbox-present"), state: "connected", tone: "done" })}</span><span data-authorization-tier-sandbox="missing" hidden>${renderStatusMark({ label: uiText.text("workbench.authorization.command-tier-sandbox-missing"), state: "unavailable", tone: "blocked" })}</span></span>`,
     })}
+    ${renderUnsandboxedConsent()}
     <p class="mw-settings-section__note up-tier-foot"><span data-authorization-tier-set hidden></span><span>${text("workbench.authorization.command-tier-back")}</span><span>${text("workbench.authorization.command-tier-stricter")}</span></p>`,
   })}</div>`;
+}
+
+/**
+ * 「仍允许运行命令」 (65-0, D-28; specimen docs/design/command-sandbox-consent, confirmed 2026-12-20): only while this computer has no
+ * working system sandbox. Three facts the person reads, then their own tick; it is one decision for the whole computer, withdrawn by
+ * unticking it here or revoking it under 「这台电脑」. The client fills in the state and the outcome line.
+ */
+function renderUnsandboxedConsent(): string {
+  const text = (key: string) => escapeHtml(uiText.text(key));
+  const fact = (iconName: "circle-alert" | "question" | "system", key: string, risk = false) => `<li${risk ? ' class="is-risk"' : ""}>${icon(iconName)}<span>${text(key)}</span></li>`;
+  return `<div class="up-tier-consent" data-authorization-tier-consent role="group" aria-labelledby="command-tier-consent-title" hidden>
+    <h3 class="up-tier-consent__title" id="command-tier-consent-title" data-authorization-tier-consent-title>${text("workbench.authorization.command-tier-consent-title")}</h3>
+    <ul class="up-tier-consent__facts" id="command-tier-consent-facts">${fact("circle-alert", "workbench.authorization.command-tier-consent-risk", true)}${fact("question", "workbench.authorization.command-tier-consent-ask")}${fact("system", "workbench.authorization.command-tier-consent-device")}</ul>
+    <div class="up-tier-consent__act">
+      ${renderCheckbox({ label: uiText.text("workbench.authorization.command-tier-consent-check"), className: "up-tier-consent__check", attrs: { "data-authorization-tier-consent-check": true, "aria-describedby": "command-tier-consent-facts" } })}
+      <p class="up-tier-msg up-tier-consent__status" data-authorization-tier-consent-status role="status" hidden><span class="up-tier-consent__mark" data-authorization-tier-consent-mark>${icon("check")}</span><span data-authorization-tier-consent-status-text></span>${renderButton({ variant: "ghost", size: "sm", label: uiText.text("workbench.authorization.command-tier-undo"), attrs: { "data-authorization-tier-consent-undo": true } })}</p>
+      <p class="up-tier-consent__set" data-authorization-tier-consent-set hidden></p>
+    </div>
+  </div>`;
 }
 
 /**
@@ -169,6 +190,23 @@ export const AUTHORIZATION_SETTINGS_STYLES = PERSONAL_CROSS_SPACE_STYLES + `
 .up-tier-facts li svg{flex:none;width:12px;height:12px;color:var(--muted);transform:translateY(2px)}
 .up-tier-facts__can li svg{color:var(--green)}
 .up-tier-foot{display:grid;gap:2px}
+.up-tier-consent{display:grid;gap:8px;margin:0 0 12px;padding:12px 14px;border-radius:var(--r-row);background:var(--surface-soft)}
+.up-tier-consent[hidden]{display:none}
+.up-tier-consent__title{margin:0;color:var(--ink);font-size:var(--type-body-size,13px);font-weight:var(--weight-control);line-height:1.5}
+.up-tier-consent__facts{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+.up-tier-consent__facts li{display:flex;align-items:baseline;gap:6px;color:var(--ink-soft);font-size:var(--type-note-size,12px);line-height:1.6}
+.up-tier-consent__facts li svg{flex:none;width:12px;height:12px;color:var(--muted);transform:translateY(2px)}
+.up-tier-consent__facts li.is-risk{color:var(--ink)}
+.up-tier-consent__facts li.is-risk svg{color:var(--amber)}
+.up-tier-consent__act{display:grid;gap:2px;padding-top:4px}
+.up-tier-consent__check{justify-self:start;color:var(--ink);font-size:var(--type-body-size,13px);white-space:normal}
+.up-tier-consent__status{align-items:flex-start;padding:2px 0 0 24px}
+.up-tier-msg>.up-tier-consent__mark{display:inline-flex;flex:none;margin-top:3px}
+.up-tier-msg>.up-tier-consent__mark[hidden]{display:none}
+.up-tier-consent__mark svg{width:14px;height:14px;color:var(--green)}
+.up-tier-consent__status>.mw-btn{margin-top:-4px}
+.up-tier-consent__set{margin:0;padding-left:24px;color:var(--muted);font-size:var(--type-note-size,12px)}
+.up-tier-consent__set[hidden]{display:none}
 .up-sum{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-bottom:12px;font-size:var(--type-note-size,12px);color:var(--muted)}
 .up-sum span{display:inline-flex;align-items:center;gap:4px}
 .up-sum b{color:var(--ink);font-weight:var(--weight-control);font-variant-numeric:tabular-nums}

@@ -17,7 +17,8 @@ export const scopeKindOf = (entry: Grant) => {
     entry.owner === "desktop-app" ||
     entry.owner === "computer" ||
     entry.owner === "browser" ||
-    entry.owner === "local-directory"
+    entry.owner === "local-directory" ||
+    entry.owner === "unsandboxed-commands"
   )
     return "device";
   return "home";
@@ -53,6 +54,7 @@ export const groupKindOf = (entry: Grant) => {
     entry.owner === "work-delegation" ||
     entry.owner === "assistant-policy" ||
     entry.owner === "command" ||
+    entry.owner === "unsandboxed-commands" ||
     entry.owner === "assistant" ||
     entry.owner === "agent"
   )

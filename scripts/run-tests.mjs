@@ -27,6 +27,7 @@ import { prepareIsolatedTestEnv, testArguments } from "./ci-linux-probe/run.mjs"
 //   --fail-on-all-skipped   treat a file whose every test case skipped (0/N executed) as a failure instead of a pass
 //   --exclude-gate-meta     leave out CI/gate/health/runner self-tests (scripts/run-tests/strata.mjs) before --shard picks.
 //   --exclude-visual-audit  leave out the full-screen VUX crawl tests (scripts/run-tests/strata.mjs) before --shard picks.
+//   --exclude-live-model    leave out the live-model evaluations, whose every case needs a model key (scripts/run-tests/strata.mjs).
 //   --allow-long            run locally even when the files are expected to take more than 30 minutes (refused otherwise, before
 //                           queuing: a run that long holds a machine slot while every other checkout waits)
 // Any other `--` option is handed to `node --test` (e.g. `--test-name-pattern=…`).
@@ -36,7 +37,7 @@ import { prepareIsolatedTestEnv, testArguments } from "./ci-linux-probe/run.mjs"
 // with builds and health checks. Under Decision 85 (T0 fast loop), 1..3 explicit non-browser unit test files without `--shard` or
 // `--gate-rules` skip that queue so inner-loop tests finish in seconds, a few at a time per checkout (machine-slot.mjs acquireLight).
 // --gate-rules <JSON> runs the selected CI self-tests. An empty string requests the complete gate suite.
-const USAGE = "usage: run-tests.mjs [--jobs <n>] [--browser-jobs <n>] [--timeout-seconds <n>] [--verbose] [--retries <n>] [--bail] [--fail-on-all-skipped] [--shard <k>/<n>] [--skip-macos-only] [--with-macos-cases] [--gate-rules <JSON>] [--exclude-gate-meta] [--exclude-visual-audit] [--allow-long] [node --test options] [files…]";
+const USAGE = "usage: run-tests.mjs [--jobs <n>] [--browser-jobs <n>] [--timeout-seconds <n>] [--verbose] [--retries <n>] [--bail] [--fail-on-all-skipped] [--shard <k>/<n>] [--skip-macos-only] [--with-macos-cases] [--gate-rules <JSON>] [--exclude-gate-meta] [--exclude-visual-audit] [--exclude-live-model] [--allow-long] [node --test options] [files…]";
 const die = (message) => { console.error(`run-tests: ${message}\n${USAGE}`); process.exit(2); };
 const whole = (name, value, least) => {
   const number = Number(value);
@@ -59,6 +60,7 @@ const options = {
   excludeGateMeta: false,
   gateRules: undefined,
   excludeVisualAudit: false,
+  excludeLiveModel: false,
   allowLong: false,
 };
 const targets = [], testArgs = [];
@@ -79,6 +81,7 @@ for (let index = 0; index < args.length; index++) {
   else if (name === "--exclude-gate-meta") options.excludeGateMeta = true;
   else if (name === "--gate-rules") options.gateRules = value() ?? die("--gate-rules needs a selection");
   else if (name === "--exclude-visual-audit") options.excludeVisualAudit = true;
+  else if (name === "--exclude-live-model") options.excludeLiveModel = true;
   else if (name === "--bail") options.bail = true;
   else if (name === "--fail-on-all-skipped") options.failOnAllSkipped = true;
   else if (name === "--allow-long") options.allowLong = true;
@@ -153,8 +156,8 @@ if (options.skipMacosOnly) {
   console.log(`run-tests: left out ${targets.length - kept.length} macOS-only files of ${targets.length}`);
   targets.splice(0, targets.length, ...kept);
 }
-if (options.excludeGateMeta || options.excludeVisualAudit) {
-  const { isGateMetaTest, isVisualAuditTest } = await import("./run-tests/strata.mjs");
+if (options.excludeGateMeta || options.excludeVisualAudit || options.excludeLiveModel) {
+  const { isGateMetaTest, isLiveModelTest, isVisualAuditTest } = await import("./run-tests/strata.mjs");
   const repoPath = (file) => relative(root, resolve(file));
   if (options.excludeGateMeta) {
     const kept = targets.filter((file) => !isGateMetaTest(repoPath(file)));
@@ -164,6 +167,11 @@ if (options.excludeGateMeta || options.excludeVisualAudit) {
   if (options.excludeVisualAudit) {
     const kept = targets.filter((file) => !isVisualAuditTest(repoPath(file)));
     console.log(`run-tests: left out ${targets.length - kept.length} visual-audit files of ${targets.length}`);
+    targets.splice(0, targets.length, ...kept);
+  }
+  if (options.excludeLiveModel) {
+    const kept = targets.filter((file) => !isLiveModelTest(repoPath(file)));
+    console.log(`run-tests: left out ${targets.length - kept.length} live-model files of ${targets.length}`);
     targets.splice(0, targets.length, ...kept);
   }
 }

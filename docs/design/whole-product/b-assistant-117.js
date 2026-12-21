@@ -14,7 +14,7 @@ DEC.push({
   ]
 });
 /* 「后面不用问了」是把开关关掉，撤销就是开回来 */
-{ const d0 = decide; decide = (id, i) => { if (id !== "step" || i !== 2) return d0(id, i); F().ask = false; S.pop = null; all(); toast(L("这条对话不再每步问你", "No more step-by-step questions here", "この会話では毎回の確認をやめました"), () => { F().ask = true; all(); }); }; }
+{ const d0 = decide; decide = (id, i) => { if (id !== "step" || i !== 2) return d0(id, i); F().ask = false; if (S.pop === "card") { S.wq = S.wq.filter(x => x !== "step"); S.wi = Math.min(S.wi, S.wq.length); } all(); toast(L("这条对话不再每步问你", "No more step-by-step questions here", "この会話では毎回の確認をやめました"), () => { F().ask = true; all(); }); }; }
 const STEP = () => {
   if (S.done.step === 1) return `<div class="stop">${I("clock")}<span>${L("志愿者提醒先放着，在任务板上等你", "The volunteer reminder is on hold, waiting on the task board", "リマインダーは保留中で、タスクボードで待っています")}</span>${bt(L("现在写", "Write it now", "今書く"), "undec", "step", "s q")}</div>`;
   if (isDone("step")) return "";
@@ -123,8 +123,8 @@ REG.term = {
   render: id => {
     if (F().tn === "nodir") return `${hd(id)}<div class="sc"><div class="card" style="margin-top:12px;max-width:460px"><div class="q">${L("这个项目还没有文件夹", "This project has no folder yet", "このプロジェクトにはまだフォルダがありません")}</div><p class="low" style="margin-top:4px">${L("终端开在你允许的文件夹里。选一个，以后在这个项目里都用它。", "The terminal opens in a folder you allow. Choose one and this project keeps using it.", "ターミナルは許可したフォルダで開きます。選んだフォルダをこのプロジェクトで使い続けます。")}</p><div class="fx wrap" style="margin-top:14px">${bt(L("选一个文件夹", "Choose a folder", "フォルダを選ぶ"), "termdir", "", "p")}${bt(L("先不开", "Not now", "今は開かない"), "untab", CX.p + "|" + id, "q")}</div></div></div>`;
     const c = [["folder", L("河岸放映会", "Riverside screening", "川辺の上映会")], ["doc", L("周六入场指引", "Saturday entry guide", "土曜の入場案内")], ["note", L("2 条记忆", "2 memories", "記憶 2 件")], ...(F().tsh ? [["img", L("场地平面图.png · 置物架", "site-plan.png · Shelf", "会場図.png · シェルフ")]] : [])].map((x, i) => [...x, i]).filter(x => !F()["tc" + x[2]]);
-    const t = F().tt || "claude", started = !!F().tgo;
-    return `${hd(id)}<div class="sc"><div class="fx wrap" style="margin:8px 0 10px;min-height:27px;gap:6px"><span class="low sm">${c.length ? L("会带上", "Carries", "持っていく") : L("什么也不带", "Carries nothing", "何も持っていかない")}</span>${c.map(([i, n, k]) => `<span class="chip">${I(i)}<span class="el">${n}</span>${started ? "" : `<button data-a="set" data-v="tc${k}=1" aria-label="${L("去掉", "Remove", "外す")} ${esc(n)}">${I("x")}</button>`}</span>`).join("")}</div>
+    const t = F().tt || "claude";
+    return `${hd(id)}<div class="sc"><div class="fx wrap" style="margin:8px 0 10px;min-height:27px;gap:6px"><span class="low sm">${c.length ? L("会带上", "Carries", "持っていく") : L("什么也不带", "Carries nothing", "何も持っていかない")}</span>${c.map(([i, n, k]) => `<span class="chip">${I(i)}<span class="el">${n}</span><button data-a="set" data-v="tc${k}=1" aria-label="${L("去掉", "Remove", "外す")} ${esc(n)}">${I("x")}</button></span>`).join("")}</div>
       <div class="fx wrap" style="margin-bottom:12px;gap:8px"><span class="chip">${I("folder")}~/riverside/web<span class="low">${L("可读写", "can edit", "読み書き可")}</span></span><span class="sp"></span>${seg(t, TOOLS(), "tt")}</div>
       <div class="df" style="min-height:240px"><div class="o">~/riverside/web  main</div><div>$ ${t === "sh" ? "" : t}</div>${t === "sh" ? "" : `<div class="o">${c.length ? L("知道你在办什么了。想先看哪里？", "Knows what you are working on. Where to start?", "取り組んでいる内容はわかりました。どこから見ますか？") : ""}</div><div>&gt; ▏</div>`}</div>
       <p class="low xs" style="margin-top:10px">${L("只有你能在这里输入，助理不会往终端里打字。", "Only you type here. The assistant never types into this terminal.", "ここに入力できるのはあなただけです。アシスタントがこのターミナルに入力することはありません。")}</p></div>`;
@@ -157,6 +157,8 @@ Object.assign(JA, {
 });
 
 /* ---- 屏 ---- */
+/* 换一屏时，这一组的开关不带到别的批次去 */
+{ const t0 = A.topic; A.topic = i => { Object.assign(F(), { ask: false, cont: "", gs: "", gt: "" }); t0(i); }; }
 const as7 = (o = {}, k, p) => { delete S.done.step; delete S.done.guide; chatAt({ gs: "", gt: "", cont: "", tick: 0, sent: 0, ...o }, k, p); };
 batch("117-1", () => ({ n: L("个人助理", "The assistant", "アシスタント"), s: [
   ["team", L("助理团", "The team", "アシスタントチーム"), L("自己拆活派人，每一件是谁在办看得到", "It splits the work and you see who holds each part", "自分で分担し、だれが何をしているか見える"), () => as7()],
@@ -182,7 +184,7 @@ batch("117-1", () => ({ n: L("个人助理", "The assistant", "アシスタン�
   ["helper-full", L("今天用完了", "Used up today", "今日の分は終了"), L("停到明天，不补做", "Stops until tomorrow, nothing made up", "明日まで止め、あとから補わない"), () => { Object.assign(F(), { help: true, hp: "", hf: 1 }); one("set:helper"); }],
   ["offers", L("安静准备", "Quiet drafts", "静かな下準備"), L("虚线的一行，不点就不算数", "One dashed row. Nothing counts until you tap", "点線の 1 行。押すまで何も起きない"), () => { F().help = true; F().ready = ""; one("home"); $(".offer")?.scrollIntoView({ block: "center" }); }],
   ["offer-start", L("点了开始办", "After Start", "「始める」のあと"), L("先核对现在的情况，变了的先改再给你", "It checks the facts first and updates what changed", "今の状況を確かめ、変わった点を直してから渡す"), () => { F().help = true; F().ready = ""; one("home"); A.offer(); }],
-  ["terminal", L("终端", "Terminal", "ターミナル"), L("带上什么写在上面，能去掉；用什么开自己挑", "What it carries is listed and removable. Pick the tool", "持っていくものは一覧で外せる。使うツールも選べる"), () => { Object.assign(F(), { tn: "", tsh: "", tt: "", tgo: "" }); [0, 1, 2, 3].forEach(i => { F()["tc" + i] = ""; }); at([[["home", "doc:guide"], "doc:guide"], [["term", "chat"], "term"]], { ratio: .52, f: wide() ? 0 : 1 }); }],
-  ["term-shelf", L("带上置物架的资料", "With something from the Shelf", "シェルフの資料を持って"), L("置物架上的一份也能带进去聊", "Bring a Shelf item into the chat", "シェルフの 1 件を持ち込んで話す"), () => { Object.assign(F(), { tn: "", tsh: 1, tt: "", tgo: "" }); [0, 1, 2, 3].forEach(i => { F()["tc" + i] = ""; }); at([[["home", "doc:guide"], "doc:guide"], [["term"], "term"]], { ratio: .52, f: wide() ? 0 : 1, side: "shelf" }); }],
+  ["terminal", L("终端", "Terminal", "ターミナル"), L("带上什么写在上面，能去掉；用什么开自己挑", "What it carries is listed and removable. Pick the tool", "持っていくものは一覧で外せる。使うツールも選べる"), () => { Object.assign(F(), { tn: "", tsh: "", tt: "" }); [0, 1, 2, 3].forEach(i => { F()["tc" + i] = ""; }); at([[["home", "doc:guide"], "doc:guide"], [["term", "chat"], "term"]], { ratio: .52, f: wide() ? 0 : 1 }); }],
+  ["term-shelf", L("带上置物架的资料", "With something from the Shelf", "シェルフの資料を持って"), L("置物架上的一份也能带进去聊", "Bring a Shelf item into the chat", "シェルフの 1 件を持ち込んで話す"), () => { Object.assign(F(), { tn: "", tsh: 1, tt: "" }); [0, 1, 2, 3].forEach(i => { F()["tc" + i] = ""; }); at([[["home", "doc:guide"], "doc:guide"], [["term"], "term"]], { ratio: .52, f: wide() ? 0 : 1, side: "shelf" }); }],
   ["term-nodir", L("还没有文件夹", "No folder yet", "フォルダ未設定"), L("先选一个，以后都用它", "Choose one first, then it stays", "先に 1 つ選び、以後それを使う"), () => { Object.assign(F(), { tn: "nodir", tsh: "" }); at([[["home", "doc:guide"], "doc:guide"], [["term"], "term"]], { ratio: .52, f: wide() ? 0 : 1 }); }]
 ] }));

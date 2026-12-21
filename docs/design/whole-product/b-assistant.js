@@ -40,6 +40,7 @@ const homeActions = () => {
 };
 const homeArrange = blocks => {
   const s=homePreview();
+  if(s.loading) return `<div class="fx wrap"><p role="status" aria-busy="true">${L("正在读取首页…","Loading home…","ホームを読み込んでいます…")}</p>${bt(L("模拟读取完成","Simulate success","読込完了を試す"),"homeEdit","loaded","s q",'id="hp-loaded"')}</div>`;
   if(s.error==="load") return `<p class="fx wrap" role="status">${L("首页没读到","Home couldn’t load","ホームを読み込めません")}${bt(L("重试","Retry","再試行"),"homeEdit","retry","s")}</p>`;
   if(s.error==="access") return `<p role="status" class="low">${L("已无权查看项目。","You no longer have project access.","このプロジェクトは閲覧できません。")}</p>`;
   const names=Object.keys(blocks);
@@ -76,8 +77,9 @@ A.homeEdit = v => {
   const before={order:s.order,hidden:s.hidden,notes:s.notes};
   S.pop=null;
   if(op==="edit"){s.edit=true;s.preview=null;s.error="";}
-  if(op==="close") s.edit=false;
-  if(op==="retry") s.error="";
+  if(op==="close"){s.edit=false;s.writing=false;}
+  if(op==="retry"){s.loading=true;s.error="";}
+  if(op==="loaded") s.loading=false;
   if(op==="write") s.writing=true;
   if(op==="cancelNote"){s.writing=false;s.draft="";}
   if(op==="cancel") s.preview=null;
@@ -100,10 +102,10 @@ A.homeEdit = v => {
     if(op==="save"){s.notes=[...s.notes,s.draft];s.writing=false;s.draft="";}
     if(op==="apply"){s.order=s.preview;s.preview=null;}
     s.undo=before;
-    if(!s.edit) {const owner=S.m;toast(L("已更新首页","Home updated","ホームを更新しました"),()=>{if(owner===S.m && s.undo===before) A.homeEdit("undo");});}
+    if(!s.edit) {const owner=S.m;toast(L("已更新首页","Home updated","ホームを更新しました"),()=>{if(owner===S.m && homePreview()===s && s.undo===before) A.homeEdit("undo");});}
   }
   draw();
-  const focus=s.writing?"#hp-note":k && op!=="hide"?`[data-home-block="${k}"] button`:s.edit?"#hp-add":"#hp-more";
+  const focus=s.loading?"#hp-loaded":s.writing?"#hp-note":k && op!=="hide"?`[data-home-block="${k}"] button`:s.edit?"#hp-add":"#hp-more";
   $(focus)?.focus();
 };
 document.addEventListener("input",e=>{if(e.target.id==="hp-note") homePreview().draft=e.target.value;});
@@ -114,6 +116,7 @@ document.addEventListener("keydown",e=>{
 },true);
 function homeScene(options={}, personal=false, split=false){
   const m=personal?"p:me":"p:river";
+  $(".toast")?.remove();
   F().fresh=false;F().homePreview={};F().pinned=false;
   if(personal) PB.noted=[];
   if(split) at([[["home"],"home"],[["doc:guide"],"doc:guide"]],{m,ratio:Math.min(.58,600/Math.max(1,W()-10))});

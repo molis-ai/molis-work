@@ -103,7 +103,7 @@ function talk() {
 }
 
 /* ---- 底栏 ---- */
-const left = () => DEC.filter(d => !isDone(d.id));
+const left = () => DEC.filter(d => !isDone(d.id) && (!d.when || d.when()));
 /* 状态圆、事项清单和任务板同一份，只算眼前这段对话；首页和设置这类不是对话的页，算整个项目 */
 const convOf = v => v.replace("diff:", "code:"), mine = () => { const k = convOf(scope() || ""); return /^(doc|data|code|ppt|art):/.test(k) ? left().filter(d => convOf(d.open) === k) : left(); };
 const ask = () => { const here = d => (showing(d.open) ? 1 : 0); S.wq = mine().sort((a, b) => here(a) - here(b)).map(d => d.id); S.wi = 0; };

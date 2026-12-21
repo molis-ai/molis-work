@@ -899,7 +899,7 @@ test("RAC-2412 S-47 the access declaration lists exactly what the access page re
   // Tie the declaration to the real reader instead of a second copy: every parameter mcpAccessPageModel reads (after the defaults every
   // page gets) must be declared, so a new read there without a new declaration turns this red. The reader runs on an address that records
   // each parameter it asks for; once with no client, once with a blank custom one, so it asks for every parameter without opening a grant.
-  const { mcpAccessPageModel } = await import("../apps/local-host/dist/mcp-action-access.js");
+  const { mcpAccessPageModel } = await import("../apps/local-host/dist/web-mcp-action-settings.js");
   const read = new Set<string>();
   for (const values of [{}, { client: "custom", client_custom: " " }] as Array<Record<string, string>>) {
     const url = { searchParams: { get: (key: string) => { read.add(key); return values[key] ?? null; } } } as unknown as URL;

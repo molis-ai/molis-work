@@ -6,7 +6,7 @@ import { withCallId } from "@molis-ai/molis-work-kernel";
 import { ACTION_GATEWAY_OPERATION_HEADER, ACTION_GATEWAY_OPERATIONS, ACTION_GATEWAY_PATH, actionGatewayHomeId, type ActionGatewayOperation } from "./action-gateway.js";
 import { recordedCallIdField } from "./call-id-response.js";
 import { authorizeMcpAction, authorizeMcpActions, refuseUnlistedMcpTool } from "./mcp-action-client.js";
-import { actionClientAudience } from "./mcp-client-calls.js";
+import { actionClientAudience } from "./mcp-action-client.js";
 import { authenticateMcpClientProof } from "./mcp-client-credentials.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
@@ -17,7 +17,7 @@ import { lastUsedLocale } from "./ui-locale-memory.js";
 import { runBackgroundWork } from "./web-locale.js";
 import { serveHomeSnapshot } from "./home-maintenance-gateway.js";
 import { serveManagementAction } from "./management-action-gateway.js";
-import { servePluginInstall } from "./plugin-install-gateway.js";
+import { servePluginInstall } from "./plugin-install-actions.js";
 import { serveRuntimeContext } from "./mcp-context-gateway.js";
 import type { ProjectDeletionPorts } from "./project-deletion-service.js";
 

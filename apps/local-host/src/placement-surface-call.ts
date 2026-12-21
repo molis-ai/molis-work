@@ -6,7 +6,7 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { PlacementPorts } from "@molis-ai/molis-work-service-placement";
 import { sameReference } from "./contextual/contextual-service.js";
 import { placementCallPorts } from "./placement-call.js";
-import { observeSurfaceCommand } from "./surface-command-delivery.js";
+import { observeSurfaceCommand } from "./surface-home-display.js";
 import { homeChanged, homeReference as ref, type SurfaceReceiver } from "./surface-home-display.js";
 
 type Effect = "describe" | "link" | "convert";

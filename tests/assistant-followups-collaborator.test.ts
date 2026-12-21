@@ -348,7 +348,7 @@ test("F-host-subsystems-03 a save the queue refuses writes no row, and forwards 
 });
 
 test("a scheduler that becomes ready long after startup attaches, then stops retrying", async t => {
-  const { attachWebAssistant } = await import("../apps/local-host/dist/web-assistant.js");
+  const { attachWebAssistant } = await import("../apps/local-host/dist/web-composition.js");
   const { createServer } = await import("node:http");
   const directory = await mkdtemp(join(tmpdir(), "molis-late-scheduler-"));
   const server = createServer(), started = Promise.withResolvers<void>();

@@ -8,7 +8,7 @@ import test from "node:test";
 import { PrologueAgentAdapter, runViewVersion, type PrologueEvent, roundHandle, waitForRunChange } from "@molis-ai/molis-work-service-agent-host/testing";
 import { agentRunPatch, applyAgentRunFrame, type AgentRunStreamFrame, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
-import { followPluginRun } from "../apps/local-host/dist/plugin-run-stream.js";
+import { followPluginRun } from "../apps/local-host/dist/plugin-page-http.js";
 
 const owner = { project_id: "project-one", plugin_id: "plugin-one", install_id: "install-one", actor_id: "person-one" };
 const session = { runtime_id: "prologue", session_id: "s1" }, run = { session_id: "s1", run_id: "r1" };

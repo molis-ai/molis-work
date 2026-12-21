@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
+import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
-import { withProtectedHostAction } from "./plugin-consent-settings-entry.js";
+import { withProtectedHostAction } from "./installed-stage-identity.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 

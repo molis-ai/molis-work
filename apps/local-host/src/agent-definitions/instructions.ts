@@ -8,7 +8,7 @@ import { modelDispatch } from "@molis-ai/molis-work-service-agent-host";
 import type { PreparedPrompt, PromptEditor, PromptRegister, PromptRequest } from "@molis-ai/molis-work-service-prompts";
 import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "../board-permission.js";
 import type { HostTextRequestOptions } from "../host-complete-text.js";
-import { heldInstalls } from "../plugin-holders.js";
+import { heldInstalls } from "../plugin-callers.js";
 import { modelRoundLocale, replyLanguage } from "../reply-language.js";
 import type { WebLocale } from "../web-locale.js";
 import { agentDefinitionsFor, type AgentDefinitions } from "./agent-definitions.js";

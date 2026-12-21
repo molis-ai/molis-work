@@ -15,7 +15,7 @@ import {
   installHostUiText, pagePluginDirectory, PREINSTALLED_LIST, releaseProjectPlugins, runningPluginDirectory, runWithLocale, runWithRegisteredText, seedDemoBoard, BUILTIN_PLUGIN_IDS,
 } from "@molis-ai/molis-work-app-local-host";
 import { keptPluginDeclarations } from "../apps/local-host/dist/plugin-directory.js";
-import { ownerUnavailableCard } from "../apps/local-host/dist/web-owner-unavailable.js";
+import { ownerUnavailableCard } from "../apps/local-host/dist/web-project-settings.js";
 import { homeSqlitePath, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { writeFileSync } from "node:fs";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";

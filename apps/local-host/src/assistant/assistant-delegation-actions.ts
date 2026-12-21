@@ -13,7 +13,7 @@ import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { canonicalJsonText, isRecord, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { type ManifestTextResolver, providerTextOwner, type TextOwner, t, tryOwnedTextRef, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { resolveActionLibraryWords } from "../action-words.js";
-import { projectActionLocaleReaders } from "../web-capabilities.js";
+import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { directoryWordResolver } from "../ui-text-provider.js";
 import { assistantActionOwners, actionKey, actionReference, assistantActionContext, assistantActionRows, assistantActionScope } from "./assistant-round-actions.js";
 

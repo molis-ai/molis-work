@@ -13,8 +13,8 @@ import { keptVersionIn, withdrawKeptVersion } from "./kept-version-index.js";
 import { publisherOf } from "./fixed-local-refs.js";
 import { assetRefOf } from "./plugin-fixed-versions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
-import { keptVersionsChanged } from "./plugin-refresh.js";
-import { readPartitionReachSync } from "./partition-plugin-reach.js";
+import { keptVersionsChanged } from "./plugin-route-operations.js";
+import { readPartitionReachSync } from "./partition-plugin-scope.js";
 import { withPartitionLibrary } from "./publishing-record.js";
 
 export interface PublishingHostPorts {

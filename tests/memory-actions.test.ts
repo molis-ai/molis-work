@@ -16,7 +16,7 @@ import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-wor
 import { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, inspectMemoryForgetting, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { memoryHostFor, registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
-import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-owner-permissions.js";
+import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-web-actions.js";
 import { assistantRoundActions, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";

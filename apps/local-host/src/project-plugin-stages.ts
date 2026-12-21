@@ -5,7 +5,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { isFrozenRegisteredManifest, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
-import { lookingForArea, type MolisWorkWebView } from "./web-view.js";
+import { lookingForArea, type MolisWorkWebView } from "./web-routing.js";
 import type { UiPageContribution, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginSupervisorState } from "@molis-ai/molis-work-plugin-runtime";
 import { hasPackage } from "./installed-release.js";

@@ -1,7 +1,7 @@
 import { LOCAL_JSON_CONTROL_BYTES } from "./native-plugin-http.js";
 import { boundWebRequestAuthenticated, webRequestAuthenticated, webBrowserReadAuthenticated, handleWebSessionHttp, renewWebSession } from "./web-sessions.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
-import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
+import type { IncomingMessage, OutgoingHttpHeaders, Server, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHostname, isLoopbackHttpOrigin, loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
@@ -425,4 +425,28 @@ const unchangedSyncResponses = new WeakSet<ServerResponse>();
 export function markSyncUnchanged(response: ServerResponse): void { unchangedSyncResponses.add(response); }
 export function shouldNotifySync(response: ServerResponse): boolean {
   return response.statusCode >= 200 && response.statusCode < 300 && !unchangedSyncResponses.has(response);
+}
+
+/** Closing the listener is not enough: the caller may exit or remove its Home as soon as the callback runs. */
+export function awaitWebServerShutdown(server: Server, stopStreams: () => void, disposeTransport: () => Promise<void>,
+  disposeOwner: () => Promise<void> = async () => undefined): () => Promise<void> {
+  const close = server.close.bind(server);
+  let listenerClosed = false, disposal: Promise<void> | undefined;
+  const shutdown = () => disposal ??= (async () => {
+    stopStreams();
+    if (!listenerClosed) await new Promise<void>((resolve, reject) => close(error => {
+      if (error && (error as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") { reject(error); return; }
+      listenerClosed = true; resolve();
+    }));
+    await disposeTransport();
+  })().catch(error => { disposal = undefined; throw error; });
+  server.close = callback => {
+    void shutdown().then(disposeOwner).then(() => callback?.(), reason => {
+      const failure = reason instanceof Error ? reason : new Error(String(reason));
+      if (callback) callback(failure);
+      else server.emit("error", failure);
+    });
+    return server;
+  };
+  return shutdown;
 }

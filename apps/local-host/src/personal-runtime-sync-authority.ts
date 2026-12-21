@@ -2,12 +2,12 @@ import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { AggregateReplicaContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import { createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
 import { syncNamespace, type SyncRegistration, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';
-import { withPluginSyncAuthority } from './plugin-sync-authority.js';
+import { withPluginSyncAuthority } from './plugin-sync-database.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import { projectSyncMap } from './project-sync-catalog.js';
 import { projectPluginJudge } from './project-action-availability.js';
 import { projectApprovalSyncSelection } from './platform-sync-catalog.js';
-export type SyncCatalogReader = ReturnType<typeof import('./web-catalog-access.js').createWebCatalogAccess>['read'];
+export type SyncCatalogReader = ReturnType<typeof import('./web-routing.js').createWebCatalogAccess>['read'];
 
 /** Supplies operation-scoped account, policy and project facts to Runtime contributions. */
 export function personalRuntimeSyncAuthority(options: {

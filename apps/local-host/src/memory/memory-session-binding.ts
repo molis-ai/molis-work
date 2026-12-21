@@ -9,7 +9,7 @@ import { isMemorySessionBindingAction, type MemorySessionBinding, type MemorySes
 import { memoryErrors } from "@molis-ai/molis-work-service-memory";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { MolisWorkLocalHost } from "../project-host.js";
-import { installedPluginManifest } from "../plugin-installation-directory.js";
+import { installedPluginManifest } from "../installed-stage-identity.js";
 import { pluginMemoryScene } from "./memory-plugin-scene.js";
 import { isMemorySessionScene } from "@molis-ai/molis-work-contracts/services/memory";
 

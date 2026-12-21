@@ -10,7 +10,7 @@ import { ActionError, PERSONAL_SPACE_PROJECT_ID, bindActionClient, presentAction
 import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionCardView, draftActionCard, runActionCard, type ActionCard, type ActionCardPorts } from "@molis-ai/molis-work-plugin-sdk";
 import { assistantCardHtml, readText, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { pluginInteraction } from "../apps/local-host/dist/plugin-interaction.js";
+import { pluginInteraction } from "../apps/local-host/dist/plugin-agent-service.js";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { prologueActionGateway } from "@molis-ai/molis-work-service-agent-host/testing";
 import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";

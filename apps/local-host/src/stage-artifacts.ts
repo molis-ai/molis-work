@@ -6,7 +6,7 @@ import { safeExternalHref, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { importedDocumentWarnings, type ReadArtifactDisplay } from "./artifact-display-words.js";
 import { artifactProducerSources, declaredArtifactTypes } from "./artifact-type-registry.js";
 import { localizeWebErrorMessage } from "./ui-error-words.js";
-import { lookingForArea } from "./web-view.js";
+import { lookingForArea } from "./web-routing.js";
 
 function documentData(version: ArtifactVersionRecord) {
   // The payload is the version's body, read from the 成果库's store for the version (batch 111-3b); a version without it shows none.

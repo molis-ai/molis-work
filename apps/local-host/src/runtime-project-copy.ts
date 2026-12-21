@@ -4,7 +4,7 @@ import type { ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/p
 import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-module-sync-replication';
 import { readStorageSpace } from '@molis-ai/molis-work-storage';
 import type { PluginPlatform } from './plugin-platform.js';
-import { withPluginSyncAuthority, type PluginSyncCollectionIdentity } from './plugin-sync-authority.js';
+import { withPluginSyncAuthority, type PluginSyncCollectionIdentity } from './plugin-sync-database.js';
 
 /** Explicit copy authority, separate from account sync opt-in. Callers obtain it from the current copy preview/confirmation. */
 export interface RuntimeProjectCopyInput {

@@ -14,7 +14,7 @@ import { readTextOrNull } from "../file-reads.js";
 import { HOST_PORT_SPAN, readHostEndpoint, selectAvailableHostPort } from "../host-endpoint.js";
 import { resolveConfiguredHome } from "../product-home.js";
 import { readWorkbenchText } from "../ui-error-words.js";
-import { WEB_CONTROL_TOKEN_RELATIVE_PATH, webHealthProof } from "../web-control-token.js";
+import { WEB_CONTROL_TOKEN_RELATIVE_PATH, webHealthProof } from "../web-sessions.js";
 import { digest, installerErrors, unboundConfirmation, type ConfirmationAuthority } from "./errors.js";
 
 export type { MolisWorkWebServiceState, MolisWorkWebServiceDetection };

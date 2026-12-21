@@ -38,9 +38,9 @@ export { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
 export { pluginModelFor } from "./plugin-model-service.js";
 export { forgetPluginImageBindings, pluginImageNamespace } from "./plugin-image-generation-service.js";
 // Only for tests (the installation-bindings invariants); goes with installed-* in wave 3.
-export { forgetHomeChoicesOf } from "./plugin-installation-cleanup.js";
+export { forgetHomeChoicesOf } from "./plugin-executor.js";
 export { createPluginPlatform } from "./plugin-platform.js";
-export { bindDeclaredDefaults } from "./plugin-default-bindings.js";
+export { bindDeclaredDefaults } from "./plugin-platform.js";
 export { HOME_DATABASE_TABLES, homeStores } from "./home-stores.js";
 export { pluginReachesPersonalSpace } from "./personal-space.js";
 export { actionPermission, createHostPermissions, declaredPluginCapabilities, hasInheritablePredecessorGrants, hostEnabledPlugins, hostPermissionAnswers, inheritPredecessorGrants, recordInstallConsent, recordProjectEnabledConsentAtHome, servicePermission, type HostEnabledPlugins, type HostPermissions, type HostPluginSources } from "./permission-host.js";
@@ -65,7 +65,7 @@ export { isHostEndpointPort, trackHostChildEndpoint, trackHostPort } from "./hos
 export { ORIGINAL_FILE_MAX_BYTES, ORIGINAL_RANGE_MAX_BYTES, readOriginalFile, readOriginalRange, registerOriginalFile, releaseOriginalFile } from "./material-original-files.js";
 export type { PluginPlatform, PluginPlatformDatabase, PluginPlatformEntry, PluginPlatformOptions } from "./plugin-platform.js";
 export type { PluginHostExecutorOptions } from "./plugin-executor.js";
-export { runPluginDevelopment } from "./plugin-development.js";
+export { runPluginDevelopment } from "./plugin-executor.js";
 export type { LocalProjectStoragePreparation } from "./project-storage.js";
 
 export * from "./local-host.js";
@@ -75,10 +75,10 @@ export { MolisWorkWebServiceManager } from "./installer/web-service.js";
 export { type MolisWorkWebServiceAction, type MolisWorkWebServiceState, type MolisWorkWebServiceDetection, type MolisWorkWebServicePlan, type MolisWorkWebServiceResult, type MolisWorkWebServiceManagerOptions } from "./installer/web-service-platform.js";
 export { MolisWorkUninstallService } from "./installer/uninstall.js";
 export { type MolisWorkUninstallPlan, type MolisWorkUninstallResult, type MolisWorkUninstallServiceOptions, type MolisWorkUninstallChange, type UninstallProjectAccess } from "./installer/uninstall-files.js";
-export { resolveWebControlToken, sendWebHealth, WEB_CONTROL_TOKEN_RELATIVE_PATH, webHealthProof } from "./web-control-token.js";
+export { resolveWebControlToken, sendWebHealth, WEB_CONTROL_TOKEN_RELATIVE_PATH, webHealthProof } from "./web-sessions.js";
 export { resolveConfiguredHome } from "./product-home.js";
 export { createMcpResidentStarter, type EnsureMcpResidentHost } from "./mcp-resident-start.js";
-export { finishMcpWebStartup, reportMcpWebStartupFailure, watchMcpWebStartup } from "./mcp-web-startup.js";
+export { finishMcpWebStartup, reportMcpWebStartupFailure, watchMcpWebStartup } from "./mcp-resident-start.js";
 export { createMolisWorkRuntimePayload, type MolisWorkRuntimePayloadOptions } from "./installer/runtime-payload.js";
 export { connectorApplicationReferences, defaultProjectPluginUuids, releaseApplication, releaseMacOS, releaseProfile, releaseRuntime } from "./release-profile.js";
 export { configureLocalAccount } from "./active-release-profile.js";
@@ -121,7 +121,7 @@ export { closeHomeEvaluation, evaluationForHome } from "./evaluation/host.js";
 export { answerInRoom, type RoomModel } from "./evaluation/room.js";
 export { evaluationBench } from "./evaluation/host.js";
 export { evaluationJudge } from "./evaluation/host.js";
-export { ownerLabel } from "./web-project-deletion.js";
+export { ownerLabel } from "./web-project-settings.js";
 export {
   BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY,
   catalogProblems, projectRuntimeDeclarations, requiredCompanions, type ProjectRuntimeDeclaration,
@@ -139,11 +139,11 @@ export { seedDemoBoard, DEMO_PROJECT_ID } from "./demo-seed.js";
 export { readProjectReview, decideProjectReview } from "./project-review-commands.js";
 export { projectReviewPerson } from "./project-review-entry.js";
 
-export { createNotificationDelivery, declaredNotificationReceivers } from "./plugin-notification-delivery.js";
+export { createNotificationDelivery, declaredNotificationReceivers } from "./plugin-notification-service.js";
 export { HOST_ARTIFACT_PRODUCERS, artifactLinkKindKey, artifactTypeDeclarationKey, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, artifactContinuers, artifactReferrerActions, artifactLinkSubjectActions, continuerReadsFile, artifactProducerSources, artifactLinkKinds, type ArtifactProducerSource, type CopyOutTypes } from "./artifact-type-registry.js";
 export { bindProjectArtifacts, projectArtifactDeclaration } from "./declared-types.js";
 export { readArtifactDisplayFor } from "./artifact-display-words.js";
-export { heldInstalls, pluginHeldElsewhereExcluding, readHolders, type HeldInstall, type InstallHolders, type InstallRef, type InstallScope } from "./plugin-holders.js";
+export { heldInstalls, pluginHeldElsewhereExcluding, readHolders, type HeldInstall, type InstallHolders, type InstallRef, type InstallScope } from "./plugin-callers.js";
 export { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
 export { seedSceneRules, withFunctionsService } from "./judgment-rules-host.js";
 
@@ -161,14 +161,14 @@ export { connectorUsagesSwitchAction } from "./connectors/actions.js";
 export { modelProviderSwitch } from "./model-provider-switch.js";
 export { PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, pluginConsentProvider } from "./installed-plugin-consent-actions.js";
 export { PLUGIN_INSTALL_PERMISSIONS, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
-export { pluginPackageExport } from "./plugin-package-export.js";
+export { pluginPackageExport } from "./plugin-install-composition.js";
 export { pluginAgentRegistration } from "./plugin-instructions.js";
 export { agentMcpKitEntries } from "./kit-mcp-reports.js";
 export { promptOverrideActions } from "./agent-definitions/kit-report.js";
 export { PluginInstallService, type BundledPluginList } from "./plugin-install-service.js";
 export { bundledPackagesDirectory } from "./bundled-packages.js";
-export { installedPluginViews } from "./plugin-installed-view.js";
-export { runLocalPluginInstall, type LocalPluginInstallInput } from "./plugin-install-client.js";
+export { installedPluginViews } from "./installed-stage-identity.js";
+export { runLocalPluginInstall, type LocalPluginInstallInput } from "./plugin-install-actions.js";
 export { pluginInstallProvider } from "./plugin-install-composition.js";
 export { SkillImportDirectories } from "./skill-import-directory.js";
 export { SkillImportService, localSkillScan, suggestedAppliesTo, type SkillImportPorts } from "./skill-import.js";
@@ -181,7 +181,7 @@ export { createPluginConnectionsPort, mayUseInstallationSlot, pluginSlotScope, s
 export { sourceAccountClientFor } from "./connectors/access.js";
 export { createConnectorSourcePort } from "./plugin-source-pull-service.js";
 export { activateConnectorConnection } from "./connectors/oauth.js";
-export { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-owner-permissions.js";
+export { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-web-actions.js";
 export { artifactActionProvider, artifactLinkSubjectsPort } from "./artifact-actions.js";
 export { artifactPluginInputs, bindArtifactPluginInput } from "./artifact-plugin-inputs.js";
 export { HOST_PLUGIN_IDS } from "./host-plugin-ids.js";
@@ -193,8 +193,8 @@ export { connectorSetupExecuteAction } from "./connectors/actions.js";
 export { connectorAuthorizationStatus } from "./connectors/oauth.js";
 export { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, type OAuthOwners } from "./connectors/oauth.js";
 export { resolveApiConnection } from "./connectors/access.js";
-export { handleConnectorApiMethodsHttp } from "./web-connector-api-methods.js";
-export { handleLocalConnectorsSettingsHttp } from "./web-connectors-settings.js";
+export { handleConnectorApiMethodsHttp } from "./web-connector-connections.js";
+export { handleLocalConnectorsSettingsHttp } from "./web-connector-connections.js";
 export { startSharedRefresh } from "./connectors/oauth.js";
 export { publicOAuthFetch } from "./connectors/oauth.js";
 export { sendPublicHttps, sendPublicHttpsResponse, type PublicHttpsFailure, type PublicLookup } from "./public-https.js";
@@ -232,7 +232,7 @@ export { attachMolisWorkPtySocket } from "./pty-socket.js";
 export { bindSocketAuthority, bindWebSocketAuthority, type AuthoritySocket, type SocketAuthority } from "./socket-authority.js";
 export { characterNativeExecution } from "./character-native-execution.js";
 
-export { buildMolisWorkWebView, cachedMolisWorkWebView, type MolisWorkWebViewCache, type WebViewOptions } from "./web-view.js";
+export { buildMolisWorkWebView, cachedMolisWorkWebView, type MolisWorkWebViewCache, type WebViewOptions } from "./web-routing.js";
 export { declaredStageRequests } from "./project-stage-data.js";
 export { developerMode } from "./developer-mode.js";
 export { hostCompleteText, hostTextGeneration, textModelAvailability, type HostCompleteText, type HostTextGeneration, type HostTextOptions, type HostTextReceipt, type HostTextRequestOptions } from "./host-complete-text.js";
@@ -253,28 +253,28 @@ export { createLocalWebAssets } from "./web-assets.js";
 export { tightenServedCss } from "./served-page-text.js";
 
 export { handleLocalRuntimeSettingsHttp, serviceProcessId } from "./web-runtime-settings.js";
-export { assembleMcpCatalog, findAssembledMcpTool } from "./mcp-catalog.js";
-export { MCP_TOOLS, isPlatformMcpTool as isListedPlatformMcpTool } from "./mcp-platform-tools.js";
-export { mcpErrors, mcpErrorKind, type McpErrorReason } from "./mcp-errors.js";
-export { createPresentationError } from "./mcp-v1-tool.js";
-export { assertMcpStartInput } from "./mcp-start-preflight.js";
+export { assembleMcpCatalog, findAssembledMcpTool } from "./mcp-authority.js";
+export { MCP_TOOLS, isPlatformMcpTool as isListedPlatformMcpTool } from "./mcp-authority.js";
+export { mcpErrors, mcpErrorKind, type McpErrorReason } from "./mcp-authority.js";
+export { createPresentationError } from "./mcp-request-lifetime.js";
+export { assertMcpStartInput } from "./mcp-authority.js";
 export { assertMcpToolAllowed, requireMcpRuntimeContextHost } from "./mcp-authority.js";
-export { runtimeConnectionIdentity } from "./mcp-event-identity.js";
+export { runtimeConnectionIdentity } from "./mcp-authority.js";
 export * from "./web-project-settings.js";
-export * from "./web-project-presentation.js";
+export * from "./web-routing.js";
 export * from "./project-host.js";
 export { molisWorkHostProjectReference } from "./host-project-reference.js";
 export { projectActionAvailability } from "./project-action-availability.js";
 export { AccountRefreshPages } from "./account-refresh-pages.js";
 export { runLocalPluginDevelopment, developInPrivateHost, createPrivateDevelopmentHost } from "./local-plugin-development.js";
-export { createLocalOnboardingHttp } from "./web-onboarding.js";
-export { handleLocalProjectReferenceHttp } from "./web-project-reference.js";
+export { createLocalOnboardingHttp } from "./web-project-pages.js";
+export { handleLocalProjectReferenceHttp } from "./web-project-platform-routes.js";
 export { readProjectReference } from "./project-file-reference.js";
 export { createLocalProjectPagesHttp } from "./web-project-pages.js";
 export { createLocalWebCoreFactory, createLocalWebServerFactory } from "./web-server.js";
-export type { WebServerOptions } from "./web-types.js";
+export type { WebServerOptions } from "./web-routing.js";
 export type { LocalWebPlatform } from "./web-composition.js";
-export { createLocalUninstallService } from "./local-uninstall.js";
+export { createLocalUninstallService } from "./web-runtime-settings.js";
 export { LocalMcpServer } from "./mcp-server.js";
 export type { MolisWorkMcpAudience, MolisWorkMcpToolCallContext } from "./mcp-server.js";
 export type { V1CliOptions } from "./cli-project.js";
@@ -297,9 +297,9 @@ export { referenceKindsPort } from "./agent-reference-kinds.js";
 export { agentReviewActions, agentReviewProvider, handleAgentReviewHttp, handleUnscopedAgentReviews, type AgentReviewHttpPorts } from "./agent-review-http.js";
 export { commandTierActions, type CommandTierState } from "./command-tier-entry.js";
 export { captureRuntimeStageOwner, readRuntimeStageData, renderPartitionPluginStages } from "./project-plugin-stages.js";
-export { rereadSurfaceFallback } from "./surface-home-open.js";
+export { rereadSurfaceFallback } from "./surface-home-display.js";
 export { handleProjectPluginHttp, type ProjectPluginHttpPorts } from "./project-plugin-http.js";
-export { handlePluginTrustHttp } from "./plugin-trust-http.js";
+export { handlePluginTrustHttp } from "./plugin-page-install-http.js";
 export { collectRetained } from "./uninstall-retained.js";
 export { ensureProjectPlugins, refreshRunningProjectPlugins, releaseProjectPlugins, startPartitionPluginInstance } from "./project-plugins.js";
 export { currentProjectPluginState, projectPluginPlatform, projectPluginPlatforms, projectPluginProblem, runningPluginPlatform, runningProjectPluginPlatforms, runningProjectPluginState } from "./project-plugin-state.js";
@@ -310,7 +310,7 @@ export { PARTITION_PLUGIN_IDLE_MS, PartitionPluginAssembly, type PartitionPlugin
 export { partitionPluginScope, standalonePartitionPluginScope, type PartitionPluginScope } from "./partition-plugin-scope.js";
 export { PartitionPrivateStorage, readPartitionPrivateValues, type PartitionPrivateStorageOptions } from "./partition-private-storage.js";
 export { forgetAttentionHandlingEverywhere, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries, runningPartitionPlatformServices, personSettingsInstallations, type OverviewInstallation, type PartitionPlatformServicesOptions } from "./partition-platform-services.js";
-export { onPartitionReminder, REMINDER_LATE_MS, tellPartitionReminder, type PartitionReminder } from "./partition-reminders.js";
+export { onPartitionReminder, REMINDER_LATE_MS, tellPartitionReminder, type PartitionReminder } from "./partition-plugin-scope.js";
 export { openHomePluginStore } from "./home-plugin-store.js";
 export { readHomePluginInstallations } from "./effective-plugin-manifests.js";
 export { announceConnectionChanged } from "./connection-change-events.js";
@@ -361,8 +361,8 @@ export { assistantSurroundings } from "./assistant/assistant-work-connections.js
 export { AssistantFollowUps, AssistantFollowUpRecords, FOLLOW_UP_KIND, type AssistantFollowUpPorts } from "./assistant/assistant-followups.js";
 export { agentQuestionHtml, questionErrors } from "./agent-question-card.js";
 export { CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps, NEXT_STEP, type NextStepCard, type NextStepReview, type OutcomeCard } from "./agent-next-steps.js";
-export { withPluginInteraction } from "./plugin-interaction-answer.js";
-export { pluginInteraction } from "./plugin-interaction.js";
+export { withPluginInteraction } from "./plugin-callers.js";
+export { pluginInteraction } from "./plugin-agent-service.js";
 export { assistantCardHtml } from "./assistant/assistant-view-html.js";
 export { assistantStepRow, drawAssistantReply } from "./assistant/assistant-view-html.js";
 export { assistantOutcomeSteps } from "./assistant/assistant-view-html.js";
@@ -438,20 +438,20 @@ export { attachMolisWorkBrowserSocket } from "./browser/browser-http.js";
 export { attentionOwnersOf, attentionReader, attentionSurfaceEntries, type AttentionOwnerSource, type AttentionReader } from "./attention-reader.js";
 export { backgroundWorkUnderWay, homeBackgroundTaskOf, homeBackgroundTasks, homeOverviewRows, overviewRowsFor, homeScheduledRuns, hostBackgroundTasks, scheduledRunsOf, type HomeScheduledRuns, hostOverviewSource, REPORTED_ENDED_SHOWN_MS, type HomeOverviewPartition, type HomeOverviewSource, type HomeRun, type HomeRunsOwner } from "./home-overview.js";
 export type { HomeBackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
-export { startWebProjectSchedulers } from "./web-project-schedulers.js";
+export { startWebProjectSchedulers } from "./web-composition.js";
 export { reportSqliteVersion, sqliteVersionNotice } from "./sqlite-version-notice.js";
 export { hostLog, captureHostLog, eachListener, logPreviewFailure, logSearchIndexFailure, repeatingFailure, type HostLogEntry, type HostLogField, type HostLogLevel } from "./host-log.js";
-export { PLUGIN_STOP_HOOK_MS } from "./plugin-stop-hook.js";
+export { PLUGIN_STOP_HOOK_MS } from "./installed-code-definition.js";
 
 
 export { assistantConnectionCheckers } from "./assistant/assistant-action-policy.js";
 export { connectorLocalActions } from "./connectors/cli.js";
 export { connectorCliActions } from "./connectors/cli.js";
-export { handleProjectRecycleHttp } from "./web-project-recycle.js";
+export { handleProjectRecycleHttp } from "./web-project-settings.js";
 export { bindSavedHistory } from "./saved-history-host.js";
 
 export { directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
-export { DIRECTORY_READ_PERMISSION } from "./plugin-service-permissions.js";
+export { DIRECTORY_READ_PERMISSION } from "./plugin-callers.js";
 export {
   createVcsInstall, createVcsReadClient, createVcsWriteClient, pluginVcsFor, pluginVcsInstall, spawnVcsProcess, vcsEnvironment,
   VCS_GIT_MINIMUM, VCS_OUTPUT_LIMIT,
@@ -460,7 +460,7 @@ export {
 } from "./plugin-vcs-service.js";
 export { checkIndexInfo, gitSegmentRefused, planVcsRun } from "./plugin-vcs-arguments.js";
 export { derivedNamespace as vcsDerivedNamespace } from "./plugin-vcs-files.js";
-export { TERMINAL_RUNTIMES, isTerminalRuntime, terminalRuntimeRecipe, type TerminalRuntime } from "./plugin-terminal-runtimes.js";
+export { TERMINAL_RUNTIMES, isTerminalRuntime, terminalRuntimeRecipe, type TerminalRuntime } from "./plugin-terminal-service.js";
 
 export { pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 export { readProjectGuidance, projectGuidanceActionProvider } from "./project-guidance-actions.js";
@@ -469,7 +469,7 @@ export { entryUserAction } from "./entry-user-action.js";
 
 export { personalRuntimeSyncAuthority } from "./personal-runtime-sync-authority.js";
 export { bindPersonalSpaceAuthority, assertPersonalSpaceAuthority } from "./personal-space-authority.js";
-export { pluginSyncAuthority, withPluginSyncAuthority } from "./plugin-sync-authority.js";
+export { pluginSyncAuthority, withPluginSyncAuthority } from "./plugin-sync-database.js";
 export { createProjectChunkedContent } from "./project-chunked-content.js";
 
 // Trusted embedders compile declared baselines and bind their existing account/copy lease.
@@ -480,7 +480,7 @@ export type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 export { runtimeSyncRegistration } from "./runtime-sync-registration.js";
 
-export { createWebCatalogAccess } from "./web-catalog-access.js";
+export { createWebCatalogAccess } from "./web-routing.js";
 
 /** Space-isolated HTTP dispatcher for embedders that supply their own Host surface lifecycle. */
 export { createSpaceWebServer, type SpaceWebSurface } from "./space-web-server.js";
@@ -489,7 +489,7 @@ export { createSpaceWebServer, type SpaceWebSurface } from "./space-web-server.j
 export {cliAccountUncertain,connectResidentAccount,type ResidentAccountConnection} from "./resident-account-connection.js";
 
 export { WebSessions, webPageToken, withWebSessionRequest } from "./web-sessions.js";
-export { handlePageLocales } from "./web-ui-locales.js";
+export { handlePageLocales } from "./web-appearance.js";
 export { pluginPackageText } from "./ui-text-provider.js";
 
 export { currentNamedSkills, roundSkillCatalog, type RoundSkillReaders } from "./agent-round-skills.js";
@@ -504,7 +504,7 @@ export { attachHostPresence, homeHostUrl, HOST_CANDIDATE_PORTS, HOST_PORT_SPAN, 
 export { residentHostAddress } from "./resident-host-request.js";
 export { webEntryDoor, webEntryProvider, type WebEntryDoor, type WebEntryCall } from "./web-entry-actions.js";
 export { createHostObservation, observationPluginDataCleared, runtimeObservationCoverage, type HostObservation } from "./observation-host.js";
-export { dueWakeupRecord, partitionLifecycleRecords, pluginStartNotices } from "./partition-observation.js";
+export { dueWakeupRecord, partitionLifecycleRecords, pluginStartNotices } from "./partition-plugin-assembly.js";
 export { registerEvaluationReplayScenario, type HostEvaluationOwner } from "./evaluation/host.js";
 export type { GrantChangedBy } from "./observation-grants.js";
 export { observationShellDoor } from "./observation-shell-entry.js";
@@ -521,14 +521,14 @@ export { assistantSettingActions, assistantSettingOwner } from "./assistant/assi
 export { HOME_PLATFORM_SURFACE_ROUTES } from "./platform-surface-routes.js";
 export { pluginDatabaseClient } from "./plugin-database-client.js";
 export { isRoutedControl, projectRouteControl } from "./plugin-actions-client.js";
-export { servicesUntilStopped } from "./plugin-stopped-services.js";
-export { joinPluginTransaction } from "./plugin-transaction.js";
+export { servicesUntilStopped } from "./plugin-database-client.js";
+export { joinPluginTransaction } from "./plugin-database-client.js";
 export { EXTENSION_HOST_SILENCE_MS, ExtensionHost, type ExtensionHostOptions } from "./extension-host/extension-host.js";
 export { homeExtensionHost, closeHomeExtensionHost } from "./extension-host/extension-host.js";
-export { pluginStudioAgentPort, type PluginStudioAgentPorts } from "./plugin-studio-agent.js";
+export { pluginStudioAgentPort, type PluginStudioAgentPorts } from "./plugin-studio-sandbox.js";
 export { closePluginStudioSandbox, pluginStudioSandboxFor, stageStudioBuild, STUDIO_SANDBOX_PARTITION, studioSandboxClientKey, studioSandboxLibraryScope, studioSandboxPreviewHandle, studioSandboxPreviewKey, type StudioSandboxOptions, type StudioSandboxPreviewHandle, type StudioSandboxPreviewMeta } from "./plugin-studio-sandbox.js";
 export { handlePluginStudioSandboxPreviewHttp } from "./plugin-studio-sandbox-http.js";
-export { STUDIO_SANDBOX_DIRECTORY } from "./plugin-studio-sandbox-folder.js";
+export { STUDIO_SANDBOX_DIRECTORY } from "./plugin-studio-sandbox.js";
 export { EXTENSION_HOST_LOG_LINE_CHARS, extensionHostStderrLines } from "./extension-host/marshal.js";
 export { readCodePackage, type CodePackage } from "./code-package.js";
 export { codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";

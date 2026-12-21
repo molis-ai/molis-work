@@ -10,7 +10,7 @@ import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/serv
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { consentRevision } from "../consent-revision.js";
 import { onPlatformChange } from "../platform-changes.js";
-import { pluginManifestRevision } from "../plugin-manifest-changes.js";
+import { pluginManifestRevision } from "../partition-plugin-scope.js";
 import { identity } from "./assistant-relations.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 

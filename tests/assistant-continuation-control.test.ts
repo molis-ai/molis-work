@@ -25,7 +25,7 @@ import { cogniaScriptedResponse as respond } from "./fixtures/cognia-model-respo
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
-import { attachWebAssistant } from "../apps/local-host/dist/web-assistant.js";
+import { attachWebAssistant } from "../apps/local-host/dist/web-composition.js";
 
 async function scheduledAssistant(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "assistant-schedule-close-"));

@@ -17,7 +17,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-
 import { ensureStorageSpace, openAssetBlobStore, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
 import { installTestRelease } from "./fixtures/plugin-installations.js";
-import { measureStorageUse } from "../apps/local-host/dist/web-storage-use.js";
+import { measureStorageUse } from "../apps/local-host/dist/web-runtime-settings.js";
 
 const TODO = builtinPluginUuid("todo"), PAGES = builtinPluginUuid("pages"), GONE = "99999999-9999-4999-8999-999999999999";
 const nameOf = (id: string) => PREINSTALLED_LIST.find(({ manifest }) => manifest.plugin_uuid === id)!.manifest.name;

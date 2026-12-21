@@ -8,7 +8,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionProviderRegistration } f
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "./board-permission.js";
 import { resolveConfiguredHome } from "./product-home.js";
-import { characterPluginTemplates } from "./plugin-role-offers.js";
+import { characterPluginTemplates } from "./plugin-local-tools-service.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { homedir } from "node:os";

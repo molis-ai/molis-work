@@ -1,16 +1,137 @@
-import { bindPluginTransaction } from "./plugin-transaction.js";
-import { hostLog } from "./host-log.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { readSqlStatementShape, runLibraryTransaction, type LibraryTransactionHooks } from "@molis-ai/molis-work-storage";
-import type {
-  PluginDatabase, PluginDatabaseDeclaration, PluginDatabaseReader, PluginDatabaseTransaction,
-  PluginSqlRow, PluginSqlValue,
-} from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assertPluginActionCurrent, assertPluginReadCurrent, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
-import type { ProjectJournalBinding } from "./plugin-project-journal.js";
-import { projectReviewCommitControl, projectReviewForWrite, type ProjectReviewCommit } from "./project-review-effect.js";
+import { type PluginDatabase, type PluginDatabaseDeclaration, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginJournalReader, type PluginJournalWriter, type PluginSqlRow, type PluginSqlValue, type PluginStartContext, PROJECT_JOURNAL_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
+import { assertPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inertAfterStop, inPluginInstance, type PluginInstance, type StoppedServiceCalls } from "@molis-ai/molis-work-plugin-runtime";
+import { type AfterCommit, type JournalSqliteDatabase, type LibraryTransactionHooks, type LocalSqliteJournal, readSqlStatementShape, runLibraryTransaction } from "@molis-ai/molis-work-storage";
+import { hostLog } from "./host-log.js";
+import { type ProjectReviewCommit, projectReviewCommitControl, projectReviewForWrite } from "./project-review-effect.js";
 
+/**
+ * What the project's journal is made of for one installation (PG-094 S9-0): the project and the actor the Host runs its plugins as
+ * are the Host's to say, and the two journals are the storage package's own, one on each connection the plugin's tables use.
+ * `events` and `idempotency_records` stay the storage package's tables (`tooling/gates/table-owners.json` is unchanged): a plugin
+ * reaches them only through these methods, never by a statement.
+ *
+ * The journal is shared by every owner of the project, so each plugin has its own part of it: the names it writes (an event's type
+ * and object type, an idempotency operation) are stored under its `plugin_uuid` and a colon, and it reads, counts and looks up only
+ * those. The separator is a colon because no owner id (a plugin UUID, or a platform owner such as `system.shelf`) contains one: with
+ * a dot, an owner `a` would own the names of an owner `a.b` (its namespace would contain the other's), and bare names would collide.
+ * The plugin passes and gets back bare names; it never sees, and cannot pass, the namespace.
+ */
+export interface ProjectJournalPorts {
+  readonly project_id: string;
+  /** The one actor a write may name outside every action (a route, a timer, `start`): there is no caller to ask. */
+  readonly actor_id: string;
+  /** Over the connection a write transaction runs on, so a journal row joins the plugin's own rows in one transaction. */
+  readonly writer: LocalSqliteJournal<JournalSqliteDatabase>;
+  /** Over the read-only connection of the same library. */
+  readonly reader: LocalSqliteJournal<JournalSqliteDatabase>;
+}
+
+/** The journal the client adds to a database and to each of its write transactions; `check` is what that handle asks first. */
+export interface ProjectJournalBinding {
+  reader(check: () => void): PluginJournalReader;
+  writer(check: () => void): PluginJournalWriter;
+}
+
+/**
+ * Inside an action the actor of a row is the action's caller, or the author the Host records for it (`audit_actor_id`); outside
+ * every action, the actor the project's plugins run as. A plugin cannot write a row in someone else's name, and cannot read or
+ * claim another actor's idempotency record: the key is (project, actor, operation, key), and the actor is not the plugin's to choose.
+ */
+function assertActor(instance: PluginInstance, host_actor: string, actorId: string): void {
+  const scope = currentPluginInvocation();
+  const allowed = inPluginInstance(scope, instance) ? [scope!.caller.actor_id, scope!.caller.audit_actor_id] : [host_actor];
+  if (!allowed.includes(actorId)) throw new ActionError("actions.forbidden", "Journal actor does not match the caller", { text_key: "common.error.forbidden" });
+}
+
+/**
+ * `owner` is the `plugin_id` of the installation this binding was made for. Inside an action the handle is only usable by the call of
+ * the same installation (`check` refuses any other, and `assertActor` runs under the same instance), so the owner of a call is the plugin
+ * it runs in; outside every action it is the installation's own. It is never an argument of a journal call.
+ */
+export function projectJournalBinding(ports: ProjectJournalPorts, authorize: (permission: string) => void, instance: PluginInstance, owner: string): ProjectJournalBinding {
+  const { project_id: projectId } = ports;
+  if (owner.includes(":")) throw new Error("Plugin journal namespace owner contains a colon");
+  const namespace = `${owner}:`;
+  const named = (name: string) => namespace + name;
+  const bare = (name: string) => name.slice(namespace.length);
+  const permit = (check: () => void) => () => { check(); authorize(PROJECT_JOURNAL_PERMISSION); };
+  const actor = (actorId: string) => assertActor(instance, ports.actor_id, actorId);
+  const reads = (journal: LocalSqliteJournal<JournalSqliteDatabase>, ask: () => void): PluginJournalReader => ({
+    eventCursor(objectType) { ask(); return journal.ownedEventCursor(projectId, namespace, objectType === undefined ? undefined : named(objectType)); },
+    readEventsDescending() {
+      ask();
+      return journal.readOwnedEventsDescending(projectId, namespace).map(event => ({ ...event, type: bare(event.type), object_type: bare(event.object_type) }));
+    },
+    getIdempotency(actorId, operation, key) { ask(); actor(actorId); return journal.getIdempotency(projectId, actorId, named(operation), key); },
+  });
+  return {
+    reader: check => reads(ports.reader, permit(check)),
+    writer(check) {
+      const ask = permit(check);
+      const writer: PluginJournalWriter = {
+        ...reads(ports.writer, ask),
+        appendEvent(input) {
+          ask(); actor(input.actorId);
+          return ports.writer.appendEvent({ ...input, projectId, type: named(input.type), objectType: named(input.objectType) });
+        },
+        putIdempotency(input) { ask(); actor(input.actorId); ports.writer.putIdempotency({ ...input, projectId, operation: named(input.operation) }); },
+      };
+      return Object.freeze(writer);
+    },
+  };
+}
+
+interface Transaction {
+  readonly owner: PluginDatabase;
+  readonly check: () => void;
+  readonly hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">;
+}
+const active = new WeakMap<PluginDatabaseTransaction, Transaction>();
+const ownerAliases = new WeakMap<PluginDatabase, PluginDatabase>();
+
+/** Link a wrapped `PluginDatabase` facade (e.g. `withArtifactRootStore`) to the original database owner that opens its transactions. */
+export function aliasPluginDatabaseOwner(alias: PluginDatabase, original: PluginDatabase): void {
+  ownerAliases.set(alias, ownerAliases.get(original) ?? original);
+}
+
+/**
+ * Only the database owner opens this binding, for the lifetime of its synchronous write body. The before- and after-commit effects are the
+ * library transaction's own (`runLibraryTransaction`): a rollback or a rolled-back savepoint drops them there.
+ */
+export function bindPluginTransaction(handle: PluginDatabaseTransaction, owner: PluginDatabase, check: () => void,
+  hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">) {
+  active.set(handle, { owner, check, hooks });
+  return { close() { active.delete(handle); } };
+}
+
+/**
+ * Platform services join the exact live transaction, without handing out its connection. `beforeCommit` is for the Host's own bookkeeping
+ * that must be on disk with the write (a derived index's mark); like the rest, it never reaches the plugin.
+ */
+export function joinPluginTransaction<T>(owner: PluginDatabase, handle: PluginDatabaseTransaction,
+  write: (afterCommit: AfterCommit, check: () => void, beforeCommit: AfterCommit) => T): T {
+  const transaction = active.get(handle);
+  const resolvedOwner = ownerAliases.get(owner) ?? owner;
+  const check = () => {
+    if (!transaction || transaction.owner !== resolvedOwner || active.get(handle) !== transaction) {
+      throw new ActionError("actions.forbidden", "Expected a live transaction from this plugin's project database", { text_key: "common.error.forbidden" });
+    }
+    transaction.check();
+  };
+  check();
+  const result = write((effect, once) => {
+    check();
+    transaction!.hooks.afterCommit(effect, once);
+  }, check, (effect, once) => {
+    check();
+    transaction!.hooks.beforeCommit(effect, once);
+  });
+  requireSynchronous(result, "Scheduled writes must complete synchronously in the active transaction");
+  check();
+  return result;
+}
 
 /**
  * The client's own keyword filters: one statement only, with the project connection's own scan (`readSqlStatementShape`) and its words. A
@@ -204,4 +325,33 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
   }
   databaseWrites.set(client, { prepare: permitWrite, writeNow });
   return client;
+}
+
+/**
+ * BL-411: the context one activation's plugin is given, whose services do nothing for code the plugin left running once the
+ * activation stopped (`stopped()`: its `stop` hook returned, or it never started), instead of throwing a refusal nothing catches
+ * into the Home's process. Each such call is counted in `calls`; the first of each method by this instance writes one log line,
+ * which names the plugin, the service and the method, never what the call was given.
+ */
+export function servicesUntilStopped(context: PluginStartContext, stopped: () => boolean, calls: StoppedServiceCalls): PluginStartContext {
+  const source = context.services;
+  if (!source) return context;
+  const instance = { install_id: context.install_id, installation_generation: context.installation_generation };
+  // Wrap the service tree once, when the activation first asks for it.
+  let services: PluginStartContext["services"];
+  return Object.freeze({ ...context, get services() {
+    if (services) return services;
+    const guarded = inertAfterStop(source, stopped, call => {
+      if (calls.note(instance, call)) {
+        hostLog.warn("plugins", "stopped_service_call", undefined, { plugin_id: context.plugin_id, install_id: context.install_id, service: call.service, method: call.method });
+      }
+    });
+    // The database copy needs the same ExtensionHost write-halves and transaction owner.
+    if (source.database && guarded.database) {
+      aliasPluginDatabaseOwner(guarded.database, source.database);
+      const writes = pluginDatabaseWrites(source.database);
+      if (writes) registerDatabaseWrites(guarded.database, writes);
+    }
+    return services = guarded;
+  } });
 }

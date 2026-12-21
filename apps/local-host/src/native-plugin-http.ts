@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withRecordedCallId } from "./call-id-response.js";
-import { withPluginInteraction } from "./plugin-interaction-answer.js";
+import { withPluginInteraction } from "./plugin-callers.js";
 import { localizeActionErrorResponse } from "./ui-error-words.js";
 
 /** L5-16. Admission budget for local routes that buffer and parse a complete JSON body. */

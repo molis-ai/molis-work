@@ -5,7 +5,7 @@ import { materialsActions, materialsFileSource } from "@molis-ai/molis-work-cont
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
-import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
+import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
 /**

@@ -3,7 +3,7 @@ import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } fr
 import { readInstalledManifest, readPluginRuntimeRecord, resolveActionProviderId, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveHomeDirectory, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { HOST_SURFACE_REGISTRATIONS, SHELF_SURFACE } from "./host-surface-list.js";
-import { pluginChanged } from "./plugin-manifest-changes.js";
+import { pluginChanged } from "./partition-plugin-scope.js";
 import { installedManifestMatches, runningInstallationMatches } from "./installed-stage-identity.js";
 import { hasPackage, isAvailableInstallState, isPersonalScopePackage } from "./installed-release.js";
 import { heldPermissions } from "./plugin-callers.js";
@@ -11,7 +11,7 @@ import { pluginInstallRecords } from "./plugin-install-records.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { everyShippedPluginWithoutCatalog } from "./home-side.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
-import { readPartitionReachSync } from "./partition-plugin-reach.js";
+import { readPartitionReachSync } from "./partition-plugin-scope.js";
 import { projectCompanions, shippedParts, type ProjectPluginDeclaration } from "./plugin-registry.js";
 import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
 import { activeReleaseProfile } from "./active-release-profile.js";
@@ -20,7 +20,7 @@ import { isListedPackageDigest, isWithdrawnRecord, PREINSTALLED_LIST, PREINSTALL
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { pluginPackageText } from "./ui-text-provider.js";
 
-export { onPluginChanged, pluginChanged } from "./plugin-manifest-changes.js";
+export { onPluginChanged, pluginChanged } from "./partition-plugin-scope.js";
 
 /** One assembly's declarations. A known but inactive plugin shadows its install-time declaration. */
 export interface PluginManifestView {

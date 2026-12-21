@@ -22,7 +22,7 @@ import {
 import { pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
 import { effectivePluginManifests, installedPluginDeclarations } from "../effective-plugin-manifests.js";
-import { pluginManifestRevision } from "../plugin-manifest-changes.js";
+import { pluginManifestRevision } from "../partition-plugin-scope.js";
 import { declarationText, directoryWordResolver, hasHostUiText } from "../ui-text-provider.js";
 import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
 

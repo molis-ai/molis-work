@@ -10,11 +10,11 @@ import {
 } from "@molis-ai/molis-work-contracts/services/mainline";
 import { placementActions, type PlacementDescription } from "@molis-ai/molis-work-contracts/services/placement";
 import { readPages } from "@molis-ai/molis-work-plugin-sdk";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
+import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { projectActionLocaleReaders } from "./web-capabilities.js";
+import { projectActionLocaleReaders } from "./web-mcp-action-settings.js";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 

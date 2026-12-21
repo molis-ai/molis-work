@@ -1,6 +1,5 @@
 import {bindSavedHistory} from './saved-history-host.js';
-import { pluginStudioAgentPort, registerPluginStudioAgent } from "./plugin-studio-agent.js";
-import { pluginStudioSandboxFor } from "./plugin-studio-sandbox.js";
+import { pluginStudioAgentPort, pluginStudioSandboxFor, registerPluginStudioAgent } from "./plugin-studio-sandbox.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { prologueModelConfiguration } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";

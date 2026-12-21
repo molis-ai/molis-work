@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "./web-control-token.js";
+import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "./web-sessions.js";
 import { actionGatewayHomeId } from "./action-gateway-identity.js";
 import { createMcpClientProof } from "./mcp-client-credentials.js";
 import { ActionError, type ActionClient, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";

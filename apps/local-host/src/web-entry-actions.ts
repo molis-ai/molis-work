@@ -8,7 +8,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { pageLocale } from "./web-locale.js";
-import { issueWebEntryAction, keepHostUserAction, releaseHostUserAction, revokeWebEntryAction } from "./plugin-consent-settings-entry.js";
+import { issueWebEntryAction, keepHostUserAction, releaseHostUserAction, revokeWebEntryAction } from "./installed-stage-identity.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
 /**

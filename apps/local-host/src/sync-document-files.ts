@@ -3,7 +3,7 @@ import {join} from 'node:path';
 import type {PluginOwnerFilesDeclaration} from '@molis-ai/molis-work-contracts/platform/plugin';
 import type {SyncDocumentStorage} from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import {openPluginOwnerFiles} from './plugin-owner-files.js';
-import {ownerFilePaths,ownerFileNode,ownerFileHasCode} from './plugin-owner-files-paths.js';
+import {ownerFilePaths,ownerFileNode,ownerFileHasCode} from './plugin-owner-files.js';
 
 /** Reuse the owner-file boundary; a document binding never accepts an absolute destination. */
 export function syncDocumentFiles(base:string,declaration:PluginOwnerFilesDeclaration,read:()=>void,write:()=>void):NonNullable<SyncDocumentStorage['files']>{

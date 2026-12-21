@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mergeInvalidateTargets } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { PluginRefreshInput } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { PageActionRequest } from "./plugin-page-actions.js";
+import type { PageActionRequest } from "./plugin-actions-client.js";
 import { invalidationTarget } from "./shell-events.js";
 
 type Call = { request: PageActionRequest; input: PluginRefreshInput; invoke(request: PageActionRequest): Promise<unknown>;

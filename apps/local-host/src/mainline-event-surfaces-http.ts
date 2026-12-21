@@ -4,9 +4,9 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { mainlineAttention } from "./mainline-http.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { needsPositionWindow } from "./surface-placement.js";
-import { positionCorrection, positionRecovery } from "./surface-position-correction.js";
-import { confirmPositionOffer, positionOfferScope, surfaceClick, withSurfaceResponse } from "./surface-position-http.js";
+import { needsPositionWindow } from "./surface-position-offers.js";
+import { positionCorrection, positionRecovery } from "./surface-position-offers.js";
+import { confirmPositionOffer, positionOfferScope, surfaceClick, withSurfaceResponse } from "./surface-home-http.js";
 import { positionOfferIntent, takePositionOffer, withPositionOfferWindow } from "./surface-position-offers.js";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 

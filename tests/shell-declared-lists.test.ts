@@ -11,7 +11,7 @@ import { AGENT_RUNTIME_CAPABILITIES, type AgentRuntimeDescriptor } from "@molis-
 import type { SettingsPageModel } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CLIENT_SCRIPT, HOST_FRAMED_SURFACES, clientPluginDirectory, extendPluginIds, findPluginSettingsNavItem, manifestSettingsViews, pluginFrameDeclarations, renderPlatformSettingsContribution, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
-import { pluginSettingsContext } from "../apps/local-host/dist/plugin-settings-context.js";
+import { pluginSettingsContext } from "../apps/local-host/dist/plugin-local-tools-service.js";
 import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
 import { SHELF_SETTINGS_UI_CONTRIBUTION_ID, renderShelfSettings, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { defaultShelfDeviceSettings } from "@molis-ai/molis-work-module-shelf";

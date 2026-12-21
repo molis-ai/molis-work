@@ -6,12 +6,12 @@ import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/ass
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { grantClientId, grantProjectId, listClientGrants } from "./mcp-client-calls.js";
+import { grantClientId, grantProjectId, listClientGrants } from "./mcp-action-client.js";
 import { assistantActionPolicyView, writeAssistantActionPolicy } from "./assistant/assistant-action-policy.js";
 import type { AssistantStore } from "./assistant/assistant-store.js";
 import { installedProjectPlugins } from "./effective-plugin-manifests.js";
-import { installedPluginEntries } from "./plugin-installation-directory.js";
-import { heldInstalls } from "./plugin-holders.js";
+import { installedPluginEntries } from "./installed-stage-identity.js";
+import { heldInstalls } from "./plugin-callers.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
 import { declarationText, directoryWordResolver, installationText, platformSurfaceText } from "./ui-text-provider.js";

@@ -6,13 +6,13 @@ import {
   type ActionSubjectContext, type ActionView, type FileContent, type FileEntriesPage,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { writeNativePluginJsonResponse } from "./native-plugin-http.js";
-import { projectActionLocaleReaders } from "./web-capabilities.js";
+import { projectActionLocaleReaders } from "./web-mcp-action-settings.js";
 import { localizeActionErrorResponse, localizeWebErrorMessage, pluginRefusalWords, readErrorWord, resolveActionErrorText } from "./ui-error-words.js";
 import { sendLocalWebRefusal } from "./web-http.js";
 import { localWebActionContext } from "./local-web-actions.js";
-import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
+import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { matchingActions } from "./local-host-types.js";
+import { matchingActions } from "./local-host-project-line.js";
 import { projectArtifactDeclaration } from "./declared-types.js";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { ARTIFACT_SUBJECT_KIND, parseArtifactSubjectId, type ArtifactReference, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";

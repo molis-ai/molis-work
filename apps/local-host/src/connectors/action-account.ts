@@ -23,7 +23,7 @@ import type { AssetReaderPorts } from "../asset-reader.js";
 import { integrationRegistryFor } from "../integration-registry.js";
 import { attachmentInfo, keepServiceMaterial, readConversationAttachment } from "../material-attachments.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
-import { setOffByPluginPage } from "../plugin-page-commands.js";
+import { setOffByPluginPage } from "../plugin-callers.js";
 import type { ProjectVersionStores } from "../project-version-stores.js";
 import { pinnedFile } from "../system-materials-actions.js";
 import { libraryBodyJsonNow, openLibraryOriginal } from "../version-bodies.js";

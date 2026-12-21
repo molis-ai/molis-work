@@ -1,6 +1,6 @@
 import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginPlatform } from "./plugin-platform.js";
-import { pluginStopReason } from "./plugin-stop-words.js";
+import { pluginStopReason } from "./partition-plugin-scope.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import type { ProjectPluginPorts } from "./project-plugins.js";

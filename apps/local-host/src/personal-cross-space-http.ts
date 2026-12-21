@@ -3,7 +3,7 @@ import { capability, permissionScopeKey, type PermissionCaller, type PermissionS
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-import type { WebRequestContext } from "./web-route-table.js";
+import type { WebRequestContext } from "./web-routing.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
 
 const PERSONAL_SCOPE: PermissionScope = { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID };

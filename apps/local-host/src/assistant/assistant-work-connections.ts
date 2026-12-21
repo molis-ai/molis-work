@@ -12,7 +12,7 @@ import type { AssistantCard, AssistantWorkConnection, AssistantWorkSurroundings 
 import type { MolisWorkLocalHost } from "../project-host.js";
 import { listConnectorSettingsCards } from "../connectors/directory.js";
 import { localWebActionContext } from "../local-web-actions.js";
-import { LOCAL_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
+import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { RUNTIME, workReference } from "./assistant-service-shared.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";

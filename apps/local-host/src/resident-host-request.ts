@@ -4,7 +4,7 @@ import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { NATIVE_SESSION_HEADER } from "./personal-native-session.js";
-import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "./web-control-token.js";
+import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "./web-sessions.js";
 import { homeHostUrl } from "./host-endpoint.js";
 import { ACTION_GATEWAY_OPERATION_HEADER } from "./action-gateway-identity.js";
 

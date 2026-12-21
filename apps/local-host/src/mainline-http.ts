@@ -9,7 +9,7 @@ import { placementActions } from "@molis-ai/molis-work-contracts/services/placem
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
 import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
+import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { handlePersonActionRoutes, invokePersonPageAction } from "./person-action-http.js";
@@ -17,7 +17,7 @@ import { handleMainlineViewHttp } from "./mainline-view-http.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { readWorkbenchText } from "./ui-error-words.js";
 import { manifestWordResolver, platformSurfaceText } from "./ui-text-provider.js";
-import { projectActionLocaleReaders } from "./web-capabilities.js";
+import { projectActionLocaleReaders } from "./web-mcp-action-settings.js";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";

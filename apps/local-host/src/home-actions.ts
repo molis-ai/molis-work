@@ -3,7 +3,7 @@ import { resolveActionSubject, canonicalJsonText, compareCodeUnits, createAction
 import { homeOfferActions, createHomeOfferHandlers, type HomeActionOffer } from "./home-offer-actions.js";
 import { callerDirectory, prepareSubjectOffers } from "./contextual/contextual-service.js";
 import { homeEventActions, createHomeEventHandlers } from "./home-event-actions.js";
-import type { HostActionClient } from "./local-host-types.js";
+import type { HostActionClient } from "./local-host-project-line.js";
 import { createHash, randomUUID } from "node:crypto";
 import { judgmentRecommendationKeys, subjectOfferMismatch } from "@molis-ai/molis-work-kernel";
 import { judgmentViewForCaller, modelReadsAction, ActionError, bindActionHandler, exactActionView, sceneConfigurationActions, requireSynchronous, ACTION_SUBJECT_SCHEMA, type ActionSubject, retainActionAuthority, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionDefinition, type ActionProviderRegistration, type ActionReference,

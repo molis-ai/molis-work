@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ActionDefinition, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
-import { pluginRouteControl } from "./plugin-route-control.js";
+import { pluginRouteControl } from "./plugin-actions-client.js";
 import { localizeActionErrorResponse } from "./ui-error-words.js";
 import { readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
 

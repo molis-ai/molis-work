@@ -1,19 +1,243 @@
-import { assertPassiveProjectAvailable } from './passive-sync-execution.js';
 import { createHash } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type {
-  PluginManifest, PluginOwnerFilesClient, PluginStartContext, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel,
-} from "@molis-ai/molis-work-contracts/platform/plugin";
+import { EXTERNAL_SESSION_NATIVE_ID_PATTERN, externalTool, externalToolIdsWith } from "@molis-ai/molis-work-contracts/platform/external-tools";
+import type { PluginManifest, PluginOwnerFilesClient, PluginStartContext, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
-import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
+import { localSearchPath, type MolisWorkPtyHost, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { pluginCatalogFor } from "./home-side.js";
-import { TERMINAL_RUN_PERMISSION } from "./plugin-service-permissions.js";
-import type { PluginTerminalPanelRecord, TerminalOwner } from "./plugin-terminal-panels.js";
 import { hostLog } from "./host-log.js";
-import { whileStoredServiceAllowed, type StoredServiceAllowsOf } from "./plugin-service-allow.js";
-import { isTerminalCommand, isTerminalRuntime, isTerminalSessionId, terminalCommandPath, terminalRuntimeRecipe, terminalSearchPath, type TerminalRuntime } from "./plugin-terminal-runtimes.js";
+import { assertPassiveProjectAvailable } from "./passive-sync-execution.js";
+import { type StoredServiceAllowsOf, TERMINAL_RUN_PERMISSION, whileStoredServiceAllowed } from "./plugin-callers.js";
+
+/** The coding runtimes a terminal can run by name (S-103 ⑤): the register's rows with a `terminal`, also read by onboarding and the Desktop launch. */
+export const TERMINAL_RUNTIMES = externalToolIdsWith("terminal");
+export type TerminalRuntime = (typeof TERMINAL_RUNTIMES)[number];
+
+interface TerminalRuntimeRecipe {
+  /** The command name, looked up on the platform's PATH. */
+  command: string;
+  /** The arguments that resume the runtime's own session. */
+  resumeArgs: (sessionId: string) => string[];
+}
+
+/** A runtime session a terminal resumes: it becomes one argument of a recipe's resume arguments, so it passes the register's one rule for a native id. */
+export function isTerminalSessionId(value: unknown): value is string {
+  return typeof value === "string" && EXTERNAL_SESSION_NATIVE_ID_PATTERN.test(value);
+}
+
+export function isTerminalRuntime(value: string): value is TerminalRuntime {
+  return (TERMINAL_RUNTIMES as readonly string[]).includes(value);
+}
+
+/** The recipe of a runtime: its command name, its display name, and how it resumes a session. */
+export function terminalRuntimeRecipe(runtime: TerminalRuntime): TerminalRuntimeRecipe & { title: string } {
+  const tool = externalTool(runtime), argv: readonly string[] = tool.sessions.resume.argv;
+  return { command: tool.terminal.command, resumeArgs: sessionId => argv.map(part => part === "{session_id}" ? sessionId : part), title: tool.display_name };
+}
+
+/** A bare command name the platform may look up on its PATH: no separator, no shell syntax. */
+const COMMAND_NAME = /^[A-Za-z0-9._+-]{1,128}$/u;
+
+/** How a terminal's program is written: an absolute path, or a bare name the platform looks up on its PATH. */
+export function isTerminalCommand(command: string): boolean {
+  return command.startsWith("/") || (COMMAND_NAME.test(command) && command !== "." && command !== "..");
+}
+
+/** The PATH terminals start with (the login shell's, read once per process): read before a catalog transaction, never inside one. */
+export function terminalSearchPath(): Promise<string> {
+  return localSearchPath();
+}
+
+/**
+ * The absolute program for a command: an absolute path as given, or a bare name found on the platform's PATH. Anything else (a relative
+ * path, a name with shell syntax) is refused; a name that is not on the PATH is unavailable.
+ */
+export function terminalCommandPath(command: string, searchPath: string): string {
+  if (!isTerminalCommand(command)) throw new ActionError("actions.input_invalid", "Invalid terminal command", { text_key: "common.error.invalid" });
+  if (command.startsWith("/")) return command;
+  const found = resolveLocalExecutable(command, searchPath);
+  if (!found) throw new ActionError("actions.unavailable", "Terminal command not found on PATH", { text_key: "workbench.runtime-host.error.command-missing", text_args: { command } });
+  return found;
+}
+
+/**
+ * The records of the terminals plugins start through `services.terminal` (S-103), in the project catalog: one row per installation,
+ * project (none for a Home call), person and key, under the panel id the service derives from those four. The folder is not kept (it is
+ * resolved again on every start) and neither is whether the process runs (asked of the terminal host when listed). Aliases are the
+ * runtime work contexts a terminal answers to, so the runtime's own session can be resumed in it.
+ */
+export function createPluginTerminalPanelTables(db: SqliteDatabase): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS plugin_terminal_panels (
+      panel_id TEXT PRIMARY KEY,
+      install_id TEXT NOT NULL,
+      project_id TEXT REFERENCES projects(project_id),
+      actor_id TEXT NOT NULL,
+      key TEXT NOT NULL,
+      subject TEXT,
+      runtime TEXT NOT NULL,
+      launch_command TEXT NOT NULL,
+      launch_args TEXT NOT NULL,
+      title TEXT NOT NULL,
+      host_session_id TEXT,
+      tab_index INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS plugin_terminal_panels_owner_idx
+      ON plugin_terminal_panels(install_id, project_id, actor_id, subject, tab_index);
+    CREATE TABLE IF NOT EXISTS plugin_terminal_panel_aliases (
+      panel_id TEXT NOT NULL REFERENCES plugin_terminal_panels(panel_id) ON DELETE CASCADE,
+      runtime_id TEXT NOT NULL,
+      stable_work_context_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (runtime_id, stable_work_context_id)
+    );
+  `);
+}
+
+/** Whose terminal: the call's installation, project and person (never from input). */
+export interface TerminalOwner { install_id: string; project_id: string | null; actor_id: string }
+
+export interface PluginTerminalPanelRecord extends TerminalOwner {
+  panel_id: string;
+  key: string;
+  subject: string | null;
+  /** A recipe id, or `command` for a program the plugin chose. */
+  runtime: string;
+  /** The command as the plugin named it (an absolute path or a bare name), resolved again on every start; a recipe's command name. */
+  launch_command: string;
+  launch_args: string[];
+  title: string;
+  host_session_id: string | null;
+  tab_index: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PluginTerminalPanelPorts {
+  /** Binds the runtime work context to the project, so the runtime's calls from this terminal resolve to it. */
+  bind(input: { runtime_id: string; stable_work_context_id: string; project_id: string; actor_id: string; cwd?: string }): void;
+  appendProjectEvent(projectId: string, type: string, actorId: string, payload: Record<string, unknown>): void;
+  now?: () => string;
+}
+
+/** The catalog's terminal records; every write runs inside the catalog's commit. */
+export class PluginTerminalPanels {
+  private readonly now: () => string;
+
+  constructor(private readonly db: SqliteDatabase, private readonly ports: PluginTerminalPanelPorts) {
+    this.now = ports.now ?? (() => new Date().toISOString());
+  }
+
+  get(panelId: string): PluginTerminalPanelRecord | null {
+    const row = this.db.prepare("SELECT * FROM plugin_terminal_panels WHERE panel_id = ?").get(panelId) as Record<string, unknown> | undefined;
+    return row ? record(row) : null;
+  }
+
+  /** The owner's terminals, of one subject when given, in the order they were opened. */
+  list(owner: TerminalOwner, subject?: string): PluginTerminalPanelRecord[] {
+    const rows = this.db.prepare(`
+      SELECT * FROM plugin_terminal_panels
+      WHERE install_id = ? AND project_id IS ? AND actor_id = ? AND (? IS NULL OR subject = ?)
+      ORDER BY subject, tab_index, created_at, panel_id
+    `).all(owner.install_id, owner.project_id, owner.actor_id, subject ?? null, subject ?? null) as Array<Record<string, unknown>>;
+    return rows.map(record);
+  }
+
+  /** Every terminal of a project, whoever opened it: project deletion asks whether one still runs. */
+  listIds(projectId: string): string[] {
+    return (this.db.prepare("SELECT panel_id FROM plugin_terminal_panels WHERE project_id = ? ORDER BY panel_id").all(projectId) as Array<{ panel_id: string }>)
+      .map(row => row.panel_id);
+  }
+
+  /**
+   * Records a new terminal, with its own work context as an alias; in a project, binds that context and journals the opening. A runtime
+   * session it starts by resuming is kept as its session; it answers to it once the runtime reports it.
+   */
+  insert(input: Omit<PluginTerminalPanelRecord, "tab_index" | "created_at" | "updated_at" | "host_session_id"> & { host_session_id?: string | null }, cwd: string): PluginTerminalPanelRecord {
+    if (input.host_session_id != null && !isTerminalSessionId(input.host_session_id)) throw new ActionError("actions.input_invalid", "Invalid terminal session ID", { text_key: "common.error.invalid" });
+    const now = this.now();
+    const { tab_index } = this.db.prepare(`
+      SELECT COALESCE(MAX(tab_index), -1) + 1 AS tab_index FROM plugin_terminal_panels
+      WHERE install_id = ? AND project_id IS ? AND actor_id = ? AND subject IS ?
+    `).get(input.install_id, input.project_id, input.actor_id, input.subject) as { tab_index: number };
+    const row: PluginTerminalPanelRecord = { ...input, host_session_id: input.host_session_id ?? null, tab_index: Number(tab_index), created_at: now, updated_at: now };
+    this.db.prepare(`
+      INSERT INTO plugin_terminal_panels (panel_id, install_id, project_id, actor_id, key, subject, runtime, launch_command, launch_args, title,
+        host_session_id, tab_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(row.panel_id, row.install_id, row.project_id, row.actor_id, row.key, row.subject, row.runtime, row.launch_command,
+      JSON.stringify(row.launch_args), row.title, row.host_session_id, row.tab_index, now, now);
+    this.addAlias(row.panel_id, row.runtime, row.panel_id, now);
+    if (row.project_id) {
+      this.ports.bind({ runtime_id: row.runtime, stable_work_context_id: row.panel_id, project_id: row.project_id, actor_id: row.actor_id, cwd });
+      this.ports.appendProjectEvent(row.project_id, "project.terminal_opened", row.actor_id,
+        { panel_id: row.panel_id, install_id: row.install_id, subject: row.subject, runtime: row.runtime });
+    }
+    return row;
+  }
+
+  /** Forgets a terminal and its aliases; in a project, journals the closing. */
+  remove(panel: PluginTerminalPanelRecord): void {
+    this.db.prepare("DELETE FROM plugin_terminal_panel_aliases WHERE panel_id = ?").run(panel.panel_id);
+    this.db.prepare("DELETE FROM plugin_terminal_panels WHERE panel_id = ?").run(panel.panel_id);
+    if (panel.project_id) this.ports.appendProjectEvent(panel.project_id, "project.terminal_closed", panel.actor_id,
+      { panel_id: panel.panel_id, install_id: panel.install_id, subject: panel.subject, runtime: panel.runtime });
+  }
+
+  /**
+   * The runtime reported its own session for a terminal: keep it, so the terminal resumes it when it starts again, and answer to it as a
+   * work context of the same project.
+   */
+  aliasSession(input: { panel_id: string; runtime_id: string; host_session_id: string }): PluginTerminalPanelRecord {
+    const current = this.get(input.panel_id.trim());
+    if (!current) throw new ActionError("actions.missing", "Terminal panel not found", { text_key: "workbench.plugin-terminal.error.not-found" });
+    const session = input.host_session_id.trim(), runtime = input.runtime_id.trim();
+    if (!session || !runtime) throw new ActionError("actions.input_invalid", "Terminal alias requires runtime and session IDs", { text_key: "common.error.invalid" });
+    if (!isTerminalSessionId(session)) return current;
+    const now = this.now();
+    this.addAlias(current.panel_id, runtime, session, now);
+    // The session is the person's who opened the terminal, as its own work context is.
+    if (current.project_id) this.ports.bind({ runtime_id: runtime, stable_work_context_id: session, project_id: current.project_id, actor_id: current.actor_id });
+    // Even an unchanged valid session must restore its alias and project binding.
+    if (current.host_session_id === session) return current;
+    this.db.prepare("UPDATE plugin_terminal_panels SET host_session_id = ?, updated_at = ? WHERE panel_id = ?").run(session, now, current.panel_id);
+    return { ...current, host_session_id: session, updated_at: now };
+  }
+
+  deleteForProject(projectId: string): void {
+    this.db.prepare("DELETE FROM plugin_terminal_panel_aliases WHERE panel_id IN (SELECT panel_id FROM plugin_terminal_panels WHERE project_id = ?)").run(projectId);
+    this.db.prepare("DELETE FROM plugin_terminal_panels WHERE project_id = ?").run(projectId);
+  }
+
+  private addAlias(panelId: string, runtimeId: string, workContextId: string, createdAt: string): void {
+    this.db.prepare(`
+      INSERT INTO plugin_terminal_panel_aliases (panel_id, runtime_id, stable_work_context_id, created_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(runtime_id, stable_work_context_id) DO UPDATE SET panel_id = excluded.panel_id
+    `).run(panelId, runtimeId, workContextId, createdAt);
+  }
+}
+
+function record(row: Record<string, unknown>): PluginTerminalPanelRecord {
+  const storedArgs = String(row.launch_args);
+  let args: unknown;
+  try {
+    args = JSON.parse(storedArgs);
+  } catch {
+    args = null;
+  }
+  if (!Array.isArray(args) || !args.every(arg => typeof arg === "string")) throw new ActionError("actions.execution_failed", "Invalid stored terminal launch arguments", { text_key: "common.error.internal" });
+  return {
+    panel_id: String(row.panel_id), install_id: String(row.install_id), project_id: row.project_id == null ? null : String(row.project_id),
+    actor_id: String(row.actor_id), key: String(row.key), subject: row.subject == null ? null : String(row.subject), runtime: String(row.runtime),
+    launch_command: String(row.launch_command), launch_args: args, title: String(row.title),
+    host_session_id: row.host_session_id == null ? null : String(row.host_session_id), tab_index: Number(row.tab_index),
+    created_at: String(row.created_at), updated_at: String(row.updated_at),
+  };
+}
 
 interface TerminalHostBinding { readonly host: MolisWorkPtyHost; readonly webUrl: () => string }
 const hosts = new Map<string, TerminalHostBinding>();

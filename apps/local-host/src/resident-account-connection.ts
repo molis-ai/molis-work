@@ -3,10 +3,10 @@ import path from 'node:path';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { actionErrorFromResponse } from '@molis-ai/molis-work-plugin-sdk';
 import { readPersonalNativeSession } from './personal-native-session.js';
-import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from './web-control-token.js';
+import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from './web-sessions.js';
 import { modelUncertainDelivery, postToResidentHost, residentHostOrigin, type UncertainDelivery } from './resident-host-request.js';
 import { cliText } from '@molis-ai/molis-work-app-cli';
-import { probeMcpResident } from './mcp-resident-health.js';
+import { probeMcpResident } from './mcp-resident-start.js';
 import { ACTION_GATEWAY_PATH } from './action-gateway.js';
 
 export interface ResidentAccountConnection { homeDirectory:string; controlToken:string; installation:boolean }

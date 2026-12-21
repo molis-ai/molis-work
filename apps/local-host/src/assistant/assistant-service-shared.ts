@@ -18,7 +18,7 @@ import type { AssistantRoundFactPorts } from "./assistant-round-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillBodyReadResult, SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { RoleMaterial } from "../agent-definitions/agent-definitions.js";
-import type { ScopedRole } from "../plugin-role-offers.js";
+import type { ScopedRole } from "../plugin-local-tools-service.js";
 import type { SkillUse } from "../agent-definitions/skill-settings.js";
 import type { StoredWork } from "./assistant-store.js";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";

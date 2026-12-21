@@ -20,7 +20,7 @@ import {
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import { assistantMemorySources, assistantMemorySourceWork, type AssistantMemoryLearningRequest } from "../assistant/assistant-memory-bridge.js";
 import { hostLog } from "../host-log.js";
-import { LOCAL_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
+import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { localWebActionContext } from "../local-web-actions.js";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
 import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";

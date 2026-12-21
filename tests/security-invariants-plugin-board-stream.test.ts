@@ -6,7 +6,7 @@ import { setImmediate } from "node:timers/promises";
 import test from "node:test";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import type { AgentConversationBoardFrame, AgentConversationBoardView, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { followPluginBoard } from "../apps/local-host/dist/plugin-board-stream.js";
+import { followPluginBoard } from "../apps/local-host/dist/plugin-page-http.js";
 
 const owner = { project_id: "project-one", plugin_id: "plugin-one", install_id: "install-one", actor_id: "person-one" };
 const session = { runtime_id: "prologue", session_id: "s1" };

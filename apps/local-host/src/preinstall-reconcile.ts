@@ -18,7 +18,7 @@ import { PluginRuntime, readInstalledManifest, type PluginConsentLedger, type Pl
 import { raisePluginWithdrawnNotices } from "./assistant/assistant-connection-notices.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { hostLog } from "./host-log.js";
-import { pluginChanged } from "./plugin-manifest-changes.js";
+import { pluginChanged } from "./partition-plugin-scope.js";
 import { directoryWordResolver, installationText } from "./ui-text-provider.js";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { pluginInstallRecords } from "./plugin-install-records.js";

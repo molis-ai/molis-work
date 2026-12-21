@@ -20,7 +20,7 @@ import { hostTextOrigin, observeHostTextUsage, type HostTextObservationOrigin } 
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { runBackgroundWorkIn } from "./ui-locale-memory.js";
 import { outsideWebSessionRequest } from "./web-sessions.js";
-import { matchingActions, selectedActionClient, type HostActionClient } from "./local-host-types.js";
+import { matchingActions, selectedActionClient, type HostActionClient } from "./local-host-project-line.js";
 
 export interface KnowledgeHostPorts {
   homeDirectory: string;

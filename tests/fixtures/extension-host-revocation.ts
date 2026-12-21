@@ -8,7 +8,7 @@ import { codePackageDefinition, confinedNodeArgs, createHostPermissions, EXTENSI
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { type PluginContribution, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { installedLocalAccess } from "../../apps/local-host/dist/installed-local-access.js";
+import { installedLocalAccess } from "../../apps/local-host/dist/installed-code-definition.js";
 
 const pluginId = "4c38ab76-009d-46e1-b046-b985fa128b5c";
 const subjectKey = `plugin:${pluginId}`;

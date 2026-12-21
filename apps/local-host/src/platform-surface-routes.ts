@@ -4,16 +4,16 @@ import { homePermissionServiceNow } from "./home-side.js";
 import { PLATFORM_SURFACES, type PlatformSurface } from "@molis-ai/molis-work-ui-host";
 import { handleCharactersHttp, hostCharactersInvoke } from "./characters-http.js";
 import { projectArtifactDeclaration } from "./declared-types.js";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
+import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { bindLocalWebActions, localWebActionContext } from "./local-web-actions.js";
 import { matchesNativePluginPrefix } from "./native-plugin-http.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { handleSessionsHttp } from "./sessions-http.js";
 import { handleShelfHttp } from "./shelf-part-http.js";
-import type { CatalogRequestContext } from "./web-catalog-routes.js";
+import type { CatalogRequestContext } from "./web-catalog.js";
 import { homeRouteProjectPlugins, type ProjectRuntimeContext } from "./web-project-context.js";
 import { openLibraryOriginal } from "./version-bodies.js";
-import type { WebRequestContext, WebRoute } from "./web-route-table.js";
+import type { WebRequestContext, WebRoute } from "./web-routing.js";
 
 /** Binding a route selects its caller. The handlers still check the requested action, page and live grants. */
 const handlers = {

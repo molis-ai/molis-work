@@ -38,10 +38,10 @@ import { codeRoot, contextSources, readContextSource, readOnboardingMail } from 
 import { contextOnboardingActions, contextOnboardingDoor, contextOnboardingProvider, type ContextOnboardingEntry } from "../apps/local-host/dist/context-onboarding-actions.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { Readable } from "node:stream";
-import { createContextOnboardingHttp } from "../apps/local-host/dist/web-context-onboarding.js";
+import { createContextOnboardingHttp } from "../apps/local-host/dist/web-project-pages.js";
 import { readFileSync, readdirSync } from "node:fs";
 import { handleConnectorApiMethodsHttp, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { handleLocalConnectorsSettingsHttp } from "../apps/local-host/dist/web-connectors-settings.js";
+import { handleLocalConnectorsSettingsHttp } from "../apps/local-host/dist/web-connector-connections.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { recordingTextModel, wireSystem } from "./fixtures/recording-text-model.js";

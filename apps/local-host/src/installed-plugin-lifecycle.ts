@@ -23,7 +23,7 @@ import { existingPartitionPluginHost } from './partition-plugin-hosts.js';
 export type InstalledPluginPlatform = Pick<PluginPlatform, 'runtime' | 'installRecords' | 'supervisor' | 'start' | 'consents' | 'upgrade'>;
 /** `release` is one read from a package (`packaged`); the Runtime's row says what is installed. */
 export type InstalledLifecycle = (action: 'install' | 'upgrade' | 'disable' | 'enable' | 'uninstall', release: InstalledRelease, grants?: unknown) => Promise<void>;
-import type { RecoveryErrors } from './installed-recovery-errors.js';
+import type { RecoveryErrors } from './installed-stage-identity.js';
 
 export interface InstalledLifecycleContext {
   platform: InstalledPluginPlatform;

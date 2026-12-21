@@ -37,11 +37,11 @@ import { handleConnectorConnectionsHttp } from "../apps/local-host/dist/web-conn
 import { effectivePageDirectory, pagePluginDirectory } from "../apps/local-host/dist/plugin-directory.js";
 import { installationText } from "../apps/local-host/dist/ui-text-provider.js";
 import { declaredProjectOwners } from "../apps/local-host/dist/project-deleted-owners.js";
-import { pluginChanged } from "../apps/local-host/dist/plugin-manifest-changes.js";
+import { pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { assertSafeRegexPattern } from "../apps/local-host/dist/plugin-package.js";
 import { handleProjectWorkspaceHttp } from "../apps/local-host/dist/project-workspace-http.js";
 import { sendLocalWebRefusal, writeLocalJson } from "../apps/local-host/dist/web-http.js";
-import { ownerUnavailableCard } from "../apps/local-host/dist/web-owner-unavailable.js";
+import { ownerUnavailableCard } from "../apps/local-host/dist/web-project-settings.js";
 import { revokeCachedTeamIm } from "../apps/local-host/dist/cloud-im-client.js";
 import { pendingImDrafts } from "../apps/local-host/dist/team-recovery-drafts.js";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";

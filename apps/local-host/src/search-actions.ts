@@ -1,7 +1,7 @@
 import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { ActionError, bindActionHandler, isSearchEntriesSource, isSubjectReader, type ActionCallContext, type ActionSubject, type ActionClient, type ActionHandlerBinding, type ActionProvider, type ActionRegistryPort, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { callerSees, type ActionSelection } from "@molis-ai/molis-work-kernel";
-import { selectedActionClient, type HostActionClient } from "./local-host-types.js";
+import { selectedActionClient, type HostActionClient } from "./local-host-project-line.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { SEARCH_PROVIDER_ID, prepareSearchFragmentOffers, searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { SearchService, findReferenceCandidates, readReferences, type SearchAccess, openTextSearchIndex } from "@molis-ai/molis-work-service-search";

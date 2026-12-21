@@ -24,7 +24,7 @@ import { artifactHandoffExecutors, invalidateExecutorOffers, offerExecutors } fr
 import { consentsChanged } from "../apps/local-host/dist/consent-revision.js";
 import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
 import { platformChanged } from "../apps/local-host/dist/platform-changes.js";
-import { pluginChanged } from "../apps/local-host/dist/plugin-manifest-changes.js";
+import { pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { payloadOf } from "./fixtures/code-package.js";
 import { pageText } from "./fixtures/page-text.js";

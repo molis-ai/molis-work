@@ -14,7 +14,7 @@ import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissio
 import { assertJson, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { projectApprovalRules, projectReviewDecisions, projectReviewPresentation, reviewRequirementCoverage } from "@molis-ai/molis-work-service-permissions";
 import { servicePermission } from "./permission-host.js";
-import { withProtectedHostAction } from "./plugin-consent-settings-entry.js";
+import { withProtectedHostAction } from "./installed-stage-identity.js";
 import { bindProjectReview } from "./project-review-effect.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { TeamApprovalBallot } from "./team-approval-vote.js";

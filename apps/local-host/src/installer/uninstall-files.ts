@@ -11,7 +11,7 @@ import { acquireHomeOwner, ensureHomeStorageOwner, retainHomeStorageResources } 
 import { hostErrors } from "../host-errors.js";
 import type { MolisWorkLocalHost } from "../project-host.js";
 import { readWorkbenchText } from "../ui-error-words.js";
-import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "../web-control-token.js";
+import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "../web-sessions.js";
 import { digest, installerErrors, type InstallerFailure } from "./errors.js";
 import { CURRENT_LAUNCHER_NAMES, isCurrentInstallManifest, isCurrentReleaseManifest, isOwnedLauncherText } from "./home-contract.js";
 import type { RuntimeIntegrationService } from "./runtime-integration.js";

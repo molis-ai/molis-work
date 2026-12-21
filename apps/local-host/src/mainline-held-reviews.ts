@@ -6,7 +6,7 @@ import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import type { TaskReviewPorts } from "@molis-ai/molis-work-service-mainline";
 import { isReviewDocumentReadable, projectReviewForTask } from "./agent-review-http.js";
 import type { ComputerRoundHolder } from "./computer/computer-policy.js";
-import { hasProtectedWebAction } from "./plugin-consent-settings-entry.js";
+import { hasProtectedWebAction } from "./installed-stage-identity.js";
 
 function isPerson(caller: ActionCallContext): boolean {
   return isDirectLocalPerson(caller);

@@ -12,7 +12,7 @@ import { localOwnerContext } from "./local-web-actions.js";
 import { readLocalWebJson, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { answerPluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { projectRouteControl } from "./plugin-actions-client.js";
-import { clientPageContext, pluginRouteControl } from "./plugin-route-control.js";
+import { clientPageContext, pluginRouteControl } from "./plugin-actions-client.js";
 import { shelfUiContribution } from "@molis-ai/molis-work-module-shelf/surface";
 import { readText, htmlLang, runWithPluginText } from "./web-locale.js";
 import { randomUUID } from "node:crypto";

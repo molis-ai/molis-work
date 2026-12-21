@@ -9,7 +9,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { ensureStorageSpace, homeSqlitePath, personalStorageSpace, readSqliteStore, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
-import { PluginRealtimeRooms } from "../apps/local-host/dist/plugin-realtime.js";
+import { PluginRealtimeRooms } from "../apps/local-host/dist/plugin-stage-data-http.js";
 import { roomSocket } from "./fixtures/room-socket.js";
 import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-catalog-access.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";

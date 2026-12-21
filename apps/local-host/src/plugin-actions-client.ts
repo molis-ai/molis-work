@@ -1,22 +1,20 @@
-import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { notePageCommand } from "./plugin-page-commands.js";
-import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { bindActionClient, ActionError, requireSynchronous, type ActionNamedSkills, type ActionAvailability, type ActionAudience, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionInvokeTransport, type HostOfferedOriginalFile, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { randomUUID } from "node:crypto";
+import type { IncomingMessage } from "node:http";
+import { type ActionAudience, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionDefinition, ActionError, type ActionInvokeTransport, type ActionNamedSkills, type ActionReference, bindActionClient, type HostOfferedOriginalFile, type HostOfferedOriginalInput, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectClient } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { type PluginActionClient, type PluginExecutionControl, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { declaresActionDelegation, pluginActionDirectory } from "./plugin-action-delegation.js";
-import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-service-permissions.js";
-import { carriedPermissions } from "./plugin-service-permissions.js";
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, insideOpenPluginCall, markPluginActionChecked, pluginHoldsNow, pluginInvocationReadOnly, withPluginPermissionChecks } from "@molis-ai/molis-work-plugin-runtime";
-import { invokePluginQuery } from "./plugin-action-query.js";
-import { pluginActionProvider } from "./plugin-action-provider.js";
-import { snapshotDraftInput } from "./plugin-model-output.js";
-import { artifactReadCallers, routedPluginCaller } from "./plugin-callers.js";
-import { pluginActionDependencies } from "./plugin-action-dependencies.js";
-import { activeLocale } from "./web-locale.js";
-import { entryUserAction, type EntryMessage } from "./entry-user-action.js";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PluginActionClient, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { assertCapturedPluginActionCurrent, assertPluginRoutePermissions, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, insideOpenPluginCall, markPluginActionChecked, pluginHoldsNow, pluginInvocationReadOnly, withPluginPermissionChecks } from "@molis-ai/molis-work-plugin-runtime";
+import { type EntryMessage, entryUserAction } from "./entry-user-action.js";
+import { type HostActionClient, matchingActions, resolveForCall } from "./local-host-project-line.js";
 import { routedMaterialLinks } from "./material-paste-entry.js";
-import { matchingActions, resolveForCall, type HostActionClient } from "./local-host-types.js";
+import { declaresActionDelegation, pluginActionDirectory } from "./plugin-action-delegation.js";
+import { checkedReference, invokePluginQuery, pluginActionDependencies, pluginActionProvider, pluginActionView } from "./plugin-action-query.js";
+import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, notePageCommand, routedPluginCaller, snapshotDraftInput } from "./plugin-callers.js";
+import { requestHost } from "./web-http.js";
+import { activeLocale } from "./web-locale.js";
+import { captureWebSessionAuthority } from "./web-sessions.js";
 
 type CommandPage = { readonly plugin_id: string; readonly origin_page?: string };
 const pageCommands = new WeakMap<NonNullable<ActionCallContext["validate_authority"]>, CommandPage>();
@@ -167,89 +165,127 @@ export function hostDependencyCheck(client: Pick<LocalHostProjectClient, "availa
   return reference => client.availability(reference, { consumer: "plugin" });
 }
 
-/** One action binding for project and Home activations; identity and authority come from the Host. */
-export function pluginHostActions(context: PluginStartContext, manifest: PluginManifest, options: {
+type HostActionsOptions = {
   projectReaders?: import("./action-words.js").ActionLocaleReaders;
   client: ActionClient; actor_id: string; project_id?: string; assertActive(): void; pluginCaller: HostPluginCaller;
   dependencyCheck?: PluginDependencyCheck;
-}): PluginActionClient {
+};
+
+const sameCapability = (left: ActionReference, right: ActionReference) => left.capability_id === right.capability_id;
+
+function buildOwnActionCaller(
+  context: PluginStartContext,
+  manifest: PluginManifest,
+  options: HostActionsOptions,
+  required: readonly ActionReference[],
+  projectId: string | null,
+  outer?: ReturnType<typeof currentPluginInvocation>,
+): ActionCallContext {
+  options.assertActive();
+  const assertAuthority = (reference?: ActionReference, requiredPermissions?: readonly string[]) => {
+    options.assertActive();
+    for (const permission of requiredPermissions ?? []) context.requireGrant(permission);
+    if (reference) {
+      const action = manifest.actions?.find(item => sameCapability(item, reference));
+      if (!action) throw new ActionError("actions.forbidden", "Plugin did not declare this action", { text_key: "common.error.forbidden" });
+      for (const permission of action.action.permissions) context.requireGrant(permission);
+    }
+    assertCapturedPluginActionCurrent(outer, context);
+  };
+  return {
+    actor_id: outer?.caller.actor_id ?? options.actor_id, project_id: projectId,
+    ...(outer ? { audit_actor_id: outer.caller.audit_actor_id, runtime_session_id: outer.caller.runtime_session_id, runtime_memory: outer.caller.runtime_memory } : {}),
+    // How the outer call came stays with it (C-05): a delegated or scene call that passes through the plugin's own action is still
+    // delegated or a scene call, never the person acting directly (`isDirectHuman`).
+    ...(outer?.caller.delegated_by !== undefined ? { delegated_by: outer.caller.delegated_by } : {}),
+    ...(outer?.caller.delegated_audience !== undefined ? { delegated_audience: outer.caller.delegated_audience } : {}),
+    // So do the plugins it came through (C-11, 统筹 12-05 security review): the plugin's own action, run as this plugin inside another
+    // plugin's call, still answers to that plugin and to those before it.
+    ...enclosingPluginsOf(outer?.caller, options.pluginCaller.plugin_id),
+    ...(outer?.caller.scene_binding !== undefined ? { scene_binding: outer.caller.scene_binding } : {}),
+    // The principal follows the outer call like its audience (113 W1-e); with none, the plugin's own code made the call.
+    audience: outer?.caller.audience ?? "user", principal: outer?.caller.principal ?? { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)), query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,
+    allowed_actions: [...(manifest.actions ?? []).map(action => ({ ...action, provider_id: context.provider_id })), ...required],
+    assert_memory_sources_current: outer?.caller.assert_memory_sources_current,
+    validate_authority: assertAuthority, assert_authority_current: assertAuthority,
+  };
+}
+
+function buildDependencyActionCaller(
+  context: PluginStartContext,
+  options: HostActionsOptions,
+  projectId: string | null,
+  outer: ReturnType<typeof currentPluginInvocation>,
+  pin?: ActionReference,
+): ActionCallContext {
+  options.assertActive();
+  // Another plugin whose call this plugin's running action serves stays in the question (C-11, 统筹 12-05 security review): what that action
+  // names is asked of it too, so this plugin's holding is not lent to it one call deeper. A person's, Agent's or workflow's call adds none.
+  const enclosing = enclosingPluginsOf(outer?.caller, options.pluginCaller.plugin_id);
+  const assertAuthority = () => { options.assertActive(); assertCapturedPluginActionCurrent(outer, context); };
+  return {
+    actor_id: options.actor_id, project_id: projectId, audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)),
+    host_plugin: routedPluginCaller(options.pluginCaller, projectId), plugin_install_id: context.install_id, query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,
+    ...(pin ? { allowed_actions: [pin] } : {}),
+    ...enclosing, ...artifactReadCallers(outer?.caller, options.pluginCaller),
+    assert_memory_sources_current: outer?.caller.assert_memory_sources_current,
+    validate_authority: assertAuthority, assert_authority_current: assertAuthority,
+  };
+}
+
+// An original file reaches only this installation's own actions, from the route that carried it; the original text and the named
+// Skills only the exact own action they were bound to.
+function buildOfferedActionEnvelope(
+  context: PluginStartContext,
+  scope: Pick<ReturnType<typeof callScope>, "original_file" | "originalInput" | "namedSkills">,
+  action?: ActionReference,
+) {
+  const input = action && scope.originalInput?.(action);
+  const refs = action && scope.namedSkills?.(action);
+  const named: ActionNamedSkills | undefined = action?.provider_id !== undefined && refs ? Object.freeze({ install_id: context.install_id,
+    action: Object.freeze({ capability_id: action.capability_id, provider_id: action.provider_id }), from: "page" as const, refs }) : undefined;
+  return { ...(scope.original_file?.install_id === context.install_id ? { original_file: scope.original_file } : {}),
+    original_input: input?.install_id === context.install_id ? input : undefined, named_skills: named };
+}
+
+function buildRoutedActionsClient(
+  context: PluginStartContext,
+  manifest: PluginManifest,
+  options: HostActionsOptions,
+  required: readonly ActionReference[],
+  scope: ReturnType<typeof callScope>,
+  definition: ActionDefinition,
+  outer: ReturnType<typeof currentPluginInvocation>,
+) {
+  const actionRef = { capability_id: definition.capability_id, provider_id: context.provider_id };
+  if (!scope.caller) {
+    return bindActionClient(scope.client, () => ({ ...buildOwnActionCaller(context, manifest, options, required, scope.project_id, outer),
+      ...artifactReadCallers(outer?.caller, options.pluginCaller), ...buildOfferedActionEnvelope(context, scope, actionRef) }));
+  }
+  const caller = scope.caller;
+  // The plugin answers for its own action's permissions. What a nested call adds is the person's to hold, checked by the person's own
+  // caller, only when the plugin holds `actions:delegate`: it reaches those targets as the person through its directory anyway (user
+  // decision 2026-10-20). Without it, every permission a nested call carries must be the plugin's too.
+  const delegates = declaresActionDelegation(manifest) && pluginHoldsNow(context, ACTIONS_DELEGATE_PERMISSION);
+  const check = (permissions: readonly string[] = []) => {
+    options.assertActive();
+    for (const permission of [...definition.action.permissions, ...(delegates ? [] : permissions)]) context.requireGrant(permission);
+    assertCapturedPluginActionCurrent(outer, context);
+  };
+  return bindActionClient(scope.client, () => ({ ...caller, ...artifactReadCallers(caller, options.pluginCaller), ...buildOfferedActionEnvelope(context, scope, actionRef), query_only: pluginInvocationReadOnly(outer) ?? caller.query_only,
+    validate_authority: async reference => {
+      check();
+      if (definition.action.scope === "project" && !caller.project_id) throw new ActionError("actions.project_required", "Action requires a project", { text_key: "workbench.project-navigation.choose-molis-work-project-first" });
+      await caller.validate_authority?.(reference); check();
+    },
+    assert_authority_current: (reference, permissions) => { check(permissions); requireSynchronous(caller.assert_authority_current?.(reference, permissions)); },
+  }));
+}
+
+/** One action binding for project and Home activations; identity and authority come from the Host. */
+export function pluginHostActions(context: PluginStartContext, manifest: PluginManifest, options: HostActionsOptions): PluginActionClient {
   const required = (manifest.actions ?? []).flatMap(action => action.action.required_actions ?? [])
     .map(reference => ({ capability_id: reference.capability_id, ...(reference.provider_id ? { provider_id: reference.provider_id } : {}) }));
-  const sameAction = (left: ActionReference, right: ActionReference) => left.capability_id === right.capability_id;
-  // The Plugin's call to an action of its own. Its final check also asks the original caller of the action the Plugin made this
-  // call in (`outer`): the action it calls writes in its own handler, under its own scope, so without this a cancelled or revoked
-  // outer call would still write (S-18). Outside every action (discovery, `start`, a route) there is no outer caller to ask.
-  // Its audience is the outer call's (PG-028): a plugin's call to its own action gains no audience the call it is part of lacks, so an
-  // Agent's or a plugin's call cannot become the person's by passing through the plugin's own code. Without an outer call it is the
-  // person's only inside a route (the page the person is on, `ownAudience`); `discover` lists and runs nothing.
-  const actionCaller = (projectId: string | null, outer?: ReturnType<typeof currentPluginInvocation>): ActionCallContext => {
-    options.assertActive();
-    const assertAuthority = (reference?: ActionReference, requiredPermissions?: readonly string[]) => {
-      options.assertActive();
-      for (const permission of requiredPermissions ?? []) context.requireGrant(permission);
-      if (reference) {
-        const action = manifest.actions?.find(item => sameAction(item, reference));
-        if (!action) throw new ActionError("actions.forbidden", "Plugin did not declare this action", { text_key: "common.error.forbidden" });
-        for (const permission of action.action.permissions) context.requireGrant(permission);
-      }
-      assertCapturedPluginActionCurrent(outer, context);
-    };
-    return {
-      actor_id: outer?.caller.actor_id ?? options.actor_id, project_id: projectId,
-      ...(outer ? { audit_actor_id: outer.caller.audit_actor_id, runtime_session_id: outer.caller.runtime_session_id, runtime_memory: outer.caller.runtime_memory } : {}),
-      // How the outer call came stays with it (C-05): a delegated or scene call that passes through the plugin's own action is still
-      // delegated or a scene call, never the person acting directly (`isDirectHuman`).
-      ...(outer?.caller.delegated_by !== undefined ? { delegated_by: outer.caller.delegated_by } : {}),
-      ...(outer?.caller.delegated_audience !== undefined ? { delegated_audience: outer.caller.delegated_audience } : {}),
-      // So do the plugins it came through (C-11, 统筹 12-05 security review): the plugin's own action, run as this plugin inside another
-      // plugin's call, still answers to that plugin and to those before it.
-      ...enclosingPluginsOf(outer?.caller, options.pluginCaller.plugin_id),
-      ...(outer?.caller.scene_binding !== undefined ? { scene_binding: outer.caller.scene_binding } : {}),
-      // The principal follows the outer call like its audience (113 W1-e); with none, the plugin's own code made the call.
-      audience: outer?.caller.audience ?? "user", principal: outer?.caller.principal ?? { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)), query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,
-      allowed_actions: [...(manifest.actions ?? []).map(action => ({ ...action, provider_id: ownProvider })), ...required],
-      assert_memory_sources_current: outer?.caller.assert_memory_sources_current,
-      validate_authority: assertAuthority, assert_authority_current: assertAuthority,
-    };
-  };
-  // Another provider's action, owned by the unique provider in the actual directory. The Plugin reaches it as itself (the plugin audience
-  // and principal) with the exact action named, so the kernel applies what it applies to every plugin call: the audience the action is
-  // offered to, the Host's permission service on admission and before each effect (`pluginPermits`, batch 113 P 0a), its availability and
-  // its input schema. It carries this session’s Host-issued caller, routed to the current project for Home sessions.
-  // Its final check also asks the original caller of the
-  // action the Plugin made this call in (`outer`, captured when the Plugin called): the consumed action's own write runs
-  // in its own handler, under its own scope, so without this a cancelled or revoked outer call would still write (S-18).
-  // Only the installation's own action (inside a job) is pinned, to its own provider. Another provider's action is named by the exact
-  // reference the call carries and names no list: what that action then reaches as this plugin is the Host's permission service's answer
-  // for each call (batch 113 P 0a), as it is for the plugin's direct call, never a list the Manifest or the outer call wrote.
-  const dependencyCaller = (projectId: string | null, outer: ReturnType<typeof currentPluginInvocation>, pin?: ActionReference): ActionCallContext => {
-    options.assertActive();
-    // Another plugin whose call this plugin's running action serves stays in the question (C-11, 统筹 12-05 security review): what that action
-    // names is asked of it too, so this plugin's holding is not lent to it one call deeper. A person's, Agent's or workflow's call adds none.
-    const enclosing = enclosingPluginsOf(outer?.caller, options.pluginCaller.plugin_id);
-    const assertAuthority = () => {
-      options.assertActive();
-      assertCapturedPluginActionCurrent(outer, context);
-    };
-    return {
-      actor_id: options.actor_id, project_id: projectId, audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)),
-      host_plugin: routedPluginCaller(options.pluginCaller, projectId), plugin_install_id: context.install_id, query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,
-      ...(pin ? { allowed_actions: [pin] } : {}),
-      ...enclosing, ...artifactReadCallers(outer?.caller, options.pluginCaller),
-      assert_memory_sources_current: outer?.caller.assert_memory_sources_current,
-      validate_authority: assertAuthority, assert_authority_current: assertAuthority,
-    };
-  };
-  // An original file reaches only this installation's own actions, from the route that carried it; the original text and the named
-  // Skills only the exact own action they were bound to.
-  const offered = (scope: Pick<ReturnType<typeof callScope>, "original_file" | "originalInput" | "namedSkills">, action?: ActionReference) => {
-    const input = action && scope.originalInput?.(action);
-    const refs = action && scope.namedSkills?.(action);
-    const named: ActionNamedSkills | undefined = action?.provider_id !== undefined && refs ? Object.freeze({ install_id: context.install_id,
-      action: Object.freeze({ capability_id: action.capability_id, provider_id: action.provider_id }), from: "page" as const, refs }) : undefined;
-    return { ...(scope.original_file?.install_id === context.install_id ? { original_file: scope.original_file } : {}),
-      original_input: input?.install_id === context.install_id ? input : undefined, named_skills: named };
-  };
   const ownProvider = context.provider_id;
   // A command that returned passed every check of the call it was made in: from then on that call may keep a job (PG-038).
   const passed = <Output>(outer: ReturnType<typeof currentPluginInvocation>, definition: ActionDefinition, output: Output): Output => {
@@ -263,34 +299,11 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
   const ownAudience = (outer: ReturnType<typeof currentPluginInvocation>): ActionAudience =>
     outer ? outer.caller.audience : insideOpenPluginCall() ? "user" : "plugin";
   const ownActions = (scope: { project_id: string | null; client: ActionClient; original_file?: HostOfferedOriginalFile }, outer?: ReturnType<typeof currentPluginInvocation>) =>
-    bindActionClient(scope.client, () => ({ ...actionCaller(scope.project_id, outer), ...artifactReadCallers(outer?.caller, options.pluginCaller), ...offered(scope),
+    bindActionClient(scope.client, () => ({ ...buildOwnActionCaller(context, manifest, options, required, scope.project_id, outer), ...artifactReadCallers(outer?.caller, options.pluginCaller), ...buildOfferedActionEnvelope(context, scope),
       ...(outer?.caller.audience === "plugin" && inPluginInstance(outer, context)
         // Carrying this plugin's issued caller, the call is this plugin's: its principal is this plugin (113 W1-e, checked with the caller).
         ? { host_plugin: routedPluginCaller(options.pluginCaller, scope.project_id), plugin_install_id: context.install_id,
           principal: { kind: "plugin" as const, plugin_uuid: options.pluginCaller.plugin_id } } : {}) }));
-  const routedActions = (scope: ReturnType<typeof callScope>, definition: ActionDefinition,
-    outer: ReturnType<typeof currentPluginInvocation>) => {
-    if (!scope.caller) return bindActionClient(scope.client, () => ({ ...actionCaller(scope.project_id, outer), ...artifactReadCallers(outer?.caller, options.pluginCaller),
-      ...offered(scope, { capability_id: definition.capability_id, provider_id: ownProvider }) }));
-    const caller = scope.caller;
-    // The plugin answers for its own action's permissions. What a nested call adds is the person's to hold, checked by the person's own
-    // caller, only when the plugin holds `actions:delegate`: it reaches those targets as the person through its directory anyway (user
-    // decision 2026-10-20). Without it, every permission a nested call carries must be the plugin's too.
-    const delegates = declaresActionDelegation(manifest) && pluginHoldsNow(context, ACTIONS_DELEGATE_PERMISSION);
-    const check = (permissions: readonly string[] = []) => {
-      options.assertActive();
-      for (const permission of [...definition.action.permissions, ...(delegates ? [] : permissions)]) context.requireGrant(permission);
-      assertCapturedPluginActionCurrent(outer, context);
-    };
-    return bindActionClient(scope.client, () => ({ ...caller, ...artifactReadCallers(caller, options.pluginCaller), ...offered(scope, { capability_id: definition.capability_id, provider_id: ownProvider }), query_only: pluginInvocationReadOnly(outer) ?? caller.query_only,
-      validate_authority: async reference => {
-        check();
-        if (definition.action.scope === "project" && !caller.project_id) throw new ActionError("actions.project_required", "Action requires a project", { text_key: "workbench.project-navigation.choose-molis-work-project-first" });
-        await caller.validate_authority?.(reference); check();
-      },
-      assert_authority_current: (reference, permissions) => { check(permissions); requireSynchronous(caller.assert_authority_current?.(reference, permissions)); },
-    }));
-  };
   return {
     availability: reference => {
       const check = options.dependencyCheck;
@@ -309,8 +322,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       const outer = currentPluginInvocation();
       const own = outer && inPluginInstance(outer, context) ? outer : undefined, plugin = own?.caller.audience === "plugin" ? own : undefined;
       const actions = ownActions({ project_id: own?.caller.project_id ?? options.project_id ?? null, client: options.client }, plugin);
-      const target = { ...reference, provider_id: reference.provider_id ?? ownProvider };
-      const view = await actions.discoverOne(target);
+      const view = await actions.discoverOne({ ...reference, provider_id: reference.provider_id ?? ownProvider });
       return view && view.provider.plugin_install_id === context.install_id ? view : undefined;
     },
     invokeQuery: (reference, input) => invokePluginQuery(context, manifest, options, reference, input),
@@ -324,7 +336,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       const scope = job ? { project_id: job.caller.project_id, client: options.client } : outer
         ? { project_id: outer.caller.project_id, client: options.client }
         : callScope(options.project_id, options.client, control), projectId = scope.project_id;
-      const own = manifest.actions?.find(action => sameAction(action, definition));
+      const own = manifest.actions?.find(action => sameCapability(action, definition));
       options.assertActive();
       for (const permission of own?.action.permissions ?? []) context.requireGrant(permission);
       // A call whose audience is `plugin` (the outer call is a plugin's, or there is none) goes the way a job's does, below: with the Host's
@@ -333,13 +345,13 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       const ownCaller = (control !== undefined && routedControls.has(control)) || ownAudience(outer) !== "plugin";
       // A caller can forward cancellation and checks. Only the live Host scope supplies language.
       const trustedControl = control && { ...control, locale: activeLocale() ?? undefined };
-      if (own && !job && ownCaller) return passed(outer, own, await routedActions(scope, own, outer).invoke(own, input, trustedControl, transport) as Output);
+      if (own && !job && ownCaller) return passed(outer, own, await buildRoutedActionsClient(context, manifest, options, required, scope, own, outer).invoke(own, input, trustedControl, transport) as Output);
       // Inside a job the installation's own actions too are reached as the plugin audience, not as the person who kept the job.
       const request = snapshotDraftInput(definition, input);
-      const providerId = own ? ownProvider : await pluginActionProvider(scope.client, { ...dependencyCaller(projectId, outer), ...(control?.signal ? { signal: control.signal } : {}) }, definition);
+      const providerId = own ? ownProvider : await pluginActionProvider(scope.client, { ...buildDependencyActionCaller(context, options, projectId, outer), ...(control?.signal ? { signal: control.signal } : {}) }, definition);
       options.assertActive();
       const pinned = { ...definition, provider_id: providerId };
-      return passed(outer, definition, await bindActionClient(scope.client, () => dependencyCaller(projectId, outer,
+      return passed(outer, definition, await bindActionClient(scope.client, () => buildDependencyActionCaller(context, options, projectId, outer,
         own ? { capability_id: own.capability_id, provider_id: providerId } : undefined)).invoke(pinned, request, trustedControl, transport));
     }),
   };
@@ -378,5 +390,102 @@ export function homePluginActions(host: Pick<import("./local-host.js").LocalHost
     discoverOne: (caller, reference) => client(caller).discoverOne(caller, reference),
     resolveForCall: (caller, reference) => resolveForCall(client(caller), caller, reference),
     invoke: (caller, reference, input) => client(caller).invoke(caller, reference, input),
+  };
+}
+
+/** HTTP binds the local owner, page language and request lifetime; accepted background work retains installation authority. */
+export function pluginRouteControl(signal: AbortSignal, assertCurrent: () => void, assertRequestCurrent?: () => void): PluginExecutionControl {
+  const sessionCurrent = captureWebSessionAuthority();
+  const check = () => { requireSynchronous(assertCurrent(), "Final route authorization must be synchronous"); assertPluginRoutePermissions(); };
+  const request = () => { sessionCurrent(); signal.throwIfAborted(); check(); requireSynchronous(assertRequestCurrent?.(), "Request authorization must be synchronous"); };
+  return { signal, locale: activeLocale() ?? undefined, beforeEffect: async () => { request(); }, assert_authority_current: request,
+    retainBackgroundAuthority: () => {
+      request();
+      return Object.assign(async () => { check(); }, { assertCurrent: check });
+    } };
+}
+
+/**
+ * The page a route was called from, as the browser's same-origin Referer reports it: a client report that does not prove what was on
+ * screen. Home and project routes report it alike (a plugin that moved into partitions in batch 108 still records where an entry came from).
+ */
+export function clientPageContext(request: IncomingMessage, url: URL, titleOf: (page: URL) => string | null = () => null) {
+  if (typeof request.headers.referer !== "string") return undefined;
+  try {
+    const page = new URL(request.headers.referer);
+    if (page.protocol !== url.protocol || page.host !== requestHost(request)) return undefined;
+    return { url: page.pathname, title: titleOf(page), provenance: "client_reported" as const };
+  } catch { return undefined; /* A Referer that is not a URL names no page. */ }
+}
+
+export type PageActionRequest = {
+  origin_page?: string;
+  reference: ActionReference;
+  input: unknown;
+  mode?: "availability";
+  project_id: string | null;
+  signal: AbortSignal;
+  assertCurrent(): void;
+  beforeEffect(): Promise<void>;
+  beforeBackgroundEffect(): Promise<void>;
+  /** The person whose page this is, as the Host's own local entry builds them. Read only for a plugin that holds `actions:delegate` (S-43). */
+  person?(): Promise<ActionCallContext>;
+};
+
+type PageActionOptions = {
+  client: ActionClient;
+  actions: PluginActionClient | undefined;
+  caller: HostPluginCaller;
+  provider: string;
+};
+
+/** Resolve public metadata under the installation's grants, then use its existing Runtime action client. */
+export function pluginPageActions(manifest: PluginManifest, context: PluginStartContext, options: PageActionOptions) {
+  return async (request: PageActionRequest): Promise<unknown> => {
+    const reference = checkedReference(request.reference);
+    const own = manifest.actions?.find(action => action.capability_id === reference.capability_id);
+    if (own && reference.provider_id && reference.provider_id !== options.provider)
+      throw new ActionError("actions.forbidden", "Action does not belong to this plugin", { text_key: "common.error.forbidden" });
+    if (!options.actions) throw new ActionError("actions.unavailable", "Plugin action service is unavailable", { text_key: "common.error.unavailable" });
+    const check = (_reference?: ActionReference, permissions: readonly string[] = []) => {
+      request.assertCurrent();
+      for (const permission of permissions) context.requireGrant(permission);
+    };
+    const roleRefs: ActionReference[] = own?.action.required_roles?.length
+      ? (await options.client.discover({ actor_id: options.caller.actor_id, project_id: request.project_id, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)), audience: "user", principal: { kind: "plugin", plugin_uuid: options.caller.plugin_id }, signal: request.signal }))
+        .filter(candidate => own.action.required_roles!.some(role => candidate.action.input_type === role.input_type && candidate.action.output_type === role.output_type))
+        .map(candidate => ({ capability_id: candidate.capability_id, provider_id: candidate.provider.provider_id }))
+      : [];
+    const caller: ActionCallContext = { actor_id: options.caller.actor_id, project_id: request.project_id, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)),
+      // The page is the plugin's own script, so the Host cannot prove a person clicked: the principal is always the plugin (113 W1-e).
+      // Calling its own action keeps the person's audience (what the action is offered to); another plugin's is a plugin call (P3).
+      audience: own ? "user" : "plugin", principal: { kind: "plugin", plugin_uuid: options.caller.plugin_id }, signal: request.signal, locale: activeLocale() ?? undefined,
+      ...(!own ? { host_plugin: routedPluginCaller(options.caller, request.project_id), plugin_install_id: context.install_id } : {}),
+      // Another provider's action is the permission service's answer for this plugin (batch 113 P 0a). Finding it names no list: an entry with
+      // no provider matches only the Host's own (system) providers; the call below is pinned to the exact provider found.
+      ...(own ? { allowed_actions: [{ ...reference, provider_id: options.provider }, ...(own.action.required_actions ?? []), ...roleRefs] } : {}),
+      validate_authority: async () => { await request.beforeEffect(); check(); }, assert_authority_current: check };
+    await request.beforeEffect();
+    const view = await pluginActionView(options.client, caller, { ...reference, ...(own ? { provider_id: options.provider } : {}) });
+    await request.beforeEffect();
+    check(undefined, own ? view.action.permissions : []);
+    if (request.mode === "availability") return view.availability;
+    // The page's call of this installation's own action is the person's, as it is on the plugin's own routes: what the action then
+    // reaches through its directory is checked against the person, never against the page. Only for an installation the person granted
+    // `actions:delegate` (user decision 2026-11-14, S-43); any other page keeps running with the installation's grants alone.
+    const person = own && request.person && declaresActionDelegation(manifest) && pluginHoldsNow(context, ACTIONS_DELEGATE_PERMISSION)
+      ? await request.person() : undefined;
+    if (person) { await request.beforeEffect(); check(undefined, view.action.permissions); }
+    const pageControl = pluginRouteControl(request.signal, options.caller.assertActive, request.assertCurrent);
+    const route = projectRouteControl({ ...pageControl, beforeEffect: async () => {
+      await request.beforeEffect();
+      await pageControl.beforeEffect();
+    } },
+      request.project_id, options.client, request.beforeBackgroundEffect, person, { id: randomUUID() }, { plugin_id: manifest.plugin_uuid, origin_page: request.origin_page });
+    try {
+      const result = await options.actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id,
+        operation: view.operation, action: view.action }, request.input, route.control);
+      await request.beforeEffect(); return result;
+    } finally { route.end(); }
   };
 }

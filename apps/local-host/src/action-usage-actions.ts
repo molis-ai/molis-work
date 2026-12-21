@@ -3,7 +3,7 @@ import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js"
 import { ActionError, actionErrorFromAvailability, bindActionHandler, ACTION_REFERENCE_SCHEMA, ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_TYPE, defineActionUsagesAction,
   type ActionCallContext, type ActionClient, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference, type ActionUsage, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, mcpActionReference, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { grantClientId, grantProjectId, listClientGrants } from "./mcp-client-calls.js";
+import { grantClientId, grantProjectId, listClientGrants } from "./mcp-action-client.js";
 
 interface ReportedActionUsage extends ActionUsage { source: ActionReference; reporter: string }
 export interface ActionUsagesResult { usages: ReportedActionUsage[]; issues: string[] }

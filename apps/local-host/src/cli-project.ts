@@ -7,7 +7,7 @@ import { resolveConfiguredHome } from "./product-home.js";
 import { bindStandaloneReviewActions, catalogManagementProject, catalogManagementProjects, residentManagementActions, reviewOnly } from "./management-action-client.js";
 import {cliAccountUncertain,connectResidentAccount,type ResidentAccountConnection} from "./resident-account-connection.js";
 import {NATIVE_SESSION_FILE} from "./personal-native-session.js";
-import {WEB_CONTROL_TOKEN_RELATIVE_PATH} from "./web-control-token.js";
+import {WEB_CONTROL_TOKEN_RELATIVE_PATH} from "./web-sessions.js";
 import { homeHostUrl } from "./host-endpoint.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { namedDatabasePath, prepareLocalProjectStorage } from "./project-storage.js";

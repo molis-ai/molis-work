@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, type ActionCallContext, type ActionUserAction, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { hasProtectedWebAction } from "./plugin-consent-settings-entry.js";
+import { hasProtectedWebAction } from "./installed-stage-identity.js";
 
 interface CardDecision {
   readonly project_id: string;

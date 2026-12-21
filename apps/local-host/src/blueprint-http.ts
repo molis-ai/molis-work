@@ -4,7 +4,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { blueprintActions as a } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { onBlueprintProgress } from "./blueprint-host.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
+import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { LocalWebComposition } from "./web-composition.js";
@@ -13,7 +13,7 @@ import { readLocalWebBody, refuseLocalWebRequest, sendLocalWebJson, sendLocalWeb
 import { captureWebSessionAuthority, webManagementAuthenticated } from "./web-sessions.js";
 import { installedProjectPlugins, partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { isAvailableInstallState } from "./installed-release.js";
-import { readPartitionReachSync } from "./partition-plugin-reach.js";
+import { readPartitionReachSync } from "./partition-plugin-scope.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { projectTextPacks } from "./ui-text-provider.js";
 import { currentLocale } from "./web-locale.js";

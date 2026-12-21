@@ -1,21 +1,209 @@
-import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginExecutionControl, PluginRouteResponse } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginPlatform } from "./plugin-platform.js";
-import type { PluginRouteRouter, PluginSupervisorState } from "@molis-ai/molis-work-plugin-runtime";
-import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { offerRoutedMaterialLink, offerRoutedNamedSkills, offerRoutedOriginalFile, offerRoutedOriginalInput } from "./plugin-actions-client.js";
-import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { SKILL_SELECTION_SCHEMA } from "@molis-ai/molis-work-contracts/services/skills";
+import { type ActionCallContext, ActionError, type ActionProgressEvent, actionResultSubject, isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import { contributionPolicies, type PluginContribution, type PluginExecutionControl, type PluginManifest, type PluginRouteResponse, type PluginRouteStreamLine, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { InvalidateTopic, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { SKILL_SELECTION_SCHEMA } from "@molis-ai/molis-work-contracts/services/skills";
+import { assertActionInput, type CallDescription, type CallObservation } from "@molis-ai/molis-work-kernel";
+import { ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
+import { type PluginRouteRouter, type PluginSupervisorState, routeRefusal } from "@molis-ai/molis-work-plugin-runtime";
+import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { recordedCallIdField } from "./call-id-response.js";
+import { restoredPlatformRefusal } from "./extension-host/extension-host.js";
 import { offeredOriginalFile } from "./material-original-entry.js";
-import { withPluginInteraction } from "./plugin-interaction-answer.js";
-import { answerPluginRouteStream, ownedRouteRefusal } from "./plugin-route-stream.js";
-import { readLocalWebJson, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { commandFromPluginPage, offerRoutedMaterialLink, offerRoutedNamedSkills, offerRoutedOriginalFile, offerRoutedOriginalInput } from "./plugin-actions-client.js";
+import { withPluginInteraction } from "./plugin-callers.js";
+import type { PluginPageAuthority } from "./plugin-page-authority.js";
+import type { PluginPlatform } from "./plugin-platform.js";
+import { runRefreshAction } from "./refresh-action.js";
 import { runningPluginText } from "./running-plugin-text.js";
-import { localizeActionErrorResponse, localizeWebErrorBody, resolveActionErrorText } from "./ui-error-words.js";
+import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord, resolveActionErrorText } from "./ui-error-words.js";
+import { markMutationResponseFailed, readLocalWebJson, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+
+export function refreshCapability(manifest: PluginManifest, capability: string): boolean {
+  return contributionPolicies(manifest).some(policy => policy.refresh?.action === capability);
+}
+
+export function settledPluginRefresh(pages: PluginPageAuthority, caller: ActionCallContext, action: CallDescription, observation: CallObservation): void {
+  if (!action.plugin || !observation.outcome.ok || observation.aborted) return;
+  const live = pages.refreshOwner(action.plugin.uuid, action.plugin.partition);
+  const definition = live?.manifest.actions?.find(item => item.capability_id === action.capability_id);
+  if (!live || !definition) return;
+  const origin = commandFromPluginPage(caller, action.plugin.uuid)?.origin_page;
+  if (refreshCapability(live.manifest, action.capability_id)) {
+    const input = observation.input as PluginRefreshInput | undefined, output = observation.result as PluginRefreshOutput | undefined;
+    if (output?.changed !== true || !Array.isArray(input?.topics)) return;
+    const target = { topics: output.invalidated_topics ?? input.topics, subjects: input.subjects, revision: output.revision };
+    pages.events.invalidate(live.owner, target, origin, true);
+  } else if (action.operation === "command") {
+    const subject = definition.action.result_subject
+      ? actionResultSubject(definition.action, observation.input, observation.result)?.subject : undefined;
+    pages.events.invalidate(live.owner, {
+      topics: definition.action.invalidates ?? ["self"], ...(subject ? { subjects: [subject] } : {}),
+    }, origin);
+  }
+}
+
+/**
+ * Versions a plugin keeps itself came to a partition, or left it, outside a pin there (another device's, or with an object that moved): what
+ * search holds of its 成果库 is read again. The library itself reads them on its next list.
+ */
+export function keptVersionsChanged(pages: PluginPageAuthority, partitionId: string): void {
+  pages.events.invalidate({ plugin_uuid: ARTIFACTS_PLUGIN_ID, provider_id: ARTIFACTS_PROVIDER_ID, partition_id: partitionId, current: () => true }, { topics: ["search"] });
+}
+
+/** The existing delivery path already matched the subscriber, source, generation and grants. Never broadcast a publisher's subjects. */
+export function refreshOnDelivery(contribution: PluginContribution,
+  manifest: PluginManifest, context: PluginStartContext, partition: string | null, pages?: PluginPageAuthority) {
+  if (!pages) return contribution;
+  const bindings: { topic: InvalidateTopic; policy: PluginRefreshPolicy }[] = contributionPolicies(manifest)
+    .flatMap(({ topic, refresh }) => refresh?.triggers?.length ? [{ topic, policy: refresh }] : []);
+  if (!bindings.length) return contribution;
+  const original = contribution.onEvent;
+  return { ...contribution, async onEvent(event, delivery) {
+    await original?.call(contribution, event, delivery);
+    delivery.beforeEffect();
+    const live = pages.refreshOwner(manifest.plugin_uuid, partition);
+    if (!live) return;
+    const byAction = new Map<string | undefined, Set<InvalidateTopic>>();
+    for (const { topic, policy } of bindings) if (policy.triggers?.includes(event.event_type_id)) {
+      const topics = byAction.get(policy.action) ?? new Set(); topics.add(topic); byAction.set(policy.action, topics);
+    }
+    for (const [capability, topics] of byAction) {
+      delivery.beforeEffect();
+      if (capability === undefined) { pages.events.invalidate(live.owner, { topics: [...topics] }); continue; }
+      const definition = manifest.actions?.find(item => item.capability_id === capability), actions = context.services?.actions;
+      if (!definition || !actions) continue;
+      const input = { trigger: "event" as const, topics: [...topics] };
+      // The subscriber invokes its own registered action, using its delivery authority, just as in its handler.
+      try {
+        await runRefreshAction(live.owner.lifetime.signal, { input, reference: definition, project_id: partition, signal: delivery.signal,
+          assertCurrent: delivery.beforeEffect, beforeEffect: async () => delivery.beforeEffect(), beforeBackgroundEffect: async () => delivery.beforeEffect() },
+        request => actions.invoke(definition, request.input, { signal: request.signal, beforeEffect: request.beforeEffect, assert_authority_current: request.assertCurrent }));
+      } catch { /* The subscriber already processed this event. A failed refresh cannot turn it into a redelivery. */ }
+    }
+  } } satisfies typeof contribution;
+}
+
+/**
+ * Answer a route that declares `stream: "ndjson"`. The plugin only hands progress events; this writes each as a `progress` line
+ * with the fields an event has (whatever else it carried is dropped), honoring socket back-pressure with no artificial line or
+ * byte caps (decision 70), and ends with the one `result` or `error` line, which nothing else writes.
+ * Nothing is written once the response has closed. An `error` line names the call the way a JSON refusal does (`call_id`).
+ * `words` is the reader of the plugin whose route the Host called, when it is one: its refusal may name its own words.
+ */
+export async function answerPluginRouteStream(response: ServerResponse,
+  dispatch: (emit: (event: ActionProgressEvent) => void) => Promise<PluginRouteResponse | null>, _stop?: () => void,
+  words?: () => PluginTextReader | null | undefined): Promise<boolean> {
+  const pending: string[] = [];
+  let draining = false;
+  let drainWaiters: Array<() => void> = [];
+  const resolveDrain = () => {
+    const waiters = drainWaiters;
+    drainWaiters = [];
+    for (const resolve of waiters) resolve();
+  };
+  const onClose = () => {
+    pending.length = 0;
+    draining = false;
+    resolveDrain();
+  };
+  response.once("close", onClose);
+  const flush = () => {
+    draining = false;
+    while (pending.length > 0 && !response.destroyed && !response.writableEnded) {
+      const chunk = pending.shift()!;
+      if (!response.write(chunk)) {
+        draining = true;
+        response.once("drain", flush);
+        return;
+      }
+    }
+    if (response.destroyed || response.writableEnded) pending.length = 0;
+    resolveDrain();
+  };
+  const enqueue = (text: string) => {
+    if (response.destroyed || response.writableEnded) return;
+    if (draining) { pending.push(text); return; }
+    if (!response.write(text)) {
+      draining = true;
+      response.once("drain", flush);
+    }
+  };
+  const waitDrained = async () => {
+    if (!draining || response.destroyed || response.writableEnded) return;
+    await new Promise<void>(resolve => { drainWaiters.push(resolve); });
+  };
+  const write = (line: PluginRouteStreamLine): string => {
+    const text = JSON.stringify(line) + "\n";
+    enqueue(text);
+    return text;
+  };
+  const emit = (event: ActionProgressEvent) => {
+    const text = JSON.stringify({ type: "progress", stage: event.stage, progress: event.progress,
+      ...(event.text_delta !== undefined ? { text_delta: event.text_delta } : {}) }) + "\n";
+    enqueue(text);
+  };
+  response.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+  response.flushHeaders();
+  try {
+    const result = await dispatch(emit);
+    await waitDrained();
+    if (!result) {
+      markMutationResponseFailed(response);
+      write(errorLine(new ActionError("actions.missing", "Streamed plugin route not found", { text_key: "common.error.endpoint-not-found" })));
+    } else if (result.status >= 200 && result.status < 300) {
+      write({ type: "result", result: withPluginInteraction(result.body) });
+    } else {
+      markMutationResponseFailed(response);
+      write(refusalLine(result, words?.()));
+    }
+    await waitDrained();
+  } catch (error) {
+    markMutationResponseFailed(response);
+    await waitDrained();
+    write(errorLine(error));
+    await waitDrained();
+  } finally {
+    response.off("close", onClose);
+    response.off("drain", flush);
+    pending.length = 0;
+    // Always end the response (even if the client disconnected mid-stream) so 2xx commits settle their mutation key as complete while failed streams stay released via markMutationResponseFailed.
+    if (!response.writableEnded) response.end();
+  }
+  return true;
+}
+
+function formatStreamErrorLine(status: number, localized: unknown): PluginRouteStreamLine {
+  const body = (localized ?? {}) as { code?: unknown; error?: unknown; details?: unknown; recovery?: unknown };
+  return { type: "error", status, code: typeof body.code === "string" ? body.code : "actions.execution_failed",
+    error: typeof body.error === "string" ? body.error : readErrorWord("common.error.internal"), ...recordedCallIdField(),
+    ...(isActionRecovery(body.recovery) ? { recovery: body.recovery } : {}),
+    ...(body.details && typeof body.details === "object" ? { details: body.details as Readonly<Record<string, unknown>> } : {}) };
+}
+
+function errorLine(error: unknown): PluginRouteStreamLine {
+  const refusal = localizeActionErrorResponse(error);
+  return formatStreamErrorLine(refusal.status, refusal.body);
+}
+
+/**
+ * The refusal a route's answer stands for when it is not the plugin's own words: the router's own, one the Host knows the owner of that the
+ * handler let through (`routeRefusal`), or a Host refusal a plugin's process handed back as it was given (`restoredPlatformRefusal`). It
+ * reads as its owner raised it; any other answer is the plugin's, read only in the words it may name.
+ */
+export function ownedRouteRefusal(result: PluginRouteResponse): unknown {
+  return routeRefusal(result) ?? restoredPlatformRefusal(result.body);
+}
+
+/** The same fields a JSON route's refusal carries, as one line. Its `call_id` is the Host's recorded number, never one the plugin's body names. */
+function refusalLine(result: PluginRouteResponse, reader?: PluginTextReader | null): PluginRouteStreamLine {
+  const owned = ownedRouteRefusal(result);
+  if (owned) return errorLine(owned);
+  return formatStreamErrorLine(result.status, localizeWebErrorBody(result.status, result.body, undefined, reader));
+}
 
 /** Host lifecycle entries are never provided by a plugin page, even if its Manifest reuses one of these paths. */
 export const PLUGIN_MANAGEMENT_OPERATIONS = new Set(["retry", "enable", "disable", "uninstall", "restart", "release-quarantine", "upgrade"]);
@@ -238,4 +426,3 @@ export async function answerPluginRoute(target: RoutedInstallation, request: Inc
   }
   return true;
 }
-

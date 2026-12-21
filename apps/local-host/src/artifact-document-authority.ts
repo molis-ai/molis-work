@@ -4,7 +4,7 @@ import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-ide
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { pluginArtifactErrors } from "@molis-ai/molis-work-module-artifacts";
 import { assertIssuedArtifactReader } from "./plugin-callers.js";
-import { setOffByPluginPage } from "./plugin-page-commands.js";
+import { setOffByPluginPage } from "./plugin-callers.js";
 import type { ProjectVersionStores } from "./project-version-stores.js";
 
 /**

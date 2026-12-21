@@ -4,7 +4,7 @@ import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contrac
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { retentionActions } from "@molis-ai/molis-work-service-observation";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
+import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";

@@ -7,7 +7,7 @@ import { withObservationSource } from "@molis-ai/molis-work-service-observation"
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
-import { matchingActions } from "./local-host-types.js";
+import { matchingActions } from "./local-host-project-line.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { repeatingFailure } from "./host-log.js";
 

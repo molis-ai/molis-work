@@ -8,7 +8,7 @@ import { authorizationOwnerTitles } from "./authorization-action-owners.js";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { commandSandbox, commandTierCall, type CommandTier } from "./command-tier-entry.js";
 import { invokeAuthorizationManagement, type AuthorizationManagementPorts } from "./authorization-management.js";
-import type { WebRequestContext } from "./web-route-table.js";
+import type { WebRequestContext } from "./web-routing.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";

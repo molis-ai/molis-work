@@ -1,16 +1,30 @@
-import { ActionError, bindActionHandler, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { cliText } from "@molis-ai/molis-work-app-cli";
+import { type ActionAvailability, type ActionDefinition, ActionError, type ActionHandlerBinding, type ActionReference, bindActionHandler, type InferActionInput, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type RestorablePlugin, type PluginInstalledView, type PluginUninstallResult, type ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE } from "./local-provider-permissions.js";
-export { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE };
+import { PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type PluginInstalledView, type PluginUninstallResult, type ProjectPluginInstalledView, type RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SKILL_INSTALL_PREVIEW_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, skillAuthoringActions, skillImportActions, type SkillFieldsProposal } from "@molis-ai/molis-work-contracts/services/skills";
-import { confirmInput, disableInput, enableInput, noInput, previewInput, repairInput, restoreInput, uninstallInput, uninstallTarget } from "./plugin-install-action-schema.js";
-import { pluginPermissionSettingsDoor } from "./settings-entry-doors.js";
-import type { BundledPluginList, PluginInstallConfirmResult, PluginInstallPreviewResult, PluginInstallService } from "./plugin-install-service.js";
-import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { saveOwnSkill, type SkillAuthoringService } from "./skill-authoring.js";
+import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import type { SkillCaseStore } from "./agent-definitions/skill-settings.js";
+import { projectOrNull } from "./catalog-lookup.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
+import { confirmInput, disableInput, enableInput, noInput, previewInput, repairInput, restoreInput, uninstallInput, uninstallTarget } from "./installed-plugin-consent-actions.js";
+import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
+import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE } from "./local-provider-permissions.js";
+import { localWebActionContext } from "./local-web-actions.js";
+import type { BundledPluginList, PluginInstallConfirmResult, PluginInstallPreviewResult, PluginInstallService } from "./plugin-install-service.js";
+import { resolveConfiguredHome } from "./product-home.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import { cliAccountUncertain, connectResidentAccount } from "./resident-account-connection.js";
+import { postToResidentHost, RESIDENT_HOST_URL_ENV, residentHostAddress, residentHostOrigin } from "./resident-host-request.js";
+import { pluginPermissionSettingsDoor } from "./settings-entry-doors.js";
+import { saveOwnSkill, type SkillAuthoringService } from "./skill-authoring.js";
 import type { SkillImportService } from "./skill-import.js";
+import { requestAbortSignal, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
+import type { LocalWebCatalogRunner } from "./web-project-settings.js";
+
+export { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE };
 
 // Installing a plugin from a package, as the person's own act (ac-trust T2, specs/archive/repository-anti-corruption/slices/ac-trust-install.md
 // §3.1, S-84). The audience is `user` and the writing handlers want the protected entry's `user_action`, so an Agent, MCP, a workflow
@@ -243,4 +257,73 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
         availability: () => authoring.draftAvailability() },
     ] : [],
   ];
+}
+
+export interface LocalPluginInstallInput {
+  /** The package, read from its file or made from a source directory by the command. */
+  bundle: unknown;
+  project_id: string;
+  home?: string;
+}
+
+/**
+ * Installing a package is asked of this Home's resident Host and of no one else: it is the process that runs the Home's plugins and the
+ * only one that may write their installations. When nothing answers, or the answer is lost, the command stops; it never installs in its
+ * own process; a lost answer is checked by running it again (the same package already installed is not installed twice).
+ */
+export async function runLocalPluginInstall(input: LocalPluginInstallInput): Promise<Record<string, unknown>> {
+  const home = input.home ?? resolveConfiguredHome();
+  const address = residentHostAddress(home);
+  const connection = await connectResidentAccount(home, address, cliAccountUncertain);
+  const homeId = actionGatewayHomeId(connection.homeDirectory);
+  const answer = await postToResidentHost({ origin: residentHostOrigin(address), homeDirectory: connection.homeDirectory,
+    controlToken: connection.controlToken, homeId, path: ACTION_GATEWAY_PATH,
+    uncertain: stage => cliText(stage === "interrupted" ? "workbench.cli.plugin-install-interrupted" : "workbench.cli.plugin-install-incomplete"),
+    body: { operation: "plugin.install", home_id: homeId, project_id: input.project_id, bundle: input.bundle } });
+  if (!answer) throw new ActionError("actions.service_unavailable", "Resident service did not answer the plugin install request", { text_key: "workbench.plugin-install.error.service-unavailable", text_args: { address, variable: RESIDENT_HOST_URL_ENV } });
+  if (!answer.ok) throw actionErrorFromResponse(answer.status, answer.body);
+  return answer.body;
+}
+
+const ref = (action: { capability_id: string }): ActionReference => ({ capability_id: action.capability_id });
+
+/**
+ * The command line's way to install a package: the person's own act at this computer, made to the resident Host (the one process
+ * that runs this Home's plugins), never in the command's own process. It is the same two actions the interface uses, in one call: the
+ * Host previews and confirms what it previewed, so what was confirmed is what was checked (the command is the person's own act).
+ The gateway's `plugin.install`, reached only after the resident service's Origin/token/one-time-key gate.
+ */
+export async function servePluginInstall(request: IncomingMessage, response: ServerResponse, body: Record<string, unknown>, home: string,
+  host: MolisWorkLocalHost, withCatalog: LocalWebCatalogRunner, accountCurrent?: () => void): Promise<void> {
+  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Plugin install request disconnected", { text_key: "common.error.cancelled" }));
+  try {
+    const fields = ["operation", "home_id", "project_id", "bundle"];
+    if (Object.keys(body).some(key => !fields.includes(key))
+      || typeof body.project_id !== "string" || !body.project_id.trim() || typeof body.bundle !== "object" || body.bundle === null) {
+      throw new ActionError("actions.input_invalid", "Invalid plugin installation request", { text_key: "common.error.invalid" });
+    }
+    if (body.home_id !== actionGatewayHomeId(home)) throw new ActionError("actions.home_mismatch", "Plugin install request belongs to another Home", { text_key: "common.error.forbidden" });
+    const projectId = body.project_id;
+    const project = await withCatalog({ homeDirectory: home }, catalog => projectOrNull(catalog, projectId));
+    if (!project) throw new ActionError("actions.scope_mismatch", "Install project not found in this Home", { text_key: "workbench.plugin-slots.error.project-not-found" });
+    const reference = molisWorkHostProjectReference({ projectId, databasePath: project.database_path });
+    const client = host.actionClient(reference, false);
+    // The person at this computer, by the command they ran: the Host fixes who acts and where it came from. One context serves the
+    // whole call (N42); the steps differ only in the provenance stamped on each, and every call still checks the authority it holds.
+    const context = await localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS, disconnected.signal, { assertCurrent: accountCurrent });
+    const person = (step: string) => ({ ...context,
+      user_action: { source: "management" as const, conversation_ref: `management:${reference.project_id}`, message_ref: `management:plugin-install:${step}` } });
+    const preview = await client.invoke(person("preview"), ref(pluginInstallActions.preview), { bundle: body.bundle }) as PluginInstallPreviewResult;
+    if (preview.already_installed_here) {
+      sendJson(response, 200, { preview, installed: { plugin_id: preview.preview.plugin_id } });
+      return;
+    }
+    if (preview.auth_pins?.length && !preview.already_installed) {
+      throw new ActionError("plugin.consent_required", "Connector authorization origins require approval in the workbench", { text_key: "workbench.plugin-install.error.confirm-addresses" });
+    }
+    const installed = await client.invoke(person("confirm"), ref(pluginInstallActions.confirm),
+      { preview_id: preview.preview_id, consent: true });
+    sendJson(response, 200, { preview, installed });
+  } catch (error) { if (!response.destroyed) sendLocalWebRefusal(response, error); }
+  finally { disconnected.dispose(); }
 }

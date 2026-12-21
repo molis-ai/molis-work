@@ -5,12 +5,12 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { kitCatalogActions } from "@molis-ai/molis-work-contracts/services/kit";
 import { promptOverrideActions } from "./agent-definitions/kit-report.js";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
+import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { localizeActionErrorResponse } from "./ui-error-words.js";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { PLUGIN_INSTALL_PROVIDER_ID } from "./plugin-install-actions.js";
-import { pluginPackageExport } from "./plugin-package-export.js";
+import { pluginPackageExport } from "./plugin-install-composition.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 

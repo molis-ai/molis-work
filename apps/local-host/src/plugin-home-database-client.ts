@@ -9,7 +9,7 @@ import {
   type PartitionLibrary, type SqliteDatabase,
 } from "@molis-ai/molis-work-storage";
 import { pluginSyncLibraryManifest, pluginSyncBusinessRecord, pluginSyncDatabaseDeclaration, pluginSyncTriggers, bindPluginSyncProject } from './plugin-sync-database.js';
-import { pluginSyncForVerifiedLibrary } from './plugin-sync-verified-library.js';
+import { pluginSyncForVerifiedLibrary } from './plugin-fixed-versions.js';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import type {
   PluginDatabase, PluginDatabaseDeclaration, PluginManifest,
@@ -19,7 +19,7 @@ import type { ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-
 import { decisionOwnerMatches, projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { assertPluginReadCurrent, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginDatabaseClient } from "./plugin-database-client.js";
-import { projectJournalBinding } from "./plugin-project-journal.js";
+import { projectJournalBinding } from "./plugin-database-client.js";
 import { readPluginApprovalOutcomeRecord } from "./project-approval-sync-links.js";
 import { persistProjectReview, prepareProjectReview, recordConsumedDecision } from "./project-review-commit.js";
 import type { PartitionPluginScope } from "./partition-plugin-scope.js";

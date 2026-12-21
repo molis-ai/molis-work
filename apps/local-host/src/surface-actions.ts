@@ -17,11 +17,10 @@ import { createHomeLayouts, createSurfaceCorrections, surfaceCandidates, Surface
 import { hostLog } from "./host-log.js";
 import type { PlacementHost } from "./placement-actions.js";
 import { isMcpToolCapability } from "./local-provider-permissions.js";
-import { installedPluginEntries } from "./plugin-installation-directory.js";
+import { installedPluginEntries } from "./installed-stage-identity.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import { projectPluginPlatform, runningProjectPluginState } from "./project-plugin-state.js";
-import { objectStageLocation, surfaceHomeDirectory, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
-import { surfaceSampleFor, retainSurfaceDirectory } from "./surface-read-sample.js";
+import { objectStageLocation, retainSurfaceDirectory, surfaceHomeDirectory, surfaceSampleFor, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 interface SurfaceHostPorts {

@@ -24,7 +24,7 @@ import { recordBuildMemberPermissions } from "../apps/local-host/dist/permission
 import { projectMembership } from "../apps/local-host/dist/project-action-availability.js";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { inPluginChangeRound, pluginChanged } from "../apps/local-host/dist/plugin-manifest-changes.js";
+import { inPluginChangeRound, pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 

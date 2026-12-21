@@ -135,7 +135,7 @@ test("W5-01-CODING-32 UPP-37 Coding declares its background tasks as a read-only
   assert.ok(!(declared.action.permissions as readonly string[]).includes("model:invoke"));
   // The Host no longer opens Coding's tables for the Home: the reader is not part of what the package gives out.
   for (const name of ["listCodingBackgroundSessions", "holdsCodingSessions", "CodingSqliteDatabase"]) assert.ok(!(name in codingPackage), `${name} is no longer exported`);
-  for (const file of ["web-catalog.ts", "web-catalog-routes.ts", "web-catalog-settings.ts"]) assert.doesNotMatch(source(`apps/local-host/src/${file}`), /listCodingBackgroundSessions|holdsCodingSessions|codingBackgroundTasks|coding-background-tasks/, file);
+  for (const file of ["web-catalog.ts", "web-catalog-settings.ts"]) assert.doesNotMatch(source(`apps/local-host/src/${file}`), /listCodingBackgroundSessions|holdsCodingSessions|codingBackgroundTasks|coding-background-tasks/, file);
 });
 
 test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or waiting in every partition, newest first, from the overview rows Coding writes; the stop route (W5-01-CODING-35) stays in the project and the English (W5-01-CODING-50) follows", { timeout: 60_000 }, async t => {

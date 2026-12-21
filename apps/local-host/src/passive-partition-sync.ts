@@ -1,9 +1,9 @@
 import { declaredSyncBinding, servesSyncCollection } from './declared-plugin-sync.js';
 import type { PartitionLibrary } from '@molis-ai/molis-work-storage';
 import { syncOwnerConnection } from './sync-owner-connections.js';
-import { passiveSyncLibraryRevision } from './plugin-sync-library.js';
+import { passiveSyncLibraryRevision } from './plugin-sync-database.js';
 import { passiveSyncRevisions } from './sync-status-revision.js';
-import { pluginSyncAuthority } from './plugin-sync-authority.js';
+import { pluginSyncAuthority } from './plugin-sync-database.js';
 import { createSyncConflictIndex } from '@molis-ai/molis-work-plugin-sdk';
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginSyncBinding, PluginSyncCollection } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -12,10 +12,10 @@ import { type RuntimeSyncCollection } from "@molis-ai/molis-work-module-sync-rep
 import { partitionPluginScope } from "./partition-plugin-scope.js";
 import type { PartitionPluginHost } from "./partition-plugin-host.js";
 import { openPartitionPluginDatabase } from "./plugin-home-database-client.js";
-import { pluginDueFor } from "./plugin-partition-services.js";
-import { pluginOwnerFilesFor } from "./plugin-sandbox-owner-files.js";
+import { pluginDueFor } from "./partition-platform-services.js";
+import { pluginOwnerFilesFor } from "./plugin-owner-files.js";
 import { fixedVersionsCollection, keepsFixedVersions } from "./plugin-sync-database.js";
-import { fixedVersionsBinding } from "./plugin-sync-fixed-versions.js";
+import { fixedVersionsBinding } from "./plugin-fixed-versions.js";
 
 type PassiveOwner = NonNullable<ReturnType<PartitionPluginHost["syncOwner"]>>;
 type VersionOwner = Pick<PassiveOwner, "installId" | "record"> & { manifest: PassiveOwner["definition"]["manifest"] };

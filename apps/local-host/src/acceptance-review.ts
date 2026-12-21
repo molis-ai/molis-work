@@ -11,7 +11,7 @@ import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { acceptanceSubjectOf, type AssistantLineAcceptance } from "./assistant/assistant-line-actions.js";
 import type { StoredWork } from "./assistant/assistant-store.js";
 import { decideProjectReview, readProjectReview, type ProtectedReviewEntry, type ReadReviewEntry } from "./project-review-commands.js";
-import { hasProtectedWebAction } from "./plugin-consent-settings-entry.js";
+import { hasProtectedWebAction } from "./installed-stage-identity.js";
 import { projectReviewPerson } from "./project-review-entry.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";

@@ -1,7 +1,7 @@
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReferenceKindsFor } from "@molis-ai/molis-work-service-agent-host";
 import { projectReferenceKinds } from "./agent-question-surfaces.js";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
+import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";

@@ -1,11 +1,11 @@
-import { createHash, randomBytes } from "node:crypto";
 import { constants as bufferConstants } from "node:buffer";
-import { constants } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { constants, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { lstat, mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
-import { validRepoPath } from "./plugin-vcs-arguments.js";
-import { vcsErrors } from "./plugin-vcs-errors.js";
+import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { validRepoPath, vcsErrors } from "./plugin-vcs-arguments.js";
 
 /**
  * The file-system side of `services.vcs` (S-git-plugin-command-scope ④⑤⑨, S-11): which repository a directory is, the derived area of an
@@ -342,4 +342,52 @@ export async function replaceIndex(indexFile: string, bytes: Buffer, expected: s
     // Only a lock this call made is removed: another process's lock stays where it is.
     if (created && !renamed) await unlink(lockPath).catch(() => undefined);
   }
+}
+
+/**
+ * The derived directories plugins allocated under an output (git-plugin-contract-design §2(c) 「派生目录」), as the Agent Host reads them:
+ * where a round may run besides the output itself, replacing the Host's own Git worktree listing (batch 109-2).
+ *
+ * There is no table: the registry is the directory tree `<output parent>/.molis-work-writers/<hash(root)>/<install-key>/<name>`. An
+ * installation that is stopped or removed keeps its directories (UPP-03, S-82) but none of them is a place to run until it is added back;
+ * a directory of an installation no longer on record is never claimed. `vcs.allocate` (`plugin-vcs-service.ts`) makes them with the same
+ * names: both take them from `derivedNamespace` in `plugin-vcs-files.ts`.
+ */
+
+/** Installation states whose derived directories are not places to run: stopped, removed, or held back by the platform. */
+const NOT_RUNNABLE: ReadonlySet<PluginInstanceRecord["state"]> = new Set(["disabled", "uninstalled", "quarantined"]);
+
+export interface DerivedDirectory {
+  readonly install_id: string;
+  /** The name the installation allocated it under; what a round names as its worktree. */
+  readonly worktree_id: string;
+  readonly canonical_path: string;
+}
+
+/**
+ * The derived directories of this output that are places to run now: each a real directory (no link anywhere on the way) of an
+ * installation on record and not stopped or removed. Unreadable folders answer none, never an error: no directory is a place to run.
+ */
+export function readDerivedDirectories(outputPath: string, installs: readonly Pick<PluginInstanceRecord, "install_id" | "state">[]): readonly DerivedDirectory[] {
+  const found: DerivedDirectory[] = [];
+  for (const install of installs) {
+    if (NOT_RUNNABLE.has(install.state)) continue;
+    const own = derivedNamespace(path.resolve(outputPath), install.install_id);
+    if (!plainDirectory(own)) continue;
+    let names: string[];
+    try { names = readdirSync(own); } catch { continue; }
+    for (const name of names.sort()) {
+      const directory = path.join(own, name);
+      if (plainDirectory(directory)) found.push({ install_id: install.install_id, worktree_id: name, canonical_path: directory });
+    }
+  }
+  return found;
+}
+
+/** A directory reached without following any link: its real path is the path itself. */
+function plainDirectory(directory: string): boolean {
+  try {
+    if (!lstatSync(directory).isDirectory()) return false;
+    return realpathSync.native(directory) === directory;
+  } catch { return false; }
 }

@@ -7,7 +7,7 @@ test('the room protocol and runtime have no dependency on the document plugin or
     'packages/contracts/src/platform/realtime.ts', 'packages/contracts/src/platform/ui.ts',
     'packages/contracts/src/platform/plugin-core-specs.ts', 'packages/plugin-sdk/src/realtime-room.ts',
     'apps/workbench/src/browser/plugin-frame/streams.ts', 'apps/workbench/src/browser/plugin-frame/child.ts',
-    'apps/local-host/src/plugin-realtime.ts', 'apps/local-host/src/plugin-page-http.ts',
+    'apps/local-host/src/plugin-stage-data-http.ts', 'apps/local-host/src/plugin-page-http.ts',
     'apps/local-host/src/plugin-page-authority.ts', 'apps/local-host/src/team-realtime-socket.ts',
     'apps/sync-worker/src/realtime-worker.mjs', 'server/src/realtime/room.mjs',
   ];

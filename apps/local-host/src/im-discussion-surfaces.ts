@@ -7,10 +7,10 @@ import { discussionSurfaceRequest } from "./surface-project-read.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import { confirmPositionOffer, positionOfferScope } from "./surface-position-http.js";
+import { confirmPositionOffer, positionOfferScope } from "./surface-home-http.js";
 import { positionOfferIntent, takePositionOffer, withPositionOfferWindow } from "./surface-position-offers.js";
-import { needsPositionWindow } from "./surface-placement.js";
-import { positionCorrection, positionRecovery } from "./surface-position-correction.js";
+import { needsPositionWindow } from "./surface-position-offers.js";
+import { positionCorrection, positionRecovery } from "./surface-position-offers.js";
 
 export type DiscussionProjectLookup = (id: string) => Promise<{ id: string; title: string; reference?: LocalHostProjectReference } | null>;
 type Parts = { message_id: string; part: "message" | "quote" | "share"; expanded?: true };

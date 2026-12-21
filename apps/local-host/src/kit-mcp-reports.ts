@@ -9,7 +9,7 @@ import { readConnectorMcpSeen, type ConnectorMcpListingChange } from "./connecto
 import { PRODUCT_VERSION } from "./product-version.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { kitPluginWords, scopeInstallations, type ScopeInstallation } from "./scope-installations.js";
-import { grantClientId, listClientGrants } from "./mcp-client-calls.js";
+import { grantClientId, listClientGrants } from "./mcp-action-client.js";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";

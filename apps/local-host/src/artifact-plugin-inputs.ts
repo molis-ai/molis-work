@@ -3,7 +3,7 @@ import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modul
 import { isPluginWiringError, portTypeKey } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ArtifactPluginInput } from "@molis-ai/molis-work-module-artifacts";
 import type { PluginPlatform } from "./plugin-platform.js";
-import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
+import { bindDeclaredDefaults } from "./plugin-platform.js";
 
 /** The enabled plugins' input ports that take this version's type, and what each reads now (artifact-positioning, 2026-10-04). */
 export function artifactPluginInputs(platforms: readonly PluginPlatform[], artifact: ArtifactVersionRecord): ArtifactPluginInput[] {

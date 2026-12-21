@@ -1,7 +1,7 @@
 import { homeKey } from "@molis-ai/molis-work-storage";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ProjectDeletionRecord } from "@molis-ai/molis-work-contracts/modules/projects";
-import { pluginManifestRevision } from "./plugin-manifest-changes.js";
+import { pluginManifestRevision } from "./partition-plugin-scope.js";
 import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
 
 export { ProjectDeletedDeferred };

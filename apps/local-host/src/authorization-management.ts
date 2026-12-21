@@ -10,7 +10,7 @@ import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { AssistantStore } from "./assistant/assistant-store.js";
 import { capability, mcpActionReference, type PermissionGrantRecord } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { grantClientId, grantProjectId, listClientGrants } from "./mcp-client-calls.js";
+import { grantClientId, grantProjectId, listClientGrants } from "./mcp-action-client.js";
 import { assistantPolicyEntry, authorizationOwnerTitles, mcpAuthorization, readAssistantPolicy, readMcpAuthorization } from "./authorization-action-owners.js";
 import { listedWorkAuthorizations, readWorkAuthorization } from "./authorization-delegations.js";
 import { uninstalledPluginAuthorization, uninstalledPluginAuthorizations } from "./authorization-uninstalled-plugins.js";

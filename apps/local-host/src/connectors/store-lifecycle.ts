@@ -7,7 +7,7 @@ import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { personalSpacePluginAllowed } from "@molis-ai/molis-work-service-permissions";
 import { type HomeTables, SQLITE_BUSY_TIMEOUT_MS, type SqliteBaseline, createFileSecretStore, homeKey, idempotentSqliteSchema, registerHomeTables, runWithMolisWorkHome, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, isMcpToolCapability } from "../local-provider-permissions.js";
-import { setOffByPluginPage } from "../plugin-page-commands.js";
+import { setOffByPluginPage } from "../plugin-callers.js";
 import { CONNECTOR_CONNECTIONS_SCHEMA, CONNECTOR_PROTOCOLS_SCHEMA, type ConnectorBindingKey, type ConnectorConnectionSecrets, ConnectorConnectionStore, type ConnectorProtocolConfiguration, ConnectorProtocolStore, type ConnectorsDatabase, forgetPluginBindings, hasPluginBindings } from "./store-connections.js";
 
 /** Latest technical facts, not configuration, grants, request bodies or business results. */

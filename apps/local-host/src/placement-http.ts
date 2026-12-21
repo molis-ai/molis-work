@@ -1,4 +1,4 @@
-import { pluginRouteControl } from "./plugin-route-control.js";
+import { pluginRouteControl } from "./plugin-actions-client.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";

@@ -1,4 +1,4 @@
-import { inPluginChangeRound } from "../apps/local-host/dist/plugin-manifest-changes.js";
+import { inPluginChangeRound } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { resolvePrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { MATERIALS_NOTICE, sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";

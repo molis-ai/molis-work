@@ -7,7 +7,7 @@ import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform
 import { ARTIFACTS_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
 import { FIXED_VERSIONS_TABLE, fixedVersionRows, openHomeSqliteFile, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { readPartitionReachSync } from "./partition-plugin-reach.js";
+import { readPartitionReachSync } from "./partition-plugin-scope.js";
 import { effectivePluginManifests, partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { hostLog } from "./host-log.js";
 import { assertOwnPartitionFile } from "./partition-plugin-scope.js";

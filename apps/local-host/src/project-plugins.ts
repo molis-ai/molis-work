@@ -5,14 +5,14 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginPlatform, type PluginPlatform, type PluginPlatformEntry } from "./plugin-platform.js";
-import { closePlugin, supervisedInstall } from "./plugin-platform-close.js";
+import { closePlugin, supervisedInstall } from "./plugin-platform.js";
 import { noteProjectOpened, noteProjectReleased } from "./running-project-platforms.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { PartitionPrivateStorage } from "./partition-private-storage.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { consentRevision } from "./consent-revision.js";
-import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
+import { bindDeclaredDefaults } from "./plugin-platform.js";
 import { afterTransaction } from "@molis-ai/molis-work-module-artifacts";
 import { hostLog } from "./host-log.js";
 import { resolveActionErrorText } from "./ui-error-words.js";
@@ -31,7 +31,7 @@ import { resolveConfiguredHome } from "./product-home.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { isPreinstalledRecord, PREINSTALLED_PACKAGES } from "./preinstalled-packages.js";
 import { ensurePreinstalled } from "./preinstall-reconcile.js";
-import { standaloneInstalledEntries } from "./partition-installed-entries.js";
+import { standaloneInstalledEntries } from "./partition-plugin-assembly.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 
 export interface ProjectPluginPorts {

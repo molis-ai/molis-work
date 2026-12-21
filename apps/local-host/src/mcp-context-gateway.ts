@@ -1,26 +1,200 @@
+import { realpathSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isAbsolute } from "node:path";
+import { createMcpContextPresenter, createMcpRuntimeContextHandlers, isRuntimeContextMcpTool, type McpResumeSection, type McpRuntimeContextPorts, type McpToolCallContext } from "@molis-ai/molis-work-app-mcp";
+import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
+import { ActionError, bindActionClient, isResumeSummaryAction, type ActionCallContext, type ActionReference, type BoundActionClient, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { MolisWorkRuntimeConnection, MolisWorkRuntimeContextHost, RuntimeProjectApplicationApi, RuntimeProjectConnectionState } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { isRuntimeContextMcpTool } from "@molis-ai/molis-work-app-mcp";
-import { ActionError, bindActionClient, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { RuntimeProjectApplicationApi, RuntimeProjectConnectionState } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { withCallId } from "@molis-ai/molis-work-kernel";
-import { actionGatewayHomeId } from "./action-gateway.js";
-import { closedRecord, readContextMetadata, readProtocolContext, type ContextCacheUpdate } from "./mcp-context-envelope.js";
-import { localMcpContextTools, lookupContextTool } from "./mcp-context-tools.js";
-import { requireMcpRuntimeContextHost } from "./mcp-authority.js";
-import { runtimeConnectionIdentity } from "./mcp-event-identity.js";
-import { authorizeMcpActions } from "./mcp-action-client.js";
-import { assertMcpStartInput } from "./mcp-start-preflight.js";
-import { RuntimeProjectConnection } from "./runtime-project-connection.js";
-import { createRuntimePanelSessionLinker } from "./runtime-panel-session.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
-import { molisWorkHostProjectReference } from "./host-project-reference.js";
-import { ProjectDeletionService, type ProjectDeletionPorts } from "./project-deletion-service.js";
-import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { requestAbortSignal, sendLocalGatewayJson as sendLocalWebJson, writeLocalJson } from "./web-http.js";
+import { currentCallId, markCallRecorded, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
+import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
+import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import { homeHostUrl } from "./host-endpoint.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
+import { authorizeMcpActions, requirePersonalConfirmation } from "./mcp-action-client.js";
+import { assertMcpStartInput, requireMcpRuntimeContextHost, runtimeConnectionIdentity } from "./mcp-authority.js";
+import { createPresentationError, mcpFailureWords } from "./mcp-request-lifetime.js";
+import { resolveConfiguredHome } from "./product-home.js";
+import { ProjectDeletionService, type ProjectDeletionPorts } from "./project-deletion-service.js";
+import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import { modelUncertainDelivery, postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
+import { createRuntimePanelSessionLinker } from "./runtime-panel-session.js";
+import { RuntimeProjectConnection } from "./runtime-project-connection.js";
 import { gatewayActionErrorResponse, type GatewayActionErrorOptions } from "./ui-error-words.js";
 import { lastUsedLocale } from "./ui-locale-memory.js";
+import { requestAbortSignal, sendLocalGatewayJson as sendLocalWebJson, writeLocalJson } from "./web-http.js";
+import type { LocalWebCatalogRunner } from "./web-project-settings.js";
+
+export type ContextCacheUpdate = { kind: "none" } | { kind: "clear"; clearRefresh: boolean }
+  | { kind: "accept"; connection: MolisWorkRuntimeConnection | null };
+export type RuntimeHostMetadata = Omit<MolisWorkRuntimeContextHost, "homeDirectory">;
+
+const invalidEnvelope = () => new ActionError("actions.input_invalid", "Invalid Runtime context transport arguments", { text_key: "common.error.invalid" });
+const optionalText = (value: unknown): value is string | null | undefined => value === undefined || value === null || nonEmptyText(value);
+const nonEmptyText = (value: unknown): value is string => typeof value === "string" && value.length <= 4096 && Boolean(value.trim());
+
+export function closedRecord(value: unknown, fields: readonly string[]): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key => !fields.includes(key))) throw invalidEnvelope();
+  return value as Record<string, unknown>;
+}
+
+/** Only host/protocol metadata crosses this envelope; tool arguments stay in their own object. */
+export function runtimeHostMetadata(host: MolisWorkRuntimeContextHost): RuntimeHostMetadata {
+  const { homeDirectory: _home, ...metadata } = host;
+  return structuredClone(metadata);
+}
+
+export function readContextMetadata(value: unknown, homeDirectory: string): MolisWorkRuntimeContextHost {
+  const host = closedRecord(value, ["runtimeContext", "webBaseUrl", "molisWorkSessionId", "nativeRuntimeSessionId", "hostWorkContextId", "panelId"]);
+  const context = closedRecord(host.runtimeContext, ["runtime_id", "stable_work_context_id", "host_declares_stable", "workspace"]);
+  if (!nonEmptyText(context.runtime_id) || !(context.stable_work_context_id === null || nonEmptyText(context.stable_work_context_id))
+    || typeof context.host_declares_stable !== "boolean") throw invalidEnvelope();
+  let workspace: MolisWorkRuntimeContextHost["runtimeContext"]["workspace"];
+  if (context.workspace !== undefined && context.workspace !== null) {
+    const supplied = closedRecord(context.workspace, ["canonical_path", "realpath_verified"]);
+    if (!nonEmptyText(supplied.canonical_path) || !isAbsolute(supplied.canonical_path) || typeof supplied.realpath_verified !== "boolean") throw invalidEnvelope();
+    if (supplied.realpath_verified) {
+      try { if (realpathSync(supplied.canonical_path) !== supplied.canonical_path) throw invalidEnvelope(); }
+      catch { throw invalidEnvelope(); }
+    }
+    workspace = { canonical_path: supplied.canonical_path, realpath_verified: supplied.realpath_verified };
+  }
+  for (const key of ["webBaseUrl", "molisWorkSessionId", "nativeRuntimeSessionId", "hostWorkContextId", "panelId"]) if (!optionalText(host[key])) throw invalidEnvelope();
+  return {
+    homeDirectory,
+    runtimeContext: { runtime_id: context.runtime_id, stable_work_context_id: context.stable_work_context_id, host_declares_stable: context.host_declares_stable, ...(workspace ? { workspace } : {}) },
+    ...(host.webBaseUrl ? { webBaseUrl: host.webBaseUrl as string } : {}),
+    molisWorkSessionId: host.molisWorkSessionId as string | null | undefined,
+    nativeRuntimeSessionId: host.nativeRuntimeSessionId as string | null | undefined,
+    hostWorkContextId: host.hostWorkContextId as string | null | undefined,
+    panelId: host.panelId as string | null | undefined,
+  };
+}
+
+export function readProtocolContext(value: unknown): McpToolCallContext {
+  const context = closedRecord(value, ["runtimeSessionId", "runtimeSessionIdSource"]);
+  if (!(context.runtimeSessionId === null || nonEmptyText(context.runtimeSessionId))) throw invalidEnvelope();
+  switch (context.runtimeSessionIdSource) {
+    case null: case "threadId": case "sessionId": case "molis-work/sessionId":
+      return { runtimeSessionId: context.runtimeSessionId, runtimeSessionIdSource: context.runtimeSessionIdSource };
+    default: throw invalidEnvelope();
+  }
+}
+
+/** The getter cannot expose mutable authority that bypasses the transport's subject-change cancellation. */
+export function frozenRuntimeHost(value: MolisWorkRuntimeContextHost): MolisWorkRuntimeContextHost {
+  const host = structuredClone(value);
+  if (host.runtimeContext.workspace) Object.freeze(host.runtimeContext.workspace);
+  Object.freeze(host.runtimeContext);
+  return Object.freeze(host);
+}
+
+/** One explicitly pinned request. An unavailable or ambiguous resident never causes a local catalog fallback. */
+export async function forwardMcpContext(options: {
+  url: string; controlToken?: string; host: MolisWorkRuntimeContextHost; context: McpToolCallContext; signal: AbortSignal;
+  operation: "tool" | "restore" | "alias"; tool?: { name: string; arguments: Record<string, unknown> };
+  checkCurrent(): void; updateCache(update: ContextCacheUpdate): void;
+}): Promise<string | null> {
+  const home = options.host.homeDirectory;
+  if (!home) throw new ActionError("actions.home_required", "Missing Home for context forwarding", { text_key: "common.error.invalid" });
+  const origin = residentHostOrigin(options.url), homeId = actionGatewayHomeId(home);
+  const metadata = runtimeHostMetadata(options.host), protocol = structuredClone(options.context);
+  const tool = options.tool ? structuredClone(options.tool) : undefined;
+  const callId = currentCallId() ?? newCallId();
+  const request = async (body: Record<string, unknown>) => {
+    options.checkCurrent(); options.signal.throwIfAborted();
+    const answer = await postToResidentHost({
+      origin, homeDirectory: home, controlToken: options.controlToken, homeId, path: ACTION_GATEWAY_PATH,
+      signal: options.signal, uncertain: modelUncertainDelivery("Resolve the current connection again and check the original request's result; it is not resent automatically."),
+      body: { ...body, home_id: homeId },
+    });
+    options.checkCurrent(); options.signal.throwIfAborted();
+    if (!answer) throw new ActionError("actions.service_unavailable", "Resident service not connected", { text_key: "common.error.unavailable" });
+    return answer;
+  };
+  const description = await request({ operation: "context.describe" });
+  if (!description.ok) throw actionErrorFromResponse(description.status, description.body);
+  const instance = description.body.instance_id;
+  if (typeof instance !== "string" || !instance) throw new ActionError("actions.transport_invalid", "Invalid response from the resident context service", { text_key: "common.error.invalid" });
+  const answer = await request({ operation: `context.${options.operation}`, instance_id: instance, metadata, protocol, call_id: callId, ...(tool ? { tool } : {}) });
+  if (answer.body.instance_id !== instance) {
+    if (!answer.ok && answer.body.instance_id === undefined) throw actionErrorFromResponse(answer.status, answer.body);
+    throw new ActionError("actions.host_replaced", "Resident service replaced", { text_key: "workbench.mcp-access.error.rediscover" });
+  }
+  if (answer.body.call_id === callId && currentCallId() === callId) markCallRecorded();
+  if (answer.body.cache !== undefined) options.updateCache(readCache(answer.body.cache));
+  if (!answer.ok) throw actionErrorFromResponse(answer.status, answer.body);
+  const result = answer.body.result;
+  if (!(typeof result === "string" || result === null)) throw new ActionError("actions.transport_invalid", "Invalid resident context result", { text_key: "common.error.invalid" });
+  return result;
+}
+
+function readCache(value: unknown): ContextCacheUpdate {
+  const cache = closedRecord(value, ["kind", "connection", "clearRefresh"]);
+  if (cache.kind === "none") return { kind: "none" };
+  if (cache.kind === "clear" && typeof cache.clearRefresh === "boolean") return { kind: "clear", clearRefresh: cache.clearRefresh };
+  if (cache.kind === "accept") {
+    if (cache.connection === null) return { kind: "accept", connection: null };
+    const connection = closedRecord(cache.connection, ["projectId", "databasePath", "webBaseUrl"]);
+    if (typeof connection.projectId === "string" && typeof connection.databasePath === "string" && typeof connection.webBaseUrl === "string") {
+      return { kind: "accept", connection: { projectId: connection.projectId, databasePath: connection.databasePath, webBaseUrl: connection.webBaseUrl } };
+    }
+  }
+  throw new ActionError("actions.transport_invalid", "Invalid resident context connection state", { text_key: "common.error.invalid" });
+}
+
+/** Both embedded and resident MCP use the same conversions and catalog scope. */
+export function localMcpContextTools(host: Pick<MolisWorkLocalHost, "permissions">, ports: Omit<McpRuntimeContextPorts, "createError" | "presentResolution" | "authorizeBinding" | "actorFor"> & {
+  contextSignal(): AbortSignal;
+  contextActions(context: McpToolCallContext): Promise<BoundActionClient>;
+}) {
+  return createMcpRuntimeContextHandlers({
+    ...ports,
+    createError: createPresentationError,
+    actorFor: (runtime, call) => runtimeConnectionIdentity(runtime, call).actor_id,
+    authorizeBinding(projectId, runtime, call) {
+      const identity = runtimeConnectionIdentity(runtime, call);
+      requirePersonalConfirmation(host, {
+        actor_id: identity.client_id, project_id: projectId, audience: "mcp", permissions: [],
+        principal: { kind: "mcp_client", client_id: identity.client_id }, ...(identity.runtime_session_id ? { runtime_session_id: identity.runtime_session_id } : {}),
+      });
+    },
+    presentResolution(resolution, runtime, call) {
+      const locale = lastUsedLocale(runtime.homeDirectory ?? resolveConfiguredHome());
+      const words = (error: unknown) => mcpFailureWords(error, locale);
+      const present = createMcpContextPresenter({
+        homeHostUrl, connection: ports.connection, createError: createPresentationError, contextSignal: ports.contextSignal, words,
+        readGuidance: async () => {
+          const guidance = await (await ports.contextActions(call)).invoke(pinnedProjectGuidanceRead, {}) as ProjectGuidanceView;
+          return { guidance, runtime_prompt_prefix: projectGuidancePrompt(guidance.entries) };
+        },
+        readResumeSections: async () => readResumeSections(await ports.contextActions(call), words),
+      });
+      return present(resolution, runtime);
+    },
+  });
+}
+
+export function lookupContextTool(tools: ReturnType<typeof localMcpContextTools>, name: string):
+  ((input: Record<string, unknown>, context: McpToolCallContext) => Promise<string>) | undefined {
+  return Object.hasOwn(tools, name) ? tools[name as keyof typeof tools] : undefined;
+}
+
+async function readResumeSections(actions: BoundActionClient, words: (error: unknown) => string): Promise<McpResumeSection[]> {
+  const views = (await actions.discover()).filter(view => view.availability.available && isResumeSummaryAction(view.action));
+  return Promise.all(views.map(async (view): Promise<McpResumeSection> => {
+    const plugin = { plugin_id: view.provider.plugin_id ?? view.provider.provider_id, plugin: view.provider.title };
+    try {
+      const summary = await actions.invoke<ResumeSummaryInput, ResumeSummary>({ ...view, provider_id: view.provider.provider_id }, {});
+      return { ...plugin, summary };
+    } catch (error) {
+      if (!(error instanceof ActionError) || ["actions.cancelled", "actions.scope_mismatch", "actions.transport_invalid"].includes(error.code)) throw error;
+      return { ...plugin, error: { code: error.code, message: words(error) } };
+    }
+  }));
+}
 
 export interface ContextGatewayOwner {
   home: string; host: MolisWorkLocalHost; withCatalog: LocalWebCatalogRunner; deletion: ProjectDeletionPorts;
@@ -46,7 +220,6 @@ export async function serveRuntimeContext(request: IncomingMessage, response: Se
     if (typeof body.operation !== "string" || !["context.tool", "context.restore", "context.alias"].includes(body.operation) || !isUuid(body.call_id)) throw new ActionError("actions.input_invalid", "Invalid context operation", { text_key: "common.error.invalid" });
     if (body.instance_id !== instance) throw new ActionError("actions.host_replaced", "Resident service restarted", { text_key: "workbench.mcp-access.error.rediscover" });
     const host = readContextMetadata(body.metadata, owner.home), protocol = readProtocolContext(body.protocol);
-    // Identity is derived before any owner storage is opened, never read from a tool argument.
     runtimeConnectionIdentity(requireMcpRuntimeContextHost({ runtimeContextHost: host }, protocol), protocol);
     await withCallId(body.call_id, async () => {
       let invokedErrorOptions: GatewayActionErrorOptions | undefined;
@@ -70,9 +243,12 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
   check: () => void, update: (cache: ContextCacheUpdate) => void,
   setErrorOptions: (options: GatewayActionErrorOptions | undefined) => void): Promise<string | null> {
   const withCatalog: LocalWebCatalogRunner = (options, operation) => owner.withCatalog(options, catalog => { check(); return operation(catalog); });
-  const link = createRuntimePanelSessionLinker({ withCatalog: (homeDirectory, operation) => withCatalog({ homeDirectory }, catalog => operation({
-    aliasTerminalSession: async input => { check(); await catalog.commit(() => { check(); catalog.terminalPanels.aliasSession(input); }); },
-  })), isMissingPanel: error => error instanceof ActionError && error.code === "actions.missing" });
+  const link = createRuntimePanelSessionLinker({
+    withCatalog: (homeDirectory, operation) => withCatalog({ homeDirectory }, catalog => operation({
+      aliasTerminalSession: async input => { check(); await catalog.commit(() => { check(); catalog.terminalPanels.aliasSession(input); }); },
+    })),
+    isMissingPanel: error => error instanceof ActionError && error.code === "actions.missing",
+  });
   let linking: Promise<void> | undefined;
   const alias = () => linking ??= link(host, protocol.runtimeSessionId);
   if (body.operation === "context.alias") {
@@ -95,16 +271,19 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
   if (!tool.arguments || typeof tool.arguments !== "object" || Array.isArray(tool.arguments)) throw new ActionError("actions.input_invalid", "Connection tool arguments must be an object", { text_key: "common.error.invalid" });
   assertMcpStartInput("runtime", tool.name, tool.arguments as Record<string, unknown>);
   const { client_id: clientId, runtime_session_id: sessionId } = runtimeConnectionIdentity(requiredHost(), protocol);
-  const callerIn = (projectId: string | null): ActionCallContext => ({ actor_id: clientId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId },
-    project_id: projectId, permissions: [], signal, ...(sessionId ? { runtime_session_id: sessionId } : {}) });
-  const deletion = new ProjectDeletionService(withCatalog, { isPanelAlive: panel => { check(); return owner.deletion.isPanelAlive(panel); },
-    releaseProject: async database => { check(); await owner.deletion.releaseProject(database); check(); } });
-  const tools = localMcpContextTools(owner.host, { catalogs: { withCatalog: async (homeDirectory, operation) => {
-    // The original factory refuses tool-supplied identity before it requests this scope. A rejected actor cannot write an alias first.
-    await alias(); return withCatalog({ homeDirectory }, catalog => operation(guardedContextCatalog(catalog, check)));
-  } },
+  const callerIn = (projectId: string | null): ActionCallContext => ({
+    actor_id: clientId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId },
+    project_id: projectId, permissions: [], signal, ...(sessionId ? { runtime_session_id: sessionId } : {}),
+  });
+  const deletion = new ProjectDeletionService(withCatalog, {
+    isPanelAlive: panel => { check(); return owner.deletion.isPanelAlive(panel); },
+    releaseProject: async database => { check(); await owner.deletion.releaseProject(database); check(); },
+  });
+  const tools = localMcpContextTools(owner.host, {
+    catalogs: { withCatalog: async (homeDirectory, operation) => {
+      await alias(); return withCatalog({ homeDirectory }, catalog => operation(guardedContextCatalog(catalog, check)));
+    } },
     connection, requireHost: requiredHost,
-    // MCP has no dialog to ask: the files in the default location stay where they are, whatever the request carries (SSC-23).
     deleteProject: async (input, runtimeHost, context) => { await alias(); return deletion.deleteProject(owner.home, { ...input, actor_id: runtimeConnectionIdentity(runtimeHost, context).actor_id, output_files: "keep" }); },
     contextSignal: () => signal,
     contextActions: async () => {
@@ -135,10 +314,7 @@ function guardedContextCatalog(catalog: Parameters<Parameters<LocalWebCatalogRun
   return {
     resolveRuntimeContext: (...input) => { check(); return catalog.resolveRuntimeContext(...input); },
     listProjects: () => { check(); return catalog.listProjects(); },
-    listPartitions: () => {
-      check();
-      return catalog.listPartitions();
-    },
+    listPartitions: () => { check(); return catalog.listPartitions(); },
     bindRuntimeContext: (...input) => { check(); return catalog.bindRuntimeContext(...input); },
     unbindRuntimeContext: input => { check(); return catalog.unbindRuntimeContext(input); },
     rejectRuntimeContextSuggestion: input => { check(); return catalog.rejectRuntimeContextSuggestion(input); },

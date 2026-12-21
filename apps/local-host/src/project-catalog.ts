@@ -24,7 +24,7 @@ import { exists } from "./file-reads.js";
 import { type CreateMolisWorkProjectInput } from "./project-catalog-contract.js";
 export type { CreateMolisWorkProjectInput } from "./project-catalog-contract.js";
 import { assertCurrentCatalog, assertOwnedCatalog, initializeCatalog } from "./catalog-schema.js";
-import { PluginTerminalPanels } from "./plugin-terminal-panels.js";
+import { PluginTerminalPanels } from "./plugin-terminal-service.js";
 import { storedDirectoryAccess } from "./directory-access.js";
 import { catalogErrors } from "./project-catalog-contract.js";
 import { promises as fs, realpathSync, statSync } from "node:fs";

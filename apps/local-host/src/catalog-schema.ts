@@ -4,7 +4,7 @@ import { LocalCatalogMetadata, LocalSqliteStorage, sqliteVersionRefusal, type Sq
 import { createProjectsSchema } from "@molis-ai/molis-work-module-projects";
 import { createRuntimeContextBindingTables, createRuntimeContextSetupRequestTable, createRuntimeContextSuggestionRejectionTable } from "@molis-ai/molis-work-module-private-work-context";
 import { createModelProviderTables } from "./model-provider-store.js";
-import { createPluginTerminalPanelTables } from "./plugin-terminal-panels.js";
+import { createPluginTerminalPanelTables } from "./plugin-terminal-service.js";
 import { CATALOG_OWNER, CATALOG_SCHEMA_VERSION, catalogErrors, isOwnedCatalogOwner } from "./project-catalog-contract.js";
 import {createProjectCatalogReplicationSchema} from './project-catalog-replication-schema.js';
 import {readDatabaseSpace} from '@molis-ai/molis-work-storage';

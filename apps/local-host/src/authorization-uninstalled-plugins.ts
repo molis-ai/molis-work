@@ -9,7 +9,7 @@ import { consentsChanged } from "./consent-revision.js";
 import { PLUGIN_CONSENT_CAPABILITY_PREFIX, pluginConsentsFromGrant } from "@molis-ai/molis-work-plugin-runtime";
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import { homePermissionServiceNow } from "./home-side.js";
-import { heldInstalls, type HeldInstall } from "./plugin-holders.js";
+import { heldInstalls, type HeldInstall } from "./plugin-callers.js";
 import { directoryWordResolver, installationText } from "./ui-text-provider.js";
 
 // What an uninstalled plugin left behind (#2656 security review): its agreements stay with its UUID through an uninstall (decision 70), so a

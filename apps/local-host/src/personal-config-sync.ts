@@ -7,7 +7,7 @@ import { attentionContentReplicationDefinition } from '@molis-ai/molis-work-modu
 import { FUNCTIONS_HOME_TABLES, judgmentConfigReplica } from '@molis-ai/molis-work-module-judgment-rules';
 import { blueprintConfigReplica, BLUEPRINTS_HOME_TABLES } from '@molis-ai/molis-work-service-blueprints';
 import { HOME_LAYOUT_JOURNAL, homeLayoutOwner, SURFACE_CONFIG_JOURNAL, surfaceConfigOwner } from '@molis-ai/molis-work-service-surfaces';
-import { personSettingsChanged } from './plugin-partition-services.js';
+import { personSettingsChanged } from './partition-platform-services.js';
 import { PERSON_SETTINGS_HOME_TABLES, personSettingsConfigReplica, type PersonSettingsInstallation } from './person-settings/index.js';
 import { createSyncConflictState, createSyncJsonContent } from '@molis-ai/molis-work-plugin-sdk';
 import { openHomeBlockDatabase, readStorageSpace } from '@molis-ai/molis-work-storage';

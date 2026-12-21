@@ -10,7 +10,7 @@ import { dateArg, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/u
 import type { AddFollowUpInput } from "./assistant-service-shared.js";
 import { assistantErrors, whenThere, assistantWords, savedFailure } from "./assistant-errors.js";
 import { repeatingFailure } from "../host-log.js";
-import type { PartitionReminder } from "../partition-reminders.js";
+import type { PartitionReminder } from "../partition-plugin-scope.js";
 
 async function inFollowUpWorkEffect<T>(adapter: AgentRuntimeAdapter, control: AgentActionReviewControl, operation: () => Promise<T>): Promise<T> {
   await control.beforeEffect(); control.assertCurrent();

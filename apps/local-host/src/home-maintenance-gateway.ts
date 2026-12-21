@@ -6,7 +6,7 @@ import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-wo
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import { createHomeSnapshot, createOnlineHomeSnapshot, type HomeSnapshotResult } from "./home-backup.js";
 import { readHostEndpoint } from "./host-endpoint.js";
-import { probeMcpResident, probeMcpResidentReport } from "./mcp-resident-health.js";
+import { probeMcpResident, probeMcpResidentReport } from "./mcp-resident-start.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { RESIDENT_HOST_URL_ENV, postToResidentHost, residentHostOrigin } from "./resident-host-request.js";

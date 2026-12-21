@@ -39,7 +39,7 @@ import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/wor
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
-import { readDerivedDirectories } from "./plugin-vcs-derived.js";
+import { readDerivedDirectories } from "./plugin-vcs-files.js";
 import { draftText } from "./model-draft.js";
 import { answerAside } from "./conversation-aside.js";
 import { hostTextOrigin } from "./host-text-observation.js";
@@ -53,7 +53,7 @@ import { workAuthorityCheck } from "./agent-work-authority.js";
 import { currentNamedSkills, ownSkillSource, roundRoleSkills, roundSkillCatalog, type RoundSkillReaders } from "./agent-round-skills.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { servicePermission } from "./permission-host.js";
-import { ACTIONS_DELEGATE_PERMISSION, carriedPermissions, hostServiceEffect } from "./plugin-service-permissions.js";
+import { ACTIONS_DELEGATE_PERMISSION, carriedPermissions, hostServiceEffect } from "./plugin-callers.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import type { PluginReviewsHostPorts } from "./plugin-reviews-service.js";

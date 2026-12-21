@@ -20,7 +20,7 @@ import { materialPrompt, promptRequest } from "../agent-definitions/instructions
 import { MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
 import { hostTextOrigin, mergeHostTextReceipts, observeHostTextUsage } from "../host-text-observation.js";
-import { LOCAL_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
+import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { localWebActionContext } from "../local-web-actions.js";
 import { createHostObservation } from "../observation-host.js";
 import { liveObservation } from "../observation-live.js";

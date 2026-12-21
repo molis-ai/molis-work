@@ -12,7 +12,7 @@ import { declaredMethods } from "./agent-definitions/agent-definitions.js";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { pluginPrompts } from "./plugin-instructions.js";
-import { pluginModelStructure, pluginModelValue } from "./plugin-model-output.js";
+import { pluginModelStructure, pluginModelValue } from "./plugin-callers.js";
 
 import { DRAFT_RESULT } from "./draft-instructions.js";
 

@@ -1,33 +1,68 @@
-import { SKILL_AUTHORED_PLUGIN_UUIDS } from "@molis-ai/molis-work-contracts/services/skills";
-import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
-import { activeScopeSkillScenes } from "./agent-definitions/skill-catalog-host.js";
-import { skillAudienceActive } from './memory/memory-plugin-scene.js';
 import { homedir } from "node:os";
-import { bindActionHandler, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
-import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
-import { pluginPackageExport, pluginPackageExportHandler } from "./plugin-package-export.js";
-import { homeIntegrationRegistry } from "./integration-registry.js";
-import { HomeConsentLedger } from "./home-plugin-store.js";
-import { controlPackageInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, reloadInstalledPackageInProject, repairInstalledPackage, type ProjectPluginHost } from "./project-plugin-ports.js";
-import { PluginPackageStore } from "./plugin-package-store.js";
-import { hasPackage } from "./installed-release.js";
-import { PLUGIN_INSTALL_PROVIDER_ID, pluginInstallDefinitions, pluginInstallHandlers } from "./plugin-install-actions.js";
-import { PluginInstallService } from "./plugin-install-service.js";
-import { SkillImportService, localSkillScan, type SkillImportPorts } from "./skill-import.js";
-import { SkillAuthoringService, draftSkill } from "./skill-authoring.js";
-import { holdAssetEditPermission, hostAssetEditPermission } from "./board-permission.js";
-import { homePermissionServiceNow } from "./home-side.js";
-import { SKILL_DRAFT } from "./agent-definitions/system-prompts.js";
-import { skillModel } from "./agent-definitions/skill-catalog-host.js";
-import { textModelAvailability, type HostCompleteText } from "./host-complete-text.js";
-import { observeHostTextUsage } from "./host-text-observation.js";
-import type { SkillAuthoring } from "./plugin-install-actions.js";
-import { bundledPackagesDirectory } from "./bundled-packages.js";
-import { activePermissionService, hasInheritablePredecessorGrants, inheritPredecessorGrants, recordInstallConsent } from "./permission-host.js";
-import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
-import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
+import { type ActionCallContext, type ActionDefinition, type ActionProviderRegistration, bindActionHandler, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
+import { SKILL_AUTHORED_PLUGIN_UUIDS } from "@molis-ai/molis-work-contracts/services/skills";
+import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
+import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
+import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
+import { activeScopeSkillScenes, skillModel } from "./agent-definitions/skill-catalog-host.js";
+import { SKILL_DRAFT } from "./agent-definitions/system-prompts.js";
+import { holdAssetEditPermission, hostAssetEditPermission } from "./board-permission.js";
+import { bundledPackagesDirectory } from "./bundled-packages.js";
+import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
+import { HomeConsentLedger } from "./home-plugin-store.js";
+import { homePermissionServiceNow } from "./home-side.js";
+import { type HostCompleteText, textModelAvailability } from "./host-complete-text.js";
+import { observeHostTextUsage } from "./host-text-observation.js";
+import { hasPackage } from "./installed-release.js";
+import { homeIntegrationRegistry } from "./integration-registry.js";
+import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
+import { skillAudienceActive } from "./memory/memory-plugin-scene.js";
+import { activePermissionService, hasInheritablePredecessorGrants, inheritPredecessorGrants, recordInstallConsent } from "./permission-host.js";
+import { PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, pluginInstallDefinitions, pluginInstallHandlers, type SkillAuthoring } from "./plugin-install-actions.js";
+import { PluginInstallService } from "./plugin-install-service.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
+import { controlPackageInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, type ProjectPluginHost, reloadInstalledPackageInProject, repairInstalledPackage } from "./project-plugin-ports.js";
+import { scopeInstallations } from "./scope-installations.js";
+import { draftSkill, SkillAuthoringService } from "./skill-authoring.js";
+import { localSkillScan, type SkillImportPorts, SkillImportService } from "./skill-import.js";
+
+// 「导出这个包」's package part (specs/capability-pack/contract-design.md §4.9): the plugin install service hands out a content package
+// exactly as it kept it from the install. It never re-signs, so a third party's package keeps its signer and this Home's keeps its own.
+
+const text = { type: "string", minLength: 1, maxLength: 200 } as const;
+
+const exportInput = { type: "object", properties: { install_id: text }, required: ["install_id"] } as const;
+
+export const pluginPackageExport: ActionDefinition<InferActionInput<typeof exportInput>, PluginPackageExport> = {
+  capability_id: "plugins.package.export", operation: "query",
+  action: { audiences: ["user"], subject_kinds: [], scope: "project", kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
+    title: "导出插件的内容包", description: "把一个装着的内容包（只有声明、不带运行代码）原样交出：安装时本人确认并留存的那份包文本。带运行代码的插件包和读不到或内容不符的包导不出。只给本人。",
+    input_schema: exportInput,
+    output_schema: { type: "object", required: ["plugin_id", "filename", "media_type", "content"], properties: {
+      plugin_id: text, filename: text, media_type: { const: "application/json" }, content: { type: "string" } } } },
+};
+
+/** The kept package of one installation the call reaches. */
+export async function exportPluginPackage(home: string, source: ProjectPluginHost, caller: ActionCallContext, installId: string): Promise<PluginPackageExport> {
+  const { installations } = await scopeInstallations(source, caller);
+  const install = installations.find(row => row.record.install_id === installId);
+  if (!install) throw pluginErrors.export_unavailable("Plugin installation not found", { key: "workbench.installed-plugin.not-found" }, { reason: "package_missing" });
+  const { record, manifest } = install;
+  // The same answer for every plugin (129-6 ⑤a): a code package, preinstalled or installed by the person, is not exported; neither is a platform part.
+  // The kit's and the Skill catalog's flag follow this rule (`exportablePackage`): `keptText` refuses a package the release lists.
+  if (!manifest || !declaresOnly(manifest)) throw pluginErrors.export_unavailable("Export requires a content-only package", { key: "workbench.plugin-package.error.content-only" }, { reason: "not_content_package" });
+  let content: string;
+  try { content = new PluginPackageStore(home).keptText(record.plugin_id, record.package_digest); }
+  catch { throw pluginErrors.export_unavailable("Stored package is unreadable or does not match the installation", { key: "workbench.plugin-package.error.export-failed" }, { reason: "package_missing" }); }
+  return { plugin_id: record.plugin_id,
+    filename: `${record.plugin_id}.json`, media_type: "application/json", content };
+}
+
+export const pluginPackageExportHandler = (home: string, source: ProjectPluginHost) =>
+  bindActionHandler(pluginPackageExport, (input, caller) => exportPluginPackage(home, source, caller, input.install_id));
 
 const LOCAL_PUBLISHER_ID = "molis-home";
 /** The Host's own provider of installing a plugin from a package, and of importing Skills as one; it grants nothing to a plugin. */

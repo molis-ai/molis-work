@@ -4,8 +4,8 @@ import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-
 import { skillErrors } from "@molis-ai/molis-work-contracts/services/skills";
 import { installedHomePlugins, installedPluginsInProject, personalSpacePluginRows, type ProjectPluginHost } from "./project-plugin-ports.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
-import { installedPluginEntries } from "./plugin-installation-directory.js";
-import type { InstalledPluginEntry } from "./plugin-installed-view.js";
+import { installedPluginEntries } from "./installed-stage-identity.js";
+import type { InstalledPluginEntry } from "./installed-stage-identity.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { KitSource } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";

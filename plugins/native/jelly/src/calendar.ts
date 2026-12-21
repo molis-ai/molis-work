@@ -1,7 +1,56 @@
-import { isTimeZone } from "@molis-ai/molis-work-plugin-sdk";
-import type { JellySeriesPatch } from "./action-schema.js";
+import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pageSize as validatePageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { finishCursorPage, isTimeZone } from "@molis-ai/molis-work-plugin-sdk";
+import type { JellySeriesPatch } from "./actions.js";
 import type { JellyItem, JellyOccurrence, JellyOccurrencePatch, JellySchedule, JellySeries } from "./contract.js";
-import { jellyAssert } from "./error.js";
+
+/**
+ * Jelly's own error codes, every one `jelly.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status, so Jelly keeps
+ * no status table of its own: an edit over a newer revision of the same entry is 409, an entry that is not there 404, a damaged row 500.
+ */
+export const jellyErrors = defineErrorCodes("jelly", {
+  /** The entry changed since it was read; `details` names it and its current revision. Only that entry is affected. */
+  conflict: "conflict",
+  /** A stored row failed its shape; nothing is written over it. */
+  corrupt: "internal",
+  invalid: "invalid",
+  not_found: "not_found",
+});
+
+/** Whether a failure is Jelly's own (read by its code, not its class: another copy of the contracts makes another class). */
+export function isJellyFailure(error: unknown): error is ActionError {
+  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  return typeof code === "string" && code.startsWith("jelly.");
+}
+
+type JellyRaiser = (message: string, text: { key: string; args?: Record<string, string | number> }, details?: Record<string, unknown>) => ActionError;
+
+/**
+ * A check on a request or on stored data: when it fails, the failure is the raiser's (a request that cannot be done, unless the caller says otherwise).
+ * `key` is a `jelly.error.*` locale key: the person reads it in their language, and the developer-facing `message` is the key itself.
+ */
+export function jellyAssert(condition: unknown, key: string, raise: JellyRaiser = jellyErrors.invalid, args?: Record<string, string | number>): asserts condition {
+  if (!condition) throw raise(key, { key, ...(args ? { args } : {}) });
+}
+
+export const JELLY_PAGE_SIZE = 100;
+
+export function pageSize(request: PageRequest): number {
+  // Leave room for the lookahead row in SQLite's LIMIT.
+  return Math.min(validatePageSize(request.page_size, JELLY_PAGE_SIZE), Number.MAX_SAFE_INTEGER - 1);
+}
+
+/** The caller reads one extra row to distinguish a full final page from a page with a successor. */
+export function pageOf<T>(rows: T[], size: number, cursorOf: (row: T) => string): Page<T> {
+  return finishCursorPage(rows, size, cursorOf);
+}
+
+export function cursorFields(cursor: string): unknown[] {
+  let value: unknown;
+  try { value = JSON.parse(cursor); } catch { throw jellyErrors.invalid("jelly.error.cursor-invalid", { key: "jelly.error.cursor-invalid" }); }
+  jellyAssert(Array.isArray(value), "jelly.error.cursor-invalid");
+  return value;
+}
 
 /** The one category that is always there and cannot be renamed or deleted; entries of a deleted category move to it. */
 export const JELLY_UNCATEGORIZED_ID = "uncategorized";
@@ -32,9 +81,9 @@ function validateSchedule(schedule: JellySchedule): void {
   jellyAssert(typeof schedule.time_zone === "string" && isTimeZone(schedule.time_zone), "jelly.error.time-zone-invalid");
 }
 const stamp = (value: unknown): boolean => typeof value === "string" && Number.isFinite(Date.parse(value));
-/** What every entry and every occurrence must be. `categories` are the ids that exist. */
 /** The category ids an entry may name; sync, where a category may arrive after its entries, passes one that has every id. */
 export type JellyCategoryIds = Pick<ReadonlySet<string>, "has">;
+/** What every entry and every occurrence must be. `categories` are the ids that exist. */
 export function validateJellyEntry(entry: Omit<JellyItem, "completed_at"> & { completed_at?: string | null }, categories: JellyCategoryIds): void {
   jellyAssert(typeof entry.id === "string" && entry.id.length > 0 && [...entry.id].length <= 200 && !entry.id.includes("@"), "jelly.error.entry-id-invalid");
   jellyAssert(typeof entry.title === "string" && entry.title.trim().length > 0, "jelly.error.entry-title-empty");

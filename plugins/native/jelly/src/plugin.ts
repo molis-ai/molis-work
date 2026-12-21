@@ -1,13 +1,9 @@
-import { publicationHandlers } from "./publication.js";
-import { jellyCollection } from "./replication.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { localDate } from "@molis-ai/molis-work-plugin-sdk";
-import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createJellyActionHandlers } from "./actions.js";
-import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { armJellyWindow, jellyDue, jellyWindowNeeded, jellyWindowPending } from "./overview.js";
 import { jellyManifest } from "./manifest.js";
-import { JellyStore, rollJellySeriesOverview, type JellyStores } from "./store.js";
+import { armJellyWindow, jellyCollection, jellyDue, JellyStore, jellyWindowNeeded, jellyWindowPending, publicationHandlers, rollJellySeriesOverview, type JellyStores } from "./store.js";
 import { jellyUiContribution } from "./ui.js";
 
 /** One instance per partition Jelly is enabled in owns that partition's Jelly actions and views. It needs its database and nothing else: no model, no settings. */
@@ -41,21 +37,15 @@ export function createJellyPlugin(): PluginDefinition {
         armJellyWindow(database, due, true, nowMs);
         if (changed) ui.invalidate({ topics: ["overview"] });
       };
-      if (
-        jellyWindowNeeded(database, localDate()) &&
-        (!due || !jellyWindowPending(due))
-      )
+      if (jellyWindowNeeded(database, localDate()) && (!due || !jellyWindowPending(due)))
         await roll(() => context.requireGrant("storage:private"));
       const stores: JellyStores = {
-        read: (run) =>
-          run(
-            new JellyStore({
-              get: (sql, parameters) => database.get(sql, parameters),
-              all: (sql, parameters) => database.all(sql, parameters),
-              run: readOnly,
-              savepoint: readOnly,
-            }),
-          ),
+        read: (run) => run(new JellyStore({
+          get: (sql, parameters) => database.get(sql, parameters),
+          all: (sql, parameters) => database.all(sql, parameters),
+          run: readOnly,
+          savepoint: readOnly,
+        })),
         write: async (caller, run) => {
           const result = await database.transaction(
             () => caller.beforeEffect(),
@@ -67,7 +57,6 @@ export function createJellyPlugin(): PluginDefinition {
       };
       if (!services.fixedVersions) throw new ActionError("actions.unredeemed", "The host did not provide fixed versions for Jelly", { text_key: "common.error.unavailable" });
       return {
-
         views: [jellyUiContribution],
         actions: [...createJellyActionHandlers(stores, ui), ...publicationHandlers(services.fixedVersions, stores)],
         onDue: async (entry, delivery) => {

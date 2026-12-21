@@ -1,21 +1,248 @@
-import { actionErrorFromAvailability, modelReadsAction, DOCUMENT_GENERATION_MODE } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindActionHandler, createActionDefinition, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
-import { DOCUMENT_GENERATION_PROTOCOL, retainActionAuthority, ActionError, defineSubjectOffersAction, type ActionCallContext, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type ActionSchema, type SubjectOffersInput, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createHash } from "node:crypto";
+import { actionErrorFromAvailability, defineErrorCodes, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, DOCUMENT_GENERATION_REQUIREMENTS, modelReadsAction, retainActionAuthority, ActionError, defineSubjectOffersAction, type ActionCallContext, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type ActionSchema, type BoundActionClient, type DocumentGenerationMode, type ActionSceneBinding, type ActionView, type InferActionInput, type SubjectOffersInput, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorKind, bindActionHandler, collectPagesSync, compareCodeUnits, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ATTENTION_NAME_PATTERN, type AttentionEntryRecord, type AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ids, pagesInput, statusInput, text, type InboxPagesInput } from "./action-schema.js";
-import { allInboxPages, pageFields, pageSchema, recentPage } from "./pagination.js";
-import { INBOX_NEXT_SCENE_ID } from "./scene-options.js";
-/** Required Feed actions name Feed as their provider, so a same-named action of another plugin is never allowed in its place. */
-import { FEED_PLUGIN_ID } from "./identity.js";
-import type { InboxPagesDocument, InboxPagesGeneration } from "./pages-shapes.js";
-import type { InboxBriefs } from "./content-actions.js";
-import type { InboxJudgmentState, InboxJudgmentSummary } from "./route-handlers.js";
-import { inboxStageEntries, type InboxJudgment } from "./projection.js";
+import { PAGE_REQUEST_PROPERTIES, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiStageProjection } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+/** Required Feed actions name Feed as their provider, so a same-named action of another plugin is never allowed in its place. */
+import { FEED_PLUGIN_ID, INBOX_NEXT_SCENE_ID } from "./identity.js";
+import type { InboxBriefs } from "./content-actions.js";
+import { inboxStageEntries, isActiveInboxStatus, isInboxFeedItem, isInboxSourceFault, type InboxJudgment } from "./projection.js";
 export type { InboxJudgment } from "./projection.js";
+
+/** Inbox's own error codes, every one `inbox.<reason>`. */
+export const inboxErrors = defineErrorCodes("inbox", {
+  entry_not_found: "not_found",
+  invalid: "invalid",
+  /** The scene binding changed since the caller read it. */
+  revision_conflict: "conflict",
+});
+
+export function isFeedMissingError(error: unknown): boolean {
+  return error instanceof ActionError && (error.code === "actions.dependency_missing" || error.code === "actions.plugin_disabled");
+}
+
+export function entryOrUndefined<T>(read: () => T): T | undefined {
+  try { return read(); }
+  catch (error) {
+    if (error instanceof ActionError && error.code === "inbox.entry_not_found") return undefined;
+    throw error;
+  }
+}
+
+export const text = { type: "string" } as const;
+export const ids = { type: "array", minItems: 1, maxItems: 20, items: { type: "string", minLength: 1 } } as const;
+
+/** `seen_revision`: the entry revision the person acted on (the page sends the one it showed); without it, the revision read when the call writes. */
+export const statusInput = {
+  type: "object", properties: { entry_key: { type: "string", minLength: 1 }, status: { enum: ["open", "in_progress", "done", "dismissed"] }, seen_revision: { type: "integer", minimum: 1 } },
+  required: ["entry_key", "status"],
+} as const;
+export type InboxStatusInput = InferActionInput<typeof statusInput>;
+
+export const pagesInput = {
+  type: "object", properties: { request_id: { type: "string", pattern: "^[a-zA-Z0-9:_-]{8,128}$" }, entry_keys: ids,
+    title: text, instructions: text, mode: DOCUMENT_GENERATION_MODE },
+  anyOf: DOCUMENT_GENERATION_REQUIREMENTS,
+  required: ["request_id", "entry_keys", "title", "instructions"],
+} as const;
+export type InboxPagesInput = InferActionInput<typeof pagesInput>;
+
+export const INBOX_PAGE_SIZE = 50;
+export const pageFields = PAGE_REQUEST_PROPERTIES;
+export const pageSchema = (item: ActionSchema) => ({ type: "object", properties: {
+  items: { type: "array", items: item }, next_cursor: pageFields.cursor,
+}, required: ["items", "next_cursor"] });
+
+export function allInboxPages<T>(read: (request: PageRequest) => Page<T>, signal?: AbortSignal, size?: number): T[] {
+  return collectPagesSync(cursor => read({ cursor: cursor ?? null, ...(size !== undefined && { page_size: size }) }), signal ? { signal } : undefined);
+}
+
+/** Pages and the judgment ledger return collections. Their cursors retain the sort values, even after a receipt disappears. */
+export function recentPage<T>(records: readonly T[], request: PageRequest, at: (item: T) => string, id: (item: T) => string): Page<T> {
+  const size = pageSize(request.page_size, INBOX_PAGE_SIZE);
+  let after: readonly [string, string] | undefined;
+  if (request.cursor != null) {
+    let key: unknown;
+    try { key = JSON.parse(request.cursor); } catch { /* Invalid cursor below. */ }
+    if (!Array.isArray(key) || key.length !== 2 || typeof key[0] !== "string" || typeof key[1] !== "string") throw inboxErrors.invalid("Page cursor is not valid", { key: "common.error.invalid" });
+    after = [key[0], key[1]];
+  }
+  const sorted = records.filter(item => !after || at(item) < after[0] || at(item) === after[0] && id(item) > after[1])
+    .sort((a, b) => compareCodeUnits(at(b), at(a)) || compareCodeUnits(id(a), id(b)));
+  const items = sorted.slice(0, size);
+  const last = items.at(-1);
+  return { items, next_cursor: last && items.length < sorted.length ? JSON.stringify([at(last), id(last)]) : null };
+}
+
+// What Inbox declares of a document-generation provider discovered by role (`DOCUMENT_GENERATION_ROLES`, Audit #10).
+// Inbox does not pin a provider ID or import Pages' contract or package (PG-111).
+
+/** Exact material adopted for one draft; its source stays with its owner. */
+export interface InboxPagesInputSnapshot {
+  readonly entry_plugin_uuid: string;
+  readonly entry_id: string;
+  readonly item_id: string;
+  readonly revision: number;
+  readonly title: string;
+  readonly body: string;
+  readonly url: string | null;
+  readonly source_label: string;
+  readonly captured_at: string;
+  readonly provenance: readonly Record<string, unknown>[];
+}
+
+export interface InboxPagesGeneration {
+  readonly request_id: string;
+  readonly project_id: string;
+  readonly request_hash: string;
+  readonly status: "running" | "failed" | "completed";
+  readonly document_id: string | null;
+  readonly inputs: readonly InboxPagesInputSnapshot[];
+  readonly mode?: DocumentGenerationMode;
+  readonly instructions: string;
+  readonly title: string;
+  readonly error: string | null;
+  readonly updated_at: string;
+  /** Pages says the model's answer stopped at its output limit. */
+  readonly truncated?: true;
+}
+
+/** A Pages document as `pages.get` returns it; the body is ProseMirror JSON that Inbox passes on without reading into it. */
+export interface InboxPagesDocument {
+  readonly id: string;
+  readonly project_id: string;
+  readonly title: string;
+  readonly body: { readonly type: "doc"; readonly content?: readonly unknown[] };
+  readonly folder_id: string;
+  readonly starred: boolean;
+  readonly goal_id: string;
+  readonly fixed_ordinal: number;
+  readonly created_at: string;
+  readonly updated_at: string;
+  readonly version: number;
+}
+
+export type InboxPluginHttpMethod = "GET" | "POST";
+
+export interface InboxPluginRouteRequest {
+  readonly method: InboxPluginHttpMethod;
+  readonly pathname: string;
+  readonly query: URLSearchParams;
+  readonly body: Readonly<Record<string, unknown>>;
+}
+
+export interface InboxPluginRouteResponse {
+  readonly status: number;
+  readonly body?: unknown;
+}
+
+export interface InboxPluginRouteContext {
+  readonly params: Readonly<Record<string, string>>;
+  readonly request: InboxPluginRouteRequest;
+}
+
+export type InboxPluginRouteHandler = (
+  context: InboxPluginRouteContext,
+) => InboxPluginRouteResponse | Promise<InboxPluginRouteResponse>;
+
+export interface InboxJudgmentChoice { readonly function_key: string; readonly name: string }
+export interface InboxJudgmentSummary {
+  readonly name: string | null;
+  readonly enabled: boolean;
+  readonly available: boolean;
+  readonly reason: string | null;
+}
+export interface InboxJudgmentState { readonly summary?: InboxJudgmentSummary; readonly function_key: string | null; readonly functions: readonly InboxJudgmentChoice[]; readonly binding?: ActionSceneBinding | null; readonly capabilities?: readonly ActionView[] }
+export interface InboxRouteHandlerPorts {
+  actions: BoundActionClient;
+}
+
+interface InboxPagesPorts {
+  resultsChanged(entryKeys: readonly string[]): void;
+  generation(requestId: string, caller: ActionCallContext): Promise<InboxPagesGeneration | null>;
+  generations(caller: ActionCallContext): Promise<InboxPagesGeneration[]>;
+  readDocument(id: string, caller: ActionCallContext): Promise<InboxPagesDocument>;
+  generate(input: Pick<InboxPagesGeneration, "request_id" | "request_hash" | "inputs" | "title" | "instructions" | "mode">, caller: ActionCallContext): Promise<{ document: InboxPagesDocument; replayed: boolean }>;
+  generateReference?(caller: ActionCallContext): Promise<ActionReference>;
+  readMaterial(entryKey: string, caller: ActionCallContext): InboxPagesInputSnapshot | Promise<InboxPagesInputSnapshot>;
+  /** Before the document is kept: the material's source is still there and still allowed; the entry's state and version are not asked. */
+  recheckSource(entryKey: string, caller: ActionCallContext): Promise<void>;
+}
+
+/** The identity of a request: the entries and what was asked, not the version of their material (the generation records that). */
+export function inboxPagesRequestHash(input: InboxPagesInput): string {
+  return createHash("sha256").update(JSON.stringify({ entryKeys: [...new Set(input.entry_keys)].sort(),
+    mode: input.instructions ? undefined : input.mode, instructions: input.instructions.trim(), title: input.title.trim() })).digest("hex");
+}
+
+/**
+ * The source recheck before a paid document is kept (C-09), over Feed's `feed.items.material`: Feed answers for the item's source first
+ * (gone, disconnected, no longer allowed), and those refusals stand. Its "not available" after that is about the item (ignored, or no
+ * body left), not the source, and does not throw the document away.
+ */
+export async function recheckFeedSource(readMaterial: (itemId: string) => Promise<unknown>, itemId: string): Promise<void> {
+  try { await readMaterial(itemId); }
+  catch (error) { if (!(error instanceof ActionError && error.code === "actions.subject_unavailable")) throw error; }
+}
+
+/** Inbox owns material selection; Pages owns generation, persistence and recovery. */
+export function createInboxPagesHandlers(ports: InboxPagesPorts) {
+  return {
+    preparePages: async (input: SubjectOffersInput, caller: ActionCallContext): Promise<InboxPagesInput | null> => {
+      let material: InboxPagesInputSnapshot;
+      try { material = await ports.readMaterial(input.subject.id, caller); }
+      catch (error) { caller.signal?.throwIfAborted(); if (error instanceof ActionError) return null; throw error; }
+      return { request_id: `inbox-pages:${createHash("sha256").update(JSON.stringify([input.request_id, input.subject.id])).digest("hex")}`,
+        entry_keys: [material.entry_id], title: "", mode: "compose", instructions: "" };
+    },
+    pagesResults: async (caller: ActionCallContext) => (await ports.generations(caller))
+      .map(({ inputs, ...record }) => ({ ...record, entry_keys: inputs.map(item => item.entry_id) })),
+    generatePages: async (input: InboxPagesInput, caller: ActionExecutionContext) => {
+      const entryKeys = [...new Set(input.entry_keys)].sort();
+      const instructions = input.instructions.trim(), title = input.title.trim();
+      const mode = input.instructions ? undefined : input.mode;
+      if (!instructions && !mode) throw inboxErrors.invalid("Document generation needs instructions or a preset", { key: "inbox.error.instructions-required" });
+      const request_hash = inboxPagesRequestHash(input);
+      const existing = await ports.generation(input.request_id, caller);
+      if (existing && existing.request_hash !== request_hash) throw inboxErrors.invalid("Document request reused with different inputs", { key: "inbox.error.request-changed" });
+      if (existing?.status === "completed" && existing.document_id) return { document: await ports.readDocument(existing.document_id, caller),
+        replayed: true, request_id: input.request_id, entry_keys: entryKeys };
+      const inputs = existing ? [...existing.inputs] : await Promise.all(entryKeys.map(key => ports.readMaterial(key, caller)));
+      // Before the model is asked and again before the document is saved, only what C-09 asks: the call is still allowed (not cancelled,
+      // revoked or turned off) and each material's source is still there and allowed; a source disconnected meanwhile refuses. An entry
+      // handled, or a material edited, meanwhile does not: the paid document is kept, and the generation records the version it was made
+      // from (spec slimming §5.4; §5.8, no version check on one machine).
+      const guarded: ActionCallContext = { ...caller, validate_authority: async reference => {
+        await caller.beforeEffect();
+        await caller.validate_authority?.(reference);
+        await Promise.all(entryKeys.map(key => ports.recheckSource(key, caller)));
+        await caller.beforeEffect();
+      } };
+      if (ports.generateReference) await guarded.validate_authority!(await ports.generateReference(caller));
+      let result: Awaited<ReturnType<InboxPagesPorts["generate"]>>;
+      try { result = await ports.generate({ request_id: input.request_id, request_hash, inputs, instructions, title, ...(mode ? { mode } : {}) }, guarded); }
+      catch (error) {
+        // A provider can commit a recoverable failure. A refusal, or a failure before any new receipt, changes no Inbox view.
+        const kind = actionErrorKind(error);
+        if (kind !== "cancelled" && kind !== "forbidden" && !caller.signal?.aborted) {
+          try {
+            await caller.beforeEffect();
+            const receipt = await ports.generation(input.request_id, caller);
+            await caller.beforeEffect();
+            if (receipt?.status === "failed" && receipt.request_hash === request_hash
+              && (existing?.status !== "failed" || receipt.updated_at !== existing.updated_at || receipt.error !== existing.error)) ports.resultsChanged(entryKeys);
+          } catch { /* Preserve the generation's original error if the receipt cannot be verified. */ }
+        }
+        throw error;
+      }
+      if (!result.replayed) ports.resultsChanged(entryKeys);
+      return { ...result, request_id: input.request_id, entry_keys: entryKeys };
+    },
+  };
+}
 
 const empty = { type: "object", properties: {} } as const;
 const functionKey = { type: ["string", "null"] } as const;
@@ -63,32 +290,34 @@ export async function readInboxStageSubjects(entries: readonly InboxActionEntry[
 }): Promise<readonly InboxStageSubject[]> {
   const state = ports.feedAvailability();
   const missing = !state.available && ["actions.dependency_missing", "actions.plugin_disabled"].includes(state.code ?? "");
-  const ids = { item_ids: [...new Set(entries.filter(entry => entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item").map(entry => entry.subject_id))],
-    source_ids: [...new Set(entries.filter(entry => entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "source_fault").map(entry => entry.subject_id))] };
+  const ids = {
+    item_ids: [...new Set(entries.filter(isInboxFeedItem).map(entry => entry.subject_id))],
+    source_ids: [...new Set(entries.filter(isInboxSourceFault).map(entry => entry.subject_id))],
+  };
   let items: InboxBriefs["items"] = new Map(), sources: InboxBriefs["sources"] = new Map();
   if (!missing && (ids.item_ids.length || ids.source_ids.length)) {
     try { ({ items, sources } = await ports.briefs(ids)); }
-    catch (error) { if (!(error instanceof ActionError) || !["actions.dependency_missing", "actions.plugin_disabled", "actions.missing"].includes(error.code)) throw error; }
+    catch (error) { if (!(isFeedMissingError(error) || (error instanceof ActionError && error.code === "actions.missing"))) throw error; }
   }
   const keyOf = (entry: InboxActionEntry) => JSON.stringify([entry.owner_plugin_uuid, entry.subject_type, entry.subject_id]);
   const resolved = new Map<string, Awaited<ReturnType<typeof ports.subject>>>();
   for (const entry of entries) {
-    if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && (entry.subject_type === "feed_item" || entry.subject_type === "source_fault")) continue;
+    if (isInboxFeedItem(entry) || isInboxSourceFault(entry)) continue;
     const key = keyOf(entry);
     if (resolved.has(key)) continue;
     try { resolved.set(key, await ports.subject(entry)); }
     catch (error) {
-      if (error instanceof ActionError && ["goals.not_found", "actions.subject_unavailable", "actions.dependency_missing", "actions.plugin_disabled", "actions.missing", "actions.forbidden"].includes(error.code)) {
+      if (isFeedMissingError(error) || (error instanceof ActionError && ["goals.not_found", "actions.subject_unavailable", "actions.missing", "actions.forbidden"].includes(error.code))) {
         resolved.set(key, null);
       } else throw error;
     }
   }
   return entries.map(entry => {
-    if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item") {
+    if (isInboxFeedItem(entry)) {
       const item = items.get(entry.subject_id);
       return { entry_key: entry.entry_key, title: item?.title ?? null, source_label: item?.source_label || item?.source_kind || (tryUiText("inbox.ui.other-source") ?? "Other source") };
     }
-    if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "source_fault") {
+    if (isInboxSourceFault(entry)) {
       const source = sources.get(entry.subject_id);
       return { entry_key: entry.entry_key, title: source?.name ?? null, source_label: source?.name ?? null };
     }
@@ -217,7 +446,7 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
       if (input.subject.kind !== "inbox_entry") throw new ActionError("actions.subject_mismatch", "Inbox offers require an Inbox entry", { text_key: "common.error.invalid" });
       const entry = ports.entry(input.subject.id);
       if (!entry) throw new ActionError("actions.subject_unavailable", "Inbox entry not found", { text_key: "inbox.error.entry-not-found" });
-      if (entry.status !== "open" && entry.status !== "in_progress") return { offers: [] };
+      if (!isActiveInboxStatus(entry.status)) return { offers: [] };
       const model = modelReadsAction(caller);
       const offers: SubjectActionOffer[] = ([
         ["done", model ? "Mark as handled" : (tryUiText("inbox.ui.mark-handled") ?? "Mark as handled")],
@@ -227,7 +456,7 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
         action: { capability_id: inboxActions.setStatus.capability_id },
         input: { entry_key: entry.entry_key, status },
       }));
-      if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item" && ports.preparePages && ports.generatePages) {
+      if (isInboxFeedItem(entry) && ports.preparePages && ports.generatePages) {
         const pages = await ports.preparePages(input, caller);
         if (pages) offers.push({ offer_id: "inbox.pages", title: model ? "Compose a document" : (tryUiText("inbox.ui.create-document") ?? "Compose a document"),
           action: { capability_id: inboxActions.generatePages.capability_id }, input: pages });
@@ -247,4 +476,30 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
     whenEnabled(inboxActions.writeJudgment, (input, caller) => ports.writeJudgment!(input.function_key?.trim() || null, caller), !!ports.writeJudgment),
     whenEnabled(inboxActions.evaluateJudgment, (input, caller) => ports.evaluateJudgment!(input.entry_keys, retainActionAuthority(caller, inboxActions.evaluateJudgment, caller.beforeEffect)), !!ports.evaluateJudgment),
   ];
+}
+
+function pageRequest(query: URLSearchParams): PageRequest {
+  return { cursor: query.get("cursor"), ...(query.has("page_size") && { page_size: Number(query.get("page_size")) }) };
+}
+
+/** HTTP adapts presentation and path parameters; validation and business work belong to actions. */
+export function createInboxRouteHandlers(options: InboxRouteHandlerPorts): Record<string, InboxPluginRouteHandler> {
+  const run = async <I, O>(definition: ActionDefinition<I, O>, input: I) => {
+    const body = await options.actions.invoke(definition, input);
+    return { status: 200, body };
+  };
+  return {
+    "inbox.list": ({ request }) => run(inboxActions.list, pageRequest(request.query)),
+    "inbox.entry.status": ({ params, request }) => {
+      if (!params.entry_key) throw inboxErrors.entry_not_found("Inbox status route has no entry key", { key: "common.error.not-found" });
+      const input: InboxPluginRouteRequest["body"] = { ...request.body, entry_key: params.entry_key };
+      return run(inboxActions.setStatus, input);
+    },
+    "inbox.pages.results": ({ request: { query } }) => run(inboxActions.pagesResults, { ...pageRequest(query),
+      ...(query.has("entry_key") && { entry_keys: query.getAll("entry_key") }) }),
+    "inbox.pages.generate": ({ request }) => run(inboxActions.generatePages, request.body),
+    "inbox.judgment.read": () => run(inboxActions.readJudgment, {}),
+    "inbox.judgment.write": ({ request }) => run(inboxActions.writeJudgment, request.body),
+    "inbox.judgment.evaluate": ({ request }) => run(inboxActions.evaluateJudgment, request.body),
+  };
 }

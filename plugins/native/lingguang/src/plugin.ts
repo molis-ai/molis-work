@@ -1,10 +1,8 @@
-import { lingguangAggregates } from "./replication.js";
 import { bindPluginActionRoute, decodeMaterialUpload, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { lingguangManifest } from "./manifest.js";
-import { createLingguangActionHandlers, lingguangActions, type LingguangActionPorts } from "./actions.js";
-import { createLingguangContentHandlers } from "./content-actions.js";
+import { lingguangAggregates, lingguangManifest } from "./manifest.js";
+import { createLingguangActionHandlers, createLingguangContentHandlers, lingguangActions, type LingguangActionPorts } from "./actions.js";
 import { LingguangStore, type LingguangStores } from "./store.js";
 import { lingguangUiContribution } from "./ui.js";
 import { promptBodies } from "./native-markdown.js";

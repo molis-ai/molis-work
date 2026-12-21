@@ -1,12 +1,22 @@
-import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { statusOf } from "./dom.js";
+import type { UiReturnOutcome } from "@molis-ai/molis-work-plugin-sdk";
+import { codeOf, isAbort, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { dateArg, renderResumePrompt } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { kindLabel } from "./list.js";
-import { isPending } from "./page.js";
-import type { Issue, IssuesPage } from "./types.js";
+import { invalidNamingNote, issueNote, type IssueNote } from "./note.js";
+import type {
+  CaptureWait, CreatedIssue, Current, Issue, IssueImage, IssuesHost, IssuesPage,
+  NamedResult, PageReport, Pending, QuestionResult, ReviewJob, SavedResult, TitledResult,
+} from "./types.js";
 
 const t = globalThis.t;
-
 const VIA_KEYS: Record<string, string> = { assistant: "issues.via.assistant", manual: "issues.via.manual", mcp: "issues.via.mcp" };
+/** The step each kind of held thing was stopped at: a capture waits to be named, a record being edited to be sorted again. */
+const RETURN_STEP = { capture: "organize", issue: "review" } as const;
+const UNSENT = "molis:issue-unsent";
+
+export const isPending = (current: Current | null): current is Pending => current !== null && !("version" in current);
+const isUnreadable = (error: unknown) => { const status = statusOf(error); return status === 404 || status === 403; };
 
 export function retainDraft(page: IssuesPage): void {
   const { current, edits } = page.state;
@@ -19,7 +29,7 @@ export function retainDraft(page: IssuesPage): void {
 
 export function reportUnreadable(page: IssuesPage, id: string, error: unknown, quiet = false): void {
   const status = statusOf(error);
-  if (status !== 404 && status !== 403) throw error;
+  if (!isUnreadable(error)) throw error;
   if (!quiet || status === 403) {
     molisWorkRequest.show(page.el.gone, error, status === 404 ? t.text("issues.detail.missing") : t.text("issues.error.failed"));
     page.el.gone.hidden = false;
@@ -81,13 +91,10 @@ export function installDetail(page: IssuesPage): void {
     const stillReading = () => !signal.aborted && page.scope.alive && state.current === current && state.readEpoch === epoch && !state.editing && !state.saving;
     try {
       const latest = await page.read(current.id, signal);
-      if (stillReading() && latest.version !== current.version) {
-        state.current = latest;
-        draw(latest);
-      }
+      if (stillReading() && latest.version !== current.version) { state.current = latest; draw(latest); }
     } catch (error) {
       if (!stillReading()) return;
-      if (statusOf(error) !== 404 && statusOf(error) !== 403) throw error;
+      if (!isUnreadable(error)) throw error;
       state.rows = state.rows.filter(row => row.id !== current.id);
       await page.back(signal);
       if (!signal.aborted && page.scope.alive && !state.current) reportUnreadable(page, current.id, error);
@@ -119,9 +126,8 @@ export function installDetail(page: IssuesPage): void {
   };
   page.back = async (signal = page.scope.signal) => {
     const current = state.current;
-    if (isPending(current)) {
-      retainDraft(page);
-    } else if (state.editing && Object.keys(page.changed()).length && !await page.confirm(t.text("issues.editor.leave-title"), t.text("issues.editor.leave-text"), t.text("issues.editor.leave-ok"))) return;
+    if (isPending(current)) retainDraft(page);
+    else if (state.editing && Object.keys(page.changed()).length && !await page.confirm(t.text("issues.editor.leave-title"), t.text("issues.editor.leave-text"), t.text("issues.editor.leave-ok"))) return;
     void page.stopReview();
     const id = current?.id;
     ++state.readEpoch;
@@ -163,4 +169,329 @@ export function installDetail(page: IssuesPage): void {
       if (state.editing) focus?.focus();
     }
   };
+}
+
+/**
+ * Saved records: Issue suggests a title and type for what is in the editor (`issues.suggest_name`, ISSUE-51) and fills
+ * them in; nothing is written until the person saves, through the editor's versioned Save. A late answer is dropped (ISSUE-49).
+ */
+export function installReview(page: IssuesPage): void {
+  const { state, scope, $ } = page;
+  page.stopReview = async () => {
+    const job = state.review;
+    state.review = null;
+    job?.controller.abort();
+    $<HTMLButtonElement>("redo").disabled = false;
+  };
+  page.reviewIssue = async () => {
+    if (state.review || state.importing) return;
+    const data = page.values();
+    if (!data.description.trim() && !data.images.length) { page.flag(t.text("issues.composer.need-words")); return; }
+    const record = state.current;
+    const controller = new AbortController();
+    const job: ReviewJob = { target: record, data, controller };
+    const reported = record && "context" in record ? record.context.page : null;
+    state.review = job;
+    $<HTMLButtonElement>("redo").disabled = true;
+    page.flag(t.text("issues.review.working"));
+    const active = () => state.review === job && state.current === job.target && state.editing && scope.alive;
+    let result: NamedResult | QuestionResult;
+    try {
+      const signal = typeof AbortSignal.any === "function" ? AbortSignal.any([scope.signal, controller.signal]) : controller.signal;
+      result = await page.api<NamedResult | QuestionResult>("suggest-name", { description: data.description, images: data.images, ...(reported ? { page: { url: reported.url, title: reported.title } } : {}) }, signal);
+    } catch (error) {
+      if (isAbort(error) || !active()) return;
+      await page.stopReview();
+      const code = codeOf(error);
+      if (code === "issues.model_reply_invalid") page.flag(invalidNamingNote(error), false, error);
+      else if (stepOf(error) === "open_model_settings") page.flag(issueNote("issues.review.model-down"), false, error);
+      else page.flag(t.text("issues.review.failed"), false, error);
+      return;
+    }
+    if (!active()) return;
+    await page.stopReview();
+    if (JSON.stringify(page.values()) !== JSON.stringify(data) || state.importing) { page.flag(t.text("issues.review.changed")); return; }
+    if (result.status === "named") { page.fill({ ...data, title: result.title, type: result.type ?? data.type }); page.flag(t.text("issues.review.done")); }
+    else page.flag(t.text("issues.review.need-more", { question: result.question }), false, undefined, true);
+  };
+}
+
+/**
+ * The model settings, and back (specs/draft-and-return §4). A capture Issue could not name, or a record it could not sort again,
+ * hands its trip through `host.returns.go` and offers the platform's resume prompt once when back with a model.
+ */
+export function installReturns(page: IssuesPage): void {
+  const { el, scope } = page;
+  scope.listen(el.root, "click", (event) => {
+    const link = (event.target as Element).closest<HTMLElement>('a[data-molis-failure-step="open_model_settings"]');
+    const target = link && heldBy(page, link);
+    if (!target) return;
+    event.preventDefault();
+    page.run(() => goForModel(page, target));
+  });
+  page.run(async () => {
+    const outcome = await page.host.returns.arrived();
+    if (outcome) await onReturn(page, outcome);
+  });
+}
+
+function heldBy(page: IssuesPage, link: HTMLElement): Current | null {
+  const { el, state } = page;
+  if (link.closest("[data-issue-flag]")) return state.current;
+  const id = link.closest("li")?.querySelector<HTMLElement>("[data-issue-id]")?.dataset.issueId;
+  return el.list.contains(link) && id ? state.pending.find((item) => item.id === id) ?? null : null;
+}
+
+async function goForModel(page: IssuesPage, target: Current): Promise<void> {
+  const kind = isPending(target) ? "capture" : "issue";
+  if (isPending(target)) { if (page.state.current === target) retainDraft(page); else page.remember(); }
+  let outcome: UiReturnOutcome;
+  try {
+    outcome = await page.host.returns.go({ kind: "model" }, { object: { kind, id: target.id }, step: RETURN_STEP[kind] });
+  } catch (error) {
+    if (isAbort(error)) return;
+    throw new Error(t.text("issues.error.failed"));
+  }
+  await onReturn(page, outcome);
+}
+
+async function onReturn(page: IssuesPage, outcome: UiReturnOutcome): Promise<void> {
+  const { state } = page;
+  const object = outcome.carry.object;
+  if (outcome.status !== "ready" || !object) return;
+  const current = state.current, here = current?.id === object.id;
+  if (!here && state.editing) return;
+  if (object.kind === "capture" && outcome.carry.step === RETURN_STEP.capture) {
+    const item = state.pending.find((entry) => entry.id === object.id);
+    if (!item || item.state !== "attention") return;
+    if (current !== item) await page.open(item.id);
+    if (state.current === item) offerResume(page, () => page.redo(item));
+  } else if (object.kind === "issue" && outcome.carry.step === RETURN_STEP.issue) {
+    if (!current || isPending(current) || !here || !state.editing) {
+      await page.open(object.id);
+      const opened = state.current;
+      if (!opened || isPending(opened) || opened.id !== object.id) return;
+      state.editing = true;
+      page.fill(opened);
+      page.mode();
+    }
+    offerResume(page, () => page.reviewIssue());
+  }
+}
+
+function offerResume(page: IssuesPage, step: () => Promise<void>): void {
+  page.flag();
+  const holder = document.createElement("div");
+  holder.dataset.issueResume = "";
+  holder.innerHTML = renderResumePrompt({ title: t.text("issues.resume.model-ready"), resume: t.text("issues.resume.organize"), dismiss: t.text("issues.resume.dismiss") });
+  page.$("flag").before(holder);
+  holder.querySelector<HTMLElement>("[data-resume-prompt=resume]")?.focus({ preventScroll: true });
+  holder.addEventListener("click", (event) => {
+    const choice = (event.target as Element | null)?.closest<HTMLElement>("[data-resume-prompt]")?.dataset.resumePrompt;
+    if (!choice) return;
+    holder.remove();
+    if (choice === "resume") page.run(step);
+    else page.el.detailInput.focus();
+  });
+}
+
+type StoredPending = Omit<Pending, "images">;
+
+/** A write to this device's storage that cannot be kept still leaves the page working. */
+function remembered(write: () => void): void {
+  try { write(); } catch { return; }
+}
+
+// Only a reported page's two fields belong in a draft; never save private module or stylesheet URLs.
+function whereReported(host: IssuesHost): PageReport | null {
+  try {
+    const page = host.page?.();
+    if (!page || typeof page !== "object" || !("url" in page) || !("title" in page)) return null;
+    const { url, title } = page;
+    if (url !== null && typeof url !== "string" || title !== null && typeof title !== "string") return null;
+    return { url, title };
+  } catch { return null; }
+}
+
+function storedPending(): StoredPending[] {
+  try { return JSON.parse(localStorage.getItem(UNSENT) || "[]") as StoredPending[]; } catch { return []; }
+}
+
+function failureNote(error: unknown): IssueNote {
+  const code = codeOf(error);
+  if (stepOf(error) === "open_model_settings") return issueNote("issues.capture.model-down");
+  if (code === "actions.timeout") return issueNote("issues.capture.timed-out");
+  if (code === "issues.model_reply_invalid") return invalidNamingNote(error);
+  return issueNote("issues.capture.failed");
+}
+
+function splitToken(created: CreatedIssue): { record: Issue; token?: string } {
+  const { creation_token: token, ...record } = created;
+  return token ? { record, token } : { record };
+}
+
+function dropPending(page: IssuesPage, item: Pending): void {
+  page.state.pending = page.state.pending.filter((entry) => entry !== item);
+}
+
+function prependSaved(page: IssuesPage, issue: Issue): void {
+  page.state.rows = [issue, ...page.state.rows.filter((row) => row.id !== issue.id)];
+  page.state.fresh = issue.id;
+}
+
+function markAttention(page: IssuesPage, item: Pending, note: IssueNote, kind: CaptureWait = "failed"): void {
+  item.state = "attention";
+  item.note = note;
+  item.kind = kind;
+  page.render();
+}
+
+function prepareDraft(page: IssuesPage, draftId: string, description: string, images: IssueImage[], reported: PageReport | null) {
+  return page.api("prepare", { draft_id: draftId, description, images, ...(reported ? { page: reported } : {}) });
+}
+
+async function releaseDraft(page: IssuesPage, item: Pending): Promise<Issue | null> {
+  await page.api("cancel-capture", { draft_id: item.id });
+  try { return await page.read(item.id); } catch (error) {
+    if (statusOf(error) !== 404) throw error;
+    return null;
+  }
+}
+
+async function undoCapture(page: IssuesPage, issue: Issue, item: Pending, creationToken: string): Promise<void> {
+  const { el, state } = page;
+  await page.api("discard", { id: issue.id, creation_token: creationToken });
+  state.rows = state.rows.filter((row) => row.id !== issue.id);
+  page.render();
+  if (!el.desc.value.trim() && !state.images.length) {
+    el.desc.value = item.text;
+    const restored = page.pictures(() => item.images);
+    page.composerDraft.save();
+    page.paint();
+    page.fit(el.desc);
+    el.desc.focus();
+    page.toast(t.text("issues.capture.undone-restored"));
+    await restored;
+  } else page.toast(t.text("issues.capture.undone"));
+}
+
+async function closeEditor(page: IssuesPage): Promise<void> {
+  page.state.current = null;
+  page.state.editing = false;
+  await page.back();
+}
+
+function showSavedCapture(page: IssuesPage, item: Pending, created: CreatedIssue): void {
+  const { record, token } = splitToken(created);
+  dropPending(page, item);
+  prependSaved(page, record);
+  page.render();
+  page.toast(t.text("issues.capture.recorded", { title: record.title }), token ? () => undoCapture(page, record, item, token) : undefined);
+}
+
+async function settleCapture(page: IssuesPage, item: Pending, created: CreatedIssue, original?: Pending): Promise<void> {
+  const { record, token } = splitToken(created);
+  dropPending(page, item);
+  prependSaved(page, record);
+  await closeEditor(page);
+  page.toast(t.text("issues.capture.recorded", { title: record.title }), original && token ? () => undoCapture(page, record, original, token) : undefined);
+}
+
+async function organizeCapture(page: IssuesPage, item: Pending, prepared?: () => Promise<unknown>): Promise<void> {
+  const { state, scope } = page;
+  item.state = "organizing";
+  delete item.note;
+  delete item.failure;
+  page.render();
+  const live = () => scope.alive && item.state === "organizing" && state.pending.includes(item);
+  try {
+    await prepareDraft(page, item.id, item.text, item.images, item.page);
+    await prepared?.();
+    const result = await page.api<SavedResult | QuestionResult | TitledResult>("name-draft", { draft_id: item.id });
+    if (!live()) return;
+    if (result.status === "saved") showSavedCapture(page, item, result.issue);
+    else if (result.status === "needs_type") { item.card = { title: result.title, type: "" }; markAttention(page, item, issueNote("issues.capture.pick-type"), "pick"); }
+    else markAttention(page, item, issueNote("issues.review.need-more", { question: result.question }), "question");
+  } catch (error) {
+    if (isAbort(error) || !live()) return;
+    // The answer was lost on the way back: the record may be there already.
+    if (codeOf(error) === "ui_host.outcome_unknown" || codeOf(error) === "ui_host.invalid_response") {
+      const already = await page.read(item.id).catch(() => null);
+      if (already) { showSavedCapture(page, item, already); return; }
+    }
+    item.failure = error;
+    markAttention(page, item, failureNote(error));
+  }
+}
+
+/**
+ * A capture in the background. Sending hands the words and screenshots to a draft the Issue plugin keeps, then asks
+ * Issue to name and save it (`issues.name_draft`, ISSUE-50); the save can be undone, so nobody confirms it first.
+ */
+export function installCapture(page: IssuesPage): void {
+  const { el, state, host } = page;
+  page.remember = () => remembered(() => {
+    const others = storedPending().filter((entry) => !state.held.has(entry.id));
+    state.held = new Set(state.pending.map((item) => item.id));
+    localStorage.setItem(UNSENT, JSON.stringify([...others, ...state.pending.map(({ images, state: _state, failure, ...entry }) => {
+      const failed = failure as UiRequestFailure | undefined;
+      return { ...entry, shots: images.length, failure: failed && { callId: failed.callId, recovery: failed.recovery } };
+    })]));
+  });
+  page.submit = async () => {
+    if (state.importing || state.restoring || (!el.desc.value.trim() && !state.images.length)) return;
+    const item: Pending = { id: crypto.randomUUID(), text: el.desc.value, images: state.images, page: whereReported(host) };
+    state.pending.unshift(item);
+    state.fresh = item.id;
+    page.remember();
+    el.desc.value = "";
+    state.images = [];
+    void page.composerDraft.clear();
+    page.paint();
+    page.fit(el.desc);
+    el.desc.focus();
+    const handedOver = () => page.pictures(items => {
+      const left = items.slice();
+      for (const sent of item.images) {
+        const index = left.findIndex(image => image.name === sent.name && image.data_url === sent.data_url);
+        if (index >= 0) left.splice(index, 1);
+      }
+      return left;
+    });
+    await organizeCapture(page, item, handedOver);
+  };
+  page.keep = async (item, data) => {
+    const already = await releaseDraft(page, item);
+    if (already) return settleCapture(page, item, already);
+    // Retain the request identity before dispatch: a lost receipt is checked before another write.
+    if (!item.manual) item.id = crypto.randomUUID();
+    Object.assign(item, { manual: true, text: data.description, images: data.images, card: { title: data.title, type: data.type } });
+    page.remember();
+    await prepareDraft(page, item.id, data.description, data.images, item.page);
+    const issue = await page.api<CreatedIssue>("capture", { draft_id: item.id, title: data.title, type: data.type });
+    await settleCapture(page, item, issue, item);
+  };
+  page.redo = async (item) => {
+    const text = el.detailInput.value, shot = state.edits;
+    if (!text.trim() && !shot.length) { page.flag(t.text("issues.composer.need-words")); return; }
+    const already = await releaseDraft(page, item);
+    if (already) return settleCapture(page, item, already);
+    const next: Pending = { id: crypto.randomUUID(), text, images: shot, page: item.page };
+    state.pending[state.pending.indexOf(item)] = next;
+    await closeEditor(page);
+    await organizeCapture(page, next);
+  };
+  page.abandon = async (item) => {
+    if (!await page.confirm(t.text("issues.capture.abandon-title"), t.text("issues.capture.abandon-text"), t.text("issues.editor.discard"))) return;
+    const already = await releaseDraft(page, item);
+    if (already) return settleCapture(page, item, already);
+    dropPending(page, item);
+    await closeEditor(page);
+    page.toast(t.text("issues.capture.abandoned"));
+  };
+  for (const entry of storedPending()) {
+    state.held.add(entry.id);
+    state.pending.push({ ...entry, images: [], restored: true, state: "attention", kind: entry.kind || "failed",
+      note: entry.note || issueNote("issues.capture.unfinished"), missingShots: entry.missingShots || Boolean(entry.shots) });
+  }
 }

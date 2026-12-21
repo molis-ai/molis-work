@@ -1,16 +1,32 @@
-import { inboxContentActions, inboxDirectoryListAction, inboxSearchEntriesAction, inboxSubjectAction } from "./content-actions.js";
-import { inboxWorkEventsAction } from "./work-events.js";
-import { inboxNextScene } from "./scenes.js";
+import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { INBOX_PLUGIN_ID, INBOX_TEXT_PREFIX } from "./identity.js";
 import { INBOX_UI_CONTRIBUTION_ID, inboxPresentation } from "./ui.js";
 import { INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, inboxActions } from "./actions.js";
-import { INBOX_DATABASE } from "./database.js";
-
-import { INBOX_PLUGIN_ID, INBOX_TEXT_PREFIX } from "./identity.js";
-import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
-import { ACTION_TEXT } from "./manifest-action-text.js";
-import { inboxPresentationActions } from "./presentation.js";
+import { inboxContentActions, inboxDirectoryListAction, inboxPresentationActions, inboxSearchEntriesAction, inboxSubjectAction, inboxWorkEventsAction } from "./content-actions.js";
+import { INBOX_DATABASE, inboxNextScene } from "./scenes.js";
 export { INBOX_PLUGIN_ID } from "./identity.js";
+
+const ACTION_TEXT = {
+  "inbox.stage.read": ["inbox.actions.stage-read.title", "inbox.actions.stage-read.description"],
+  "inbox.actions.prepare": ["inbox.actions.actions-prepare.title", "inbox.actions.actions-prepare.description"],
+  "inbox.list": ["inbox.actions.list.title", "inbox.actions.list.description"],
+  "inbox.entry.status": ["inbox.actions.entry-status.title", "inbox.actions.entry-status.description"],
+  "inbox.pages.results": ["inbox.actions.pages-results.title", "inbox.actions.pages-results.description"],
+  "inbox.pages.generate": ["inbox.actions.pages-generate.title", "inbox.actions.pages-generate.description"],
+  "inbox.judgment.read": ["inbox.actions.judgment-read.title", "inbox.actions.judgment-read.description"],
+  "inbox.judgment.recommendations": ["inbox.actions.judgment-recommendations.title", "inbox.actions.judgment-recommendations.description"],
+  "inbox.judgment.write": ["inbox.actions.judgment-write.title", "inbox.actions.judgment-write.description"],
+  "inbox.judgment.evaluate": ["inbox.actions.judgment-evaluate.title", "inbox.actions.judgment-evaluate.description"],
+  "inbox.presentation.values": ["inbox.actions.presentation-values.title", "inbox.actions.presentation-values.description"],
+  "inbox.presentation.overview": ["inbox.actions.presentation-overview.title", "inbox.actions.presentation-overview.description"],
+  "inbox.content.list": ["inbox.actions.content-list.title", "inbox.actions.content-list.description"],
+  "inbox.content.read": ["inbox.actions.content-read.title", "inbox.actions.content-read.description"],
+  "inbox.content.receive": ["inbox.actions.content-receive.title", "inbox.actions.content-receive.description"],
+  "inbox.subject.read": ["inbox.actions.subject-read.title", "inbox.actions.subject-read.description"],
+  "inbox.search.entries": ["inbox.actions.search-entries.title", "inbox.actions.search-entries.description"],
+  "inbox.events": ["inbox.actions.events.title", "inbox.actions.events.description"],
+} as const;
 
 /** What Inbox needs of the platform to run: its entries are Attention's, its scene and its judgments are its own, and Feed and Pages answer for their part. */
 const PLATFORM_PERMISSIONS = [

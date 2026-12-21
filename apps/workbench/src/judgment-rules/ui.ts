@@ -65,7 +65,7 @@ export function renderFunctionsWorkbench(_model: FunctionsUiModel): string {
             <section class="capabilities-criteria" data-functions-criteria-panel>
               <div class="capabilities-criteria-head" data-functions-criteria-head><strong data-functions-criteria-label>${uiText("workbench.ui.possible-results")}</strong><button class="mw-btn mw-btn--ghost" type="button" data-functions-add-criterion hidden>${uiText("workbench.ui.add")}</button></div>
               <p class="capabilities-hint" data-functions-criteria-hint></p>
-              <div data-functions-criteria></div>
+              <div class="capabilities-rows" data-functions-criteria></div>
               <details class="capabilities-details" data-functions-palette-details><summary>${uiText("workbench.ui.add-results-plugin-capabilities")}</summary>
                 <p class="capabilities-hint">${uiText("workbench.ui.choose-actions-judgment-may-return-nothing-runs-here")} ${uiText("workbench.ui.only-declared-plugin-tools-page-actions-listed") }</p>
                 <label class="capabilities-field">${uiText("workbench.ui.search-capabilities")}<input class="mw-input" type="search" data-functions-palette-search placeholder="${uiText("workbench.ui.search-plugins-actions-uses")}"></label>
@@ -75,7 +75,7 @@ export function renderFunctionsWorkbench(_model: FunctionsUiModel): string {
             <section class="capabilities-map" data-functions-map-panel>
               <div class="capabilities-criteria-head"><strong data-functions-map-title>${uiText("workbench.ui.map-results-page-actions")}</strong></div>
               <p class="capabilities-hint" data-functions-map-hint>${uiText("workbench.ui.map-every-result-action-before-activating-page")}</p>
-              <div data-functions-map></div>
+              <div class="capabilities-rows" data-functions-map></div>
             </section>
             <details class="capabilities-details"><summary>${uiText("workbench.ui.advanced-invocation-key")}</summary><label class="capabilities-field">${uiText("workbench.ui.function-key")}<input class="mw-input" data-functions-key spellcheck="false" autocomplete="off"><small>${uiText("workbench.ui.function-key-hint")}</small></label></details>
           </section>
@@ -85,7 +85,7 @@ export function renderFunctionsWorkbench(_model: FunctionsUiModel): string {
               <label class="capabilities-field">${uiText("workbench.ui.test-input")}<textarea class="mw-input" data-functions-preview-input rows="5" placeholder="${uiText("workbench.ui.paste-message-material-real-scenario-check-judgment")}"></textarea></label>
               <div class="capabilities-actions"><button class="mw-btn mw-btn--secondary" type="button" data-functions-preview>${uiText("workbench.ui.preview")}</button><button class="mw-btn mw-btn--ghost" type="button" data-functions-save-sample>${uiText("workbench.ui.save-sample")}</button></div>
               <p class="capabilities-hint" data-functions-trial-hint hidden></p>
-              <details class="capabilities-details"><summary>${uiText("workbench.ui.saved-samples")}</summary><div data-functions-samples></div></details>
+              <details class="capabilities-details"><summary>${uiText("workbench.ui.saved-samples")}</summary><div class="capabilities-rows" data-functions-samples></div></details>
               <div class="capabilities-preview" data-functions-last-preview hidden aria-live="polite"></div>
             </section>
             <section class="capabilities-release"><h3>${uiText("workbench.ui.where-used")}</h3><div data-functions-release-facts></div><div class="capabilities-usages" data-functions-usages></div></section>

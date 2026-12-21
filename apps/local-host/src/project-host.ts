@@ -32,13 +32,13 @@ import type { SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import { projectSurfaceHome } from "./surface-home-http.js";
 import { projectSurfaceContext, projectSurfacePosition, projectSurfaceSearch } from "./surface-project-read.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
-import { refuseCall, type ActionSelection, type CallReports } from "@molis-ai/molis-work-kernel";
+import { type ActionSelection, type CallReports } from "@molis-ai/molis-work-kernel";
 import { createConnectorMcpDirectory, type ConnectorMcpDirectory, type ProjectMcpManagementPort } from "./connectors/outbound-mcp.js";
-import { projectPluginMembershipActionProvider, type ProjectCatalogOwner } from "./project-workspace-actions.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { createWebCatalogAccess } from "./web-catalog-access.js";
 import { HostHomeCatalog } from "./project-host-catalog.js";
+import { registerHostPlatformProviders } from "./project-host-platform.js";
 import { homePlacementHost, homeSearchHost, startPartitionServices } from "./project-host-home.js";
 import { projectRuntimeFactory } from "./project-host-runtimes.js";
 import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
@@ -91,10 +91,9 @@ import { pluginDataActionProvider } from "./plugin-data-export.js";
 import { stateMachineRegistryProvider } from "./state-machine-registry.js";
 import { registerProjectCapabilities, type WorkspacePathCheck } from "./project-capabilities.js";
 import { actionPermission, servicePermission, type EnabledPlugins, type HostPermissions } from "./permission-host.js";
-import { refreshRunningProjectPlugins } from "./project-plugins.js";
 import { currentProjectPluginPlatforms, projectPluginsActiveWorkCount, projectPluginsHaveWork } from "./project-plugin-state.js";
 import type { LocalHostProjectClient, LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionExecutionContext, type ActionSubject, type BoundActionClient, type ActionClient, type ActionDefinition, type ActionProviderRegistration, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionSubject, type BoundActionClient, type ActionClient, type ActionDefinition, type ActionProviderRegistration, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { HostActionClient, HostSceneClient } from "./local-host-types.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
@@ -112,7 +111,7 @@ import { shellSubjectReader } from "./attention-http.js";
 import { onAttentionChangeOf } from "./attention-changes.js";
 import { onPlatformChange } from "./platform-changes.js";
 import { settledPluginRefresh } from "./plugin-refresh.js";
-import { homePluginActions, withPreparedActions } from "./plugin-actions-client.js";
+import { homePluginActions } from "./plugin-actions-client.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { projectApprovalsProvider } from "./project-review-entry.js";
 import { commandTierProvider } from "./command-tier-entry.js";
@@ -646,38 +645,6 @@ function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "observation
     host.callLog?.record(caller, action, outcome);
   } };
 }
-
-/** The Host's own providers are `system` and belong to no plugin; this is not a way to hand-register a plugin's actions. */
-function registerHostPlatformProviders(host: LocalHost<MolisWorkProjectRuntime>, providers: readonly ActionProviderRegistration[], catalogOwner: ProjectCatalogOwner,
-  prepareHome: () => Promise<void>, reports: CallReports, catalogProviders: readonly ActionProviderRegistration[],
-  recordConsent: (caller: ActionExecutionContext, enabled: readonly string[]) => void) {
-  const systemRegistry = host.actionRegistry(), catalogRegistry = host.actionRegistry(undefined, "project-catalog");
-  const membership = projectPluginMembershipActionProvider(catalogOwner, async projectId => {
-    const reference = host.projects().find(project => project.project_id === projectId);
-    return reference ? host.withExistingRuntime(reference, current => refreshRunningProjectPlugins(current.store, projectId)) : null;
-  }, async projectId => {
-    const reference = host.projects().find(project => project.project_id === projectId);
-    if (reference) await host.withExistingRuntime(reference, current => currentInstalledPluginHost(current.store, projectId)?.refreshPublicActions());
-  }, recordConsent);
-  for (const [registry, registrations] of [[systemRegistry, providers], [catalogRegistry, [...catalogProviders, membership]]] as const) {
-    for (const registration of registrations) {
-    if (registration.provider.kind !== "system" || registration.provider.plugin_id) throw new Error("Platform actions require a system provider: " + registration.provider.provider_id);
-      registry.registerProvider(registration);
-    }
-  }
-  const passiveClient = (reference: LocalHostProjectReference): HostActionClient => host.actionClient(reference, false, "project-catalog");
-  return {
-    descriptor: (reference: ActionReference) => host.projectCatalogActionDescriptor(reference),
-    passiveClient,
-    client: (reference: LocalHostProjectReference): ActionClient => {
-      const client = passiveClient(reference);
-      const { invoke } = withPreparedActions(client, prepareHome, (caller, action, error) => refuseCall(reports, caller, action, error));
-      return { discover: client.discover, discoverOne: client.discoverOne, invoke };
-    },
-  };
-}
-
-
 
 /** This synchronous preflight closes its own ledger before throwing; no Host business resource exists yet. */
 function prepareHostMemoryHome(host: MolisWorkLocalHost, home: string | undefined) {

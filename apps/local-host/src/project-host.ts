@@ -3,7 +3,7 @@ import { artifactDocumentAuthority } from "./artifact-document-authority.js";
 import { mainlinePresentations } from "./mainline-presentations.js";
 import { platformActions, platformScenes } from "./platform-identities.js";
 import { overviewReadProvider } from "./overview-actions.js";
-import { inLanguagePreview, hostErrors, hostLog, logSearchIndexFailure, repeatingFailure } from "@molis-ai/molis-work-host-base";
+import { hostErrors, hostLog, logSearchIndexFailure } from "@molis-ai/molis-work-host-base";
 import { DraftReferences } from "./contextual/draft-references.js";
 import { skillCatalogProviderFor } from "./agent-definitions/skill-catalog-host.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
@@ -20,7 +20,7 @@ import { ownerFilesRoot } from "./plugin-sandbox-owner-files.js";
 import { pluginStudioAgentFor } from "./plugin-studio-agent.js";
 import { closePluginStudioSandbox, pluginStudioSandboxFor } from "./plugin-studio-sandbox.js";
 import { releasePluginStudioPageActivation } from "./plugin-studio-surface-page.js";
-import { actionErrorFromAvailability, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { accountSessionForHost } from "./account-host.js";
 import { projectSyncAccess } from './project-sync-access.js';
 import { assertPassiveProjectAvailable } from './passive-sync-execution.js';
@@ -46,6 +46,7 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { createWebCatalogAccess } from "./web-catalog-access.js";
 import { HostHomeCatalog } from "./project-host-catalog.js";
 import { HostAuthorization } from "./project-host-authorization.js";
+import { HostActionAccess } from "./project-host-actions.js";
 import { projectPluginJudge } from "./project-action-availability.js";
 import { charactersActionProvider } from "./characters-host.js";
 import { actionUsagesProvider } from "./action-usage-actions.js";
@@ -85,7 +86,7 @@ import { onPluginChanged } from "./plugin-manifest-changes.js";
 import { admitProviderRules } from "./scene-rule-admission.js";
 import { backgroundWorkUnderWay, hostOverviewSource } from "./home-overview.js";
 import { currentInstalledPluginHost, installedPluginsStarting, releaseInstalledPlugins } from "./installed-plugin-host.js";
-import { prepareProjectActionDirectory, projectActionInstallationsIn, readyAgentHost, withPartitionPluginPorts, withPreparedProject } from "./project-plugin-ports.js";
+import { projectActionInstallationsIn, readyAgentHost, withPartitionPluginPorts, withPreparedProject } from "./project-plugin-ports.js";
 import path from "node:path";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-initialization.js";
 import { closeConnectorResources } from "./connectors/store.js";
@@ -216,8 +217,6 @@ export interface MolisWorkLocalHostOptions {
  * The project composition owner: one database and application per Host runtime.
  */
 export class MolisWorkLocalHost {
-  /** Shelf's start, as each action call sees it: written when it starts failing and again once it has worked since. */
-  private readonly shelfStart = repeatingFailure("shelf", "start_failed");
   readonly assistantStore?: SharedAssistantStore;
   private readonly host: LocalHost<MolisWorkProjectRuntime>;
   private readonly draftReferences = new DraftReferences();
@@ -269,6 +268,10 @@ export class MolisWorkLocalHost {
   private readonly stopJoinedRuleRefresh?: () => void;
   /** Partitions opened solely by a single-plugin due wakeup without starting their project platform (S-partition-wake-scope). */
   private readonly dueWokenPartitions = new Set<string>();
+  /** The clients callers act through and what every call is prepared with (`project-host-actions.ts`). */
+  private readonly actions = new HostActionAccess<MolisWorkProjectRuntime>({ host: () => this.host, reports: this.callReports, plugins: () => this.plugins,
+    wake: projectId => { this.dueWokenPartitions.delete(projectId); }, assertRunning: () => this.assertRunning(), shelf: () => this.shelf,
+    systemFunctions: () => this.systemFunctions });
 
   constructor(private readonly options: MolisWorkLocalHostOptions = {}) {
     if (options.homeDirectory !== undefined) {
@@ -421,7 +424,7 @@ export class MolisWorkLocalHost {
       async () => (await readyAgentHost(this.plugins))?.descriptors() ?? []));
     const workspaceProviders = registerProjectCapabilities(this.host,
       { workspaceFor: options.workspaceFor, workspacesFor: options.workspacesFor, prepareDirectory: options.prepareDirectory, checkWorkspacePath: this.checkWorkspacePath }, options.homeDirectory);
-    this.projectCatalogActions = registerHostPlatformProviders(this.host, platform, catalogOwner, () => this.prepareHomeActions(), this.callReports,
+    this.projectCatalogActions = registerHostPlatformProviders(this.host, platform, catalogOwner, () => this.actions.prepareHomeActions(), this.callReports,
       [...workspaceProviders, ...(this.recommendations ? [automationRecommendationProvider()] : [])],
       (caller, enabled) => this.recordEnabledConsent(caller, enabled));
     if (evaluationEnabled(options)) this.mountEvaluation();
@@ -527,34 +530,15 @@ export class MolisWorkLocalHost {
     return (this.agents ??= { home, service: create(owner) }).service;
   }
 
-  /**
-   * The seam a composition root wires in services this package must not depend on (the Agent Host above all, which drags a
-   * vendored SDK behind it); a service nobody wired is simply not registered, which is what a Plugin then sees. A Host
-   * capability is always an action (PG-035).
-   */
-  registerAction<Input, Output>(definition: ActionDefinition<Input, Output>, handler: HostCapabilityHandler<MolisWorkProjectRuntime, Input, Output>): () => void {
-    return this.host.registerAction(definition, handler);
-  }
+  registerAction<Input, Output>(definition: ActionDefinition<Input, Output>, handler: HostCapabilityHandler<MolisWorkProjectRuntime, Input, Output>): () => void { return this.actions.registerAction(definition, handler); }
 
-  client(reference: LocalHostProjectReference): LocalHostProjectClient {
-    return this.host.client(reference);
-  }
+  client(reference: LocalHostProjectReference): LocalHostProjectClient { return this.actions.client(reference); }
 
-  /** `preparePlugins: false` skips project Runtime preparation and external MCP restoration; project Runtime actions may not be registered. Home actions are still prepared. */
-  actionClient(reference: LocalHostProjectReference, preparePlugins = true): HostActionClient {
-    return withPreparedActions(this.host.actionClient(reference), async caller => {
-      if (preparePlugins) await this.prepareProjectPlugins(reference, caller);
-      caller.signal?.throwIfAborted();
-      await this.prepareHomeActions();
-    }, (caller, action, error) => refuseCall(this.callReports, caller, action, error));
-  }
+  actionClient(reference: LocalHostProjectReference, preparePlugins = true): HostActionClient { return this.actions.actionClient(reference, preparePlugins); }
 
-  syncActionClient(reference: LocalHostProjectReference) { return this.host.syncActionClient(reference); }
+  syncActionClient(reference: LocalHostProjectReference) { return this.actions.syncActionClient(reference); }
 
-  homeActionClient(): HostActionClient {
-    return withPreparedActions(this.host.homeActionClient(), () => this.prepareHomeActions(),
-      (caller, action, error) => refuseCall(this.callReports, caller, action, error));
-  }
+  homeActionClient(): HostActionClient { return this.actions.homeActionClient(); }
 
   /**
    * The person at this computer's call context for one request, as a page makes it: what the Host registers itself by the person's
@@ -564,16 +548,11 @@ export class MolisWorkLocalHost {
     return localWebActionContext(this, reference, LOCAL_OWNER_PERMISSIONS, signal);
   }
 
-  /** Registered declarations only: no Runtime preparation, availability policy or execution authority. */
-  inspectActionMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference, select?: ActionSelection) {
-    return this.host.inspectActionMetadata(caller, reference, select);
-  }
+  inspectActionMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference, select?: ActionSelection) { return this.actions.inspectActionMetadata(caller, reference, select); }
 
-  inspectOneActionMetadata(caller: ActionCallContext, action: ActionReference, reference?: LocalHostProjectReference) {
-    return this.host.inspectOneActionMetadata(caller, action, reference);
-  }
+  inspectOneActionMetadata(caller: ActionCallContext, action: ActionReference, reference?: LocalHostProjectReference) { return this.actions.inspectOneActionMetadata(caller, action, reference); }
 
-  prepareActionReview(caller: ActionCallContext, view: ActionView, input: unknown, project?: LocalHostProjectReference, related?: ExactActionReference) { return this.host.prepareActionReview(caller, view, input, project, related); }
+  prepareActionReview(caller: ActionCallContext, view: ActionView, input: unknown, project?: LocalHostProjectReference, related?: ExactActionReference) { return this.actions.prepareActionReview(caller, view, input, project, related); }
 
   /** A directory has already prepared these providers. Observe the same installation owner without reactivating plugins. */
   mainlinePresentations(project: string, client: BoundActionClient, subjects: ActionSubject[], signal: AbortSignal) {
@@ -616,63 +595,21 @@ export class MolisWorkLocalHost {
   /** One read-write folder of the project as the catalog has it now (undefined when it is not one, or is read-only), for holding a command's folder. */
   readAuthorizationFolder(projectId: string, workspaceId: string) { return this.catalog.readAuthorizationFolder(projectId, workspaceId); }
 
-  inspectSceneMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference) { return this.host.inspectSceneMetadata(caller, reference); }
+  inspectSceneMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference) { return this.actions.inspectSceneMetadata(caller, reference); }
 
-  holdRequiredScene(caller: ActionCallContext, scene: { scene_id: string; version: number }, providerId: string, reference?: LocalHostProjectReference) {
-    return this.host.holdRequiredScene(caller, scene, providerId, reference);
-  }
+  holdRequiredScene(caller: ActionCallContext, scene: { scene_id: string; version: number }, providerId: string, reference?: LocalHostProjectReference) { return this.actions.holdRequiredScene(caller, scene, providerId, reference); }
 
-  /** Local caller construction needs the prepared providers' declarations, not an availability result it would discard. */
-  async inspectPreparedActionMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference) {
-    await this.prepareInspection(caller, reference);
-    return this.host.inspectActionMetadata(caller, reference);
-  }
+  inspectPreparedActionMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference) { return this.actions.inspectPreparedActionMetadata(caller, reference); }
 
-  /** Settle a named call to a withdrawn offer after the transport has matched its name and checked its caller. */
-  async refuseUnlistedAction(caller: ActionCallContext, project: LocalHostProjectReference | undefined,
-    match: ActionSelection): Promise<void> {
-    await this.prepareInspection(caller, project);
-    const rows = this.host.refusedActionViews(caller, project, match);
-    const target = rows.length === 1 ? rows[0] : undefined;
-    if (target) {
-      const reference = { capability_id: target.capability_id, provider_id: target.provider.provider_id };
-      await refuseCall(this.callReports, caller, reference, actionErrorFromAvailability(target.availability));
-    }
-  }
+  refuseUnlistedAction(caller: ActionCallContext, project: LocalHostProjectReference | undefined, match: ActionSelection): Promise<void> { return this.actions.refuseUnlistedAction(caller, project, match); }
 
-  /** O(1) metadata lookup for one action after preparing providers, without evaluating availability. */
-  async inspectPreparedOneActionMetadata(caller: ActionCallContext, action: ActionReference, reference?: LocalHostProjectReference) {
-    await this.prepareInspection(caller, reference);
-    return this.host.inspectOneActionMetadata(caller, action, reference);
-  }
+  inspectPreparedOneActionMetadata(caller: ActionCallContext, action: ActionReference, reference?: LocalHostProjectReference) { return this.actions.inspectPreparedOneActionMetadata(caller, action, reference); }
 
-  async inspectActions(caller: ActionCallContext, reference?: LocalHostProjectReference) {
-    await this.prepareInspection(caller, reference);
-    return this.host.inspectActions(caller, reference);
-  }
+  inspectActions(caller: ActionCallContext, reference?: LocalHostProjectReference) { return this.actions.inspectActions(caller, reference); }
 
-  /**
-   * The directory as the project's providers are registered now, none prepared first: for the ports a project's own start runs on (its installed
-   * packages' catalog), where preparing the providers would wait on that same start (RAC-2621.1).
-   */
-  inspectRegisteredActions(caller: ActionCallContext, reference?: LocalHostProjectReference) {
-    return this.host.inspectActions(caller, reference);
-  }
+  inspectRegisteredActions(caller: ActionCallContext, reference?: LocalHostProjectReference) { return this.actions.inspectRegisteredActions(caller, reference); }
 
-  private async prepareInspection(caller: ActionCallContext, reference?: LocalHostProjectReference): Promise<void> {
-    caller.signal?.throwIfAborted();
-    await this.prepareHomeActions();
-    caller.signal?.throwIfAborted();
-    if (reference) await this.prepareProjectPlugins(reference, caller);
-    caller.signal?.throwIfAborted();
-  }
 
-  private async prepareProjectPlugins(reference: LocalHostProjectReference, caller: ActionCallContext): Promise<void> {
-    caller.signal?.throwIfAborted();
-    if (caller.project_id !== reference.project_id.trim()) throw new ActionError("actions.scope_mismatch", "Call context does not match the project", { text_key: "common.error.forbidden" });
-    this.dueWokenPartitions.delete(reference.project_id.trim());
-    return prepareProjectActionDirectory(this.plugins, reference, caller.signal);
-  }
 
   /**
    * The person's own press that turned plugins on in a project, at an entry only they reach: making or rebuilding the sample project at their
@@ -706,28 +643,8 @@ export class MolisWorkLocalHost {
     }
   }
 
-  private async prepareHomeActions(): Promise<void> {
-    this.assertRunning();
-    if (inLanguagePreview()) return;
-    // An action of another owner still runs when Shelf failed to start; the failure is written once (and again after a
-    // start that worked), so a call refused as 「能力未注册」 has its cause in the Host log, not only on Shelf's page.
-    await this.shelf?.ready().then(() => this.shelfStart.worked("shelf"), error => this.shelfStart.failed("shelf", error));
-    this.assertRunning();
-    this.systemFunctions?.refresh();
-  }
 
-  sceneClient(reference?: LocalHostProjectReference): HostSceneClient {
-    const client = this.host.sceneClient(reference);
-    const refresh = () => this.prepareHomeActions();
-    return {
-      discoverScenes: async (caller, judgment, sceneRef) => { await refresh(); return client.discoverScenes(caller, judgment, sceneRef); },
-      discoverScenesFor: async (caller, judgments, selection) => { await refresh(); return client.discoverScenesFor(caller, judgments, selection); },
-      usages: async (caller, judgment) => { await refresh(); return client.usages(caller, judgment); },
-      targets: async (caller, judgment, selection) => { await refresh(); return client.targets(caller, judgment, selection); },
-      bind: async (caller, binding, options) => { await refresh(); return client.bind(caller, binding, options); },
-      runScene: async (caller, scene, id, event) => { await refresh(); return client.runScene(caller, scene, id, event); },
-    };
-  }
+  sceneClient(reference?: LocalHostProjectReference): HostSceneClient { return this.actions.sceneClient(reference); }
 
   /**
    * Plugins run in a partition beside its supervisors (the developer entry's trial run), which the permission service counts as enabled
@@ -738,9 +655,7 @@ export class MolisWorkLocalHost {
    */
   runsPluginsBeside(projectId: string, plugins: EnabledPlugins): () => void { return this.authorization.runsPluginsBeside(projectId, plugins); }
 
-  actionRegistry(reference?: LocalHostProjectReference): SurfaceInstallRegistry {
-    return this.host.actionRegistry(reference);
-  }
+  actionRegistry(reference?: LocalHostProjectReference): SurfaceInstallRegistry { return this.actions.actionRegistry(reference); }
 
   withProject<Result>(
     reference: LocalHostProjectReference,

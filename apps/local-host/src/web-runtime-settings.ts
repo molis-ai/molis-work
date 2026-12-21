@@ -1,8 +1,8 @@
+import type { HostProjects } from "./project-host-ports.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readProductEnv } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { webEffectControl } from "./authorization-settings-control.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { decodeLocalWebPathPart, sendLocalWebRefusal, sendLocalWebJson as sendJson, readLocalWebBody as readBody } from "./web-http.js";
 import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
 import { isSupportedRuntimeId, type SupportedRuntimeId } from "./installer/runtime-integration-contract.js";
@@ -26,7 +26,7 @@ export async function handleLocalRuntimeSettingsHttp(
   runtimeIntegrations: RuntimeIntegrationService,
   webService: MolisWorkWebServiceManager,
   assertAccountCurrent?: () => void,
-  host?: Pick<MolisWorkLocalHost, "lifecycle">,
+  host?: Pick<HostProjects, "lifecycle">,
 ): Promise<boolean> {
   if (request.method === "GET" && url.pathname === "/api/settings/runtimes") {
     sendJson(response, 200, { runtimes: await runtimeIntegrations.detectAll() });

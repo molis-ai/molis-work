@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "../project-host-ports.js";
 import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
 import { randomBytes } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -14,7 +15,6 @@ import { recordKeptMemoryReply } from "./memory-reply.js";
 import { localWebActionContext } from "../local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { MolisWorkLocalHost } from "../project-host.js";
 
 // What the model is asked for: the pairs' fields, named but not required; each pair is checked on its own below and one that is not
 // a pair is left out alone.
@@ -35,7 +35,7 @@ const conflictOf = (value: unknown): { a: string; b: string; why: string } | und
  * possible duplicates and contradictions (they go to the person), and each memory's object checked through its own
  * plugin's reader — never a plugin's store.
  */
-export async function runUpkeep(service: MemoryService, input: { homeDirectory: string; localHost: MolisWorkLocalHost; caller: MemoryCaller; projects: readonly string[];
+export async function runUpkeep(service: MemoryService, input: { homeDirectory: string; localHost: HostPersonEntry; caller: MemoryCaller; projects: readonly string[];
   generate?: HostTextGeneration | undefined; signal?: AbortSignal; beforeDispatch?: () => void | Promise<void> }): Promise<MemoryUpkeepReport> {
   const signal = input.signal ?? input.caller.signal;
   const caller = signal && input.caller.signal !== signal ? { ...input.caller, signal } : input.caller;
@@ -72,10 +72,10 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
   });
 }
 
-const memoryContext = (host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined) => localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS);
+const memoryContext = (host: HostPersonEntry, reference: LocalHostProjectReference | undefined) => localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS);
 
 /** The person's context in each project (the Home's own under one key), prepared on first use and kept for one upkeep pass. */
-function upkeepContexts(host: MolisWorkLocalHost): (reference: LocalHostProjectReference | undefined) => Promise<ActionCallContext> {
+function upkeepContexts(host: HostPersonEntry): (reference: LocalHostProjectReference | undefined) => Promise<ActionCallContext> {
   const pending = new Map<string, Promise<ActionCallContext>>();
   return reference => {
     const key = reference?.project_id ?? "";
@@ -97,7 +97,7 @@ export const memoryObjectKey = (object: { plugin_id: string; kind: string; id: s
  * directory, and only when that reader's plugin is the plugin the memory names (batch 44 C3; no plugin is named here). Unreadable
  * ones are left out. A caller that already holds this request's person context passes it, so one request prepares one (N42).
  */
-export async function objectTitles(localHost: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined,
+export async function objectTitles(localHost: HostPersonEntry, reference: LocalHostProjectReference | undefined,
   objects: readonly { plugin_id: string; kind: string; id: string }[], existing?: ActionCallContext): Promise<Record<string, { title: string; owner: string }>> {
   const unique = [...new Map(objects.map(object => [memoryObjectKey(object), object])).values()];
   if (!unique.length) return {};
@@ -116,7 +116,7 @@ export async function objectTitles(localHost: MolisWorkLocalHost, reference: Loc
 }
 
 /** Whether an object a memory rests on can still be read, asked of its own plugin's reader; unknown when that cannot be told. */
-async function objectState(localHost: MolisWorkLocalHost, ref: { kind: string; id: string; project_id: string | null },
+async function objectState(localHost: HostPersonEntry, ref: { kind: string; id: string; project_id: string | null },
   contextFor: (reference: LocalHostProjectReference | undefined) => Promise<ActionCallContext>, signal?: AbortSignal): Promise<"ok" | "missing" | "unknown"> {
   signal?.throwIfAborted();
   const reference = ref.project_id ? localHost.projects().find(row => row.project_id === ref.project_id && row.state !== "closing") : undefined;

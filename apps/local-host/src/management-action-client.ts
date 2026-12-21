@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -6,7 +7,6 @@ import { ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { currentCallId, markCallRecorded, newCallId, assertActionInput } from "@molis-ai/molis-work-kernel";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { invokeProjectReviewManagement } from "./project-review-entry.js";
 import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { assertOwnedCatalog, assertCurrentCatalog } from "./catalog-schema.js";
@@ -64,7 +64,7 @@ export function reviewOnly(port: ReviewManagementActions): ReviewManagementActio
 }
 
 /** The standalone local entry of the command line and the management MCP: the protected review entry on the bound project, and nothing else. */
-export function bindStandaloneReviewActions(host: MolisWorkLocalHost, project: LocalHostProjectReference, signal?: AbortSignal): ReviewManagementActions {
+export function bindStandaloneReviewActions(host: HostPersonEntry, project: LocalHostProjectReference, signal?: AbortSignal): ReviewManagementActions {
   return { project_id: project.project_id, async invoke<Output>(reference: ManagementActionReference, input: object, evidence?: unknown) {
     const name = requireReview(reference, evidence);
     return await invokeProjectReviewManagement(host, project, name, input, currentCallId() ?? newCallId(), signal) as Output;

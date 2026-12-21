@@ -1,9 +1,9 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { mainlineAttention } from "./mainline-http.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { needsPositionWindow } from "./surface-placement.js";
 import { positionCorrection, positionRecovery } from "./surface-position-correction.js";
 import { confirmPositionOffer, positionOfferScope, surfaceClick, withSurfaceResponse } from "./surface-position-http.js";
@@ -21,7 +21,7 @@ const named = (value: unknown): value is string => typeof value === "string" && 
  * fields are read from the owner with the person's authority, and its actions run through the same position as any object shown
  * in a conversation; nothing here knows a plugin or an event kind. The page asks only when the event's tab is in front (WLN-27).
  */
-export function handleMainlineEventSurfacesHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost, reference: LocalHostProjectReference) {
+export function handleMainlineEventSurfacesHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, reference: LocalHostProjectReference) {
   if (url.pathname !== PATH) return false;
   return withSurfaceResponse(request, response, async signal => {
     const body = await readLocalWebBody(request, 16_000), wanted = body.subject as Partial<ActionSubject> | undefined;

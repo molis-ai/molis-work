@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { skillAuthoringActions, skillImportActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -11,7 +12,6 @@ import { pluginPermissionSettingsDoor } from "./settings-entry-doors.js";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 
 /** [L5-02] The package travels base64 inside the JSON body, so this body limit (`SKILL_LIMITS.packageBytes`, 64 MiB) is what bounds it. */
 const MAX_PACKAGE_BYTES = SKILL_LIMITS.packageBytes;
@@ -26,7 +26,7 @@ const MAX_PACKAGE_BYTES = SKILL_LIMITS.packageBytes;
  * entry's own (a different one from the consent door's), and a plugin's page is refused (S-94, BL-915).
  */
 export async function handlePluginTrustHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  ports: { localHost: MolisWorkLocalHost; projectRef: LocalHostProjectReference }): Promise<boolean> {
+  ports: { localHost: HostPersonEntry; projectRef: LocalHostProjectReference }): Promise<boolean> {
   const prefix = "/api/plugin-trust";
   if (!matchesNativePluginPrefix(url.pathname, prefix)) return false;
   const controller = new AbortController();

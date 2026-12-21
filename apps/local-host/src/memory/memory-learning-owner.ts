@@ -1,3 +1,4 @@
+import type { HostActionDirectory, HostPluginReach, HostProjects } from "../project-host-ports.js";
 import { isDeepStrictEqual } from "node:util";
 import { requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemorySourceRef, AgentRuntimeAdapter, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -5,7 +6,6 @@ import { memoryLearningActions, type MemoryLearningRequest, type MemoryLearningT
 import { memoryErrors, type MemoryService, type MemoryServicePorts, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { currentPluginAction, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { MolisWorkLocalHost } from "../project-host.js";
 import { runningPluginPlatform } from "../project-plugin-state.js";
 import type { PluginPlatform } from "../plugin-platform.js";
 import { verifiedCaller } from "../plugin-callers.js";
@@ -60,7 +60,7 @@ function payloadOf(task: Pick<AgentScheduledTask, "key" | "session_id" | "payloa
 }
 
 export function pluginMemoryLearning(input: {
-  home: string; localHost: MolisWorkLocalHost; service: MemoryService; ports: MemoryServicePorts;
+  home: string; localHost: HostActionDirectory & HostPluginReach & HostProjects; service: MemoryService; ports: MemoryServicePorts;
   adapter(): AgentRuntimeAdapter; store(): Promise<AgentMemoryCapability>; ready(): Promise<void>;
   alive(): boolean; attachQueue(): void; projectReference?(projectId: string): Promise<LocalHostProjectReference>;
   projectExists?(projectId: string): Promise<boolean | null>;

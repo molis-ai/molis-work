@@ -1,3 +1,4 @@
+import type { HostActionClients, HostActionDirectory, HostHomeParts } from "../project-host-ports.js";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { workReference, workPartition } from "./assistant-service-shared.js";
 import { actionCancelledBeforeDispatch, namedSkills, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
@@ -10,7 +11,6 @@ import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memo
 import { isIrreversible, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
-import type { MolisWorkLocalHost } from "../project-host.js";
 import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import type { StoredWork } from "./assistant-store.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
@@ -109,9 +109,9 @@ const invokeDirectly: ReturnType<typeof assistantWorkConnections> = Object.assig
  * in the work's scope, minus actions explicitly denied in UPS or switched off for the Assistant (`P1-06`).
  */
 export function assistantRoundActions(
-  localHost: Pick<MolisWorkLocalHost, "inspectActions" | "inspectActionMetadata" | "actionClient" | "prepareActionReview">
+  localHost: Pick<HostActionClients & HostActionDirectory, "inspectActions" | "inspectActionMetadata" | "actionClient" | "prepareActionReview">
     & { readonly permissions: { readonly service: Pick<UnifiedPermissionService, "check"> } | undefined }
-    & Partial<Pick<MolisWorkLocalHost, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "shelf" | "holdMcpTool">>,
+    & Partial<Pick<HostActionDirectory & HostHomeParts, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "shelf" | "holdMcpTool">>,
   work: StoredWork,
   disabled: () => ReadonlySet<string>,
   /** Records a suggestion for the person, checked against the capabilities offered now. */

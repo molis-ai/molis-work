@@ -1,3 +1,4 @@
+import type { HostAuthorizationAccess, HostHomeParts, HostPluginReach } from "./project-host-ports.js";
 import { SHELF_PLUGIN_ID } from '@molis-ai/molis-work-module-shelf/surface';
 import { pluginTextReader } from '@molis-ai/molis-work-ui-host';
 import { hostLog } from '@molis-ai/molis-work-host-base';
@@ -15,14 +16,13 @@ import { installIdentity, type PluginHostLifecycle } from '@molis-ai/molis-work-
 import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-module-sync-replication';
 import { syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
 import { ensureStorageSpace } from '@molis-ai/molis-work-storage';
-import type { MolisWorkLocalHost } from './project-host.js';
 import { molisWorkHostProjectReference } from './host-project-reference.js';
 import { runningProjectPluginPlatforms } from './project-plugin-state.js';
 import { runtimeSyncRegistration, type RuntimeSyncOwner, type LocalSyncRegistration } from './runtime-sync-registration.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import type { SpaceWebSurface } from './space-web-server.js';
 
-export function runtimeSyncSurface(server: SpaceWebSurface, home: string, host: MolisWorkLocalHost, withCatalog: LocalWebCatalogRunner, readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader): SpaceWebSurface {
+export function runtimeSyncSurface(server: SpaceWebSurface, home: string, host: HostAuthorizationAccess & HostHomeParts & HostPluginReach, withCatalog: LocalWebCatalogRunner, readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader): SpaceWebSurface {
   server.withSyncCatalog=withCatalog;
   server.readSyncCatalog=readCatalog;
   server.discoverSync = Object.assign((authorize: () => void) =>
@@ -34,7 +34,7 @@ export function runtimeSyncSurface(server: SpaceWebSurface, home: string, host: 
 const activeProjects = cachedSyncCatalog(catalog => new Map(catalog.listPartitions().map(p => [p.project_id, p])));
 
 /** Trusted Host directory. Only registered, enabled installations supply data handlers; discovery grants nothing. */
-export async function discoverRuntimeSyncCollections(home: string, spaceId: string, host: MolisWorkLocalHost,
+export async function discoverRuntimeSyncCollections(home: string, spaceId: string, host: HostAuthorizationAccess & HostHomeParts & HostPluginReach,
   withCatalog: LocalWebCatalogRunner, authorize: () => void): Promise<LocalSyncRegistration[]> {
   authorize();
   const space = ensureStorageSpace(home);

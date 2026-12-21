@@ -17,7 +17,7 @@ import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation"
 import { SqlitePluginPrivateStorage, type PluginInputGraph } from "@molis-ai/molis-work-plugin-runtime";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { runningProjectPluginPlatforms } from "./project-plugin-state.js";
-import type { MolisWorkProjectRuntime } from "./project-host.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 /**

@@ -1,12 +1,12 @@
+import type { HostActionDirectory, HostHomeParts } from "../project-host-ports.js";
 import { ActionError, type ActionProvider, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { AgentActionReviewAuthority, AgentDelegationTargetOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { extractActionDelegation } from "@molis-ai/molis-work-plugin-sdk";
-import type { MolisWorkLocalHost } from "../project-host.js";
 import { runningHomePluginText } from "../running-plugin-text.js";
 import type { StoredWork } from "./assistant-store.js";
 
-type Host = Pick<MolisWorkLocalHost, "shelf" | "projectActionInstallations">;
+type Host = Pick<HostActionDirectory & HostHomeParts, "shelf" | "projectActionInstallations">;
 type Owner = { readonly identity: AgentDelegationTargetOwner; assertCurrent(): void };
 
 /** One project installation reader per proposal, independent of the directory discovery that chose the original action. */

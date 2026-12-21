@@ -1,10 +1,10 @@
+import type { HostProjects } from "./project-host-ports.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {handleProjectRecycleHttp} from './web-project-recycle.js';
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { webEffectControl } from "./authorization-settings-control.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { decodeLocalWebPathPart, readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import { projectDeletedHooksFor } from "./project-deleted-owners.js";
 import { namedProjectDataLabel, ownerLabel } from "./project-deletion-words.js";
@@ -52,7 +52,7 @@ export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebC
     homeDirectory: string | undefined,
     deletionPorts: ProjectDeletionPorts,
     assertAccountCurrent?: () => void,
-    host?: Pick<MolisWorkLocalHost, "lifecycle">,
+    host?: Pick<HostProjects, "lifecycle">,
   ): Promise<boolean> {
     if(await handleProjectRecycleHttp(request,response,url,homeDirectory??resolveConfiguredHome(),withMolisWorkProjectCatalog,deletionPorts,assertAccountCurrent,host))return true;
     const scopeMatch = url.pathname.match(/^\/api\/settings\/projects\/([^/]+)\/delete-scope$/);

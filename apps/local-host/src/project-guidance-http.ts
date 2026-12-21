@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -8,7 +9,6 @@ import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 const PREFIX = "/api/project-guidance";
@@ -25,7 +25,7 @@ const strings = (value: unknown) => Array.isArray(value) ? value.map(String) : u
  * person at this machine. The page request is the `user_action`; a plugin's page cannot write the person's guidance.
  */
 export async function handleProjectGuidanceHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  host: MolisWorkLocalHost, reference: LocalHostProjectReference): Promise<boolean> {
+  host: HostPersonEntry, reference: LocalHostProjectReference): Promise<boolean> {
   return await dispatchNativePluginJsonHttp(request, response, url, { prefix: PREFIX, async handle({ method, pathname, body }) {
     let rest = pathname.slice(PREFIX.length);
     const proposal = rest.startsWith("/proposals/");

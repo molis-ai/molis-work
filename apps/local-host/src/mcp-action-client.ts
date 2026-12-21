@@ -1,15 +1,15 @@
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts } from "./project-host-ports.js";
 import { ActionError, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isExternalRuntimeClient } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { matchesMcpActionTool } from "@molis-ai/molis-work-app-mcp";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { MolisWorkLocalHost } from "./project-host.js";
 import { assertMcpActionAuthority, captureMcpRevocationFence, mcpGrantErrors, personalConfirmationNeeded, personalConfirmationPending, resolveMcpActionContext } from "./mcp-client-calls.js";
 import { mcpBackgroundAuthority } from "./mcp-background-authority.js";
 
 type ActionCatalogRow = Omit<ActionView, "availability">;
-type PermissionsHost = Partial<Pick<MolisWorkLocalHost, "permissions">>;
-type McpInspectHost = Pick<MolisWorkLocalHost, "inspectActions" | "actionClient" | "homeActionClient">
-  & Partial<Pick<MolisWorkLocalHost, "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata">> & PermissionsHost;
+type PermissionsHost = Partial<Pick<HostAuthorizationAccess, "permissions">>;
+type McpInspectHost = Pick<HostActionClients & HostActionDirectory, "inspectActions" | "actionClient" | "homeActionClient">
+  & Partial<Pick<HostActionDirectory, "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata">> & PermissionsHost;
 
 /** The permission service as it is now (a Home restore may replace it): every check asks the current one. */
 const servicesOf = (host: PermissionsHost) => () => host.permissions?.service;
@@ -32,7 +32,7 @@ function resolvedCaller(caller: ActionCallContext, reference?: LocalHostProjectR
 }
 
 /** A named MCP call may outlive its offer. Match only this project's refusals that this client is still authorized to call. */
-export async function refuseUnlistedMcpTool(host: MolisWorkLocalHost, caller: ActionCallContext, project: LocalHostProjectReference | undefined,
+export async function refuseUnlistedMcpTool(host: HostActionDirectory & HostAuthorizationAccess, caller: ActionCallContext, project: LocalHostProjectReference | undefined,
   name: string, pinned?: ActionReference, checkCurrent?: () => void) {
   caller = resolvedCaller(caller, project);
   requirePersonalConfirmation(host, caller);
@@ -47,7 +47,7 @@ export async function refuseUnlistedMcpTool(host: MolisWorkLocalHost, caller: Ac
 }
 
 /** One already selected Agent proposal: the action is asked of the permission service again at its final check. */
-export async function prepareMcpActionReview(host: Pick<MolisWorkLocalHost, "prepareActionReview" | "holdMcpTool"> & PermissionsHost, caller: ActionCallContext,
+export async function prepareMcpActionReview(host: Pick<HostActionDirectory & HostHomeParts, "prepareActionReview" | "holdMcpTool"> & PermissionsHost, caller: ActionCallContext,
   view: ActionView, input: unknown, project: LocalHostProjectReference, beforeEffect: () => void | Promise<void>, assertCurrent: () => void) {
   caller = resolvedCaller(caller, project);
   await beforeEffect();

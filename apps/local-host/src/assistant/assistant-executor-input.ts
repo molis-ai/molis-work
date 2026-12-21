@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "../project-host-ports.js";
 import type { TaskPromptDelivery } from "@molis-ai/molis-work-service-agent-host";
 import type { PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
@@ -7,7 +8,6 @@ import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/moli
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { localWebActionContext } from "../local-web-actions.js";
-import type { MolisWorkLocalHost } from "../project-host.js";
 
 /** What one Assistant dispatch hands the executor beyond the action input: original text, named Skills or scheduled origin. */
 export interface ExecutorHanded {
@@ -43,7 +43,7 @@ export function executorDelivery(caller?: HostPluginCaller) {
  * personal original on the executor's steer (`run.control`), and the named Skills on its `run.start`, each bound to that executor's
  * installation and exact action. Every other call, and a second one, carries neither.
  */
-export function executorInputActions(host: MolisWorkLocalHost, project: LocalHostProjectReference, permissions: readonly string[],
+export function executorInputActions(host: HostPersonEntry, project: LocalHostProjectReference, permissions: readonly string[],
   handed: ExecutorHanded, pluginId: string): BoundActionClient {
   const original = handed.original && Object.freeze({ ...handed.original }), skills = handed.skills?.length ? structuredClone([...handed.skills]) : undefined;
   const client = host.actionClient(project), current = localWebActionContext(host, project, permissions);

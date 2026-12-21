@@ -1,6 +1,6 @@
 {
   "revision": "e68ce67fd385803e654ef81d46ad597e565a4c34",
-  "generatedAt": "2026-12-21T07:30:10Z",
+  "generatedAt": "2026-12-21T07:41:04Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10101,6 +10101,10 @@
     {
       "number": 3628,
       "title": "工作台主目录与正文同色，窄屏毛玻璃覆盖并联动上下栏"
+    },
+    {
+      "number": 3629,
+      "title": "test: three browser cases that went red on an overloaded runner"
     }
   ]
 }

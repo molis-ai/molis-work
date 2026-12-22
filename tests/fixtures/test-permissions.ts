@@ -1,6 +1,7 @@
 import {
   createPermissionService,
   memoryPermissionDatabase,
+  PERMISSIONS_HOME_TABLES,
   type LocalPermissionService,
   type PermissionHost,
 } from "@molis-ai/molis-work-service-permissions";
@@ -23,6 +24,12 @@ export function testPermissionService(options: { host?: PermissionHost; now?: ()
     host: options.host ?? DEFAULT_TEST_PERMISSION_HOST,
     ...(options.now ? { now: options.now } : {}),
   });
+}
+
+/** Reopen the same real grants on both sides of a Host restart. */
+export function persistedTestPermissions(db: import("node:sqlite").DatabaseSync): LocalPermissionService {
+  db.exec(PERMISSIONS_HOME_TABLES.schema);
+  return createPermissionService({ database: work => work(db), host: DEFAULT_TEST_PERMISSION_HOST });
 }
 
 /**

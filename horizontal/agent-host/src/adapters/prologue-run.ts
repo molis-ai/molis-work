@@ -1,6 +1,7 @@
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { prepareToolClauses, type ActionLabels } from "./prologue-round-setup.js";
 import { modelReceipts } from "./prologue-round-setup.js";
+import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -135,6 +136,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   readonly childRoles: Map<string, ChildRole>; readonly childMaterials: ChildMaterials; readonly childDispatches: ChildDispatches;
   readonly childRoots: PrologueSubagentRoot[]; readonly runTools: string[];
   readonly isRevoked: () => boolean;
+  readonly childScope: (enter: () => void) => void;
   readonly character: { ref: ExactRef<"character"> }; readonly textResources: Array<{ ref: ExactRef<"resource">; as: "original" }>;
   readonly tools: DynamicTool[];
   readonly pinnedMemory: Awaited<ReturnType<typeof roundCharacter>>["pinnedMemory"];
@@ -165,10 +167,15 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
     ...(childRoles.size ? { subagents: {
       // The user's decision: a parent that split work across directories may read (never write) exactly those.
       ...(childRoots.length ? { workspaces: childRoots.map(({ id, rootRef }) => ({ id, rootRef })), requireWorkspace: true, parentReads: true } : {}),
+      ...(input.childSlot && { admission: "app" as const, dispatchAs: DELEGATION_TOOLS.start, childScope: parts.childScope }),
       onStarted: watchChild(deps, input, index, parts.attemptIndex, {
         roles: childRoles, materials: parts.childMaterials, dispatches: parts.childDispatches, roots: childRoots, root, work: parts.work, isRevoked: parts.isRevoked,
       }),
-    } } : {}),
+    } } : parts.runTools.includes(DELEGATION_TOOLS.start) ? {
+      // Keep the SDK's pre-pruning argument check even when this Character has no native child role.
+      // The canonical tool grant still refuses any nested subagent call.
+      subagents: { dispatchAs: DELEGATION_TOOLS.start },
+    } : {}),
     // Packed against the model's own window when it states a smaller one than the runtime default.
     ...(input.compaction || input.provenance.frozen.model_context || input.project_trusted ? { context: {
       // The repository's own instruction files come in only when the Host trusted the project (S-project-instructions-trust).
@@ -246,7 +253,7 @@ export async function startPrologueRun(deps: RunDeps, input: PrologueStartInput)
     const assertStart = () => { requireSynchronous(original.assertBeforeStart?.()); work.assertCurrent(); };
     const assertDispatch = () => { requireSynchronous(original.assertBeforeDispatch?.()); work.assertCurrent(); };
     // The caller's own check without the work's: a round whose work the person ended is still its caller's (S-subtask-stop-record).
-    callerOwn = () => { requireSynchronous(original.assertBeforeDispatch?.(), "Final authorization check must be synchronous"); };
+    callerOwn = () => { requireSynchronous(original.assertBeforeDispatch?.("stop-record"), "Final authorization check must be synchronous"); };
     input = { ...original, assertBeforeStart: assertStart, assertBeforeDispatch: assertDispatch, beforeStart: async () => {
       await original.beforeStart?.(); assertStart();
     } };
@@ -292,7 +299,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
   if (!isAgentExecutionReminders(switches)) throw new RangeError("Invalid executionReminders");
   input.provenance.frozen.execution_reminders = structuredClone(switches);
   const ref = state.sessions.get(input.session_id);
-  const stopping: { current: Promise<void> | undefined } = { current: undefined };
+  const stopping: { current: Promise<void> | undefined; replyOnly?: true } = { current: undefined };
   const runDone = new AbortController();
   let aborted = false;
   let revoked = false;
@@ -346,20 +353,25 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const { actionTools, parameterBranches, toolOverrides, excludedHostTools, hasExtensionTools } = gateway;
     // Which languages this round can understand (A4), looked up while it starts: a directory listing and PATH, nothing started or fetched.
     const codeReadiness = extensions.codeIntelligenceReadiness?.();
-    const assertDispatchCurrent = () => {
-      if (stopping.current !== undefined || aborted) throw agentErrors.review_not_permitted("Run is stopping", { key: "workbench.prologue.error.round-stopping" });
+    // A child keeps the original policy and project checks. Only the reply's stop flag is local to the foreground.
+    const stoppingChild = () => revoked || (!stopping.replyOnly && (stopping.current !== undefined || aborted));
+    const assertDispatch = (child: boolean) => {
+      if (child ? stoppingChild() : stopping.current !== undefined || aborted) throw agentErrors.review_not_permitted("Run is stopping", { key: "workbench.prologue.error.round-stopping" });
       for (const check of appliedPolicies.values()) check();
       for (const { control } of activeExact()) control.assertCurrent();
       requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
     };
-    const prepareDispatch = async () => {
-      assertDispatchCurrent();
+    const assertDispatchCurrent = () => assertDispatch(false);
+    const assertChild = () => assertDispatch(true);
+    const prepare = async (check: () => void) => {
+      check();
       const original = await input.beforeDispatch?.();
       if (input.mcp_tools?.length) await deps.mcpLibrary.validate(index.owner, input.mcp_tools);
       if (input.mcp_sources?.length) await deps.mcpLibrary.validateSources(index.owner, input.mcp_sources);
       for (const { control } of activeExact()) await control.beforeEffect();
-      return () => { requireSynchronous(original?.()); assertDispatchCurrent(); };
+      return () => { requireSynchronous(original?.()); check(); };
     };
+    const prepareDispatch = () => prepare(assertDispatchCurrent);
     const childDispatches: ChildDispatches = { prepared: new Map(), runs: new Map() };
     const labels = new Map<string, ActionLabels>();
     if (actionTools) labels.set(input.session_id, actionTools.effects);
@@ -455,6 +467,12 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         tryUiText("workbench.agent-host.wait.started-without-waiting") ?? "You started this turn without waiting").catch(() => undefined);
     }
     const binding = await roundBinding(deps, index, session, onBoard);
+    if (input.background_wait_id) {
+      const continuation = binding?.requestKey && binding.node
+        ? runtime.boards.get({ kind: "task-board", id: binding.board, revision: 1 }).nodes.find(node => node.id === binding.node)?.continuation : undefined;
+      if (!continuation || continuation.requestKey !== binding?.requestKey || continuation.wait.ref.id !== input.background_wait_id)
+        throw agentErrors.collaboration_unknown("Background continuation changed", { key: "workbench.prologue.error.subtask-changed" });
+    }
     // Read once and staged with the round's opening materials, so every model call of the round, a role retry included, reads the same bytes.
     const focus = binding ? await roundFocus(deps, input, session, binding, systemTools(input, toolOverrides, excludedHostTools)) : undefined;
     if (focus) {
@@ -520,6 +538,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const start = () => {
       const config = sdkStart(deps, input, index, {
         compactionConnection,
+        childScope: enter => deps.dispatchGuards.run({ ...dispatchGuard, assertCurrent: assertChild,
+          prepareDispatch: () => prepare(assertChild), beforeEffect: async () => (await prepare(assertChild))() }, enter),
         attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, childRoots, isRevoked: () => revoked, ...prepared, work, reader, readOpening, submitResult, textResources: materials.textResources, binding, referenceKinds,
         ...(resolveCheck ? { resolveCheck } : {}),
         ...(modelIdleMs === undefined ? {} : { modelIdleMs }),
@@ -590,7 +610,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         if (originals) dispatch.select(ROLE_POINTER);
         childDispatches.prepared.set(request.childSessionId, dispatch);
       }
-      const reader = originals && rolePromptReader(originals, request.childSessionId, assertDispatchCurrent, windowTokens, deps.options.budgets,
+      const reader = originals && rolePromptReader(originals, request.childSessionId, assertChild, windowTokens, deps.options.budgets,
         dispatch?.deferInstructions(originals.keys()), dispatch?.select);
       const ref = { kind: "session", id: request.childSessionId, revision: 1 } as const;
       // A child of a round that works through the gateway acts through a gateway of its own, bound to it here; any other child
@@ -602,7 +622,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       if (!input.subagentGateway) throw agentErrors.role_not_declared("No authorized gateway for this subagent role", { key: "common.error.invalid" });
       const gateway = await input.subagentGateway(role, { runtime_id: "prologue", session_id: ref.id });
       const effects = await bindChildGateway(deps, ref, role, gateway, request.tools, {
-        selectPrompt: dispatch?.select, assertCurrent: assertDispatchCurrent, stopping: () => stopping.current !== undefined || aborted, work, ...(windowTokens ? { windowTokens } : {}),
+        selectPrompt: dispatch?.select, assertCurrent: assertChild, stopping: stoppingChild, work, ...(windowTokens ? { windowTokens } : {}),
       }, reader);
       if (!request.character) deps.memoryAuthority.admitClone(request.parentSessionId, ref.id);
       labels.set(ref.id, effects);

@@ -127,6 +127,8 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     reasoning: kind("think", "sparkles", ""),
     subagent: kind("subagent", "workflow", ""),
     "dispatch-subagent": kind("dispatch", "workflow"),
+    "delegate-work": kind("dispatch", "workflow"),
+    "follow-up-delegated-work": kind("steer", "workflow"),
     "await-subagents": kind("await-subagents", "clock", ""),
     "steer-subagent": kind("steer", "workflow"),
     "board-read": kind("board-read", "list", "aside"),

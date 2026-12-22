@@ -59,7 +59,7 @@ function opening(intent: SendIntent | undefined, title: string): StoredRound["op
   if (intent?.reask) return { kind: "reask" };
 }
 
-export type AssistantDispatchLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects" | "stateSafely" | "executorGone" | "summary"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound"> & Pick<AssistantNotices, "notice"> & { read(workId: string): Promise<AssistantWorkView>; continuations: Pick<AssistantContinuations, "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "startPlaced"> };
+export type AssistantDispatchLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects" | "stateSafely" | "executorGone" | "summary"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound"> & Pick<AssistantNotices, "notice"> & { read(workId: string): Promise<AssistantWorkView>; continuations: Pick<AssistantContinuations, "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "startPlaced" | "capacity" | "starts" | "childSlot"> };
 
 /** Stop a round and wait (a bounded while) until it has ended. */
 async function stopAndWait(adapter: { control(ref: AgentRunRef, control: { kind: "stop" }): Promise<unknown>; observe(ref: AgentRunRef, listener: (view: { phase: AgentRunView["phase"] }) => void): () => void }, ref: AgentRunRef): Promise<void> {
@@ -215,6 +215,30 @@ export class AssistantDispatch {
     }, work, text, materials, context, mode, writtenBy, stillCurrent, intent, beforeStart, assertBeforeStart, handoff);
   }
 
+  /** An accepted delegation needs a session for its board assignment even while all execution slots are busy. */
+  async prepareDelegation(work: StoredWork, current: () => void): Promise<StoredWork> {
+    const host = await this.ports.host(), authority = await this.ports.authority(work, { source: "host" });
+    current();
+    return this.openSession(host, work, authority, ASSISTANT_DELEGATED_ROLE_ID, latest => {
+      current();
+      return !latest.archived && latest.executor.kind === "assistant" && !latest.delegated_by?.taken_back_at && ownerOf(latest) === ownerOf(work);
+    });
+  }
+
+  private async openSession(host: AgentHost, work: StoredWork, authority: AgentStartAuthority, role: string, stillHeld: (current: StoredWork) => boolean) {
+    const session = await host.createSession(RUNTIME, { project_id: ownerOf(work), plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
+        actor_id: this.actorId, title: work.title, role_id: role }, authority);
+    // The session exists once created (the runtime keeps no way to take one back): recording it on the work is a fact that already
+    // happened, so a send refused while it was being made leaves a session the next send uses, not one nobody holds. Only while the
+    // work is still where and whose it was: a work moved to another project, handed to another executor or taken back meanwhile is not
+    // given a session made for the old one (the next send would carry it there, and the later checks compare the work with itself).
+    // That rare case is refused below and leaves the empty session behind.
+    const current = this.store.get(this.actorId, work.work_id);
+    if (stillHeld(current) && !current.session_id) return this.store.update(this.actorId, work.work_id, null, { session_id: session.session_id });
+    if (!stillHeld(current)) throw assistantErrors.stale("Session owner changed", { key: "workbench.assistant.error.work-changed" });
+    return current;
+  }
+
   async dispatch(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, mode?: string, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, beforeStart?: () => Promise<void>, assertBeforeStart?: () => void, intent?: SendIntent, sourceHandoff?: MethodHandoff): Promise<AssistantSendResult> {
     this.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
     let accepted = false;
@@ -244,7 +268,12 @@ export class AssistantDispatch {
     let base = await roundAuthority();
     const original_input = !intent?.byHost ? intent?.original_input : undefined;
     const stillHeld = (current: StoredWork) => !current.archived && !current.delegated_by?.taken_back_at && current.executor.kind === "assistant" && ownerOf(current) === ownerOf(work);
-    const assertDispatchCurrent = () => {
+    // A parked or paused run keeps the authority of the assignment even after its sender's turn ended.
+    const assignment = work.delegated_by && !work.delegated_by.taken_back_at
+      ? await this.link.delegations.starts.executionGuard(host, work, intent?.subtask?.operation === "continue") : undefined;
+    let prepared: RoundMaterials | undefined;
+    const assertDispatchCurrent = (purpose?: "stop-record") => {
+      assignment?.check(purpose);
       intent?.folder?.assertCurrent();
       requireSynchronous(base.assertBeforeDispatch?.(), "Final authority check must be synchronous");
       const current = this.store.get(this.actorId, work.work_id);
@@ -255,10 +284,20 @@ export class AssistantDispatch {
       this.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
       assertLifetime?.();
       assertDispatchCurrent();
+      // Handed-back results are checked until the round that carries them starts. After that they are part of what the round was
+      // told: putting the finished sub-task away, or going on with it, is no reason to end its delegating work's reply.
+      prepared?.assertResults?.();
       requireSynchronous(base.assertBeforeStart?.(), "Final authority check must be synchronous");
       requireSynchronous(assertBeforeStart?.(), "Final authority check must be synchronous"); assertSendCurrent(stillCurrent); handoff.assertCurrent();
     };
-    const startAuthority = () => ({ ...base, beforeStart: async () => {
+    const startAuthority = () => ({ ...base,
+      childSlot: (session: string) => this.link.delegations.childSlot(work, session, assertDispatchCurrent),
+      ...(work.delegated_by ? { beforeDispatch: async () => {
+        await this.link.delegations.capacity.enter(work.work_id);
+        assertDispatchCurrent();
+        return base.beforeDispatch?.();
+      } } : {}),
+      beforeStart: async () => {
       await base.beforeStart?.(); await beforeStart?.(); assertStartCurrent();
     }, assertBeforeStart: assertStartCurrent, assertBeforeDispatch: assertDispatchCurrent, original_input, ...(replyLocale ? { reply_language: replyLanguage(replyLocale) } : {}) });
     let authority = startAuthority();
@@ -268,10 +307,7 @@ export class AssistantDispatch {
     };
     const role = work.reply_target ? "thread-reply" : intent?.report_only ? ASSISTANT_REPORT_ROLE_ID : work.delegated_by ? ASSISTANT_DELEGATED_ROLE_ID : ASSISTANT_ROLE_ID;
     if (!work.session_id) {
-      const session = await host.createSession(RUNTIME, { project_id: ownerOf(work), plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
-        actor_id: this.actorId, title: work.title, role_id: role }, authority);
-      const current = this.store.get(this.actorId, work.work_id);
-      if (stillHeld(current) && !current.session_id) work = this.store.update(this.actorId, work.work_id, null, { session_id: session.session_id });
+      work = await this.openSession(host, work, authority, role, stillHeld);
       assertStartCurrent();
       base = await roundAuthority(); authority = startAuthority();
     }
@@ -301,6 +337,7 @@ export class AssistantDispatch {
     return startFreshAssistantRound({
       store: this.store, ports: this.ports, actorId: this.actorId, now: this.now,
       starting: this.starting, titles: this.titles, recalled: this.recalled, chosenMemory: this.chosenMemory,
+      prepared: ready => { prepared = ready; }, accepted: () => assignment?.accepted(),
       link: this.link, host, adapter, role, autoSkills, original_input, inputEffect, handoff,
       refreshAuthority: async () => { base = await roundAuthority(); authority = startAuthority(); return authority; },
       actionTools: auth => this.actionTools(auth),
@@ -491,6 +528,10 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   handoff: MethodHandoff;
   refreshAuthority: () => Promise<AgentStartAuthority>;
   actionTools: (authority: AgentStartAuthority) => Promise<ReturnType<typeof agentActions>>;
+  /** The final start check also covers the results these materials hand back. */
+  prepared(materials: RoundMaterials): void;
+  /** The runtime took the round: an explicit new Send to a delegated work adopts its fresh grant. */
+  accepted(): void;
 }, work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, intent?: SendIntent): Promise<AssistantSendResult> {
   const { store, ports, actorId, now, starting, titles, recalled, chosenMemory, link, host, adapter, role, autoSkills, original_input, inputEffect, handoff } = deps;
   const clearPending = () => { recalled.delete(work.work_id); chosenMemory.delete(work.work_id); starting.delete(work.work_id); };
@@ -510,6 +551,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
       activityTitles(ports, work, offered),
     ]);
     prepared = ready;
+    deps.prepared(ready);
     titles.set(activityLocale(work), activityTitleMap);
     const knowledge = ready.knowledgeDispatch;
     if (knowledge) {
@@ -540,7 +582,8 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
       const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
       const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, maxTurns: store.preferences.budgets(actorId).roundTurns, history: "session", actor_id: actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
         ...(!autoSkills ? { auto_skills: false as const } : {}),
-        ...(intent?.subtask && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] } : {}),
+        ...((intent?.subtask || intent?.parent_answer) && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] }
+          : intent?.event?.source === "delegation" || intent?.event?.source === "handback" || intent?.resume_wait === "subtask-update" ? { queued: "leave" as const } : {}),
         ...(intent?.report_only ? { report_only: true as const } : {}) }),
         { ...authority, ...intent?.folder?.authority, ...(delegation ? { delegation } : {}), ...(roundGetsSidePanel(work, intent?.report_only) ? { sidePanel: true as const } : {}),
           round_instructions: directives, prompt_materials: work.thread_round ? undefined : intent?.roles,
@@ -556,11 +599,15 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   catch (error) {
     clearPending();
     try { await adapter.control(handle.ref, { kind: "cancel" }); } catch (failure) { throw new AggregateError([error, failure], "Accepted stop still needs reconciliation"); }
+    // Nobody watches this run: it never became a round. The place it took goes back here.
+    if (work.delegated_by) link.delegations.capacity.forget(work.work_id);
     throw error;
   }
+  deps.accepted();
   const persisted = stripExternalSessionPersistence(materials, context);
   store.markTold(actorId, prepared.told);
-  store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: handle.ref.run_id, ...(intent?.folder ? { folder: intent.folder.folder } : {}), ...(prepared.deliveredJobs?.length ? { delivered_jobs: prepared.deliveredJobs } : {}), text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(recalled.get(work.work_id) ? { memory_receipt: recalled.get(work.work_id)! } : {}) });
+  store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: handle.ref.run_id, ...(intent?.folder ? { folder: intent.folder.folder } : {}), ...(prepared.deliveredJobs?.length ? { delivered_jobs: prepared.deliveredJobs } : {}),
+    ...(prepared.delegations?.delivered.length ? { delivered_delegations: prepared.delegations.delivered } : {}), ...(prepared.delegations?.unread.length ? { unread_delegations: prepared.delegations.unread } : {}), text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(recalled.get(work.work_id) ? { memory_receipt: recalled.get(work.work_id)! } : {}) });
   clearPending();
   link.continuations.watch(work, handle.ref);
   return deps.result(work, "started", handle.ref.run_id, stillCurrent, intent?.draftCurrent, Boolean(intent?.report_only));

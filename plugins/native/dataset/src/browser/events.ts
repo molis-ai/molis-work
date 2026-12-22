@@ -1,4 +1,4 @@
-import type { Dataset, DatasetPage, Failure } from "./types.js";
+import type { DatasetPage, Failure } from "./types.js";
 
 export function installEvents(page: DatasetPage): void {
   const { s, scope } = page;
@@ -10,9 +10,9 @@ export function installEvents(page: DatasetPage): void {
     const clean = () => !signal.aborted && epoch === s.editorSeq && s.selected === selected && edits === s.editRev && !page.unsaved() && !s.saveRun;
     if (!selected || !clean() || target?.subjects?.length && !target.subjects.some(subject => subject.kind === "dataset" && subject.id === selected.id)) return;
     try {
-      const { dataset } = await page.request<{ dataset: Dataset }>("GET", `${page.api}/${encodeURIComponent(selected.id)}`, undefined, signal);
+      const dataset = await page.readAgain(signal);
       if (!clean()) return;
-      if (s.read?.version !== dataset.version) page.bringIn(dataset);
+      if (s.read?.version !== dataset.version) { page.bringIn(dataset); void page.loadTotals(); }
       await page.loadVersions(selected.id, signal);
     } catch (error) {
       if (clean() && (error as Failure).code === "dataset.not_found") page.closeEditor();

@@ -1,3 +1,4 @@
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createImeGuard, stepOf, type ImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ComposerControl, ComposerDelivery, ComposerDraftAdapter, ComposerHandle, ComposerOptions, ComposerOutcome, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -196,7 +197,17 @@ export function createComposer(options: Options) {
       mentionChoices: folders.choices, chip: folders.chip, receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return display.discussionMode ? [] : catalog.commands(); },
       attachments: upload, onMaterials: () => materials.paintMats(), near: () => { const page = materials.pageObject(); return page ? { kind: page.object.kind, id: page.object.id, plugin_id: page.context.plugin_id } : null; },
       required: () => { if (!display.discussionMode) { if (getWork()?.reply_target) return readText("workbench.assistant-island.return-original-comment-continue"); if (permissions.needsPermission()) return permissions.requirement(); } return !String(input.value || "").trim() ? readText("workbench.assistant-composer.write-something-first") : null; },
-      stop: () => control("stop"), submit: sendNow });
+      stop: () => {
+        const work = getWork(), view = session.view;
+        if (work?.executor.kind === "assistant" && !work.delegated_by) {
+          const reply = view?.work.work_id === work.work_id && view.rounds.at(-1);
+          if (!reply) { poll(); return Promise.resolve(); }
+          // With a reply under way only that reply stops. Once it is over, what still runs or waits is the work itself.
+          if (!isTerminalAgentPhase(reply.phase)) return control("stop", { reply_run_id: reply.run_id });
+        }
+        return control("stop");
+      },
+      submit: sendNow });
     const work = getWork(); composer!.setRunning(!display.discussionMode && Boolean(work && isLive(work.state))); paintItemPill(); if (display.discussionMode) globalThis.molisWorkDiscussion?.syncPrimaryYield?.();
     const mounted = composer; void mounted.ready?.().then(() => { if (mounted === composer) { paintItemPill(); if (display.discussionMode) globalThis.molisWorkDiscussion?.syncPrimaryYield?.(); } }, () => {});
   };

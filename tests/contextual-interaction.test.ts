@@ -339,10 +339,9 @@ test("the layout follows the judgment, keeps pinned slots within one context, an
   const still = planContextualLayout({ focus: focus(), candidates, judgment, previous: { context_id: "ctx-1", primary: shown } });
   assert.deepEqual([still.primary, still.emphasis], [shown, keyOf(candidates, "counter")]);
   // One the rules had left out takes the last slot that is not under the pointer; the others stay.
-  const without = rules.primary.filter(key => key !== keyOf(candidates, "counter"));
-  const row = [...without, ...rules.more.flatMap(group => group.keys)].filter(key => key !== keyOf(candidates, "counter")).slice(0, 3);
-  assert.equal(row.length, 3);
-  const joined = planContextualLayout({ focus: focus(), candidates, judgment, previous: { context_id: "ctx-1", primary: row }, pinned: [row[2]!] });
+  const explain = candidates.find(item => item.offer_id === "explain")!, wider = [...candidates, { ...explain, key: "frag.x1" }, { ...explain, key: "frag.x2" }];
+  const row = [explain.key, "frag.x1", "frag.x2"];
+  const joined = planContextualLayout({ focus: focus(), candidates: wider, judgment, previous: { context_id: "ctx-1", primary: row }, pinned: [row[2]!] });
   assert.deepEqual(joined.primary, [row[0], keyOf(candidates, "counter"), row[2]]);
   // A model that answers that nothing stands out leaves the rule row as it is, and is not a failed judgment.
   const undecided = readContextualJudgment({ answers: { next: { choice: "none" }, surface: { choice: "none" } } }, candidates, 5)!;

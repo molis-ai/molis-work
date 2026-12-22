@@ -1014,7 +1014,6 @@
     "workbench.contextual.error.no-text": "This destination doesn’t accept text. Choose another place for the draft.",
     "workbench.contextual.error.entry-missing": "This creation option is gone. Reload the page.",
     "workbench.contextual.error.draft-unavailable": "You can’t draft here yet. Choose another destination.",
-    "workbench.contextual.error.judgment-connection": "Connect a decision service in settings first.",
     "workbench.contextual.error.draft-first": "Prepare a draft for this destination first.",
     "workbench.contextual.error.not-offered": "{plugin} doesn’t offer “{action}” for this content.",
     "workbench.contextual.error.offer-changed": "The item or its available actions changed. Reload it and choose again.",

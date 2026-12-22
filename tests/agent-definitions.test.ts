@@ -182,11 +182,13 @@ test("119-2 over HTTP: with no judgment service connected the person's default t
   let pick: string = counter.key;
   const unexpected = async (): Promise<never> => { throw new Error("unexpected model call"); };
   const inference = { completeText: unexpected, generateImages: unexpected, probeModel: unexpected, evaluateTypeSafe: unexpected,
-    completeTextResult: async (input: { prompt: string; model: string; structured?: never; beforeDispatch?(): void | Promise<void> }) => {
+    completeTextResult: async (input: { prompt: string; model: string; structured?: never; beforeDispatch?(): void | Promise<void>; onReceipt?(receipt: unknown): void }) => {
       await input.beforeDispatch?.();
       sent.push(input);
       const structured = { next: pick, surface: "none" };
-      return { state: "completed", run_ref: { kind: "run", id: "judge", revision: 1 }, configuredModel: input.model, reportedModels: [], usage: [], attempts: [], structured, value: JSON.stringify(structured) };
+      const receipt = { state: "completed", run_ref: { kind: "run", id: "judge", revision: 1 }, configuredModel: input.model, reportedModels: [], usage: [], attempts: [] };
+      input.onReceipt?.(receipt);
+      return { ...receipt, structured, value: JSON.stringify(structured) };
     } } as unknown as PrologueInferenceClient;
   const unbind = bindPrologueInference(home, inference);
   const server = createServer((request, response) => {

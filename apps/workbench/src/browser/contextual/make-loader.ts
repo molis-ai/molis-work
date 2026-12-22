@@ -16,8 +16,8 @@ export interface MakeRequest {
   readonly api: ContextApi;
   /** Where on the page it opens from, read again when the page moves; null once that is gone. */
   rect(): MakeRect | null;
-  /** The person closed it: focus and selection go back to where they were. */
-  back(): void;
+  /** Focus goes back to where it was; with `selection`, so does what was selected (it was put away, not used). */
+  back(selection: boolean): void;
   done(report: MadeReport): void;
   readonly from: { readonly focus: SurfaceFocus; readonly landing?: SurfaceLanding; readonly key: string }
     | { readonly plugin_id: string; readonly intake_id: string; readonly text: string };

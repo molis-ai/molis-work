@@ -2,7 +2,7 @@ import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platfo
 import type { ConnectionServiceCategory } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { DEFAULT_CONNECTION_SERVICE_CATEGORY } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { bindPresentationOverviewHandler, bindSearchEntriesHandler, actionErrorKind, workflowStartPage, subjectContextPage, passageDraft } from "@molis-ai/molis-work-plugin-sdk";
-import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesAction, defineWorkEventsAction, assertWorkEventWindow, searchRevisionOf, searchText, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, defineFragmentOffersAction, FRAGMENT_ANY_OBJECT, type ActionCallContext, type ActionDefinition, type FragmentActionOffer, type FragmentOffersInput,
+import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesAction, defineWorkEventsAction, assertWorkEventWindow, searchRevisionOf, searchText, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, defineFragmentOffersAction, FRAGMENT_ANY_OBJECT, type ActionCallContext, type FragmentActionOffer, type FragmentOffersInput,
   type ActionExecutionContext, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowItemRef, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -23,15 +23,14 @@ export const inboxContentActions = { ...workflowActions, receive: invalidateAfte
  * item), so no undo is declared and none is offered.
  */
 const INBOX_CAPTURE_INTAKE = "inbox";
+const { workflow_content: _station, intake: _delivered, input_type: _input, output_type: _output, ...delivery } = workflowActions.receive.action;
 export const inboxCaptureActions = {
-  capture: invalidateAfterCommit({ capability_id: "inbox.capture", operation: "command", action: { title: "放进 Inbox",
+  capture: invalidateAfterCommit({ ...workflowActions.receive, capability_id: "inbox.capture", action: { ...delivery, title: "放进 Inbox",
     description: "Keep a passage or a matter in Inbox to look at later, before deciding what to do with it. Use a to-do for something already known to need doing. Reuse request_id when retrying.",
-    kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "agent"], permissions: ["inbox:write", "feed:write", "feed:read"],
-    subject_kinds: ["inbox_entry"], input_schema: workflowActions.receive.action.input_schema, output_schema: workflowActions.receive.action.output_schema,
-    result_subject: { id: "subject.id" }, result_view: { summary: "已放进 Inbox", title_pointer: "/title" },
+    audiences: ["user", "agent", "mcp"], result_subject: { id: "subject.id" }, result_view: { summary: "已放进 Inbox", title_pointer: "/title" },
     intake: { intake_id: INBOX_CAPTURE_INTAKE, item_kind: "inbox_entry", title: "Inbox", verb: "放进 Inbox", verb_text: { key: "inbox.intake.capture.verb" }, material_field: "body",
       describe: "Material or a matter to look at later, before deciding what to do with it. Use other destinations for something already known to need doing, or for a passing idea.",
-      examples: ["Keep this for next week's review", "Deal with this customer's feedback later"], prepare: { capability_id: "inbox.intake.offers" } } } } as ActionDefinition<WorkflowReceiveInput, WorkflowItemRef>),
+      examples: ["Keep this for next week's review", "Deal with this customer's feedback later"], prepare: { capability_id: "inbox.intake.offers" } } } }),
   /** The input of 「放进 Inbox」 for a passage from anywhere; no choices of its own, so it is only the `prepare` of `capture`. */
   offers: defineFragmentOffersAction("inbox.intake.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以放进 Inbox", ["inbox:read"], []),
 };

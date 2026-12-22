@@ -111,9 +111,9 @@ export function createCards(api: ContextApi, landing: Landing, error: ShowError)
       const at = range?.startContainer.isConnected ? range.getBoundingClientRect() : focus.screen?.rect;
       return at && (at.right > at.left || at.bottom > at.top) ? at : element?.isConnected ? element.getBoundingClientRect() : null;
     };
-    void loadMake().then(client => client.open({ api, rect, done: finished, from: { focus, key, ...landing.forFocus(focus) }, back() {
+    void loadMake().then(client => client.open({ api, rect, done: finished, from: { focus, key, ...landing.forFocus(focus) }, back(selected) {
       if (held instanceof HTMLElement && held.isConnected) held.focus({ preventScroll: true });
-      if (!range?.startContainer.isConnected) return;
+      if (!selected || !range?.startContainer.isConnected) return;
       const now = getSelection();
       now?.removeAllRanges(); now?.addRange(range);
     } }), error);

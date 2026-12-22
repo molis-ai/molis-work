@@ -996,7 +996,6 @@
     "workbench.contextual.error.no-text": "这个位置不接受文字，请换一个起草位置。",
     "workbench.contextual.error.entry-missing": "这个新建选项已不存在，请重新加载页面。",
     "workbench.contextual.error.draft-unavailable": "这里还不能起草，请换一个位置。",
-    "workbench.contextual.error.judgment-connection": "请先在设置中连接判断服务。",
     "workbench.contextual.error.draft-first": "请先为这个位置准备草稿。",
     "workbench.contextual.error.not-offered": "{plugin} 暂时不能对这份内容执行「{action}」。",
     "workbench.contextual.error.offer-changed": "事项或可用的操作已变更，请重新加载后再选择。",

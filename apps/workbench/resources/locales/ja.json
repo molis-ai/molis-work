@@ -996,7 +996,6 @@
     "workbench.contextual.error.no-text": "ここにはテキストを送れません。別の下書き先を選んでください。",
     "workbench.contextual.error.entry-missing": "この作成方法はもう使えません。ページを再読み込みしてください。",
     "workbench.contextual.error.draft-unavailable": "ここではまだ下書きを作成できません。別の場所を選んでください。",
-    "workbench.contextual.error.judgment-connection": "先に設定で判定サービスに接続してください。",
     "workbench.contextual.error.draft-first": "先にこの送り先の下書きを作成してください。",
     "workbench.contextual.error.not-offered": "{plugin} ではこの内容に「{action}」を実行できません。",
     "workbench.contextual.error.offer-changed": "項目または使える操作が変更されました。再読み込みしてから選び直してください。",

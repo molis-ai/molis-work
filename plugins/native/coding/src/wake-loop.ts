@@ -8,7 +8,7 @@
 import { setTimeout as rest } from "node:timers/promises";
 import { ActionError, platformErrorKind, pluginMayNameTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginJobControl, PluginKeptJob, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions as collaboration } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingSessionRecord } from "./store.js";
@@ -66,6 +66,8 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
       throw error;
     }
   };
+  /** How the round that waits was started, kept by its wait once the person starts another beside it (`last-start` is then that one's). */
+  const besideKey = (waitId: string) => `waited:${waitId}`;
   /** The round the person queued, kept here by the wait that starts it. */
   const queuedOf = (waitId: string) => { const saved = storage()?.get(`queued:${waitId}`); return saved ? JSON.parse(saved) as { body: Record<string, unknown> } : undefined; };
   const hostActions = () => {
@@ -89,23 +91,29 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
   /** The round a wait goes on to, from the body of the round that waited, or the round the person queued. */
   const wakeBody = (record: CodingSessionRecord, view: CodingWaitView, person = false) => {
     if (view.wait.by === "app") return wakeBodyOf(view, {}, person, queuedOf(view.wait.wait_id));
-    const saved = storage()?.get(`last-start:${record.session_id}`);
+    const saved = storage()?.get(besideKey(view.wait.wait_id)) ?? storage()?.get(`last-start:${record.session_id}`);
     return wakeBodyOf(view, saved ? JSON.parse(saved) as Record<string, unknown> : {}, person);
   };
   /**
    * A wait that is over: start the next round (it takes the continuation up), or leave it for the person with a note. The round
    * names no one: the Host starts it for the caller it bound (horizontal/agent-host), and the job's caller is the activation's.
    */
-  const takeUp = async (api: Capabilities, execution: Execution, runtimeId: string, view: CodingWaitView, control: PluginJobControl): Promise<"started" | "held" | "later" | "not-ours" | "refused"> => {
+  const takeUp = async (api: Capabilities, execution: Execution, runtimeId: string, view: CodingWaitView, control: PluginJobControl): Promise<"started" | "held" | "later" | "after-round" | "not-ours" | "refused"> => {
     const found = deps.records(execution).find(entry => entry.runtime_id === runtimeId && entry.runtime_session_id === view.session_id);
     if (!found) return "not-ours";
     if (isHeldWait(view)) return "held";
     if (deps.busy.has(found.session_id)) return "later";
+    // The person is talking to it meanwhile: what came back is taken up once that round is over (`roundOver`).
+    if (view.wait.background_subtasks && storage()?.get(besideKey(view.wait.wait_id))) {
+      const [status] = await hostActions().invoke(agent.readSessionStatuses, [runtimeId, [view.session_id]]);
+      if (status && !("error" in status) && status.latest_phase && !isTerminalAgentPhase(status.latest_phase)) return "after-round";
+    }
     deps.busy.add(found.session_id);
     try {
       await deps.startRound(deps.record(execution, found.session_id), wakeBody(found, view), api, execution, codingJobWrite(control));
       storage()?.delete(`queued:${view.wait.wait_id}`);
       storage()?.delete(noteKey(view.wait.wait_id));
+      storage()?.delete(besideKey(view.wait.wait_id));
       return "started";
     } catch (error) {
       const code = (error as { code?: unknown } | undefined)?.code;
@@ -189,6 +197,11 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
   const jobs = wakeJob(context, loop);
   /** Ask for `runtimeId`'s loop; nothing when one runs. */
   const wakeLoop = (_api: Capabilities, execution: Execution, runtimeId: string, recovery = false) => jobs.wake(execution, runtimeId, recovery);
+  /** A round of the runtime's ended: a wait that was over while it ran is read again. */
+  const roundOver = (api: Capabilities, execution: Execution, runtimeId: string) => {
+    for (const listener of [...heard.get(runtimeId) ?? []]) listener();
+    wakeLoop(api, execution, runtimeId);
+  };
   /** The Host said a session of this installation may go on: the runtime's loop reads again (and is started when none runs). */
   const continuationReady = (execution: Execution, runtimeId: string, requestKey: string) => {
     const named = expected.get(runtimeId) ?? new Set(); named.add(requestKey); expected.set(runtimeId, named);
@@ -211,6 +224,7 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
       await actions.invoke(collaboration.control, { runtime_id: record.runtime_id, kind: "cancel-wait", wait_id: view.wait.wait_id, note: tryUiText("coding.server.wait-cancelled") ?? "User cancelled waiting" });
     storage()?.delete(`queued:${view.wait.wait_id}`);
     storage()?.delete(noteKey(view.wait.wait_id));
+    storage()?.delete(besideKey(view.wait.wait_id));
   };
   /** The person goes on before the wait is over: the continuation is ready at once, and the round started now takes it up. */
   const goOn = async (api: Capabilities, execution: Execution, record: CodingSessionRecord, view: CodingWaitView, beforeWrite: CodingBeforeWrite) => {
@@ -219,11 +233,17 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
     const started = await deps.startRound(record, wakeBody(record, view, true), api, execution, beforeWrite);
     storage()?.delete(`queued:${view.wait.wait_id}`);
     storage()?.delete(noteKey(view.wait.wait_id));
+    storage()?.delete(besideKey(view.wait.wait_id));
     return started;
+  };
+  /** The person starts a round while the sub-tasks this wait is for go on. The first such round finds the waiting one's start as the last. */
+  const keepBeside = (record: CodingSessionRecord, view: CodingWaitView) => {
+    const last = storage()?.get(`last-start:${record.session_id}`);
+    if (last && !storage()!.get(besideKey(view.wait.wait_id))) storage()!.set(besideKey(view.wait.wait_id), last);
   };
   /** Keep the round the person queued, by the wait that will start it. */
   const keepQueued = (waitId: string, body: Record<string, unknown>) => storage()!.set(`queued:${waitId}`, JSON.stringify({ body }));
-  return { openWaits, openWaitOf, waitView, wakeLoop, continuationReady, keep: jobs.keep, cancel, goOn, keepQueued };
+  return { openWaits, openWaitOf, waitView, wakeLoop, roundOver, continuationReady, keep: jobs.keep, cancel, goOn, keepQueued, keepBeside };
 }
 
 /**

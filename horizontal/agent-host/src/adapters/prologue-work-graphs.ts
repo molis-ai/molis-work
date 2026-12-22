@@ -625,6 +625,16 @@ function onlyStopped(runtime: Runtime, wait: StepWait): boolean {
   return children.length > 0 && children.every(child => child.state === "cancelled");
 }
 
+/**
+ * The round a wait goes on from. The runtime names none on the wait for sub-tasks a stopped reply left running (its recovery must not
+ * retire that wait with the reply); the step's own record of who was working on it says which round that was.
+ */
+function waitingRound(runtime: Runtime, wait: StepWait): string | undefined {
+  if (wait.run || wait.by !== "agent") return wait.run?.id;
+  return boardNode(runtime, wait.scope.board, wait.scope.node)?.attempts
+    .filter(attempt => attempt.session.id === wait.session.id && attempt.run && attempt.startedAtMs <= wait.createdAtMs).at(-1)?.run?.id;
+}
+
 const waitView = async (runtime: Runtime, sessions: WaitSessions, wait: StepWait): Promise<AgentCollaborationWait> => {
   const conditions: AgentCollaborationCondition[] = [];
   for (const [index, condition] of wait.on.entries()) {
@@ -634,8 +644,8 @@ const waitView = async (runtime: Runtime, sessions: WaitSessions, wait: StepWait
   }
   // Automatic child waits listen for both questions and results. A model's
   // explicit board-wait has no question condition. Keep its reason verbatim.
-  const background = wait.by === "agent" && wait.on.length > 0 && wait.on.every(one => one.kind === "node" && one.asks !== undefined);
-  return { wait_id: wait.ref.id, session_id: wait.session.id, ...(background ? { background_subtasks: returnedChildren(runtime, wait), ...(onlyStopped(runtime, wait) ? { background_stopped: true as const } : {}) } : {}), ...(wait.run ? { run_id: wait.run.id } : {}), taskboard_id: wait.scope.board, node_id: wait.scope.node,
+  const round = waitingRound(runtime, wait), background = wait.by === "agent" && wait.on.length > 0 && wait.on.every(one => one.kind === "node" && one.asks !== undefined);
+  return { wait_id: wait.ref.id, session_id: wait.session.id, ...(background ? { background_subtasks: returnedChildren(runtime, wait), ...(onlyStopped(runtime, wait) ? { background_stopped: true as const } : {}) } : {}), ...(round ? { run_id: round } : {}), taskboard_id: wait.scope.board, node_id: wait.scope.node,
     by: wait.by, reason: wait.reason, mode: wait.mode, until: wait.until, on_failure: wait.onFailure, ...(wait.deadlineMs === undefined ? {} : { deadline_at: iso(wait.deadlineMs) }), conditions, state: wait.state,
     ...(wait.continued ? { continued: true as const } : {}), created_at: iso(wait.createdAtMs), ...(wait.settledAtMs === undefined ? {} : { settled_at: iso(wait.settledAtMs) }),
     ...(wait.note === undefined ? {} : { note: wait.note }) };

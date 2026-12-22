@@ -12,7 +12,7 @@ import { chosenWorktree, roleForIntent, roundAfterParkedAnswer, startRound } fro
 import { codingSkillChoices } from "./skills.js";
 import { codingHeldChange, codingInputPatch } from "./inputs.js";
 import { codingWriterAssignments } from "./writers.js";
-import { codingStoreErrors, nextUpdatedAt, type CodingSessionRecord } from "./store.js";
+import { codingStoreErrors, nextUpdatedAt, tellSessionChanged, type CodingSessionRecord } from "./store.js";
 import { stateFromStatus, type CodingSessionState, sessionState } from "./projection.js";
 import { inspectCodingEnvironment } from "./executor.js";
 import { ActionError, defineErrorCodes, parseExactActionReferences, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -46,6 +46,7 @@ const codingSessionErrors = defineErrorCodes("coding", {
   compact_nothing: "invalid",
   materials_busy: "conflict",
   wait_choose: "invalid",
+  subtasks_running: "conflict",
 });
 
 /** A directory row's current SDK fact, through this installation's original owner-scoped Action. Drafts need no Runtime. */
@@ -144,6 +145,26 @@ const overlapsFor = async (a: CodingActivation, api: Capabilities, execution: Co
     return { runtime_session_id: overlap.conversation.session_id, state: overlap.conversation.state, title: other ? sessionTitleFor(other) : overlap.conversation.title,
       task: overlap.conversation.doing, paths: overlap.paths, session_id: other?.session_id ?? null };
   }) };
+};
+
+/**
+ * The person stops every sub-task a session left going. A wait for them goes first (`giveUp`): a sub-task stopped under it would count
+ * as an answer and start a round nobody wants. One that would not stop goes on and is said so; it keeps its own stop button.
+ */
+const stopSubtasks = async (a: CodingActivation, record: CodingSessionRecord, giveUp: (() => Promise<void>) | undefined, beforeWrite: CodingBeforeWrite): Promise<number> => {
+  if (!record.runtime_session_id) throw codingSessionErrors.never_run("Session has no execution", { key: "coding.server.session-no-run" });
+  const actions = codingActions(a.context, beforeWrite), session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
+  const { runs } = await actions.invoke(agent.readSession, [session]);
+  const going = (await allSettledOrThrow(runs.map(async run => (await actions.invoke(agent.listSubagents, [session, run]))
+    .flatMap(child => child.child_run && (child.state === "running" || child.queue_unconfirmed) ? [{ run, id: child.subagent_id, child_run: child.child_run }] : [])))).flat();
+  await giveUp?.();
+  const asked = await Promise.allSettled(going.map(({ run, id, child_run }) =>
+    actions.invoke(agent.commandSubagent, [session, run, id, { child_run, request_id: crypto.randomUUID(), kind: "stop" }])));
+  tellSessionChanged(a.context, record.session_id);
+  for (const outcome of asked) if (outcome.status === "rejected") rethrowIfCancelledOrDenied(outcome.reason);
+  const left = asked.filter(outcome => outcome.status === "rejected" || outcome.value.state !== "applied").length;
+  if (left) throw codingSessionErrors.subtasks_running(`${left} sub-tasks were not stopped`, { key: "coding.server.subtasks-not-stopped", args: { count: left } });
+  return going.length;
 };
 
 type RouteMaker = (a: CodingActivation) => PluginRouteBinding | PluginRouteBinding[];
@@ -330,7 +351,10 @@ const ROUTES: RouteMaker[] = [
           if (record.state !== "queued" && error?.code === "actions.dependency_missing") return undefined;
           throw error;
         });
-        if (wait) throw codingSessionErrors.waiting("Session has an open wait", { key: "coding.server.waiting" });
+        // The person may always say something while sub-tasks go on in the background: the wait stays, and goes on after this round. One
+        // that is over already has a round on its way, or asks the person to decide.
+        const beside = wait?.wait.background_subtasks && wait.wait.state === "waiting" && body.wait_for === undefined;
+        if (wait && !beside) throw codingSessionErrors.waiting("Session has an open wait", { key: "coding.server.waiting" });
         // "等它完成后再开始": the round is held as an item waiting on the other work, and starts on its own when it is done.
         if (typeof body.wait_for === "string") {
           checkRoundNotices(body);
@@ -387,6 +411,7 @@ const ROUTES: RouteMaker[] = [
           a.waits.wakeLoop(api!, execution, record.runtime_id);
           return { queued: { wait_id: item.wait_id, after: target }, ...(cleared_input_revision === undefined ? {} : { cleared_input_revision }) };
         }
+        if (wait) { await beforeWrite(); beforeWrite.assert_current(); a.waits.keepBeside(record, wait); }
         return await startRound(a, record, body, api!, execution, beforeWrite);
       }
       finally { busy.delete(record.session_id); }
@@ -403,15 +428,17 @@ const ROUTES: RouteMaker[] = [
       return { overlaps };
     });
   },
-  // A parked session: start it now (the wait is taken up by the person), or give the wait up.
+  // A parked session: start it now (the wait is taken up by the person), give the wait up, or stop the sub-tasks left going.
   (a) => {
     const { projectId, busy, route } = a;
     return route("coding.queued-round", async (request, api, execution, beforeWrite) => {
       const record = selected(a, request, execution), wait = await a.waits.openWaitOf(record), action = bodyOf(request).action;
-      if (!wait || wait.wait.wait_id !== bodyOf(request).wait_id) throw codingSessionErrors.not_waiting("Session is not waiting on this request", { key: "coding.server.not-waiting" });
-      if (action === "cancel") {
+      // Sub-tasks may go on with nothing waiting for them: their results are then read with the person's next message.
+      const stops = action === "stop-subtasks";
+      if (!stops && (!wait || wait.wait.wait_id !== bodyOf(request).wait_id)) throw codingSessionErrors.not_waiting("Session is not waiting on this request", { key: "coding.server.not-waiting" });
+      const giveUp = async () => {
         // Giving up a wait for an answer withdraws the request; for the person's own queue, its cell goes.
-        await a.waits.cancel(record, wait, beforeWrite).catch((error: { code?: unknown }) => {
+        await a.waits.cancel(record, wait!, beforeWrite).catch((error: { code?: unknown }) => {
           throw error?.code === "agent.session_unknown" ? codingSessionErrors.not_waiting("The queued round has already started", { key: "coding.server.not-waiting" }) : error;
         });
         let nextState: CodingSessionState = "idle";
@@ -423,13 +450,17 @@ const ROUTES: RouteMaker[] = [
         }
         const latest = execution.sessions.get(projectId, record.session_id);
         await execution.sessions.setState(beforeWrite, projectId, record.session_id, nextState, nextUpdatedAt(latest.updated_at));
+      };
+      if (action === "cancel") {
+        await giveUp();
         return { cancelled: true };
       }
-      if (action !== "start") throw codingSessionErrors.wait_choose("Unknown wait action", { key: "coding.server.wait-choose" });
+      if (action !== "start" && !stops) throw codingSessionErrors.wait_choose("Unknown wait action", { key: "coding.server.wait-choose" });
       if (busy.has(record.session_id)) throw codingStoreErrors.session_busy("A submission is in progress", { key: "coding.server.busy" });
       busy.add(record.session_id);
       try {
-        return await a.waits.goOn(api, execution, record, wait, beforeWrite);
+        return stops ? { stopped: await stopSubtasks(a, record, wait?.wait.background_subtasks ? giveUp : undefined, beforeWrite) }
+          : await a.waits.goOn(api, execution, record, wait!, beforeWrite);
       } finally { busy.delete(record.session_id); }
     });
   },

@@ -32,7 +32,7 @@ export interface AgentConversationReady {
 export interface AgentCollaborationWait {
   wait_id: string;
   session_id: string;
-  /** The round that registered it; none when the Host did, for the person. */
+  /** The round that registered it, or whose stopped reply left the sub-tasks it waits for; none when the Host did, for the person. */
   run_id?: string;
   /** The conversation board the waiting cell is on, and the cell. */
   taskboard_id: string;

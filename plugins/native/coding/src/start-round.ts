@@ -90,7 +90,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
         await execution.sessions.setState(control.beforeEffect, projectId, sessionId, "queued", nextUpdatedAt(latest.updated_at));
         // A call refused after its Run was accepted has that Run's result recorded, and nothing set off in its name: the loop that
         // would start the next round is not asked for here (§12.10).
-        if (round.receipted) a.waits.wakeLoop(api, execution, session.runtime_id);
+        if (round.receipted) a.waits.roundOver(api, execution, session.runtime_id);
       }
       if (round.receipted && view.phase === "completed") {
         const beforeWrite = codingJobWrite(control);

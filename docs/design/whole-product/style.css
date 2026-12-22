@@ -404,3 +404,26 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
   /* 引导本来就是一整张，直接铺满 */
   & .app.bare{--ftb:0px}& .app.bare .strip{height:0}& .app.bare .win::after{content:none}& .app.bare .main .pn .paper>.ct{margin:0;border-radius:0}& .app.bare .main .pn .paper>.ct>.sc{padding-bottom:40px}
 }
+
+/* ==== 第五版外壳 · 建议稿（2026-12-21 第三轮） ====
+   主次靠底色分：正文比底亮一级，不画线；目录写在底上，左边的边就是明暗交界；底部整个窗口一层渐变，正文化进底里；右侧栏同一个亮度，加一圈细线。 */
+:root{--base:color-mix(in srgb,var(--ink) 4.5%,var(--paper));--melt:linear-gradient(transparent,color-mix(in srgb,var(--base) 16%,transparent) 14px,color-mix(in srgb,var(--base) 58%,transparent) 38px,color-mix(in srgb,var(--base) 92%,transparent) 62px,var(--base) 78px)}
+:root.dark{--base:color-mix(in srgb,#000 42%,var(--paper))}
+:root[data-edge=lead]{
+  --bg:var(--base);--ground:var(--base);
+  & .app,& .app.dside{--bg:var(--base)}
+  & .app .main .pn .paper>.ct,& .app .main .pn .paper.dside>.ct,& .app .main:is(.h,.v) .pn.foc .paper>.ct{box-shadow:none}
+  & .app:not(.bare) .main:not(.v) .pn .paper,& .app .main.v .pn:last-child .paper{padding-bottom:0}
+  & .app:not(.bare):not(.sd.phone) .main:not(.v) .pn .paper>.ct{border-radius:var(--rad) var(--rad) 0 0}
+  & .app:not(.bare) .main:not(.v) .pn .paper>.ct>.sc,& .app .main.v .pn:last-child .paper>.ct>.sc{mask-image:none;padding-bottom:calc(var(--ftb) + 78px)}
+  & .app .main .pn .li .sc{padding-bottom:calc(var(--ftb) + 78px)}
+  & .app:not(.bare) .win::after{content:"";position:absolute;inset:auto 0 0;height:calc(var(--ftb) + 64px);background:var(--melt);z-index:1;pointer-events:none}
+  & .side{position:relative;z-index:2}
+  & .main.v .pn+.dv+.pn::before{inset:var(--gap) var(--gap) 0;border-radius:var(--rad) var(--rad) 0 0;box-shadow:none}
+  & .main.v .pn.foc.pn:last-child::before{box-shadow:none}
+  & .main.v .pn+.dv+.pn .strip{box-shadow:none}
+  & .main.v .pn:not(.foc):last-child .strip .tab.cur{background:none}
+  & .strip .tab.cur{box-shadow:none}
+  & .ring{box-shadow:none}
+  & .app.phone.sd .main .pn .paper>.ct>.sc{mask-image:linear-gradient(#000 calc(100% - 22px),transparent);padding-bottom:40px}
+}

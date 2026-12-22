@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { computeBuildSourceDigest } from "@molis-ai/molis-work-service-installer";
+import { computeBuildSourceDigest } from "@molis-ai/molis-work-service-installer/testing";
 import { declaredReleaseFileEntries, copyReleaseEntries } from "@molis-ai/molis-work-service-installer/testing";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus, blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";

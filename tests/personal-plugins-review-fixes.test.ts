@@ -43,7 +43,6 @@ import {
 import { pptManifest } from "@molis-ai/molis-work-plugin-ppt";
 import { ensureStorageSpace, homeSqlitePath, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { homeStores, hostCompleteText } from "@molis-ai/molis-work-app-local-host";
-
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
 import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";

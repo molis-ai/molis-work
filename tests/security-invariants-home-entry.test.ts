@@ -11,7 +11,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
 import { createDesktopUninstallService, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-
 import { hostInstaller, openHomePluginStore } from "@molis-ai/molis-work-app-local-host";
 import { resolveHomeDirectory, resolveMolisWorkHome, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 

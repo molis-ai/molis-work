@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { exists } from "@molis-ai/molis-work-host-base";
-
 import { hostInstaller, releaseProfile } from "@molis-ai/molis-work-app-local-host";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { checkNativePtyPrereqs, checkNodeVersion, runPreflight } from "../scripts/preflight-env.mjs";

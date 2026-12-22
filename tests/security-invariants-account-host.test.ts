@@ -20,7 +20,6 @@ import { mkdtemp as m_installation_confirmation_mkdtemp, rm as m_installation_co
 import { tmpdir as m_installation_confirmation_tmpdir } from "node:os";
 import { join as m_installation_confirmation_join } from "node:path";
 import m_installation_confirmation_test from "node:test";
-
 import { handleLocalRuntimeSettingsHttp } from "@molis-ai/molis-work-app-local-host";
 import { accountRefreshFixture, fakeCore } from "./fixtures/account-refresh.js";
 import { reserveLoopbackPort } from "../scripts/account-test-port.mjs";

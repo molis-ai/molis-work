@@ -1,4 +1,3 @@
-import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
 // Explicit release check: node tests/npm-distribution-smoke.mjs /absolute/npm-consumer
 // The consumer must have installed the real tgz with normal npm install scripts.
 import assert from "node:assert/strict";

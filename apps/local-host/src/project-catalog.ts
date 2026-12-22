@@ -1,4 +1,3 @@
-import { exists } from "@molis-ai/molis-work-host-base";
 import { promises as fs, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
@@ -7,6 +6,7 @@ import { directoryReadOnly, projectDirectoryErrors, type AddProjectPluginInput, 
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { exists } from "@molis-ai/molis-work-host-base";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { createRuntimeContextModule, createRuntimeProjectBindingValidation } from "@molis-ai/molis-work-module-private-work-context";
 import { assertPartitionEnablementReady, normalizeProjectWorkspace, ProjectsModule } from "@molis-ai/molis-work-module-projects";

@@ -83,12 +83,12 @@ export async function createMolisWorkRuntimePayload(host: InstallerHost, options
   try {
     const staged = path.join(temporary, "payload");
     await createRelease(staged, source, source.version);
-    const host = path.join(staged, "node_modules", "@molis-ai", "molis-work-app-local-host", "dist");
-    await fs.mkdir(host, { recursive: true });
-    await fs.writeFile(path.join(host, "selected-release-profile"), distribution.profile + "\n", { flag: "wx" });
-    await fs.writeFile(path.join(host, "selected-account-config.json"), JSON.stringify({ account, syncOrigin }), { flag: "wx" });
+    const hostDist = path.join(staged, "node_modules", "@molis-ai", "molis-work-app-local-host", "dist");
+    await fs.mkdir(hostDist, { recursive: true });
+    await fs.writeFile(path.join(hostDist, "selected-release-profile"), distribution.profile + "\n", { flag: "wx" });
+    await fs.writeFile(path.join(hostDist, "selected-account-config.json"), JSON.stringify({ account, syncOrigin }), { flag: "wx" });
     if (distribution.bundledPackages) {
-      const bundled = path.join(host, "bundled-plugins");
+      const bundled = path.join(hostDist, "bundled-plugins");
       await fs.rm(bundled, { recursive: true, force: true });
       await fs.cp(distribution.bundledPackages, bundled, { recursive: true });
     }

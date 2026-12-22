@@ -14,7 +14,6 @@ import {
   ensureStorageSpace, personalStorageSpace, teamStorageSpace, bindDatabaseSpace, readDatabaseSpace, spaceAssetRef,
   openHomeSqliteDatabase, homeSqlitePath, openBaselineHomeSqlite, openExistingBaselineHomeSqlite,
 } from '@molis-ai/molis-work-storage';
-
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { createMolisWorkWebServer } from '../apps/desktop/launchers/web/server.js';

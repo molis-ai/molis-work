@@ -9,7 +9,6 @@ import test from "node:test";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { workEnvironment, workSettings } from "../scripts/account-environments.mjs";
 import { carrierIssues, connectorApplicationReferences, misplacedValues, missingProfileValues, nodeVersion, tauriSettings } from "../tooling/release/profile.mjs";
-
 import { hostInstaller, releaseProfile } from "@molis-ai/molis-work-app-local-host";
 import { packBundledReleasePackages } from "../tooling/release/pack-bundled.mjs";
 

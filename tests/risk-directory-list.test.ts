@@ -24,7 +24,7 @@ test("the directory includes accepted and mitigating risks in list order without
     invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input),
   }],
   });
-  await client.transaction(async () => {}, tx => {
+  await client.transaction(tx => {
     const store = new RiskStore(tx);
     const add = (id: string, title: string) => store.create(tx, {
       title, statement: "A delivery may slip", likelihood: "medium", impact: "high", treatment: "", owner_name: null, links: [],

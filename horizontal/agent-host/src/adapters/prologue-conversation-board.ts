@@ -392,9 +392,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
      * Where a round of this conversation stands: on a cell whose wait is over (its continuation, or one the runtime claimed
      * to ask the Host to start it while that ask lasts), under its request key; else on a cell it holds on another
      * conversation's board (a part of a work handed to it), whose round ends with it; else on its own board alone. The runtime claims
-     * the continuation as the round starts and gives it back if the start fails.
+     * the continuation as the round starts and gives it back if the start fails. `wait` names the one the round takes up when it was
+     * started for it: another cell's may be over too.
      */
-    async bindingFor(session: string): Promise<{ board: string; node?: string; requestKey?: string }> {
+    async bindingFor(session: string, wait?: string): Promise<{ board: string; node?: string; requestKey?: string }> {
       const saved = await indexOf(session), ref = await conversation(session);
       // Cells this conversation holds on another conversation's board (a part of a work handed to it), latest last.
       const elsewhere = runtime.boards.assignedTo(saved.ref).filter(held => held.ref.id !== ref.id && owners.get(held.ref.id)?.kind === "conversation");
@@ -402,7 +403,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         for (const node of board.nodes) {
           const continuation = node.continuation;
           const asked = continuation?.state === "claimed" && continuation.claim?.mode === "start" && hostStarting(runtime, continuation.requestKey);
-          if (!(continuation?.state === "eligible" || asked) || continuation!.target.session.id !== session) continue;
+          if (!(continuation?.state === "eligible" || asked) || continuation!.target.session.id !== session || wait !== undefined && continuation!.wait.ref.id !== wait) continue;
           // A key a refused start already used starts nothing else under it (the SDK takes the same key only for the same
           // start): that continuation is set aside — handed to its own holder, which cancels it — and the round goes on
           // without it; what the wait brought is already in the session.

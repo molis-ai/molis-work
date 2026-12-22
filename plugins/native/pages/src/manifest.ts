@@ -55,6 +55,7 @@ export const ACTION_TEXT = {
   "pages.folders.create": ["pages.cap.folders-create.title", "pages.cap.folders-create.description"],
   "pages.folders.update": ["pages.cap.folders-update.title", "pages.cap.folders-update.description"],
   "pages.folders.delete": ["pages.cap.folders-delete.title", "pages.cap.folders-delete.description"],
+  "pages.folders.restore": ["pages.cap.folders-restore.title", "pages.cap.folders-restore.description"],
   "pages.import.preview": ["pages.cap.import-preview.title", "pages.cap.import-preview.description"],
   "pages.import": ["pages.cap.import.title", "pages.cap.import.description"],
   "pages.documents.import": ["pages.cap.documents-import.title", "pages.cap.documents-import.description"],

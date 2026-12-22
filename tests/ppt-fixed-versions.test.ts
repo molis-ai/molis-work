@@ -6,6 +6,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { callStores } from "./fixtures/call-stores.js";
 import { createPptActionHandlers, PPT_ACTION_PERMISSIONS, PPT_DATABASE, PPT_PLUGIN_ID, pptActions, pptManifest, PptStore } from "@molis-ai/molis-work-plugin-ppt";
 import { PPT_ARTIFACT_TYPE_ID, PPT_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-ppt/contract";
 
@@ -25,11 +26,12 @@ function fixture(t: TestContext, readJson: (uuid: string) => Promise<unknown>) {
   const notices: unknown[] = [];
   const action = pptActions.artifactContinue;
   const service = new ActionService();
-  const handlers = createPptActionHandlers({ ...ownPartitionStores(run => run(store)),
+  const { stores, within } = callStores<PptStore>(run => run(store));
+  const handlers = createPptActionHandlers({ ...stores,
     ui: { invalidate(target) { notices.push(target); } },
     fixed: { readJson, latest: () => new Map(), fix: async () => assert.fail("a copy never pins") } });
   service.registerProvider({ provider: { provider_id: PPT_PLUGIN_ID, title: "PPT", kind: "plugin", project_id: "project" },
-    definitions: [action], handlers: handlers.filter(h => h.capability_id === action.capability_id) });
+    definitions: [action], handlers: handlers.filter(h => h.capability_id === action.capability_id).map(within) });
   const caller: ActionCallContext = { actor_id: "reader", project_id: "project", audience: "user",
     principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };
   const harness = createIsolatedPluginHarness({ plugins: [{ id: PPT_PLUGIN_ID, actions: service.discover(caller),

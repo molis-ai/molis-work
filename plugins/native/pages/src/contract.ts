@@ -28,6 +28,9 @@ export function pagesBodyContent<T>(body: T): T {
   return content as T;
 }
 
+/** What a folder's deletion took apart, as `pages.folders.delete` answers it and `pages.folders.restore` takes it back. */
+export interface PagesRemovedFolder { id: string; title: string; document_ids: string[] }
+
 export interface PagesFolder {
   readonly id: string;
   readonly project_id: string;

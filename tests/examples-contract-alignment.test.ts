@@ -437,7 +437,7 @@ test("P2-96: probe-plugin uses distinct locale keys, English methods, safe route
     provider_id: manifest.plugin_uuid,
     requireGrant: () => undefined,
     services: {
-      database: { all: () => [], get: () => null, transaction: async (_b: unknown, fn: (tx: unknown) => unknown) => fn({ run() {} }) },
+      database: { all: () => [], get: () => null, transaction: async (fn: (tx: unknown) => unknown) => fn({ run() {} }) },
       storage: { get: () => null, set() {}, delete: () => false },
       background: { keep() {} },
       events: { publish() {} },

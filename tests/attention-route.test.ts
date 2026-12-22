@@ -249,10 +249,10 @@ test("WLN-27 a plugin library transaction says changed only when it changed a ro
   const stop = onAttentionChange(DEMO_PROJECT_ID, () => { heard++; });
   t.after(stop);
   const settle = () => new Promise<void>(resolve => setImmediate(resolve));
-  await library.client.transaction(async () => {}, tx => tx.run("UPDATE schedule_tasks SET title=title WHERE task_id=?", ["no-such-task"]));
+  await library.client.transaction(tx => tx.run("UPDATE schedule_tasks SET title=title WHERE task_id=?", ["no-such-task"]));
   await settle();
   assert.equal(heard, 0, "a transaction that touched no row");
-  await library.client.transaction(async () => {}, tx => tx.run("INSERT INTO schedule_tasks(task_id, title, instructions, run_at, enabled, created_at, updated_at) VALUES (?, 't', 'i', '2027-01-01T00:00:00.000Z', 0, '', '')", ["wln27"]));
+  await library.client.transaction(tx => tx.run("INSERT INTO schedule_tasks(task_id, title, instructions, run_at, enabled, created_at, updated_at) VALUES (?, 't', 'i', '2027-01-01T00:00:00.000Z', 0, '', '')", ["wln27"]));
   await settle();
   assert.equal(heard, 1, "a transaction that wrote a row");
 });

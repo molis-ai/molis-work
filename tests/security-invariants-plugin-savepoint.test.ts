@@ -48,7 +48,7 @@ function probe() {
   const definition: PluginDefinition = { manifest, async start(context) {
     return { views: [], actions: [{ ...act, handle: async (_caller, raw) => {
       const { name, step } = raw as ProbeInput, database = context.services!.database!, none = async () => {};
-      await database.transaction(none, tx => {
+      await database.transaction(tx => {
         insert(tx, `${name}:outer`);
         switch (step) {
           case "keep": tx.savepoint(() => { insert(tx, `${name}:inner`); return { keep: true, value: null }; }); break;
@@ -87,7 +87,7 @@ function probe() {
             tx.savepoint(() => { event(tx, `${name}-undone`); insert(tx, `${name}:inner`); return { keep: false, value: null }; });
             break;
         }
-      });
+      }, { before: none });
       return true;
     } }] };
   } };

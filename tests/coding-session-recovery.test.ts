@@ -172,7 +172,8 @@ test("AC-07 an answer to a round parked at a restart opens the next round, or sa
       try {
         for (const receipt of ["queued", "missing", "duplicate", "applied"] as const) {
           const origin_run_id = receipt === "queued" ? "earlier" : "parked";
-          saved.set("last-start:app", JSON.stringify({ ...last, origin_run_id }));
+          saved.delete("round-start:sdk:parked");
+          saved.set("round-start:sdk:" + origin_run_id, JSON.stringify({ ...last, origin_run_id }));
           state = receipt; calls.length = 0;
           const stale = await call();
           assert.equal(stale.accepted, true);
@@ -204,7 +205,7 @@ test("AC-07 the round after a parked answer is started by the one who answered, 
   const sessions=new CodingSessionStore(db),at='2026-10-18T00:00:00Z';
   await sessions.create(noEffect, {project_id:'board',session_id:'app',title:'问卷',runtime_id:'prologue',at});await sessions.setRuntimeSession(noEffect, 'board','app','sdk',at);
   // The parked round was started by someone else; what is saved of it names them.
-  const saved=new Map([['last-start:app',JSON.stringify({intent:'discuss',provider_id:'p',model_id:'m',workspace_id:'w',actor_id:'who-started',origin_task:'约复盘会',origin_run_id:'parked'})]]);
+  const saved=new Map([['round-start:sdk:parked',JSON.stringify({intent:'discuss',provider_id:'p',model_id:'m',workspace_id:'w',actor_id:'who-started',origin_task:'约复盘会',origin_run_id:'parked'})]]);
   type Start = Pick<AgentStartRequest, "queued" | "resume_answer"> & { actor_id?: string };
   const started: Start[] = [];
   const view={ref:{session_id:'sdk',run_id:'parked'},phase:'reconcile-required',awaiting_input:[{pending_id:'asked',pending_revision:1,parked:true}],frozen:{history:'session',text_materials:[]},usage:{}};

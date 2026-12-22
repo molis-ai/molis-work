@@ -314,7 +314,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       try { return String(actionFieldValue("body", store.get(id).body) ?? ""); } catch { return null; }
     })) })),
     bind(pagesActions.intakeOffers, input => ({ offers: preparePagesIntakeOffers(input) })),
-    bind(pagesActions.fileOffers, async (input, caller) => ({ offers: await preparePagesFromFile(input, file => prepareImport([file], caller)) })),
+    bind(pagesActions.fileOffers, async (input, caller) => ({ offers: await preparePagesFromFile(input, file => ports.prepareImport([file], caller)) })),
     bind(pagesActions.subject, (input, caller) => ports.read(store => {
       let document: PagesRecord;
       try { document = store.get(input.subject_id); }

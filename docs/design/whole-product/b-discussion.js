@@ -225,7 +225,7 @@
     switch (d.page) {
       case "name": return `<div class="im-form"><p>${L("这里只有你。","Only you can read this.","自分だけが読めます。")}</p>${field("alias",L("显示名称","Display name","表示名"))}${control(L("进入讨论","Join discussion","始める"),"Name","","s p",d.alias?.trim()?"":"disabled")}</div>`;
       case "topics": return `<p class="im-small">${d.personal ? L("仅本人","Only you","自分のみ") : L("项目成员可见 · 模拟","Project members · Demo","プロジェクト内で公開・デモ")}</p>${route("main")}${gh(L("话题","Topics","トピック"))}${Object.keys(d.groups).slice(1).reverse().sort((a,b)=>Number(!!d.groups[b].unread)-Number(!!d.groups[a].unread)).map(route).join("")}${control(create,"Start")}`;
-      case "find": return `<label>${L("查主群和话题","Search group and topics","グループとトピックを検索")}<input class="tx" data-im-field="query" value="${esc(query())}"></label><div id="imHits">${results()}</div>`;
+      case "find": return `<label>${L("查主群和话题","Search group and topics","グループとトピックを検索")}<input class="tx soft" data-im-field="query" value="${esc(query())}"></label><div id="imHits">${results()}</div>`;
       case "new": return form(`${d.origin ? preview(d.origin) : ""}${field("heading",L("话题标题","Topic title","トピック名"))}
         ${d.origin ? "" : field("first",L("第一条消息","First message","最初のメッセージ"),true)}`,create,"Create",!canCreate());
       case "record": return form(`${field("note",decision(),true)}<b class="sm">${L("依据","Sources","根拠")}</b>${[...new Set([...d.sources,g.source,...g.rows])].filter(id => id && !text(id).version).map(id =>

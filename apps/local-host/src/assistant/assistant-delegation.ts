@@ -425,7 +425,7 @@ export class AssistantDelegations {
   /**
    * Completed parts and unanswered factual questions on the original steps. New turns also see outstanding questions.
    * Only a receipt says a result was handed back. Times cannot: a part may end before a round opens and still be unreadable then.
-   * One the latest round could not read waits for the next round (`outstanding`); it never wakes the work over and over.
+   * One that could not be read wakes the work by itself once more; still unreadable then, it waits for the next round (`outstanding`).
    */
   async #back(host: AgentHost, parent: StoredWork, outstanding = false, latest?: AgentRunView | null) {
     const rounds = this.ports.store.rounds(parent.work_id), since = rounds.at(-1)?.started_at;
@@ -435,7 +435,8 @@ export class AssistantDelegations {
     const nodes = await (await this.#graphs(host)).read(parent.taskboard_id!);
     const read = new Set([...rounds.flatMap(round => round.delivered_delegations ?? []),
       ...this.#readItself(parent, latest === undefined ? await this.ports.latestRun(host, parent) : latest)]);
-    const unread = new Set(outstanding ? [] : rounds.at(-1)!.unread_delegations);
+    const unread = outstanding ? [] : rounds.flatMap(round => round.unread_delegations ?? []);
+    const triedAgain = (ending: string) => unread.filter(one => one === ending).length > 1;
     const items = await Promise.all(children.map(async child => {
       const steps = partSteps(nodes, child), active = open(steps), step = active[0] ?? lastEnded(steps);
       // A new step the person opened in the child is material for a later turn, never an automatic wake.
@@ -445,7 +446,7 @@ export class AssistantDelegations {
         || !step.attempt_run || step.settled_session !== child.session_id || step.ended_by_person
         || this.ports.store.rounds(child.work_id).at(-1)?.run_id !== step.attempt_run)) return;
       const question = active.length && !child.pending_delegation ? await delegatedQuestion(this.ports, host, parent, child) : undefined;
-      if (active.length ? !question || (!outstanding && question.asked <= since) : !step.ended_at || read.has(receiptOf(step)) || unread.has(receiptOf(step))) return;
+      if (active.length ? !question || (!outstanding && question.asked <= since) : !step.ended_at || read.has(receiptOf(step)) || triedAgain(receiptOf(step))) return;
       // A person's next turn may see that their assignment was stopped. No payload or renewed execution right crosses that boundary.
       if (step.state === "cancelled") {
         if (!outstanding || child.archived || child.continuation_hold !== "stopped") return;

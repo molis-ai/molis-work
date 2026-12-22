@@ -127,7 +127,7 @@ export interface StoredRound {
   delivered_jobs?: string[];
   /** Endings of delegated steps whose results reached this round: in its opening materials, or read by the round before. */
   delivered_delegations?: string[];
-  /** Endings this round was told to check because their result could not be read yet: still to hand over, but no reason to wake again. */
+  /** Endings this round was told to check because their result could not be read yet: still to hand over, and tried once more by itself. */
   unread_delegations?: string[];
   run_id: string;
   /** This run received a separate handover material; its first user turn displays `text`. */

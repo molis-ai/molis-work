@@ -95,19 +95,21 @@ test("a result that could not be read when it came back reaches the next round, 
     return readPart.apply(service.reads, args);
   });
   release("开头");
-  await until(async () => rounds().length === 2 && (await service.read(parentId)).work.state === "completed", "the first hand-back round");
-  assert.equal(roundMaterial(later[0]!, "handed-back").results[0].state, "needs-check");
-  assert.equal(rounds()[1]!.delivered_delegations, undefined, "a placeholder is not a receipt");
+  await until(async () => rounds().length === 3 && (await service.read(parentId)).work.state === "completed", "the hand-back round and its one retry");
+  for (const round of [0, 1]) {
+    assert.equal(roundMaterial(later[round]!, "handed-back").results[0].state, "needs-check");
+    assert.equal(rounds()[round + 1]!.delivered_delegations, undefined, "a placeholder is not a receipt");
+  }
   await attachedAgain(service, parentId);
-  assert.equal(rounds().length, 2, "a result still unreadable does not wake the work over and over");
+  assert.equal(rounds().length, 3, "a result still unreadable does not wake the work over and over");
   unread = false;
   await service.send({ work_id: parentId, text: "开头写好了吗", request_id: "req-unread-ask" }, {});
-  await until(async () => rounds().length === 3 && (await service.read(parentId)).work.state === "completed", "the person's round");
-  assert.match(later[1]!, /「开头」的草稿：三句话/, "the result is handed over once it can be read");
-  assert.equal(rounds()[2]!.delivered_delegations?.length, 1);
+  await until(async () => rounds().length === 4 && (await service.read(parentId)).work.state === "completed", "the person's round");
+  assert.match(later[2]!, /「开头」的草稿：三句话/, "the result is handed over once it can be read");
+  assert.equal(rounds()[3]!.delivered_delegations?.length, 1);
   await service.send({ work_id: parentId, text: "谢谢", request_id: "req-unread-thanks" }, {});
-  await until(async () => rounds().length === 4 && (await service.read(parentId)).work.state === "completed", "the last round");
-  assert.doesNotMatch(roundParts(later[2]!).data, /handed-back/, "and never told again");
+  await until(async () => rounds().length === 5 && (await service.read(parentId)).work.state === "completed", "the last round");
+  assert.doesNotMatch(roundParts(later[3]!).data, /handed-back/, "and never told again");
 });
 
 // PA-08 (specs/prologue-adoption §5.3): both sub-tasks' results and the person's own round arrive together. Both results

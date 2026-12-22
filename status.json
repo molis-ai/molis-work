@@ -1,6 +1,6 @@
 {
   "revision": "cf51aedd801a74a3692646d501faffaed9b38b9a",
-  "generatedAt": "2026-12-22T18:33:05Z",
+  "generatedAt": "2026-12-22T18:35:09Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10175,6 +10175,10 @@
     {
       "number": 3737,
       "title": "fix(web-search): 取消搜索时关掉没建好的代理连接，用例不再受本机代理影响"
+    },
+    {
+      "number": 3738,
+      "title": "fix(placement): 「在哪里」不再为一个对象把整个项目的动作查三遍"
     }
   ]
 }

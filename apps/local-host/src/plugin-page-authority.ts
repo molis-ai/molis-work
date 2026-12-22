@@ -4,6 +4,7 @@ import { runRefreshAction } from "./shell-events.js";
 import { refreshCapability } from "./plugin-route-operations.js";
 import { ShellEvents, type RefreshOwner } from "./shell-events.js";
 import type { PageRefreshScope } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import { SURFACES_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { capturePageTransport, pageSessionForbidden, WEB_PAGE_SESSION_HEADER, webPageToken, webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import { PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -269,6 +270,11 @@ const homes = homeSlot("plugin-pages", openPluginPages, { release: ({ pages, sto
 
 /** Authority stays in the trusted outer document. The embedded document receives only a MessagePort. */
 export const pluginPagesFor = (home: string): PluginPageAuthority => homeTable(home, homes).pages;
+
+/** The person's home arrangement in this project was written, here or by another device: a home open in any tab reads it again. */
+export function homeLayoutChanged(home: string, projectId: string): void {
+  pluginPagesFor(home).events.invalidate({ plugin_uuid: SURFACES_PROVIDER_ID, provider_id: SURFACES_PROVIDER_ID, partition_id: projectId, current: () => true }, { topics: ["home"] });
+}
 
 function openPluginPages(home: string): { readonly pages: PluginPageAuthority; readonly stopRevocations: () => void } {
   const key = homeTablesKey(home);

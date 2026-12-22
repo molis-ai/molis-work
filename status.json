@@ -1,6 +1,6 @@
 {
   "revision": "698aa41f8c2856e205d0b650304b621f4984c4f6",
-  "generatedAt": "2026-12-22T05:21:05Z",
+  "generatedAt": "2026-12-22T05:29:16Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -10236,6 +10236,22 @@
     {
       "number": 3685,
       "title": "fix(workbench): preserve requirement focus, inert late modal siblings, keep work-bar queue args, prune detached side frames & remove BL-342 remnants"
+    },
+    {
+      "number": 3686,
+      "title": "fix(cognia): bind selection bar Escape and focus restoration in list selection"
+    },
+    {
+      "number": 3687,
+      "title": "fix(i18n): Decision 97 onboarding locale/reason_ref, evaluation unknown reasons, agent wait note, and English plurals"
+    },
+    {
+      "number": 3688,
+      "title": "fix(assistant): clear pending_control on settled snapshots, roll back failed continuation_hold, and prune restored archive items"
+    },
+    {
+      "number": 3689,
+      "title": "fix(assistant): close C-03 bypasses on workspace_folder knowledge picks, symlinked snapshots, and unlinked credential roots"
     }
   ]
 }

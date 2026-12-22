@@ -42,11 +42,11 @@ test("FSS-54 the spec preserves the 194 frozen tokens and adds the B2 typography
   assert.deepEqual(fontTokens.sort(), [...FROZEN.groups.font!, ...TYPE_TOKENS].sort());
 });
 
-test("FSS-54 114 tokens differ by theme or terminal, 10 are locked and 63 are shared by a skin (62 frozen and the stagger step)", () => {
-  assert.equal(SPEC_ROLES.filter((role) => role.varies_by === "theme").length, 108);
+test("FSS-54 115 tokens differ by theme or terminal, 10 are locked and 62 are shared by a skin (61 frozen and the stagger step)", () => {
+  assert.equal(SPEC_ROLES.filter((role) => role.varies_by === "theme").length, 109);
   assert.equal(SPEC_ROLES.filter((role) => role.varies_by === "terminal").length, 6);
   assert.deepEqual(SPEC_ROLES.filter((role) => role.locked !== undefined).map((role) => role.name).sort(), [...LOCKED].sort());
-  assert.equal(SPEC_ROLES.filter((role) => role.varies_by === "none" && role.locked === undefined).length, 63);
+  assert.equal(SPEC_ROLES.filter((role) => role.varies_by === "none" && role.locked === undefined).length, 62);
   assert.equal(Object.keys(BASELINE_FONT.tokens).length, 8 + TYPE_TOKENS.length);
 });
 

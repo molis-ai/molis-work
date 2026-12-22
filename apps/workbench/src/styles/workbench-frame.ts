@@ -109,6 +109,8 @@ ${PANE}:not([data-at-top],${EXPANDED}){
   & >.tab-strip[data-unfocused] .tab-item[data-ear]{background:none}
 }
 ${PANE}:is([data-at-top],${EXPANDED})>.tab-strip{height:var(--desktop-titlebar-height);padding:0}
+/* The scroller keeps 2px for a focus ring; taking them back sets the first tab on its own sheet's edge. */
+${PANE}[data-at-top]:not([data-at-start],${EXPANDED})>.tab-strip{margin-inline-start:-2px}
 ${PANE}:is([data-at-top][data-at-start],${EXPANDED})>.tab-strip{padding-inline-start:max(0px,calc(var(--strip-safe) + var(--strip-keys) - var(--stage-start)))}
 ${PANE}:is([data-at-top][data-at-end],${EXPANDED})>.tab-strip{padding-inline-end:max(0px,calc(var(--strip-layout,53px) - var(--stage-end)))}
 ${STAGE} .tab-workspace[data-split] .tab-sash::before{content:none}

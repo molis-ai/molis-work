@@ -528,15 +528,17 @@ test("stacked sheets are parted by the ground alone, the lower carries its tabs,
     await b.waitFor(`document.documentElement.dataset.resolvedTheme === "${theme}"`);
     const { data, width } = await pixels(b);
     const pixel = (x: number, y: number) => data[4 * (Math.floor(y) * width + Math.floor(x))]!;
-    const [left, right] = (await b.evaluate<Box[]>("[...document.querySelectorAll('[data-tab-pane-body]')].map(node => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })")).sort((a, z) => a.left - z.left);
-    const gap = (left!.right + right!.left) / 2, bar = (await b.box("[data-bar-you]")).top;
+    const sheets: Box[] = (await b.evaluate<Box[]>("[...document.querySelectorAll('[data-tab-pane-body]')].map(node => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })")).sort((a, z) => a.left - z.left);
+    const [left, right] = [sheets[0]!, sheets[1]!];
+    // Between the two sheets the input stands in the way below its own top.
+    const gap: number = (left.right + right.left) / 2, bar: number = (await b.box("[data-bar-you]")).top, clear: number = bar - 40;
     // The margins of both sheets, away from words: the same tone at the same height, from paper to ground, without a step.
-    const column = (x: number) => Array.from({ length: 90 }, (_, at) => pixel(x, bar - 90 + at));
-    const [a, z] = [column(left!.left + 5), column(right!.right - 5)];
+    const column = (x: number): number[] => Array.from({ length: 90 }, (_, at) => pixel(x, bar - 90 + at));
+    const a: number[] = column(left.left + 5), z: number[] = column(right.right - 5);
     assert.deepEqual(a, z, `${theme}: both sheets fade alike`);
     assert.ok(a.every((value, at) => at === 0 || Math.abs(value - a[at - 1]!) <= 2), `${theme}: no hard edge in ${a}`);
-    assert.equal(a.at(-1), pixel(gap, bar - 1), `${theme}: the sheet ends as the ground`);
-    assert.equal(pixel(gap, bar - 200), pixel(gap, bar - 1), `${theme}: the ground between them is flat, with no shadow on it`);
+    assert.equal(a.at(-1), pixel(gap, clear), `${theme}: the sheet ends as the ground`);
+    assert.equal(pixel(gap, bar - 200), pixel(gap, clear), `${theme}: the ground between them is flat, with no shadow on it`);
   }
   await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] }, b.sessionId);
   await b.click("[data-layout-open]");

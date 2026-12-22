@@ -106,7 +106,7 @@ test("primary and danger buttons keep semantic foregrounds across Light and Dark
 
 // Soft Workbench (DESIGN.md → Colors, Shapes): pearl desk, white surface, 14px surface corner.
 test("visual foundation ships one Soft Workbench world across workbench and settings", () => {
-  assert.match(VISUAL_FOUNDATION_STYLES, /--page: #ffffff;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--page: #f4f4f5;/);
   assert.match(VISUAL_FOUNDATION_STYLES, /--shadow-soft: 0 0 0 .5px/);
   assert.match(VISUAL_FOUNDATION_STYLES, /--paper: #ffffff;/);
   // spec → 第三轮 · 视觉精修 + 决定 60: muted and faint keep >= 4.5:1 on sunlit paper.
@@ -249,7 +249,7 @@ test("final interaction texture keeps Light and Dark type readable on distinct s
   const baseline = renderSkinScope(BASELINE_SKIN, true);
   const light = baseline.match(/color-scheme: light;([^}]+)/u)?.[1] ?? "";
   const dark = baseline.match(/color-scheme: dark;([^}]+)/u)?.[1] ?? "";
-  for (const word of ["--page: #ffffff;", "--paper: #ffffff;", "--ink: #121316;", "--muted: #5f636e;", "--faint: #686c77;"]) {
+  for (const word of ["--page: #f4f4f5;", "--paper: #ffffff;", "--ink: #121316;", "--muted: #5f636e;", "--faint: #686c77;"]) {
     assert.ok(light.includes(word), word);
   }
   for (const word of ["--page: #0f1012;", "--paper: #1a1b20;", "--ink: #f1f2f5;", "--muted: #969ba8;", "--faint: #8b8f9c;"]) {

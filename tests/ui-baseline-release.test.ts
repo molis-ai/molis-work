@@ -64,7 +64,7 @@ test("FSS-59 in a clean release the baseline files are readable and both offline
       },
     });
     const { answers, page, stackFromFile } = JSON.parse(stdout) as { answers: Record<string, { status: number; type: string; sha256: string }>; page: string; stackFromFile: boolean };
-    assert.equal(page, "#ffffff");
+    assert.equal(page, "#f4f4f5");
     assert.equal(stackFromFile, true);
     for (const [route, answer] of Object.entries(answers)) {
       assert.equal(answer.status, 200, route);

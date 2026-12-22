@@ -1,6 +1,6 @@
 {
   "revision": "4ea44611020c1f866871cff9dafe1648202d1e40",
-  "generatedAt": "2026-12-22T12:57:39Z",
+  "generatedAt": "2026-12-22T13:05:03Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -10168,6 +10168,10 @@
     {
       "number": 3715,
       "title": "思考选「关闭」时真的关掉（DeepSeek），并换包到 Prologue #269"
+    },
+    {
+      "number": 3716,
+      "title": "fix(test): Coding 带的资料不再限 200 份，用例跟上 #3707"
     }
   ]
 }

@@ -106,6 +106,8 @@ export interface PagesPage {
   autosave: AutosaveController | null;
   writing: Promise<unknown> | null;
   readonly publishing: Set<string>;
+  /** What was pressed and has not been answered yet: a second press of the same thing sends nothing. */
+  readonly sending: Set<"new" | "default">;
   /** Several documents picked in the list (⌘ or Ctrl + click): in hand together, to compare or combine. */
   readonly picked: Set<string>;
   /** Where a range picked with Shift starts: the last document picked by itself. */
@@ -136,7 +138,7 @@ export function createPage(host: PagesHost, Editor: PagesEditorApi): PagesPage {
     moreMenu: el("[data-pages-more-menu]"), moreButton: el("[data-pages-more]"), createMenu: el("[data-pages-create-menu]"), createMore: el("[data-pages-create-more]"), moveMenu: el("[data-pages-move-menu]"),
     records: [], folders: [], sel: null, editorEpoch: 0, editor: null, saveTimer: 0, filling: false, query: "", templateFolderId: "", templates: [], templatesUnreadable: 0, defaultTemplateMissing: false, goals: [], movingIds: [],
     closedFolders: new Set(), suppressFoldToggleUntil: 0, listQueue: Promise.resolve(), selectionSeq: 0, openingId: null, editRev: 0, dirty: false, unshowable: false, saveQueue: Promise.resolve(), autosave: null, writing: null,
-    publishing: new Set(), picked: new Set(), pickAnchor: "", focusNow: null, focusShown: null, toolsKey: "", landing: { report() {} }, commentOpen: async () => {}, lifetime: undefined,
+    publishing: new Set(), sending: new Set(), picked: new Set(), pickAnchor: "", focusNow: null, focusShown: null, toolsKey: "", landing: { report() {} }, commentOpen: async () => {}, lifetime: undefined,
     importing: { files: [], busy: false, blocked: false, finished: [], submission: null, project: "", base: "" },
   };
 }

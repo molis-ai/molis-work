@@ -56,11 +56,15 @@ export async function loadTemplates(page: PagesPage): Promise<readonly PagesTemp
 
 /** 「新建文档」: from the person's default template where this space has it, else a blank page. */
 export async function newDocument(page: PagesPage, folderId?: string): Promise<void> {
-  const chosen = (await loadTemplates(page)).find(template => template.is_default);
-  const unread = page.defaultTemplateMissing && page.templatesUnreadable > 0;
-  await createPage(page, { ...(chosen ? { template_id: chosen.id } : {}), folder_id: folderId });
-  // The person's default may be the one that could not be read: a blank page is said to be one, not left to look like the choice.
-  if (unread) showNote(page, uiText.text("pages.template.unreadable-blank"), true);
+  if (page.sending.has("new")) return;
+  page.sending.add("new");
+  try {
+    const chosen = (await loadTemplates(page)).find(template => template.is_default);
+    const unread = page.defaultTemplateMissing && page.templatesUnreadable > 0;
+    await createPage(page, { ...(chosen ? { template_id: chosen.id } : {}), folder_id: folderId });
+    // The person's default may be the one that could not be read: a blank page is said to be one, not left to look like the choice.
+    if (unread) showNote(page, uiText.text("pages.template.unreadable-blank"), true);
+  } finally { page.sending.delete("new"); }
 }
 
 // ── Choosing a template ──
@@ -100,18 +104,29 @@ function drawTemplates(page: PagesPage): void {
 export async function openTemplates(page: PagesPage): Promise<void> {
   const dialog = page.templateDialog;
   if (!dialog || dialog.open) return;
-  const status = required(dialog, "[data-pages-template-status]"), list = required(dialog, "[data-pages-template-list]");
-  const say = (text: string) => { status.textContent = text; status.hidden = !text; };
-  if (page.templates.length) drawTemplates(page); else list.replaceChildren();
-  say(page.templates.length ? "" : uiText.text("pages.template.loading"));
+  if (page.templates.length) drawTemplates(page); else required(dialog, "[data-pages-template-list]").replaceChildren();
+  say(dialog, page.templates.length ? "" : uiText.text("pages.template.loading"));
   dialog.showModal();
+  await showTemplates(page, dialog);
+}
+
+function say(dialog: HTMLDialogElement, text: string): void {
+  const status = required(dialog, "[data-pages-template-status]");
+  status.textContent = text;
+  status.hidden = !text;
+}
+
+/** Draws the templates as they are after `change`. What went wrong is said in the window, which covers the page's own notes. */
+async function showTemplates(page: PagesPage, dialog: HTMLDialogElement, change?: () => Promise<unknown>): Promise<void> {
   try {
+    await change?.();
     await loadTemplates(page);
     if (!dialog.open) return;
     drawTemplates(page);
-    say(page.templatesUnreadable ? uiText.text("pages.template.unreadable", { count: page.templatesUnreadable }) : "");
+    say(dialog, page.templatesUnreadable ? uiText.text("pages.template.unreadable", { count: page.templatesUnreadable }) : "");
   } catch (error) {
     if (!dialog.open) return;
+    const status = required(dialog, "[data-pages-template-status]");
     status.hidden = false;
     molisWorkRequest.show(status, error, uiText.text("pages.error.request"));
   }
@@ -121,11 +136,13 @@ export async function openTemplates(page: PagesPage): Promise<void> {
 export async function templateClick(page: PagesPage, hit: (selector: string) => HTMLElement | null): Promise<boolean> {
   const chosen = hit("[data-template-default]");
   if (chosen) {
-    const template = page.templates.find(item => item.id === chosen.dataset.templateDefault);
-    if (!template) return true;
-    await page.api("POST", "/templates/default", { template_key: template.is_default ? null : template.template_key });
-    await loadTemplates(page);
-    drawTemplates(page);
+    const template = page.templates.find(item => item.id === chosen.dataset.templateDefault), dialog = page.templateDialog;
+    if (!template || !dialog || page.sending.has("default")) return true;
+    page.sending.add("default");
+    chosen.setAttribute("aria-busy", "true");
+    try {
+      await showTemplates(page, dialog, () => page.api("POST", "/templates/default", { template_key: template.is_default ? null : template.template_key }));
+    } finally { page.sending.delete("default"); chosen.removeAttribute("aria-busy"); }
     [...page.els("[data-template-default]")].find(button => button.dataset.templateDefault === template.id)?.focus();
     return true;
   }

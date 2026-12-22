@@ -305,6 +305,16 @@ test("BP pages blank documents stay: a 「新建文档」 left with nothing writ
   } finally { page.restore(); }
 });
 
+test("a second press of 「新建文档」 before the first is answered makes no second document", async t => {
+  const page = await mounted(t, [existing("A", "周报", text("本周"))]);
+  try {
+    await Promise.all([page.fire(click("[data-pages-new]")), page.fire(click("[data-pages-new]"))]);
+    assert.deepEqual([...page.store.keys()].sort(), ["A", "N1"]);
+    await page.fire(click("[data-pages-new]"));
+    assert.deepEqual([...page.store.keys()].sort(), ["A", "N1", "N2"], "a later press makes another");
+  } finally { page.restore(); }
+});
+
 test("Pages sends a repeated create to its plugin path with the same draft request id", async t => {
   const page = await mounted(t, [existing("A", "Source")]);
   try {

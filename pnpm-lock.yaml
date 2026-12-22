@@ -106,6 +106,9 @@ importers:
       '@molis-ai/molis-work-service-computer':
         specifier: workspace:*
         version: link:horizontal/computer
+      '@molis-ai/molis-work-service-connectors':
+        specifier: workspace:*
+        version: link:horizontal/connectors
       '@molis-ai/molis-work-service-evaluation':
         specifier: workspace:*
         version: link:horizontal/evaluation
@@ -300,12 +303,6 @@ importers:
       '@adeptify/search-evidence-layer':
         specifier: file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
         version: file:vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
-      '@larksuiteoapi/lark-mcp':
-        specifier: 0.5.1
-        version: 0.5.1(zod@4.4.3)
-      '@modelcontextprotocol/sdk':
-        specifier: 1.32.2
-        version: 1.32.2(zod@4.4.3)
       '@molis-ai/molis-work-app-mcp':
         specifier: workspace:*
         version: link:../mcp
@@ -384,6 +381,9 @@ importers:
       '@molis-ai/molis-work-service-computer':
         specifier: workspace:*
         version: link:../../horizontal/computer
+      '@molis-ai/molis-work-service-connectors':
+        specifier: workspace:*
+        version: link:../../horizontal/connectors
       '@molis-ai/molis-work-service-evaluation':
         specifier: workspace:*
         version: link:../../horizontal/evaluation
@@ -613,6 +613,54 @@ importers:
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
+
+  horizontal/connectors:
+    dependencies:
+      '@larksuiteoapi/lark-mcp':
+        specifier: 0.5.1
+        version: 0.5.1(zod@4.4.3)
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(zod@4.4.3)
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
+      '@molis-ai/molis-work-kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@molis-ai/molis-work-plugin-runtime':
+        specifier: workspace:*
+        version: link:../../packages/plugin-runtime
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-service-agent-host':
+        specifier: workspace:*
+        version: link:../agent-host
+      '@molis-ai/molis-work-service-materials':
+        specifier: workspace:*
+        version: link:../materials
+      '@molis-ai/molis-work-service-observation':
+        specifier: workspace:*
+        version: link:../observation
+      '@molis-ai/molis-work-service-permissions':
+        specifier: workspace:*
+        version: link:../permissions
+      '@molis-ai/molis-work-service-runtime-host':
+        specifier: workspace:*
+        version: link:../runtime-host
+      '@molis-ai/molis-work-service-search':
+        specifier: workspace:*
+        version: link:../search
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      '@molis-ai/molis-work-ui-host':
+        specifier: workspace:*
+        version: link:../../packages/ui-host
 
   horizontal/evaluation:
     dependencies:

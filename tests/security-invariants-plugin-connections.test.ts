@@ -13,11 +13,13 @@ import test, { type TestContext } from "node:test";
 import timers from "node:timers/promises";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { activateConnectorConnection, connectorPluginSlotActions, createPluginConnectionsPort, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import {
+  activateConnectorConnection, connectorPluginSlotActions, createPluginConnectionsPort, withConnectorConnections, withConnectorProtocols,
+} from "@molis-ai/molis-work-service-connectors";
+import { pluginSlotScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { createPluginConnectionsClient, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { connectionsProbe, grantConnections } from "./fixtures/connections-runtime.js";
-import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
 import { startService } from "./fixtures/integration-plugins.js";
 import { deferred, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 

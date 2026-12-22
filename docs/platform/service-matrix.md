@@ -8,7 +8,7 @@
 
 ## 1. 怎么读、从哪来
 
-- `homeConnectorDirectory` 在空 Home 列出 46 项，服务声明提供类别和线索。Feed 来源须同时有可绑定的服务槽和与服务 id 相符的来源集成。飞书、Lark、企业微信、Bitbucket 已声明来源集成，截至本次复核没有 Feed 的绑定槽。文档、固定记录读取及网页搜索归各适配器。目录入口见 [Host 实现](../../apps/local-host/src/connectors/directory.ts)。
+- `homeConnectorDirectory` 在空 Home 列出 46 项，服务声明提供类别和线索。Feed 来源须同时有可绑定的服务槽和与服务 id 相符的来源集成。飞书、Lark、企业微信、Bitbucket 已声明来源集成，截至本次复核没有 Feed 的绑定槽。文档、固定记录读取及网页搜索归各适配器。目录入口见 [Host 实现](../../horizontal/connectors/src/directory.ts)。
 - `tests/service-matrix-doc.test.ts` 核对表里的服务、四种用途与技能类别和目录一致；加了服务或改了声明而没改这张表，测试会红。
 - **接入方式**：O = 账号登录（API OAuth），T = 贴密钥，C = 本机官方 CLI，M = 服务的 MCP。
 - **新 Home 里即可登录**：不配任何产品应用就能走完的方式。「MCP 登录」= 服务的 MCP 支持动态注册，点连接就能在浏览器里登录；API OAuth 要产品在服务方注册应用（ASC-47 的「产品应用配置未完成」），没配时界面照 §8.1 分开显示，不算用户没配。
@@ -93,7 +93,7 @@
 | 编号 | 缺口 | 卡在哪 | 第 62 批要做的 |
 | --- | --- | --- | --- |
 | <a id="g-01"></a>G-01 | Feed 网页查询仍固定走 SEL 的 AnySearch，不跟设置里的默认网页搜索（旧炼金术已随 `44B` 删除，第 `82` 批重写研究场景直接走平台默认搜索） | Host 接线：Feed 尚未接入宿主默认网页搜索端口 | 在 `62-1B` 让 Feed 网页查询直接经宿主端口消费 `connectors.web_search.query@1` 的默认来源（无需改造第三方 SEL 包） |
-| <a id="g-02"></a>G-02 | 本批统一目录、Feed 候选与添加校验。可绑定的服务仍受平台连接槽的服务表与 Feed Manifest 约束 | `plugins/official-integrations/catalog/src/request-profiles.ts`、`plugins/native/feed/src/manifest.ts`、`apps/local-host/src/connectors/access.ts` | 第 62 批逐服务用真实账号闭环。新沙箱服务要支持按来源选账号时，需一并验证槽、出站与凭据约束 |
+| <a id="g-02"></a>G-02 | 本批统一目录、Feed 候选与添加校验。可绑定的服务仍受平台连接槽的服务表与 Feed Manifest 约束 | `plugins/official-integrations/catalog/src/request-profiles.ts`、`plugins/native/feed/src/manifest.ts`、`horizontal/connectors/src/access.ts` | 第 62 批逐服务用真实账号闭环。新沙箱服务要支持按来源选账号时，需一并验证槽、出站与凭据约束 |
 | <a id="g-03"></a>G-03 | 沙箱集成包不能声明 `document_import`、`web_search`（BL-694） | SDK：沙箱集成第一版只收 `source`；文档读取还在宿主的提供方里 | 在 [`69-2`](../../specs/post-anticorruption-roadmap/reference/batches/69.md#batch-69-item-2)（现 [`119-5`](../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-5)，决定 73） 随 `W5-11` 文档读取操作化，为沙箱集成包补齐 `document_import` 与 `web_search` 的平台操作和拒绝测试 |
 | <a id="g-04"></a>G-04 | 撞 id 的集成没写出被哪个插件占用（BL-692 余项） | 平台：启动登记只记恢复错误，不记占用方 | 登记冲突时把占用方的插件 id 与标题写进恢复错误，插件页显示 |
 | <a id="g-05"></a>G-05 | 外部集成一轮拉取的用量与超时没实测（BL-693） | Home 已从 `apps/local-host/src/installed-plugin-host.ts` 接入沙箱来源。限额仍由 `DEFAULT_SANDBOX_LIMITS` 与一次 200 条约束 | 用真实来源实测，再按结果决定是否调整 `SandboxCallControl.limits` |

@@ -3,7 +3,10 @@ import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
 import { pollingSource } from "@molis-ai/molis-work-plugin-sdk";
-import { installHostUiText, homeConnectorDirectory, homeIntegrationRegistry, IntegrationRegistry, PREINSTALLED_LIST, preinstalledIcons, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import {
+  homeIntegrationRegistry, installHostUiText, IntegrationRegistry, pluginPackageText, PREINSTALLED_LIST, preinstalledIcons,
+} from "@molis-ai/molis-work-app-local-host";
+import { homeConnectorDirectory } from "@molis-ai/molis-work-service-connectors";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { ownersOf } from "./isolated-host.js";

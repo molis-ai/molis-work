@@ -48,12 +48,12 @@ test("npm staging packs workspace assets without host binaries or modifying the 
     await createMolisWorkNpmPackageDirectory({ sourceDirectory: source, destinationDirectory: output, sourceRevision: revision });
     assert.deepEqual(await readFile(path.join(source, "package.json")), manifestBefore);
     const published = await readFile(path.join(output, "package.json"));
-    // The Feishu/Lark connector's package travels as a registry dependency at the exact version Local Host pins. The workspace's
+    // The Feishu/Lark connector's package travels as a registry dependency at the exact version `horizontal/connectors` pins. The workspace's
     // `overrides` and `allowBuilds` (pnpm-workspace.yaml) do not: the archive has no `overrides` field, and npm would ignore one
     // in an installed dependency, which docs/installation.md and dependencies-and-sdk-plan.md section 3.5 say in words.
     const manifest = JSON.parse(published.toString("utf8")) as { license: string; dependencies: Record<string, string>; bundledDependencies?: string[] };
     assert.equal(manifest.license, "SEE LICENSE IN LICENSE"); // CSL-03
-    const pinned = (JSON.parse(await readFile(path.join(source, "apps/local-host/package.json"), "utf8")) as { dependencies: Record<string, string> }).dependencies["@larksuiteoapi/lark-mcp"];
+    const pinned = (JSON.parse(await readFile(path.join(source, "horizontal/connectors/package.json"), "utf8")) as { dependencies: Record<string, string> }).dependencies["@larksuiteoapi/lark-mcp"];
     assert.match(pinned ?? "", /^\d+\.\d+\.\d+$/);
     assert.equal(manifest.dependencies["@larksuiteoapi/lark-mcp"], pinned);
     assert.equal("overrides" in manifest, false);
@@ -207,7 +207,7 @@ test("npm staging packs workspace assets without host binaries or modifying the 
 test("npm connector disclosures identify the pinned dependency and risks in both guides and the release checklist", async () => {
   const text = (file: string) => readFile(path.join(process.cwd(), file), "utf8");
   const dependency = "@larksuiteoapi/lark-mcp";
-  const pinned = (JSON.parse(await text("apps/local-host/package.json")) as { dependencies: Record<string, string> }).dependencies[dependency];
+  const pinned = (JSON.parse(await text("horizontal/connectors/package.json")) as { dependencies: Record<string, string> }).dependencies[dependency];
   assert.ok(pinned && /^\d+\.\d+\.\d+$/.test(pinned));
   const published = async (file: string) => readMarkdown((await text(file)).replace(/<!--[\s\S]*?-->/gu, "")).lines.join("\n");
   const risks = [dependency, "GHSA-c475-qrg2-pj4r", "basic-ftp", "keytar", "lark-mcp-nodejs", "overrides", "bundledDependencies"];

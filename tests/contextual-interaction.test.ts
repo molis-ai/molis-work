@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { lingguangManifest } from "../plugins/native/lingguang/dist/manifest.js";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";

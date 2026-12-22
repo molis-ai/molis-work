@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelPrice, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { webEffectControl } from "./authorization-settings-control.js";
-import { withConnectorConnections } from "./connectors/store.js";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import {
   captureModelProviderRevisions, commitModelProvider, fetchModelsForSettings, modelCheckReason, modelCheckTarget,
   modelListKey, modelPriceChoices, modelSetupOffer, planConnectionCheck, readModelListBody, rememberModelCheck,

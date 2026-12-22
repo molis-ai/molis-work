@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { asideReply } from "./fixtures/background-calls.js";
 import { openCoding } from "./fixtures/coding-browser.js";
 import { CODING_BOX, CODING_COMPOSER, CODING_SEND, codingControl, CODING_MODEL } from "./fixtures/coding-composer.js";

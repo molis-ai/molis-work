@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { activateConnectorConnection, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { checkCandidateKey, rememberCandidateCheck } from "../apps/local-host/dist/connectors/access.js";
-import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import {
+  activateConnectorConnection, checkCandidateKey, rememberCandidateCheck, withConnectorConnections, withConnectorProtocols,
+} from "@molis-ai/molis-work-service-connectors";
 import { openTestHome } from "./fixtures/test-home.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 

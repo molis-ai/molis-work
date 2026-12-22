@@ -2,11 +2,10 @@ import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { activeLocale, hostLog, provideHostProcess, repeatingFailure, runBackgroundWork } from "@molis-ai/molis-work-host-base";
+import { activeLocale, dropHomeTable, homeSlot, homeTable, hostLog, provideHostProcess, repeatingFailure, runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { createAppearanceOwner, type AppearanceOwner } from "@molis-ai/molis-work-service-appearance";
 import { resolveHomeDirectory, resolveMolisWorkHome, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { packagedDesktopHome } from "./active-release-profile.js";
-import { dropHomeTable, homeSlot, homeTable } from "./home-tables.js";
 import { releaseApplication } from "./release-profile.js";
 import { DEFAULT_WEB_LOCALE, isWebLocale, WORKBENCH_LANGUAGES, type WebLocale } from "./web-locale.js";
 

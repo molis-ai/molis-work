@@ -13,7 +13,8 @@ import { ARTIFACT_ACTIONS, ARTIFACT_ACTION_PERMISSIONS, ARTIFACTS_PROVIDER_ID, a
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openAssetBlobStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { withBody } from "./fixtures/artifacts.js";
-import { withConnectorConnections, projectActionAvailability, artifactActionProvider } from "@molis-ai/molis-work-app-local-host";
+import { artifactActionProvider, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { ActionService } from "@molis-ai/molis-work-kernel";

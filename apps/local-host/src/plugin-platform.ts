@@ -18,7 +18,7 @@ import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { releasePackagesFor } from "./host-plugin-ids.js";
 import { installedIcons, installedLocalePacks } from "./installed-code-definition.js";
 import { openPluginInstallationDirectory } from "./installed-stage-identity.js";
-import { hasIntegrationDeclarations } from "./integration-declarations.js";
+import { hasIntegrationDeclarations } from "@molis-ai/molis-work-service-connectors";
 import { integrationRegistryFor } from "./integration-registry.js";
 import { pluginStartNotices } from "./partition-plugin-assembly.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";

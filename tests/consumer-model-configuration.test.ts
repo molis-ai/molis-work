@@ -8,7 +8,7 @@ import { createContextLedgerSchema } from "@molis-ai/molis-work-module-context-l
 import { ModelProviderStore, initializeCatalog, hostCompleteText, CATALOG_SCHEMA_VERSION, bindPrologueInference } from "@molis-ai/molis-work-app-local-host";
 type Selection = { provider_id: string; model_id: string };
 const completion = (home: string, selection?: Selection) => hostCompleteText({ homeDirectory: home, ...(selection ? { selection } : {}) });
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 
 type InferenceRequest = { protocol: string; endpoint: string; model: string; credential_ref: string; resolveCredential(ref: string): unknown };
 /** Model calls go through the Home's Prologue inference; stand in at that seam and report what reached it. */

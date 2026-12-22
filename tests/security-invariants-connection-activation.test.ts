@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { activateConnectorConnection, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { ConnectorProtocolStore } from "@molis-ai/molis-work-app-local-host";
+import { activateConnectorConnection, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { ConnectorProtocolStore, pluginSlotScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { createFileSecretStore, homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { startService } from "./fixtures/integration-plugins.js";
 

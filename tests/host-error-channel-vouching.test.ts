@@ -20,7 +20,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { composeAgentHost, createPluginPlatform, installHostUiText, MolisWorkLocalHost, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
 import { assistantFailure } from "../apps/local-host/dist/assistant/assistant-errors.js";
 import { savedFailure } from "../apps/local-host/dist/assistant/assistant-errors.js";
-import { connectorUsagesHandler, connectorUsagesSwitchHandler } from "../apps/local-host/dist/connectors/actions.js";
+import { connectorUsagesHandler, connectorUsagesSwitchHandler } from "@molis-ai/molis-work-service-connectors/testing";
 import { pluginStopped } from "../apps/local-host/dist/extension-host/extension-host.js";
 import { pluginAgentsFor } from "../apps/local-host/dist/plugin-agent-service.js";
 import { issuePluginCaller } from "../apps/local-host/dist/plugin-callers.js";

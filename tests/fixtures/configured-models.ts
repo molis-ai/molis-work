@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { withConnectorConnections, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 
 /** One model the Home's provider catalog is given. */
 export interface SeededModel { provider_id: string; model_id: string; enabled?: boolean; display_name?: string; context_tokens?: number }

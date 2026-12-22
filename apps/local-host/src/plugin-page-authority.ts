@@ -5,7 +5,10 @@ import { refreshCapability } from "./plugin-route-operations.js";
 import { ShellEvents, type RefreshOwner } from "./shell-events.js";
 import type { PageRefreshScope } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { SURFACES_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { capturePageTransport, pageSessionForbidden, WEB_PAGE_SESSION_HEADER, webPageToken, webSurfaceSession } from "@molis-ai/molis-work-host-base";
+import {
+  capturePageTransport, dropHomeTable, existingHomeTable, homeSlot, homeTable, homeTablesKey, pageSessionForbidden, WEB_PAGE_SESSION_HEADER, webPageToken,
+  webSurfaceSession,
+} from "@molis-ai/molis-work-host-base";
 import { PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { createHash, randomUUID } from "node:crypto";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -24,7 +27,6 @@ import type { PageActionRequest } from "./plugin-actions-client.js";
 import { installedPageRelease, sameInstalledRelease } from "./installed-stage-identity.js";
 import { pageSurfaceSlotState, type SurfaceSlotSource } from "./surface-installation.js";
 import { projectHomeStageLocation, type RuntimeStageOwner } from "./project-plugin-stages.js";
-import { dropHomeTable, existingHomeTable, homeSlot, homeTable, homeTablesKey } from "./home-tables.js";
 export { installedPageRelease };
 
 interface PageOwner {

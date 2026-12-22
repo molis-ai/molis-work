@@ -1,6 +1,6 @@
 # Service connections
 
-The [Host](../../apps/local-host/src/connectors/) keeps the service registry, accounts, authorizations and the plugin connection-slot bindings, and handles sign-in, connectivity checks, token refresh and revocation. The Host holds the credentials. When a plugin that brings a service is uninstalled, a service that already has accounts stays.
+The package [`horizontal/connectors`](../../horizontal/connectors/README.md) runs inside the Host. It keeps the service records, accounts, authorizations and the plugin connection-slot bindings, and handles sign-in, connectivity checks, token refresh and revocation. The Host holds the credentials. When a plugin that brings a service is uninstalled, a service that already has accounts stays.
 
 A plugin declares the services it brings in the Manifest's `connection_services`, and declares sources and reading capabilities in `integrations`. Which account a caller uses is authorized by the person. The Host finds the running instance by partition. The isolated process provides account checks per `service_id` in `start`, and provides the implementations of sources, documents, recent mail, websites and web search per `integration_id`. For the interface see [plugin-readers](../../packages/contracts/src/platform/plugin-readers.ts).
 

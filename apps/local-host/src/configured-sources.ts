@@ -7,8 +7,7 @@ import type { ConnectorCallControl, ConnectorPollResult } from "@molis-ai/molis-
 import { checkedAddress, readSource, sourceUrl, untilAborted } from "@molis-ai/molis-work-host-base";
 import type { PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
 import { evidenceContentRef } from "@molis-ai/molis-work-storage";
-import { assertProviderEvents } from "./connectors/access.js";
-import type { IntegrationRegistry } from "./integration-registry.js";
+import { type ConnectorIntegrations, assertProviderEvents } from "@molis-ai/molis-work-service-connectors";
 import { GIT, spawnVcsProcess, vcsEnvironment } from "./plugin-vcs-service.js";
 
 export type SnapshotGit = (directory: string, args: readonly string[], signal: AbortSignal, resolve: string) => Promise<string>;
@@ -97,7 +96,7 @@ const unavailable = () => errors.unavailable("Source provider unavailable", { ke
 interface ConfiguredSourcesOptions {
   home: string;
   git?: SnapshotGit;
-  registry(): Promise<IntegrationRegistry>;
+  registry(): Promise<ConnectorIntegrations>;
   partitionId?: string;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   requireKey(): void;

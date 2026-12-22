@@ -18,7 +18,7 @@ import { savedModelFallback } from "./assistant/assistant-setting-records.js";
 import type { ModelFallbackSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { currentCallId, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "@molis-ai/molis-work-host-base";
-import { connectorChangeMark } from "./connectors/store.js";
+import { connectorChangeMark } from "@molis-ai/molis-work-service-connectors";
 import { liveObservation } from "./observation-live.js";
 import { dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 

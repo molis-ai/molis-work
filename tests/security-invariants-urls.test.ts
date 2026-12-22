@@ -14,7 +14,8 @@ import { isLocalOnlyHostname, isLoopbackHostname, isLoopbackHttpOrigin, isLoopba
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { ConnectorConnectionStore, CONNECTOR_CONNECTIONS_SCHEMA } from "@molis-ai/molis-work-app-local-host";
+import { ConnectorConnectionStore } from "@molis-ai/molis-work-service-connectors";
+import { CONNECTOR_CONNECTIONS_SCHEMA } from "@molis-ai/molis-work-service-connectors/testing";
 import { isDisallowedResolvedAddress, normalizeCustomRssFeedUrl } from "@molis-ai/molis-work-integration-catalog";
 import { ADDRESSES_NEVER_PUBLIC, ADDRESSES_PUBLIC } from "./fixtures/public-address-policy.js";
 

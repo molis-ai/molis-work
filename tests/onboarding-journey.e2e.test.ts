@@ -162,6 +162,8 @@ test("FSS-37 118-2 a new person's first run: the opening, two questions, one sen
   }
   await waitFor("document.querySelector('.ob-mini-name').textContent === '周六放映'");
   await press("Enter");
+  await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=land]')`, 20_000);
+  await everyWidth("ready");
   await enter(page);
   await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value === '先写入场指引')", 20_000);
   const made = (await page.projects()).filter(project => project.name === "周六放映");

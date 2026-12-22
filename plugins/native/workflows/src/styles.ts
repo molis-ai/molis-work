@@ -114,6 +114,7 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-picker[data-inline] { margin-top: 18px; }
   ${W} .wf-picker > input { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
   ${W} .wf-pop .wf-picker > input { position: sticky; top: 0; z-index: 1; box-shadow: 0 0 0 6px var(--paper); }
+  ${W} .wf-pop > .wf-type { position: sticky; bottom: 0; background: var(--paper); box-shadow: 0 0 0 6px var(--paper); }
   ${W} .wf-pick { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 5px 10px; border: 0; border-radius: 9px; background: none; color: var(--ink); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; transition: background-color var(--wf-turn); }
   ${W} .wf-pick:hover, ${W} .wf-pick:focus-visible { outline: none; background: var(--nav-hover); }
   ${W} .wf-pick > svg { flex: none; width: 15px; height: 15px; color: var(--muted); }

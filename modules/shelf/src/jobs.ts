@@ -1,6 +1,7 @@
 import path from "node:path";
 import { ActionError, actionErrorFromAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import { createExecutionLifetime, type ExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SHELF_BUTTONS } from "./buttons.js";
@@ -141,7 +142,7 @@ async function extractLocally(run: RunContext): Promise<string> {
     const sourceName = item.kind === "pdf" ? "source.pdf" : path.extname(item.name) ? item.name : `source.${item.mime.slice("image/".length)}`;
     const extracted = await materials.extract!({ file_name: sourceName, blob: openShelfCopy(access.files, item.relative_path) },
       { signal: lifetime.signal, pdfMode: "text", ...(item.kind === "image" && plan.optionId && plan.optionId !== "auto" ? { ocrLanguages: [plan.optionId] } : {}),
-        limits: { maxBytes: 32 * 1024 * 1024 } });
+        limits: { maxBytes: MATERIAL_FILE_MAX_BYTES } });
     await beforeEffect();
     if (item.kind !== "image" && !extracted.text.trim()) throw shelfErrors.no_text("PDF has no extractable text", { key: "workbench.shelf.error.pdf-no-text" });
     const body = item.kind === "image" ? ocrMarkdown([{ name: item.name,

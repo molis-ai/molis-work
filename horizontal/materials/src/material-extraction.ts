@@ -9,6 +9,7 @@ import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/ac
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import {
+  MATERIAL_FILE_MAX_BYTES,
   documentExtensions, materialFormatOf,
   type MaterialDocumentBatch, type MaterialDocumentOptions, type MaterialDocumentReader,
   type MaterialExtraction, type MaterialExtractionOptions, type MaterialExtractor,
@@ -306,7 +307,7 @@ async function extractNativeMaterial(source: MaterialSource, options: MaterialEx
 
 // R8 L5-16: one worker reply holds both text and page objects. startPage continues the PDF text window.
 const defaults: MaterialLimits = { maxBytes: 25 * 1024 * 1024, maxCharacters: 2_000_000, maxTextBytes: 8_000_000, maxPages: 200 };
-const ceilings: MaterialLimits = { ...defaults, maxBytes: 32 * 1024 * 1024 };
+const ceilings: MaterialLimits = { ...defaults, maxBytes: MATERIAL_FILE_MAX_BYTES };
 
 function checkedLimits(options: MaterialExtractionOptions): MaterialLimits {
   const limits = { ...defaults, ...options.limits };

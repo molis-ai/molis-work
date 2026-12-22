@@ -1,4 +1,5 @@
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
+import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
 import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DEFAULT_SHORTCUT_KINDS, type ShelfDeviceSettings, type ShelfItemKind } from "../../contract.js";
 import { applyDeviceValues, batchFailure, bufferToBase64, closest, deviceChange, failureCode, post } from "./dom.js";
@@ -7,7 +8,6 @@ import { download, expandShelfStage, flushEdit, paintPreview, showProblem, syncS
 import { applySnapshot } from "./rows.js";
 
 const uiText = globalThis.t;
-const FOLDER_LIMIT = 32 * 1024 * 1024;
 const COMPOSER_KINDS = ["pdf", "image", "markdown", "text", "website", "url", "file", "folder"] as const;
 
 const readEntries = (reader: FileSystemDirectoryReader): Promise<FileSystemEntry[]> => new Promise((resolve, reject) => {
@@ -32,7 +32,7 @@ async function admitFolder(page: ShelfPage, entry: FileSystemDirectoryEntry): Pr
   const found: { relative: string; file: File }[] = [];
   for (const child of await readEntries(entry.createReader())) await walkEntry(child, "", found);
   if (!found.length) throw new Error(uiText.text("shelf.admit.empty-folder"));
-  if (found.reduce((total, file) => total + file.file.size, 0) > FOLDER_LIMIT) throw new Error(uiText.text("shelf.admit.this-folder-is-over-32"));
+  if (found.reduce((total, file) => total + file.file.size, 0) > MATERIAL_FILE_MAX_BYTES) throw new Error(uiText.text("shelf.admit.this-folder-is-over-32"));
   const entries = [];
   for (const file of found) entries.push({ relative: file.relative, bytes_base64: bufferToBase64(new Uint8Array(await file.file.arrayBuffer())), mime: file.file.type || "" });
   return post(page, "/folders", { name: entry.name, entries });

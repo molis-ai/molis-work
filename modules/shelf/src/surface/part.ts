@@ -8,14 +8,14 @@ import {
   type PluginModelFailure, type PluginModelImage, type PluginModelResult, type PluginProjectsClient,
   type PluginRouteBinding, type PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, materialFormatOf, type MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
+import { RUN_MATERIAL_BYTES, type BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, MATERIAL_FILE_MAX_BYTES, materialFormatOf, type MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { noAi } from "../catalog-shape.js";
 import type { ShelfAiPorts, ShelfAiStatus, ShelfDeviceSettings, ShelfExecutionControl, ShelfItemRecord, ShelfMaterialPorts, ShelfModelSelection, ShelfSnapshot } from "../contract.js";
-import { isShelfFailure, openShelfService, SHELF_BUTTONS, shelfErrors, type ShelfFailure, type ShelfService } from "../index.js";
+import { isShelfFailure, openShelfService, SHELF_BUTTONS, shelfErrors, shelfFileTooLarge, type ShelfFailure, type ShelfService } from "../index.js";
 import { promptBodies } from "../native-markdown.js";
 import { createShelfActionHandlers, createShelfProjectActionHandlers, SHELF_PROJECT_ACTIONS, type ShelfActionPorts } from "./actions.js";
 import { bindShelfPreferences } from "./device-preferences.js";
@@ -64,7 +64,7 @@ async function prepareSources(
       return;
     }
     totalBytes += stat.byte_length;
-    if (stat.byte_length > 32 * 1024 * 1024 || totalBytes > 128 * 1024 * 1024) throw shelfErrors.too_large("Shelf copies exceed the file or batch size limit", { key: "workbench.shelf.error.file-too-large", args: { limit: 32 } });
+    if (stat.byte_length > MATERIAL_FILE_MAX_BYTES || totalBytes > RUN_MATERIAL_BYTES.batch) throw shelfFileTooLarge();
     const format = materialFormatOf(relative);
     if (kind === "image" || format?.extractor === "image" || mime?.startsWith("image/")) {
       if (!originalImageTypes.includes(format?.mime ?? "") && !originalImageTypes.includes(mime ?? "")) throw shelfErrors.image_unsupported("Unsupported input image format", { key: "common.error.invalid" });
@@ -77,12 +77,12 @@ async function prepareSources(
     let content: string;
     if (kind === "pdf" || format?.extractor === "pdf" || format?.extractor === "html" || format?.office) {
       const extracted = await materials.extract({ file_name: kind === "pdf" ? "source.pdf" : path.posix.basename(relative), blob },
-        { signal: control.signal, pdfMode: "text", textFormat: "markdown", limits: { maxBytes: 32 * 1024 * 1024 } });
+        { signal: control.signal, pdfMode: "text", textFormat: "markdown", limits: { maxBytes: MATERIAL_FILE_MAX_BYTES } });
       if (extracted.coverage.status !== "sufficient" || extracted.coverage.truncated) coverage.push({ ...extracted.coverage, source: display });
       content = extracted.text;
       if (!content.trim()) throw shelfErrors.no_text("No text extracted from material", { key: "workbench.shelf.error.material-unreadable" });
     } else {
-      const extracted = await materials.extract({ file_name: "source.txt", blob }, { signal: control.signal, textFormat: "text", limits: { maxBytes: 32 * 1024 * 1024, maxCharacters: 175_000 } });
+      const extracted = await materials.extract({ file_name: "source.txt", blob }, { signal: control.signal, textFormat: "text", limits: { maxBytes: MATERIAL_FILE_MAX_BYTES, maxCharacters: 175_000 } });
       if (extracted.coverage.truncated) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "workbench.shelf.error.text-too-long", args: { limit: 175_000 } });
       content = extracted.text;
     }

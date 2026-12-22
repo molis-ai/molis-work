@@ -67,7 +67,7 @@ function pptRoutes(context: PluginStartContext) {
     route(pptActions.delete, "ppt.delete", identified),
     route(pptActions.export, "ppt.export", identified),
     route(pptActions.pptx, "ppt.pptx", identified),
-    route(pptActions.promote, "ppt.promote", identified),
+    route(pptActions.artifactPin, "ppt.pin", (request, fields) => ({ ...fields, subject_id: request.params.id })),
     route(pptActions.outline, "ppt.outline", identified),
     route(pptActions.outlineAi, "ppt.outline_ai", identified),
     route(pptActions.imageSources, "ppt.images.sources", page),

@@ -617,7 +617,6 @@ test("unregistered agent tasks, handoff prompts and invented declarations must a
 // Retirement defers rewriting a body only. All normal registration, delivery and access checks still apply.
 const RETIRING_BODIES = [
   ["115-2A", "plugins/native/coding", "coding.history-summary"],
-  ["119-3", "modules/shelf", "shelf.shortcut"],
 ] as const;
 const RETIRING_GUARDS = [["116-2", "horizontal/memory/src/text.ts", "INSTRUCTION_SHAPES"]] as const;
 

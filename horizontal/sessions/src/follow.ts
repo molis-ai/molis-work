@@ -9,7 +9,7 @@ import type { AgentFollowedSession, AgentFollowedSessionsCapability, AgentFollow
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import type { SessionControl } from "./control.js";
 import type { SessionsPorts } from "./ports.js";
-import { isSessionInScopeWithMaps, materializeFullRow, resolveDerivedSnapshot, scopeMapOf, type SessionsCaller } from "./runtime-view.js";
+import { isSessionInScopeWithMaps, materializeFullRow, resolveDerivedSnapshot, scopeMapOf, titleLine, type SessionsCaller } from "./runtime-view.js";
 import type { SessionsStore, StoredExternalSessionRow } from "./store.js";
 
 /** What the board says of a session. One that asks, or would not stop, is the person's; one open elsewhere is under way there. */
@@ -60,7 +60,7 @@ export class SessionFollows {
     if (!input.follow) await board.unfollow(ref);
     else if (to) {
       const state = STANDS[this.control.glance(session)];
-      await board.follow(ref, { session_id: to.session_id, title: redactSecrets(session.title?.trim() || tool.display_name), state });
+      await board.follow(ref, { session_id: to.session_id, title: redactSecrets(titleLine(session.title) ?? tool.display_name), state });
       this.told.set(session.session_key, state);
       this.tell(session.session_key);
     }

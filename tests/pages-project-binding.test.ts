@@ -52,17 +52,17 @@ test("W5-01-PAGES-02 Host 路由里的项目与 query/body 不一致时，发布
     });
     assert.equal(created.status, 200);
     const page = (await created.json() as { document: { id: string; version: number; fixed_ordinal: number } }).document;
-    const mismatched = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${page.id}/promote?project_id=${second.project_id}`, {
+    const mismatched = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${page.id}/pin?project_id=${second.project_id}`, {
       method: "POST",
-      headers: headers(server.origin, "pages-promote-mismatch"),
+      headers: headers(server.origin, "pages-pin-mismatch"),
       body: JSON.stringify({ project_id: second.project_id }),
     });
     const mismatchBody = await mismatched.json() as { code?: string; error?: string };
     assert.equal(mismatched.status, 403);
     assert.equal(mismatchBody.code, "actions.scope_mismatch");
-    const split = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${page.id}/promote?project_id=${first.project_id}`, {
+    const split = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${page.id}/pin?project_id=${first.project_id}`, {
       method: "POST",
-      headers: headers(server.origin, "pages-promote-split"),
+      headers: headers(server.origin, "pages-pin-split"),
       body: JSON.stringify({ project_id: second.project_id }),
     });
     assert.equal(split.status, 403);
@@ -90,20 +90,20 @@ test("W5-01-PAGES-02 Host 路由里的项目与 query/body 不一致时，发布
       }
     }
 
-    const promoted = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${page.id}/promote?project_id=${first.project_id}`, {
+    const pinnedNow = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${page.id}/pin?project_id=${first.project_id}`, {
       method: "POST",
-      headers: headers(server.origin, "pages-promote-ok"),
+      headers: headers(server.origin, "pages-pin-ok"),
       body: JSON.stringify({ project_id: first.project_id }),
     });
-    assert.equal(promoted.status, 200);
-    const again = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${page.id}/promote?project_id=${first.project_id}`, {
+    assert.equal(pinnedNow.status, 200);
+    const again = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${page.id}/pin?project_id=${first.project_id}`, {
       method: "POST",
-      headers: headers(server.origin, "pages-promote-again"),
+      headers: headers(server.origin, "pages-pin-again"),
       body: JSON.stringify({ project_id: first.project_id }),
     });
     assert.equal(again.status, 200);
     type Pin = { artifact: { version_uuid: string }; ordinal: number; recovered: boolean };
-    const published = await promoted.json() as Pin, repeated = await again.json() as Pin;
+    const published = await pinnedNow.json() as Pin, repeated = await again.json() as Pin;
     assert.deepEqual([published.ordinal, published.recovered], [1, false]);
     assert.deepEqual([repeated.artifact, repeated.ordinal, repeated.recovered], [published.artifact, 1, true]);
     const database = new LocalProjectDatabase(first.database_path);

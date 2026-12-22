@@ -170,8 +170,6 @@
     "ppt.cap.placement-remove.description": "演示稿搬到别处以后，从这里移走；只在它还是被带走时的那一版时才移走。",
     "ppt.cap.pptx.description": "按已保存版本生成 PowerPoint 文件（包含每页标题、要点、讲者备注、配色、图片与图表），可用 PowerPoint、Keynote 或 WPS 直接打开放映；图表用演示稿里现在的数字，不修改内容。",
     "ppt.cap.pptx.title": "导出 PowerPoint 文件",
-    "ppt.cap.promote.description": "把当前幻灯片与配色保存为成果库里的固定版本，原演示稿仍可继续编辑。",
-    "ppt.cap.promote.title": "演示稿存为成果",
     "ppt.cap.search-entries.description": "分页列出全部可搜索的演示稿条目，供系统建立和更新搜索索引；不修改内容。",
     "ppt.cap.search-entries.title": "列出可搜索的演示稿",
     "ppt.cap.subject-read.description": "读取演示稿的当前内容、版本号与关联项，供引用时核对真实内容；不修改内容。",

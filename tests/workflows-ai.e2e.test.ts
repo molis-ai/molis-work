@@ -173,7 +173,7 @@ test("Workflows embeds the fixed version chosen as its first step in the current
   const { origin, projectId, web, navigate, command, sessionId } = browser;
   const base = `/projects/${projectId}/api/plugins`, path = `${base}/${WORKFLOWS_PLUGIN_ID}/workflows`, pages = `${base}/${PAGES_PLUGIN_ID}/pages`;
   const { document } = await web.post<{ document: { id: string } }>(pages, { title: "Fixed brief", markdown: "Pinned source text" });
-  const { artifact } = await web.post<{ artifact: { version_uuid: string } }>(pages + "/" + document.id + "/promote", {});
+  const { artifact } = await web.post<{ artifact: { version_uuid: string } }>(pages + "/" + document.id + "/pin", {});
   await web.post(pages + "/" + document.id, { markdown: "Later edit" });
   const { workflow } = await web.post<{ workflow: Workflow }>(path, {
     title: "From a fixed version", chain: { stations: [{ plugin: "artifacts" }, { plugin: "pages" }], links: [{ kind: "manual" }] },

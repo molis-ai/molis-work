@@ -20,9 +20,9 @@ test("Pages keeps the document controls operable across splits while saving, wit
   const title = "春季刊选题会 · 城市街道与公共空间的变化 · 采访安排和摄影清单";
   const { document: doc } = await web.post<{ document: { id: string } }>(path, { title, markdown: "旧车站" });
   const endpoint = path + "/" + doc.id;
-  await web.post(endpoint + "/promote", {});
+  await web.post(endpoint + "/pin", {});
   await web.post(endpoint, { title: title + "（第二版）" });
-  await web.post(endpoint + "/promote", {});
+  await web.post(endpoint + "/pin", {});
   await browser.setViewport(1540, 970);
   await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/personal/?openPlugin=${id}&openItem=${doc.id}` }, sessionId));
   await page.waitFor(located);
@@ -123,7 +123,7 @@ test("Pages touch targets include version actions, save retry and list controls 
   const path = `/projects/${projectId}/api/plugins/${id}/pages`;
   const { document: doc } = await web.post<{ document: { id: string } }>(path, { title: "取材計画", markdown: "駅前" });
   const endpoint = path + "/" + doc.id;
-  await web.post(endpoint + "/promote", {});
+  await web.post(endpoint + "/pin", {});
   const next = `/projects/${projectId}/?openPlugin=${id}&openItem=${doc.id}`;
   await browser.setViewport(840, 820);
   await browser.navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=ja&next=${encodeURIComponent(next)}` }, sessionId));

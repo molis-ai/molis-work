@@ -7,8 +7,8 @@ import type { ActionShape, InferActionInput } from "@molis-ai/molis-work-plugin-
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash, randomUUID } from "node:crypto";
 import { DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, FRAGMENT_ANY_OBJECT, actionAvailabilityForCaller, actionFieldValue, bindActionHandler, bindArtifactCompare, bindArtifactContinue, bindArtifactPreview, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction, defineArtifactReferrersAction, defineFileContentAction, defineFileEntriesAction, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, linksToArtifactVersion, objectOrMissing, retainActionAuthority, sameArtifactFields } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ActionAvailability, ActionCallContext, ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ActionSchema, KeptVersionReader } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ARTIFACT_REFERENCE_SCHEMA, IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import type { ActionAvailability, ActionCallContext, ArtifactPinInput, ArtifactPinResult, ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ActionSchema, KeptVersionReader } from "@molis-ai/molis-work-contracts/platform/actions";
+import { IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createPagesCommentHandlers, createPagesLandingHandlers, definePagesLandingActions, pagesCommentActions } from "./comment-actions.js";
 import { assertPagesBodySize, pagesErrors } from "./document.js";
 import { nodesToMarkdown } from "./markdown.js";
@@ -18,10 +18,10 @@ import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, PAGES_PLUGIN_ID 
 import type { PagesBody, PagesFolder, PagesGenerationRecord, PagesRecord } from "./contract.js";
 import { readPagesText } from "./schema-attrs.js";
 import type { PagesAiResult } from "./schema-attrs.js";
-import { aiInput, body, createFolderInput, createInput, createPagesDocument, files, generateInput, goalId, id, importDocumentsInput, importInput, markdownInput, pagesDelegations, requestIdentity, snapshot, text, updateFolderInput, updateInput, version } from "./action-schema.js";
+import { aiInput, body, createFolderInput, createInput, createPagesDocument, files, generateInput, id, importDocumentsInput, importInput, markdownInput, pagesDelegations, requestIdentity, snapshot, text, updateFolderInput, updateInput, version } from "./action-schema.js";
 import type { CreatedPagesDocument, PagesCreate, PagesImportFile, PagesUpdate } from "./action-schema.js";
 import { comparePagesFixedVersions, fixedPagesContent, generatePagesFromMaterials, importOnboardingDocuments, pagesContentOf, pagesOnboardingDocuments, runPagesAi } from "./operations.js";
-import type { PagesFixedVersion, PagesPinResult, PagesVersionChoice, PagesVersionDiffResult, PublishedPagesTemplates } from "./operations.js";
+import type { PagesFixedVersion, PagesVersionChoice, PagesVersionDiffResult, PublishedPagesTemplates } from "./operations.js";
 import { buildDocx, docxFilename, DOCX_MIME_TYPE } from "./docx.js";
 import { convertImportContent } from "./import-content.js";
 import type { PreparedPagesImport } from "./import-content.js";
@@ -31,7 +31,7 @@ import { pagesTemplateSummaries } from "./templates.js";
 import type { PagesTemplateChoice, PagesTemplateChoices } from "./templates.js";
 import { nodeFromUnknown, pagesNodeJSON, pagesSchema } from "./schema.js";
 import { PAGES_FRAGMENT_CHOICES, preparePagesFragmentOffers } from "./fragment-offers.js";
-import { PAGES_DOCUMENT_INTAKE, preparePagesIntakeOffers } from "./intake-offers.js";
+import { PAGES_DOCUMENT_INTAKE, preparePagesFromFile, preparePagesIntakeOffers } from "./intake-offers.js";
 import { bindPresentationValuesHandler } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -84,9 +84,10 @@ const searchRefresh = <I, O>(definition: ActionDefinition<I, O>): ActionDefiniti
  * `pages.discard` while no one has changed the document. The query below computes its whole input from the passage without a model;
  * it shows nothing on the bar by itself. Selecting inside Pages offers it too: pulling a passage out into a document of its own.
  */
-const PAGES_INTAKE = { intake_id: PAGES_DOCUMENT_INTAKE, item_kind: PAGES_SUBJECT_KIND, title: "文档", verb: "存为文档", verb_text: { key: "pages.intake.document.verb" }, material_field: "markdown",
+const PAGES_INTAKE = { intake_id: PAGES_DOCUMENT_INTAKE, item_kind: PAGES_SUBJECT_KIND, title: "文档", title_text: { key: "pages.intake.document.title" }, verb: "存为文档", verb_text: { key: "pages.intake.document.verb" }, material_field: "markdown",
   describe: "能独立成篇、以后还要改的内容：一段完整的说明、方案或纪要；一句话的事、要跟进的事、一闪而过的想法不放这里",
   examples: ["把这段整理成一篇文档", "把这份会议纪要存成文档", "这个方案单独写成一篇"], prepare: { capability_id: "pages.intake.offers" },
+  accepts: [{ kind: "text" }, { kind: "file", hint: "存成一篇文档，放进这里", hint_text: { key: "pages.intake.file.hint" }, prepare: { capability_id: "pages.file.offers" } }],
   // The project home's starting point (contract-design §2.4), on the same entry.
   start: { title: "写一份文档", hint: "把思路写下来，逐步整理成作品。", icon: "file", title_text: { key: "pages.directory.start-title" }, hint_text: { key: "pages.directory.start-hint" } } } as const;
 export const pagesActions = {
@@ -99,6 +100,8 @@ export const pagesActions = {
   fragmentOffers: defineFragmentOffersAction("pages.fragment.offers", [PAGES_SUBJECT_KIND], "文档片段可以做的事", read, PAGES_FRAGMENT_CHOICES),
   /** The input of 「存为文档」 for a passage from anywhere; no choices of its own, so it is only the `prepare` of `create`. */
   intakeOffers: defineFragmentOffersAction("pages.intake.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以存为文档", read, []),
+  // Apart from the passage's query: reading a file goes through the platform's document reader, which the caller must be allowed.
+  fileOffers: defineFragmentOffersAction("pages.file.offers", [FRAGMENT_ANY_OBJECT], "文件可以存为文档", [...read, MATERIALS_READ], []),
   /** System search: every document of the project by version; its text is read back through `subject`. */
   searchEntries: searchRefresh(defineSearchEntriesAction("pages.search.entries", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: PAGES_PLUGIN_ID, glyph: "note" }], "documents", read)),
   /** The workbench directory: loose documents, then each folder by name. */
@@ -109,7 +112,7 @@ export const pagesActions = {
   fileContent: defineFileContentAction("pages.files.content", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: PAGES_PLUGIN_ID }], "Pages 文档", read),
   /** A pinned version of a document as Markdown (artifact-positioning A4), for the 成果库 and the side panel. */
   artifactPreview: defineArtifactPreviewAction("pages.artifacts.preview", "文档", read),
-  /** Pins a document's current revision on the spot, for a Goal handing it in (A5); the same publication as `promote`. */
+  /** Pins a document's current revision on the spot: the page's own save, a Goal handing it in (A5), an agent or an outside client. */
   artifactPin: withAction(defineArtifactPinAction("pages.artifacts.pin", PAGES_SUBJECT_KIND, "文档", [...read, ...write, "artifact:write"]), { ...afterCommit, scheduling: "concurrent", delegation: "confirmation-only" }),
   /** Whether a pinned version still matches the pages object it came from (A4b, 「原文已改」); compares content, not revisions. */
   artifactCompare: defineArtifactCompareAction("pages.artifacts.compare", "文档", [...read]),
@@ -184,7 +187,6 @@ export const pagesActions = {
   // execution.cost ("metered") and model:invoke keep it out of auto-run read queries (Decision 107 #26).
   ai: define<PagesAiResult>()("ai", "文档写作助手", "Use a text model to propose candidate text. Only a subsequent action or the person's acceptance writes it. Refuse when no model is available.", "query",
     aiInput, object({ text, command: text, style: text, not_shorter: { type: "boolean" }, items: array(text), json_invalid: { const: true }, truncated: { const: true } }, ["text", "command"]), [...read, "model:invoke"], { cost: "metered" }, "concurrent"),
-  promote: withAction(define<PagesPinResult>()("promote", "发布文档成果", "Pin the current document as a fixed artifact version. Return the latest version if unchanged.", "local_write", object({ id, goal_id: goalId }, ["id"]), object({ document: page, artifact: ARTIFACT_REFERENCE_SCHEMA, ordinal: { type: "integer", minimum: 1 }, recovered: { type: "boolean" } }), [...read, ...write, "artifact:write"], undefined, "concurrent"), { delegation: pagesDelegations.promote }),
   extract: define<{ document: PagesRecord; cards: number; created: PagesRecord[] }>()("extract", "提取任务与知识", "Extract task cards and knowledge pages from the document. Save all results in one transaction.", "local_write", object({ id }), object({ document: page, cards: { type: "integer", minimum: 0 }, created: array(page) }), [...read, ...write]),
 };
 /** The body of a Markdown text: Pages' own reader, else one paragraph; never one a document could not hold. */
@@ -218,7 +220,7 @@ export interface PagesActionPorts extends PagesStores {
   publishedTemplates?(): Promise<PublishedPagesTemplates>;
   /** The key of the template the person's new documents start from. Read and written only in the person's own calls. */
   readonly defaultTemplate?: { get(): string | null; set(key: string | null): void };
-  promote?(id: string, goalId: string | undefined, caller: ActionExecutionContext): Promise<PagesPinResult>;
+  pin?(id: string, caller: ActionExecutionContext): Promise<ArtifactPinResult>;
 }
 
 async function templateChoices(ports: PagesActionPorts, caller: ActionCallContext): Promise<{ all: PagesTemplateChoice[] } & Pick<PagesTemplateChoices, "unreadable" | "default_missing">> {
@@ -302,12 +304,12 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
   const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]) =>
     bindActionHandler(definition, (input, caller) => handle(input, retainActionAuthority(caller, { capability_id: definition.capability_id, provider_id: PAGES_PLUGIN_ID }, caller.beforeEffect)),
       availability ? { availability } : undefined);
-  const promote = (id: string, caller: ActionExecutionContext, goalId?: string) => {
+  const pin = (input: ArtifactPinInput, caller: ActionExecutionContext) => {
     callerProject(caller);
-    if (!ports.promote) throw pagesErrors.unavailable("Fixed version publishing is unavailable", { key: "pages.error.publish-unavailable" });
-    return ports.promote(id, goalId, caller);
+    if (!ports.pin) throw pagesErrors.unavailable("Fixed version publishing is unavailable", { key: "pages.error.publish-unavailable" });
+    return ports.pin(input.subject_id, caller);
   };
-  const publishable = () => ports.promote ? { available: true as const } : {
+  const publishable = () => ports.pin ? { available: true as const } : {
     available: false as const, code: "pages.unavailable", kind: "conflict" as const,
     reason: "Fixed version publishing is unavailable", text_key: "pages.error.publish-unavailable",
   };
@@ -318,6 +320,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       try { return String(actionFieldValue("body", store.get(id).body) ?? ""); } catch { return null; }
     })) })),
     bind(pagesActions.intakeOffers, input => ({ offers: preparePagesIntakeOffers(input) })),
+    bind(pagesActions.fileOffers, async (input, caller) => ({ offers: await preparePagesFromFile(input, file => prepareImport([file], caller)) })),
     bind(pagesActions.subject, (input, caller) => ports.read(store => {
       let document: PagesRecord;
       try { document = store.get(input.subject_id); }
@@ -492,12 +495,11 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       // The result is a candidate the editor offers at the selection; a body edited meanwhile keeps both (decision 70).
       return result;
     }, caller => actionAvailabilityForCaller(caller, ports.modelAvailability())),
-    bind(pagesActions.promote, (input, caller) => promote(input.id, caller, input.goal_id), publishable),
-    bind(pagesActions.artifactPin, async (input, caller) => { const { artifact, recovered } = await promote(input.subject_id, caller); return { artifact, recovered }; }, publishable),
+    bind(pagesActions.artifactPin, pin, publishable),
     bind(pagesActions.artifactDiff, (input) => diffFixedVersions(ports, input)),
     bindArtifactCompare(pagesActions.artifactCompare, PAGES_ARTIFACT_TYPE_ID,
       // A document moved to another partition is not in this library: the 成果库 asks placement whether it moved (`artifact-library-http.ts`).
-      // Strip `room_checkpoint` the same way `promotePagesDocument` does so collab documents never falsely report "source changed".
+      // Strip `room_checkpoint` the same way `pinPagesDocument` does so collab documents never falsely report "source changed".
       (id) => objectOrMissing(() => ports.read(store => fixedPagesContent(store.get(id)))),
       (payload, object) => sameArtifactFields(payload, object, ["title", "body", "template_key"]), undefined, ports.kept),
     bind(pagesActions.extract, (input, caller) => ports.write(caller, store => store.extract(input.id))),

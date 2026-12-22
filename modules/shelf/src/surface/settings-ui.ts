@@ -229,7 +229,7 @@ function machinePane(model: ShelfSettingsUiModel): string {
     <div class="shelf-settings-block mw-settings-section__block">
       <h3>${uiText("shelf.settings-ui.where-lives")}</h3>
       <p class="shelf-settings-line">${p.escape(model.storage_path ?? "~/.molis-work/shelf")}</p>
-      <p class="settings-hint">${uiText("shelf.settings-ui.copies-job-folders-results-live-here-deleting-copy")}</p>
+      <p class="settings-hint">${uiText("shelf.settings-ui.copies-results-live-here-deleting-copy")}</p>
     </div>`;
 }
 
@@ -237,7 +237,7 @@ function appearancePane(model: ShelfSettingsUiModel): string {
   const { settings } = model;
   const checked = settings.drop_wheel_enabled ? " checked" : "";
   return `${renderSettingRow({
-      name: uiText.text("shelf.settings-ui.drop-wheel"), hint: uiText.text("shelf.settings-ui.shows-action-wheel-when-dragging-finder-onto-menu"), label: true,
+      name: uiText.text("shelf.settings-ui.drop-wheel"), hint: uiText.text("shelf.settings-ui.drop-wheel-hint"), label: true,
       control: `<span class="mw-switch"><input type="checkbox" role="switch" name="drop_wheel_enabled" data-shelf-drop-wheel${checked}><span class="mw-switch__track" aria-hidden="true"></span></span>`,
     })}
     <p class="settings-hint">${uiText("shelf.settings-ui.theme-language-follow-molis-appearance-settings")}</p>`;

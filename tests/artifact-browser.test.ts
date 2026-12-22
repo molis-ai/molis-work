@@ -615,7 +615,7 @@ test("each visible type is previewed by its owner: Pages renders its own version
     { type: "paragraph", content: [{ type: "text", text: "保持每周发布。<script>attack()</script>" }] },
   ] };
   const { document } = await actions.invoke(pagesActions.create, { title: "季度计划", body });
-  const { artifact } = await actions.invoke(pagesActions.promote, { id: document.id });
+  const { artifact } = await actions.invoke(pagesActions.artifactPin, { subject_id: document.id });
   await actions.invoke(pagesActions.delete, { id: document.id });
   const list = await (await surface("/artifacts")).text();
   assert.match(list, /<strong>文档<\/strong>/, "the group is named as Pages declares the type");

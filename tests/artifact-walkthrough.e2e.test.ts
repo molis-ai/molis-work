@@ -20,7 +20,7 @@ for (const width of [1440, 390]) {
     const caller = await b.localHost.localPersonContext(project);
     const actions = bindActionClient(b.localHost.actionClient(project), () => caller);
     const { document } = await actions.invoke(pagesActions.create, { title: "需求说明", markdown: "范围与验收" });
-    const { artifact } = await actions.invoke(pagesActions.promote, { id: document.id });
+    const { artifact } = await actions.invoke(pagesActions.artifactPin, { subject_id: document.id });
     const scope = { kind: "personal" as const, id: projectId };
     createContextLedger(store.db, { authorize: () => true }).commands.put({ actor_id: "web-user", scope }, { key: "goal.output:V1:fixture", type: "goal.output", cause: "goals.deliverable",
       source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "V1", version: null, scope }, target: { module: "artifacts", id: artifact.version_uuid, version: null, scope } });

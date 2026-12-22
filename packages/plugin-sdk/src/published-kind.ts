@@ -55,7 +55,7 @@ export function definePublishedKind<T extends { title: string }>(spec: {
           if (!json) throw new ActionError("actions.missing", "Published original not found", { text_key: "common.error.published-original-missing" });
           const kept = await fixed.fix({ ...schema, object_kind: kind, object_id: subject_id,
             ...(owner.sourceRevision ? { source_revision: owner.sourceRevision(json) } : {}), title: json.title || title, content: { json } });
-          return { artifact: { version_uuid: kept.ref.asset_uuid }, recovered: !kept.created };
+          return { artifact: { version_uuid: kept.ref.asset_uuid }, ordinal: kept.version.ordinal, recovered: !kept.created };
         }),
         bindArtifactPreview(preview, type, (_, value) => owner.preview(value as T), readJson),
         bindActionHandler(compare, async ({ artifact }, caller): Promise<ArtifactCompareResult> => {

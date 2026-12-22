@@ -177,8 +177,6 @@
     "dataset.cap.placement-put.description": "Places a data table brought from another place here: a move keeps it the same one, a copy makes a new one.",
     "dataset.cap.placement-remove.title": "Remove a moved data table",
     "dataset.cap.placement-remove.description": "Removes a data table from here after it moved elsewhere, only while it is still the version that was carried.",
-    "dataset.cap.promote.description": "Save the current table to Artifacts without its rollback snapshots. Unchanged content reuses the last fixed version.",
-    "dataset.cap.promote.title": "Save table to Artifacts",
     "dataset.cap.rollback.description": "Restore the data table to a chosen saved version while keeping existing Artifact records and all other saved versions.",
     "dataset.cap.rollback.title": "Roll back version",
     "dataset.cap.search-entries.description": "List searchable data tables in batches so search can build and update its index. Read-only.",

@@ -1,5 +1,6 @@
 //! `config/desktop.json`, the desktop's own settings in its Home: whether it keeps running after
-//! the window closes, where the main window was and how large, and the page zoom (BLIND-03).
+//! the window closes, where the main window was and how large, the page zoom (BLIND-03), and whether the files shortcut
+//! has said that it needs Accessibility.
 //!
 //! Each value is read on its own and a missing or unreadable one is its default; a write changes
 //! only its own key and keeps every other one, so no format number gates the file (BLIND-08).
@@ -20,6 +21,9 @@ pub(crate) struct WindowPlacement {
     #[serde(default)]
     pub maximized: bool,
 }
+
+#[cfg(target_os = "macos")]
+const FILES_PERMISSION_TOLD: &str = "files_permission_told";
 
 fn file(home: &Path) -> std::path::PathBuf {
     home.join("config").join("desktop.json")
@@ -77,6 +81,17 @@ fn read_key<T: for<'de> Deserialize<'de>>(home: &Path, key: &str) -> Option<T> {
 /// 「关掉窗口后继续运行」: on unless the file says off.
 pub(crate) fn keep_running(home: &Path) -> bool {
     read_key::<bool>(home, "keep_running").unwrap_or(true)
+}
+
+/// Whether the card about the files shortcut's missing permission has been shown.
+#[cfg(target_os = "macos")]
+pub(crate) fn files_permission_told(home: &Path) -> bool {
+    read_key::<bool>(home, FILES_PERMISSION_TOLD).unwrap_or(false)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn set_files_permission_told(home: &Path, told: bool) -> Result<(), String> {
+    write_key(home, FILES_PERMISSION_TOLD, told.into())
 }
 
 pub(crate) fn window_placement(home: &Path) -> Option<WindowPlacement> {
@@ -289,6 +304,22 @@ mod tests {
         assert!(keep_running(&home));
         write_key(&home, "keep_running", false.into()).unwrap();
         assert!(!keep_running(&home), "a file that is not one is replaced");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_files_shortcut_remembers_that_it_said_what_it_needs() {
+        let home = home();
+        assert!(!files_permission_told(&home), "nothing said yet");
+        set_files_permission_told(&home, true).unwrap();
+        assert!(files_permission_told(&home));
+        assert!(keep_running(&home), "other settings are untouched");
+        set_files_permission_told(&home, false).unwrap();
+        assert!(
+            !files_permission_told(&home),
+            "allowed since: a later loss is told"
+        );
         std::fs::remove_dir_all(&home).unwrap();
     }
 

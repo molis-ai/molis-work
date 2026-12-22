@@ -1,4 +1,4 @@
-import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import type { ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsForSave, withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -109,12 +109,13 @@ async function refreshChart(page: PptPage): Promise<void> {
 
 /** A pin leaves the editor’s read version and any changes made while it ran untouched. */
 async function pinFixed(page: PptPage, seen?: number): Promise<void> {
-  const { id } = page.open();
+  const opened = page.open(), { id } = opened;
   await page.save();
   if (page.host.scope.signal.aborted) return;
-  const payload = await page.request<Reply & { artifact: ArtifactReference; ordinal: number }>("POST", deckUrl(page, id, "/promote"), seen === undefined ? {} : { read_version: seen });
+  const { title } = page.s.selected?.id === id ? page.s.selected : opened;
+  const payload = await page.request<ArtifactPinResult>("POST", deckUrl(page, id, "/pin"), seen === undefined ? {} : { read_version: seen });
   if (page.host.scope.signal.aborted) return;
-  page.placed({ verb: "versioned", title: deckTitle(payload.presentation.title), object: { kind: "presentation", id }, artifact: payload.artifact,
+  page.placed({ verb: "versioned", title: deckTitle(title), object: { kind: "presentation", id }, artifact: payload.artifact,
     note: uiText.text("ppt.fixed.done-note", { version: payload.ordinal }) });
   await page.loadList();
 }

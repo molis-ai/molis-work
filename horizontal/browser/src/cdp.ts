@@ -1,12 +1,12 @@
-import { WebSocket } from "ws";
+import type { Readable, Writable } from "node:stream";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostLog } from "@molis-ai/molis-work-host-base";
-import { browserErrors } from "./errors.js";
 
 /**
  * One DevTools connection to the browser, with page sessions multiplexed over it (`Target.attachToTarget` with
  * `flatten`). Only CDP, no automation library: the same stance as Prologue's reference driver, and the protocol the
- * side panel's screencast, input and the assistant's driver all share.
+ * side panel's screencast, input and the assistant's driver all share. It runs over two pipes only the Host and its browser hold: a DevTools
+ * port asks for no password, so any program on this computer, a sandboxed command included, could drive the browser through one (115-2).
  */
 export type CdpParams = Record<string, unknown>;
 type CdpResult = Record<string, unknown>;
@@ -26,22 +26,21 @@ export class CdpConnection {
   private closedReason: string | null = null;
   private readonly closeHandlers = new Set<(reason: string) => void>();
 
-  private constructor(private readonly socket: WebSocket) {
-    socket.on("message", raw => this.receive(String(raw)));
-    socket.on("close", () => this.fail("Browser connection lost"));
-    socket.on("error", () => this.fail("Browser connection failed"));
-  }
-
-  static open(url: string, timeoutMs = 10_000): Promise<CdpConnection> {
-    return new Promise((resolve, reject) => {
-      const socket = new WebSocket(url, { perMessageDeflate: false, maxPayload: 256 * 1024 * 1024 });
-      const timer = setTimeout(() => {
-        socket.terminate();
-        reject(browserErrors.start_failed("Timed out connecting to the browser endpoint", { key: "workbench.side-panel-browser.problem-start-timeout" }, { detail: "timeout" }));
-      }, timeoutMs);
-      socket.once("open", () => { clearTimeout(timer); resolve(new CdpConnection(socket)); });
-      socket.once("error", error => { clearTimeout(timer); reject(error); });
+  /** `input` is what the browser reads commands from, `output` what it writes answers and events to. Each message ends with a zero byte. */
+  constructor(private readonly input: Writable, private readonly output: Readable) {
+    let partial: Buffer[] = [];
+    output.on("data", (chunk: Buffer) => {
+      let from = 0;
+      for (let end = chunk.indexOf(0); end !== -1; end = chunk.indexOf(0, from)) {
+        partial.push(chunk.subarray(from, end));
+        const text = Buffer.concat(partial).toString("utf8");
+        partial = []; from = end + 1;
+        this.receive(text);
+      }
+      if (from < chunk.length) partial.push(chunk.subarray(from));
     });
+    output.on("close", () => this.fail("Browser connection lost"));
+    for (const pipe of [input, output]) pipe.on("error", () => this.fail("Browser connection failed"));
   }
 
   get closed(): boolean { return this.closedReason !== null; }
@@ -62,7 +61,7 @@ export class CdpConnection {
       try {
         const frame = JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) });
         requireSynchronous(beforeSend?.());
-        this.socket.send(frame, error => {
+        this.input.write(frame + "\0", error => {
           if (!error) return;
           const held = this.waiting.get(id);
           this.waiting.delete(id);
@@ -86,7 +85,8 @@ export class CdpConnection {
   }
 
   close(): void {
-    try { this.socket.close(); } catch { /* already gone */ }
+    this.input.end();
+    this.output.destroy();
     this.fail("Browser connection closed");
   }
 
@@ -110,7 +110,7 @@ export class CdpConnection {
   private fail(reason: string): void {
     if (this.closedReason !== null) return;
     this.closedReason = reason;
-    for (const held of this.waiting.values()) held.reject(new CdpError(held.method, reason));
+    for (const held of this.waiting.values()) held.reject(new CdpError(held.method, reason, "closed"));
     this.waiting.clear();
     for (const handler of this.closeHandlers) handler(reason);
     this.closeHandlers.clear();

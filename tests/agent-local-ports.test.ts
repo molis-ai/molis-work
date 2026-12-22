@@ -26,7 +26,7 @@ test("a development server the AI starts answers outside the sandbox, and going 
   assert.equal(await (await fetch(origin)).text(), "served");
   assert.deepEqual(f.queue.list(project, "pending"), [], "nobody is asked");
   await talk.setNetwork(session, "off");
-  await assert.rejects(fetch(origin), "it stopped with the network");
+  await assert.rejects(fetch(origin), { name: "TypeError", message: "fetch failed" }, "it stopped with the network");
   assert.equal((await f.next(first)).view?.phase, "completed", "the round goes on without it");
 
   rmSync(answer);

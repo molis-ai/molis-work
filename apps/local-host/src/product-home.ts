@@ -56,7 +56,11 @@ export const HOME_CREDENTIAL_PATHS = ["agent-runtime/storage.key", "security/sec
  */
 export function installationCredentialFolders(homeDirectory: string): string[] {
   const root = installationDataRoot(homeDirectory);
-  const below = (directory: string) => { try { return readdirSync(directory).map(name => join(directory, name)); } catch { return []; } };
+  // No such folder means no such Homes. One that cannot be read may hold some, so the command or file operation asking is refused.
+  const below = (directory: string) => {
+    try { return readdirSync(directory).map(name => join(directory, name)); }
+    catch (error) { if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return []; throw error; }
+  };
   const homes = [root, ...below(join(root, ACCOUNT_SPACES_DIRECTORY)), ...below(join(root, TEAM_REPLICAS_DIRECTORY)).flatMap(below)];
   const folders = new Set(HOME_CREDENTIAL_PATHS.map(path => path === "browser/profile" ? path : dirname(path)));
   return homes.flatMap(home => [...folders].map(folder => join(home, folder)));

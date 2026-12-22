@@ -78,18 +78,20 @@ export function followNetworkCommands(node: NodeHost, sandboxed: () => boolean, 
       async runCommand(request, onProgress) {
         const { commandId } = request;
         if (!commandId) return node.runCommand(request, onProgress);
+        // A start refused for reusing the id of a command under way must not drop that one.
+        const running = held.has(commandId);
         if (reaches(request.grants)) hold(commandId, request.rootRef.id);
-        try { return await node.runCommand(request, onProgress); } finally { held.delete(commandId); }
+        try { return await node.runCommand(request, onProgress); } finally { if (!running) held.delete(commandId); }
       },
       async startBackgroundCommand(request) {
         // Named here, so it is followed, and can be stopped, from before it starts.
-        const commandId = request.commandId ?? `bg-${randomUUID()}`;
+        const commandId = request.commandId ?? `bg-${randomUUID()}`, running = held.has(commandId);
         if (reaches(request.grants)) hold(commandId, request.rootRef.id);
         try {
           const started = await node.startBackgroundCommand({ ...request, commandId });
           if (held.has(commandId)) void node.waitBackgroundCommand(commandId).catch(() => undefined).finally(() => { held.delete(commandId); });
           return started;
-        } catch (error) { held.delete(commandId); throw error; }
+        } catch (error) { if (!running) held.delete(commandId); throw error; }
       },
     },
     running: () => [...held.values()],

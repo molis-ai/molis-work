@@ -1,6 +1,6 @@
 {
   "revision": "0ac2a75b898b3b0cb48263e85ad8de94b67eaee6",
-  "generatedAt": "2026-12-22T10:10:13Z",
+  "generatedAt": "2026-12-22T10:25:48Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -6708,8 +6708,8 @@
       "batch": "119",
       "title": "快速创建和任务准备声明",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

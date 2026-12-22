@@ -1,4 +1,4 @@
-import "./fixtures/host-text-tools-source.js";
+import "./fixtures/host-provisions-source.js";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";

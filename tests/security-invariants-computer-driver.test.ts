@@ -16,9 +16,13 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { HostSurfaceActReceipt, HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import {
-  ComputerDesk, ComputerDriver, ComputerRecords, ComputerSettings, createDesktopActionRiskAssessor,
-  hostTextGeneration, isRefused, type DeskContext, type DesktopActionRiskAssessor, type HostTextGeneration, type HostTextRequestOptions,
+  ComputerSettings,
+  createDesktopActionRiskAssessor,
+  hostTextGeneration,
+  type HostTextGeneration,
+  type HostTextRequestOptions,
 } from "@molis-ai/molis-work-app-local-host";
+import { ComputerDesk, ComputerDriver, ComputerRecords, isRefused, type DeskContext, type DesktopActionRiskAssessor } from "@molis-ai/molis-work-service-computer";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";

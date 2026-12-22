@@ -1,6 +1,6 @@
 {
   "revision": "eb6973a226910fd2949f40fdd91f23172df4f52f",
-  "generatedAt": "2026-12-22T07:14:59Z",
+  "generatedAt": "2026-12-22T07:22:04Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -10167,84 +10167,8 @@
       "title": "工作台外壳改版：整个窗口一片底，只有右侧栏是浮卡，分屏用短线"
     },
     {
-      "number": 3671,
-      "title": "fix(storage): fail closed on dangling symlinks in path containment (C-03)"
-    },
-    {
-      "number": 3672,
-      "title": "fix(desktop): fail closed on F_GETPATH failure and prune C-03 credential dirs in Tauri scan"
-    },
-    {
-      "number": 3674,
-      "title": "docs: sync 2026-12-20 daily review Track 2 cleanups and SDK/contract additions"
-    },
-    {
-      "number": 3675,
-      "title": "fix(browser): redact closed shadow roots, Top-Layer frames, and object/embed in screenshots (C-07/C-02)"
-    },
-    {
-      "number": 3676,
-      "title": "fix(feed): keep UXP-09 undo toast across same-list epoch bumps during stepOut"
-    },
-    {
-      "number": 3678,
-      "title": "fix(sessions): offer close-without-saving escape when organize draft flush fails offline"
-    },
-    {
-      "number": 3679,
-      "title": "fix(model-settings): enforce expected_connection_updated_at CAS on Fetch models and invalidate modelCheckRevision on enabled model changes"
-    },
-    {
-      "number": 3680,
-      "title": "fix(workbench): preserve active multi-tab section when moveBefore is unavailable"
-    },
-    {
       "number": 3681,
       "title": "fix(permissions): 插件打开项目文件夹时执行权限服务的完整答复"
-    },
-    {
-      "number": 3682,
-      "title": "fix(pages): bind global listeners to lifetime signal and clear saveTimer on unmount"
-    },
-    {
-      "number": 3683,
-      "title": "fix(todo): guard note and failure rendering after scope teardown"
-    },
-    {
-      "number": 3684,
-      "title": "fix(coding): guard unknown-send session switch and preserve fold ordering"
-    },
-    {
-      "number": 3685,
-      "title": "fix(workbench): preserve requirement focus, inert late modal siblings, keep work-bar queue args, prune detached side frames & remove BL-342 remnants"
-    },
-    {
-      "number": 3686,
-      "title": "fix(cognia): bind selection bar Escape and focus restoration in list selection"
-    },
-    {
-      "number": 3687,
-      "title": "fix(i18n): Decision 97 onboarding locale/reason_ref, evaluation unknown reasons, agent wait note, and English plurals"
-    },
-    {
-      "number": 3688,
-      "title": "fix(assistant): clear pending_control on settled snapshots, roll back failed continuation_hold, and prune restored archive items"
-    },
-    {
-      "number": 3689,
-      "title": "fix(assistant): close C-03 bypasses on workspace_folder knowledge picks, symlinked snapshots, and unlinked credential roots"
-    },
-    {
-      "number": 3690,
-      "title": "fix(lingguang): serialize leave paths with page work and guard open confirm dialog"
-    },
-    {
-      "number": 3691,
-      "title": "fix(runtime): harden delegation coalescing, step pause, SDK exports, and gates"
-    },
-    {
-      "number": 3692,
-      "title": "fix(plugin-sdk): persist published-kind copy receipts in SQLite"
     },
     {
       "number": 3693,
@@ -10261,6 +10185,10 @@
     {
       "number": 3697,
       "title": "平台收敛 · Feed 按错误类别判断失败，不再在错误码里找单词"
+    },
+    {
+      "number": 3698,
+      "title": "fix: 合并 2026-12-20 每日审查全部 19 项修复（安全底线、工作台/助理、SDK/门禁、单插件与文档同步）"
     }
   ]
 }

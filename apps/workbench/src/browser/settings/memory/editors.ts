@@ -149,6 +149,7 @@ export async function readPage(page: MemoryPage, cursor?: string, trail: Cursor[
     if (state.reader === active) {
       state.reading = false;
       paintNavigation(page);
+      page.settled?.();
     }
   }
 }
@@ -353,6 +354,7 @@ export async function run(page: MemoryPage, work: () => Promise<string[] | void>
   } finally {
     state.busy = false;
     paintSelection(page);
+    page.settled?.();
   }
 }
 

@@ -260,9 +260,16 @@ test("a memory being written survives searching, another row's action and a chan
   await page.click(row(second.memory_id) + " .memory-actions > button:nth-of-type(2)");
   await page.wait(`${idle} && document.querySelector('${row(second.memory_id)}').classList.contains('is-off')`);
   assert.deepEqual(await written(), both, "another row switched off");
+  // The change elsewhere comes while the page is still reading an answer that does not have it, and nobody touches the page after.
+  await page.evaluate(`(() => { const send = window.fetch; window.fetch = async (...sent) => {
+    const answer = await send(...sent);
+    if (!window.releaseRead && String(sent[0]?.url ?? sent[0]).includes("/page?input=")) await new Promise(resolve => { window.releaseRead = resolve; });
+    return answer;
+  }; })()`);
   await page.fill("[data-memory-filter=query]", "");
+  await page.wait("Boolean(window.releaseRead)");
   await write("别处新加的一条");
-  await page.evaluate(`document.querySelector(${JSON.stringify(editing)}).focus(); document.dispatchEvent(new CustomEvent("molis-work:memory-changed"))`);
+  await page.evaluate(`document.querySelector(${JSON.stringify(editing)}).focus(); document.dispatchEvent(new CustomEvent("molis-work:memory-changed")); window.releaseRead()`);
   await page.wait(`${idle} && document.querySelectorAll('[data-memory-list] [data-memory-id]').length === 3`);
   assert.deepEqual(await written(), both, "a change made elsewhere");
   assert.equal(await page.evaluate(`document.activeElement === document.querySelector(${JSON.stringify(editing)})`), true, "the caret stays where the person writes");

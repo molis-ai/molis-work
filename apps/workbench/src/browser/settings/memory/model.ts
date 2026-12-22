@@ -124,6 +124,8 @@ export interface MemoryPage {
   paint: () => void;
   paintPairs: (pairs: MemoryPair[]) => void;
   paintRetries: () => void;
+  /** Called when a read or an action has ended, so that a change made elsewhere meanwhile is read then. */
+  settled?: () => void;
 }
 
 /** No selector means ordinary settings. A partial or ambiguous selector must never read those settings. */

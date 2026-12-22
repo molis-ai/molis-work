@@ -193,6 +193,7 @@ function watchPage(page: MemoryPage) {
     staleElsewhere = false;
     load(page).catch(fail);
   };
+  page.settled = () => { if (staleElsewhere) reloadIfIdle(); };
   document.addEventListener("molis-work:memory-changed", reloadIfIdle, { signal });
   let hiddenAt = 0;
   document.addEventListener("visibilitychange", () => {

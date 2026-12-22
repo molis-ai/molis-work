@@ -164,9 +164,10 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
     input_schema: input, output_schema: output, ...extra });
 const resultSubject = { id: "item.id", revision: "item.revision" };
 const undoChange = { capability_id: "todo.changes.revert", input: { change_id: "change_id" } };
-const TODO_INTAKE = { intake_id: "todo", item_kind: TODO_SUBJECT_KIND, title: "待办", verb: "记成待办", verb_text: { key: "todo.intake.todo.verb" }, material_field: "notes",
+const TODO_INTAKE = { intake_id: "todo", item_kind: TODO_SUBJECT_KIND, title: "待办", title_text: { key: "todo.directory.name" }, verb: "记成待办", verb_text: { key: "todo.intake.todo.verb" }, material_field: "notes",
   describe: "Work for someone to do or follow up on, possibly with a date or a dependency on another person. Exclude ideas and material kept only for reference.",
   examples: ["Send Lee the proposal by next Wednesday", "Follow up on reimbursement", "Schedule a design review"], prepare: { capability_id: "todo.fragment.offers" }, multiple: true,
+  accepts: [{ kind: "text" }, { kind: "file", hint: "建一条待办，标题用文件名", hint_text: { key: "todo.intake.file.hint" }, prepare: { capability_id: "todo.fragment.offers" } }],
   needs: [{ field: "title", title: "要做的事", title_text: { key: "todo.intake.need.title" } },
     { field: "due_date", title: "截止日期", title_text: { key: "todo.intake.need.due" }, blank: "空着就是没有期限", blank_text: { key: "todo.intake.need.due-blank" } }] } as const;
 const onCommit = <I, O>(def: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...def, action: { ...def.action, invalidates: [] } });
@@ -219,7 +220,17 @@ export const TODO_ACTION_PERMISSIONS = [...new Set(TODO_ACTIONS.flatMap(definiti
 
 const readText = (key: string, values: Record<string, string | number>, fallback: string): string => tryUiText(key, values) ?? fallback;
 
+/** A file handed over: a to-do named after it, that keeps the file as its source. What is in the file is not read. */
+function prepareTodoFromFile({ fragment: { object: file }, request_id }: FragmentOffersInput): FragmentActionOffer[] {
+  const title = file.title?.trim();
+  if (!title) return [];
+  return [{ offer_id: "todo", title: readText("todo.intake.todo.verb", {}, "记成待办"), action: { capability_id: "todo.items.create" }, input: { title, request_id,
+    sources: [{ ...todoSourceRef("todo.source.material"), title, reason: readText("todo.offer.from-file-reason", {}, "从文件记成待办"), subject: { kind: file.kind, id: file.id }, open: null }] },
+    editable: ["title", "notes", "due_date"] }];
+}
+
 function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOffer[] {
+  if (input.fragment.file) return prepareTodoFromFile(input);
   const value = input.fragment.targets.map(target => target.text).join("\n").trim();
   if (!value) return [];
   const title = (value.split("\n")[0] ?? value).trim() || value;

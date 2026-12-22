@@ -118,10 +118,11 @@ export function nativeLanguagePublisher(language: () => NativeDocumentLanguage):
       },
       wheel: {
         shelf: t.text("workbench.native-wheel.shelf"),
-        summarize: t.text("workbench.native-wheel.summarize"),
-        extract: t.text("workbench.native-wheel.extract"),
-        translate: t.text("workbench.native-wheel.translate"),
-        to_markdown: t.text("workbench.native-wheel.to-markdown"),
+        shelf_hint: t.text("workbench.native-wheel.shelf-hint"),
+        assistant: t.text("workbench.native-wheel.assistant"),
+        assistant_hint: t.text("workbench.native-wheel.assistant-hint"),
+        more: t.text("workbench.native-wheel.more"),
+        more_hint: t.text("workbench.native-wheel.more-hint"),
       },
       dialogs: {
         choose_folder_prompt: t.text("workbench.native-dialog.choose-folder-prompt"),

@@ -1,13 +1,11 @@
 use crate::loopback_http;
-use crate::native_language::{text, text_with, texts, words, ShelfNoticeCode, Word};
+use crate::native_language::{active_tag, text, text_with, texts, words, ShelfNoticeCode, Word};
 use crate::sensitive_path::{is_credential_path, sensitive_path_reason, SensitivePathReason};
 use serde::Deserialize;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
-use std::sync::Mutex;
-use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 /// Shelf's routes on its Home instance, outside any project.
 const SHELF_API: &str = "/api/platform/shelf";
@@ -479,9 +477,15 @@ where
 }
 
 /// A dropped link is captured as a page; other text lands as text.
-pub fn admit_text(text: &str) -> Result<String, String> {
+pub fn admit_text(text: &str) -> Result<AdmitReceipt, String> {
     let body = serde_json::json!({ "text": text });
-    post_json(&format!("{SHELF_API}/items"), &body).and_then(parse_item_id)
+    post_json(&format!("{SHELF_API}/items"), &body).and_then(parse_admit_receipt)
+}
+
+/// Takes back a copy the shell just made.
+pub fn delete_item(item_id: &str) -> Result<(), String> {
+    let path = format!("{SHELF_API}/items/{}/delete", percent_encode_path(item_id));
+    post_json(&path, &serde_json::json!({})).map(|_| ())
 }
 
 /// Captures an HTTP(S) URL through the local Host's Shelf capture chain (`shelf.admit` ->
@@ -525,137 +529,6 @@ pub fn drop_wheel_enabled() -> bool {
 
 pub fn set_drop_wheel_enabled(value: bool) {
     DROP_WHEEL_ENABLED.store(value, std::sync::atomic::Ordering::Release);
-}
-
-/// Whether the four recipe petals should light up.
-/// Never hits the network on the caller thread: a drag uses the last cache,
-/// and a stale cache is refreshed in the background.
-pub fn wheel_gates() -> bool {
-    let now = gate_now();
-    let (age_ok, recipe) = read_gate_cache(now);
-    if !age_ok {
-        refresh_wheel_gates();
-    }
-    recipe
-}
-
-pub fn refresh_wheel_gates() {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static REFRESHING: AtomicBool = AtomicBool::new(false);
-    if REFRESHING.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    thread::spawn(|| {
-        let parsed = get_json(&format!("{SHELF_API}/"))
-            .ok()
-            .and_then(|payload| parse_wheel_gates(&payload));
-        // A temporarily unavailable host should not grey out working recipes.
-        let (_, recipe) = read_gate_cache(gate_now());
-        write_gate_cache(gate_now(), parsed.unwrap_or(recipe));
-        REFRESHING.store(false, Ordering::Release);
-    });
-}
-
-fn gate_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|value| value.as_millis() as u64)
-        .unwrap_or(0)
-}
-
-fn gate_cache() -> &'static Mutex<(u64, bool)> {
-    use std::sync::OnceLock;
-    static CACHE: OnceLock<Mutex<(u64, bool)>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new((0, false)))
-}
-
-fn read_gate_cache(now: u64) -> (bool, bool) {
-    match gate_cache().lock() {
-        Ok(guard) => (guard.0 != 0 && now.saturating_sub(guard.0) < 1_500, guard.1),
-        Err(_) => (true, false),
-    }
-}
-
-fn write_gate_cache(now: u64, recipe: bool) {
-    if let Ok(mut guard) = gate_cache().lock() {
-        *guard = (now, recipe);
-    }
-}
-
-/// The recipes the wheel's petals run, read from the shelf snapshot's `recipes` table.
-const WHEEL_RECIPES: [&str; 4] = ["summarize", "extract_structure", "translate", "to_markdown"];
-
-pub fn parse_wheel_gates(payload: &str) -> Option<bool> {
-    let value: serde_json::Value = serde_json::from_str(payload).ok()?;
-    let recipes = value.get("recipes")?.as_array()?;
-    Some(recipes.iter().any(|entry| {
-        let named = entry
-            .get("recipe")
-            .and_then(|item| item.as_str())
-            .is_some_and(|recipe| WHEEL_RECIPES.contains(&recipe));
-        named && entry.get("available").and_then(|item| item.as_bool()) == Some(true)
-    }))
-}
-
-fn recipe_action_failed() -> String {
-    text(words::SHELF_COULDNT_COMPLETE_ACTION_RIGHT_NOW).to_string()
-}
-
-fn non_empty_error_value(value: &serde_json::Value) -> Option<String> {
-    match value {
-        serde_json::Value::Null => None,
-        serde_json::Value::String(text) => {
-            let trimmed = text.trim();
-            if trimmed.is_empty() {
-                None
-            } else {
-                Some(trimmed.to_string())
-            }
-        }
-        serde_json::Value::Object(map) => map
-            .get("message")
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-            .map(str::to_string)
-            .or_else(|| Some(recipe_action_failed())),
-        _ => Some(recipe_action_failed()),
-    }
-}
-
-fn parse_recipe_response(payload: &str) -> Result<(), String> {
-    let parsed: serde_json::Value = serde_json::from_str(payload).map_err(|error| {
-        eprintln!("shelf_http::parse_recipe_response invalid json: {error}");
-        recipe_action_failed()
-    })?;
-    if let Some(error) = parsed.get("error").and_then(non_empty_error_value) {
-        return Err(error);
-    }
-    if parsed.get("ok").and_then(serde_json::Value::as_bool) == Some(false) {
-        return Err(recipe_action_failed());
-    }
-    if let Some(job) = parsed.get("job") {
-        if let Some(error) = job.get("error").and_then(non_empty_error_value) {
-            return Err(error);
-        }
-        if job.get("status").and_then(serde_json::Value::as_str) == Some("failed") {
-            return Err(recipe_action_failed());
-        }
-    }
-    Ok(())
-}
-
-/// A wheel petal runs its recipe with the default option, no confirmation page.
-pub fn run_recipe(recipe: &str, item_ids: &[String]) -> Result<(), String> {
-    if item_ids.is_empty() {
-        return Err(text(words::SHELF_NO_ITEMS_PROCESS).into());
-    }
-    let body = serde_json::json!({
-        "recipe": recipe,
-        "item_ids": item_ids,
-    });
-    let payload = post_json(&format!("{SHELF_API}/jobs"), &body)?;
-    parse_recipe_response(&payload)
 }
 
 fn parse_item_id(payload: String) -> Result<String, String> {
@@ -709,18 +582,61 @@ fn post_json_with(
     body: &serde_json::Value,
     headers: &[(&str, &str)],
 ) -> Result<String, String> {
-    let encoded = body.to_string();
+    send_json("POST", path, body, headers, Duration::from_secs(30))
+}
+
+/// For an answer that may take the Host longer than the usual wait.
+pub(crate) fn post_json_within(
+    path: &str,
+    body: &serde_json::Value,
+    total: Duration,
+) -> Result<String, String> {
+    send_json("POST", path, body, &[], total)
+}
+
+pub(crate) fn delete_json(path: &str, body: &serde_json::Value) -> Result<String, String> {
+    send_json("DELETE", path, body, &[], Duration::from_secs(10))
+}
+
+pub(crate) fn get_json(path: &str) -> Result<String, String> {
+    let language = active_tag();
     exchange_http(
         &loopback_http::ShellCall {
-            method: "POST",
+            method: "GET",
+            target: path,
+            content_type: None,
+            content_length: None,
+            headers: &[("accept-language", &language)],
+        },
+        b"",
+        Duration::from_millis(400),
+        Duration::from_secs(10),
+    )
+}
+
+fn send_json(
+    method: &str,
+    path: &str,
+    body: &serde_json::Value,
+    headers: &[(&str, &str)],
+    total: Duration,
+) -> Result<String, String> {
+    let encoded = body.to_string();
+    let language = active_tag();
+    // What the Host refuses with is read by the person here.
+    let mut all = vec![("accept-language", language.as_str())];
+    all.extend_from_slice(headers);
+    exchange_http(
+        &loopback_http::ShellCall {
+            method,
             target: path,
             content_type: Some("application/json"),
             content_length: Some(encoded.len() as u64),
-            headers,
+            headers: &all,
         },
         encoded.as_bytes(),
         Duration::from_millis(800),
-        Duration::from_secs(if path.ends_with("/jobs") { 620 } else { 30 }),
+        total,
     )
 }
 
@@ -737,26 +653,11 @@ fn percent_encode_path(path: &str) -> String {
     out
 }
 
-pub(crate) fn get_json(path: &str) -> Result<String, String> {
-    exchange_http(
-        &loopback_http::ShellCall {
-            method: "GET",
-            target: path,
-            content_type: None,
-            content_length: None,
-            headers: &[],
-        },
-        b"",
-        Duration::from_millis(400),
-        Duration::from_secs(3),
-    )
-}
-
 fn unreachable_message() -> String {
     text(words::SHELF_CANT_REACH_SHELF_RIGHT_NOW).to_string()
 }
 
-fn bad_response_message() -> String {
+pub(crate) fn bad_response_message() -> String {
     text(words::SHELF_SHELF_RETURNED_INCOMPLETE_RESPONSE_PLEASE).to_string()
 }
 
@@ -850,7 +751,7 @@ fn encode_base64(bytes: &[u8]) -> String {
 mod tests {
     use super::{
         encode_base64, finish_capture, folder_entries, http_payload, notify_admissions,
-        parse_admit_receipt, parse_wheel_gates, percent_encode_path,
+        parse_admit_receipt, percent_encode_path,
     };
     use std::fs;
     use std::path::PathBuf;
@@ -1187,45 +1088,21 @@ mod tests {
     }
 
     #[test]
-    fn wheel_gates_follow_the_wheel_recipes_availability() {
-        assert_eq!(
-            parse_wheel_gates(
-                r#"{"recipes":[{"recipe":"extract_text","available":true},{"recipe":"summarize","available":true}]}"#
-            ),
-            Some(true)
-        );
-        // Only a wheel recipe counts: extract_text has no petal.
-        assert_eq!(
-            parse_wheel_gates(
-                r#"{"recipes":[{"recipe":"extract_text","available":true},{"recipe":"translate","available":false}]}"#
-            ),
-            Some(false)
-        );
-        assert_eq!(parse_wheel_gates(r#"{"recipes":[]}"#), Some(false));
-        assert_eq!(parse_wheel_gates("{}"), None);
-    }
-
-    #[test]
-    fn chunked_shelf_snapshot_still_reads_recipes() {
-        let json = r#"{"recipes":[{"recipe":"to_markdown","available":true}]}"#;
+    fn a_shelf_answer_reads_the_same_chunked_or_whole() {
+        let json = r#"{"item":{"item_id":"one"}}"#;
         let chunk = format!("{:x}\r\n{}\r\n0\r\n\r\n", json.len(), json);
-        let raw = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{chunk}");
-        let body = http_payload(crate::loopback_http::parse(raw.as_bytes(), None).unwrap())
-            .expect("decode chunked shelf body");
-        assert_eq!(parse_wheel_gates(&body), Some(true));
-        assert!(parse_wheel_gates(&chunk).is_none());
-    }
-
-    #[test]
-    fn identity_shelf_snapshot_still_reads_recipes() {
-        let json = r#"{"recipes":[{"recipe":"to_markdown","available":true}]}"#;
-        let raw = format!(
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{json}",
-            json.len()
-        );
-        let body = http_payload(crate::loopback_http::parse(raw.as_bytes(), None).unwrap())
-            .expect("read identity shelf body");
-        assert_eq!(parse_wheel_gates(&body), Some(true));
+        for raw in [
+            format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{chunk}"),
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{json}",
+                json.len()
+            ),
+        ] {
+            let body = http_payload(crate::loopback_http::parse(raw.as_bytes(), None).unwrap())
+                .expect("a shelf body");
+            assert_eq!(parse_admit_receipt(body).unwrap().item_id, "one");
+        }
+        assert!(parse_admit_receipt(chunk).is_err());
     }
 
     #[test]
@@ -1237,34 +1114,6 @@ mod tests {
             }
         }
         assert_eq!(super::notice_code_for_error("custom error"), None);
-    }
-
-    #[test]
-    fn parse_recipe_response_accepts_null_error_and_rejects_real_failures() {
-        // Real POST /api/platform/shelf/jobs success payloads include `"error":null` on outcome.job
-        // and snapshot.running_jobs[], and may mention `"error"` inside generated result text.
-        assert!(super::parse_recipe_response(r#"{"ok":true,"error":null}"#).is_ok());
-        assert!(super::parse_recipe_response(
-            r#"{"job":{"job_id":"j1","status":"completed","error":null},"result":{"title":"fix \"error\" bug"},"snapshot":{"running_jobs":[{"job_id":"j2","error":null}]}}"#,
-        )
-        .is_ok());
-
-        assert_eq!(
-            super::parse_recipe_response(r#"{"error":"没有可用模型"}"#),
-            Err("没有可用模型".into())
-        );
-        assert_eq!(
-            super::parse_recipe_response(r#"{"job":{"status":"failed","error":"模型调用失败"}}"#),
-            Err("模型调用失败".into())
-        );
-        assert_eq!(
-            super::parse_recipe_response(r#"{"error":{"message":"bad request"}}"#),
-            Err("bad request".into())
-        );
-        assert!(super::parse_recipe_response(r#"{"ok":false,"error":null}"#).is_err());
-        let failed_job = r#"{"job":{"status":"failed","error":null}}"#;
-        assert!(super::parse_recipe_response(failed_job).is_err());
-        assert!(super::parse_recipe_response("not-json").is_err());
     }
 
     #[test]

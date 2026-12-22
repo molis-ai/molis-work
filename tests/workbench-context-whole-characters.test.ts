@@ -312,7 +312,7 @@ function assistantStrip() {
     materials: { paintMats: noop }, setPanel: noop, input: { focus: noop },
   });
   return { get files() { return structuredClone(files); }, begun, flights,
-    open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: structuredClone(detail) }),
+    open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: structuredClone(detail), preventDefault() {} }),
     tidy: tidyMessage, request: pageRequestKey, take };
 }
 

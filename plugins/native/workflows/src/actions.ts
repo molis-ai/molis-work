@@ -182,9 +182,9 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     const current = store.instance(instanceId);
     try { return withPendingLinks(current, store.get(current.workflow_id)); } catch { return current; }
   };
-  /** One write: the call's `beforeEffect()` is awaited first, then its authority and signal are checked again inside the transaction, before the first SQL. */
+  /** One write for `caller`, which may stand for several calls: its own `beforeEffect()` is awaited too, then its authority and signal are checked again inside the transaction, before the first SQL. */
   const commit = <T>(caller: ActionExecutionContext, run: (store: WorkflowsStore) => T): Promise<T> =>
-    ports.write(caller, store => { caller.assert_authority_current?.(); caller.signal?.throwIfAborted(); return run(store); });
+    ports.write(store => { caller.assert_authority_current?.(); caller.signal?.throwIfAborted(); return run(store); }, { before: caller.beforeEffect });
   const scope = { projectId, commit, ports };
   const continuation = createWorkflowContinuation({ scope, read: ports.read, write: ports.write, live, report: ports.report,
     announce: (caller, workflowId) => announce(ports, caller, workflowId) });
@@ -197,7 +197,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       }),
       preview: ({ title, stations }) => ({ media_type: "text/plain",
         text: [title, ...stations.map(station => station.action?.title ?? station.plugin)].join("\n") }),
-      save: (definition, caller, copyId) => ports.write(caller, store => {
+      save: (definition, _caller, copyId) => ports.write(store => {
         const workflow = store.create({ title: definition.title, chain: parseChain(definition) }, copyId);
         return { surface: WORKFLOWS_PLUGIN_ID, id: workflow.workflow_id, title: workflow.title };
       }),
@@ -247,7 +247,6 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       } else {
         if (!info?.can_start_blank) throw workflowsErrors.invalid("The first station requires an existing item",
           info?.label ? { key: "workflows.error.pick-item", args: { station: info.label } } : { key: "workflows.run.pick-first" });
-        await caller.beforeEffect();
         item = await content.createBlank(first.plugin, input.title?.trim() ?? "", first.content);
       }
       return { instance: await commit(caller, store => store.startInstance(current, item)) };

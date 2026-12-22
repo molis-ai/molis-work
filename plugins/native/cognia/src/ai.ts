@@ -26,7 +26,6 @@ export interface CogniaAiPorts {
   availability?: PluginModelAvailability;
   complete?(prompt: PromptCall, request: { output: PluginModelSchemaOutput; signal?: AbortSignal }): Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid" | "truncated"> & Partial<Pick<PluginModelResult, "validateResult">>>;
   signal?: AbortSignal;
-  beforeEffect?: () => Promise<void>;
 }
 export type CogniaDraftResult = AnswerFlags & { readonly draft: Draft; readonly raw_text?: string };
 
@@ -66,7 +65,7 @@ export async function generateCogniaDraft(stores: CogniaStores, input: DraftInpu
   const cited = new Set(answer.cited);
   const references = sources.filter(source => cited.has(source.label));
   const domain_id = materials.every(m => m.domain_id === materials[0]!.domain_id) ? materials[0]!.domain_id : null;
-  const draft = await stores.write({ beforeEffect: async () => { await ports.beforeEffect?.(); } }, store => {
+  const draft = await stores.write(store => {
     reply.validateResult?.();
     return store.addDraft({
       id: randomUUID(), title, body: answer.body, references, mode, domain_id, saved_id: null, created_at: new Date().toISOString(),

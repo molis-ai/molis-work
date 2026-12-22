@@ -167,7 +167,7 @@ test('S-136 A6 a newly installed declaration replicates between two databases an
       return { actions: [
         { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.list)}, handle: () => database.all('SELECT id,text FROM notes ORDER BY id') },
         { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.add)}, async handle(caller, {id, text}) {
-          await database.transaction(() => caller.beforeEffect(), tx => text === null
+          await database.transaction(tx => text === null
             ? tx.run('DELETE FROM notes WHERE id=?', [id])
             : tx.run('INSERT INTO notes(id,text,project_id) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET text=excluded.text', [id,text,project_id]));
           return true;

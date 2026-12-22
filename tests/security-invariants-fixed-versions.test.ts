@@ -101,7 +101,7 @@ test('S-fixed-versions FXV-02 a live plugin can read its version through the ser
     const denied = { code: 'ERR_SQLITE_ERROR', errcode: 23 };
     assert.equal(client.get('SELECT count(*) AS total FROM pages')?.total, 0);
     assert.throws(() => client.get('SELECT * FROM molis_fixed_versions'), denied);
-    await assert.rejects(client.transaction(async () => {}, tx =>
+    await assert.rejects(client.transaction(tx =>
       tx.run('UPDATE molis_fixed_versions SET ordinal = 99 WHERE version_uuid = ?', [version.version_uuid])), denied);
     assert.deepEqual(fixed.get(version.version_uuid), version);
   });

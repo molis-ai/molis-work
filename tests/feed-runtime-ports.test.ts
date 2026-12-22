@@ -5,7 +5,7 @@ import { attentionErrors, type AttentionEntryRecord } from "@molis-ai/molis-work
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFixVersionInput, PluginFixVersionResult } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { ContextEdge } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { ATTENTION_ENTRIES_TABLE, type PluginAttentionClient, type PluginContextLedgerClient, type PluginDatabase, type PluginDatabaseTransaction, type PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ATTENTION_ENTRIES_TABLE, type PluginAttentionClient, type PluginContextLedgerClient, type PluginDatabase, type PluginDatabaseTransaction, type PluginSqlValue, type PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { assembleFeedApplication, createFeedRuntimePorts, createFeedWriter, FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore } from "@molis-ai/molis-work-plugin-feed";
 import { FeedModule } from "@molis-ai/molis-work-plugin-feed/store";
@@ -197,8 +197,8 @@ test("113-6 Feed publishes each committed target once and stays quiet on replay,
   const notices: InvalidateTarget[] = [];
   let inside = false;
   const database = standIn<PluginDatabase>({
-    transaction: async <T>(before: () => Promise<void>, write: (tx: PluginDatabaseTransaction) => T) => {
-      await before();
+    transaction: async <T>(write: (tx: PluginDatabaseTransaction) => T, options?: PluginWriteOptions) => {
+      await options?.before?.();
       inside = true;
       try { return w.transact(() => write(w.transaction)); } finally { inside = false; }
     },
@@ -254,7 +254,7 @@ test("113-6 Feed publishes each committed target once and stays quiet on replay,
 // the same words, and to say what became of a message that could not be kept.
 function capturing(fix: (input: PluginFixVersionInput) => Promise<unknown> = async () => {}) {
   const w = world(), kept: PluginFixVersionInput[] = [];
-  const database = standIn<PluginDatabase>({ transaction: async <T>(before: () => Promise<void>, write: (tx: PluginDatabaseTransaction) => T) => { await before(); return w.transact(() => write(w.transaction)); } });
+  const database = standIn<PluginDatabase>({ transaction: async <T>(write: (tx: PluginDatabaseTransaction) => T, options?: PluginWriteOptions) => { await options?.before?.(); return w.transact(() => write(w.transaction)); } });
   const writer = createFeedWriter(database, w.ports, undefined, { feed: () => w.app, versions: { fix: async input => { kept.push(input); return await fix(input) as PluginFixVersionResult; } } });
   const commit = <T>(body: () => T) => writer.commitAs({ beforeEffect: async () => {} }, ACTOR, body);
   const rule = (name: string) => commit(() => w.app.outRules.create(PROJECT, { name, match: { contains: "launch" } }));

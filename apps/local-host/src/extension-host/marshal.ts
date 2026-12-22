@@ -79,8 +79,8 @@ export interface ExtensionHostDatabaseBridge {
   readonly get: (sql: string, parameters?: readonly unknown[]) => Row | null;
   readonly all: (sql: string, parameters?: readonly unknown[]) => Row[];
   readonly [member: string]: unknown;
-  /** The checks before the plugin's own wait (`beforeEffect`). */
-  readonly prepare: () => void;
+  /** The checks before it, with the running call's own `beforeEffect`; a wait of the plugin's own (`before`) comes after. */
+  readonly prepare: () => Promise<void>;
   /** The checks after it and the whole transaction, in one Host turn: the Host calls `body` back and commits when it returns. */
   readonly write: (body: (transaction: ExtensionHostTransaction) => void) => void;
 }

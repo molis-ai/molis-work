@@ -358,7 +358,7 @@ export interface PluginOriginalRangeContent {
 /**
  * The Host's existing material readers. Available only to Host-executed plugins, inside their own concurrent actions.
  * Each call asks the permission service for its service (batch 113 P3) and rechecks the running action and that answer before effects and return.
- * The plugin must still call beforeEffect before saving a result against the version it read.
+ * Saving a result rechecks the call again; save it against the version it was read from.
  */
 export interface PluginMaterialsClient {
   /** Passive P7 discovery in this activation's partition, under the same grant as the other reader queries. */
@@ -537,7 +537,7 @@ export type PluginModelAvailability = ActionAvailability & { readonly runtime_la
  * needs `model:invoke`, and works only inside one of the plugin's own actions that declares `model:invoke` and is scheduled
  * "concurrent": the Host knows which action is running, the plugin passes no call context. The call's `beforeEffect()` is asked before the model is and again before the answer is handed over,
  * so a call that was cancelled, revoked, stopped, or whose action has already returned (`actions.expired`) gets no answer.
- * The plugin still checks `beforeEffect()` itself before it writes, and commits against the version it read.
+ * Saving the answer rechecks the call again; commit it against the version it was read from.
  */
 export interface PluginModelClient {
   /** Available model names and capabilities only; no request or credential decryption. Needs `model:read` or `model:invoke`. */

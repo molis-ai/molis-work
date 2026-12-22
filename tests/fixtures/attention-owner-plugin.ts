@@ -1,4 +1,4 @@
-import type { ActionCallContext, ActionDefinition, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionDefinition, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   ATTENTION_ENTRIES_TABLE, ATTENTION_SYNC_COLLECTION, ATTENTION_TABLE_SQL, PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION,
   type AttentionPage, type PluginAttentionDeclaration, type PluginAttentionEntryRecord, type PluginDefinition, type PluginSqlValue,
@@ -50,22 +50,20 @@ export function attentionOwnerPlugin(name = "attnowner") {
 },
     async start(context) {
       const database = context.services!.database!;
-      const write = <T>(caller: ActionCallContext & { beforeEffect(): Promise<void> }, body: Parameters<typeof database.transaction<T>>[1]) =>
-        database.transaction(() => caller.beforeEffect(), body);
       return { actions: [
-        { ...raise, handle: (caller, input) => write(caller, tx => {
+        { ...raise, handle: (_caller, input) => database.transaction(tx => {
           const { subject_type = "review", subject_id, reason = "needs_decision", entry_id } = input as { subject_type?: string; subject_id: string; reason?: string; entry_id?: string };
           return attentionEntries(tx, attention).create({ subject_type, subject_id, reason, ...entry_id === undefined ? {} : { entry_id } });
         }) },
-        { ...reraise, handle: (caller, input) => write(caller, tx => {
+        { ...reraise, handle: (_caller, input) => database.transaction(tx => {
           const { entry_id, status } = input as { entry_id: string; status: AttentionStatus };
           return { revision: attentionEntries(tx, attention).setStatus(entry_id, status).revision };
         }) },
-        { ...forge, handle: (caller, input) => write(caller, tx => {
+        { ...forge, handle: (_caller, input) => database.transaction(tx => {
           const { set, values = [], entry_id } = input as { set: string; values?: PluginSqlValue[]; entry_id: string };
           return Number(tx.run(`UPDATE ${ATTENTION_ENTRIES_TABLE} SET ${set} WHERE entry_id = ?`, [...values, entry_id]).changes);
         }) },
-        { ...drop, handle: (caller, input) => write(caller, tx => {
+        { ...drop, handle: (_caller, input) => database.transaction(tx => {
           const { subject_type, subject_id } = input as { subject_type: string; subject_id: string };
           return attentionEntries(tx, attention).deleteSubject(subject_type, subject_id);
         }) },

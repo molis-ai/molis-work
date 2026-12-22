@@ -19,7 +19,7 @@ import type { AgentOriginalInput, AgentOriginalInputRef } from "./agent-inputs.j
 /**
  * Where a task stands, for the person. `waiting` is only what a person can unblock (a question or approval in its round, a
  * step the board stopped for a person, a step a person holds); a task waiting on another task is `queued`. `held`: its round
- * was stopped and nothing goes on until someone continues it. `checking`: its outcome is not known (the line dropped while it
+ * or sub-task was stopped and nothing goes on until someone continues it. `checking`: its outcome is not known (the line dropped while it
  * was doing something outside); it is checked, never done again. `skipped` is a person's skip or a cancelled step. `unknown`: a
  * session of another tool that cannot say whether it is running.
  */

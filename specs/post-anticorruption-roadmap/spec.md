@@ -377,8 +377,8 @@
 |  | [`117-6` · 30 秒「认识你」访谈与记忆卡片衔接](reference/batches/117.md#batch-117-item-6)（原 `64-5`） |
 |  | [`117-7` · 主动发现、持续跟进与周期简报](reference/batches/117.md#batch-117-item-7)（原 `64-1`） |
 |  | [`117-8` · 安静准备（已删除观察试用 Shadow Trial）](reference/batches/117.md#batch-117-item-8)（原 `64-7`） |
-|  | [`117-10` · 助理终端与上下文一次带入（仅限本人、共用底层 PTY 基础设施，[决定 77](reference/decisions.md#decision-77)）](reference/batches/117.md#batch-117-item-10) |
-|  | [`117-9` · 整项验收（6～8 条黄金 E2E，含助理终端与上下文带入）](reference/batches/117.md#batch-117-item-9) |
+|  | [`117-10` · 助理里的终端（仅限本人，助理可读、接着办，共用底层 PTY 基础设施，[决定 111](reference/decisions.md#decision-111)）](reference/batches/117.md#batch-117-item-10) |
+|  | [`117-9` · 整项验收（6～8 条黄金 E2E，含助理终端里做完一步后接着办）](reference/batches/117.md#batch-117-item-9) |
 | [118](reference/batches/118.md) | [`118-1` · 体检与定样](reference/batches/118.md#batch-118-item-1)（2026-11-30 新增引导与场景包专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)；30 秒快进轨＋随时跳过） |
 |  | [`118-2` · 首次／项目／个人空间场景闭环](reference/batches/118.md#batch-118-item-2)（原 `45-1`） |
 |  | [`118-3` · 官方场景包：行业观察与写作、写代码](reference/batches/118.md#batch-118-item-3)（原 `45-2`） |

@@ -30,7 +30,7 @@ const judgment: ActionDefinition = { capability_id: "judgments.scene-write", ope
     subject_kinds: ["feedback"], input_schema: textInput, output_schema: decisionOutput } };
 const ref = (id: string) => ({ module: "plugins" as const, id, version: null, scope: { kind: "personal" as const, id: DEMO_PROJECT_ID }, project_id: DEMO_PROJECT_ID, object_type: "probe" });
 
-type Step = "write" | "no-before" | "no-before-ledger" | "revoked" | "ledger" | "retained";
+type Step = "write" | "no-before" | "no-before-ledger" | "no-before-database" | "revoked" | "ledger" | "retained";
 
 /** A plugin of the test: a scene whose callbacks do what `state.step` says, with its own partition library. */
 function sceneProbe(short: string, scenePermissions: readonly string[]) {
@@ -55,10 +55,10 @@ function sceneProbe(short: string, scenePermissions: readonly string[]) {
       // A read-only callback that tries to write: it is handed no way to.
       prepare: async (_caller, event) => {
         if (state.step === "write") try {
-          await state.services!.database!.transaction(async () => { state.prepareEffect = true; }, tx => {
+          await state.services!.database!.transaction(tx => {
             tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, ["from-prepare"]);
             state.services!.contextLedger!.join(tx, w => { w.put({ key: "edge-from-prepare", type: "probe.refers", source: ref("from-prepare"), target: ref("from-prepare-target"), cause: "测试" }); });
-          });
+          }, { before: async () => { state.prepareEffect = true; } });
           state.prepared = "allowed";
         } catch (error) { state.prepared = error; }
         return { input: event };
@@ -70,34 +70,38 @@ function sceneProbe(short: string, scenePermissions: readonly string[]) {
           return {};
         }
         if (state.step === "no-before-ledger") {
-          await database.transaction(async () => {}, tx => {
+          await database.transaction(tx => {
             tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]);
             own.contextLedger!.join(tx, w => { w.put({ key: `edge-${name}`, type: "probe.refers", source: ref(name), target: ref(`${name}-target`), cause: "测试" }); });
           });
           return {};
         }
+        if (state.step === "no-before-database") {
+          await database.transaction(tx => { tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]); }, { before: async () => {} });
+          return {};
+        }
         if (state.step === "retained") {
           await caller.beforeEffect();
-          await database.transaction(async () => {}, tx => {
+          await database.transaction(tx => {
             own.contextLedger!.join(tx, w => { state.retained = () => w.put({ key: `edge-${name}`, type: "probe.refers", source: ref(name), target: ref(`${name}-target`), cause: "测试" }); });
           });
           return {};
         }
         if (state.step === "ledger") {
-          await database.transaction(caller.beforeEffect, tx => {
+          await database.transaction(tx => {
             tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]);
             try {
               own.contextLedger!.join(tx, w => { w.put({ key: `edge-${name}`, type: "probe.refers", source: ref(name), target: ref(`${name}-target`), cause: "测试" }); });
               state.outcome = "allowed";
             } catch (error) { state.outcome = error; throw error; }
-          });
+          }, { before: caller.beforeEffect });
           return {};
         }
         await caller.beforeEffect();
         if (state.step === "revoked") state.hook();
         try {
           await own.attention!.setStatus({ owner_plugin_uuid: id, entry_id: state.entryId }, "done", 1);
-          await database.transaction(async () => {}, tx => { tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]); });
+          await database.transaction(tx => { tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]); });
           state.outcome = "allowed";
         } catch (error) { state.outcome = error; throw error; }
         return {};
@@ -139,7 +143,7 @@ async function platform(t: TestContext, scenePermissions: Record<string, readonl
   actions.registry.registerProvider({ provider: { provider_id: "system-judgments", title: "判断", kind: "system" }, definitions: [judgment],
     handlers: [{ ...judgment, handle: () => ({ follow_up: true }) }] });
   const seedEntry = async (item: ReturnType<typeof sceneProbe>, subjectId: string) => {
-    const created = await item.state.services!.database!.transaction(async () => {}, tx =>
+    const created = await item.state.services!.database!.transaction(tx =>
       attentionEntries(tx, item.definition.manifest.attention).create({ subject_type: "goal_decision", subject_id: subjectId, reason: "goal_decision" }).entry);
     item.state.entryId = created.entry_id;
     return created.entry_id;
@@ -243,6 +247,9 @@ test("RAC-848 S-88 a scene callback writes only after its own beforeEffect retur
   writeRefused(ledgerOutcome, "the ledger cannot be changed before beforeEffect");
   assert.equal(env.edge(open, "skipped-wait-ledger"), undefined);
   assert.equal(env.noted(open, "skipped-wait-ledger"), false);
+  const databaseOutcome = await runScene(env, open, "no-before-database", "skipped-wait-database");
+  writeRefused(databaseOutcome, "the plugin's own database cannot be written before beforeEffect");
+  assert.equal(env.noted(open, "skipped-wait-database"), false);
   assert.equal(await runScene(env, open, "write", "skipped-wait"), "ran");
   assert.deepEqual(env.disposition(open, entryId), { project_id: DEMO_PROJECT_ID, status: "done" }, "the same entry after beforeEffect");
   assert.equal(await runScene(env, open, "ledger", "skipped-wait-ledger"), "ran");

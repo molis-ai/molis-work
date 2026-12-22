@@ -141,7 +141,7 @@ export function createJellyContentHandlers(stores: JellyStores, ui: JellyRefresh
       return { title: jellyNoteTitle(note), body: note.body, source: "Jelly" };
     }),
     // One delivery is one note: a retried handoff finds the note it made the first time.
-    receive: ({ title: noteTitle, body, url, source, request_id }, caller) => stores.write(caller, store => {
+    receive: ({ title: noteTitle, body, url, source, request_id }) => stores.write(store => {
       const noteId = `note-${createHash("sha256").update(request_id).digest("hex").slice(0, 32)}`;
       const existing = store.get("note", noteId);
       if (existing) return { note: existing, created: false };
@@ -239,7 +239,7 @@ const newEntryBase = (input: { id?: string; title: string; kind?: "task" | "even
   start_date: input.start_date, end_date: input.end_date ?? input.start_date, start_time: input.start_time ?? null, end_time: input.end_time ?? null, reminder_minutes: input.reminder_minutes ?? null,
   time_zone: input.time_zone === undefined ? homeZone() : input.time_zone, revision: 1, created_at: now, updated_at: now,
 });
-type WriteRunner = <T>(caller: Parameters<JellyStores["write"]>[0], run: (store: JellyStore, now: string) => T) => Promise<T>;
+type WriteRunner = <T>(run: (store: JellyStore, now: string) => T) => Promise<T>;
 
 function applySeriesChange(store: JellyStore, input: { id: string; original_date: string; scope: "onlyThis" | "thisAndFuture" | "all" }, patch: JellySeriesPatch | null, now: string) {
   const before = store.require("series", input.id);
@@ -315,30 +315,30 @@ function createReadHandlers(stores: JellyStores): ActionHandlerBinding[] {
 
 function createCalendarWriteHandlers(ui: JellyRefreshUi, write: WriteRunner): ActionHandlerBinding[] {
   return [
-    bindActionHandler(jellyActions.createItem, ({ item: input }, caller) => write(caller, (store, now) => {
+    bindActionHandler(jellyActions.createItem, ({ item: input }) => write((store, now) => {
       const created = store.insert("item", { ...newEntryBase(input, now), completed_at: input.completed ? now : null });
       return { item: created, creation_token: store.keepItemCreation(created) };
     })),
-    bindActionHandler(jellyActions.updateItem, (input, caller) => write(caller, (store, now) => {
+    bindActionHandler(jellyActions.updateItem, (input) => write((store, now) => {
       const before = store.require("item", input.id);
       const { completed, time_zone = before.time_zone } = input.patch, fields = pickOccurrence(input.patch);
       const updated: JellyItem = { ...before, ...fields, ...shiftEnd(before, fields), title: fields.title ?? before.title.trim(), time_zone,
         completed_at: completed === undefined ? before.completed_at : completed ? before.completed_at ?? now : null, revision: before.revision + 1, updated_at: now };
       return { item: store.replace("item", updated, before.revision) };
     })),
-    bindActionHandler(jellyActions.discardItem, (input, caller) => write(caller, store => {
+    bindActionHandler(jellyActions.discardItem, (input) => write(store => {
       store.discardItem(input.id, input.creation_token);
       return { ok: true as const };
     })),
-    bindActionHandler(jellyActions.deleteItem, (input, caller) => write(caller, store => {
+    bindActionHandler(jellyActions.deleteItem, (input) => write(store => {
       const before = store.require("item", input.id);
       store.delete("item", before.id, before.revision);
       return { restore: { items: [before] } };
     })),
-    bindActionHandler(jellyActions.createSeries, ({ series: input }, caller) => write(caller, (store, now) => ({
+    bindActionHandler(jellyActions.createSeries, ({ series: input }) => write((store, now) => ({
       series: store.insert("series", { ...newEntryBase({ ...input, time_zone: input.time_zone ?? null }, now), rule: input.rule, exceptions: {}, completions: {} }),
     }))),
-    bindActionHandler(jellyActions.updateSeries, (input, caller) => write(caller, (store, now) => {
+    bindActionHandler(jellyActions.updateSeries, (input, caller) => write((store, now) => {
       const { change } = applySeriesChange(store, input, input.patch, now);
       if (change.created) store.insert("series", change.created);
       const next = change.created ?? change.series;
@@ -351,8 +351,8 @@ function createCalendarWriteHandlers(ui: JellyRefreshUi, write: WriteRunner): Ac
       ui.invalidate({ topics: calendarTopics, subjects });
       return result;
     })),
-    bindActionHandler(jellyActions.changeEntries, (input, caller) => write(caller, (store, now) => changeEntries(store, input, now))),
-    bindActionHandler(jellyActions.deleteSeries, (input, caller) => write(caller, (store, now) => {
+    bindActionHandler(jellyActions.changeEntries, (input) => write((store, now) => changeEntries(store, input, now))),
+    bindActionHandler(jellyActions.deleteSeries, (input) => write((store, now) => {
       const { before, change } = applySeriesChange(store, input, null, now);
       return { series: change.series, restore: { series: [before], ...(change.series ? { modified: [undoGuard("series", change.series)] } : {}) } };
     })),
@@ -361,7 +361,7 @@ function createCalendarWriteHandlers(ui: JellyRefreshUi, write: WriteRunner): Ac
 
 function createCategoryNoteHandlers(ui: JellyRefreshUi, write: WriteRunner): ActionHandlerBinding[] {
   return [
-    bindActionHandler(jellyActions.saveCategory, (input, caller) => write(caller, store => {
+    bindActionHandler(jellyActions.saveCategory, (input) => write(store => {
       const categories = store.categories(), before = input.id ? categories.find(category => category.id === input.id) : undefined;
       const name = input.name?.trim();
       jellyAssert(!name || !categories.some(category => category.id !== input.id && category.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase()), "jelly.error.category-name-taken");
@@ -375,7 +375,7 @@ function createCategoryNoteHandlers(ui: JellyRefreshUi, write: WriteRunner): Act
         : stale ? mergeLine({ base: input.read_name?.trim(), mine: name, theirs: before.name }) : { text: name, other: null };
       return { category: store.replace("category", { ...before, name: named.text, other_name: named.other, color: input.color ?? before.color, sort_index: input.sort_index ?? before.sort_index, revision: before.revision + 1 }, before.revision) };
     })),
-    bindActionHandler(jellyActions.deleteCategory, (input, caller) => write(caller, (store, now) => {
+    bindActionHandler(jellyActions.deleteCategory, (input, caller) => write((store, now) => {
       jellyAssert(input.id !== JELLY_UNCATEGORIZED_ID, "jelly.error.uncategorized-delete");
       const before = store.require("category", input.id);
       const items = store.itemsInCategory(before.id);
@@ -392,7 +392,7 @@ function createCategoryNoteHandlers(ui: JellyRefreshUi, write: WriteRunner): Act
       if (!caller.signal?.aborted) invalidateRows(ui, result.restore);
       return result;
     })),
-    bindActionHandler(jellyActions.saveNote, (input, caller) => write(caller, (store, now) => {
+    bindActionHandler(jellyActions.saveNote, (input) => write((store, now) => {
       const before = input.id ? store.get("note", input.id) : null;
       if (!before) {
         jellyAssert(!input.read_revision, "jelly.error.note-gone-elsewhere", jellyErrors.not_found);
@@ -407,12 +407,12 @@ function createCategoryNoteHandlers(ui: JellyRefreshUi, write: WriteRunner): Act
       return { note: store.replace("note", { ...before, title: mergedTitle.text, other_title: mergedTitle.other, body: body.text, body_marks: liveMarks(body.text, [...before.body_marks, ...body.marks]),
         day: input.day !== undefined ? input.day : before.day, revision: before.revision + 1, updated_at: now }, before.revision) };
     })),
-    bindActionHandler(jellyActions.deleteNote, (input, caller) => write(caller, store => {
+    bindActionHandler(jellyActions.deleteNote, (input) => write(store => {
       const before = store.require("note", input.id);
       store.delete("note", before.id, before.revision);
       return { restore: { notes: [before] } };
     })),
-    bindActionHandler(jellyActions.restore, ({ rows }, caller) => write(caller, store => {
+    bindActionHandler(jellyActions.restore, ({ rows }, caller) => write(store => {
       // Each row goes back only if it is gone or still exactly as the removing command left it (one revision on); any other row stays as it is now and is named in `skipped`.
       const skipped: string[] = [];
       const guards = new Map(rows.modified?.map(guard => [guard.kind + "/" + guard.id, guard.digest]));
@@ -448,10 +448,7 @@ function createCategoryNoteHandlers(ui: JellyRefreshUi, write: WriteRunner): Act
 }
 
 export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshUi): ActionHandlerBinding[] {
-  const write: WriteRunner = (caller, run) => {
-    caller.signal?.throwIfAborted();
-    return stores.write(caller, store => run(store, new Date().toISOString()));
-  };
+  const write: WriteRunner = run => stores.write(store => run(store, new Date().toISOString()));
   return [
     ...createReadHandlers(stores),
     ...createCalendarWriteHandlers(ui, write),

@@ -202,8 +202,20 @@ export interface PluginDatabase extends PluginDatabaseReader {
   readonly approvalHistory?: {
     read(id: string): ProjectTrustedDecision | null;
   };
-  /** Wait for current action authority, then run one synchronous transaction. Async bodies are rejected and rolled back. */
-  transaction<T>(beforeEffect: () => Promise<void>, write: (transaction: PluginDatabaseTransaction) => T): Promise<T>;
+  /**
+   * Runs `write` as one synchronous transaction; an async body is refused and rolled back. The platform rechecks the action or page
+   * request this runs for before it begins, before every statement and before it commits, so a plugin passes nothing for that.
+   */
+  transaction<T>(write: (transaction: PluginDatabaseTransaction) => T, options?: PluginWriteOptions): Promise<T>;
+}
+
+export interface PluginWriteOptions {
+  /**
+   * Awaited after the platform's own recheck and before the transaction begins: for authority the platform cannot see from where the write
+   * runs. A writable scene callback passes its `beforeEffect` (it is refused without it), an event or a start its own, and a write
+   * several calls share the check of the one it is for.
+   */
+  readonly before?: () => Promise<void>;
 }
 
 /**

@@ -177,6 +177,8 @@ test("119-2: words in hand are added to an object found by name, at its end; one
   const { directory, actions, added } = notebook(), at = focus("p1"), context = { actions, signal: live };
   const { targets } = await findTargets({ focus: at, query: "周报" }, directory, actions);
   assert.deepEqual(targets.map(item => [item.subject.id, item.verb]), [["d1", "追加到文档"]], "only kinds an action takes, and never the page the words are on");
+  const building = { ...actions, invoke: async () => ({ status: "indexing", candidates: [] }) };
+  assert.deepEqual(await findTargets({ focus: at, query: "周报" }, directory, building), { indexing: true, targets: [] }, "not looked through yet is not the same as not found");
   const body = { focus: at, target: targets[0]!.subject, action: targets[0]!.action };
   await assert.rejects(putInto(OWNER, body, directory, async () => [false], context), { code: "contextual.reference_unavailable" });
   await assert.rejects(putInto(OWNER, body, directory, undefined, context), { code: "contextual.reference_unavailable" }, "without the check nothing runs");

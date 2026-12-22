@@ -294,14 +294,15 @@ const findable = (views: readonly ActionView[], focus: SurfaceFocus) => views.fi
   && (!action.attach.places || action.attach.places.includes(focus.place ?? "main")));
 
 /** `POST /api/contextual/find`: the objects by that name the words in hand can be added to, from the system search the person already uses. */
-export async function findTargets(body: Record<string, unknown>, views: readonly ActionView[], actions: ContextualDirectory): Promise<{ targets: ContextualTarget[] }> {
+export async function findTargets(body: Record<string, unknown>, views: readonly ActionView[], actions: ContextualDirectory): Promise<{ targets: ContextualTarget[]; indexing?: true }> {
   const { focus } = readJudgeRequest(body, kindOwners(views)), takers = findable(views, focus);
   const search = views.find(view => view.capability_id === searchActions.references.capability_id && view.availability.available);
   if (!takers.length || !search) return { targets: [] };
   const kinds = [...new Set(takers.map(view => view.action.attach!.item_kind))];
-  const { candidates } = await actions.invoke({ capability_id: search.capability_id, provider_id: search.provider.provider_id },
+  const { candidates, status } = await actions.invoke({ capability_id: search.capability_id, provider_id: search.provider.provider_id },
     { kinds, query: readString(body.query, "query") }) as SearchReferencesResponse;
-  return { targets: candidates.flatMap(item => takers.filter(view => view.action.attach!.item_kind === item.kind && item.id !== focus.object.id).map(view => ({
+  // Not found and not looked through yet are different answers.
+  return { ...(status === "indexing" ? { indexing: true as const } : {}), targets: candidates.flatMap(item => takers.filter(view => view.action.attach!.item_kind === item.kind && item.id !== focus.object.id).map(view => ({
     subject: { kind: item.kind, id: item.id }, title: item.label, plugin_title: item.plugin_title, verb: view.action.attach!.verb,
     action: { capability_id: view.capability_id, provider_id: view.provider.provider_id } }))) };
 }

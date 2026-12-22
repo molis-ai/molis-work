@@ -77,6 +77,7 @@ export type DraftAsk = { request_id: string; as_written?: boolean; complete?: bo
 export interface Destination { key: string; title: string; plugin_title: string; plugin_id?: string; multiple?: true }
 export type Drafted = ContextualDraft & { items?: ContextualDraft[]; destinations?: Destination[] };
 export interface MadeOne { subject?: ActionSubject; undo_token?: string; error?: string }
+export interface Found { targets: readonly Target[]; indexing?: boolean }
 export interface Target { subject: ActionSubject; title: string; plugin_title: string; verb: string; action: { capability_id: string; provider_id: string } }
 type Created = { created: boolean; draft: ContextualDraft; subject?: ActionSubject; undo_token?: string };
 
@@ -106,10 +107,10 @@ export function createContextApi(route: (path: string) => string) {
     draft: (body: DraftAsk, signal: AbortSignal) => post<Drafted>("/api/contextual/draft", body, signal),
     make: (draft: Pick<ContextualDraft, "action" | "intake_id">, inputs: readonly object[]) =>
       post<{ made: MadeOne[] }>("/api/contextual/make", { action: draft.action, intake_id: draft.intake_id, inputs }),
-    find: (focus: SurfaceFocus, query: string, signal: AbortSignal) => post<{ targets: Target[] }>("/api/contextual/find", { focus, query }, signal),
+    find: (focus: SurfaceFocus, query: string, signal: AbortSignal) => post<Found>("/api/contextual/find", { focus, query }, signal),
     references: (kinds: readonly string[], query: string, signal: AbortSignal) =>
-      post<SearchReferencesResponse>("/api/search/references", { kinds, query }, signal).then(({ candidates }): Target[] => candidates.map(({ kind, id, label, plugin_title }) => ({
-        subject: { kind, id }, title: label, plugin_title, verb: "", action: { capability_id: "", provider_id: "" } }))),
+      post<SearchReferencesResponse>("/api/search/references", { kinds, query }, signal).then(({ candidates, status }): Found => ({ indexing: status === "indexing", targets: candidates.map(({ kind, id, label, plugin_title }) => ({
+        subject: { kind, id }, title: label, plugin_title, verb: "", action: { capability_id: "", provider_id: "" } })) })),
     put: (focus: SurfaceFocus, target: Target) => post<MadeOne>("/api/contextual/put", { focus, target: target.subject, action: target.action }),
     undo: (undo_token: string) => post("/api/contextual/undo", { undo_token }),
     dismissUndo: (undo_token: string) => molisWorkRequest(route("/api/contextual/undo"), {

@@ -5839,6 +5839,7 @@
     "workbench.make.find": "打名字，找要挂到哪里",
     "workbench.make.find-hint": "放到它的末尾，原有内容不动。",
     "workbench.make.find-none": "没找到这个名字",
+    "workbench.make.find-indexing": "搜索还在整理，找到就列出来",
     "workbench.make.first-stays": "原来那条后来改过，还留着",
     "workbench.make.not-made": "没建成：{what}",
     "workbench.make.pick": "选一个",

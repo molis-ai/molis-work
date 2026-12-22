@@ -6113,6 +6113,7 @@
     "workbench.make.find": "Type a name to add this to",
     "workbench.make.find-hint": "It goes at the end. What's there stays.",
     "workbench.make.find-none": "Nothing by that name",
+    "workbench.make.find-indexing": "Search is still being built. Matches will appear here",
     "workbench.make.first-stays": "The first one was changed since, so it stays",
     "workbench.make.not-made": "Not created: {what}",
     "workbench.make.pick": "Choose",

@@ -3,7 +3,7 @@ import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml, icon, renderButton, renderSpinner, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readClientPluginDirectory, readClientPluginTitles } from "../../client-directory.js";
 import { enablePlugin, spacePlugins } from "../browser-utils.js";
-import { newRequestId, type Destination, type DraftAsk, type Drafted, type Target } from "./api.js";
+import { newRequestId, type Destination, type DraftAsk, type Drafted, type Found, type Target } from "./api.js";
 import type { MakeRequest, MadeReport, Wrote } from "./make-loader.js";
 import { MAKE_STYLES } from "./make-styles.js";
 
@@ -16,7 +16,7 @@ import { MAKE_STYLES } from "./make-styles.js";
 /** One thing about to be made: its draft, what the fields hold now, and which of them the person wrote in. `sent` is the input last tried. */
 interface Row { draft: ContextualDraft; values: Record<string, string>; touched: Set<string>; names: Record<string, string>; keep: boolean; error?: string; sent?: string }
 /** Looking an object up by name, to add the words to or to fill a field with. */
-interface Seek { readonly label: string; readonly hint: string; query: string; found?: readonly Target[]; ask(query: string, signal: AbortSignal): Promise<readonly Target[]>; take(target: Target): void }
+interface Seek { readonly label: string; readonly hint: string; query: string; found?: Found; ask(query: string, signal: AbortSignal): Promise<Found>; take(target: Target): void }
 
 /** Called, it gives escaped HTML; `text` gives the words themselves. */
 const uiText = globalThis.t;
@@ -234,10 +234,14 @@ function open(request: MakeRequest): void {
     if (!now) return;
     now.query = query;
     if (!query.trim()) { now.found = undefined; failure = ""; list(); return; }
-    findTimer = setTimeout(() => {
-      const turn = finding = new AbortController(), current = () => seek === now && !turn.signal.aborted && !signal.aborted;
-      now.ask(query.trim(), turn.signal).then(found => { if (current()) { now.found = found; failure = ""; list(); } }, error => { if (current()) { say(error); list(); } });
-    }, 180);
+    const turn = finding = new AbortController(), current = () => seek === now && !turn.signal.aborted && !signal.aborted;
+    const search = () => void now.ask(query.trim(), turn.signal).then(found => {
+      if (!current()) return;
+      now.found = found; failure = ""; list();
+      // The project's search is still being built: the same name is looked for again until it can answer.
+      if (found.indexing && !found.targets.length) findTimer = setTimeout(search, 1_000);
+    }, error => { if (current()) { say(error); list(); } });
+    findTimer = setTimeout(search, 180);
   }
   function look(next: Seek) {
     seek = next; failure = ""; draw();
@@ -355,8 +359,8 @@ function open(request: MakeRequest): void {
     const box = panel.querySelector("[data-make-targets]");
     if (!box || !seek) return;
     const { found, query, hint } = seek;
-    box.innerHTML = failure ? note(escapeHtml(failure), "error") : !query.trim() ? hint && note(escapeHtml(hint)) : !found ? "" : found.length ? found.map((target, at) =>
-      `<button class="mw-menu__item" type="button" data-make="take" data-at="${at}"><span>${escapeHtml(target.title)}</span><small>${escapeHtml(target.plugin_title)}</small></button>`).join("") : note(uiText("workbench.make.find-none"));
+    box.innerHTML = failure ? note(escapeHtml(failure), "error") : !query.trim() ? hint && note(escapeHtml(hint)) : !found ? "" : found.targets.length ? found.targets.map((target, at) =>
+      `<button class="mw-menu__item" type="button" data-make="take" data-at="${at}"><span>${escapeHtml(target.title)}</span><small>${escapeHtml(target.plugin_title)}</small></button>`).join("") : note(found.indexing ? uiText("workbench.make.find-indexing") : uiText("workbench.make.find-none"));
   }
 
   const ime = createImeGuard();
@@ -422,11 +426,11 @@ function open(request: MakeRequest): void {
     split: () => { several = true; void draft(); },
     one: () => { several = false; void draft(); },
     attach: () => look({ label: uiText.text("workbench.make.find"), hint: uiText.text("workbench.make.find-hint"), query: "",
-      ask: (query, stop) => api.find(focus!, query, stop).then(out => out.targets), take: target => void put(target) }),
+      ask: (query, stop) => api.find(focus!, query, stop), take: target => void put(target) }),
     pick: control => { const at = Number(control.dataset.row), item = rows[at]?.draft.form.find(entry => entry.field === control.dataset.field); if (item) pick(at, item); },
     back: () => { seek = undefined; failure = ""; draw(); aim(); },
     to: control => go(control.dataset.key!),
-    take: control => { const target = seek?.found?.[Number(control.dataset.at)]; if (target) seek!.take(target); },
+    take: control => { const target = seek?.found?.targets[Number(control.dataset.at)]; if (target) seek!.take(target); },
     models: () => { close(false); document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href: "/settings/models" } })); },
     "turn-on": () => void turnOn(),
   };

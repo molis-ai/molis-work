@@ -209,13 +209,20 @@ export const JELLY_STYLES = `
   .jelly-kinds { align-self: flex-start; }
   .jelly-line { display: flex; align-items: center; gap: 8px; min-height: 32px; color: var(--ink); font-size: 13px; cursor: pointer; > svg { color: var(--muted); } }
   .jelly-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px; }
-  :is(.jelly-grid label, .jelly-until, .jelly-field) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; color: var(--ink-soft); font-size: 12px; .mw-input { width: 100%; min-width: 0; } }
-  .jelly-weekdays { display: flex; gap: 4px; flex-wrap: wrap; }
-  .jelly-wd-pick {
-    width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--control-fill); color: var(--ink-soft); font: inherit; font-size: 12px; cursor: pointer;
-    &:hover { color: var(--ink); } &[aria-pressed="true"] { background: var(--action); color: var(--action-ink); }
+  :is(.jelly-grid label, .jelly-field) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; color: var(--ink-soft); font-size: 12px; .mw-input { width: 100%; min-width: 0; } }
+  .jelly-repeat { width: 100%; padding: 0; border: 0; border-radius: var(--r-row, 8px); background: transparent; font: inherit; font-size: 13px; text-align: start; &:hover .jelly-rule { color: var(--ink); } }
+  .jelly-rule { flex: 1; min-width: 0; color: var(--ink); text-align: end; &[data-none] { color: var(--muted); } }
+  .jelly-choices { display: grid; gap: 6px; }
+  .jelly-choice {
+    display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--r-control); background: var(--surface-soft); color: var(--ink); font: inherit; font-size: 13px; text-align: start; cursor: pointer;
+    > span { flex: 1; min-width: 0; } small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; } &:hover { background: var(--nav-hover); }
   }
-  .jelly-scope { display: grid; gap: 6px; margin: 0; padding: 12px; border: 0; border-radius: var(--r-card); background: var(--surface-soft); font-size: 13px; legend { float: left; margin-bottom: 4px; font-weight: 500; } label { display: flex; align-items: center; gap: 8px; cursor: pointer; } }
+  .jelly-listing { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; .jelly-main { flex: 1; } .mw-selection-bar { width: 100%; max-width: var(--measure-form, 760px); margin-inline: auto; } }
+  .jelly-pick { flex: none; width: 16px; height: 16px; margin: 0; opacity: 0; :is(.jelly-row:hover, .jelly-row:focus-within, [aria-selected="true"], [data-picking]) > &, [data-picking] & { opacity: 1; } }
+  /* While rows are being picked, the box to tick off steps aside: two empty boxes in a row read as one question twice. */
+  [data-picking] .jelly-check[aria-checked="false"] { visibility: hidden; }
+  .jelly-row[role="option"] { cursor: pointer; &[aria-selected="true"] { background: var(--nav-active); } }
+  .jelly-batch-move { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-soft); font-size: 12px; white-space: nowrap; }
   .jelly-form-error { flex: none; margin: 0; padding: 8px 24px 0; color: var(--red); font-size: 12px; }
   .jelly-cats { flex: 1; min-height: 0; align-content: start; list-style: none; margin: 0; padding: 8px 24px; display: grid; gap: 12px; overflow: auto; }
   .jelly-cat-row, .jelly-cat-new { display: flex; align-items: center; gap: 8px; }
@@ -228,7 +235,7 @@ export const JELLY_STYLES = `
     &::after { content: ""; position: absolute; inset: -8px -3px; }
     &[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--jelly-c); }
   }
-  .jelly-ask form { display: flex; flex-direction: column; gap: 16px; padding: 24px; } .jelly-ask p { margin: 0; font-size: 13px; line-height: 1.6; } .jelly-ask-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .jelly-ask form { display: flex; flex-direction: column; gap: 16px; padding: 24px; } .jelly-ask h2 { margin: 0; font-size: 16px; font-weight: var(--weight-title, 600); } .jelly-ask p { margin: 0; font-size: 13px; line-height: 1.6; } .jelly-ask-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
   /* By the pane's width, not the window's: Jelly beside another page is as narrow as it is on a phone. */
   @container plugin-stage (min-width: 721px) { .jelly-narrow { display: none; } }

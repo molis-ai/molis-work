@@ -22,7 +22,7 @@ import {
 } from "./tool-fetcher.js";
 
 /** The sentences a lookup answers the model with. The caller owns their text (its registered prompts) and is told of each one used. */
-export type SymbolWord = "path" | "outside" | "noFile" | "name" | "size" | "noServer" | "missing" | "failed" | "closed"
+export type SymbolWord = "path" | "outside" | "noFile" | "size" | "noServer" | "missing" | "failed" | "closed"
   | "list" | "locations" | "none" | "external" | "unknown" | "invalidPage";
 
 /** Says one sentence, with the limit it names when it names one. */
@@ -72,9 +72,7 @@ export const BUILTIN_LANGUAGE_SERVERS: readonly LanguageServerSpec[] = [
   { command: "gopls", extensions: [".go"], languageId: "go" },
 ];
 
-const MAX_EXTENSIONS = 16;
 const MAX_TEXT_CHARS = 2_000_000;
-const MAX_SYMBOL_CHARS = 200;
 // A round reads a bounded number of files: handing the model an unbounded cache would hold whole trees in memory.
 const MAX_OPEN_DOCUMENTS = 64;
 
@@ -106,13 +104,12 @@ export function languageServerSettings(value: unknown): LanguageServerSettings {
 export function languageServersFrom(value: unknown): readonly LanguageServerSpec[] {
   const input = value as { readonly servers?: unknown };
   if (input === null || typeof input !== "object" || !Array.isArray(input.servers)) throw new Error("language-servers.json must be an object with a servers list");
-  if (input.servers.length > 32) throw new Error("language-servers.json lists more than 32 servers");
   return input.servers.map((entry, index) => {
     const server = entry as Partial<LanguageServerSpec>;
     const where = `language-servers.json servers[${index}]`;
     if (typeof server.command !== "string" || server.command.length === 0 || server.command.includes("\u0000")) throw new Error(`${where}.command must be a non-empty program`);
     const extensions = server.extensions;
-    if (!Array.isArray(extensions) || extensions.length === 0 || extensions.length > MAX_EXTENSIONS ||
+    if (!Array.isArray(extensions) || extensions.length === 0 ||
       extensions.some((one) => typeof one !== "string" || !/^\.[A-Za-z0-9]+$/.test(one))) {
       throw new Error(`${where}.extensions must list at least one extension such as ".ts"`);
     }
@@ -464,7 +461,6 @@ export function createCodeIntelligence(input: {
     const requested = typeof call.args.path === "string" && call.args.path.length > 0 ? call.args.path : undefined;
     if (requested === undefined) throw new Error(say("path"));
     const symbol = typeof call.args.symbol === "string" && call.args.symbol.trim().length > 0 ? call.args.symbol.trim() : undefined;
-    if (symbol !== undefined && symbol.length > MAX_SYMBOL_CHARS) throw new Error(say("name", { limit: MAX_SYMBOL_CHARS }));
     const realRoot = await realpath(path.resolve(input.rootPath)).catch(() => { throw new Error(say("noFile")); });
     if (input.protectedPath(requested)) throw new Error(say("outside"));
     const absolute = await insideRoot(realRoot, path.resolve(input.rootPath, requested), say, input.protectedPath);

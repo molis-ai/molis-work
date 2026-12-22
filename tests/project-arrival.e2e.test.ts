@@ -671,7 +671,6 @@ test("a Home with no project opens on the personal space and offers to begin the
   await assertLayoutClean(evaluate, "an empty Home at 1440");
   await navigate(() => click("#chooser-detail .brief-none__actions a:last-child"));
   assert.equal(await evaluate("location.pathname"), "/onboarding");
-  assert.equal(await evaluate("new URLSearchParams(location.search).get('start')"), "blank");
   assert.equal(await evaluate("document.body.dataset.onboardingMode"), "new_project");
 });
 

@@ -3,7 +3,6 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import type { Route } from "./dom.js";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { GOAL_CONCERN_CITED_SUBJECT_LIMIT } from "../contract/goal-event-state.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { historyStatusLabel, historyTypeLabel, isHistoryType } from "../event-history-keys.js";
@@ -171,7 +170,6 @@ export function mountConcernReferences(pane: HTMLElement, host: Host, signal: Ab
       button.textContent = candidate.label;
       button.addEventListener("click", () => {
         const status = picker.querySelector<HTMLElement>("[data-reference-status]")!;
-        if (selected.children.length >= GOAL_CONCERN_CITED_SUBJECT_LIMIT) { status.textContent = globalThis.t.text("goals.references.limit"); return; }
         const row = document.createElement("div"); row.className = "mw-item"; row.dataset.citedSelection = "";
         row.dataset.kind = candidate.kind; row.dataset.id = candidate.id;
         const label = document.createElement("span"); label.textContent = candidate.label;

@@ -126,7 +126,7 @@ Since batch 113 (`113-4 ②`), every stateful built-in plugin and every third-pa
 - **Feed** (`plugins/native/feed/src/manifest.ts`): `feed_out_rules`, `feed_items`, `feed_materials`, `feed_item_events`, `feed_sources`, `source_events`, `signals`, `signal_revisions`, `signal_events`, `listener_instances`, `listener_deliveries`, `feed_source_runs` and `molis_overview_rows`, `molis_attention_entries`.
 - **Goals** (`plugins/native/goals/src/project-database.ts`): `boards`, `goals`, `acceptance_criteria`, `goal_relations`, `goal_trash_records`, `goal_trash_relation_records`, `input_bindings`, `goal_requirement_links`, `goal_event_*`, `goal_tree_*` and `molis_attention_entries`.
 - **Inbox** (`plugins/native/inbox/src/scenes.ts`): `inbox_scene_bindings`.
-- **Schedule** (`plugins/native/schedule/src/database.ts`): `schedule_jobs`, `schedule_wakeups`, `schedule_action_bindings`, `schedule_conversation_tasks`, `schedule_conversation_turns`, `schedule_plugin_reminders`, `schedule_operations`, `schedule_operation_occurrences`, `schedule_pending_notifications` and `molis_overview_rows`.
+- **Schedule** (`plugins/native/schedule/src/database.ts`): `schedule_tasks`, `schedule_operations`, `schedule_runs`, `schedule_pending_notifications` and `molis_overview_rows`. The times are entries of the Home's due registry, and a conversation a time opened is the assistant's.
 - And the other plugins with their own plugin databases, such as Dataset, Form, Pages, PPT, Lingguang, Todo, Issues, Risk, Coding, Workflows, Images and Cognia.
 
 ### 4.3 Sessions (taken offline, not registered in the current Home)

@@ -20,7 +20,8 @@ test("a plugin's place for a sentence is its entry that keeps one at once and ca
   };
   assert.equal(placeOf(entry({ intake_id: "blank", accepts: [] }), entry({ intake_id: "line" }), entry({ intake_id: "second" })), "line", "the first that takes text, by its own id");
   assert.equal(placeOf(entry({ intake_id: "line", places: ["side", "main"] })), "line");
-  for (const refused of [entry({ intake_id: "line" }, false), entry({ intake_id: "line", effect: "proposes" }), entry({ intake_id: "line", multiple: true }), entry({ intake_id: "line", accepts: [{ kind: "notification" }] }),
+  assert.equal(placeOf(entry({ intake_id: "line", multiple: true })), "line", "one that can also take several still takes one line");
+  for (const refused of [entry({ intake_id: "line" }, false), entry({ intake_id: "line", effect: "proposes" }), entry({ intake_id: "line", accepts: [{ kind: "notification" }] }),
     entry({ intake_id: "line", prepare: undefined }), entry({ intake_id: "line", places: ["side", "assistant"] })]) {
     assert.equal(placeOf(refused), undefined);
     assert.equal(placeOf(refused, entry({ intake_id: "second" })), "second", "one that cannot is passed over");

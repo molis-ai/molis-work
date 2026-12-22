@@ -29,7 +29,7 @@ import { createFeedWriter } from "./runtime-writes.js";
 import { createFeedSourceHandlers, feedSourceActions } from "./source-actions.js";
 import { feedSourceCatalog, FeedSourceService } from "./source-service.js";
 import { createFeedSourceSyncLease } from "./source-sync-support.js";
-import { FEED_PROJECT_ACTIONS, FEED_WAKE_OBJECT, GOAL_CONTRACT, SELF_COMMITTING, syncFeedDue, WAKE, wakeTimeForInput } from "./runtime-actions.js";
+import { dueSourceId, FEED_PROJECT_ACTIONS, GOAL_CONTRACT, SELF_COMMITTING, syncFeedDue } from "./runtime-actions.js";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { feedUiContribution } from "./ui.js";
 import { authorizeRuntimeSource, createRuntimeConnectorSync, releaseRuntimeAccount, runtimeConnectorStatus } from "./runtime-connector.js";
@@ -141,8 +141,7 @@ export function createFeedPlugin(): PluginDefinition {
       return createRuntimeConnectorSync({ feed, projectId, sql: ports.sql, signals: signals.commands, services: { connections, connector }, commit: operation => commitSource(caller, operation),
         acquireSync: lease, appendEvent });
     };
-    const sourceHandlers = createFeedSourceHandlers(projectId, { feed: () => feed, sources: sourcesFor, connectorSync, accountSources: connector, wake: WAKE,
-      wakeAt: input => wakeTimeForInput(input), afterWake: async () => { syncDue(); } });
+    const sourceHandlers = createFeedSourceHandlers(projectId, { feed: () => feed, sources: sourcesFor, connectorSync, accountSources: connector, afterWake: syncDue });
     // The Goal is read as the caller before its linked material is, so the material of a Goal the caller cannot read is not given.
     const linkedContext = async (input: LinkedContextInput, caller: ActionExecutionContext) => {
       const actions = services?.actions;
@@ -221,7 +220,7 @@ export function createFeedPlugin(): PluginDefinition {
           by_person: caller.direct_person_entry === true }, input) : undefined,
         promoteAvailable: delegation ? async () => promoteOffered(await delegation.discover()) : undefined }),
     ];
-    const declared = new Set(FEED_PROJECT_ACTIONS.map(idOf)), own = new Set([...SELF_COMMITTING, WAKE].map(idOf));
+    const declared = new Set(FEED_PROJECT_ACTIONS.map(idOf)), own = new Set([...SELF_COMMITTING].map(idOf));
     const mine = bindings.filter(binding => declared.has(idOf(binding)));
     syncDue();
     // What no call sets right: the evidence ledger names every body the library keeps, and an account source follows its account. An event
@@ -251,11 +250,9 @@ export function createFeedPlugin(): PluginDefinition {
       action_scenes: [sceneRuntime.handler],
       routes,
       onDue: async (entry, delivery) => {
-        if (entry.source === "plugin" && entry.entry_key === FEED_WAKE_OBJECT && person) {
-          await person.invoke(WAKE, {
-            job_id: `due:${FEED_WAKE_OBJECT}`, plugin_id: feedManifest.plugin_uuid, capability_id: WAKE.capability_id,
-            object_ref: FEED_WAKE_OBJECT, due_at: entry.due_at,
-          }, { signal: delivery.signal, beforeEffect: async () => delivery.beforeEffect(), assert_authority_current: () => delivery.beforeEffect() });
+        const source_id = entry.source === "plugin" ? dueSourceId(entry.entry_key) : null;
+        if (source_id !== null && person) {
+          await person.invoke(feedSourceActions.wake, { source_id, due_at: entry.due_at }, { signal: delivery.signal, beforeEffect: async () => delivery.beforeEffect(), assert_authority_current: () => delivery.beforeEffect() });
         }
         return {};
       },

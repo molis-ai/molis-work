@@ -25,9 +25,12 @@ test("W3-02-G1-05 Inbox refuses a Goal decision handover without changing the at
   const entry = { entry_id: "decision-1", owner_plugin_uuid: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", subject_type: "goal_decision" as const, subject_id: "goal-1", reason: "goal_decision" as const,
     status: "open" as const, detail: {}, revision: 1, incarnation: "incarnation-1", created_at: "2026-10-12T00:00:00Z", updated_at: "2026-10-12T00:00:00Z", completed_at: null };
   const before = structuredClone(entry), effects: string[] = [];
+  const withoutFeed = { available: false as const, code: "actions.dependency_missing", reason: "Feed is off", text_key: "common.error.unavailable" };
   const unexpected = (): never => { effects.push("unexpected write or Feed access"); throw new Error("a Goal decision has no Feed handover body"); };
   const handlers = createInboxContentHandlers({ entries: () => [entry], entry: () => entry, briefs: async () => ({ items: new Map(), sources: new Map() }),
-    readFeed: async () => unexpected(), receiveFeed: async () => unexpected(), admit: async () => unexpected() });
+    readFeed: async () => unexpected(), receiveFeed: async () => unexpected(), receiveAvailability: () => withoutFeed, admit: async () => unexpected() });
+  // 119-2: what is put in is kept by Feed; without it 「放进 Inbox」 says so before anyone chooses it.
+  assert.deepEqual(handlers.find(handler => handler.capability_id === "inbox.capture")!.availability!({} as ActionCallContext), withoutFeed);
   const definitions = Object.values(inboxContentActions), service = new ActionService();
   const dispose = service.registerProvider({ provider: { provider_id: inboxManifest.plugin_uuid, plugin_id: inboxManifest.plugin_uuid,
     project_id: "board", title: "Inbox", kind: "plugin" }, definitions,

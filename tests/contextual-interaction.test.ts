@@ -22,7 +22,7 @@ import { assertActionInput, subjectOfferChoiceKey } from "@molis-ai/molis-work-k
 import {
   contextualCandidates, fragmentCandidates, judgedCandidates, judgmentQuestions, judgmentState, MAX_JUDGED_CANDIDATES, planContextualLayout,
   readContextualJudgment, ruleScores, type JudgmentWording,
-} from "@molis-ai/molis-work-kernel/contextual";
+} from "../apps/local-host/dist/contextual/ranking.js";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { createContextualJudgmentService } from "../apps/local-host/dist/contextual/judgment-service.js";
 import { handleContextualHttp, recallForJudgment, surfaceKinds } from "../apps/local-host/dist/contextual/contextual-http.js";
@@ -323,7 +323,7 @@ test("the layout follows the judgment, keeps pinned slots within one context, an
     next: { choice: keyOf(candidates, "counter"), probabilities: { [keyOf(candidates, "counter")]: 0.62, [keyOf(candidates, "explain")]: 0.2, [keyOf(candidates, "concise")]: 0.05, "frag.invented": 0.9 }, confidence: 0.7 },
     intent: { choice: "question", probabilities: { question: 0.7, understand: 0.2, "made-up": 0.5 } },
     surface: { choice: "options", probabilities: { options: 0.7, none: 0.3 } },
-  } }, candidates, "jev", 420);
+  } }, candidates, 420)!;
   assert.equal(judgment.next["frag.invented"], undefined, "the model cannot invent an action");
   assert.equal(judgment.intent["made-up"], undefined);
   const judged = planContextualLayout({ focus: focus(), candidates, judgment });
@@ -333,10 +333,20 @@ test("the layout follows the judgment, keeps pinned slots within one context, an
   assert.equal(judged.assistant?.form, "options");
   assert.equal(judged.assistant?.intent, "question");
 
-  // The person points at the second slot while the judgment arrives for the same context: it stays put.
+  // The judgment arrives for a row already on screen: no button moves. The one it picked is emphasised where it stands.
   const pointed = rules.primary[1]!;
-  const kept = planContextualLayout({ focus: focus(), candidates, judgment, previous: { context_id: "ctx-1", primary: rules.primary }, pinned: [pointed] });
-  assert.equal(kept.primary[1], pointed);
+  const shown = [keyOf(candidates, "explain"), keyOf(candidates, "counter"), keyOf(candidates, "concise")];
+  const still = planContextualLayout({ focus: focus(), candidates, judgment, previous: { context_id: "ctx-1", primary: shown } });
+  assert.deepEqual([still.primary, still.emphasis], [shown, keyOf(candidates, "counter")]);
+  // One the rules had left out takes the last slot that is not under the pointer; the others stay.
+  const explain = candidates.find(item => item.offer_id === "explain")!, wider = [...candidates, { ...explain, key: "frag.x1" }, { ...explain, key: "frag.x2" }];
+  const row = [explain.key, "frag.x1", "frag.x2"];
+  const joined = planContextualLayout({ focus: focus(), candidates: wider, judgment, previous: { context_id: "ctx-1", primary: row }, pinned: [row[2]!] });
+  assert.deepEqual(joined.primary, [row[0], keyOf(candidates, "counter"), row[2]]);
+  // A model that answers that nothing stands out leaves the rule row as it is, and is not a failed judgment.
+  const undecided = readContextualJudgment({ answers: { next: { choice: "none" }, surface: { choice: "none" } } }, candidates, 5)!;
+  const same = planContextualLayout({ focus: focus(), candidates, judgment: undecided, previous: { context_id: "ctx-1", primary: rules.primary } });
+  assert.deepEqual([same.basis, same.primary, same.emphasis], ["rules", rules.primary, null]);
   // A new context never inherits pins.
   const fresh = planContextualLayout({ focus: focus({ context_id: "ctx-9" }), candidates, judgment, previous: { context_id: "ctx-1", primary: rules.primary }, pinned: [pointed] });
   assert.deepEqual(fresh.primary, judged.primary);
@@ -352,7 +362,7 @@ test("the layout follows the judgment, keeps pinned slots within one context, an
   const derived = readContextualJudgment({ answers: {
     next: { probabilities: { [keyOf(candidates, "counter")]: 0.5, [keyOf(candidates, "explain")]: 0.3, [keyOf(candidates, "concise")]: 0.2 } },
     surface: { choice: "none", probabilities: { none: 0.9 } },
-  } }, candidates, "jev", 300);
+  } }, candidates, 300)!;
   assert.deepEqual(derived.intent, { question: 0.5, understand: 0.3, rewrite: 0.2 });
   assert.equal(derived.surface_probability, 0.9);
   const dismissed = planContextualLayout({ focus: focus(), candidates, judgment, dismissed: [keyOf(candidates, "counter")] });
@@ -406,7 +416,7 @@ test("judgment service: a newer request aborts the older one for the same pane; 
     evaluate: async ({ signal, state }) => {
       calls += 1;
       await new Promise<void>((resolve, reject) => { const timer = setTimeout(resolve, state.includes("第二段") ? 5 : 80); signal.addEventListener("abort", () => { clearTimeout(timer); reject(signal.reason); }); });
-      return { basis: "jev", body: answer(candidates, state.includes("第二段") ? "explain" : "counter") };
+      return { body: answer(candidates, state.includes("第二段") ? "explain" : "counter") };
     },
   });
   const first = service.judge({ pane_id: "p", focus: focus({ context_id: "a" }) }, "me");
@@ -422,7 +432,7 @@ test("judgment service: a newer request aborts the older one for the same pane; 
   assert.equal(calls, 1);
 });
 
-test("judgment service falls back to rules with a reason: unconfigured, failed, timeout, no candidates", async () => {
+test("judgment service falls back to rules with a reason: unconfigured, failed, no candidates", async () => {
   const request = { pane_id: "p", focus: focus() };
   const unconfigured = await createContextualJudgmentService<string>({ wording: questionPort, directory: async () => directory() }).judge(request, "me");
   assert.equal(unconfigured.receipt.fallback, "unconfigured");
@@ -430,9 +440,6 @@ test("judgment service falls back to rules with a reason: unconfigured, failed, 
   assert.ok(unconfigured.plan.primary.length > 0, "basic actions stay available");
   const failed = await createContextualJudgmentService<string>({ wording: questionPort, directory: async () => directory(), evaluate: async () => { throw new Error("down"); } }).judge(request, "me");
   assert.equal(failed.receipt.fallback, "failed");
-  const slow = await createContextualJudgmentService<string>({ wording: questionPort, directory: async () => directory(), timeoutMs: 20,
-    evaluate: ({ signal }) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason))) }).judge(request, "me");
-  assert.equal(slow.receipt.fallback, "timeout");
   const none = await createContextualJudgmentService<string>({ directory: async () => [] }).judge(request, "me");
   assert.equal(none.receipt.fallback, "no_candidates");
 });
@@ -444,7 +451,7 @@ test("judgment service screens what leaves the machine and records it; recall of
     directory: async () => directory(),
     recall: async () => ({ state: "off", items: [] }),
     screen: text => ({ text: text.replace(/sk-[a-z0-9]+/g, "[redacted]"), notes: ["去掉了形似密钥的内容"] }),
-    evaluate: async ({ state }) => { sent = state; return { basis: "jev", body: answer(candidates, "counter") }; },
+    evaluate: async ({ state }) => { sent = state; return { body: answer(candidates, "counter") }; },
   }).judge({ pane_id: "p", focus: focus({ targets: [{ kind: "text_range", role: "paragraph", text: "密钥 sk-abcdef0123456789 不该发出去" }] }) }, "me");
   assert.ok(!sent.includes("sk-abcdef"));
   assert.ok(out.receipt.screened.includes("去掉了形似密钥的内容"));
@@ -495,7 +502,7 @@ test("the judgment service asks with the wording the person left and reads its t
   const service = createContextualJudgmentService<string>({
     directory: async () => directory(),
     wording: { revision: () => { revisions += 1; return revision; }, text: () => { texts += 1; return { words: wording, recordUse() {} }; } },
-    evaluate: async ({ questions }) => { asked.push(questions); return { basis: "jev", body: answer(candidates, "counter") }; },
+    evaluate: async ({ questions }) => { asked.push(questions); return { body: answer(candidates, "counter") }; },
   });
   const request = { pane_id: "p", focus: focus() };
   await service.candidates(request, "me");
@@ -519,7 +526,7 @@ test("the judgment service asks with the wording the person left and reads its t
   wording = shippedQuestions;
   await service.judge(request, "me");
   assert.equal(nextOf(asked[2]!), nextOf(judgmentQuestions(candidates, focus(), shippedQuestions)), "restoring the default asks again with the default");
-  const withoutPort = createContextualJudgmentService<string>({ directory: async () => directory(), evaluate: async ({ questions }) => { asked.push(questions); return { basis: "jev", body: answer(candidates, "counter") }; } });
+  const withoutPort = createContextualJudgmentService<string>({ directory: async () => directory(), evaluate: async ({ questions }) => { asked.push(questions); return { body: answer(candidates, "counter") }; } });
   assert.equal((await withoutPort.judge(request, "me")).receipt.fallback, "unconfigured");
   assert.equal(asked.length, 3, "a missing register must not send any question");
 });
@@ -1248,7 +1255,7 @@ test("UI locale can change without changing criteria, material source or the per
     evaluate: async ({ state, questions }) => {
       seen.push({ data: selectionData(state), questions });
       assert.ok(nextOf(questions).includes(edited.next));
-      return { basis: "jev", body: answer(candidates, "explain") };
+      return { body: answer(candidates, "explain") };
     },
   });
   for (locale of ["zh", "en", "ja"]) {
@@ -1285,7 +1292,7 @@ test("F-host-subsystems-05 recallForJudgment forwards AbortSignal and judgment s
     directory: async () => directory(),
     recallMs: 20,
     recall: () => new Promise(() => { /* intentionally ignores signal to verify hard recall timeout */ }),
-    evaluate: async () => ({ basis: "jev", body: answer(candidates, "counter") }),
+    evaluate: async () => ({ body: answer(candidates, "counter") }),
   });
   const started = Date.now();
   const out = await service.judge({ pane_id: "p-recall-timeout", focus: focus() }, "me");
@@ -1310,7 +1317,7 @@ test("changing a recommendation while option keys stay fixed invalidates its cac
     evaluate: async ({ state, questions }) => {
       assert.ok(!JSON.stringify(questions.next).includes(hint), "an offer's hint stays in the data");
       seen.push(state);
-      return { basis: "jev", body: answer(candidates, "counter") };
+      return { body: answer(candidates, "counter") };
     },
   });
   const request = { pane_id: "main", focus: focus() };
@@ -1331,7 +1338,7 @@ test("F-host-subsystems-06 judgment cache isolates callers by directory and dist
     directory: async () => directory(),
     evaluate: async ({ state }) => {
       evalCalls += 1;
-      return { basis: "jev", body: answer(candidates, state.includes("风险") ? "counter" : "explain") };
+      return { body: answer(candidates, state.includes("风险") ? "counter" : "explain") };
     },
   });
   const sharedFocus = focus({ context_id: "pages:doc-1", object: { kind: "doc", id: "doc-1", title: "Plan" } });

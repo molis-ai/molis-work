@@ -102,6 +102,7 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
         </nav>
         <div class="inbox-tools" data-help-slot>
           <label class="mw-input-group inbox-search">${p.icon("search")}<input class="mw-input" type="search" data-inbox-search autocomplete="off" placeholder="${uiText("inbox.ui.search")}" aria-label="${uiText("inbox.ui.search")}"></label>
+          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-context-new="inbox" data-craft-tip aria-haspopup="dialog" aria-label="${uiText("inbox.ui.new-from-sentence")}">${p.icon("sparkles")}</button>
           <button class="mw-btn mw-btn--ghost inbox-compose-trigger" type="button" data-inbox-compose-open="" aria-haspopup="dialog" title="${uiText("inbox.ui.write-materials-pages")}">${p.icon("note")}<span>${uiText("inbox.ui.write-materials-pages")}</span></button>
           ${renderMore(model, p)}
         </div>

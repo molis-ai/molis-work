@@ -211,6 +211,8 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
     description: { key: "workbench.capability-library.system-home--home-actions-execute.description" } },
   "system.home/home.actions.prepare": { title: { key: "workbench.capability-library.system-home--home-actions-prepare.title" },
     description: { key: "workbench.capability-library.system-home--home-actions-prepare.description" } },
+  "system.home/recurrence.read": { title: { key: "workbench.capability-library.system-home--recurrence-read.title" },
+    description: { key: "workbench.capability-library.system-home--recurrence-read.description" } },
   "system.home/home.events.open": { title: { key: "workbench.capability-library.system-home--home-events-open.title" },
     description: { key: "workbench.capability-library.system-home--home-events-open.description" } },
   "system.home/home.events.read": { title: { key: "workbench.capability-library.system-home--home-events-read.title" },

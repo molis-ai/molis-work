@@ -541,7 +541,6 @@ const RETIRING_INDIRECT: Readonly<Record<string, string>> = {
   "plugins/native/coding/src/history-digest.ts · withDigest · joinMaterialText[2]": "115-2A",
   "plugins/native/coding/src/history-digest.ts · latest · joinMaterialText[0]": "115-2A",
   "apps/local-host/src/character-native-execution.ts · writeCharacterBundle · prompt": "117-10",
-  "plugins/native/schedule/src/runtime-wakeups.ts · result · task from composeScheduledTaskPrompt": "125-4",
 };
 
 const PENDING_INDIRECT: Readonly<Record<string, string>> = {
@@ -617,8 +616,6 @@ test("unregistered agent tasks, handoff prompts and invented declarations must a
 
 // Retirement defers rewriting a body only. All normal registration, delivery and access checks still apply.
 const RETIRING_BODIES = [
-  ["125-4", "plugins/native/schedule", "schedule-base"],
-  ["125-4", "plugins/native/schedule", "schedule-reader"],
   ["115-2A", "plugins/native/coding", "coding.history-summary"],
   ["119-3", "modules/shelf", "shelf.shortcut"],
 ] as const;

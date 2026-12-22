@@ -1,19 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { changeJellySeries, jellyAddDays, jellyDate, jellyOccurrences, jellyWeekday, validateJellyEntry, validateJellySeries, type JellyItem, type JellySeries } from "@molis-ai/molis-work-plugin-jelly";
+import { changeJellySeries, jellyAddDays, jellyDate, jellyOccurrences, validateJellyEntry, validateJellySeries, type JellyItem, type JellySeries } from "@molis-ai/molis-work-plugin-jelly";
 
 const at = "2026-09-01T08:00:00.000Z", zone = "Asia/Shanghai";
 const categories = new Set(["uncategorized", "work"]);
 const item = (patch: Partial<JellyItem> = {}): JellyItem => ({ id: "a", title: "写周报", kind: "event", category_id: "uncategorized", notes: "", start_date: "2026-09-21", end_date: "2026-09-21",
   start_time: 540, end_time: 600, time_zone: zone, reminder_minutes: null, completed_at: null, revision: 1, created_at: at, updated_at: at, ...patch });
 // Monday and Wednesday from 2026-09-21 (a Monday), no end.
-const series = (patch: Partial<JellySeries> = {}): JellySeries => ({ ...item({ id: "s", title: "站会", start_time: 570, end_time: 585 }), weekdays: [1, 3], until: null, exceptions: {}, completions: {}, ...patch });
+const weekly = (...weekdays: number[]) => ({ unit: "week" as const, every: 1, weekdays });
+const series = (patch: Partial<JellySeries> = {}): JellySeries => ({ ...item({ id: "s", title: "站会", start_time: 570, end_time: 585 }), rule: weekly(1, 3), exceptions: {}, completions: {}, ...patch });
 const days = (list: { start_date: string }[]) => list.map(entry => entry.start_date);
 
 test("civil dates keep leap days and weekdays whatever the clock's time zone", () => {
   assert.equal(jellyAddDays("2028-02-28", 1), "2028-02-29");
   assert.equal(jellyAddDays("2026-03-08", 1), "2026-03-09");
-  assert.equal(jellyWeekday("2026-09-27"), 7);
   assert.throws(() => jellyDate("2026-02-30"), { code: "jelly.invalid" });
 });
 
@@ -42,7 +42,7 @@ test("only this one: an edit or a delete is kept for its date, and completion ma
   assert.deepEqual(days(list), ["2026-09-21", "2026-09-24", "2026-09-28"]);
   assert.equal(list[1]!.title, "改期站会"); assert.equal(list[2]!.completed_at, at); assert.equal(skipped.revision, 4);
   assert.throws(() => changeJellySeries(series(), "2026-09-22", "onlyThis", null, at, "x"), { code: "jelly.invalid" }, "a Tuesday is no occurrence");
-  assert.throws(() => changeJellySeries(series(), "2026-09-23", "onlyThis", { weekdays: [2] }, at, "x"), { code: "jelly.invalid" });
+  assert.throws(() => changeJellySeries(series(), "2026-09-23", "onlyThis", { rule: weekly(2) }, at, "x"), { code: "jelly.invalid" });
   assert.throws(() => changeJellySeries(series(), "2026-09-23", "all", { completed: true }, at, "x"), { code: "jelly.invalid" });
 });
 
@@ -50,8 +50,8 @@ test("this and following ends the series the day before and starts a new one, ca
   let value = changeJellySeries(series(), "2026-10-05", "onlyThis", { completed: true }, at, "x").series!;
   value = changeJellySeries(value, "2026-09-21", "onlyThis", { completed: true }, at, "x").series!;
   const { series: before, created } = changeJellySeries(value, "2026-09-30", "thisAndFuture", { start_date: "2026-10-01", end_date: "2026-10-01" }, at, "n");
-  assert.equal(before!.until, "2026-09-29"); assert.deepEqual(Object.keys(before!.completions), ["2026-09-21"]);
-  assert.equal(created!.id, "n"); assert.equal(created!.start_date, "2026-10-01"); assert.deepEqual(created!.weekdays, [2, 4]);
+  assert.equal(before!.rule.until, "2026-09-29"); assert.deepEqual(Object.keys(before!.completions), ["2026-09-21"]);
+  assert.equal(created!.id, "n"); assert.equal(created!.start_date, "2026-10-01"); assert.deepEqual(created!.rule, weekly(2, 4));
   assert.deepEqual(Object.keys(created!.completions), ["2026-10-06"]);
   validateJellySeries(before!, categories); validateJellySeries(created!, categories);
   // From the first occurrence on, nothing is left before it: the old series goes.
@@ -61,37 +61,37 @@ test("this and following ends the series the day before and starts a new one, ca
 test("the whole series moves with its first date, keeps its length, and deleting it leaves nothing", () => {
   const { series: moved } = changeJellySeries(series({ exceptions: { "2026-09-28": { deleted: true } } }), "2026-09-23", "all", { start_date: "2026-09-24", end_date: "2026-09-24" }, at, "x");
   // A deleted date moves with the series, so it stays deleted.
-  assert.equal(moved!.start_date, "2026-09-22"); assert.deepEqual(moved!.weekdays, [2, 4]); assert.deepEqual(moved!.exceptions, { "2026-09-29": { deleted: true } });
+  assert.equal(moved!.start_date, "2026-09-22"); assert.deepEqual(moved!.rule, weekly(2, 4)); assert.deepEqual(moved!.exceptions, { "2026-09-29": { deleted: true } });
   assert.deepEqual(changeJellySeries(series(), "2026-09-23", "all", null, at, "x"), { series: null, created: null });
-  assert.throws(() => validateJellySeries(series({ weekdays: [] }), categories), { code: "jelly.invalid" });
-  assert.throws(() => validateJellySeries(series({ until: "2026-09-20" }), categories), { code: "jelly.invalid" });
+  assert.throws(() => validateJellySeries(series({ rule: weekly() }), categories), { code: "jelly.invalid" });
+  assert.throws(() => validateJellySeries(series({ rule: { ...weekly(1, 3), until: "2026-09-20" } }), categories), { code: "jelly.invalid" });
   assert.throws(() => validateJellySeries(series({ completions: { "2026-09-22": at } }), categories), { code: "jelly.invalid" });
 });
 
 test("the page's own series edits: unchanged weekdays are no rule change, and a move counts from where the occurrence is now", () => {
   // Two ticked Mondays and a deleted Wednesday survive a rename of the whole series that sends the same weekdays back.
   let value = series({ completions: { "2026-09-21": at, "2026-09-28": at }, exceptions: { "2026-09-30": { deleted: true } } });
-  const renamed = changeJellySeries(value, "2026-09-23", "all", { title: "新站会", start_date: "2026-09-23", end_date: "2026-09-23", weekdays: [3, 1], until: null }, at, "x").series!;
+  const renamed = changeJellySeries(value, "2026-09-23", "all", { title: "新站会", start_date: "2026-09-23", end_date: "2026-09-23", rule: weekly(3, 1) }, at, "x").series!;
   assert.deepEqual(renamed.completions, value.completions); assert.deepEqual(renamed.exceptions, value.exceptions); assert.equal(renamed.start_date, "2026-09-21");
   assert.deepEqual(days(jellyOccurrences([], [renamed], "2026-09-21", "2026-10-04")), ["2026-09-21", "2026-09-23", "2026-09-28"]);
   // This and following, moved a day later with the same weekdays: the new series turns to Tuesday and Thursday and keeps the edited occurrence.
-  const { created } = changeJellySeries(series(), "2026-09-23", "thisAndFuture", { start_date: "2026-09-24", end_date: "2026-09-24", weekdays: [1, 3], until: null }, at, "n");
-  assert.deepEqual(created!.weekdays, [2, 4]);
+  const { created } = changeJellySeries(series(), "2026-09-23", "thisAndFuture", { start_date: "2026-09-24", end_date: "2026-09-24", rule: weekly(1, 3) }, at, "n");
+  assert.deepEqual(created!.rule, weekly(2, 4));
   assert.deepEqual(days(jellyOccurrences([], [created!], "2026-09-21", "2026-10-02")), ["2026-09-24", "2026-09-29", "2026-10-01"]);
   // Renaming an occurrence that was moved on its own does not move the series; its own date stays and the new title is the series'.
   value = changeJellySeries(series(), "2026-09-23", "onlyThis", { start_date: "2026-09-24", end_date: "2026-09-24", title: "改期" }, at, "x").series!;
-  const all = changeJellySeries(value, "2026-09-23", "all", { title: "站会二", start_date: "2026-09-24", end_date: "2026-09-24", weekdays: [1, 3], until: null }, at, "x").series!;
-  assert.equal(all.start_date, "2026-09-21"); assert.deepEqual(all.weekdays, [1, 3]);
+  const all = changeJellySeries(value, "2026-09-23", "all", { title: "站会二", start_date: "2026-09-24", end_date: "2026-09-24", rule: weekly(1, 3) }, at, "x").series!;
+  assert.equal(all.start_date, "2026-09-21"); assert.deepEqual(all.rule, weekly(1, 3));
   assert.deepEqual(jellyOccurrences([], [all], "2026-09-21", "2026-09-27").map(entry => [entry.start_date, entry.title]), [["2026-09-21", "站会二"], ["2026-09-24", "站会二"]]);
-  const split = changeJellySeries(value, "2026-09-23", "thisAndFuture", { title: "站会三", start_date: "2026-09-24", end_date: "2026-09-24", weekdays: [1, 3], until: null }, at, "n").created!;
+  const split = changeJellySeries(value, "2026-09-23", "thisAndFuture", { title: "站会三", start_date: "2026-09-24", end_date: "2026-09-24", rule: weekly(1, 3) }, at, "n").created!;
   assert.deepEqual(jellyOccurrences([], [split], "2026-09-21", "2026-09-30").map(entry => [entry.start_date, entry.title]), [["2026-09-24", "站会三"], ["2026-09-28", "站会三"], ["2026-09-30", "站会三"]]);
   validateJellySeries(renamed, categories); validateJellySeries(created!, categories); validateJellySeries(all, categories); validateJellySeries(split, categories);
 });
 
 test("an Assistant's series edits: an earlier end drops what is after it, an end date alone changes the length, a start alone moves the end", () => {
   const value = series({ completions: { "2026-09-21": at, "2026-10-05": at }, exceptions: { "2026-10-07": { deleted: true } } });
-  const shorter = changeJellySeries(value, "2026-09-21", "all", { until: "2026-09-30" }, at, "x").series!;
-  assert.equal(shorter.until, "2026-09-30"); assert.deepEqual(shorter.completions, { "2026-09-21": at }); assert.deepEqual(shorter.exceptions, {});
+  const shorter = changeJellySeries(value, "2026-09-21", "all", { rule: { ...weekly(1, 3), until: "2026-09-30" } }, at, "x").series!;
+  assert.equal(shorter.rule.until, "2026-09-30"); assert.deepEqual(shorter.completions, { "2026-09-21": at }); assert.deepEqual(shorter.exceptions, {});
   const longer = changeJellySeries(series(), "2026-09-23", "all", { end_date: "2026-09-24" }, at, "x").series!;
   assert.deepEqual([longer.start_date, longer.end_date], ["2026-09-21", "2026-09-22"]);
   const moved = changeJellySeries(series({ end_date: "2026-09-22" }), "2026-09-23", "onlyThis", { start_date: "2026-09-25" }, at, "x").series!;
@@ -111,4 +111,23 @@ test("series edits reject end_date before start_date and drop empty exception pa
   const unified = changeJellySeries(withTitleException, "2026-09-23", "all", { title: "统一改名" }, at, "x").series!;
   assert.deepEqual(unified.exceptions, {}, "stripped empty exception patch is omitted instead of keeping { patch: {} }");
   validateJellySeries(unified, categories);
+});
+
+test("a series in any unit is moved, split and ended by the platform's rule, and what was kept for single dates goes along", () => {
+  // The last day of every month, one done and one deleted, moved to the 28th from the edited one on.
+  const monthEnd = series({ start_date: "2026-08-31", end_date: "2026-08-31", rule: { unit: "month", every: 1, day: { on: "last" }, count: 6 },
+    completions: { "2026-08-31": at, "2026-10-31": at }, exceptions: { "2026-11-30": { deleted: true } } });
+  const { series: before, created } = changeJellySeries(monthEnd, "2026-09-30", "thisAndFuture", { start_date: "2026-09-28" }, at, "n");
+  assert.deepEqual([before!.rule.until, Object.keys(before!.completions)], ["2026-09-29", ["2026-08-31"]]);
+  assert.deepEqual(created!.rule, { unit: "month", every: 1, day: { on: "date", date: 28 }, count: 5 }, "one of the six was before it");
+  assert.deepEqual([created!.start_date, created!.completions, created!.exceptions], ["2026-09-28", { "2026-10-28": at }, { "2026-11-28": { deleted: true } }]);
+  assert.deepEqual(jellyOccurrences([], [created!], "2026-09-01", "2027-06-01").map(entry => entry.start_date), ["2026-09-28", "2026-10-28", "2026-12-28", "2027-01-28"]);
+  // The first Monday of a quarter moved to the Tuesday after: the first Tuesday, in every quarter.
+  const quarterly = series({ start_date: "2027-01-04", end_date: "2027-01-04", rule: { unit: "quarter", every: 1, month: 1, day: { on: "weekday", nth: 1, weekday: 1 } } });
+  const tuesday = changeJellySeries(quarterly, "2027-04-05", "all", { start_date: "2027-04-06" }, at, "x").series!;
+  assert.deepEqual([tuesday.start_date, tuesday.rule.day], ["2027-01-05", { on: "weekday", nth: 1, weekday: 2 }]);
+  // Every other week on Monday and Friday, the Friday moved on to Monday: the edited one is still there.
+  const fortnight = series({ start_date: "2026-09-21", end_date: "2026-09-21", rule: { unit: "week", every: 2, weekdays: [1, 5] } });
+  const shifted = changeJellySeries(fortnight, "2026-10-09", "all", { start_date: "2026-10-12" }, at, "x").series!;
+  assert.ok(jellyOccurrences([], [shifted], "2026-10-12", "2026-10-12").length === 1);
 });

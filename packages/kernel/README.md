@@ -14,7 +14,7 @@ Every call carries a diagnostic `call_id` (reused from [call-scope.ts](src/call-
 
 ## Where to read the code
 
-Two public entries: root [src/index.ts](src/index.ts) and contextual ranking [src/contextual.ts](src/contextual.ts) (`@molis-ai/molis-work-kernel/contextual`). Never deep-import `src/`.
+One public entry: [src/index.ts](src/index.ts). Never deep-import `src/`.
 
 | File | Purpose |
 | --- | --- |
@@ -30,15 +30,8 @@ Two public entries: root [src/index.ts](src/index.ts) and contextual ranking [sr
 | [src/action-execution-context.ts](src/action-execution-context.ts) | Execution context, wait timeout vs. cancellation signals, tail checks, scene execution, and trusted decisions |
 | [src/action-schema.ts](src/action-schema.ts) | Schema compilation and validation |
 | [src/subject-offer-choices.ts](src/subject-offer-choices.ts) | Deriving work-item action options from the catalog |
-| [src/contextual.ts](src/contextual.ts) | Pure contextual-ranking service (`@molis-ai/molis-work-kernel/contextual`) |
 
 Assembly reference: [apps/local-host/src/local-host.ts](../../apps/local-host/src/local-host.ts).
-
-## Contextual ranking (platform product service)
-
-`src/contextual.ts` is a pure platform product service living beside the Kernel core ([System architecture §3](../../docs/system/ARCHITECTURE.md)). It derives selection-bar candidates from a catalog snapshot (writes always ask first; irreversible actions are never recommended), scores them, formats judgment questions (accepting user-edited wording via `judgmentQuestions`), and arranges the layout without storing business facts. The Host I/O half lives in `apps/local-host/src/contextual/`.
-
-Import from `@molis-ai/molis-work-kernel/contextual`. Core files never import it; it depends only on `contracts/platform/actions`, `contracts/services/contextual`, `node:crypto` and internal Kernel helpers, with no I/O, timers, module-level mutable state, or hardcoded plugin/capability IDs.
 
 ## Local development
 
@@ -52,9 +45,9 @@ node scripts/run-tests.mjs tests/local-host.test.ts
 
 ## Development requirements
 
-- Owns: capability registration, discovery, grants, `ActionService` dispatch, call IDs and settlement, scene compatibility, work-item option derivation, registration checks via SDK `inspectActionDeclarations` / `inspectActionCrossReferences`, and wait-timeout/cancellation plumbing via SDK `createExecutionLifetime` (plus pure contextual ranking in `src/contextual.ts`).
-- Does not own: business state machines, provider implementations, UI rendering, model calls/credentials, memory recall, contextual I/O or caching.
-- Public entry: `@molis-ai/molis-work-kernel` (`src/index.ts`) and contextual-ranking subentry `@molis-ai/molis-work-kernel/contextual` (`src/contextual.ts`), exported through `dist` with no deep imports into `src/`.
+- Owns: capability registration, discovery, grants, `ActionService` dispatch, call IDs and settlement, scene compatibility, work-item option derivation, registration checks via SDK `inspectActionDeclarations` / `inspectActionCrossReferences`, and wait-timeout/cancellation plumbing via SDK `createExecutionLifetime`.
+- Does not own: business state machines, provider implementations, UI rendering, model calls/credentials, memory recall, contextual ranking.
+- Public entry: `@molis-ai/molis-work-kernel` (`src/index.ts`), exported through `dist` with no deep imports into `src/`.
 - Depends on: `@molis-ai/molis-work-contracts` and `@molis-ai/molis-work-plugin-sdk` (`createExecutionLifetime` and declaration checks, not re-exported).
 - Invariants:
   - The catalog derives solely from `CapabilityRegistry`. System (`kind: "system"`) identities and `reserveScenes` reservations cannot be claimed by plugins (`kernel.capability_duplicate`, `actions.scene_duplicate`); lazily registered platform providers are reserved via `CapabilityRegistry.reserve` at startup.
@@ -76,6 +69,6 @@ node scripts/run-tests.mjs tests/local-host.test.ts
   - `stage_scene_metadata` is strictly scoped to the Host-issued binding reference and stripped outside it.
   - `registeredActionMetadata` reads declarations only without invoking providers, handlers or availability policies.
   - Selected-material state capture permits only query + subject-state protocols for the matching provider, install and project.
-  - Core never imports `src/contextual.ts`; it has no I/O, timers, mutable global state or hardcoded capability/plugin IDs.
+  - Core has no I/O, timers, mutable global state or hardcoded capability/plugin IDs.
 - Run after a change: `node scripts/run-tests.mjs tests/action-service.test.ts tests/action-sync.test.ts tests/action-directory-pass.test.ts tests/action-background-authority.test.ts tests/action-query-result-current.test.ts tests/action-call-log.test.ts tests/action-call-id.test.ts tests/action-cross-references.test.ts tests/contextual-interaction.test.ts`
 - Related handbooks: [docs/system/ARCHITECTURE.md](../../docs/system/ARCHITECTURE.md), [docs/system/PACKAGE-BOUNDARIES.md](../../docs/system/PACKAGE-BOUNDARIES.md), [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md), [docs/SSOT-MATRIX.md](../../docs/SSOT-MATRIX.md).

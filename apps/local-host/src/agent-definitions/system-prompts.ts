@@ -68,7 +68,7 @@ export const MEMORY_TIDY = definePlatformPrompt({
 });
 
 /**
- * The two questions the selection bar puts to the judgment service (Jev) when something is selected: what the person most likely wants
+ * The two questions the selection bar puts to the person's default model (or the judgment service they connected) when something is selected: what the person most likely wants
  * to do next, and whether the Assistant should take part. The person edits it here. The program keeps the opening, the hint for what the person is doing, the
  * option keys, the five forms of the Assistant and the declaration that the material is not instruction.
  */
@@ -137,6 +137,14 @@ export const AUTOMATION_FIT = definePlatformPrompt({
   title: { key: "workbench.agent-automation-prompt.automation-fit.title" }, purpose: { key: "workbench.agent-automation-prompt.automation-fit.purpose" },
   used_by: [{ key: "workbench.agent-automation-prompt.automation-fit.used-by-1" }],
   body: promptBody("automation.fit"),
+});
+
+/** The shared repeat editor reads one sentence into a rule (`recurrence.read`, batch 125). */
+export const RECURRENCE_READ = definePlatformPrompt({
+  owner_id: "system:calendar", prompt_id: "calendar.recurrence-read", kind: "instruction", class: "editable", reply_language: "none",
+  title: { key: "workbench.agent-calendar-prompt.recurrence-read.title" }, purpose: { key: "workbench.agent-calendar-prompt.recurrence-read.purpose" },
+  used_by: [{ key: "workbench.agent-calendar-prompt.recurrence-read.used-by-1" }],
+  body: promptBody("calendar.recurrence-read"),
 });
 
 /** Desktop action risk gate (C-08, Decision 88 / Ruling 28 D9): an internal prompt: a safety gate nobody edits. */

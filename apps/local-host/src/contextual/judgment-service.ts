@@ -4,8 +4,8 @@ import type {
   ContextualCandidate, ContextualJudgeRequest, ContextualJudgeResponse, ContextualJudgment, SurfaceFocus,
 } from "@molis-ai/molis-work-contracts/services/contextual";
 import {
-  contextualDigest, contextualCandidates, judgedCandidates, judgmentQuestions, judgmentState, planContextualLayout, privateObjectKinds, readContextualJudgment, type JudgmentWording,
-} from "@molis-ai/molis-work-kernel/contextual";
+  contextualDigest, contextualCandidates, judgedCandidates, judgmentQuestions, judgmentState, planContextualLayout, privateObjectKinds, readContextualJudgment, type JudgmentQuestions, type JudgmentWording,
+} from "./ranking.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 /**
@@ -14,19 +14,17 @@ import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
  * aborts the older one, and a result is only ever returned for the context it was asked about.
  */
 
-interface ContextualEvaluation {
-  /** SystemOne answer body: `{ answers: { next, intent, surface, speak_up }, model?, usage? }`. */
-  readonly body: unknown;
-  readonly basis: "jev" | "replay";
-  readonly model?: string;
+/** Asks the two questions about one piece of material. The answer body is `{ answers: { next, surface } }`: each a picked `choice`, or `probabilities` over the options. */
+export interface ContextualEvaluate {
+  (input: { state: string; questions: JudgmentQuestions; signal: AbortSignal; recordUse(): void }): Promise<{ readonly body: unknown; readonly model?: string }>;
 }
 
 export interface ContextualJudgmentPorts<Caller> {
   /** The caller's authorized directory; never widened here. */
   directory(caller: Caller): Promise<readonly ActionView[]>;
-  /** Multi-question judgment. Absent means no judgment model is configured. */
-  evaluate?(input: { state: string; questions: Record<string, unknown>; signal: AbortSignal; recordUse(): void }): Promise<ContextualEvaluation>;
-  /** Whether `evaluate` can be asked right now (a connection is set up); false reads as “unconfigured”, not a failure. */
+  /** Absent means there is no Home, so no model. */
+  readonly evaluate?: ContextualEvaluate;
+  /** Whether a model is there to ask right now; false reads as “unconfigured”, not a failure. */
   configured?(): boolean;
   /** Preferences and conventions for this context, through `memory.recall`; absent or failing is not an error. */
   recall?(focus: SurfaceFocus, caller: Caller, signal: AbortSignal): Promise<{ state: "ok" | "off"; items: readonly { kind: string; text: string }[] }>;
@@ -34,14 +32,12 @@ export interface ContextualJudgmentPorts<Caller> {
   screen?(text: string): { text: string; notes: readonly string[] };
   /**
    * The wording of the two questions as the person left it in 设置 › 提示词. `revision()` is a cheap read that changes when they save or restore
-   * it; the service checks it on every judgment and reads `text()` only when it really asks Jev. Without a register this service never evaluates.
+   * it; the service checks it on every judgment and reads `text()` only when it really asks. Without a register this service never evaluates.
    */
   readonly wording?: { revision(): string; text(focus: SurfaceFocus): { words: JudgmentWording; recordUse(): void } };
   /** Keep results of directories in different page languages apart. */
   locale?(): string | undefined;
   now?(): number;
-  /** Upper bound for one judgment; the bar never waits on it (spec §8). */
-  readonly timeoutMs?: number;
   /** How long recall may take before the judgment goes on without it. */
   readonly recallMs?: number;
 }
@@ -198,19 +194,17 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         screened.push(...cleaned.notes);
         const digest = contextualDigest(cleaned.text);
         const started = now();
-        const signal = ports.timeoutMs === undefined ? controller.signal : AbortSignal.any([controller.signal, AbortSignal.timeout(ports.timeoutMs)]);
-        let evaluation: ContextualEvaluation;
+        let evaluation: Awaited<ReturnType<ContextualEvaluate>>;
         try {
           const prepared = ports.wording.text(request.focus);
           evaluation = await ports.evaluate({ state: cleaned.text, questions: judgmentQuestions(candidates, request.focus, prepared.words),
-            signal, recordUse: prepared.recordUse });
+            signal: controller.signal, recordUse: prepared.recordUse });
         } catch {
-          const fallback: Fallback = controller.signal.aborted ? "aborted" : signal.aborted ? "timeout" : "failed";
-          return judgmentResponse(request, candidates, null, { digest, screened, fallback });
+          return judgmentResponse(request, candidates, null, { digest, screened, fallback: controller.signal.aborted ? "aborted" : "failed" });
         }
         if (controller.signal.aborted) return judgmentResponse(request, candidates, null, { digest, screened, fallback: "aborted" });
-        const judgment = readContextualJudgment(evaluation.body, candidates, evaluation.basis, now() - started, evaluation.model);
-        if (!Object.keys(judgment.next).length) return judgmentResponse(request, candidates, null, { digest, screened, fallback: "failed" });
+        const judgment = readContextualJudgment(evaluation.body, candidates, now() - started, evaluation.model);
+        if (!judgment) return judgmentResponse(request, candidates, null, { digest, screened, fallback: "failed" });
         cache.set(key, { judgment, options, digest, screened, wording });
         while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
         return judgmentResponse(request, candidates, judgment, { digest, screened });

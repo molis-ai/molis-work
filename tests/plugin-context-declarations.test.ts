@@ -56,6 +56,27 @@ test("W1-04 P1-10: a creation entry validates structure without arbitrary 40/240
   ]) assert.deepEqual(problems(writing({ intake: intake(longOk) })), [], JSON.stringify(longOk));
 });
 
+test("119-2: an entry says what it needs first; each names an input field once, and an optional one says what leaving it out means", () => {
+  const schema = { type: "object", required: ["title"], properties: { title: { type: "string" }, due: { type: "string" }, sheet_id: { type: "string" }, text: { type: "string" } } };
+  const needing = (needs: unknown) => problems(writing({ input_schema: schema, intake: intake({ needs }) }));
+  const title = { field: "title", title: "要做的事", title_text: { key: "example.need.title" } }, due = { field: "due", title: "截止日期", blank: "空着就是没有期限" };
+  assert.deepEqual(needing([title, due, { field: "sheet_id", title: "放进哪张表", blank: "空着就新建一张", item_kind: "sheet" }]), []);
+  assert.match(needing([{ ...due, blank: undefined }])[0]!, /due is not required by input_schema: blank must say/u);
+  assert.match(needing([{ ...title, blank: "空着" }])[0]!, /title is required by input_schema and must not declare blank/u);
+  assert.match(needing([{ ...due, field: "nowhere" }])[0]!, /nowhere must be a top-level field/u);
+  assert.match(needing([due, due])[0]!, /names due more than once/u);
+  for (const wrong of [[], "title", [{ field: "due" }], [{ ...due, ask: "?" }], [{ ...due, title: " " }]]) assert.equal(needing(wrong).length, 1, JSON.stringify(wrong));
+});
+
+test("119-2: an append found by name needs only the object and the words", () => {
+  const found = (over: Part, required: string[]) => problems(writing({ input_schema: { type: "object", required, properties: { id: { type: "string" }, text: { type: "string" }, expected_version: { type: "integer" } } },
+    attach: attach({ positions: undefined, find: true, ...over }) }));
+  assert.deepEqual(found({}, ["id", "text"]), []);
+  for (const [over, required] of [[{}, ["id", "text", "expected_version"]], [{ material_field: undefined }, ["id"]], [{ find: "name" }, ["id", "text"]]] as const) {
+    assert.match(found(over, [...required])[0]!, /attach\.find must be true/u);
+  }
+});
+
 test("PEQ-06 a creation entry's start has a name and a hint and nothing else, and sits only on a command", () => {
   const wrong = `Action ${KEY} intake declaration is invalid: requires stable id, item_kind, title, verb, describe, and at least one example (optional when text is not accepted), and start must have title and hint`;
   const START = { title: "New note", hint: "Write a note", open: { view_id: "app", panel: "editor" } };

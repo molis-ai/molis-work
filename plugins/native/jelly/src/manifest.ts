@@ -26,6 +26,7 @@ const ACTION_TEXT = {
   "jelly.series.create": ["jelly.cap.series-create.title", "jelly.cap.series-create.description"],
   "jelly.series.update": ["jelly.cap.series-update.title", "jelly.cap.series-update.description"],
   "jelly.series.delete": ["jelly.cap.series-delete.title", "jelly.cap.series-delete.description"],
+  "jelly.entries.change": ["jelly.cap.entries-change.title", "jelly.cap.entries-change.description"],
   "jelly.category.save": ["jelly.cap.category-save.title", "jelly.cap.category-save.description"],
   "jelly.category.delete": ["jelly.cap.category-delete.title", "jelly.cap.category-delete.description"],
   "jelly.note.save": ["jelly.cap.note-save.title", "jelly.cap.note-save.description"],
@@ -47,7 +48,7 @@ const PERMISSION_REASONS = {
 } as const;
 
 export const jellyManifest: PluginManifest = {
-  summary: "Manage calendar events and tasks, weekly recurrences, categories and notes with or without a date.", summary_text: { key: "jelly.directory.summary" },
+  summary: "Manage calendar events and tasks, repeating events, categories and notes with or without a date.", summary_text: { key: "jelly.directory.summary" },
   market: { category: "plan" },
   plugin_uuid: JELLY_PLUGIN_ID, name: "Jelly", name_text: { key: "jelly.directory.name" },
   publisher: { publisher_id: "molis" },
@@ -83,7 +84,7 @@ export const jellyManifest: PluginManifest = {
   databases: { partition: JELLY_DATABASE },
   overview_projection: JELLY_OVERVIEW,
   sync: jellySync,
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "jelly" },
+  ui: { style_features: ["list-stage"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "jelly" },
     help: {
       default_topic: "page",
       topics: [{

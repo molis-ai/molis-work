@@ -53,7 +53,7 @@ test("a plugin disabled in the project leaves the results and comes back when en
         await new Promise(resolve => setTimeout(resolve, 200));
       }
     };
-    const createTask = (title: string, instructions: string) => call(scheduleActions.createTask, { title, instructions, time: "09:00" });
+    const createTask = (title: string, instructions: string) => call(scheduleActions.create, { title, instructions, at: new Date(Date.now() + 86_400_000).toISOString() });
     await createTask("季度复盘会议", "把复盘结论写进文档");
     const first = await search("复盘");
     assert.deepEqual(titles(first), ["季度复盘会议"]);

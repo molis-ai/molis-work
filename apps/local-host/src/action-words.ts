@@ -1,5 +1,5 @@
 import type { HostHomeParts } from "./project-host-ports.js";
-import { fragmentCandidateKey } from "@molis-ai/molis-work-kernel/contextual";
+import { fragmentCandidateKey } from "./contextual/ranking.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ruleFunctionKey } from "@molis-ai/molis-work-contracts/modules/functions";
 import {
@@ -24,6 +24,7 @@ import {
   type ActionUsage,
   type ActionView,
   type InferActionInput,
+  type IntakeNeed,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, mcpActionReference, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -83,6 +84,9 @@ function sceneLabels(project: ActionLocaleReaders | undefined, home: string | un
   };
 }
 
+/** A destination's words in the reader's language: its button, and what it needs first. */
+interface DestinationWords { readonly intake?: string; readonly attach?: string; readonly needs?: readonly IntakeNeed[] }
+
 /** People read the action's declared display words, including those owned by the system library. */
 export function resolveActionLibraryWords<T extends Omit<ActionView, "availability">>(
   actions: readonly T[],
@@ -97,13 +101,13 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
   readonly descriptions: ReadonlyMap<T, string>;
   readonly providers: ReadonlyMap<T, string>;
   readonly fragments: ReadonlyMap<string, { readonly title: string; readonly hint: string }>;
-  readonly verbs: ReadonlyMap<T, { readonly intake?: string; readonly attach?: string }>;
+  readonly verbs: ReadonlyMap<T, DestinationWords>;
 } {
   const titles = new Map<T, string>();
   const descriptions = new Map<T, string>();
   const providers = new Map<T, string>();
   const fragments = new Map<string, { title: string; hint: string }>();
-  const verbs = new Map<T, { intake?: string; attach?: string }>();
+  const verbs = new Map<T, DestinationWords>();
   const readers = new Map<string, PluginTextReader | null>();
   const locale = options.locale ?? activeLocale() ?? currentLocale();
   let display: ReturnType<typeof workbenchDisplayReader> | undefined;
@@ -176,7 +180,9 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     const { intake, attach } = view.action;
     const intakeVerb = intake && "verb_text" in intake && intake.verb_text ? resolveManifestText(owner, intake.verb, intake.verb_text, resolve) : undefined;
     const attachVerb = attach?.verb_text ? resolveManifestText(owner, attach.verb, attach.verb_text, resolve) : undefined;
-    if (intakeVerb !== undefined || attachVerb !== undefined) verbs.set(view, { ...(intakeVerb === undefined ? {} : { intake: intakeVerb }), ...(attachVerb === undefined ? {} : { attach: attachVerb }) });
+    const needs = intake && "needs" in intake ? intake.needs?.map(need => ({ ...need, title: need.title_text ? resolveManifestText(owner, need.title, need.title_text, resolve) : need.title,
+      ...(need.blank !== undefined && need.blank_text ? { blank: resolveManifestText(owner, need.blank, need.blank_text, resolve) } : {}) })) : undefined;
+    if (intakeVerb !== undefined || attachVerb !== undefined || needs) verbs.set(view, { ...(intakeVerb === undefined ? {} : { intake: intakeVerb }), ...(attachVerb === undefined ? {} : { attach: attachVerb }), ...(needs ? { needs } : {}) });
   }
   return { titles, descriptions, providers, verbs, fragments };
 }

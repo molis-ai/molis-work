@@ -6,6 +6,7 @@ import { type OwnedTextRef, type TextArg, type TextDateStyle } from "@molis-ai/m
 import { actionErrorBody, actionErrorKind, type ActionErrorBody } from "./errors.js";
 import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "./ui/text-lookup.js";
 import { textArgs, tryOwnedTextRef } from "./ui/text-lookup.js";
+import { recurrenceValueText } from "./ui/recurrence-text.js";
 import { tryUiText } from "./ui/text.js";
 import { PLATFORM_TEXT_OWNER } from "./ui/text-lookup.js";
 
@@ -421,11 +422,13 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
     for (const key of [...new Set([...(input ? Object.keys(input) : []), ...card.missing.map(item => item.field)])]) {
       const value = input?.[key];
       const editable = card.editable.includes(key) || missingField(key);
-      // One level of nesting is shown field by field, the way the person reads it; the parent's permission carries down.
+      // One level of nesting is shown field by field, the way the person reads it; the parent's permission carries down. A repeat rule is one thing.
+      const repeats = recurrenceValueText(properties[key], value);
+      if (repeats !== null) { fields.push({ key, label: labelOf(properties, key, readText), value: repeats, editable: false }); continue; }
       if (plainObject(value)) {
         for (const [child, inner] of Object.entries(value)) {
           if (inner === undefined || inner === null || inner === "") continue;
-          fields.push({ key: `${key}.${child}`, label: labelOf(properties[key]?.properties, child, readText), value: actionFieldValue(child, inner, properties[key]?.properties?.[child], readText), editable: editable || card.editable.includes(`${key}.${child}`),
+          fields.push({ key: `${key}.${child}`, label: labelOf(properties[key]?.properties, child, readText), value: recurrenceValueText(properties[key]?.properties?.[child], inner) ?? actionFieldValue(child, inner, properties[key]?.properties?.[child], readText), editable: editable || card.editable.includes(`${key}.${child}`),
             ...choices(properties[key]?.properties?.[child], inner, readText) });
         }
         continue;

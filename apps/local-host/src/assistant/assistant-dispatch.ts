@@ -1,4 +1,4 @@
-import { SCHEDULED_REQUEST, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, assistantRoleOf } from "./assistant-agent.js";
+import { SCHEDULED_CONVERSATION, SCHEDULED_REQUEST, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf } from "./assistant-agent.js";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { assertSubtaskRun } from "./assistant-work-control.js";
@@ -82,7 +82,8 @@ type ReportTurnAdapter = Parameters<typeof stopAndWait>[0] & { readSession(ref: 
  */
 export async function reportTurn(adapter: ReportTurnAdapter, ref: AgentSessionRef, session: AgentSessionView, reports: (runId: string) => boolean): Promise<AgentSessionView> {
   const running = session.latest_run && !isTerminalAgentPhase(session.latest_run.phase) ? session.latest_run.ref : undefined;
-  if (!running || (session.latest_run?.frozen?.role_id !== ASSISTANT_REPORT_ROLE_ID && !reports(running.run_id))) return session;
+  const role = session.latest_run?.frozen?.role_id;
+  if (!running || (role !== ASSISTANT_REPORT_ROLE_ID && role !== ASSISTANT_SCHEDULED_ROLE_ID && !reports(running.run_id))) return session;
   await stopAndWait(adapter, running);
   const after = await adapter.readSession(ref);
   if (after.latest_run && !isTerminalAgentPhase(after.latest_run.phase)) throw assistantErrors.state("Report round still active", { key: "workbench.assistant.error.report-running" });
@@ -305,7 +306,7 @@ export class AssistantDispatch {
       beforeEffect: async () => { await authority.beforeStart?.(); },
       assertCurrent: () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authority check must be synchronous"); },
     };
-    const role = intent?.report_only && !work.reply_target ? ASSISTANT_REPORT_ROLE_ID : assistantRoleOf(work);
+    const role = intent?.report_only && !work.reply_target ? intent.schedule_label ? ASSISTANT_SCHEDULED_ROLE_ID : ASSISTANT_REPORT_ROLE_ID : assistantRoleOf(work);
     if (!work.session_id) {
       work = await this.openSession(host, work, authority, role, stillHeld);
       assertStartCurrent();
@@ -578,7 +579,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
       const event = inputEvent(intent, text);
       const directives = [...ready.instructions ?? []];
       if (event) directives.push(event.prompt);
-      if (intent?.schedule_label) directives.push(SCHEDULED_REQUEST);
+      if (intent?.schedule_label) directives.push(intent.report_only ? SCHEDULED_CONVERSATION : SCHEDULED_REQUEST);
       const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
       const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, maxTurns: store.preferences.budgets(actorId).roundTurns, history: "session", actor_id: actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
         ...(!autoSkills ? { auto_skills: false as const } : {}),
@@ -610,5 +611,5 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     ...(prepared.delegations?.delivered.length ? { delivered_delegations: prepared.delegations.delivered } : {}), ...(prepared.delegations?.unread.length ? { unread_delegations: prepared.delegations.unread } : {}), text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(recalled.get(work.work_id) ? { memory_receipt: recalled.get(work.work_id)! } : {}) });
   clearPending();
   link.continuations.watch(work, handle.ref);
-  return deps.result(work, "started", handle.ref.run_id, stillCurrent, intent?.draftCurrent, Boolean(intent?.report_only));
+  return deps.result(work, "started", handle.ref.run_id, stillCurrent, intent?.draftCurrent, intent?.event?.source === "report");
 }

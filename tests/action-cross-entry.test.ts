@@ -41,7 +41,7 @@ async function scheduleSdk(t: Parameters<typeof openTestHome>[0], home: TestHome
 
 function object(value: unknown) { assert.ok(isCrossEntryObject(value), JSON.stringify(value)); return value; }
 async function page(home: TestHome, path: string, input: unknown) {
-  const response = await fetch(home.origin + path.replace("/list/tasks", "/tasks"), { method: "POST", headers: { origin: home.origin, "content-type": "application/json",
+  const response = await fetch(home.origin + path, { method: "POST", headers: { origin: home.origin, "content-type": "application/json",
     "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(input) });
   const body: unknown = await response.json();
   return { status: response.status, body: object(body), callId: response.headers.get("x-molis-work-call-id") };
@@ -89,38 +89,34 @@ test("W3-09-1-01 T1: page, actual MCP tool and the bound plugin SDK action clien
     for (const { arguments: [, target] } of calls) assert.deepEqual(object(target).topics, ["self", "search", "overview"]);
     assert.equal(changed.mock.calls.filter(({ arguments: [id, partition] }) => id === schedule && partition === project.project_id).length, 0);
   };
-  const target = new Date(Date.now() + 12 * 60 * 60_000);
-  const time = `${String(target.getHours()).padStart(2, "0")}:${String(target.getMinutes()).padStart(2, "0")}`;
-  const input = subject.input("同一个真实任务", time), results: Array<{ task: Record<string, unknown>; callId: unknown; actor: string; audience: string }> = [];
-  const fromPage = await page(home, subject.path(project.project_id) + "/tasks", input);
-  assert.equal(fromPage.status, 201, JSON.stringify(fromPage.body));
-  results.push({ task: object(fromPage.body.task), callId: fromPage.callId, actor: "web-user", audience: "user" });
+  const target = new Date(Date.now() + 12 * 60 * 60_000), own = await subject.page(home, project);
+  const input = subject.input("同一个真实任务", target), results: Array<{ item: Record<string, unknown>; callId: unknown; actor: string; audience: string }> = [];
+  const fromPage = await own(subject.create, input);
+  assert.equal(fromPage.status, 200, JSON.stringify(fromPage.body));
+  results.push({ item: object(fromPage.body.item), callId: fromPage.callId, actor: "web-user", audience: "user" });
   assertChanged(1);
   const fromMcp = await mcpCall(mcp, subject.create.capability_id, input);
   assert.notEqual(fromMcp.result.isError, true, JSON.stringify(fromMcp.result));
-  results.push({ task: object(fromMcp.body.task), callId: fromMcp.callId, actor: clientId, audience: "mcp" });
+  results.push({ item: object(fromMcp.body.item), callId: fromMcp.callId, actor: clientId, audience: "mcp" });
   assertChanged(2);
-  const beforeLowPort = await home.web.get(subject.path(project.project_id)), lowPortId = newCallId();
+  const beforeLowPort = await subject.facts(home, project), lowPortId = newCallId();
   await withCallId(lowPortId, () => assert.rejects(home.host.actionClient(project.reference).invoke(hostOwnCall(project.reference), subject.create, input), { code: "actions.forbidden" }));
   assert.equal(row(home, lowPortId, subject.create.capability_id).code, "actions.forbidden");
-  assert.deepEqual(await home.web.get(subject.path(project.project_id)), beforeLowPort, "the low port borrows no ambient write permission");
+  assert.deepEqual(await subject.facts(home, project), beforeLowPort, "the low port borrows no ambient write permission");
   assertChanged(2);
   const sdk = await scheduleSdk(t, home, project);
   const typedId = newCallId(), fromTyped = await withCallId(typedId, () => sdk.invoke(subject.create, input));
-  results.push({ task: object(fromTyped.task), callId: typedId, actor: "schedule-sdk-owner", audience: "plugin" });
+  results.push({ item: object(fromTyped.item), callId: typedId, actor: "schedule-sdk-owner", audience: "plugin" });
   assertChanged(3);
   for (const result of results) {
     const record = row(home, result.callId, subject.create.capability_id);
     assert.deepEqual([record.ok, record.operation, record.actor_id, record.audience, record.project_id, (record as unknown as Record<string, unknown>).path],
       [true, "command", result.actor, result.audience, project.project_id, undefined]);
-    assert.deepEqual([result.task.title, result.task.instructions, result.task.clock_label, result.task.enabled],
-      [input.title, input.instructions, time, true]);
-    assert.ok(typeof result.task.next_due_at === "string");
-    assert.ok(Math.abs(Date.parse(result.task.next_due_at) - target.getTime()) < 60_000, JSON.stringify(result.task));
+    assert.deepEqual([result.item.title, result.item.instructions, result.item.state, result.item.next_at], [input.title, input.instructions, "on", input.at]);
   }
   assert.equal(new Set(results.map(result => result.callId)).size, 3);
-  const persisted = await home.web.get<{ tasks: Array<{ task_id: string; title: string; clock_label: string; enabled: boolean }> }>(subject.path(project.project_id));
-  for (const result of results) assert.ok(persisted.tasks.some(task => task.task_id === result.task.task_id && task.title === input.title && task.clock_label === time && task.enabled));
+  const persisted = await subject.facts(home, project);
+  for (const result of results) assert.ok(persisted.some(item => item.id === result.item.id && item.title === input.title && item.next_at === input.at && item.state === "on"));
 });
 
 test("113 P3 C-05 C-11 S-15 no entry takes a handed-on mark from the caller: a page request and an MCP call naming a delegating plugin are recorded and judged as the caller's own", { timeout: 60_000 }, async t => {
@@ -130,16 +126,14 @@ test("113 P3 C-05 C-11 S-15 no entry takes a handed-on mark from the caller: a p
   await home.grant(clientId, project.project_id, [subject.create, subject.delete, subject.list]);
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
   const forged = "133dbe5c-6e23-4645-85f1-2a500d1ac090";
-  const target = new Date(Date.now() + 12 * 60 * 60_000), time = `${String(target.getHours()).padStart(2, "0")}:${String(target.getMinutes()).padStart(2, "0")}`;
-  const response = await fetch(home.origin + (subject.path(project.project_id) + "/tasks").replace("/list/tasks", "/tasks"), { method: "POST", headers: { origin: home.origin, "content-type": "application/json",
-    "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-delegated-by": forged },
-    body: JSON.stringify(subject.input("页面带来的转交标记", time)) });
-  assert.equal(response.status, 201, await response.clone().text());
-  const fromPage = row(home, response.headers.get("x-molis-work-call-id"), subject.create.capability_id);
+  const target = new Date(Date.now() + 12 * 60 * 60_000), own = await subject.page(home, project);
+  const answer = await own(subject.create, subject.input("页面带来的转交标记", target), { "x-molis-work-delegated-by": forged });
+  assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  const fromPage = row(home, answer.callId, subject.create.capability_id);
   assert.deepEqual([fromPage.ok, fromPage.audience, fromPage.delegated_by], [true, "user", undefined], "the page request is the person's own");
   const name = `molis_work_v1_action_${subject.create.capability_id}`;
   const result = object((await mcp.handleMessage({ jsonrpc: "2.0", id: 3, method: "tools/call",
-    params: { name, arguments: subject.input("MCP 带来的转交标记", time), delegated_by: forged, _meta: { delegated_by: forged } } }))?.result);
+    params: { name, arguments: subject.input("MCP 带来的转交标记", target), delegated_by: forged, _meta: { delegated_by: forged } } }))?.result);
   assert.notEqual(result.isError, true, JSON.stringify(result));
   const fromMcp = row(home, isCrossEntryObject(result._meta) ? result._meta["molis-work/callId"] : undefined, subject.create.capability_id);
   assert.deepEqual([fromMcp.ok, fromMcp.audience, fromMcp.delegated_by], [true, "mcp", undefined], "the MCP call is the client's own");
@@ -195,26 +189,26 @@ test("W3-09-1-01 T2: an owner refusal keeps its code and each page/MCP/SDK actio
   const home = await openTestHome(t), project = await home.createProject("Cross entry refusals", [builtinPluginUuid("schedule")]);
   await home.grant(clientId, project.project_id, [subject.create, subject.setEnabled, subject.list]);
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
-  const path = subject.path(project.project_id), before = await home.web.get(path);
+  const own = await subject.page(home, project), before = await subject.facts(home, project);
   // A keyed refusal reaches the page and MCP in the owner's own words for the Home's language (one translation for both); the SDK keeps the thrown error.
   const ownWords = JSON.parse(await readFile(join(import.meta.dirname, "../plugins/native/schedule/locales/zh.json"), "utf8")).messages["schedule.error.task-missing"];
   assert.equal(typeof ownWords, "string");
-  const refusedPage = await page(home, path + "/tasks/missing/enabled", { enabled: false });
+  const refusedPage = await own(subject.setEnabled, { id: "missing", enabled: false });
   assert.equal(refusedPage.status, 404); assert.equal(refusedPage.body.code, subject.missing.code); assert.equal(refusedPage.body.error, ownWords);
   assert.equal(refusedPage.callId, refusedPage.body.call_id);
-  const refusedMcp = await mcpCall(mcp, subject.setEnabled.capability_id, { task_id: "missing", enabled: false });
+  const refusedMcp = await mcpCall(mcp, subject.setEnabled.capability_id, { id: "missing", enabled: false });
   assert.equal(refusedMcp.result.isError, true); assert.equal(refusedMcp.body.code, subject.missing.code); assert.equal(refusedMcp.body.error, ownWords);
   const typedId = newCallId();
   const sdk = await scheduleSdk(t, home, project);
-  await withCallId(typedId, () => assert.rejects(sdk.invoke(subject.setEnabled, { task_id: "missing", enabled: false }), subject.missing));
+  await withCallId(typedId, () => assert.rejects(sdk.invoke(subject.setEnabled, { id: "missing", enabled: false }), subject.missing));
   for (const id of [refusedPage.callId, refusedMcp.body.call_id, typedId]) {
     const record = row(home, id, subject.setEnabled.capability_id);
     assert.deepEqual([record.ok, record.code, record.refused, record.operation], [false, subject.missing.code, undefined, "command"]);
   }
-  const again = await page(home, path + "/tasks/missing/enabled", { enabled: false });
+  const again = await own(subject.setEnabled, { id: "missing", enabled: false });
   assert.equal(again.status, 404); assert.notEqual(again.callId, refusedPage.callId);
   row(home, again.callId, subject.setEnabled.capability_id); row(home, refusedPage.callId, subject.setEnabled.capability_id);
-  assert.deepEqual(await home.web.get(path), before, "all refused paths leave the owner's persisted tasks unchanged");
+  assert.deepEqual(await subject.facts(home, project), before, "all refused paths leave the owner's persisted tasks unchanged");
 });
 
 test("W3-09-1-01 T7: Todo writes in a project made from an earlier read land on the latest item through the page and actual MCP alike, each recorded once", { timeout: 60_000 }, async t => {
@@ -259,12 +253,12 @@ test("W3-09-1-01 T5: a real Shelf page caller retains the operation id on schema
 test("W3-09-1-01 T6: a stopped Runtime withdraws its actions and rejects page and saved gateway access without owner writes", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Disabled cross entry", [builtinPluginUuid("schedule")]);
   await home.grant(clientId, project.project_id, [subject.create, subject.list]);
-  const path = subject.path(project.project_id), before = await home.web.get(path);
+  const own = await subject.page(home, project), before = await subject.facts(home, project);
   const connection = await home.mcp(clientId, project.project_id);
   await home.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(home.web, project.project_id) });
-  const input = subject.input("停用后不得新建", "23:00");
-  const refusedPage = await page(home, path + "/tasks", input);
-  assert.equal(refusedPage.status, 403); assert.equal(refusedPage.body.code, "actions.plugin_disabled");
+  const input = subject.input("停用后不得新建", new Date(Date.now() + 3_600_000));
+  const refusedPage = await own(subject.create, input);
+  assert.equal(refusedPage.status, 403); assert.equal(refusedPage.body.code, "actions.forbidden", "an open page ends with its plugin");
   assert.equal(refusedPage.callId, null); assert.equal(refusedPage.body.call_id, undefined, "the page is rejected before entering an action");
   assert.ok(typeof refusedPage.body.error === "string");
   const gatewayId = newCallId();
@@ -281,27 +275,27 @@ test("W3-09-1-01 T6: a stopped Runtime withdraws its actions and rejects page an
   assert.ok(html.includes(`data-molis-call-id="${hostId}"`));
   assert.match(html, /actions\.plugin_disabled/u); assert.match(html, /未执行/u);
   await home.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(home.web, project.project_id) });
-  assert.deepEqual(await home.web.get(path), before, "reenabling exposes the unchanged owner's task facts");
+  assert.deepEqual(await subject.facts(home, project), before, "reenabling exposes the unchanged owner's task facts");
 });
 
 test("W3-09-2-01: a stopped Runtime removes the MCP tool even with a saved grant; reenabling preserves owner facts and revocation still applies", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Named unavailable action", [builtinPluginUuid("schedule")]);
   await home.grant(clientId, project.project_id, [subject.create, subject.list]);
-  const path = subject.path(project.project_id), before = await home.web.get(path);
+  const before = await subject.facts(home, project);
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
   await home.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(home.web, project.project_id) });
-  const input = subject.input("隐藏能力不得写入", "23:00"), fromMcp = await mcpCall(mcp, subject.create.capability_id, input, false);
+  const input = subject.input("隐藏能力不得写入", new Date(Date.now() + 3_600_000)), fromMcp = await mcpCall(mcp, subject.create.capability_id, input, false);
   assert.equal(fromMcp.result.isError, true); assert.equal(fromMcp.body.code, "actions.plugin_disabled");
   assert.ok(typeof fromMcp.body.error === "string");
   const disabledRows = home.host.callLog!.recent(100).filter(row => row.capability_id === subject.create.capability_id);
   assert.ok(disabledRows.every(row => row.refused && row.code === "actions.plugin_disabled"), "disabled plugin calls are refused before execution");
   const beforeRevokedCalls = disabledRows.length;
   const ungranted = await mcp.handleMessage({ jsonrpc: "2.0", id: 3, method: "tools/call", params: {
-    name: `molis_work_v1_action_${subject.delete.capability_id}`, arguments: { task_id: "missing" } } });
+    name: `molis_work_v1_action_${subject.delete.capability_id}`, arguments: { id: "missing" } } });
   assert.match(JSON.stringify(ungranted), /mcp\.tool_unknown/u);
   assert.equal(home.host.callLog!.recent(100).filter(row => row.capability_id === subject.delete.capability_id).length, 0);
   await home.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(home.web, project.project_id) });
-  assert.deepEqual(await home.web.get(path), before, "the denied calls preserve actual owner facts after reenabling");
+  assert.deepEqual(await subject.facts(home, project), before, "the denied calls preserve actual owner facts after reenabling");
   await home.revoke(clientId, project.project_id, [subject.create]);
   const denied = await mcp.handleMessage({ jsonrpc: "2.0", id: 4, method: "tools/call", params: {
     name: `molis_work_v1_action_${subject.create.capability_id}`, arguments: input } });

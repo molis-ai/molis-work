@@ -4,12 +4,15 @@ import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platfo
 import type { InvalidateTopic, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionAvailabilityForCaller, actionAvailabilityReason, ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, bindArtifactCompare, bindArtifactContinue, bindArtifactPreview, bindWorkflowContentHandlers, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction, defineFileEntriesAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, isFixedArtifact, objectOrMissing, retainActionAuthority, sameArtifactFields, searchText, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, actionAvailabilityReason, ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, bindArtifactCompare, bindArtifactContinue, bindArtifactPreview, bindWorkflowContentHandlers, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction, defineFileEntriesAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, isFixedArtifact, objectOrMissing, retainActionAuthority, sameArtifactFields, searchText, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type InferActionInput, type WorkflowPictures } from "@molis-ai/molis-work-contracts/platform/actions";
 import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, collectPagesSync, compareTupleKeys, createActionDefinition, finishMappedPage, isActionError, modelAvailabilityOf, objectSchema as object, PAGE_REQUEST_PROPERTIES, pageWindow, subjectContextPage, workflowStartPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
-import { PPT_ARTIFACT_SCHEMA_VERSION, PPT_ARTIFACT_TYPE_ID, PPT_PLUGIN_ID, PPT_SUBJECT_KIND, deckContent, type OutlineDocument, type PptOutline, type PptRecord } from "./contract.js";
+import { choiceOf, sameFigures, type ChartReading, type PptCharts } from "./charts.js";
+import { PPT_ARTIFACT_SCHEMA_VERSION, PPT_ARTIFACT_TYPE_ID, PPT_PLUGIN_ID, PPT_SUBJECT_KIND, deckContent, type OutlineDocument, type PptChart, type PptChartState, type PptFixedDeck, type PptOutline, type PptRecord } from "./contract.js";
 import { DEFAULT_PAGE_SIZE, outlineDocumentKey } from "./outline-helpers.js";
+import { chartWords } from "./words.js";
+import { chartFigure, chartLabel, chartMeasure } from "./visuals.js";
 import { color, createInput, fixedDeckContent, id, identity, outlineSlide, pptErrors, slideFields, text, updateInput, version, type PptStore, type PptStores } from "./store.js";
 
 const indexedTopics = ["self", "search"] as const;
@@ -49,16 +52,27 @@ export const pptContentActions = {
   create: refreshMetadata(station.create!, { invalidates: indexedTopics, result_subject: { id: "subject.id" } }),
 };
 
-/** The deck as an outline: one `##` per slide, its bullets, notes as a quote. */
-export function pptMarkdown(record: PptOutline & { description: string }): string {
+/**
+ * The deck as an outline: one `##` per slide, its bullets, its chart as a table, notes as a quote. A picture goes with its bytes only where
+ * it is shown (`pictures`); a reader of text gets its words.
+ */
+export function pptMarkdown(record: PptOutline & { description: string; slides: readonly Partial<Pick<PptFixedDeck["slides"][number], "image" | "chart">>[] }, pictures = false): string {
   const lines = [`# ${record.title}`];
   if (record.description) lines.push("", record.description);
   for (const slide of record.slides) {
     lines.push("", `## ${slide.title}`);
     for (const bullet of slide.bullets) lines.push(`- ${bullet}`);
+    if (slide.image) lines.push("", `![${slide.image.alt.replace(/[[\]\r\n]+/gu, " ")}]${pictures ? `(data:${slide.image.media_type};base64,${slide.image.data})` : ""}`);
+    if (slide.chart) lines.push("", ...chartTable(slide.chart));
     if (slide.notes) lines.push("", ...slide.notes.split(/\r?\n/u).map(line => `> ${line}`));
   }
   return lines.join("\n") + "\n";
+}
+
+function chartTable(chart: PptChart): string[] {
+  const words = chartWords(), cell = (value: string) => value.replace(/\|/gu, "\\|").replace(/\s*[\r\n]+\s*/gu, " ");
+  return [`**${chart.title}** · ${chartMeasure(chart, words)}`, "", `| ${cell(chart.source.group.title)} | ${cell(chart.source.value?.title ?? words.rows)} |`, "| --- | ---: |",
+    ...chart.points.map(point => `| ${cell(chartLabel(point, words))} | ${chartFigure(point.value, words)} |`)];
 }
 
 /**
@@ -101,7 +115,7 @@ export function createPptContentHandlers(stores: PptStores): ActionHandlerBindin
   const receive = notifyingWrite(stores);
   return bindWorkflowContentHandlers(pptContentActions, {
     list: (request, caller) => stores.read(store => workflowStartPage(store.list().map(deck => ({ item_id: deck.id, title: deckTitle(deck.title), caption: t.text("ppt.slides.count", { count: deck.slides.length }), at: deck.updated_at })), request, 100, caller)),
-    read: ({ item_id }) => stores.read(store => { const deck = store.get(item_id); return { title: deckTitle(deck.title), body: pptMarkdown(deck), source: t.text("ppt.create.kind-title") }; }),
+    read: ({ item_id }) => stores.read(store => { const deck = store.fixed(item_id); return { title: deckTitle(deck.title), body: pptMarkdown(deck), source: t.text("ppt.create.kind-title") }; }),
     receive: ({ title, body, request_id }, caller) => receive(caller, store => {
       const outline = slidesFromMarkdown(body, title);
       const deck = store.receive(request_id, outline.title, outline.slides);
@@ -125,7 +139,7 @@ const pptSearchActions = {
 
 function pptSearchContent(presentation: PptRecord): string {
   return [presentation.description, ...[...presentation.slides].sort((a, b) => a.order - b.order)
-    .map(slide => [slide.title, ...slide.bullets, slide.notes].filter(Boolean).join("\n"))].filter(Boolean).join("\n\n");
+    .map(slide => [slide.title, ...slide.bullets, slide.image?.alt, ...(slide.chart ? chartTable(slide.chart) : []), slide.notes].filter(Boolean).join("\n"))].filter(Boolean).join("\n\n");
 }
 
 function createPptSearchHandlers(withStore: <T>(run: (store: PptStore) => T) => T): ActionHandlerBinding[] {
@@ -152,8 +166,13 @@ function createPptSearchHandlers(withStore: <T>(run: (store: PptStore) => T) => 
 const OUTLINE_OUTPUT: PluginModelSchemaOutput = { name: "ppt_outline", schema: {
   ...object({ title: text, slides: { ...array(outlineSlide), minItems: 1 } }), additionalProperties: false,
 } };
-const storedSlide = { ...slideFields, order: { type: "integer" } } as const;
-const slide = object({ ...storedSlide, added_at_version: { type: "integer", minimum: 0 }, changed_at_version: { type: "integer", minimum: 0 }, copy_of: text }, Object.keys(storedSlide));
+const { image: _image, chart: _chart, ...slideWords } = slideFields;
+const storedSlide = { ...slideWords, order: { type: "integer" } } as const;
+const nullableFigure = { type: ["string", "null"] } as const, chartColumn = object({ key: text, title: text });
+const chartFields = { points: array(object({ label: text, value: nullableFigure, rest: { type: "integer", minimum: 1 } }, ["label", "value"])), total: nullableFigure,
+  source: object({ provider_id: id, item_id: id, title: text, group: chartColumn, value: { anyOf: [{ type: "null" }, chartColumn] } }), taken_at: text } as const;
+const pixels = { type: "integer", minimum: 1 } as const;
+const slide = object({ ...storedSlide, image: object({ id, alt: text, width: pixels, height: pixels }), chart: object({ title: text, ...chartFields }), added_at_version: { type: "integer", minimum: 0 }, changed_at_version: { type: "integer", minimum: 0 }, copy_of: text }, Object.keys(storedSlide));
 const recordFields = { id, project_id: id, title: text, description: text, color_primary: color, color_background: color, color_text: color,
   slides: array(slide), created_at: text, updated_at: text, version };
 const record = object(recordFields);
@@ -168,13 +187,21 @@ const outlineInput = { ...object({ ...identity, read_version: version, text: { .
 /** Exactly one source: pasted text, or a document read with the caller's own authority. */
 type OutlineInput = InferActionInput<typeof outlineInput>;
 const recordChange = { invalidates: indexedTopics, result_subject: { id: "presentation.id", revision: "presentation.version" } };
+const pageRequest = object(PAGE_REQUEST_PROPERTIES, []);
+/** One table column a chart can use, and the choice of table a chart is drawn from. */
+const tableChoice = { provider_id: id, item_id: id, group_by: id, value: { type: ["string", "null"], minLength: 1 } } as const;
+const documentPage = object({ next_cursor: PAGE_REQUEST_PROPERTIES.cursor, items: array(object({ id, title: text, updated_at: { type: ["string", "null"] }, page_source: pageSource, provider_title: text })), unavailable_reason: { type: ["string", "null"] } }, ["items", "next_cursor", "unavailable_reason"]);
+/** Picture bytes are for the page that shows or places them; a model would only be handed long Base64. */
+const forPeople = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, audiences: ["user", "workflow"] } });
 const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "invalidates" | "result_subject">>> = {
   create: recordChange, outline: recordChange, outline_ai: recordChange, promote: afterWrite,
-  update: afterWrite, delete: afterWrite,
+  update: afterWrite, delete: afterWrite, "images.add": afterWrite, "charts.set": afterWrite, "charts.refresh": afterWrite,
 };
+/** They wait for a model, another plugin or the version store, so they do not hold the project's queue. */
+const CONCURRENT = new Set(["outline", "outline_ai", "promote", "charts.set", "charts.refresh"]);
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) =>
   // An action that waits on a model or cross-plugin read discloses cost (when metered) and runs beside the serial queue.
-  createActionDefinition<InferActionInput<S>, O>(`ppt.${name}`, operation, { title, description, ...commandRefresh[name], ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: [PPT_SUBJECT_KIND], input_schema: input, output_schema: output, permissions, ...(name === "outline" || name === "outline_ai" || name === "promote" ? { scheduling: "concurrent" as const } : {}) });
+  createActionDefinition<InferActionInput<S>, O>(`ppt.${name}`, operation, { title, description, ...commandRefresh[name], ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: [PPT_SUBJECT_KIND], input_schema: input, output_schema: output, permissions, ...(CONCURRENT.has(name) ? { scheduling: "concurrent" as const } : {}) });
 const artifactPin = defineArtifactPinAction("ppt.artifacts.pin", PPT_SUBJECT_KIND, "演示稿", [...write, "artifact:write"]);
 
 export const pptActions = {
@@ -190,12 +217,12 @@ export const pptActions = {
     object({ items: array(object({ ...recordFields, fixed_ordinal: fixedOrdinal })), next_cursor: PAGE_REQUEST_PROPERTIES.cursor, ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })),
   get: define<{ presentation: PptRecord; fixed_ordinal: number }>()("get", "读取演示稿", "Read a presentation’s slides, colors and edit version. The separate fixed_ordinal identifies the latest fixed version, or zero if none.", "query", object({ id }), object({ presentation: record, fixed_ordinal: fixedOrdinal })),
   create: define<{ presentation: PptRecord }>()("create", "新建演示稿", "Create a presentation with one blank slide.", "local_write", createInput, changed),
-  update: define<{ presentation: PptRecord }>()("update", "编辑演示稿", "Update specific fields or replace the slides. Supply read_version and the IDs of edited slides to keep concurrent changes. When both sides edited a slide, keep both copies. With read_version alone, every difference counts as an edit.", "local_write", updateInput, changed),
+  update: define<{ presentation: PptRecord }>()("update", "编辑演示稿", "Update specific fields or replace the slides. A slide keeps its picture and chart when image and chart are left out; null removes them. Supply read_version and the IDs of edited slides to keep concurrent changes. When both sides edited a slide, keep both copies. With read_version alone, every difference counts as an edit.", "local_write", updateInput, changed),
   delete: define<{ ok: true }>()("delete", "删除演示稿", "Delete the editable presentation. Its fixed versions remain in Artifacts.", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
   export: define<{ filename: string; mime_type: "application/json"; content: string }>()("export", "导出演示稿 JSON", "Return the saved presentation as JSON with its filename and MIME type. Use ppt.pptx for a PowerPoint file.", "query", object(identity, ["id"]), object({ filename: text, mime_type: { const: "application/json" }, content: text })),
   promote: define<{ presentation: PptRecord; artifact: ArtifactReference; ordinal: number; recovered: boolean }>()("promote", "演示稿存为成果", "Pin the current slides and color theme without changing the editable presentation. If the content matches the latest unwithdrawn version, reuse it. Return artifact.version_uuid and the display ordinal.", "local_write", object(identity, ["id"]), object({ presentation: record, artifact: ARTIFACT_REFERENCE_SCHEMA, ordinal: version, recovered: { type: "boolean" } }), [...write, "artifact:write"]),
   pptx: define<{ filename: string; mime_type: typeof PPTX_MIME_TYPE; content_base64: string; slide_count: number }>()("pptx", "导出 PowerPoint 文件",
-    "Export the saved presentation as a Base64 PowerPoint file with slide titles, bullets, speaker notes and colors. Images and charts are excluded.", "query", object(identity, ["id"]),
+    "Export the saved presentation as a Base64 PowerPoint file with slide titles, bullets, speaker notes, colors, pictures and charts. Charts carry the figures the deck shows now; refresh them first for newer ones.", "query", object(identity, ["id"]),
     object({ filename: text, mime_type: { const: PPTX_MIME_TYPE }, content_base64: text, slide_count: { type: "integer", minimum: 1 } })),
   outline: define<{ presentation: PptRecord; slide_count: number }>()("outline", "按文字生成大纲",
     "Make slides locally from text or a document. Pass the document's id as page_id together with its page_source from ppt.outline_pages. Only a single available reader permits page_id alone. A leading # heading supplies a title only for an untitled deck. Other #, ## and ### headings start slides. Lists become bullets and quotes become speaker notes. Without headings, group six points per slide. Append by default. A requested replacement appends instead if the deck changed since read_version.", "local_write",
@@ -205,7 +232,24 @@ export const pptActions = {
     outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } }), [...write, "model:invoke"], { cost: "metered" }),
   outlinePages: define<Page<OutlineDocument> & { unavailable_reason: string | null }>()("outline_pages", "可做成大纲的文档",
     "Page through documents available for an outline under the caller’s permissions. Use id and page_source together to select a document. If no document provider is available or access is missing, return an empty list and the reason.", "query", object(PAGE_REQUEST_PROPERTIES, []),
-    object({ next_cursor: PAGE_REQUEST_PROPERTIES.cursor, items: array(object({ id, title: text, updated_at: { type: ["string", "null"] }, page_source: pageSource, provider_title: text })), unavailable_reason: { type: ["string", "null"] } }, ["items", "next_cursor", "unavailable_reason"]), read),
+    documentPage, read),
+  imageSources: define<DocumentPage>()("images.sources", "可取图片的文档", "Page through documents whose embedded pictures can be put on a slide, under the caller’s permissions. If there are none, return an empty list and the reason.", "query", pageRequest, documentPage, read),
+  imagesIn: forPeople(define<WorkflowPictures>()("images.document", "读取文档里的图片", "Read the pictures embedded in one document from ppt.images.sources, as Base64 with their captions. linked counts the ones shown from a web address, which are not fetched.", "query",
+    object({ page_id: { ...id, maxLength: 200 }, page_source: pageSource }, ["page_id"]), object({ title: text, pictures: array(object({ alt: text, media_type: text, data: text })), linked: { type: "integer", minimum: 0 } }), read)),
+  addImage: define<{ presentation: PptRecord }>()("images.add", "给幻灯片放图片", "Put a PNG, JPEG or GIF picture on one slide, replacing its picture. Send the bytes as Base64 and say in alt what it shows. The bytes are kept with the deck.", "local_write",
+    object({ ...identity, slide_id: id, data_base64: id, alt: text }, ["id", "slide_id", "data_base64"]), changed),
+  readImage: forPeople(define<{ media_type: string; data_base64: string }>()("images.read", "读取幻灯片图片", "Read one picture of a deck as Base64 with its media type. image_id is the id in the slide's image.", "query",
+    object({ id, image_id: id }), object({ media_type: text, data_base64: text }), read)),
+  chartTables: define<DocumentPage>()("charts.tables", "可做图表的数据表", "Page through tables a chart can be drawn from, under the caller’s permissions. For a chart use the item's id as item_id and page_source.provider_id as provider_id. If there are none, return an empty list and the reason.", "query",
+    pageRequest, documentPage, read),
+  readChart: define<ChartReading>()("charts.read", "预览图表数据", "Read a table's columns, and with group_by, a column key, the figures a chart would show: the rows counted or the numeric column value added up for each value of that column. Changes nothing.", "query",
+    object(tableChoice, ["provider_id", "item_id"]), object({ title: text, columns: array(object({ key: text, title: text, numeric: { type: "boolean" } })), chart: { anyOf: [{ type: "null" }, object(chartFields)] } }), read),
+  setChart: define<{ presentation: PptRecord }>()("charts.set", "给幻灯片放图表", "Draw a chart on one slide from a table, replacing its chart. group_by is the column whose values become the bars; value is the numeric column to add up, or null to count rows. The figures are read once and stay until ppt.charts.refresh.", "local_write",
+    object({ ...identity, slide_id: id, ...tableChoice, title: text }, ["id", "slide_id", "provider_id", "item_id", "group_by"]), changed),
+  checkCharts: define<{ charts: { slide_id: string; state: PptChartState }[] }>()("charts.check", "核对图表数据", "Compare every chart of a deck with its table without changing the deck. current: they agree. changed: the table has newer figures. missing: the table or a column is gone. stopped: its plugin cannot be asked. unread: reading failed.", "query",
+    object({ id }), object({ charts: array(object({ slide_id: text, state: { enum: ["current", "changed", "missing", "stopped", "unread"] } })) }), read),
+  refreshCharts: define<{ presentation: PptRecord }>()("charts.refresh", "刷新图表数据", "Read the latest figures for one slide's chart, or for every chart of the deck without slide_id. Titles, words and layout stay. Fixed versions keep the figures they were fixed with.", "local_write",
+    object({ ...identity, slide_id: id }, ["id"]), changed),
   /**
    * Where a deck lives (specs/archive/work-placement): each partition keeps its own library, so placement carries a deck across
    * (export here, put there, then remove here for a move); the platform rolls the carry back if a step fails.
@@ -220,6 +264,8 @@ export const pptActions = {
 };
 export const PPT_ACTION_PERMISSIONS = [...new Set(Object.values(pptActions).flatMap(definition => definition.action.permissions))];
 
+type DocumentPage = Page<OutlineDocument> & { unavailable_reason: string | null };
+
 export interface PptActionPorts extends PptStores {
   /** Whether the current text model can be asked; absent means no model in this environment. */
   modelAvailability?(): ActionAvailability;
@@ -228,10 +274,16 @@ export interface PptActionPorts extends PptStores {
   /** Discover and read content with the caller's own authority. */
   listPages?(caller: ActionExecutionContext): Promise<OutlineDocument[]>;
   readPage?(pageId: string, caller: ActionCallContext, source?: OutlineDocument["page_source"]): Promise<{ title: string; body: string }>;
+  /** The documents that can hand out their pictures, and the pictures of one. */
+  listPictureSources?(caller: ActionExecutionContext): Promise<OutlineDocument[]>;
+  readPictures?(pageId: string, source?: OutlineDocument["page_source"]): Promise<WorkflowPictures>;
+  /** The tables a chart can be drawn from, and their figures. */
+  listTables?(caller: ActionExecutionContext): Promise<OutlineDocument[]>;
+  charts?: PptCharts;
   fixed?: Pick<PluginFixedVersionsClient, "fix" | "readJson" | "latest">;
 }
 
-const isBlank = (deck: PptRecord) => deck.slides.length === 1 && !deck.slides[0]!.title && !deck.slides[0]!.bullets.length && !deck.slides[0]!.notes;
+const isBlank = (deck: PptRecord) => deck.slides.length === 1 && !deck.slides[0]!.title && !deck.slides[0]!.bullets.length && !deck.slides[0]!.notes && !deck.slides[0]!.image && !deck.slides[0]!.chart;
 
 /**
  * Slides from an outline join the deck after its pages, or replace them; a deck that is still one blank page is simply filled.
@@ -247,6 +299,38 @@ function applyOutline(store: PptStore, input: OutlineInput, asked: number, outli
   const named = !current.title && outline.title;
   const presentation = store.update(input.id, { slides, ...(named ? { title: outline.title } : {}) });
   return { presentation, slide_count: outline.slides.length };
+}
+
+/** One page of what other plugins offer, newest first; `none` when nothing offers it, `unreadable` when asking failed. */
+async function listed(list: PptActionPorts["listPages"], input: InferActionInput<typeof pageRequest>, caller: ActionExecutionContext, none: string, unreadable: string): Promise<DocumentPage> {
+  const { size, after } = pageWindow(input, DEFAULT_PAGE_SIZE, ["string", "string"] as const, reason => {
+    throw pptErrors.invalid(reason === "page_size" ? "Page size is not a safe integer" : "Page cursor is not valid", { key: "common.error.invalid" });
+  });
+  const empty = { items: [], next_cursor: null };
+  if (!list) return { ...empty, unavailable_reason: none };
+  let documents: OutlineDocument[];
+  try { documents = await list(caller); }
+  catch (error) {
+    (caller.execution_signal ?? caller.signal)?.throwIfAborted();
+    return { ...empty, unavailable_reason: isActionError(error, "actions.forbidden") ? none : unreadable };
+  }
+  const key = (doc: OutlineDocument) => [doc.updated_at ?? "", outlineDocumentKey(doc)] as const;
+  const remaining = documents.filter(doc => !after || compareTupleKeys(key(doc), after, true) > 0);
+  remaining.sort((a, b) => compareTupleKeys(key(a), key(b), true));
+  return { ...finishMappedPage(remaining, size, key), unavailable_reason: null };
+}
+
+const titled = ({ points, total, source, taken_at }: Omit<PptChart, "title">, title: string): PptChart => ({ title, points, total, source, taken_at });
+/** What a chart is called until the person names it: what it adds up, by what. */
+const defaultChartTitle = ({ source }: Omit<PptChart, "title">): string => t.text("ppt.chart.default-title", { value: source.value?.title ?? t.text("ppt.chart.rows"), group: source.group.title });
+
+/** The data file: the deck with each picture's bytes in place, and of a chart its figures and what they were called, without where they are kept. */
+function exportedDeck(deck: PptRecord, fixed: PptFixedDeck) {
+  return { ...deck, slides: deck.slides.map(({ image: _image, chart, ...slide }, index) => {
+    const image = fixed.slides[index]!.image;
+    return { ...slide, ...(image ? { image } : {}), ...(chart ? { chart: { title: chart.title, points: chart.points, total: chart.total, taken_at: chart.taken_at,
+      table: chart.source.title, group: chart.source.group.title, value: chart.source.value?.title ?? null } } : {}) };
+  }) };
 }
 
 export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBinding[] {
@@ -272,20 +356,24 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     callerProject(caller);
     if (!fixed) throw pptErrors.unavailable("Cannot pin a presentation without the fixed version service", { key: "ppt.error.fixed-unavailable" });
     await caller.beforeEffect();
-    const presentation = ports.read(store => store.get(targetId));
+    const { presentation, content } = ports.read(store => ({ presentation: store.get(targetId), content: store.fixed(targetId) }));
     const { version: pinned, created } = await fixed.fix({ object_kind: PPT_SUBJECT_KIND, object_id: targetId, source_revision: String(presentation.version),
       artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION,
-      title: presentation.title, content: { json: fixedDeckContent(presentation) } });
+      title: presentation.title, content: { json: content } });
     if (created) notify(ports, caller, targetId, ["self"]);
     return { presentation, artifact: { version_uuid: pinned.version_uuid }, ordinal: pinned.ordinal, recovered: !created };
   };
   const changedWrite = notifyingWrite(ports);
+  const charts = (): PptCharts => {
+    if (!ports.charts) throw pptErrors.chart_source_stopped("No plugin offers tables for a chart", { key: "ppt.chart.no-tables" });
+    return ports.charts;
+  };
   const publishable = () => fixed ? { available: true as const } : { available: false as const, code: "ppt.unavailable", kind: "conflict" as const,
     reason: "Cannot pin a presentation without the fixed version service", text_key: "ppt.error.fixed-unavailable" };
   return [
     bindArtifactPreview(pptActions.artifactPreview, PPT_ARTIFACT_TYPE_ID, (artifact, value) => {
       const deck = fixedDeckContent(value);
-      return { media_type: "text/markdown", text: pptMarkdown({ ...deck, title: deck.title || artifact.title || t.text("ppt.deck.untitled") }) };
+      return { media_type: "text/markdown", text: pptMarkdown({ ...deck, title: deck.title || artifact.title || t.text("ppt.deck.untitled") }, true) };
     }, kept),
     withAuthority(pptActions.list, (input, caller) => {
       const ai = modelAvailability(), permitted = pptActions.outlineAi.action.permissions.every(p => caller.permissions.includes(p));
@@ -304,7 +392,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     withAuthority(pptActions.update, (input, caller) => changedWrite(caller, store => ({ presentation: store.update(input.id, input) }))),
     withAuthority(pptActions.delete, (input, caller) => changedWrite(caller, store => { store.delete(input.id); return { ok: true }; })),
     withAuthority(pptActions.export, input => ports.read(store => {
-      const presentation = deckContent(store.get(input.id));
+      const presentation = exportedDeck(deckContent(store.get(input.id)), store.fixed(input.id));
       return { filename: deckTitle(presentation.title).replace(/[\\/:*?"<>|\x00-\x1f]/g, "_") + ".json", mime_type: "application/json" as const, content: JSON.stringify(presentation, null, 2) };
     })),
     withAuthority(pptActions.promote, (input, caller) => promote(input.id, caller), publishable),
@@ -322,29 +410,42 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       });
     }, kept),
     bindArtifactCompare(pptActions.artifactCompare, PPT_ARTIFACT_TYPE_ID,
-      deckId => objectOrMissing(() => ports.read(store => fixedDeckContent(store.get(deckId)))),
+      deckId => objectOrMissing(() => ports.read(store => store.fixed(deckId))),
       (value, current) => sameArtifactFields(fixedDeckContent(value), current, ["title", "description", "color_primary", "color_background", "color_text", "slides"]), undefined, kept),
     withAuthority(pptActions.pptx, input => ports.read(store => {
       const presentation = store.get(input.id);
-      return { filename: pptxFilename(deckTitle(presentation.title)), mime_type: PPTX_MIME_TYPE, content_base64: Buffer.from(buildPptx(presentation)).toString("base64"), slide_count: presentation.slides.length };
+      return { filename: pptxFilename(deckTitle(presentation.title)), mime_type: PPTX_MIME_TYPE, content_base64: Buffer.from(buildPptx({ ...store.fixed(input.id), updated_at: presentation.updated_at })).toString("base64"), slide_count: presentation.slides.length };
     })),
-    withAuthority(pptActions.outlinePages, async (input, caller) => {
-      const { size, after } = pageWindow(input, DEFAULT_PAGE_SIZE, ["string", "string"] as const, reason => {
-        throw pptErrors.invalid(reason === "page_size" ? "Page size is not a safe integer" : "Page cursor is not valid", { key: "common.error.invalid" });
-      });
-      const empty = { items: [], next_cursor: null };
-      if (!ports.listPages) return { ...empty, unavailable_reason: t.text("ppt.actions.pages-unavailable") };
-      let documents: OutlineDocument[];
-      try { documents = await ports.listPages(caller); }
-      catch (error) {
-        (caller.execution_signal ?? caller.signal)?.throwIfAborted();
-        return { ...empty, unavailable_reason: isActionError(error, "actions.forbidden")
-          ? t.text("ppt.actions.pages-unavailable") : t.text("ppt.actions.pages-unreadable") };
+    withAuthority(pptActions.outlinePages, (input, caller) => listed(ports.listPages, input, caller, t.text("ppt.actions.pages-unavailable"), t.text("ppt.actions.pages-unreadable"))),
+    withAuthority(pptActions.imageSources, (input, caller) => listed(ports.listPictureSources, input, caller, t.text("ppt.image.no-documents"), t.text("ppt.actions.pages-unreadable"))),
+    withAuthority(pptActions.imagesIn, async ({ page_id, page_source }) => {
+      if (!ports.readPictures) throw new ActionError("actions.unavailable", "No document hands out its pictures", { text_key: "ppt.image.no-documents" });
+      return ports.readPictures(page_id, page_source);
+    }),
+    withAuthority(pptActions.addImage, (input, caller) => changedWrite(caller, store => ({ presentation: store.addPicture(input.id, input.slide_id, input.data_base64, input.alt ?? "") }))),
+    withAuthority(pptActions.readImage, input => ports.read(store => { const { media_type, data } = store.picture(input.id, input.image_id); return { media_type, data_base64: data }; })),
+    withAuthority(pptActions.chartTables, (input, caller) => listed(ports.listTables, input, caller, t.text("ppt.chart.no-tables"), t.text("ppt.chart.tables-unreadable"))),
+    withAuthority(pptActions.readChart, (input, caller) => charts().read(input, caller.signal)),
+    withAuthority(pptActions.setChart, async ({ id: deckId, slide_id, title, ...choice }, caller) => {
+      const { chart } = await charts().read(choice, caller.signal);
+      return changedWrite(caller, store => ({ presentation: store.setCharts(deckId, new Map([[slide_id, { chart: titled(chart!, title?.trim() || defaultChartTitle(chart!)) }]])) }));
+    }),
+    withAuthority(pptActions.checkCharts, async ({ id: deckId }, caller) => {
+      const slides = ports.read(store => store.get(deckId)).slides.flatMap(({ id, chart }) => chart ? [{ id, chart }] : []);
+      const compared: { slide_id: string; state: PptChartState }[] = [];
+      for (const { id, chart } of slides) compared.push({ slide_id: id, state: ports.charts ? await ports.charts.compare(chart, caller.signal) : "stopped" });
+      return { charts: compared };
+    }),
+    withAuthority(pptActions.refreshCharts, async ({ id: deckId, slide_id }, caller) => {
+      const deck = ports.read(store => store.get(deckId)), slides = deck.slides.flatMap(({ id, chart }) => chart && (!slide_id || id === slide_id) ? [{ id, chart }] : []);
+      if (slide_id && !slides.length) throw pptErrors.not_found("The slide has no chart", { key: "ppt.error.slide-gone" });
+      const fresh = new Map<string, { chart: PptChart; expected: PptChart }>();
+      for (const { id, chart } of slides) {
+        const now = (await charts().read(choiceOf(chart), caller.signal)).chart!;
+        // The same figures read again leave the slide, and what is fixed from it, as they are.
+        if (!sameFigures(now, chart)) fresh.set(id, { chart: titled(now, chart.title), expected: chart });
       }
-      const key = (doc: OutlineDocument) => [doc.updated_at ?? "", outlineDocumentKey(doc)] as const;
-      const remaining = documents.filter(doc => !after || compareTupleKeys(key(doc), after, true) > 0);
-      remaining.sort((a, b) => compareTupleKeys(key(a), key(b), true));
-      return { ...finishMappedPage(remaining, size, key), unavailable_reason: null };
+      return fresh.size ? changedWrite(caller, store => ({ presentation: store.setCharts(deckId, fresh) })) : { presentation: deck };
     }),
     withAuthority(pptActions.outline, async (input, caller) => {
       const { asked, source } = await prepareOutline(input, caller);

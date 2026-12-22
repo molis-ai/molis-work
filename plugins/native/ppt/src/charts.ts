@@ -1,0 +1,84 @@
+import type { WorkflowSummary, WorkflowSummaryColumn } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { actionErrorKind, actionReferenceOf, decimalSum, isActionError } from "@molis-ai/molis-work-plugin-sdk";
+import type { PptChart, PptChartPoint, PptChartState } from "./contract.js";
+import { contentStations, type ContentStation } from "./stations.js";
+import { pptErrors } from "./store.js";
+
+/** Which figures to draw: a table, the column to group by, and the column to add up (null or left out counts the rows). */
+export interface ChartChoice { readonly provider_id: string; readonly item_id: string; readonly group_by?: string; readonly value?: string | null }
+export interface ChartReading {
+  readonly title: string;
+  readonly columns: readonly WorkflowSummaryColumn[];
+  /** Null until a column to group by is chosen. */
+  readonly chart: Omit<PptChart, "title"> | null;
+}
+export interface PptCharts {
+  read(choice: ChartChoice, signal?: AbortSignal): Promise<ChartReading>;
+  /** What a chart would show now, and how that compares with what it shows. */
+  compare(chart: PptChart, signal?: AbortSignal): Promise<PptChartState>;
+}
+
+/** How many bars a slide still reads at a glance (a layout choice of this plugin). Further values are gathered in one last bar that says how many. */
+const BARS = 12;
+
+const gone = () => pptErrors.chart_source_missing("The chart's table is no longer there", { key: "ppt.chart.table-missing" });
+const stopped = () => pptErrors.chart_source_stopped("The plugin that keeps the chart's table cannot be asked now", { key: "ppt.chart.table-stopped" });
+const noColumn = () => pptErrors.chart_source_missing("The chart's table no longer has this column", { key: "ppt.chart.column-missing" });
+
+/** The table's plugin is asked with the authority of whoever asked this one, so a table they may not read stays closed. */
+export function createPptCharts(directory: PluginActionDirectory): PptCharts {
+  const stationFor = async (provider: string): Promise<ContentStation> => {
+    const station = (await contentStations(directory, "summary")).find(({ provider_id }) => provider_id === provider);
+    if (!station) throw stopped();
+    return station;
+  };
+  const read = async (choice: ChartChoice, signal?: AbortSignal): Promise<ChartReading> => {
+    const station = await stationFor(choice.provider_id), taken_at = new Date().toISOString();
+    const ask = async (more: { by?: string; cursor?: string }) => {
+      signal?.throwIfAborted();
+      try { return await directory.invoke<WorkflowSummary>(actionReferenceOf(station.asked), { item_id: choice.item_id, ...more }); }
+      catch (error) { throw actionErrorKind(error) === "not_found" ? gone() : error; }
+    };
+    const { title, columns, ...whole } = await ask({}), group = columns.find(({ key }) => key === choice.group_by);
+    if (choice.group_by === undefined) return { title, columns, chart: null };
+    const value = choice.value == null ? null : columns.find(({ key, numeric }) => key === choice.value && numeric);
+    if (!group || value === undefined) throw noColumn();
+    const figure = (of: Pick<WorkflowSummary, "row_count" | "sums">) => value ? of.sums.find(({ key }) => key === value.key)?.sum ?? null : String(of.row_count);
+    const points: PptChartPoint[] = [];
+    let cursor: string | null | undefined;
+    do {
+      const { groups } = await ask({ by: group.key, ...(cursor ? { cursor } : {}) });
+      points.push(...(groups?.items ?? []).map(item => ({ label: item.value, value: figure(item) })));
+      cursor = groups?.next_cursor;
+    } while (cursor);
+    return { title, columns, chart: { points: drawn(points), total: figure(whole), taken_at,
+      source: { provider_id: choice.provider_id, item_id: choice.item_id, title, group: { key: group.key, title: group.title }, value: value && { key: value.key, title: value.title } } } };
+  };
+  return {
+    read,
+    async compare(chart, signal) {
+      try {
+        const now = (await read(choiceOf(chart), signal)).chart!;
+        return sameFigures(now, chart) ? "current" : "changed";
+      } catch (error) {
+        signal?.throwIfAborted();
+        return isActionError(error, "ppt.chart_source_missing") ? "missing" : isActionError(error, "ppt.chart_source_stopped") ? "stopped" : "unread";
+      }
+    },
+  };
+}
+
+export const choiceOf = ({ source }: PptChart): ChartChoice => ({ provider_id: source.provider_id, item_id: source.item_id, group_by: source.group.key, value: source.value?.key ?? null });
+
+/** Whether two readings say the same: the time they were read, and a table or column called something else, change no figure. */
+export const sameFigures = (a: Pick<PptChart, "points" | "total">, b: Pick<PptChart, "points" | "total">): boolean => JSON.stringify([a.points, a.total]) === JSON.stringify([b.points, b.total]);
+
+/** Few values stay in the table's order. Of many, the largest are drawn by size and the others are one bar together. */
+function drawn(points: readonly PptChartPoint[]): PptChartPoint[] {
+  if (points.length <= BARS) return [...points];
+  const size = ({ value }: PptChartPoint) => value === null ? Number.NEGATIVE_INFINITY : Number(value);
+  const ranked = points.map((point, at) => ({ point, at })).sort((a, b) => size(b.point) - size(a.point) || a.at - b.at).map(({ point }) => point);
+  const rest = ranked.slice(BARS - 1), numbers = rest.flatMap(({ value }) => value === null ? [] : [{ value, times: 1 }]);
+  return [...ranked.slice(0, BARS - 1), { label: "", value: numbers.length ? decimalSum(numbers) : null, rest: rest.length }];
+}

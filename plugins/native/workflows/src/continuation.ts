@@ -85,8 +85,8 @@ export interface WorkflowJudgmentChoice {
   readonly reason?: string;
 }
 
-/** The roles a step hands content through. Adding rows to an item a station already has is not one of them. */
-export type HandoffRole = Exclude<WorkflowContentRole, "append">;
+/** The roles a step hands content through. What a station does for its tables, and handing out single pictures, are not among them. */
+export type HandoffRole = Exclude<WorkflowContentRole, "append" | "summary" | "pictures">;
 const ROLE_KEYS: Record<HandoffRole, string> = {
   list: "workflows.content-client.role-list",
   read: "workflows.content-client.role-read",
@@ -114,7 +114,7 @@ export function createWorkflowContentPorts(actions: BoundActionClient): Workflow
   // Every invocation is still checked by the kernel, and a failed read is not kept.
   let views: Promise<readonly ActionView[]> | undefined;
   const directory = () => views ??= actions.discover()
-    .then(all => all.filter(view => view.action.workflow_content?.protocol === 1 && view.action.workflow_content.role !== "append"))
+    .then(all => all.filter(view => view.action.workflow_content?.protocol === 1 && Object.hasOwn(ROLE_KEYS, view.action.workflow_content.role)))
     .catch(error => { views = undefined; throw error; });
   const group = (all: readonly ActionView[]) => {
     const groups = new Map<string, ActionView[]>();

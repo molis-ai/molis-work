@@ -82,6 +82,14 @@ export const PPT_STYLES = `
   .ppt-slide-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ppt-slide-copy { flex: none; margin-inline-start: auto; }
   .ppt-slide-editor { display: grid; gap: 16px; }
+  /* What is seen on the slide: one line for the picture, one block for the chart and whether its figures are still the table's. */
+  .ppt-visuals { display: grid; gap: 12px; min-width: 0; }
+  .ppt-visual { display: grid; gap: 4px; min-width: 0; > .mw-btn { justify-self: start; } }
+  .ppt-visual-row { display: flex; align-items: center; gap: 4px; min-width: 0; > .mw-input { flex: 1; min-width: 0; } > .mw-btn { flex: none; } }
+  .ppt-visual-row > .ppt-picture { flex: none; box-sizing: border-box; width: 56px; height: 36px; margin-inline-end: 4px; object-fit: contain; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--paper); }
+  .ppt-chart-origin { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+  .ppt-chart-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 28px; font-size: 12px; line-height: 1.6; color: var(--muted); p { margin: 0; flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
+    &[data-ppt-chart-state="changed"] { color: var(--ink); } }
   .ppt-slide-editor [data-ppt-slide-bullets] { min-height: 144px; max-height: 320px; }
   .ppt-slide-editor [data-ppt-slide-notes] { min-height: 64px; max-height: 160px; }
   .ppt-preview { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 16px; align-items: start; }
@@ -95,6 +103,12 @@ export const PPT_STYLES = `
     ul { margin: 0; padding-left: 16px; }
   }
   .ppt-card h2, .ppt-card li, .ppt-card-notes { overflow-wrap: anywhere; }
+  /* A slide with something to see is laid out by place, the same places the PowerPoint file has. */
+  .has-visuals { position: relative; }
+  .ppt-card.has-visuals { justify-content: flex-start; overflow: hidden; ul { font-size: 12px; line-height: 1.5; } }
+  .ppt-placed { position: absolute; margin: 0; overflow: hidden; }
+  .ppt-picture { object-fit: contain; }
+  .ppt-chart svg { display: block; width: 100%; height: 100%; font-family: inherit; }
   .ppt-card-empty { margin: 0; font-size: 13px; font-weight: 400; opacity: .6; }
   @container plugin-stage (min-width: 761px) {
     .ppt-split { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); }
@@ -137,5 +151,19 @@ export const PPT_STYLES = `
   .ppt-outline-reply { display: block; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
   .ppt-outline-sources { margin: 0 0 12px; }
+
+  :is(.ppt-picture-dialog, .ppt-chart-dialog, .ppt-final-dialog) { .form-error { color: var(--red); font-size: 12px; margin: 8px 0 0; } .ppt-note { margin: 8px 0; } }
+  .ppt-picture-computer { margin-block-end: 16px; }
+  .ppt-picture-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; max-height: 280px; overflow: auto; padding: 4px; }
+  .ppt-picture-choice {
+    display: grid; place-items: center; box-sizing: border-box; aspect-ratio: 4 / 3; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--paper); cursor: pointer;
+    img { max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+    &:hover { border-color: var(--line-strong); }
+    &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+    &[aria-checked="true"] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--ink); }
+  }
+  .ppt-chart-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 0 12px; }
+  .ppt-chart-preview:not(:empty) { padding: 16px; border: 1px solid var(--line); border-radius: var(--r-card); }
+  .ppt-final-charts { display: grid; gap: 12px; }
   .ppt-outline-dialog [data-ppt-outline-page-note] { margin: 4px 0 8px; }
 `;

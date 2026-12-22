@@ -1,5 +1,6 @@
 import { createElement, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { deckTitle, type Ppt, type PptPage, type Slide } from "./page.js";
+import { drawVisuals } from "./visuals.js";
 
 const uiText = globalThis.t;
 
@@ -34,15 +35,18 @@ export function installSlides(page: PptPage): void {
     const index = slides.findIndex((slide) => slide.id === s.slideKey);
     if (index < 0) return slides;
     const { copy_of: copyOf, ...stored } = slides[index]!;
+    const alt = el.visualsEl.querySelector<HTMLInputElement>("[data-ppt-image-alt]")?.value, chartTitle = el.visualsEl.querySelector<HTMLInputElement>("[data-ppt-chart-title]")?.value;
     const edited = {
       ...stored,
+      ...(stored.image && alt !== undefined ? { image: { ...stored.image, alt } } : {}),
+      ...(stored.chart && chartTitle !== undefined ? { chart: { ...stored.chart, title: chartTitle } } : {}),
       title: el.slideTitle.value === stored.title.replace(/[\r\n]/gu, "") ? stored.title : el.slideTitle.value,
       bullets: el.slideBullets.value === stored.bullets.join("\n").replace(/\r\n?/gu, "\n") ? stored.bullets : el.slideBullets.value.split("\n").map((line) => line.trim()).filter(Boolean),
       notes: el.slideNotes.value === stored.notes.replace(/\r\n?/gu, "\n") ? stored.notes : el.slideNotes.value,
       order: index + 1,
     };
     // A copy a save kept stays marked until the person edits it: then it is their slide.
-    const untouched = edited.title === stored.title && edited.notes === stored.notes && JSON.stringify(edited.bullets) === JSON.stringify(stored.bullets);
+    const untouched = edited.title === stored.title && edited.notes === stored.notes && JSON.stringify([edited.bullets, edited.image, edited.chart]) === JSON.stringify([stored.bullets, stored.image, stored.chart]);
     slides[index] = untouched && copyOf ? { ...edited, copy_of: copyOf } : edited;
     return slides;
   };
@@ -83,8 +87,9 @@ export function installSlides(page: PptPage): void {
       kicker.style.color = record.color_primary;
       const heading = document.createElement("h2");
       heading.textContent = slide.title || uiText.text("ppt.slide.untitled");
-      const items = slide.bullets || [];
-      card.append(kicker, heading, items.length ? bulletList(items) : createElement("p", "ppt-card-empty", uiText.text("ppt.slide.no-bullets")));
+      const words = slide.bullets.length ? bulletList(slide.bullets) : null;
+      card.append(kicker, heading, ...(words ? [words] : slide.image || slide.chart ? [] : [createElement("p", "ppt-card-empty", uiText.text("ppt.slide.no-bullets"))]));
+      drawVisuals(page, record, slide, card, words);
       const item = document.createElement("div");
       item.className = "ppt-preview-item";
       item.append(card);
@@ -114,6 +119,7 @@ export function installSlides(page: PptPage): void {
       button.append(createElement("span", "ppt-slide-index", String(index + 1)), createElement("span", "ppt-slide-title", slide.title || uiText.text("ppt.slide.untitled")));
       // Kept because this slide was changed here and elsewhere at once: the other version, until the person edits or removes it.
       if (slide.copy_of) button.append(createElement("span", "mw-badge mw-badge--warning ppt-slide-copy", uiText.text("ppt.slide.copy-of")));
+      if (s.chartStates.get(slide.id) === "changed") button.append(createElement("span", "mw-badge ppt-slide-copy", uiText.text("ppt.slide.chart-changed")));
       row.append(
         button,
         iconButton(uiText.text("ppt.slide.up"), "chevron-up", { slideMove: "-1" }),
@@ -133,7 +139,7 @@ export function installSlides(page: PptPage): void {
     const label = button.querySelector(".ppt-slide-title");
     if (indexMark) indexMark.textContent = String(index + 1);
     if (label) label.textContent = el.slideTitle.value.trim() || uiText.text("ppt.slide.untitled");
-    if (!page.currentSlide()?.copy_of) button.querySelector(".ppt-slide-copy")?.remove();
+    if (!page.currentSlide()?.copy_of) button.querySelector(".ppt-slide-copy.mw-badge--warning")?.remove();
   };
 
   page.fillSlideFields = (slide) => {
@@ -142,11 +148,12 @@ export function installSlides(page: PptPage): void {
     el.slideBullets.value = (slide?.bullets || []).join("\n");
     el.slideNotes.value = slide?.notes || "";
     [el.slideBullets, el.slideNotes].forEach((field) => window.molisFit?.(field));
+    page.paintVisuals(slide);
   };
 }
 
 /** One slide drawn at presenting or printing size, in the deck's colors. */
-function slideNode(record: Ppt, slide: Slide, index: number): HTMLElement {
+function slideNode(page: PptPage, record: Ppt, slide: Slide, index: number): HTMLElement {
   const card = document.createElement("article");
   card.className = "ppt-present-slide";
   card.style.background = record.color_background;
@@ -155,16 +162,13 @@ function slideNode(record: Ppt, slide: Slide, index: number): HTMLElement {
   const heading = document.createElement("h2");
   heading.textContent = slide.title || (index === 0 ? record.title : "");
   card.append(heading);
-  if ((slide.bullets || []).length) card.append(bulletList(slide.bullets));
-  else if (index === 0 && record.description) {
-    const lede = document.createElement("p");
-    lede.textContent = record.description;
-    card.append(lede);
-  }
+  const words = slide.bullets.length ? bulletList(slide.bullets) : index === 0 && record.description ? createElement("p", "", record.description) : null;
+  if (words) card.append(words);
+  drawVisuals(page, record, slide, card, words);
   return card;
 }
 
-const PRINT_PAGE = "<!doctype html><html><head><meta charset='utf-8'><title></title><style>@page{size:A4 landscape;margin:0}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','PingFang SC','Yu Gothic UI','Microsoft YaHei',system-ui,sans-serif}:lang(ja) body{font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic UI','Meiryo','Noto Sans JP',system-ui,sans-serif}.ppt-present-slide{box-sizing:border-box;width:100vw;height:100vh;padding:7vh 8vw;page-break-after:always;border-left:1.2vw solid var(--ppt-accent)}h2{font-size:5vh;margin:0 0 4vh}ul{font-size:3vh;line-height:1.6;margin:0;padding-left:1.2em}p{font-size:3vh}</style></head><body></body></html>";
+const PRINT_PAGE = "<!doctype html><html><head><meta charset='utf-8'><title></title><style>@page{size:A4 landscape;margin:0}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','PingFang SC','Yu Gothic UI','Microsoft YaHei',system-ui,sans-serif}:lang(ja) body{font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic UI','Meiryo','Noto Sans JP',system-ui,sans-serif}.ppt-present-slide{box-sizing:border-box;position:relative;width:100vw;height:100vh;padding:7vh 8vw;page-break-after:always;border-left:1.2vw solid var(--ppt-accent)}h2{font-size:5vh;margin:0 0 4vh}ul{font-size:3vh;line-height:1.6;margin:0;padding-left:1.2em}p{font-size:3vh}.ppt-placed{position:absolute;margin:0}.ppt-picture{object-fit:contain}.ppt-chart svg{display:block;width:100%;height:100%}</style></head><body></body></html>";
 
 /** Full-screen presenting on this computer, and every slide on its own landscape page for the browser's print dialog. */
 export function installPresent(page: PptPage): void {
@@ -196,7 +200,7 @@ export function installPresent(page: PptPage): void {
     const draw = () => {
       const slide = slides[index]!;
       stage.setAttribute("aria-label", uiText.text("ppt.present.stage-label", { title: deckTitle(record.title) }));
-      frame.replaceChildren(slideNode(record, slide, index));
+      frame.replaceChildren(slideNode(page, record, slide, index));
       const text = slide.notes || "";
       notesEl.hidden = !notes || !text;
       notesEl.textContent = text;
@@ -254,7 +258,7 @@ export function installPresent(page: PptPage): void {
     doc.documentElement.lang = document.documentElement.lang || "en";
     if (document.documentElement.dir) doc.documentElement.dir = document.documentElement.dir;
     doc.title = deckTitle(record.title);
-    (record.slides || []).forEach((slide, index) => doc.body.append(doc.importNode(slideNode(record, slide, index), true)));
+    (record.slides || []).forEach((slide, index) => doc.body.append(doc.importNode(slideNode(page, record, slide, index), true)));
     page.host.printDocument(doc.documentElement.outerHTML);
     page.placed({ verb: "printed", title: deckTitle(record.title) });
   };

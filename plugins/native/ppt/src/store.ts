@@ -3,10 +3,11 @@ import { sameCarriedRecord, type ActionExecutionContext, type DeepReadonly, type
 import type { PartitionPluginDatabaseDeclaration, PluginSyncDeclaration, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SyncAggregateDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { arraySchema as array, defineErrorCodes, definePluginSyncErrors, finishMappedPage, isIsoTimestamp, isRecord, mergeUnseenItems, objectSchema as object, pageWindow, stampItems, syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, defineErrorCodes, definePluginSyncErrors, finishMappedPage, isDecimal, isIsoTimestamp, isRecord, mergeUnseenItems, objectSchema as object, pageWindow, stampItems, syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { PPT_PLUGIN_ID, PPT_SUBJECT_KIND, type PptOutline, type PptRecord, type PptSlide, type PptSlideInput } from "./contract.js";
+import { PPT_PLUGIN_ID, PPT_SUBJECT_KIND, type PptChart, type PptFixedDeck, type PptFixedSlide, type PptImage, type PptPicture, type PptRecord, type PptSlide, type PptSlideInput } from "./contract.js";
 import { DEFAULT_PAGE_SIZE } from "./outline-helpers.js";
+import { readPicture } from "./pictures.js";
 
 /**
  * PPT's own error codes, every one `ppt.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status
@@ -18,6 +19,10 @@ export const pptErrors = defineErrorCodes("ppt", {
   /** The record changed since the caller read it. */
   conflict: "conflict",
   unavailable: "conflict",
+  /** A chart's table, or one of the two columns it is drawn from, is gone. */
+  chart_source_missing: "conflict",
+  /** The plugin that keeps a chart's table is off or cannot be asked by this caller. */
+  chart_source_stopped: "conflict",
 });
 
 const syncError = definePluginSyncErrors("ppt", {
@@ -28,7 +33,13 @@ export const text = { type: "string" } as const, id = { ...text, minLength: 1, p
 export const identity = { id } as const;
 export const color = { ...text, pattern: "^#[0-9a-fA-F]{6}$" } as const;
 export const outlineSlide = { ...object({ title: text, bullets: array(text), notes: text }), additionalProperties: false } as const;
-export const slideFields = { id: text, ...outlineSlide.properties } as const;
+/**
+ * What a save says about a slide's picture and chart: left out, they stay; null takes them off; an object keeps them and may say them
+ * differently (the picture's `alt`, the chart's `title`). New ones come from ppt.images.add and ppt.charts.set, never from here.
+ */
+const slideImage = { anyOf: [{ type: "null" }, object({ id: text, alt: text }, ["id"])] } as const;
+const slideChart = { anyOf: [{ type: "null" }, object({ title: text }, [])] } as const;
+export const slideFields = { id: text, ...outlineSlide.properties, image: slideImage, chart: slideChart } as const;
 
 export const createInput = object({ title: text }, []);
 export type PptCreate = InferActionInput<typeof createInput>;
@@ -56,6 +67,13 @@ const PPT_SCHEMA = `
     version INTEGER NOT NULL
   );
   CREATE INDEX presentations_page ON presentations (updated_at DESC, id DESC);
+  CREATE TABLE presentation_pictures (
+    presentation_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    media_type TEXT NOT NULL,
+    data TEXT NOT NULL,
+    PRIMARY KEY (presentation_id, id)
+  );
   CREATE TABLE presentation_copies (request_id TEXT PRIMARY KEY, version_uuid TEXT, target_id TEXT NOT NULL, created_at TEXT NOT NULL);
 `;
 /**
@@ -72,8 +90,10 @@ function checkSync(value: unknown): asserts value {
 export const pptAggregates: readonly SyncAggregateDefinition[] = [{
   kind: PPT_SUBJECT_KIND, copy: { kind: `${PPT_PLUGIN_ID}:${PPT_SUBJECT_KIND}` }, table: "presentations",
   columns: ["id", "title", "description", "color_primary", "color_background", "color_text", "slides_json", "created_at", "updated_at"],
-  children: [], versionColumn: "version",
-  validate({ record: r }) {
+  children: [{ table: "presentation_pictures", parent: "presentation_id", columns: ["presentation_id", "id", "media_type", "data"], orderBy: "id" }], versionColumn: "version",
+  validate({ record: r, children }) {
+    const pictures = new Map(children.presentation_pictures?.map(row => [row.id, row]));
+    for (const row of pictures.values()) checkSync(readPicture(row.data)?.media_type === row.media_type);
     for (const k of ["id", "title", "description", "slides_json"]) checkSync(typeof r[k] === "string");
     checkSync(String(r.id).trim().length > 0);
     for (const k of ["created_at", "updated_at"]) checkSync(isIsoTimestamp(r[k]));
@@ -89,6 +109,8 @@ export const pptAggregates: readonly SyncAggregateDefinition[] = [{
       checkSync(typeof s.id === "string" && s.id.trim().length > 0 && !exceedsCharacters(s.id, 80) && !ids.has(s.id)); ids.add(s.id);
       checkSync(s.order === i + 1 && typeof s.title === "string" && typeof s.notes === "string");
       checkSync(Array.isArray(s.bullets) && s.bullets.every((v: unknown) => typeof v === "string"));
+      checkSync(s.image === undefined || (imageOf(s.image) && pictures.has((s.image as PptImage).id)));
+      checkSync(s.chart === undefined || chartOf(s.chart));
     });
   },
 }];
@@ -190,6 +212,10 @@ export class PptStore {
   }
 
   update(id: string, patch: DeepReadonly<Omit<PptUpdate, "id">>): PptRecord {
+    return this.atomically(() => this.updated(id, patch));
+  }
+
+  private updated(id: string, patch: DeepReadonly<Omit<PptUpdate, "id">>): PptRecord {
     const current = this.get(id);
     const version = current.version + 1;
     const colorOf = (next: string | undefined, prev: string) => next !== undefined ? checkedColor(next).toLowerCase() : prev;
@@ -215,10 +241,68 @@ export class PptStore {
     return next;
   }
 
+  /** Puts a new picture on one slide in place of the one it has. */
+  addPicture(id: string, slideId: string, data: string, alt: string): PptRecord {
+    const picture = readPicture(data);
+    if (!picture) throw pptErrors.invalid("The picture is not a PNG, JPEG or GIF file", { key: "ppt.image.unsupported" });
+    return this.atomically(() => {
+      const image = { id: crypto.randomUUID(), alt: alt.trim(), width: picture.width, height: picture.height };
+      this.keepPicture(id, image.id, picture);
+      return this.place(id, new Map([[slideId, slide => ({ ...slide, image })]]));
+    });
+  }
+
+  /** Puts the figures just read on the slides they were read for. With `expected`, a slide whose chart was changed meanwhile keeps that one. */
+  setCharts(id: string, charts: ReadonlyMap<string, { readonly chart: PptChart; readonly expected?: PptChart }>): PptRecord {
+    return this.atomically(() => this.place(id, new Map([...charts].map(([slideId, { chart, expected }]) =>
+      [slideId, slide => expected && JSON.stringify(slide.chart) !== JSON.stringify(expected) ? slide : { ...slide, chart }]))));
+  }
+
+  /** Changes what is seen on some slides; the words and every other slide stay as they are. */
+  private place(id: string, changes: ReadonlyMap<string, (slide: PptSlide) => PptSlide>): PptRecord {
+    const current = this.get(id), version = current.version + 1;
+    for (const slideId of changes.keys()) if (!current.slides.some(slide => slide.id === slideId)) throw pptErrors.not_found("Slide not found", { key: "ppt.error.slide-gone" });
+    const slides = current.slides.map(slide => {
+      const changed = changes.get(slide.id)?.(slide);
+      if (!changed || sameSlide(changed, slide)) return slide;
+      // A copy a save kept is the person's own slide once they change it.
+      const { copy_of: _copy, ...own } = changed;
+      return own;
+    });
+    if (slides.every((slide, index) => slide === current.slides[index])) return current;
+    const next: PptRecord = { ...current, slides: stampItems(current.slides, slides, version, sameSlide), updated_at: new Date().toISOString(), version };
+    this.write(next, false, current.version);
+    return next;
+  }
+
+  picture(id: string, imageId: string): PptPicture {
+    const row = this.db.get("SELECT media_type, data FROM presentation_pictures WHERE presentation_id = ? AND id = ?", [id, imageId]);
+    if (!row) throw pptErrors.not_found("Picture not found", { key: "ppt.image.gone" });
+    return row as unknown as PptPicture;
+  }
+
+  private pictures(id: string): (PptPicture & { readonly id: string })[] {
+    return this.db.all("SELECT id, media_type, data FROM presentation_pictures WHERE presentation_id = ? ORDER BY id", [id]) as unknown as (PptPicture & { id: string })[];
+  }
+
+  private keepPicture(deck: string, id: string, { media_type, data }: PptPicture): void {
+    this.db.run("INSERT INTO presentation_pictures (presentation_id, id, media_type, data) VALUES (?, ?, ?, ?)", [deck, id, media_type, data]);
+  }
+
+  /** The deck as it stands on its own, its pictures in it: what is fixed, copied, compared and exported. */
+  fixed(id: string): PptFixedDeck {
+    return withPictures(this.get(id), this.pictures(id));
+  }
+
+  private remove(id: string): boolean {
+    this.db.run("DELETE FROM presentation_pictures WHERE presentation_id = ?", [id]);
+    return this.db.run("DELETE FROM presentations WHERE id = ?", [id]).changes === 1;
+  }
+
   delete(id: string): void {
     this.atomically(() => {
       this.get(id);
-      this.db.run("DELETE FROM presentations WHERE id = ?", [id]);
+      this.remove(id);
       this.changed?.(id);
     });
   }
@@ -227,7 +311,8 @@ export class PptStore {
   exportRecord(id: string): PlacementExport {
     const { title, description, color_primary, color_background, color_text, slides, created_at, updated_at, version } = this.get(id);
     return { subject: { kind: PPT_SUBJECT_KIND, id }, revision: String(version),
-      record: { title, description, color_primary, color_background, color_text, slides_json: JSON.stringify(slides), created_at, updated_at, version } };
+      record: { title, description, color_primary, color_background, color_text, slides_json: JSON.stringify(slides),
+        pictures_json: JSON.stringify(this.pictures(id)), created_at, updated_at, version } };
   }
 
   /**
@@ -235,8 +320,8 @@ export class PptStore {
    * find it, replacing what an earlier attempt of the same move put; without (a copy) it is a new deck, and the same request makes the same one.
    */
   putRecord(record: PlacementRecord, requestId: string, targetId?: string): PptRecord {
-    const carried = carriedDeck(record);
-    if (targetId === undefined) return this.copyDeck(fixedDeckContent(carried), requestId);
+    const carried = carriedDeck(record), pictures = carriedPictures(record, carried.slides);
+    if (targetId === undefined) return this.copyDeck(withPictures(carried, pictures), requestId);
     return this.atomically(() => {
       // An earlier attempt of the same move already put it here: only that exact record is a replay; anything written since is kept (conflict).
       if (this.db.get("SELECT 1 FROM presentations WHERE id = ?", [targetId])) {
@@ -247,6 +332,7 @@ export class PptStore {
         throw pptErrors.conflict("Destination presentation has different content", { key: "ppt.error.destination-conflict" });
       }
       this.write({ ...carried, id: targetId, project_id: this.partition }, true);
+      for (const { id, ...picture } of pictures) this.keepPicture(targetId, id, picture);
       return this.get(targetId);
     });
   }
@@ -257,21 +343,29 @@ export class PptStore {
       const row = this.db.get("SELECT version FROM presentations WHERE id = ?", [id]);
       if (!row) return false;
       if (String(row.version) !== revision) throw pptErrors.conflict("Presentation changed during the move", { key: "ppt.error.move-changed" });
-      const removed = this.db.run("DELETE FROM presentations WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
+      const removed = this.remove(id);
       if (removed) this.changed?.(id);
       return removed;
     });
   }
 
   /** Placement and fixed-version copies get their own slide identities and one receipt per request. */
-  copyDeck(content: FixedDeck, requestId?: string, versionUuid: string | null = null): PptRecord {
+  copyDeck(content: PptFixedDeck, requestId?: string, versionUuid: string | null = null): PptRecord {
     const key = requestId && (versionUuid ? "continue:" : "copy:") + requestId;
     return this.once(key, versionUuid, () => {
       const now = new Date().toISOString();
-      const slides = content.slides.map(({ title, bullets, notes }, i) => ({ id: crypto.randomUUID(), title, bullets, notes, order: i + 1 }));
+      const pictures = new Map<string, PptPicture>();
+      const slides = content.slides.map(({ image, ...slide }, i): PptSlide => {
+        const id = crypto.randomUUID();
+        if (!image) return { ...slide, id, order: i + 1 };
+        const { media_type, data, ...seen } = image, own = { ...seen, id: crypto.randomUUID() };
+        pictures.set(own.id, { media_type, data });
+        return { ...slide, id, image: own, order: i + 1 };
+      });
       const copy: PptRecord = { ...content, id: crypto.randomUUID(), project_id: this.partition, created_at: now, updated_at: now, version: 1,
         slides: stampItems([], slides, 1, sameSlide) };
       this.write(copy, true);
+      for (const [id, picture] of pictures) this.keepPicture(copy.id, id, picture);
       return copy;
     });
   }
@@ -312,13 +406,16 @@ export class PptStore {
     const result = this.db.run("UPDATE presentations SET title = ?, description = ?, color_primary = ?, color_background = ?, color_text = ?, slides_json = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?",
       [...body, record.id, expectedVersion]);
     if (result.changes !== 1) throw pptErrors.conflict("Presentation changed before saving", { key: "ppt.error.conflict" });
+    // A picture lives as long as a slide shows it.
+    this.db.run("DELETE FROM presentation_pictures WHERE presentation_id = ? AND id NOT IN (SELECT value FROM json_each(?))",
+      [record.id, JSON.stringify(record.slides.flatMap(({ image }) => image ? [image.id] : []))]);
     this.changed?.(record.id);
   }
 }
 
 /** Whether two slides say the same thing: position, stamps and the copy marker are not content. */
 function sameSlide(a: PptSlide, b: PptSlide): boolean {
-  return a.title === b.title && a.notes === b.notes && JSON.stringify(a.bullets) === JSON.stringify(b.bullets);
+  return a.title === b.title && a.notes === b.notes && JSON.stringify([a.bullets, a.image, a.chart]) === JSON.stringify([b.bullets, b.image, b.chart]);
 }
 
 /**
@@ -327,7 +424,8 @@ function sameSlide(a: PptSlide, b: PptSlide): boolean {
  */
 function mergeSlides(current: readonly PptSlide[], input: readonly PptSlideInput[], readVersion: number | undefined, edited: readonly string[] | undefined, version: number): PptSlide[] {
   const prior = new Map(current.map(slide => [slide.id, slide]));
-  const body = normalizeSlides(input).map(({ copy_of: _copy, ...slide }) => {
+  const images = new Map(current.flatMap(({ image }) => image ? [[image.id, image]] : []));
+  const body = normalizeSlides(input, slide => keptVisuals(slide, slide.id ? prior.get(slide.id) : undefined, images)).map(({ copy_of: _copy, ...slide }) => {
     const old = prior.get(slide.id);
     return old?.copy_of && sameSlide(old, slide) ? { ...slide, copy_of: old.copy_of } : slide;
   });
@@ -337,7 +435,44 @@ function mergeSlides(current: readonly PptSlide[], input: readonly PptSlideInput
   return stampItems(current, merged.map((slide, index) => ({ ...slide, order: index + 1 })), version, sameSlide);
 }
 
-type FixedDeck = PptOutline & Pick<PptRecord, "description" | "color_primary" | "color_background" | "color_text">;
+type Visuals = Pick<PptSlide, "image" | "chart">;
+const visuals = (image: PptImage | null | undefined, chart: PptChart | null | undefined): Visuals => ({ ...(image ? { image } : {}), ...(chart ? { chart } : {}) });
+
+/**
+ * A save keeps a slide's picture and chart unless it takes them off, and may rename them. The figures are never taken from a save: a chart
+ * shows only what was read from its table. A picture another writer took off meanwhile has no bytes left and stays off.
+ */
+function keptVisuals(slide: PptSlideInput, prior: PptSlide | undefined, images: ReadonlyMap<string, PptImage>): Visuals {
+  const known = slide.image && images.get(slide.image.id);
+  return visuals(slide.image === undefined ? prior?.image : known && { ...known, alt: slide.image?.alt?.trim() ?? known.alt },
+    slide.chart === undefined ? prior?.chart : slide.chart && prior?.chart && { ...prior.chart, title: slide.chart.title?.trim() || prior.chart.title });
+}
+
+/** A stored picture reference, or null when it is none. */
+function imageOf(value: unknown): PptImage | null {
+  if (!isRecord(value) || typeof value.id !== "string" || !value.id || typeof value.alt !== "string") return null;
+  const { id, alt, width, height } = value;
+  return [width, height].every(side => Number.isSafeInteger(side) && (side as number) > 0) ? { id, alt, width: width as number, height: height as number } : null;
+}
+
+/** A stored chart, or null when it is none: its figures are decimals as text, its source names one table and its columns. */
+function chartOf(value: unknown): PptChart | null {
+  if (!isRecord(value) || !isRecord(value.source) || !Array.isArray(value.points) || typeof value.title !== "string" || !isIsoTimestamp(value.taken_at)) return null;
+  const figure = (of: unknown): of is string | null => of === null || typeof of === "string" && isDecimal(of);
+  const column = (of: unknown) => isRecord(of) && typeof of.key === "string" && typeof of.title === "string" ? { key: of.key, title: of.title } : null;
+  const { provider_id, item_id, title } = value.source, group = column(value.source.group), added = value.source.value === null ? null : column(value.source.value);
+  if (![provider_id, item_id, title].every(part => typeof part === "string") || !group || value.source.value !== null && !added || !figure(value.total)) return null;
+  const points = value.points.flatMap((point): PptChart["points"] => isRecord(point) && typeof point.label === "string" && figure(point.value) && (point.rest === undefined || Number.isSafeInteger(point.rest) && (point.rest as number) > 0)
+    ? [{ label: point.label, value: point.value, ...(point.rest === undefined ? {} : { rest: point.rest as number }) }] : []);
+  return points.length !== value.points.length ? null : { title: value.title, points, total: value.total as string | null,
+    source: { provider_id: provider_id as string, item_id: item_id as string, title: title as string, group, value: added }, taken_at: value.taken_at as string };
+}
+
+/** A deck with the bytes of its pictures put where its slides name them. */
+function withPictures(deck: Omit<PptRecord, "id" | "project_id">, pictures: readonly (PptPicture & { readonly id: string })[]): PptFixedDeck {
+  const bytes = new Map(pictures.map(({ id, media_type, data }) => [id, { media_type, data }]));
+  return fixedDeckContent({ ...deck, slides: deck.slides.map(({ image, ...slide }) => image ? { ...slide, image: { alt: image.alt, ...bytes.get(image.id) } } : slide) });
+}
 
 function colorFields(deck: Record<string, unknown>) {
   return {
@@ -347,15 +482,17 @@ function colorFields(deck: Record<string, unknown>) {
   };
 }
 
-/** The same projection in both directions. Only slide order and authored content cross the partition boundary. */
-export function fixedDeckContent(deck: unknown): FixedDeck {
+/** The same projection in both directions. Only slide order and authored content cross the partition boundary, with each picture's bytes in place. */
+export function fixedDeckContent(deck: unknown): PptFixedDeck {
   const invalid = () => pptErrors.invalid("Invalid fixed presentation content", { key: "common.error.invalid" });
   if (!isRecord(deck) || typeof deck.title !== "string" || typeof deck.description !== "string" ||
     !Array.isArray(deck.slides) || !deck.slides.length) throw invalid();
-  const slides = deck.slides.map(slide => {
+  const slides = deck.slides.map((slide): PptFixedSlide => {
     if (!isRecord(slide) || typeof slide.title !== "string" || typeof slide.notes !== "string" ||
       !Array.isArray(slide.bullets) || !slide.bullets.every(b => typeof b === "string")) throw invalid();
-    return { title: slide.title, bullets: slide.bullets, notes: slide.notes };
+    const chart = slide.chart === undefined ? undefined : chartOf(slide.chart), picture = isRecord(slide.image) ? readPicture(slide.image.data) : undefined;
+    if (chart === null || slide.image !== undefined && !(picture && isRecord(slide.image) && typeof slide.image.alt === "string")) throw invalid();
+    return { title: slide.title, bullets: slide.bullets, notes: slide.notes, ...(picture ? { image: { alt: (slide.image as { alt: string }).alt, ...picture } } : {}), ...(chart ? { chart } : {}) };
   });
   return { title: deck.title, description: deck.description, slides, ...colorFields(deck) };
 }
@@ -376,7 +513,7 @@ function checkedColor(value: unknown): string {
 
 const stamp = (key: "added_at_version" | "changed_at_version", value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? { [key]: value as number } : {};
 
-function normalizeSlides(value: readonly PptSlideInput[]): PptSlide[] {
+function normalizeSlides(value: readonly PptSlideInput[], visualsOf: (slide: PptSlideInput) => Visuals): PptSlide[] {
   if (!Array.isArray(value)) throw pptErrors.invalid("Expected an array of slides", { key: "common.error.invalid" });
   if (value.length === 0) throw pptErrors.invalid("A presentation needs at least one slide", { key: "ppt.slide.keep-one" });
   const identities = value.map((slide: PptSlideInput) => slide.id).filter(Boolean);
@@ -386,6 +523,7 @@ function normalizeSlides(value: readonly PptSlideInput[]): PptSlide[] {
     title: String(slide.title ?? "").trim(),
     bullets: normalizeBullets(slide.bullets),
     notes: String(slide.notes ?? ""),
+    ...visualsOf(slide),
     order: index + 1,
     // A carried or stored list keeps its stamps; a save restamps through `stampItems`.
     ...stamp("added_at_version", slide.added_at_version), ...stamp("changed_at_version", slide.changed_at_version),
@@ -407,6 +545,25 @@ function carriedDeck(record: PlacementRecord): Omit<PptRecord, "id" | "project_i
     || !Number.isSafeInteger(version) || (version as number) < 1) throw pptErrors.invalid("Invalid carried presentation fields", { key: "common.error.invalid" });
   let slides: unknown;
   try { slides = JSON.parse(slides_json); } catch { throw pptErrors.invalid("Carried slides are not valid JSON", { key: "common.error.invalid" }); }
-  return { title: title.trim(), description, ...colorFields(record), slides: normalizeSlides(slides as PptSlideInput[]),
+  return { title: title.trim(), description, ...colorFields(record), slides: normalizeSlides(slides as PptSlideInput[], carriedVisuals),
     created_at, updated_at, version: version as number };
+}
+
+function carriedVisuals(slide: PptSlideInput): Visuals {
+  const image = slide.image === undefined ? undefined : imageOf(slide.image), chart = slide.chart === undefined ? undefined : chartOf(slide.chart);
+  if (image === null || chart === null) throw pptErrors.invalid("Invalid carried slide picture or chart", { key: "common.error.invalid" });
+  return visuals(image, chart);
+}
+
+/** The pictures a carried deck's slides show, checked like new ones; any other is left behind. */
+function carriedPictures({ pictures_json }: PlacementRecord, slides: readonly PptSlide[]): (PptPicture & { readonly id: string })[] {
+  let sent: unknown;
+  try { sent = JSON.parse(String(pictures_json)); } catch { /* Refused below like any other wrong value. */ }
+  const held = new Map((Array.isArray(sent) ? sent : []).map((picture: { id?: unknown; data?: unknown }) => [picture?.id, picture?.data]));
+  return slides.flatMap(({ image }) => {
+    if (!image) return [];
+    const picture = readPicture(held.get(image.id));
+    if (!picture) throw pptErrors.invalid("A carried slide is missing its picture", { key: "common.error.invalid" });
+    return [{ id: image.id, media_type: picture.media_type, data: picture.data }];
+  });
 }

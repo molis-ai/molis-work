@@ -3,6 +3,7 @@ import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PPT_SUBJECT_KIND } from "../contract.js";
 import { deckTitle, deckUrl, type Failure, type Ppt, type PptPage, type Slide } from "./page.js";
+import { openChartPicker, openFinal, openPicturePicker } from "./pickers.js";
 
 const uiText = globalThis.t;
 
@@ -72,6 +73,34 @@ async function backToList(page: PptPage): Promise<void> {
   await page.loadList();
 }
 
+/** With charts, the person first sees which figures the version keeps; without any there is nothing to ask. */
+async function finalize(page: PptPage): Promise<void> {
+  if (!page.open().slides.some(({ chart }) => chart)) return pinFixed(page);
+  await page.save();
+  if (page.s.selected) openFinal(page, () => pinFixed(page));
+}
+
+/** Takes the picture or the chart off the slide being written, as an edit like any other. */
+function takeOff(page: PptPage, part: "image" | "chart", found: HTMLElement): void {
+  const { s } = page, at = [...page.el.visualsEl.children].indexOf(found.closest(".ppt-visual")!);
+  const slides = page.slidesFromEditor().map(slide => {
+    if (slide.id !== s.slideKey) return slide;
+    const { [part]: _part, ...rest } = slide;
+    return rest;
+  });
+  paintSlides(page, { ...page.open(), slides }, s.slideKey, false);
+  // The button pressed is gone: the one that puts another there is where it was.
+  page.el.visualsEl.children[at]?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+  page.queueSave();
+}
+
+async function refreshChart(page: PptPage): Promise<void> {
+  const slide_id = page.s.slideKey;
+  await page.change(url => page.request<Reply>("POST", url + "/charts/refresh", { slide_id }));
+  page.land(page.el.previewEl.querySelector(".is-current .ppt-chart"));
+  await page.checkCharts();
+}
+
 /** A pin leaves the editor’s read version and any changes made while it ran untouched. */
 async function pinFixed(page: PptPage): Promise<void> {
   const { id } = page.open();
@@ -104,7 +133,11 @@ async function exportDeck(page: PptPage, button: HTMLElement): Promise<void> {
   await page.save();
   if (seq !== s.editorSeq || !s.selected) return;
   const format = button.dataset.pptExport || "pptx";
-  if (format === "pdf") { page.printDeck(page.liveRecord()); return; }
+  if (format === "pdf") {
+    await page.picturesReady(s.selected);
+    if (seq === s.editorSeq) page.printDeck(page.liveRecord());
+    return;
+  }
   const open = page.open();
   if (format === "pptx") {
     const exported = await page.request<{ content_base64: string; filename: string; mime_type: string; slide_count: number }>("GET", deckUrl(page, open.id, "/pptx"));
@@ -198,7 +231,11 @@ function removeSlide(page: PptPage, button: HTMLElement): void {
 async function presentDeck(page: PptPage): Promise<void> {
   const { s } = page;
   await page.save();
-  const index = Math.max(0, (page.open().slides || []).findIndex((slide) => slide.id === s.slideKey));
+  const deck = s.selected;
+  if (!deck) return;
+  await page.picturesReady(deck);
+  if (s.selected?.id !== deck.id) return;
+  const index = Math.max(0, page.open().slides.findIndex((slide) => slide.id === s.slideKey));
   page.present(page.liveRecord(), index);
 }
 
@@ -224,9 +261,15 @@ const COMMANDS: readonly Command[] = [
   here("[data-ppt-swatch]", pickColor),
   always("[data-ppt-more]", page => page.loadList(true)),
   always("[data-ppt-new]", createDeck),
-  withOpen("[data-ppt-artifact]", pinFixed),
+  withOpen("[data-ppt-artifact]", finalize),
   always("[data-ppt-back]", backToList),
   here("[data-ppt-outline-open]", page => page.openOutline()),
+  here("[data-ppt-image-pick]", openPicturePicker),
+  here("[data-ppt-image-remove]", (page, found) => takeOff(page, "image", found)),
+  here("[data-ppt-chart-pick]", openChartPicker),
+  here("[data-ppt-chart-remove]", (page, found) => takeOff(page, "chart", found)),
+  here("[data-ppt-chart-check]", page => page.checkCharts()),
+  withOpen("[data-ppt-chart-refresh]", refreshChart),
   here("[data-ppt-add-slide]", addSlide),
   here("[data-slide-select]", (page, found) => selectSlide(page, found.closest<HTMLElement>("[data-slide-id]")!)),
   here("[data-slide-move]", moveSlide),

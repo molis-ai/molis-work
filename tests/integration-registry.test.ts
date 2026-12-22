@@ -220,7 +220,6 @@ function manifestOf(pluginId: string, services: readonly PluginConnectionService
     publisher: { publisher_id: "io.example" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
     permissions: [{ permission: "network:api.example.com", reason: "read the fixture service" }],
-    capabilities: { provides: [`connector.driver.${pluginId}.v1`] },
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] },
     ...(services.length ? { connection_services: services } : {}),

@@ -418,9 +418,11 @@ export async function replyPageData(port: MessagePort, id: number, root: HTMLEle
 }
 
 type RefreshNotice = Omit<RefreshEvent, "signal">;
+type ShellReader = Parameters<typeof subscribeShellEvents>[0];
 
-export function viewRefreshNotice(frame: ShellEventFrame, grant: PageRefreshScope, plugin: string, visible: boolean): RefreshNotice | undefined {
-  if (frame.kind === "reset") return visible ? { trigger: "invalidated" } : undefined;
+export function viewRefreshNotice(frame: ShellEventFrame, grant: PageRefreshScope, plugin: string): RefreshNotice | undefined {
+  // The missed changes are unknown, so the whole page is out of date. A hidden page keeps this one notice and reads when it is shown.
+  if (frame.kind === "reset") return { trigger: "invalidated" };
   if (frame.kind !== "invalidate" || frame.partition_id !== grant.partition_id || frame.origin_page === grant.origin_page || frame.plugin_uuid !== plugin) return;
   const topics = frame.topics.filter(topic => topic === "self" || grant.view !== undefined && topic === "view:" + grant.view.view_id);
   if (!topics.length) return;
@@ -429,7 +431,8 @@ export function viewRefreshNotice(frame: ShellEventFrame, grant: PageRefreshScop
 
 export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugin: string,
   grant: NonNullable<FramePack["authorization"]>, route: (path: string) => string, visible: () => boolean,
-  post: (event: RefreshNotice) => void, revoke: () => void, failed: (error: unknown) => void) {
+  post: (event: RefreshNotice) => void, revoke: () => void, failed: (error: unknown) => void,
+  subscribe: (reader: ShellReader, fromRenderedPage: boolean) => { close(): void } = subscribeShellEvents) {
   let stop: (() => void) | undefined, syncVisible: ((shown: boolean) => void) | undefined, revision: string | undefined;
   const permissions = grant.refresh, view = permissions?.view, headers = { "x-molis-plugin-page": grant.page_id };
   const dispatch = (detail: RefreshNotice) => root.dispatchEvent(new CustomEvent("molis-work:view-refresh", { detail }));
@@ -462,20 +465,19 @@ export function pageRefreshTransport(root: HTMLElement, scope: FrameScope, plugi
         try { await verify(); } catch { return; }
       }
       signal.throwIfAborted(); scope.assertCurrent();
-      if (trigger === "invalidated" && !target && !visible()) return;
       post({ trigger, ...(target ? { target } : {}) });
     });
     const unbind = scope.listen(root, "molis-work:view-refresh", event => handlers.receive((event as CustomEvent<RefreshNotice>).detail));
-    const stream = subscribeShellEvents({ visible, frame(frame) {
+    const stream = subscribe({ frame(frame) {
       if (frame.kind === "directory" && frame.partition_id === permissions.partition_id) {
         void verify().catch((error: { status?: number }) => { if (error.status === 403 && scope.alive && !signal.aborted) { revoke(); stop?.(); } });
         return;
       }
-      const notice = viewRefreshNotice(frame, permissions, plugin, visible());
+      const notice = viewRefreshNotice(frame, permissions, plugin);
       if (!notice) return;
       delivery = delivery.then(async () => {
         await verify(frame.kind === "invalidate" ? frame.plugin_uuid : undefined);
-        if (signal.aborted || !scope.alive || frame.kind === "reset" && !visible()) return;
+        if (signal.aborted || !scope.alive) return;
         if (frame.kind === "invalidate") sources.add(frame.plugin_uuid);
         fresh = true;
         try { dispatch(notice); } finally { fresh = false; }

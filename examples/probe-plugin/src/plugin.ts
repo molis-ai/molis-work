@@ -71,7 +71,7 @@ export function createProbePlugin(): PluginDefinition {
             // The note is fixed as the probe keeps it (`services.fixedVersions`); the 成果库 lists the version and the port carries it.
             const { version } = await fixedVersions.fix({ ...NOTE_TYPE, object_kind: PROBE_SUBJECT_KIND, object_id: id, title: note.title,
               content: { json: { text: note.title } }, source_revision: note.updated_at });
-            const { version_uuid } = outputs.select({ port: "shared", reference: { version_uuid: version.version_uuid }, expected_reference: null });
+            const { version_uuid } = outputs.select({ port: "shared", reference: { version_uuid: version.version_uuid } });
             const receipt = await notifications.send({ key: id, title: note.title, summary: note.title, body: note.title });
             return { version_uuid, notified: receipt.created };
           }),

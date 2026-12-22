@@ -52,7 +52,8 @@ function keyBoundary(line: string, wanted: string, from = 0): number {
 }
 
 function tomlHeaders(contents: string, family: readonly string[]) {
-  const headers: Array<{ start: number; path: string[]; array: boolean }> = [];
+  // `end` is the end of the table's last key: blank lines and comments after it belong to what follows.
+  const headers: Array<{ start: number; end: number; path: string[]; array: boolean }> = [];
   const belongs = (keys: readonly string[]) => family.every((part, at) => keys[at] === part);
   let quote = "", depth = 0, offset = 0, table: string[] = [];
   for (const line of contents.split(/(?<=\n)/)) {
@@ -61,9 +62,11 @@ function tomlHeaders(contents: string, family: readonly string[]) {
       const end = keyBoundary(line, "]", from), after = end + (array ? 2 : 1);
       if (end < 0 || (array && line[end + 1] !== "]") || !/^[ \t]*(?:#.*)?\r?\n?$/.test(line.slice(after))) invalidToml();
       table = tomlKeyPath(line.slice(from, end));
-      headers.push({ start: offset, path: table, array });
+      headers.push({ start: offset, end: offset + line.length, path: table, array });
       offset += line.length; continue;
     }
+    const last = headers.at(-1);
+    if (last && (quote || depth || !/^[ \t\r]*(?:#.*)?\n?$/.test(line))) last.end = offset + line.length;
     if (!quote && !depth) {
       const end = keyBoundary(line, "=");
       const keys = end < 0 ? [] : [...table, ...tomlKeyPath(line.slice(0, end))];
@@ -95,13 +98,14 @@ export function extractTomlFamily(contents: string, familyName: string): { text:
   const family = tomlKeyPath(familyName), matches = tomlHeaders(contents, family);
   const ranges: Array<[number, number]> = [];
   const seen = new Set<string>();
+  const ours = (entry: (typeof matches)[number] | undefined) => entry !== undefined && family.every((part, at) => entry.path[at] === part);
   for (let index = 0; index < matches.length; index += 1) {
     const entry = matches[index]!;
-    if (!family.every((part, at) => entry.path[at] === part)) continue;
+    if (!ours(entry)) continue;
     const name = JSON.stringify(entry.path);
     if (entry.array || seen.has(name)) invalidToml();
     seen.add(name);
-    ranges.push([entry.start, matches[index + 1]?.start ?? contents.length]);
+    ranges.push([entry.start, ours(matches[index + 1]) ? matches[index + 1]!.start : entry.end]);
   }
   if (ranges.length === 0) return null;
   return { text: ranges.map(([start, end]) => contents.slice(start, end)).join("\n"), ranges };

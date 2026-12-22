@@ -142,6 +142,8 @@ export type ConnectorPollResult = { details?: PollDetails } & (
       mode: "live" | "fixture";
       events: ConnectorRawEvent[];
       cursor_after: unknown;
+      /** The provider stopped at its batch limit and has more from the returned cursor: the listener reads on in the same run. */
+      more?: boolean;
     }
   | {
       ok: false;

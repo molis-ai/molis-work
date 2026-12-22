@@ -38,7 +38,7 @@ export function startFrame(ui: FrameUi) {
       toolbar: ui.toolbar,
     };
   };
-  globalThis.molisPluginFrames = { mount: mountFrame, assets: frameAssets };
+  globalThis.molisPluginFrames = { mount: mountFrame, assets: frameAssets, child: startChild };
   const parentOrigin = document.querySelector<HTMLMetaElement>('meta[name="molis-work-frame-parent"]')?.content;
   const challenge = document.querySelector<HTMLMetaElement>('meta[name="molis-work-frame-mount"]')?.content;
   if (parent !== window && parentOrigin && challenge) {

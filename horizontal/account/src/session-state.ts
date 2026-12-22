@@ -250,32 +250,26 @@ export function createSessionState(config: AccountEnvironmentConfig, storage: Ac
 
 export type AccountSessionState = ReturnType<typeof createSessionState>;
 
+/** A caller waiting for the shared refresh. */
+export interface AccountRefreshWaiter extends AccountCallControl {
+  readonly authority: () => void;
+}
+
 export interface AccountRefreshJob {
   readonly base: ActiveAccount;
-  readonly participants: Set<AccountCallControl>;
   readonly controller: AbortController;
   produced?: SessionTokens;
   promise?: Promise<void>;
-  hasActiveParticipant(): boolean;
-  assertParticipant(): void;
-  wait(control: AccountCallControl): Promise<void>;
+  /** Someone who asked for this refresh still holds the authority they asked with. */
+  authorized(): boolean;
+  wait(control: AccountRefreshWaiter): Promise<void>;
 }
 
-export async function raceWithControl<T>(
-  participants: Set<AccountCallControl>,
-  promise: Promise<T>,
-  control: AccountCallControl,
-  onLeave?: () => void,
-): Promise<T> {
+export async function raceWithControl<T>(promise: Promise<T>, control: AccountCallControl): Promise<T> {
   checkAccountControl(control);
-  participants.add(control);
   let stop: (() => void) | undefined;
   const cancelled = new Promise<never>((_resolve, reject) => {
-    stop = () => {
-      participants.delete(control);
-      onLeave?.();
-      reject(accountFail.cancelled());
-    };
+    stop = () => reject(accountFail.cancelled());
     control.signal?.addEventListener("abort", stop, { once: true });
   });
   try {
@@ -283,39 +277,38 @@ export async function raceWithControl<T>(
     checkAccountControl(control);
     return result;
   } finally {
-    participants.delete(control);
     if (stop) control.signal?.removeEventListener("abort", stop);
-    onLeave?.();
   }
 }
 
-/** One Host-owned rotation; each waiter retains its own authority and cancellation. */
+/**
+ * One Host-owned rotation. A caller that leaves ends only its own wait: the exchange goes on for the login's epoch, because its
+ * single-use refresh token is already spent. It stops when the epoch ends, or when every caller that asked for it lost its authority.
+ */
 export function createRefreshJob(base: ActiveAccount): AccountRefreshJob {
-  const participants = new Set<AccountCallControl>();
+  const asked = new Set<AccountRefreshWaiter>();
   const controller = new AbortController();
-  const hasActiveParticipant = (): boolean => {
-    for (const participant of participants) {
+  const authorized = (): boolean =>
+    [...asked].some((control) => {
       try {
-        checkAccountControl(participant);
+        control.authority();
         return true;
       } catch {
-        /* Another original participant may still be authorized. */
+        return false; // Another caller may still have its own.
       }
-    }
-    return false;
-  };
-  const checkAbort = (): void => {
-    if (!hasActiveParticipant()) controller.abort();
-  };
+    });
   const job: AccountRefreshJob = {
     base,
-    participants,
     controller,
-    hasActiveParticipant,
-    assertParticipant(): void {
-      if (!hasActiveParticipant()) throw accountFail.cancelled("Account refresh has no active request");
+    authorized,
+    async wait(control) {
+      asked.add(control);
+      try {
+        await raceWithControl(job.promise!, control);
+      } finally {
+        if (!authorized()) controller.abort();
+      }
     },
-    wait: (control) => raceWithControl(participants, job.promise!, control, checkAbort),
   };
   return job;
 }

@@ -143,4 +143,28 @@ test("the Assistant's project knowledge picker previews and quotes a workspace f
     const read = await web.post<{ text: string }>(`/projects/${projectId}/api/materials/read`, { ref, mode: "text" });
     assert.equal(read.text, passage);
   });
+
+  await t.test("a ticked file still being read keeps Add waiting, so the answer always carries it", async () => {
+    const held = Promise.withResolvers<string>();
+    const off = browser.on("Fetch.requestPaused", event => held.resolve(String(event.requestId)));
+    const add = "document.querySelector('[data-knowledge-picker-confirm]')";
+    await evaluate(`(() => { document.addEventListener("molis-work:knowledge-picked", e => window.answered = e.detail, { once: true });
+      document.dispatchEvent(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: "both", selected: [{ title: "引文", ref: window.quoted }] } }));
+      const kind = document.querySelector('[data-knowledge-picker-kind]'); kind.value = 'files'; kind.dispatchEvent(new Event('change')); })()`);
+    const row = ".knowledge-picker-row:has([data-knowledge-picker-open$=':review.md']) .mw-check";
+    await waitFor(`document.querySelector(${JSON.stringify(row)}) && !${add}.disabled`);
+    await command("Fetch.enable", { patterns: [{ urlPattern: "*/api/materials/read" }] }, sessionId);
+    try {
+      await click(row);
+      const requestId = await held.promise;
+      assert.equal(await evaluate(`${add}.disabled`), true);
+      await command("Fetch.continueRequest", { requestId }, sessionId);
+    } finally {
+      off();
+      await command("Fetch.disable", {}, sessionId);
+    }
+    await waitFor(`!${add}.disabled`);
+    await click("[data-knowledge-picker-confirm]");
+    assert.deepEqual(await evaluate("window.answered.items.map(item => item.title).sort()"), ["review.md", "引文"].sort());
+  });
 });

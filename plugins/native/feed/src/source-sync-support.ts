@@ -44,7 +44,7 @@ export interface FeedSourceSyncResult {
 
 export type ConnectorSyncMode = NonNullable<Parameters<IntegrationProviderPort["sync"]>[0]["mode"]>;
 export interface FeedConnectorListener {
-  run(operationId: string, mode: ConnectorSyncMode, execution?: FeedSyncExecution): Promise<ListenerRunReceipt>;
+  run(operationId: string, mode: ConnectorSyncMode, execution?: FeedSyncExecution & { retry_set_aside?: boolean }): Promise<ListenerRunReceipt>;
   checkpoint(): ListenerCheckpoint;
   account?(cursor: unknown): IntegrationAccountPresentation | null;
 }
@@ -85,16 +85,18 @@ export function sameHttpsUrl(left: string, right: string): boolean {
   }
 }
 
-export type FeedSourceSyncLease = (projectId: string, sourceId: string) => () => void;
+/** Claims a source for a pull or a removal and answers its release. `held` says whether anyone still has it. */
+export type FeedSourceSyncLease = ((projectId: string, sourceId: string) => () => void) & { held(projectId: string, sourceId: string): boolean };
 export function createFeedSourceSyncLease(): FeedSourceSyncLease {
   const active = new Map<string, symbol>();
-  return (projectId, sourceId) => {
-    const key = JSON.stringify([projectId, sourceId]);
+  const keyOf = (projectId: string, sourceId: string) => JSON.stringify([projectId, sourceId]);
+  return Object.assign((projectId: string, sourceId: string) => {
+    const key = keyOf(projectId, sourceId);
     if (active.has(key)) throw feedErrors.source_sync_interrupted("Source pull is already running", { key: "feed.error.pull-busy" });
     const claim = Symbol(key);
     active.set(key, claim);
     return () => { if (active.get(key) === claim) active.delete(key); };
-  };
+  }, { held: (projectId: string, sourceId: string) => active.has(keyOf(projectId, sourceId)) });
 }
 
 /** Trusted execution options, never source configuration or transport input. */

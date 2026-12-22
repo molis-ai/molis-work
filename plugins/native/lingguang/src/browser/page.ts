@@ -64,13 +64,21 @@ export interface Elements {
   readonly askInput: HTMLInputElement;
 }
 
+/**
+ * The open spark: the copy the Host last gave for it (what a discard is judged against), and the words the fields stand on, which is
+ * what the next save says it started from (`stored` is the title the Host held then: an emptied one is stored as the first line).
+ */
+export interface EditorBase { record: Spark; read: { title: string; body: string; stored: string } }
+
 export interface LingguangState {
   records: SparkSummary[];
   /** The rows picked for an action on several; the open spark is not one of them. One set for the page's life (`bindListboxSelection`). */
   readonly picks: Set<string>;
-  /** The spark open in the editor, and the copy the Host last gave for it (what a save is judged against). */
+  /** The spark open in the editor. */
   selected: Spark | null;
-  editorBase: { record: Spark; submitted?: { title: string; body: string } } | null;
+  editorBase: EditorBase | null;
+  /** The person is composing in the body (an input method). */
+  composing: boolean;
   conversation: Conversation | null;
   saveTimer: ReturnType<typeof setTimeout> | undefined;
   listSeq: number;
@@ -203,7 +211,7 @@ function elementsOf(workbench: HTMLElement): Elements {
 }
 
 const freshState = (): LingguangState => ({
-  records: [], picks: new Set(), selected: null, editorBase: null, conversation: null, saveTimer: undefined, listSeq: 0, nextCursor: null,
+  records: [], picks: new Set(), selected: null, editorBase: null, composing: false, conversation: null, saveTimer: undefined, listSeq: 0, nextCursor: null,
   saveQueue: Promise.resolve(), saveState: "saved", writing: null, autosave: null, sending: false, fresh: new Map(), fates: new Map(), shownMessages: [], loadingFor: null,
   wantedId: null, wantedByLink: false,
 });

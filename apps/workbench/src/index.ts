@@ -30,7 +30,7 @@ export { renderAssistantNoticeText, renderAssistantSavedText } from "./assistant
 export { hostSurfaceDirectory, pluginMarketCards, pluginTabTitles, islandEntries, railEntries, settingsEntries, sideOpenedPlugins, sideOpenedItemPlugins, sidePlaces, pluginDirectoryFor, extendPluginIds } from "./plugin-catalog.js";
 export { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 export { clientPluginDirectory, renderPluginDirectoryData, renderPluginTabTitlesData, sanitizePluginDirectory, scriptJson, type PluginDirectoryEntry, pluginFrameDeclarations } from "./plugin-directory.js";
-export { viewContributionId, stageContributionId, stageOpeningView, stageDataAction, stageObjectAction, stageSurfaceDescriptors, stageDataInput, renderStagePage, type RenderedStagePage, renderPluginFrameClientScript, renderPlatformFrameSurface, renderPluginFrameSurface } from "./declared-stages.js";
+export { viewContributionId, stageContributionId, stageOpeningView, stageDataAction, stageObjectAction, stageSurfaceDescriptors, stageDataInput, renderStagePage, type RenderedStagePage, renderPluginFrameClientScript, renderSandboxPreviewClientScript, renderPlatformFrameSurface, renderPluginFrameSurface } from "./declared-stages.js";
 export { renderAgentReviewRecovery, reviewDiffFields } from "./agent-review-diff.js";
 export {
   isDecidable,

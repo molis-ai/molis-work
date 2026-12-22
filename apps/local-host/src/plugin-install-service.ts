@@ -6,7 +6,7 @@ import type { PluginInstalledView, PluginInstallPreview, PluginUninstallTarget, 
 import type { SkillInstallPreview, SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { activeLocale, hostLog, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
-import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, inspectPluginHomeSchema, parsePluginPackage, type PluginConsentLedger, pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, inspectPluginHomeSchema, parsePluginPackage, type PluginConsentLedger, pluginPackageDigest, requiredCapabilities } from "@molis-ai/molis-work-plugin-runtime";
 import { codePackageFiles } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { describeSqliteSchema, listSqliteObjects, openHomeSqliteFile } from "@molis-ai/molis-work-storage";
@@ -90,7 +90,9 @@ export interface PluginInstallPorts {
   presentationCatalog?(projectId: string | null): Promise<SurfaceInstallCatalog>;
   assertIntegrationsFree?(manifest: PluginManifest): Promise<void>;
   installed(projectId: string, keptFor?: string): Promise<InstalledPluginEntry[]>;
-  offers?(projectId: string, reference: { capability_id: string }): boolean;
+  offers?(projectId: string, reference: { capability_id: string }, pluginId: string): boolean;
+  /** The name of an installed plugin that offers the capability wherever it is on, so the person is told which one to switch on. */
+  offeredWhenOn?(capabilityId: string, pluginId: string): string | undefined;
   control(projectId: string, input: ProjectPackageControl): Promise<PackageControlOutcome>;
   repair?(input: InstalledPackageRepair, caller: ActionExecutionContext): Promise<{ plugin_id: string }>;
   homeInstalled?(keptFor?: string): Promise<InstalledPluginEntry[]>;
@@ -134,7 +136,7 @@ export interface PluginInstallPreviewResult {
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
 }
 
-export interface PluginRequirementPreview { capability_id: string; optional: boolean; reason: string; satisfied: boolean }
+export interface PluginRequirementPreview { capability_id: string; optional: boolean; reason: string; satisfied: boolean; provider?: string }
 
 type PreviewOwner = { project_id: string; actor_id: string };
 type InstallAuthority = Pick<ActionExecutionContext, "beforeEffect" | "signal" | "assert_authority_current"> & { locale?: string };
@@ -182,9 +184,19 @@ async function readBundledBundle(ports: PluginInstallPorts, reference: { plugin_
   return found.bundle;
 }
 
-function checkRequiredOffer(ports: PluginInstallPorts, projectId: string, reference: { capability_id: string }): boolean {
+function requirementOffered(ports: PluginInstallPorts, projectId: string, capabilityId: string, pluginId: string): boolean {
   if (!ports.offers) throw pluginErrors.state_invalid("Cannot validate required plugin actions without an offer catalog", { key: "common.error.invalid" });
-  return ports.offers(projectId, reference);
+  return ports.offers(projectId, { capability_id: capabilityId }, pluginId);
+}
+
+/** A plugin that cannot start without a capability this project does not have is refused before anything is written. */
+function assertRequirementsOffered(ports: PluginInstallPorts, projectId: string, manifest: PluginManifest, plugin: string): void {
+  const missing = requiredCapabilities(manifest).find(({ capability_id }) => !requirementOffered(ports, projectId, capability_id, manifest.plugin_uuid));
+  if (!missing) return;
+  const provider = ports.offeredWhenOn?.(missing.capability_id, manifest.plugin_uuid);
+  throw pluginErrors.capability_missing(`Required capability ${missing.capability_id} is not offered here`, provider
+    ? { key: "workbench.plugin-install.error.requirement-off", args: { plugin, provider } }
+    : { key: "workbench.plugin-install.error.requirement-missing", args: { plugin, reason: missing.reason } });
 }
 
 async function assertIntegrationsFree(ports: PluginInstallPorts, manifest: KeptPackage["manifest"]): Promise<void> {
@@ -297,9 +309,11 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
     const states = ports.skillStates?.(who.project_id, here.record.install_id);
     for (const skill of skills) skill.state = states?.get(skill.skill_id) ?? "off";
   }
-  const requires = (manifest.requires ?? []).map(({ capability_id, optional, reason }) => ({
-    capability_id, optional: optional === true, reason, satisfied: checkRequiredOffer(ports, who.project_id, { capability_id }),
-  }));
+  const requires = (manifest.requires ?? []).map(({ capability_id, optional, reason }) => {
+    const satisfied = requirementOffered(ports, who.project_id, capability_id, manifest.plugin_uuid);
+    const provider = satisfied ? undefined : ports.offeredWhenOn?.(capability_id, manifest.plugin_uuid);
+    return { capability_id, optional: optional === true, reason, satisfied, ...(provider ? { provider } : {}) };
+  });
   if (caller) await caller.beforeEffect();
   assertInstallAuthority(caller);
   const preview_id = randomUUID();
@@ -417,6 +431,7 @@ async function confirmHeld(
     const activeScenes = await activeSkillScenesFor(ports, runtime_scope, held.project_id, caller?.locale ?? activeLocale() ?? undefined);
     assertMethodsAudienceActive(held.pkg.manifest, currentInstalled, activeScenes);
   }
+  assertRequirementsOffered(ports, held.project_id, held.pkg.manifest, held.view.name);
   const catalog = held.pkg.manifest.presentation === undefined ? undefined : await requirePresentationCatalog(ports, held.project_id);
   await caller?.beforeEffect();
   const assertCurrent = () => { assertOpen?.(); assertInstallAuthority(caller); };

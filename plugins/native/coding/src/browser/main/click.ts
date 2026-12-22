@@ -239,7 +239,7 @@ export const RECOVERY_CLICKS: readonly ClickRule[] = [
 ];
 
 // Merged from browser/main/click-report.ts
-/** Makes the saved report the session's output (the Host checks the version it was read at); reads the state again when it cannot. */
+/** Makes the saved report the session's output; reads the state again when it cannot. */
 async function setReportOutput(page: Page, target: HTMLButtonElement) {
   const { lifetime, q, s } = page;
   if (!s.reportRun || target.disabled) return;
@@ -250,7 +250,7 @@ async function setReportOutput(page: Page, target: HTMLButtonElement) {
   }
   target.disabled = true;
   try {
-    await api(page, sessionPath(id, runId) + "/report/output", "POST", { expected_reference: s.reportOutput.current });
+    await api(page, sessionPath(id, runId) + "/report/output", "POST");
     await loadReportOutput(page, id, runId, ticket);
   } catch (error) {
     if (!lifetime.alive) return;

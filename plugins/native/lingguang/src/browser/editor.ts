@@ -1,7 +1,8 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import { createSaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
-import type { LingguangPage, SaveState, Spark } from "./page.js";
+import { mergeWritten } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
+import type { EditorBase, LingguangPage, SaveState, Spark } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -84,48 +85,82 @@ function setEditorSave(page: LingguangPage, state: SaveState): void {
   publishEditorContext(page, state !== "saved");
 }
 
+/** Puts a text into the field in place: the caret stays at the words it was in. */
+function putText(field: HTMLTextAreaElement, text: string): void {
+  const before = field.value, { selectionStart, selectionEnd } = field;
+  if (before === text) return;
+  const moved = (at: number) => text.startsWith(before.slice(0, at)) ? at : text.endsWith(before.slice(at)) ? text.length - (before.length - at) : Math.min(at, text.length);
+  field.value = text;
+  if (document.activeElement === field) field.setSelectionRange(moved(selectionStart), moved(selectionEnd));
+  window.molisFit?.(field);
+}
+
+/** A save met a change made elsewhere: say what became of it, with one press to have it the other way. */
+function sayMerged(page: LingguangPage, base: EditorBase, met: { readonly id: string; readonly body?: { readonly mine: string; readonly merged: string }; readonly title?: string }): void {
+  const { host, el, s, request, api } = page, { id, body, title } = met;
+  const said = [...(body ? [uiText.text("lingguang.save.merged")] : []), ...(title === undefined ? [] : [uiText.text("lingguang.save.title-kept", { title: title || uiText.text("lingguang.untitled") })])];
+  host.showToast?.(said.join(" "), { duration: "long", undo: () => {
+    if (s.editorBase === base) {
+      // Taken out of what is on screen, so words typed since stay.
+      if (body) putText(el.bodyInput, mergeWritten({ base: body.merged, mine: el.bodyInput.value, theirs: body.mine }));
+      else el.titleInput.value = title!;
+      page.syncTodo();
+      page.queueSave();
+      return;
+    }
+    void request("POST", `${api}/${encodeURIComponent(id)}`, body ? { body: body.mine, read: { body: body.merged } } : { title })
+      .then(() => page.loadList()).catch((error: unknown) => page.showFailure(error, uiText.text("lingguang.save.failed")));
+  } });
+}
+
 function saveOpenSpark(page: LingguangPage, follow: (write: Promise<unknown> | null) => void, resetSaveLine: () => void): Promise<Spark | null> {
   const { el, s, request, api } = page;
   clearTimeout(s.saveTimer);
-  const record = s.selected, base = s.editorBase;
-  if (!record || !base || s.conversation) return Promise.resolve(null);
-  const title = el.titleInput.value, body = el.bodyInput.value;
-  const captured = base.record, queued = base.submitted;
-  const submitted = base.submitted = { title, body };
+  const base = s.editorBase;
+  if (!s.selected || !base || s.conversation) return Promise.resolve(null);
+  const { id } = s.selected, open = () => s.editorBase === base;
+  const written = () => ({ title: el.titleInput.value, body: el.bodyInput.value }), leaving = written();
+  const settled = () => el.titleInput.value.trim() === base.read.title.trim() && el.bodyInput.value === base.read.body;
   const pending = s.saveQueue.then(async () => {
-    const current = base.record;
-    const changed = {
-      ...((captured.title !== title || (queued && queued.title !== title)) && current.title !== title ? { title } : {}),
-      ...(((captured.body ?? "") !== body || (queued && queued.body !== body)) && (current.body ?? "") !== body ? { body } : {}),
+    // Behind another write, what the fields hold by now is what goes out: that write may have brought in a change made elsewhere.
+    const { title, body } = open() ? written() : leaving, { read } = base;
+    const sending = {
+      // An emptied title is stored as the body's first line, so it goes along with every change of the body.
+      ...(title.trim() !== read.title.trim() || !title.trim() && base.record.title ? { title } : {}),
+      ...(body !== read.body ? { body, read: { body: read.body } } : {}),
     };
-    if (!Object.keys(changed).length) {
-      if (s.editorBase === base && el.titleInput.value === title && el.bodyInput.value === body) {
+    if (sending.body === undefined && title.trim() === read.title.trim()) {
+      if (open() && settled()) {
         if (s.saveState !== "saved") resetSaveLine();
         setEditorSave(page, "saved");
       }
-      return current;
+      return base.record;
     }
-    const sent = request<{ spark: Spark }>("POST", `${api}/${encodeURIComponent(record.id)}`, changed);
-    if (s.editorBase === base) { setEditorSave(page, "saving"); follow(sent); }
-    const payload = await sent;
-    base.record = payload.spark;
-    page.remember(payload.spark, base);
-    if (s.editorBase === base) {
-      if (el.titleInput.value === title && document.activeElement !== el.titleInput) el.titleInput.value = payload.spark.title;
-      if (el.bodyInput.value === body && document.activeElement !== el.bodyInput) { el.bodyInput.value = payload.spark.body || ""; window.molisFit?.(el.bodyInput); }
+    const sent = request<{ spark: Spark; previous: Spark }>("POST", `${api}/${encodeURIComponent(id)}`, sending);
+    if (open()) { setEditorSave(page, "saving"); follow(sent); }
+    const { spark, previous } = await sent;
+    base.record = spark;
+    // The fields stand on what was sent until what is stored has come into them.
+    base.read = { title, body, stored: sending.title === undefined ? read.stored : spark.title };
+    page.remember(spark, base);
+    if (open()) {
+      // An emptied title does not get its stored one while the person is naming the spark there.
+      const next = title.trim() || document.activeElement !== el.titleInput ? fieldAfterSave(el.titleInput.value, title, spark.title) : title;
+      if (el.titleInput.value === title && next !== title) { el.titleInput.value = next; base.read.title = base.read.stored = spark.title; }
+      if (el.bodyInput.value === body && !s.composing) { putText(el.bodyInput, spark.body); base.read.body = el.bodyInput.value; }
+      if (settled()) { setEditorSave(page, "saved"); page.showNote("", false); }
     }
-    if (s.editorBase === base && el.titleInput.value === title && el.bodyInput.value === body) {
-      setEditorSave(page, "saved");
-      page.showNote("", false);
-    }
-    return payload.spark;
+    const merged = sending.body !== undefined && spark.body !== body ? { mine: body, merged: spark.body } : undefined;
+    const theirs = sending.title !== undefined && title.trim() && previous.title !== read.stored && previous.title !== spark.title ? previous.title : undefined;
+    if (merged || theirs !== undefined) sayMerged(page, base, { id, body: merged, title: theirs });
+    return spark;
   }).catch((error: unknown) => {
-    if (s.editorBase === base) setEditorSave(page, "failed");
+    if (open()) setEditorSave(page, "failed");
     throw error;
   });
   // Behind an earlier write, the save line waits for this one too.
   if (s.saveState !== "saved") s.writing = pending;
-  s.saveQueue = pending.catch(() => {}).finally(() => { if (base.submitted === submitted) delete base.submitted; });
+  s.saveQueue = pending.catch(() => {});
   return pending;
 }
 
@@ -162,6 +197,8 @@ export function installEditor(page: LingguangPage): void {
     save: () => s.writing ?? Promise.resolve(),
     retry: () => void page.save().catch((error: unknown) => page.showFailure(error, uiText.text("lingguang.save.failed"))),
   });
+  // A word still being composed is not written over; what came from elsewhere waits for the next save.
+  for (const type of ["compositionstart", "compositionend"]) el.bodyInput.addEventListener(type, () => { s.composing = type === "compositionstart"; });
   life.own(() => { clearTimeout(s.saveTimer); saveWatcher.dispose(); s.autosave = null; });
   /** The save line of the spark now open. 「重试」 on it sends the same words again. */
   const watchSave = () => {
@@ -194,15 +231,15 @@ export function installEditor(page: LingguangPage): void {
   page.fillEditor = record => {
     const left = s.selected && s.selected.id !== record.id ? s.selected.id : undefined;
     s.selected = record;
-    s.editorBase = { record };
+    el.titleInput.value = record.title;
+    el.bodyInput.value = record.body || "";
+    s.editorBase = { record, read: { title: el.titleInput.value, body: el.bodyInput.value, stored: record.title } };
     s.conversation = null;
     revealEditor(el);
     page.showChat(false);
     el.titleEl.textContent = record.title || uiText.text("lingguang.untitled");
     resetSaveLine();
     setEditorSave(page, "saved");
-    el.titleInput.value = record.title;
-    el.bodyInput.value = record.body || "";
     window.molisFit?.(el.bodyInput);
     page.syncTodo();
     page.markSelected(record.id);

@@ -137,9 +137,12 @@ export function assembleMcpCatalog(input: AssembleMcpCatalogInput): AssembledMcp
   return { tools: entries.filter(entry => entry.source === "platform" || entry.action?.availability.available).map(entry => entry.definition), entries, home_scoped_names: homeScoped, known_names: known };
 }
 
-/** Discovery remains usable for repair/connection tools when an installed resident cannot be started. */
+/**
+ * Discovery remains usable for repair/connection tools when an installed resident cannot be started. A client that was never connected is
+ * not that case: the resident is there, no connection tool can give it a credential, and only the person can connect it in settings.
+ */
 export function mcpResidentUnavailable(error: unknown): error is ActionError {
-  return error instanceof ActionError && (error.kind === "unavailable"
+  return error instanceof ActionError && error.code !== "actions.connection_required" && (error.kind === "unavailable"
     || ["actions.service_unavailable", "actions.home_required", "storage.owner.busy"].includes(error.code));
 }
 

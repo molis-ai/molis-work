@@ -23,7 +23,7 @@ export default spec("monday", "monday.com", "work", { key: "monday.connection.su
     read: (json) => text(nestedText(asRecord(json), ["data", "me", "name"]), nestedText(asRecord(json), ["data", "me", "email"])),
   },
   feed: {
-    request: (ctx) => post("https://api.monday.com/v2", mondayHeaders(ctx), { query: "{ boards(limit: 20) { id name url updated_at } }" }),
+    request: (ctx) => post("https://api.monday.com/v2", mondayHeaders(ctx), { query: "{ boards(limit: 20, order_by: created_at) { id name url updated_at } }" }),
     read: (json, ctx) => mapList(nestedTextList(asRecord(json), ["data", "boards"]), "monday", (row) => item({
       externalId: `monday-${text(row.id)}`,
       title: text(row.name) || catalogFallback("catalog.fallback.monday-board", undefined, ctx.locale),

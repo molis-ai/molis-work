@@ -296,6 +296,18 @@ test("RAC-510 a message that could not be kept stays and is reported once, with 
   assert.deepEqual(f.failures().filter(([id]) => id === other.item.item_id), [[other.item.item_id, "open", ["feed_artifact_register_failed"]]]);
 });
 
+test("keeping what a rule matched asks for that message's Inbox entries and does not read everyone's", async t => {
+  const f = capturing(); t.after(() => f.db.close());
+  await f.rule("one");
+  // `list` pages through every plugin's entries: asked once for each matching message, a pull of a hundred read them a hundred times.
+  const list = f.attention.list;
+  let listed = 0;
+  f.attention.list = (...query) => { listed++; return list(...query); };
+  await f.receive("a", "Launch notes");
+  assert.equal(f.kept.length, 1);
+  assert.equal(listed, 0);
+});
+
 test("a message the person ignored is not put back in the Inbox to report a failed capture", async t => {
   const f = capturing(async () => { throw Object.assign(new Error("down"), { code: "artifact_store_down" }); }); t.after(() => f.db.close());
   const { item } = await f.receive("a", "Launch notes");

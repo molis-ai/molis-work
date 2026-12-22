@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { CODING_BOX, CODING_COMPOSER, CODING_OPEN, CODING_READONLY_READY, CODING_SEND, codingControl } from "./fixtures/coding-composer.js";
 import { openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -106,6 +107,85 @@ test("a message on its way, or whose answer was lost, when the person turns to a
   assert.equal(await page.evaluate(box), ""); assert.equal(await page.evaluate(chip), false);
   await open(other);
   await page.wait(chip, { timeoutMs: 30_000 });
+});
+
+test("words displaced by newer ones survive a reload: refused ones come back exactly, ones whose answer never came are not offered again", { timeout: 300_000 }, async t => {
+  const { home, page, frame, id } = await openConversation(t, () => cogniaModelResponse("好的。"));
+  const box = `document.querySelector('${CODING_BOX}').value`, restore = `${CODING_COMPOSER} [data-composer-status-action="restore"]`, refused = "先改登录\n\n  有效期七天 ", later = "再看一眼导出";
+  const held = async () => (await home.call<{ held_drafts: { text: string; input?: string }[] }>(home.project.project_id, "/api/plugins/" + CODING_PLUGIN_ID + "/sessions/" + id)).body.held_drafts;
+  const texts = async (...expected: string[]) => until(async () => JSON.stringify((await held()).map(one => one.text)) === JSON.stringify(expected) || undefined);
+  const hold = (how: "refuse" | "silent") => frame.evaluate(`(()=>{window.asked=0;window.go=null;const inner=window.fetch;window.fetch=async(input,init)=>{const path=String(input?.url||input);
+    if(init?.method!=='POST'||!/\\/sessions\\/[^/]+\\/runs$/.test(path))return inner(input,init);
+    if(${JSON.stringify(how)}==='silent')await inner(input,init);
+    asked++;await new Promise(resolve=>{go=resolve;});
+    return new Response(JSON.stringify({error:'这份材料读不出来',code:'coding.material_unreadable'}),{status:409,headers:{'content-type':'application/json'}});};})()`);
+  const send = async () => { await page.wait(`!document.querySelector('${CODING_SEND}').disabled`, { timeoutMs: 30_000 }); await page.evaluate(`document.querySelector('${CODING_SEND}').click()`); await until(async () => await frame.evaluate<number>("asked") === 1 || undefined); };
+  const reload = async () => {
+    await page.evaluate("window.beforeReload=true");
+    await page.command("Page.reload");
+    await page.wait(`!window.beforeReload && document.readyState==='complete'`, { timeoutMs: 60_000 });
+    await frame.waitFor(`document.querySelector('[data-coding-session="${id}"]')?.checkVisibility()`, 60_000);
+    if (!await page.evaluate(CODING_OPEN)) await frame.click(`[data-coding-session="${id}"]`);
+    await page.wait(CODING_OPEN, { timeoutMs: 60_000 });
+  };
+  await hold("refuse");
+  await page.fill(CODING_BOX, refused);
+  await send();
+  await page.fill(CODING_BOX, later);
+  await frame.evaluate("go()");
+  await page.wait(`document.querySelector('${restore}')?.checkVisibility()`, { timeoutMs: 30_000 });
+  await texts(refused);
+  await until(async () => (await home.call<{ draft: string }>(home.project.project_id, "/api/plugins/" + CODING_PLUGIN_ID + "/sessions/" + id)).body.draft === later || undefined);
+  await reload();
+  await page.wait(`${box}===${JSON.stringify(later)} && document.querySelector('${restore}')?.checkVisibility()`, { timeoutMs: 30_000 });
+  await page.evaluate(`document.querySelector('${restore}').click()`);
+  assert.equal(await page.evaluate(box), refused, "the original words, exactly");
+  await texts(later);
+
+  // Taken by the Host, and the page goes before it hears so.
+  await hold("silent");
+  await send();
+  await page.fill(CODING_BOX, "第三句");
+  await until(async () => (await held()).some(one => one.text === refused && one.input) || undefined);
+  await reload();
+  await texts(later);
+  await page.wait(`document.querySelector('${restore}')?.checkVisibility()`, { timeoutMs: 30_000 });
+  await page.evaluate(`document.querySelector('${restore}').click()`);
+  assert.equal(await page.evaluate(box), later, "only the words that never went are offered");
+});
+
+test("typing saves the words alone: what another window chose for the next round stays, and this page takes it over", { timeout: 180_000 }, async t => {
+  const { home, page, frame, id, draft } = await openConversation(t, () => cogniaModelResponse("好的。"));
+  const session = "/api/plugins/" + CODING_PLUGIN_ID + "/sessions/" + id;
+  const pick = (name: string) => ({ ref: { subject: { kind: "todo.item", id: name }, pin: { mode: "current", read_revision: "r1" } }, title: name });
+  const read = async () => (await home.call<{ materials: { title: string }[]; skills: unknown[]; draft: string }>(home.project.project_id, session)).body;
+  const titles = async () => (await read()).materials.map(item => item.title);
+  // Another window on the same session, as the service sees it.
+  const elsewhere = async (body: object) => { const answer = await home.call(home.project.project_id, session, body, undefined, "PATCH"); assert.equal(answer.status, 200, JSON.stringify(answer.body)); };
+  await frame.evaluate(`(()=>{window.saves=[];window.reads=0;window.asked=[];const inner=window.fetch;window.fetch=async(input,init)=>{const path=String(input?.url||input);
+    if(init?.method==='PATCH'&&path.endsWith('/sessions/${id}'))saves.push(JSON.parse(init.body));
+    if(init?.method==='POST'&&/\\/sessions\\/[^/]+\\/runs$/.test(path)){asked.push(JSON.parse(init.body));return new Response(JSON.stringify({error:'这份材料读不出来',code:'coding.material_unreadable'}),{status:409,headers:{'content-type':'application/json'}});}
+    const answer=await inner(input,init);if((init?.method??'GET')==='GET'&&path.includes('/sessions/${id}?window='))reads++;return answer;};})()`);
+  // Chosen on this page: it is sent and kept. The page takes only the answer to its own latest request, whatever number that one has.
+  for (let ticket = 0; ticket < 5; ticket++) await frame.evaluate(`document.dispatchEvent(new CustomEvent('molis-work:knowledge-picked',{detail:${JSON.stringify({ request_id: `coding:${id}:${ticket}`, outcome: "confirmed", items: [pick("one")] })}}))`);
+  await until(async () => (await titles()).join() === "one" || undefined);
+  // The other window swaps it; then this page is typed into.
+  await elsewhere({ materials: [pick("two")] });
+  await page.fill(CODING_BOX, "看看登录入口");
+  await until(async () => await draft() === "看看登录入口" || undefined);
+  assert.deepEqual(await titles(), ["two"], "typing did not put the old choice back");
+  const words = await frame.evaluate<Record<string, unknown>[]>("saves.filter(body=>body.draft==='看看登录入口')");
+  assert.ok(words.length);
+  for (const body of words) assert.deepEqual(Object.keys(body).filter(name => !["draft", "question_drafts", "expected_input_revision"].includes(name)), [], "only words are saved");
+  // The next read takes the other window's choice over: the round is asked for with it.
+  await frame.evaluate("reads=0");
+  await page.evaluate("window.dispatchEvent(new Event('focus'))");
+  await until(async () => await frame.evaluate<number>("reads") > 0 || undefined);
+  await page.wait(`!document.querySelector('${CODING_SEND}').disabled`, { timeoutMs: 30_000 });
+  await page.evaluate(`document.querySelector('${CODING_SEND}').click()`);
+  await until(async () => await frame.evaluate<number>("asked.length") === 1 || undefined);
+  assert.deepEqual((await frame.evaluate<{ materials: { title: string }[] }[]>("asked"))[0]!.materials.map(item => item.title), ["two"]);
+  assert.deepEqual(await titles(), ["two"]);
 });
 
 test("words sent before the project's models are read go out once they are, and stand in the conversation meanwhile", { timeout: 180_000 }, async t => {

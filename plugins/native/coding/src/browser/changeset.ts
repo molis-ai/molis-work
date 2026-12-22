@@ -368,7 +368,7 @@ async function setOutput(r: Reader, target: HTMLButtonElement) {
   if (!r.value?.reference) return;
   target.disabled = true;
   try {
-    await ports.api("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(run) + "/changeset/output", "POST", { expected_reference: r.value.output });
+    await ports.api("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(run) + "/changeset/output", "POST");
     if (id === ports.current() && token === r.ticket) await open(r, run, false, r.index, r.fixed);
   } catch (error) {
     if (!ports.lifetime.alive) return;

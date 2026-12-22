@@ -3,9 +3,9 @@ import { once } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { type MolisWorkWebView, sanitizePluginDirectory, stageDataAction, stageObjectAction, stageOpeningView } from "@molis-ai/molis-work-app-workbench";
 import { type ActionDefinition, ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isPluginEventError, type PluginEventRecoveryInput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isPluginEventError, type PluginEventRecoveryInput, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { TeamRevocationCode } from "@molis-ai/molis-work-contracts/platform/storage";
-import type { UiFrameBlock, UiFrameReading, UiSerializedFrameAsset, UiStageProjection } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiFrameBlock, UiFrameReading, UiPageContribution, UiSerializedFrameAsset, UiStageProjection } from "@molis-ai/molis-work-contracts/platform/ui";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import type { PluginEventBus } from "@molis-ai/molis-work-plugin-runtime";
 import { creatableKinds } from "@molis-ai/molis-work-ui-host";
@@ -189,7 +189,7 @@ export interface PluginStageDataPorts {
   readonly allowPluginStageRead?: (callingPluginUuid: string, callingProjectId: string | null, owner: RuntimeStageOwner, action: ActionDefinition) => boolean;
 }
 
-function stageRequest(url: URL): { plugin: string; object?: { id: string; surface: string } } | undefined {
+export function stageRequest(url: URL): { plugin: string; object?: { id: string; surface: string } } | undefined {
   const path = url.pathname.slice(PLUGIN_STAGE_PREFIX.length);
   const plain = /^([a-z0-9][a-z0-9.-]*)$/u.exec(path);
   if (plain) return { plugin: plain[1]! };
@@ -202,6 +202,23 @@ function stageRequest(url: URL): { plugin: string; object?: { id: string; surfac
   const surfaces = url.searchParams.getAll("surface");
   if (surfaces.length !== 1 || !surfaces[0]?.trim()) throw new ActionError("actions.input_invalid", "Object read requires exactly one surface", { text_key: "common.error.invalid" });
   return { plugin: object[1]!, object: { id, surface: surfaces[0]! } };
+}
+
+/** The input of one stage or object read: the declared main surface it is for and the parameters the Manifest names, each at most once. */
+export function stageReadInput(manifest: PluginManifest, view: UiPageContribution, url: URL, object?: { readonly surface: string }): Record<string, string> {
+  const surface = object?.surface ?? "workbench", query = stageOpeningView(manifest)?.stage_data;
+  const declared = (view.descriptor.surfaces ?? []).filter(item => item.surface_id === surface);
+  if (declared.length !== 1 || declared[0]!.target_slot_id !== "workbench.main" || declared[0]!.format !== "declarative-html") {
+    throw new ActionError("actions.input_invalid", "Expected a single HTML surface on the main stage", { text_key: "common.error.invalid" });
+  }
+  const input: Record<string, string> = {};
+  const allowed = new Set([...(query?.input ?? []), ...(query?.read_input ?? [])]);
+  for (const [key, value] of url.searchParams) {
+    if (object && key === "surface") continue;
+    if (!allowed.has(key) || (object && key === "object_id") || Object.hasOwn(input, key) || value.length > 2000) throw new ActionError("actions.input_invalid", "Undeclared or invalid stage parameter", { text_key: "common.error.invalid" });
+    input[key] = value;
+  }
+  return input;
 }
 
 /** Only display fields may leave the object owner. The action can also return private state for its own page. */
@@ -282,7 +299,6 @@ export async function handlePluginStageDataHttp(request: IncomingMessage, respon
     const owner = await ports.owner(pluginId);
     if (owner?.entry.manifest.plugin_uuid !== pluginId) throw new ActionError("actions.plugin_disabled", "No running owner for the plugin stage", { text_key: "common.error.plugin-unavailable" });
     owner.assertCurrent();
-    const surface = target.object?.surface ?? "workbench";
     const stageAction = target.object ? stageObjectAction(owner.entry.manifest) : stageDataAction(owner.entry.manifest);
     if (!stageAction) throw new ActionError("actions.missing", target.object ? "Plugin did not declare an object reader" : "Plugin did not declare a stage reader", { text_key: "common.error.not-found" });
     const query = stageOpeningView(owner.entry.manifest)?.stage_data;
@@ -297,17 +313,7 @@ export async function handlePluginStageDataHttp(request: IncomingMessage, respon
       }
     };
     assertPluginReadAllowed();
-    const declared = (owner.view.descriptor.surfaces ?? []).filter(item => item.surface_id === surface);
-    if (declared.length !== 1 || declared[0]!.target_slot_id !== "workbench.main" || declared[0]!.format !== "declarative-html") {
-      throw new ActionError("actions.input_invalid", "Expected a single HTML surface on the main stage", { text_key: "common.error.invalid" });
-    }
-    const input: Record<string, string> = {};
-    const allowed = new Set([...(query?.input ?? []), ...(query?.read_input ?? [])]);
-    for (const [key, value] of url.searchParams) {
-      if (target.object && key === "surface") continue;
-      if (!allowed.has(key) || (target.object && key === "object_id") || Object.hasOwn(input, key) || value.length > 2000) throw new ActionError("actions.input_invalid", "Undeclared or invalid stage parameter", { text_key: "common.error.invalid" });
-      input[key] = value;
-    }
+    const input = stageReadInput(owner.entry.manifest, owner.view, url, target.object);
     signal.throwIfAborted();
     ports.invalidateWebView();
     const checks: (() => void)[] = [];

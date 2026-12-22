@@ -63,6 +63,20 @@ export class DatasetRows {
       [table, JSON.stringify(ids)]).map(readRow(columns));
   }
 
+  /** The rows named, each with its place in the table. */
+  placed(table: string, columns: readonly DatasetColumn[], ids: readonly string[]) {
+    if (!ids.length) return [];
+    return this.select(`SELECT ${ROW_COLUMNS} FROM dataset_rows WHERE dataset_id = ? AND id IN (SELECT value FROM json_each(?)) ORDER BY row_order, id`,
+      [table, JSON.stringify(ids)]).map(row => {
+      const { id, cells, source_item_key } = readRow(columns)(row);
+      return { id, cells, order: row.row_order, ...(source_item_key === undefined ? {} : { source_item_key }) };
+    });
+  }
+
+  countBefore(table: string, order: number): number {
+    return this.number("SELECT COUNT(*) AS n FROM dataset_rows WHERE dataset_id = ? AND row_order < ?", [table, order]);
+  }
+
   count(table: string): number {
     return this.number("SELECT COUNT(*) AS n FROM dataset_rows WHERE dataset_id = ?", [table]);
   }

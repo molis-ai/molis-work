@@ -4,6 +4,7 @@ import { runRefreshAction } from "./shell-events.js";
 import { refreshCapability } from "./plugin-route-operations.js";
 import { ShellEvents, type RefreshOwner } from "./shell-events.js";
 import type { PageRefreshScope } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import { SURFACES_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import {
   capturePageTransport, dropHomeTable, existingHomeTable, homeSlot, homeTable, homeTablesKey, pageSessionForbidden, WEB_PAGE_SESSION_HEADER, webPageToken,
   webSurfaceSession,
@@ -162,7 +163,12 @@ interface Page {
   assertScope?: AssertPageScope;
   selection?: PageSelection;
   surfaceSlots?: ReturnType<typeof pageSurfaceSlotState>;
+  /** By operation: the files this page has just told the Host to give the desktop shell, once. */
+  handoffs?: Map<string, { readonly files: string; readonly expires: number }>;
 }
+/** The shell asks as soon as the page has registered, on the person's own click or drag; this covers a busy machine and nothing longer. */
+const HANDOFF_MS = 10_000;
+const HANDOFF_OPERATIONS: readonly unknown[] = ["open", "copy", "drag"];
 const refused = () => new ActionError("actions.forbidden", "Plugin page authority expired or does not cover this entry", { text_key: "workbench.plugin-page.error.access" });
 const cancelled = () => new ActionError("actions.cancelled", "Request cancelled when the plugin page closed", { text_key: "workbench.plugin-page.error.closed" });
 const hostBindings = new WeakMap<PluginPageAuthority, number>();
@@ -249,7 +255,8 @@ function resolvePageBindingRoute(
   return { permission, surfaceSlot };
 }
 
-function resolveOpenView(manifest: PluginManifest, selected: PageSelection | undefined, requestedViewId: string | undefined) {
+/** The view a page opens as: the one it was mounted for or asked for, else the one that opens the stage. */
+export function resolveOpenView(manifest: PluginManifest, selected: PageSelection | undefined, requestedViewId: string | undefined) {
   const views = manifest.ui.views ?? [];
   const boundView = selected && "view_id" in selected;
   const viewId = boundView ? selected.view_id : requestedViewId;
@@ -271,6 +278,11 @@ const homes = homeSlot("plugin-pages", openPluginPages, { release: ({ pages, sto
 
 /** Authority stays in the trusted outer document. The embedded document receives only a MessagePort. */
 export const pluginPagesFor = (home: string): PluginPageAuthority => homeTable(home, homes).pages;
+
+/** The person's home arrangement in this project was written, here or by another device: a home open in any tab reads it again. */
+export function homeLayoutChanged(home: string, projectId: string): void {
+  pluginPagesFor(home).events.invalidate({ plugin_uuid: SURFACES_PROVIDER_ID, provider_id: SURFACES_PROVIDER_ID, partition_id: projectId, current: () => true }, { topics: ["home"] });
+}
 
 function openPluginPages(home: string): { readonly pages: PluginPageAuthority; readonly stopRevocations: () => void } {
   const key = homeTablesKey(home);
@@ -543,6 +555,25 @@ export class PluginPageAuthority {
       async assertCurrent() { check(); await page.assertScope?.(); check(); } };
   }
 
+  /**
+   * The files a page registered for the desktop shell (`handOverFiles`), for the caller the route has proved to be that shell: once, for
+   * exactly that page, operation and list. Anything else gets the one refusal and leaves the registration as it is. `answer` runs right
+   * after the last check that the page, its session, its grant and the account are still current, with no wait between (C-09).
+   */
+  async takeFiles(asked: { page_id: unknown; project_id: string | null; operation: unknown; paths: unknown }, accountCurrent: () => void, answer: (paths: readonly string[]) => void): Promise<void> {
+    const page = this.pages.get(asked.page_id as string), handoff = page?.handoffs?.get(asked.operation as string), resolveFiles = page?.activation.resolveFiles;
+    if (!page || !handoff || !resolveFiles || page.project_id !== asked.project_id || handoff.files !== JSON.stringify(asked.paths) || handoff.expires <= Date.now()) throw refused();
+    page.handoffs!.delete(asked.operation as string);
+    const check = () => {
+      if (this.pages.get(asked.page_id as string) !== page || page.closing) throw refused();
+      page.owner.assertCurrent(); assertPageActivation(page.activation, this.activations); page.selection?.assertCurrent();
+      accountCurrent();
+    };
+    check(); await page.assertScope?.(); check();
+    const files = resolveFiles(JSON.parse(handoff.files) as string[]);
+    check(); answer(files);
+  }
+
   /** The shared transport guard calls this before any route, including management and static resources. */
   async bind(request: IncomingMessage, url: URL, response?: ServerResponse, rootProjectId?: string): Promise<(() => void) | undefined> {
     const contextual = request.headers["x-molis-context-page"], id = contextual ?? request.headers["x-molis-plugin-page"];
@@ -655,5 +686,11 @@ export function pluginPageRequest(request: IncomingMessage) {
       const resolveFiles = authority.page.activation.resolveFiles;
       if (!resolveFiles) throw refused();
       return resolveFiles(paths);
+    },
+    /** Registers the page's own files for one operation of the desktop shell (`takeFiles`); a newer registration takes its place. */
+    async handOverFiles(operation: unknown, paths: readonly string[]) {
+      if (!HANDOFF_OPERATIONS.includes(operation)) throw new ActionError("actions.input_invalid", "Unknown file operation", { text_key: "common.error.invalid" });
+      await this.resolveFiles(paths); authority.check();
+      (authority.page.handoffs ??= new Map()).set(operation as string, { files: JSON.stringify(paths), expires: Date.now() + HANDOFF_MS });
     } };
 }

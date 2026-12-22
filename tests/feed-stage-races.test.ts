@@ -115,6 +115,9 @@ interface StageTestPage {
   all(selector: string): unknown[];
   listen(type: string, handler: (event: unknown) => void): void;
   guard(): () => void;
+  holds(check: () => void): boolean;
+  reread(check: () => void, read: Promise<void>): Promise<void>;
+  failed(check: () => void, error: unknown, inPlace: () => void): void;
   change(): void;
   signal(): AbortSignal;
   pending(cleanup: () => void): () => void;
@@ -127,8 +130,11 @@ interface StageTestPage {
   error(error: unknown): void;
 }
 
+/** What a click landed on: the page asks it which of its controls it is in. */
+interface ClickTarget { closest(selector: string): object | null }
+
 interface StageModule {
-  feedStage: (page: StageTestPage) => { click(target: FakeActionButton, event: { preventDefault(): void }): Promise<void> };
+  feedStage: (page: StageTestPage) => { click(target: ClickTarget, event: { preventDefault(): void }): Promise<void> };
 }
 
 let cachedStageModule: Promise<StageModule> | undefined;
@@ -254,6 +260,13 @@ async function createStageHarness(t: TestContext, options: StageHarnessOptions =
           throw new DOMException("View changed", "AbortError");
         }
       };
+    },
+    // As the page's factory has them: a failure is said in place while the view holds, else as a toast.
+    holds: (check) => { try { check(); return true; } catch { return false; } },
+    reread: (check, read) => read.catch(error => { if (page.holds(check)) throw error; page.error(error); }),
+    failed: (check, error, inPlace) => {
+      if (page.holds(check)) inPlace();
+      else if (scope.alive && !(error instanceof DOMException && error.name === "AbortError")) toasts.push({ message: (error as Error).message });
     },
     change: () => {
       epoch += 1;
@@ -456,7 +469,7 @@ test("P2-5b: clicking Undo after Feed unmounts is a no-op, and unmounting mid-fl
   }
 });
 
-test("P2-5b: stale ignore after stepOut exit animation skips toast, release, and refreshSubject on unmount, source switch, or panel switch", async (t) => {
+test("P2-5b: a view change during the stepOut exit animation skips the old view's release, and unmounting skips the toast and the read too", async (t) => {
   const cases = [
     {
       name: "unmount during exit animation",
@@ -501,8 +514,10 @@ test("P2-5b: stale ignore after stepOut exit animation skips toast, release, and
     motion.resolve();
     await ignoring;
 
-    assert.equal(h.toasts.length, 0, `${scenario.name}: stale ignore must not show toast`);
-    assert.equal(h.refreshCalls.length, 0, `${scenario.name}: stale ignore must not refreshSubject`);
+    // The message is already ignored: a person still on Feed is told, with the way back, and the list is read again.
+    const told = scenario.name.startsWith("unmount") ? 0 : 1;
+    assert.equal(h.toasts.length, told, `${scenario.name}: toast`);
+    assert.equal(h.refreshCalls.length, told, `${scenario.name}: refreshSubject`);
     assert.equal(h.releaseCalls, releaseAfterMutation, `${scenario.name}: stale ignore must not invoke post-animation release`);
     assert.ok(releaseBeforeMutation >= 1, `${scenario.name}: page.change() already ran pending cleanup`);
   }
@@ -526,4 +541,80 @@ test("P2-5b: stale ignore after stepOut exit animation skips toast, release, and
     assert.equal(h.releaseCalls, releaseBeforeFinish + 1);
     assert.deepEqual(h.refreshCalls, [{ kind: "feed_item", id: "item-1" }]);
   }
+});
+
+/** A click on a reader button or on a list row: it answers only for the selector it is. */
+function clickTarget(selector: string, node: object): ClickTarget {
+  return { closest: (asked: string) => asked === selector ? node : null };
+}
+
+test("ignore answered after the person opened another message still offers undo and reads the list again", async (t) => {
+  const archive = deferred<Record<string, unknown>>();
+  const h = await createStageHarness(t, { apiImpl: async (path) => (path.endsWith("/archive") ? await archive.promise : {}) });
+  const ignoring = h.triggerIgnore("item-1");
+  await flushMicrotasks();
+  h.page.change();
+  archive.resolve({});
+  await ignoring;
+  assert.equal(h.toasts.length, 1);
+  assert.equal(typeof h.toasts[0]!.undo, "function");
+  assert.equal(h.row1.removed, false, "the row of the view that was left is not stepped out; the read draws it");
+  assert.deepEqual(h.refreshCalls, [{ kind: "feed_item", id: "item-1" }]);
+});
+
+test("save answered after the person moved on draws nothing over the new view, says it saved and reads the list again", async (t) => {
+  const save = deferred<Record<string, unknown>>();
+  const h = await createStageHarness(t, { apiImpl: async () => await save.promise });
+  const button = createArchiveAction("item-1");
+  button.dataset.feedAction = "save";
+  const saving = h.stage.click(button, { preventDefault: () => {} });
+  await flushMicrotasks();
+  h.page.change();
+  save.resolve({});
+  await saving;
+  assert.deepEqual(h.toasts.map(toast => toast.message), ["feed.ui.saved-material"]);
+  assert.deepEqual(h.refreshCalls, [{ kind: "feed_item", id: "item-1" }]);
+  assert.equal(h.errorCalls.length, 0);
+});
+
+test("a promotion answered after the person moved on does not open the Goal over what they are reading", async (t) => {
+  const promote = deferred<Record<string, unknown>>();
+  const opened: unknown[] = [];
+  const h = await createStageHarness(t, { apiImpl: async () => await promote.promise });
+  h.page.host.openItem = (() => { opened.push(true); }) as () => void;
+  const button = createArchiveAction("item-1");
+  button.dataset.feedAction = "promote";
+  const promoting = h.stage.click(button, { preventDefault: () => {} });
+  await flushMicrotasks();
+  h.page.change();
+  promote.resolve({ goal_id: "goal-1" });
+  await promoting;
+  assert.equal(opened.length, 0);
+  assert.deepEqual(h.toasts.map(toast => toast.message), ["feed.ui.promoted"]);
+});
+
+test("undo pressed on the toast while the person is on another plugin still takes the message out of ignored", async (t) => {
+  const h = await createStageHarness(t);
+  await h.triggerIgnore("item-1");
+  const undo = h.toasts[0]!.undo!;
+  h.apiCalls.length = 0;
+  h.scope.visible = false;
+  h.page.change();
+  undo();
+  await flushMicrotasks();
+  assert.deepEqual(h.apiCalls, [{ path: "/items/item-1/undo-ignore", method: "POST" }]);
+});
+
+test("opening a message and moving on before it is marked read still reads the list again", async (t) => {
+  const read = deferred<Record<string, unknown>>();
+  const h = await createStageHarness(t, { apiImpl: async () => await read.promise });
+  h.row1.dataset.feedEntryRead = "unread";
+  const opening = h.stage.click(clickTarget("[data-feed-entry-id]", h.row1), { preventDefault: () => {} });
+  await flushMicrotasks();
+  assert.deepEqual(h.apiCalls, [{ path: "/items/item-1/read", method: "POST" }]);
+  h.page.change();
+  read.resolve({});
+  await opening;
+  assert.deepEqual(h.refreshCalls, [{ kind: "feed_item", id: "item-1" }]);
+  assert.equal(h.row1.dataset.feedReadPending, undefined, "the row can be marked read again later");
 });

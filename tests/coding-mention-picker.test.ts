@@ -94,7 +94,7 @@ test("P2-9: active-round supplement deduplicates repeated @file and +file picks 
       q: () => fakeEl(),
       refs: {
         composerModels: { current: () => "", sighted: () => "", summary: () => "", controls() {}, choose() {} },
-        draft: { adapter: () => ({ read: async () => "", write: async () => {} }), flush: async () => {}, took: async () => {} },
+        draft: { adapter: () => ({ read: async () => "", write: async () => {} }), flush: async () => {}, took: async () => {}, sending() {} },
         mentions: async () => [],
         inputReceipts: {
           steer: async (_id: string, _runId: string, _task: string, _delivery: string, materials: unknown[], arrived: () => void) => {

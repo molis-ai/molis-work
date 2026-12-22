@@ -30,14 +30,12 @@ export interface PluginResolutionDiagnostic {
   contract?: string;
 }
 
-export interface PluginCapabilityProvider {
-  capability_id: string;
-}
+/** Whether a capability is offered to this Plugin from outside `manifests`: by the platform, or by a Plugin another supervisor runs. */
+export type PluginCapabilityOffered = (capabilityId: string, pluginId: string) => boolean;
 
 export interface PluginResolutionInput {
   manifests: readonly PluginManifest[];
-  /** Capabilities the Host itself provides through Modules and Services. */
-  hostCapabilities?: readonly PluginCapabilityProvider[];
+  offered?: PluginCapabilityOffered;
 }
 
 export interface PluginResolution {
@@ -56,17 +54,6 @@ export interface PluginResolution {
   diagnostics: PluginResolutionDiagnostic[];
 }
 
-function capabilityKey(capabilityId: string): string {
-  return capabilityId;
-}
-
-/** A provided capability identifier (plain capability_id; no legacy `@N` suffix). */
-function parseProvided(entry: string): PluginCapabilityProvider | null {
-  const trimmed = entry.trim();
-  if (trimmed === "" || trimmed.includes("@")) return null;
-  return { capability_id: trimmed };
-}
-
 function portTypeKey(artifactTypeId: string, schemaVersion: number): string {
   return `${artifactTypeId}@${schemaVersion}`;
 }
@@ -79,22 +66,25 @@ function requirementsOf(manifest: PluginManifest): readonly PluginRequirementDec
   return declaresOnly(manifest) ? [] : manifest.requires ?? [];
 }
 
+/** What this Plugin offers others: its own actions, and what `capabilities.provides` names. */
+export function offeredCapabilities(manifest: Pick<PluginManifest, "capabilities" | "actions">): ReadonlySet<string> {
+  return new Set([...manifest.capabilities?.provides ?? [], ...(manifest.actions ?? []).map(action => action.capability_id)]);
+}
+
+/** The capabilities this Plugin cannot start without. */
+export function requiredCapabilities(manifest: PluginManifest): readonly PluginRequirementDeclaration[] {
+  return requirementsOf(manifest).filter(requirement => requirement.optional !== true);
+}
+
 export function resolvePluginActivation(input: PluginResolutionInput): PluginResolution {
   const diagnostics: PluginResolutionDiagnostic[] = [];
   const manifests = [...input.manifests].sort((left, right) =>
     compareCodeUnits(left.plugin_uuid, right.plugin_uuid));
 
   const providersByCapability = new Map<string, string[]>();
-  for (const provider of input.hostCapabilities ?? []) {
-    const key = capabilityKey(provider.capability_id);
-    providersByCapability.set(key, [...(providersByCapability.get(key) ?? []), "@host"]);
-  }
   const producedPortTypes = new Set<string>();
   for (const manifest of manifests) {
-    for (const entry of manifest.capabilities.provides) {
-      const provided = parseProvided(entry);
-      if (!provided) continue;
-      const key = capabilityKey(provided.capability_id);
+    for (const key of offeredCapabilities(manifest)) {
       providersByCapability.set(key, [...(providersByCapability.get(key) ?? []), manifest.plugin_uuid]);
     }
     for (const output of manifest.ports?.outputs ?? []) {
@@ -110,7 +100,7 @@ export function resolvePluginActivation(input: PluginResolutionInput): PluginRes
   for (const manifest of manifests) {
     const needs = new Set<string>();
     for (const requirement of requirementsOf(manifest)) {
-      const key = capabilityKey(requirement.capability_id);
+      const key = requirement.capability_id;
       const providers = (providersByCapability.get(key) ?? [])
         .filter((provider) => provider !== manifest.plugin_uuid);
       const selfProvided = (providersByCapability.get(key) ?? []).includes(manifest.plugin_uuid);
@@ -123,6 +113,7 @@ export function resolvePluginActivation(input: PluginResolutionInput): PluginRes
         });
       }
       if (providers.length === 0) {
+        if (input.offered?.(key, manifest.plugin_uuid)) continue;
         if (requirement.optional === true) {
           diagnostics.push({
             code: "plugin.capability_optional_missing", text_key: "common.error.unavailable",
@@ -141,9 +132,7 @@ export function resolvePluginActivation(input: PluginResolutionInput): PluginRes
         blocked.add(manifest.plugin_uuid);
         continue;
       }
-      for (const provider of providers) {
-        if (provider !== "@host") needs.add(provider);
-      }
+      for (const provider of providers) needs.add(provider);
     }
     dependencies.set(manifest.plugin_uuid, needs);
 

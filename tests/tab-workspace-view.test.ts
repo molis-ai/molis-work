@@ -36,7 +36,7 @@ interface Ops {
 // Call the exact rules shipped in the public browser program, including its grouped-ops composition.
 // The shipped composition, withLayout (07-S2: 独看, moves between the main area and the side) outermost.
 const fresh = (): Ops => compiled.withLayout(compiled.withSidePane(compiled.withPluginGroups(compiled.createTabWorkspaceOps({}), compiled.settlePluginTabs, compiled.isLoosePluginTab)));
-const valid = (value: unknown): boolean => compiled.isCurrentTabWorkspace(value);
+const valid = (value: unknown): boolean => compiled.readTabWorkspace(value) !== null;
 const roundTrip = (state: State): State => JSON.parse(JSON.stringify(state));
 
 test("D17 ui-03: prunePaneClones disposes closed tab clones while preserving all hidden open-tab frames with no eviction cap", () => {
@@ -128,7 +128,7 @@ test("RAC-2687 Goal Frame is the absent view and work survives grouped pinned ne
   assert.equal(Object.hasOwn(saved.panes[0]!.tabs.find(tab => tab.id === goal.id)!, "view"), false);
 });
 
-test("RAC-2687 any retired field rejects the whole layout including inactive panes and mixed new views", () => {
+test("RAC-2687 a retired field or a view of another shape is left out, in any pane, and the layout stays", () => {
   const ops = fresh(), state = ops.create(), first = ops.focused(state);
   const item = ops.openItem(state, GOALS_PLUGIN_ID, "CORE");
   ops.writeView(state, first.id, "work");
@@ -136,12 +136,13 @@ test("RAC-2687 any retired field rejects the whole layout including inactive pan
   for (const field of ["goalView", "feedTask"]) for (const value of [undefined, null, "", "work"]) {
     const stored = roundTrip(state);
     Object.assign(stored.panes[0]!.tabs.find(tab => tab.kind === "item")!, { [field]: value });
-    assert.equal(valid(stored), false, field + " presence rejects even when the new view also exists");
+    assert.deepEqual(compiled.readTabWorkspace(stored), roundTrip(state), field + " is not read; the view beside it is");
   }
   for (const value of [null, false, 1, {}, []]) {
-    const stored = roundTrip(state);
+    const stored = roundTrip(state), expected = roundTrip(state);
     Object.assign(stored.panes[0]!.tabs.find(tab => tab.kind === "item")!, { view: value });
-    assert.equal(valid(stored), false, "a view must be a string or absent");
+    delete expected.panes[0]!.tabs.find(tab => tab.kind === "item")!.view;
+    assert.deepEqual(compiled.readTabWorkspace(stored), expected, "a view is a string or absent");
   }
 });
 

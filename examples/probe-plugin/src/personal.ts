@@ -12,7 +12,7 @@ const read = createActionDefinition<InferActionInput<typeof input>, { ready: boo
 export function createProbePlugin(): PluginDefinition {
   const { plugin_uuid, publisher, entrypoints, name, name_text, ui } = probeManifest;
   const manifest: PluginManifest = { plugin_uuid, publisher, entrypoints, name, name_text, ui: { locales: ui.locales, contributions: [] },
-    permissions: probeManifest.permissions.filter(item => ["sources:pull_public_feed", "connections:use", "materials:fetch"].includes(item.permission)), runtime: { scope: "home" }, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ...service, actions: [read] };
+    permissions: probeManifest.permissions.filter(item => ["sources:pull_public_feed", "connections:use", "materials:fetch"].includes(item.permission)), runtime: { scope: "home" }, artifacts: { produces: [], consumes: [] }, ...service, actions: [read] };
   return { manifest, async start() {
     return { ...serviceCalls(manifest), actions: [bindActionHandler(read, () => ({ ready: true }))] };
   } };

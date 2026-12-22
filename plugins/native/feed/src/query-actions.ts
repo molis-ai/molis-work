@@ -30,6 +30,8 @@ const define = <O>() => <const S extends ActionSchema>(id: string, title: string
 export type FeedDirectorySnapshot = Pick<FeedSnapshot, "sources" | "runs" | "out_rules"> & Page<FeedItemRecord> & {
   facets: { source_id: string; label: string; count: number; ignored: number }[];
   run_cursors: Record<string, string | null>;
+  /** Messages of each source that could not be read in and wait for a retry. */
+  set_aside: Record<string, number>;
 };
 export interface FeedStageData extends UiStageProjection {
   readonly snapshot: FeedDirectorySnapshot;
@@ -54,8 +56,9 @@ const snapshotSchema = {
     sources: rows(["source_id"]), items: { type: "array", items: item },
     facets: rows(["source_id", "label", "count", "ignored"]), next_cursor: cursorSchema,
     runs: rows(["run_id"]), run_cursors: { type: "object", additionalProperties: cursorSchema }, out_rules: rows(["rule_id"]),
+    set_aside: { type: "object", additionalProperties: { type: "integer" } },
   },
-  required: ["sources", "items", "runs", "run_cursors", "out_rules", "next_cursor", "facets"],
+  required: ["sources", "items", "runs", "run_cursors", "out_rules", "next_cursor", "facets", "set_aside"],
 };
 const connectionsSchema = {
   type: "object",
@@ -118,9 +121,16 @@ export function createFeedQueryHandlers(feed: FeedApplication, projectId: string
   };
   authStatus(): ConnectorAuthStatus | Promise<ConnectorAuthStatus>;
   linkedContext(input: LinkedContextInput, caller: ActionExecutionContext): Promise<{ source_context: string } | null>;
+  /** Whether a pull still holds this source. */
+  pulling(sourceId: string): boolean;
 }): ActionHandlerBinding[] {
-  const snapshot = (input: FeedPageRequest, earlierRuns?: { source_id: string; cursor: string }): FeedDirectorySnapshot =>
-    ({ ...feed.directory(projectId, feedPageInput(input), earlierRuns), facets: feed.reads.facets() });
+  const snapshot = (input: FeedPageRequest, earlierRuns?: { source_id: string; cursor: string }): FeedDirectorySnapshot => {
+    const directory = feed.directory(projectId, feedPageInput(input), earlierRuns);
+    // A run is under way only while a pull holds its source. One whose caller left or lost its authority could not write its own end (C-09:
+    // nothing is written after a cancel or a revoke), so it reads as interrupted until the source's next pull settles the record.
+    const runs = directory.runs.map(run => run.phase === "running" && !ports.pulling(run.source_id) ? { ...run, phase: "interrupted" as const } : run);
+    return { ...directory, runs, facets: feed.reads.facets() };
+  };
   return [
     bindActionHandler(feedQueryActions.stage, async (input, caller) => {
       const current = snapshot(routePage({ ...input, filter: input.filter ?? JSON.stringify({ status: "active" }) }), earlierRunsInput(input.runs));

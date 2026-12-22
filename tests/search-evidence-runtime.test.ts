@@ -9,6 +9,7 @@ import { installedPackageHost, sandboxTimeout } from "./fixtures/installed-packa
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { payloadOf } from "./fixtures/code-package.js";
 import { createTestSourcePull } from "./fixtures/source-pull.js";
+import { endedFeedRuns, storedFeedRuns } from "./fixtures/feed-library.js";
 import { createEvidenceContentStore, createLazyFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -117,7 +118,7 @@ test("Feed uses a newly installed anonymous service, RSS and a video channel acr
       refused: assert.rejects(pull, { code: "host.source.unavailable" }) };
   });
   await Promise.all(pending.map(item => item.reached));
-  const before = (await stage()).snapshot;
+  const before = (await stage()).snapshot, stored = storedFeedRuns(home.home, home.reference.project_id);
   try {
     await home.control("disable", { plugin_id: bundle.payload.manifest.plugin_uuid });
     (await homeIntegrationRegistry(home.home)).detach(rssIntegrationManifest.plugin_uuid);
@@ -126,7 +127,8 @@ test("Feed uses a newly installed anonymous service, RSS and a video channel acr
   owner = await home.host.localPersonContext(home.reference);
   const after = (await stage()).snapshot;
   assert.deepEqual(after.items, before.items);
-  assert.deepEqual(after.runs, before.runs);
+  assert.deepEqual(storedFeedRuns(home.home, home.reference.project_id), stored, "a pull without its authority writes nothing, not even its own end");
+  assert.deepEqual(endedFeedRuns(after.runs), endedFeedRuns(before.runs));
   assert.deepEqual(after.sources, before.sources);
   for (const source_id of ids) await client().invoke(owner, feedSourceActions.delete, { source_id, history_decision: "delete_local_history" });
   assert.ok((await stage()).snapshot.items.every(item => !item.source_id || !ids.includes(item.source_id)));

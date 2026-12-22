@@ -40,7 +40,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { libraryGit, publishLibrary, repositoryDns } from "./fixtures/research-library.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-library.js";
+import { createLocalFeedApplication, endedFeedRuns, feedDatabaseOf, storedFeedRuns } from "./fixtures/feed-library.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
@@ -2015,9 +2015,11 @@ for (const { service, fault } of CURRENT_CONNECTOR_FAULTS) test(`RAC-2863 RAC-28
       await setServiceSwitch(f.host.permissions!.service, FEED_PLUGIN_ID, project.project_id, "connections:use", false);
       assert.equal(f.host.permissions!.service.holdsService({ plugin_uuid: FEED_PLUGIN_ID, space: project.project_id, permission: "connections:use", effect: "external_send" }), false);
     }
+    const stored = storedFeedRuns(f.home, project.project_id);
     release.resolve();
     const refusal = await pending;
     assert.ok(refusal, "the late response must reject the original sync");
+    assert.deepEqual(storedFeedRuns(f.home, project.project_id), stored, "the refused pull writes nothing, not even its own end");
     if (fault === "swap" || fault === "unbind") assert.equal(refusal.code, "feed.source_connection_changed");
     if (fault === "cancel") assert.equal(refusal.code, "actions.cancelled");
     if (fault === "grant") {
@@ -2025,7 +2027,8 @@ for (const { service, fault } of CURRENT_CONNECTOR_FAULTS) test(`RAC-2863 RAC-28
       await platform.runtime.start(install.install_id);
     }
     const after = await read();
-    assert.deepEqual(after, expected, "public owner reads include unchanged source/run state, items, Inbox failures and all captured versions");
+    const ended = (state: typeof after) => { const feed = state.feed as { runs: { phase: string }[] }; return { ...state, feed: { ...feed, runs: endedFeedRuns(feed.runs) } }; };
+    assert.deepEqual(ended(after), ended(expected), "public owner reads include unchanged source state, items, Inbox failures and all captured versions; the run only reads as ended");
     assert.equal(dispatched.filter(call => call.held).length, positiveRequests, "no extra request follows the refused response");
     const visible = JSON.stringify([after, f.host.callLog!.list(project.project_id)]);
     for (const secret of [token, otherToken, account.credential_ref!, other.credential_ref!]) assert.equal(visible.includes(secret), false, "business outputs and call logs contain no credential");

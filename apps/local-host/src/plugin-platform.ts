@@ -11,7 +11,7 @@ import { consentStands, consentSubject, definitionOrigin, holdsInstalledEdition,
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 import { bindProjectArtifacts } from "./version-bodies.js";
-import { pluginChanged, supervisedPluginManifests, watchPluginManifests } from "./effective-plugin-manifests.js";
+import { capabilityOffered, pluginChanged, supervisedPluginManifests, watchPluginManifests } from "./effective-plugin-manifests.js";
 import { openHomePluginStore } from "./home-plugin-store.js";
 import { bundledDirectoryFor, type PluginPlatformHome } from "./home-side.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
@@ -370,7 +370,9 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     { registerIntegrations, installationChanged: changed, inProcess: options.inProcess, owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory)), ...consents ? { consents } : {},
       assertPresentation: manifest => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }),
       actions: options.actions, ...options.servicePermits ? { servicePermits: options.servicePermits } : {} });
-  const supervisor = new PluginSupervisor(runtime, { changed });
+  const supervisor = new PluginSupervisor(runtime, { changed,
+    offered: (capabilityId, pluginId) => capabilityOffered(options.project_id, directoryHome, capabilityId, pluginId,
+      reference => options.dependencyCheck?.(reference).available === true) });
   const view = options.managementOnly ? undefined : supervisedPluginManifests(supervisor, runtime, records, () => !closed && options.db.open !== false);
   const leaveDirectory = view ? watchPluginManifests(view, options.project_id, directoryHome) : () => {};
   // S-81: a known Home install with no active instance here cannot fall back to the shipped writer.

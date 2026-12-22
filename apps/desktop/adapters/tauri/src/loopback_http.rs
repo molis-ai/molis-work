@@ -25,6 +25,63 @@ pub(crate) enum Failure {
     Invalid,
 }
 
+/// A call the shell makes for itself: Shelf, a page's files, onboarding uploads. The account bridge
+/// (`personal_session`) makes the window's account calls and keeps its own rule for its reads.
+pub(crate) struct ShellCall<'a> {
+    pub method: &'a str,
+    pub target: &'a str,
+    pub content_type: Option<&'a str>,
+    pub content_length: Option<u64>,
+    /// Extra `(name, value)` pairs; the caller has already checked their values.
+    pub headers: &'a [(&'a str, &'a str)],
+}
+
+/// The one place such a call gets its credentials: the control token and the native session
+/// together, which is how the Host knows the desktop shell and gives it the signed-in person's
+/// space. `send` gets the control token to prove the peer with, and the head to write to it.
+pub(crate) fn shell_call<T>(
+    call: &ShellCall<'_>,
+    send: impl FnOnce(&str, &Head<'_>) -> Result<T, String>,
+) -> Result<T, String> {
+    let control = crate::web_identity::control_token()?;
+    let native = crate::personal_session::native_session()?;
+    shell_call_as(call, &control, &native, send)
+}
+
+fn shell_call_as<T>(
+    call: &ShellCall<'_>,
+    control: &str,
+    native: &str,
+    send: impl FnOnce(&str, &Head<'_>) -> Result<T, String>,
+) -> Result<T, String> {
+    let key = match call.method {
+        "GET" => None,
+        _ => Some(crate::personal_session::idempotency_key()?),
+    };
+    let mut headers = vec![
+        ("x-molis-work-control-token", control),
+        ("x-molis-work-native-session", native),
+    ];
+    headers.extend(
+        key.as_deref()
+            .map(|key| ("x-molis-work-idempotency-key", key)),
+    );
+    headers.extend_from_slice(call.headers);
+    let (host, origin) = (crate::host_port::host(), crate::host_port::origin());
+    send(
+        control,
+        &Head {
+            method: call.method,
+            target: call.target,
+            host: &host,
+            origin: &origin,
+            content_type: call.content_type,
+            content_length: call.content_length,
+            headers: &headers,
+        },
+    )
+}
+
 /// The request line and headers. `headers` are extra `(name, value)` pairs; `Connection: close` is
 /// always sent, so the response ends at EOF. A CR or LF anywhere in them refuses the request
 /// before anything is written (no header can be smuggled in by a value).
@@ -329,6 +386,38 @@ mod tests {
             .unwrap_err(),
             Failure::Incomplete
         );
+    }
+
+    #[test]
+    fn shell_calls_carry_both_credentials_and_a_new_key_for_every_write() {
+        let wire = |method: &str, headers: &[(&str, &str)]| {
+            let call = ShellCall {
+                method,
+                target: "/api/platform/shelf/items",
+                content_type: None,
+                content_length: None,
+                headers,
+            };
+            shell_call_as(&call, "control", "native", |control, head| {
+                assert_eq!(control, "control");
+                head.wire().map_err(|_| "refused".to_string())
+            })
+        };
+        let read = wire("GET", &[]).unwrap();
+        assert!(read.contains("x-molis-work-control-token: control\r\n"));
+        assert!(read.contains("x-molis-work-native-session: native\r\n"));
+        assert!(!read.contains("x-molis-work-idempotency-key"));
+        let key = |wire: &str| {
+            wire.lines()
+                .find_map(|line| line.strip_prefix("x-molis-work-idempotency-key: "))
+                .map(str::to_string)
+                .unwrap()
+        };
+        let write = wire("POST", &[("x-molis-plugin-page", "page")]).unwrap();
+        assert!(write.contains("x-molis-work-native-session: native\r\n"));
+        assert!(write.contains("x-molis-plugin-page: page\r\n"));
+        assert_ne!(key(&write), key(&wire("POST", &[]).unwrap()));
+        assert!(wire("POST", &[("x-a", "v\r\nx-b: w")]).is_err());
     }
 
     #[test]

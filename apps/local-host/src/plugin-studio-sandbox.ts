@@ -4,15 +4,19 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { ACTION_ERROR_TEXT_KEYS, type ActionCallContext, ActionError, type ActionExecutionContext, type ActionReference, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginDefinition, pluginErrors, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { AgentActionClient, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { stageContributionId, stageDataAction, stageObjectAction, stageOpeningView } from "@molis-ai/molis-work-app-workbench";
 import { currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import { pluginHoldsNow, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS, type StudioAgentPort, studioErrors, type StudioRound, type StudioSandboxCall, type StudioSandboxPort, type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxReport, studioStandardsText } from "@molis-ai/molis-work-plugin-studio";
 import { type AgentHost, type AgentStartAuthority, PROLOGUE_RUNTIME_ID } from "@molis-ai/molis-work-service-agent-host";
 import { readSnapshotFile, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
-import { createPluginUiClient, UiHost } from "@molis-ai/molis-work-ui-host";
+import { createPluginUiClient, type PluginTextReader, UiHost } from "@molis-ai/molis-work-ui-host";
 import { type ExtensionHost, homeExtensionHost } from "./extension-host/extension-host.js";
 import { codePackageDefinition, installedLocalePacks } from "./installed-code-definition.js";
 import type { InstalledRelease } from "./installed-release.js";
@@ -20,7 +24,10 @@ import type { HostActionClient } from "./local-host-project-line.js";
 import { carriedPermissions } from "./plugin-callers.js";
 import { openPartitionPluginDatabase } from "./plugin-home-database-client.js";
 import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { settledInvalidation } from "./plugin-route-operations.js";
+import { stageReadInput, stageRequest } from "./plugin-stage-data-http.js";
 import { modelRoundLocale, replyLanguage } from "./product-home.js";
+import { invalidationTarget } from "./shell-events.js";
 import { isWebLocale } from "./web-locale.js";
 
 /**
@@ -64,10 +71,19 @@ export interface StudioSandboxPreviewMeta {
   readonly plugin_uuid: string;
   readonly instance_id: string;
   readonly title: string;
-  readonly has_client: boolean;
   readonly client_url?: string;
-  readonly actions: readonly { readonly capability_id: string }[];
-  readonly views: readonly string[];
+  readonly manifest: PluginManifest;
+  readonly contributions: readonly UiPageContribution[];
+  /** The draft's own language files; null when it declares none. */
+  readonly words: PluginTextReader | null;
+}
+
+/** One call of the preview's page. `page` names that page, so a change it made itself is not sent back to it (as on an installed page). */
+export interface StudioSandboxPageCall {
+  readonly capability_id: string;
+  readonly provider_id?: string;
+  readonly input: unknown;
+  readonly page?: string;
 }
 
 export interface StudioSandboxPreviewHandle {
@@ -78,9 +94,13 @@ export interface StudioSandboxPreviewHandle {
     instanceId: string | null,
     key: string | null,
     locale: string | null,
-    call: { readonly capability_id: string; readonly input: unknown },
+    call: StudioSandboxPageCall,
     signal?: AbortSignal,
   ): Promise<StudioSandboxCall | null>;
+  /** The draft's `stage_data` read, as `GET /api/stage/<plugin_uuid>` answers it for an installed page; `address` is that address. */
+  readPreviewStage(buildUuid: string, instanceId: string | null, key: string | null, locale: string | null, address: URL, signal?: AbortSignal): Promise<StudioSandboxCall | null>;
+  /** The changes this sandbox announces, until `stop` or the sandbox's own end (`ended`). */
+  followPreview(buildUuid: string, instanceId: string | null, key: string | null, changed: (frame: ShellEventFrame) => void): { readonly ended: AbortSignal; stop(): void } | null;
 }
 
 interface DraftQueue { tail: Promise<unknown> }
@@ -96,8 +116,21 @@ interface Running {
   readonly context: PluginStartContext;
   readonly contribution: PluginContribution | undefined;
   readonly invalidated: unknown[];
+  readonly followers: Set<(frame: ShellEventFrame) => void>;
+  readonly ended: AbortController;
   readonly release: () => void;
+  /** The preview page whose call is under way; one draft's calls run one at a time. */
+  page?: string;
   active: boolean;
+}
+
+/** Tell the open previews what went stale, in the frame an installed page's shell gets. */
+function announceChange(running: Running, { topics, subjects, revision }: InvalidateTarget): void {
+  const frame: ShellEventFrame = {
+    seq: 0, kind: "invalidate", partition_id: STUDIO_SANDBOX_PARTITION, plugin_uuid: running.context.plugin_id, topics: topics ?? ["self"],
+    ...(subjects ? { subjects } : {}), ...(revision !== undefined ? { revision } : {}), ...(running.page ? { origin_page: running.page } : {}),
+  };
+  for (const changed of running.followers) changed(frame);
 }
 
 const homeKey = (home: string) => createHash("sha256").update(home).digest("hex").slice(0, 16);
@@ -260,15 +293,20 @@ function createSandboxRunning(
   };
   running = {
     instanceId: randomUUID(), buildDigest, ...(staged.clientSha256 ? { clientSha256: staged.clientSha256 } : {}),
-    title: manifest.name || draft.plugin_uuid, code, data, definition: staged.definition, context, contribution: undefined, invalidated: [], active: true,
-    release: () => { running!.active = false; for (const item of releases.splice(0)) { try { item(); } catch { /* released with the sandbox */ } } },
+    title: manifest.name || draft.plugin_uuid, code, data, definition: staged.definition, context, contribution: undefined, invalidated: [], followers: new Set(), ended: new AbortController(), active: true,
+    release: () => { running!.active = false; running!.ended.abort(); for (const item of releases.splice(0)) { try { item(); } catch { /* released with the sandbox */ } } },
   };
   const current = running;
   const attachServices = () => {
     // Only these two services, the same implementations an installed plugin gets: no connection, secret, model, sync or real partition.
     const services: Record<string, unknown> = {};
     if (grants.includes("ui:register")) {
-      const ui = createPluginUiClient(new UiHost(), context, manifest, { invalidate: target => { if (current.active) current.invalidated.push(target ?? null); }, active: () => current.active });
+      const ui = createPluginUiClient(new UiHost(), context, manifest, { invalidate: target => {
+        if (!current.active) return;
+        const checked = invalidationTarget(target);
+        current.invalidated.push(target ?? null);
+        announceChange(current, checked);
+      }, active: () => current.active });
       services.ui = ui.client;
       releases.push(() => ui.dispose());
     }
@@ -283,7 +321,8 @@ function createSandboxRunning(
   return { running: current, attachServices };
 }
 
-async function invokeRunningSandbox(running: Running, locale: string | null, call: Parameters<StudioSandboxPort["invoke"]>[1], signal?: AbortSignal): Promise<StudioSandboxCall> {
+async function invokeRunningSandbox(running: Running, locale: string | null, call: StudioSandboxPageCall, signal?: AbortSignal): Promise<StudioSandboxCall> {
+  if (call.provider_id !== undefined && call.provider_id !== running.context.provider_id) return { ok: false, error: problemOf("actions.forbidden", "common.error.forbidden", locale), invalidated: [] };
   const handler = (running.contribution?.actions ?? []).find(item => item.capability_id === call.capability_id);
   if (!handler) return { ok: false, error: problemOf("action-missing", "common.error.not-found", locale), invalidated: [] };
   const from = running.invalidated.length;
@@ -294,12 +333,32 @@ async function invokeRunningSandbox(running: Running, locale: string | null, cal
     current_action: { provider_id: running.context.provider_id, capability_id: handler.capability_id },
     beforeEffect: async () => { signal?.throwIfAborted(); if (!running.active) throw stopped(); },
   };
+  running.page = call.page;
   try {
     const output = await raced(Promise.resolve(handler.handle(context, call.input)), signal);
+    const settled = settledInvalidation(running.definition.manifest, handler.capability_id, call.input, output);
+    if (settled && running.active) announceChange(running, settled.target);
     return { ok: true, output, invalidated: running.invalidated.slice(from) };
   } catch (error) {
     return { ok: false, error: problemOf(error instanceof ActionError ? error.code : "action-failed", "common.error.internal", locale, error, running.definition), invalidated: running.invalidated.slice(from) };
-  }
+  } finally { running.page = undefined; }
+}
+
+/** The contribution that draws the draft's stage, or its first one: what opens in the preview. */
+export const previewContribution = (manifest: PluginManifest, contributions: readonly UiPageContribution[]): UiPageContribution | undefined =>
+  contributions.find(item => item.descriptor.contribution_id === stageContributionId(manifest)) ?? contributions[0];
+
+/** One stage or object read, by the rules and in the shape of `handlePluginStageDataHttp`. A sandbox has no artifacts and no other plugins. */
+async function readRunningStage(running: Running, locale: string | null, address: URL, signal?: AbortSignal): Promise<StudioSandboxCall> {
+  const { manifest } = running.definition, view = previewContribution(manifest, running.contribution?.views ?? []);
+  const target = stageRequest(address), object = target?.object;
+  const action = target?.plugin === manifest.plugin_uuid ? object ? stageObjectAction(manifest) : stageDataAction(manifest) : undefined;
+  if (!action || !view) throw new ActionError("actions.missing", "Draft did not declare this stage read", { text_key: "common.error.not-found" });
+  const input = stageReadInput(manifest, view, address, object);
+  const read = await invokeRunningSandbox(running, locale, { capability_id: action.capability_id, input: object ? { ...input, object_id: object.id } : input }, signal);
+  if (!read.ok) return read;
+  const facts = object ? undefined : stageOpeningView(manifest)?.stage_data?.context;
+  return { ...read, output: { producer: running.instanceId, page: { data: read.output, request: input, object, ...(facts ? { context: { creatable_kinds: [] } } : {}) } } };
 }
 
 class StudioSandbox implements StudioSandboxPort {
@@ -388,32 +447,49 @@ class StudioSandbox implements StudioSandboxPort {
     } catch { return null; }
   }
 
-  readPreviewMeta(buildUuid: string, instanceId: string | null, key: string | null): StudioSandboxPreviewMeta | null {
-    if (!isUuid(buildUuid) || !instanceId || !key) return null;
+  /** The running instance a preview address was signed for; a reset or a new start leaves none (C-09). */
+  #previewed(buildUuid: string, instanceId: string | null, key: string | null): Running | null {
+    if (!isUuid(buildUuid) || !instanceId || !key || !sameSecretHex(studioSandboxPreviewKey(buildUuid, instanceId), key)) return null;
     const running = this.#running.get(buildUuid);
-    if (!running || !running.active || !running.contribution || running.instanceId !== instanceId) return null;
-    if (!sameSecretHex(studioSandboxPreviewKey(buildUuid, instanceId), key)) return null;
+    return running?.active && running.contribution && running.instanceId === instanceId ? running : null;
+  }
+
+  readPreviewMeta(buildUuid: string, instanceId: string | null, key: string | null): StudioSandboxPreviewMeta | null {
+    const running = this.#previewed(buildUuid, instanceId, key);
+    if (!running) return null;
     const client_url = sandboxClientUrl(buildUuid, running.instanceId, running.clientSha256);
     return {
       build_uuid: buildUuid, plugin_uuid: running.context.plugin_id, instance_id: running.instanceId, title: running.title,
-      has_client: Boolean(running.clientSha256), ...(client_url ? { client_url } : {}),
-      actions: (running.contribution.actions ?? []).map(({ capability_id }) => ({ capability_id })),
-      views: (running.contribution.views ?? []).map(view => view.descriptor.contribution_id),
+      ...(client_url ? { client_url } : {}), manifest: running.definition.manifest,
+      contributions: running.contribution!.views ?? [], words: installedLocalePacks(running.definition),
     };
   }
 
   invokePreview(
     buildUuid: string, instanceId: string | null, key: string | null, locale: string | null,
-    call: { readonly capability_id: string; readonly input: unknown }, signal?: AbortSignal,
+    call: StudioSandboxPageCall, signal?: AbortSignal,
   ): Promise<StudioSandboxCall | null> {
-    if (!isUuid(buildUuid) || !instanceId || !key) return Promise.resolve(null);
-    if (!sameSecretHex(studioSandboxPreviewKey(buildUuid, instanceId), key)) return Promise.resolve(null);
+    return this.#onPreviewed(buildUuid, instanceId, key, running => invokeRunningSandbox(running, locale, call, signal), signal);
+  }
+
+  readPreviewStage(buildUuid: string, instanceId: string | null, key: string | null, locale: string | null, address: URL, signal?: AbortSignal): Promise<StudioSandboxCall | null> {
+    return this.#onPreviewed(buildUuid, instanceId, key, running => readRunningStage(running, locale, address, signal), signal);
+  }
+
+  async #onPreviewed<T>(buildUuid: string, instanceId: string | null, key: string | null, work: (running: Running) => Promise<T>, signal?: AbortSignal): Promise<T | null> {
+    if (!this.#previewed(buildUuid, instanceId, key)) return null;
     return raced(this.#queued(buildUuid, async () => {
       signal?.throwIfAborted();
-      const running = this.#running.get(buildUuid);
-      if (!running || !running.active || !running.contribution || running.instanceId !== instanceId) return null;
-      return invokeRunningSandbox(running, locale, call, signal);
+      const running = this.#previewed(buildUuid, instanceId, key);
+      return running && work(running);
     }), signal);
+  }
+
+  followPreview(buildUuid: string, instanceId: string | null, key: string | null, changed: (frame: ShellEventFrame) => void) {
+    const running = this.#previewed(buildUuid, instanceId, key);
+    if (!running) return null;
+    running.followers.add(changed);
+    return { ended: running.ended.signal, stop: () => { running.followers.delete(changed); } };
   }
 
   async reset(buildUuid: string): Promise<void> {

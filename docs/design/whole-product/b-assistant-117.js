@@ -1,5 +1,5 @@
 /* 117-1 个人助理：从 12-14 的初版接着细化（改了什么、为什么写在 README「117-1 怎么做」）。
-   助理团、每步先问我、一直办到完、在别处继续、认识你、定时简报、主动帮手、安静准备、终端。全部是模拟数据。 */
+   助理团、每步先问我、一直办到完、在别处继续、认识你、定时简报、主动帮手、安静准备。终端在 b-terminal-117.js。全部是模拟数据。 */
 
 /* ---- 每步先问我：和别处的待确认是同一种卡；框里的状态圆也算它，任务板上那一件是橙点 ---- */
 DEC.push({
@@ -116,25 +116,6 @@ SET.helper = () => {
     <div class="h2">${L("别打扰", "Quiet times", "静かにする時間")}</div><div class="set">${line(L("晚上十点以后不备", "Nothing after 10 pm", "夜 10 時以降は準備しない"), SW("hq", L("晚上十点以后不备", "Nothing after 10 pm", "夜 10 時以降は準備しない")))}${line(L("今天先不要", "Not today", "今日はやめておく"), F().hp ? `<span class="low sm">${L("停着", "paused", "停止中")}</span>` : bt(L("先停到今天结束", "Pause until tonight", "今日の終わりまで止める"), "set", "hp=1", "s"))}</div><p class="low sm" style="margin-top:12px">${L("备好的只放在「接下来」那一行，不弹通知、不加角标。点「开始办」前先核对一遍现在的情况。", "Prepared items only sit in that one row under Next, with no pop-ups or badges. Before Start runs, it checks the current facts again.", "準備したものは「次に」の 1 行に置くだけで、通知もバッジも出しません。「始める」を押す前に、今の状況をもう一度確かめます。")}</p></div>`;
 };
 
-/* ---- 终端：开在你允许的文件夹里；带上什么写在上面，发第一句之前都能去掉；只有你能打字 ---- */
-const TERMTOOLS = () => [["claude", "Claude Code"], ["codex", "Codex"], ["sh", L("只开终端", "Plain terminal", "ターミナルだけ")]];
-REG.term = {
-  meta: () => ({ t: L("终端", "Terminal", "ターミナル"), i: "term", }),
-  render: id => {
-    if (F().tn === "nodir") return `${hd(id)}<div class="sc"><div class="card" style="margin-top:12px;max-width:460px"><div class="q">${L("这个项目还没有文件夹", "This project has no folder yet", "このプロジェクトにはまだフォルダがありません")}</div><p class="low" style="margin-top:4px">${L("终端开在你允许的文件夹里。选一个，以后在这个项目里都用它。", "The terminal opens in a folder you allow. Choose one and this project keeps using it.", "ターミナルは許可したフォルダで開きます。選んだフォルダをこのプロジェクトで使い続けます。")}</p><div class="fx wrap" style="margin-top:14px">${bt(L("选一个文件夹", "Choose a folder", "フォルダを選ぶ"), "termdir", "", "p")}${bt(L("先不开", "Not now", "今は開かない"), "untab", CX.p + "|" + id, "q")}</div></div></div>`;
-    const c = [["folder", L("河岸放映会", "Riverside screening", "川辺の上映会")], ["doc", L("周六入场指引", "Saturday entry guide", "土曜の入場案内")], ["note", L("2 条记忆", "2 memories", "記憶 2 件")], ...(F().tsh ? [["img", L("场地平面图.png · 置物架", "site-plan.png · Shelf", "会場図.png · シェルフ")]] : [])].map((x, i) => [...x, i]).filter(x => !F()["tc" + x[2]]);
-    const t = F().tt || "claude";
-    return `${hd(id)}<div class="sc"><div class="fx wrap" style="margin:8px 0 10px;min-height:27px;gap:6px"><span class="low sm">${c.length ? L("会带上", "Carries", "持っていく") : L("什么也不带", "Carries nothing", "何も持っていかない")}</span>${c.map(([i, n, k]) => `<span class="chip">${I(i)}<span class="el">${n}</span><button data-a="set" data-v="tc${k}=1" aria-label="${L("去掉", "Remove", "外す")} ${esc(n)}">${I("x")}</button></span>`).join("")}</div>
-      <div class="fx wrap" style="margin-bottom:12px;gap:8px"><span class="chip">${I("folder")}~/riverside/web<span class="low">${L("可读写", "can edit", "読み書き可")}</span></span><span class="sp"></span>${seg(t, TERMTOOLS(), "tt")}</div>
-      <div class="df" style="min-height:240px"><div class="o">~/riverside/web  main</div><div>$ ${t === "sh" ? "" : t}</div>${t === "sh" ? "" : `<div class="o">${c.length ? L("知道你在办什么了。想先看哪里？", "Knows what you are working on. Where to start?", "取り組んでいる内容はわかりました。どこから見ますか？") : ""}</div><div>&gt; ▏</div>`}</div>
-      <p class="low xs" style="margin-top:10px">${L("只有你能在这里输入，助理不会往终端里打字。", "Only you type here. The assistant never types into this terminal.", "ここに入力できるのはあなただけです。アシスタントがこのターミナルに入力することはありません。")}</p></div>`;
-  }
-};
-A.tt = v => { F().tt = v; draw(); };
-A.termdir = () => { F().tn = ""; draw(); toast(L("用 ~/riverside/web，可读写", "Using ~/riverside/web, can edit", "~/riverside/web を使います（読み書き可）")); };
-/* 对话页头的终端键：在旁边开，带着这件事 */
-A.term = () => { [0, 1, 2, 3].forEach(i => { F()["tc" + i] = ""; }); S.conv = false; beside("term"); };
-
 /* ---- 日文：初版和共用部件里，这几屏会出现的英文 ---- */
 Object.assign(JA, {
   "Write the new entry time into the guide, and let the volunteers know.": "新しい入場時間を案内に反映して、ボランティアにも知らせて。",
@@ -153,7 +134,7 @@ Object.assign(JA, {
   "Saved": "保存済み", "v3": "第 3 版", "Conversation": "会話", "Where this came from": "この段落の出どころ", "This Saturday's screening is on the riverside terrace. The river path is closed for now, so allow ten extra minutes.": "今週土曜の上映は川辺のテラスで行います。川沿いの遊歩道が一時閉鎖中のため、10 分ほど余裕を見てお越しください。",
   "Venue notice, updated Friday": "会場のお知らせ（金曜更新）", "Use the change": "修正を採用", "Keep the original": "元のままにする", "You left off here": "前回ここまで", "If it rains": "雨天の場合", "If it rains by evening we move to the hall beside the east gate, same start time. Please keep your signup confirmation.": "夕方に雨なら東門横のホールに移ります。開始時間は変わりません。申込の確認メールをお手元にご用意ください。",
   "Meet on the terrace at 17:30 for badges and torches. At 18:00 two of you go to the east gate and one stays at the west gate to guide people.": "17:30 にテラスに集合し、名札と懐中電灯を受け取ってください。18:00 に 2 人は東門へ、1 人は西門で案内をお願いします。", "Next from the editor: the step-free route.": "編集担当は次に、段差のない経路を書きます。", "The editor is writing": "編集担当が書いています",
-  "Terminal": "ターミナル", "Terminal, with this context": "この件を持ってターミナルを開く", "Change it": "頻度を変える", "Not expanded in this prototype": "このプロトタイプでは省略"
+  "Change it": "頻度を変える", "Not expanded in this prototype": "このプロトタイプでは省略"
 });
 
 /* ---- 屏 ---- */
@@ -183,8 +164,5 @@ batch("117-1", () => ({ n: L("个人助理", "The assistant", "アシスタン�
   ["helper-pause", L("先停一天", "Paused for today", "今日は停止"), L("一下就停，明天照常", "One tap, back tomorrow", "ワンタップで止まり、明日から再開"), () => { Object.assign(F(), { help: true, hp: 1, hf: "" }); one("set:helper"); }],
   ["helper-full", L("今天用完了", "Used up today", "今日の分は終了"), L("停到明天，不补做", "Stops until tomorrow, nothing made up", "明日まで止め、あとから補わない"), () => { Object.assign(F(), { help: true, hp: "", hf: 1 }); one("set:helper"); }],
   ["offers", L("安静准备", "Quiet drafts", "静かな下準備"), L("虚线的一行，不点就不算数", "One dashed row. Nothing counts until you tap", "点線の 1 行。押すまで何も起きない"), () => { F().help = true; F().ready = ""; one("home"); $(".offer")?.scrollIntoView({ block: "center" }); }],
-  ["offer-start", L("点了开始办", "After Start", "「始める」のあと"), L("先核对现在的情况，变了的先改再给你", "It checks the facts first and updates what changed", "今の状況を確かめ、変わった点を直してから渡す"), () => { F().help = true; F().ready = ""; one("home"); A.offer(); }],
-  ["terminal", L("终端", "Terminal", "ターミナル"), L("带上什么写在上面，能去掉；用什么开自己挑", "What it carries is listed and removable. Pick the tool", "持っていくものは一覧で外せる。使うツールも選べる"), () => { Object.assign(F(), { tn: "", tsh: "", tt: "" }); [0, 1, 2, 3].forEach(i => { F()["tc" + i] = ""; }); at([[["home", "doc:guide"], "doc:guide"], [["term", "chat"], "term"]], { ratio: .52, f: wide() ? 0 : 1 }); }],
-  ["term-shelf", L("带上置物架的资料", "With something from the Shelf", "シェルフの資料を持って"), L("置物架上的一份也能带进去聊", "Bring a Shelf item into the chat", "シェルフの 1 件を持ち込んで話す"), () => { Object.assign(F(), { tn: "", tsh: 1, tt: "" }); [0, 1, 2, 3].forEach(i => { F()["tc" + i] = ""; }); at([[["home", "doc:guide"], "doc:guide"], [["term"], "term"]], { ratio: .52, f: wide() ? 0 : 1, side: "shelf" }); }],
-  ["term-nodir", L("还没有文件夹", "No folder yet", "フォルダ未設定"), L("先选一个，以后都用它", "Choose one first, then it stays", "先に 1 つ選び、以後それを使う"), () => { Object.assign(F(), { tn: "nodir", tsh: "" }); at([[["home", "doc:guide"], "doc:guide"], [["term"], "term"]], { ratio: .52, f: wide() ? 0 : 1 }); }]
+  ["offer-start", L("点了开始办", "After Start", "「始める」のあと"), L("先核对现在的情况，变了的先改再给你", "It checks the facts first and updates what changed", "今の状況を確かめ、変わった点を直してから渡す"), () => { F().help = true; F().ready = ""; one("home"); A.offer(); }]
 ] }));

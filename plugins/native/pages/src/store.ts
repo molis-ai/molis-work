@@ -443,14 +443,30 @@ export class PagesStore extends PagesGenerationStore {
     return next;
   }
 
-  deleteFolder(id: string): void {
-    this.atomically(() => {
-      this.getFolder(id);
+  deleteFolder(id: string): PagesRemovedFolder {
+    return this.atomically(() => {
+      const { title } = this.getFolder(id);
       const moved = this.db.all("SELECT id FROM pages WHERE folder_id = ?", [id]);
       this.db.run("UPDATE pages SET folder_id = '', version = version + 1, updated_at = ? WHERE folder_id = ?", [new Date().toISOString(), id]);
       this.db.run("DELETE FROM folders WHERE id = ?", [id]);
       for (const row of moved) this.changed?.("document", String(row.id));
       this.changed?.("folder", id);
+      return { id, title, document_ids: moved.map(row => String(row.id)) };
+    });
+  }
+
+  /** Takes a folder's deletion back: the same folder, holding those of its documents nobody filed elsewhere since. */
+  restoreFolder(removed: PagesRemovedFolder): PagesFolder {
+    return this.atomically(() => {
+      if (this.db.get("SELECT 1 FROM folders WHERE id = ?", [removed.id])) throw pagesErrors.conflict("Folder is already there", { key: "common.error.conflict" });
+      const now = new Date().toISOString();
+      this.db.run("INSERT INTO folders (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)", [removed.id, removed.title, now, now]);
+      for (const id of removed.document_ids) {
+        const moved = this.db.run("UPDATE pages SET folder_id = ?, version = version + 1, updated_at = ? WHERE id = ? AND folder_id = ''", [removed.id, now, id]);
+        if (moved.changes) this.changed?.("document", id);
+      }
+      this.changed?.("folder", removed.id);
+      return this.getFolder(removed.id);
     });
   }
 }

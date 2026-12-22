@@ -607,6 +607,8 @@
     "pages.cap.folders-create.title": "新建文件夹",
     "pages.cap.folders-delete.description": "删除文档文件夹，里面的文档会全部保留并移回未分类列表。",
     "pages.cap.folders-delete.title": "删除文件夹",
+    "pages.cap.folders-restore.description": "把刚删除的文件夹放回来，原来在里面、现在仍未分类的文档一起移回去。",
+    "pages.cap.folders-restore.title": "恢复文件夹",
     "pages.cap.folders-update.description": "修改当前项目里一个文档文件夹的名称；只改名称，不移动或改动里面的文档。",
     "pages.cap.folders-update.title": "重命名文件夹",
     "pages.cap.fragment-offers.description": "根据选中的文档片段整理出本插件可执行的操作建议；只做准备，不会直接执行。",

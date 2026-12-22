@@ -342,28 +342,10 @@ async function create(page: RiskPage, form: HTMLFormElement): Promise<void> {
 async function setStatus(page: RiskPage, status: RiskStatus): Promise<void> {
   const risk = page.state.record?.risk;
   if (!risk || risk.status === status) { page.state.pop = ""; page.render(); return; }
-  const epoch = page.state.recordEpoch;
-  if (status === "closed") {
-    // Not read yet, or the read failed: it is read (once more) before anything that could delete it.
-    if (!page.state.review) {
-      await loadReview(page, "review", epoch);
-      if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
-    }
-    // C-08: closing a risk with a Schedule review permanently deletes the review task and its conversation history. A review that still
-    // cannot be read may be there, so that is asked too.
-    const review = page.state.review;
-    if (!review || review.state === "ok" && review.review) {
-      const confirmed = await confirmDanger(page,
-        review ? globalThis.t.text("risk.close.review-confirm-title") : globalThis.t.text("risk.close.unread-confirm-title"),
-        review ? globalThis.t.text("risk.close.review-confirm-body") : globalThis.t.text("risk.close.unread-confirm-body"),
-        review ? globalThis.t.text("risk.close.review-confirm-action") : globalThis.t.text("risk.close.unread-confirm-action"));
-      if (!confirmed || !page.scope.alive || page.state.recordEpoch !== epoch) { page.render(); return; }
-    }
-  }
-  const answer = await writeOnRecord<{ risk: RiskRecord; review_left?: { task_id: string | null } }>(page, "risk.status.set", { risk_id: risk.risk_id, status });
+  const answer = await writeOnRecord<RiskStatusSet>(page, "risk.status.set", { risk_id: risk.risk_id, status });
   if (!answer) return;
   await reread(page, globalThis.t.text("risk.record.status-set", { status: statusLabel(status) }));
-  // Closing deletes the review; when Schedule could not be reached, the task is left and the person is told.
+  // Closing pauses the review; when Schedule could not be reached, it may still run and the person is told.
   if (answer.review_left) page.toast(globalThis.t.text("risk.review.left"), true);
   await loadReview(page);
 }

@@ -627,6 +627,8 @@
     "pages.cap.folders-create.title": "フォルダを新規作成",
     "pages.cap.folders-delete.description": "フォルダを削除し、中のドキュメントはすべて残したまま未分類へ移動します。",
     "pages.cap.folders-delete.title": "フォルダを削除",
+    "pages.cap.folders-restore.description": "削除したフォルダを戻し、まだ未分類にある元のドキュメントもフォルダに移します。",
+    "pages.cap.folders-restore.title": "フォルダを復元",
     "pages.cap.folders-update.description": "現在のプロジェクトのドキュメント用フォルダの名前を変更します。中のドキュメントは移動・変更しません。",
     "pages.cap.folders-update.title": "フォルダ名を変更",
     "pages.cap.fragment-offers.description": "選択したドキュメントの抜粋をもとに、実行できる操作を準備します。この時点では実行しません。",

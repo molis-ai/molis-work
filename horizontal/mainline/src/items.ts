@@ -43,7 +43,11 @@ interface Arrangement {
   completed: Array<{ item_id: string; from: string }>;
   current: string | null;
   recent: string[];
+  /** Items taken out in the last `REMOVED_KEPT_MS`, whole, so a removal can be taken back. */
+  removed?: RemovedItem[];
 }
+interface RemovedItem { row: ItemRow & { pending_conversions: string | null; revision: number }; group_id: string; index: number; pinned: boolean; completed: boolean; held: Array<ActionSubject & { added_at: string }>; at: string }
+const REMOVED_KEPT_MS = 30 * 24 * 3_600_000;
 interface StoreScope { db: DatabaseSync; actorId: string; projectId: string; now: () => string }
 interface ConversionRequest extends WorkItemCreateInput { kind: string; provider_id: string }
 interface ItemRow extends Record<string, SQLOutputValue> { item_id: string; name: string | null; source_kind: string | null; source_id: string | null; created_at: string }
@@ -245,13 +249,43 @@ class MainlineStore {
   }
   remove(itemId: string): void {
     writeArrangement(this.scope, arrangement => {
-      if (!this.item(itemId)) throw missing();
+      const row = this.db.prepare("SELECT item_id, name, source_kind, source_id, pending_conversions, created_at, revision FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?")
+        .get(this.actorId, this.projectId, itemId) as RemovedItem["row"] | undefined;
+      if (!row) throw missing();
+      checkConversionIdle(this, this.scope, itemId);
+      const group = arrangement.groups.find(candidate => candidate.items.some(entry => entry.item_id === itemId)), done = arrangement.completed.findIndex(entry => entry.item_id === itemId);
+      const index = group ? group.items.findIndex(entry => entry.item_id === itemId) : Math.max(0, done), at = this.now();
+      arrangement.removed = [...(arrangement.removed ?? []).filter(entry => Date.parse(at) - Date.parse(entry.at) < REMOVED_KEPT_MS), { row: { ...row },
+        group_id: group?.group_id ?? arrangement.completed[done]?.from ?? arrangement.groups[0]!.group_id, index, pinned: group?.items[index]?.pinned ?? false, completed: !group && done >= 0, at,
+        held: this.db.prepare(`${HELD_SELECT} ORDER BY ${HELD_ORDER.join(", ")}`).all(this.actorId, this.projectId, itemId).map(held => ({ ...heldSubject(held), added_at: String(held.added_at) })) }];
       for (const group of arrangement.groups) group.items = group.items.filter(entry => entry.item_id !== itemId);
       arrangement.completed = arrangement.completed.filter(entry => entry.item_id !== itemId);
       arrangement.recent = arrangement.recent.filter(id => id !== itemId);
       if (arrangement.current === itemId) arrangement.current = null;
       this.db.prepare("DELETE FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?").run(this.actorId, this.projectId, itemId);
       this.db.prepare("DELETE FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?").run(this.actorId, this.projectId, itemId);
+    });
+  }
+  /** Takes a removal back: the same item, in its group (the first one when that is gone) and holding what it held. */
+  restore(itemId: string): void {
+    writeArrangement(this.scope, arrangement => {
+      const kept = arrangement.removed?.find(entry => entry.row.item_id === itemId);
+      if (!kept || Date.parse(this.now()) - Date.parse(kept.at) >= REMOVED_KEPT_MS) throw missing();
+      const { row } = kept;
+      if (row.source_kind !== null && this.itemOf({ kind: row.source_kind, id: row.source_id! })) {
+        throw mainlineErrors.conflict("Subject is already another work item", { key: "workbench.mainline.error.already-item" }, { current: this.read() });
+      }
+      arrangement.removed = arrangement.removed!.filter(entry => entry !== kept);
+      this.db.prepare("INSERT INTO mainline_items (owner_actor_id, project_id, item_id, name, source_kind, source_id, pending_conversions, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(this.actorId, this.projectId, itemId, row.name, row.source_kind, row.source_id, row.pending_conversions, row.created_at, row.revision + 1);
+      const hold = this.db.prepare("INSERT INTO mainline_holds (owner_actor_id, project_id, item_id, subject_kind, subject_id, added_at) VALUES (?, ?, ?, ?, ?, ?)");
+      for (const subject of kept.held) hold.run(this.actorId, this.projectId, itemId, subject.kind, subject.id, subject.added_at);
+      const group = arrangement.groups.find(candidate => candidate.group_id === kept.group_id) ?? arrangement.groups[0]!;
+      if (kept.completed) arrangement.completed.splice(Math.min(kept.index, arrangement.completed.length), 0, { item_id: itemId, from: group.group_id });
+      else {
+        const pins = group.items.filter(entry => entry.pinned).length;
+        group.items.splice(kept.pinned ? Math.min(kept.index, pins) : Math.max(pins, Math.min(kept.index, group.items.length)), 0, { item_id: itemId, pinned: kept.pinned });
+      }
     });
   }
   editGroups(request: MainlineGroupEditRequest): void {
@@ -495,8 +529,10 @@ export const moveItem = (caller: ActionExecutionContext, ports: MainlineItemPort
   arranged(caller, ports, store => store.move(request.item_id, request.group_id, request.index, request.pinned));
 export const completeItem = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineItemCompleteRequest) =>
   arranged(caller, ports, store => store.complete(request.item_id, request.completed));
-export const removeItem = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineItemRemoveRequest) =>
-  arranged(caller, ports, store => store.remove(request.item_id));
+export const removeItem = async (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineItemRemoveRequest) =>
+  ({ ...await arranged(caller, ports, store => store.remove(request.item_id)), removed_item_id: request.item_id });
+export const restoreItem = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineItemRemoveRequest) =>
+  arranged(caller, ports, store => store.restore(request.item_id));
 export const editGroups = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineGroupEditRequest) =>
   arranged(caller, ports, store => {
     if (request.op !== "add" && !("group_id" in request && request.group_id)) {
@@ -625,6 +661,7 @@ export function createMainlineService(ports: MainlineItemPorts) {
     move: (caller: ActionExecutionContext, request: MainlineItemMoveRequest) => moveItem(caller, ports, request),
     complete: (caller: ActionExecutionContext, request: MainlineItemCompleteRequest) => completeItem(caller, ports, request),
     remove: (caller: ActionExecutionContext, request: MainlineItemRemoveRequest) => removeItem(caller, ports, request),
+    restore: (caller: ActionExecutionContext, request: MainlineItemRemoveRequest) => restoreItem(caller, ports, request),
     editGroups: (caller: ActionExecutionContext, request: MainlineGroupEditRequest) => editGroups(caller, ports, request),
     switchTo: (caller: ActionExecutionContext, request: MainlineSwitchRequest) => switchItem(caller, ports, request),
     holdsList: (caller: ActionExecutionContext, input: PlacementRelationSubjectInput) => holdsList(caller, ports, input),

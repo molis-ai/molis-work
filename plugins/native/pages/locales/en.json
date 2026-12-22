@@ -649,6 +649,8 @@
     "pages.cap.folders-create.title": "Create folder",
     "pages.cap.folders-delete.description": "Delete a folder and move its documents back to Unfiled without deleting any documents.",
     "pages.cap.folders-delete.title": "Delete folder",
+    "pages.cap.folders-restore.description": "Put a deleted folder back and move its documents that are still in Unfiled back into it.",
+    "pages.cap.folders-restore.title": "Restore folder",
     "pages.cap.folders-update.description": "Rename a document folder in the current project without moving or changing any documents inside.",
     "pages.cap.folders-update.title": "Rename folder",
     "pages.cap.fragment-offers.description": "Prepare ready-to-run Pages actions based on a selected document excerpt. Doesn’t run any action.",

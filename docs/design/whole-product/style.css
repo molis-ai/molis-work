@@ -374,3 +374,33 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 .lnby~.fx:last-child>.bt.q:first-child{margin-left:-10px}
 .dlg h2+.d123block{margin-top:14px}
 .app summary:has(svg.i)::before{content:none}.app summary>svg.i{width:13px;height:13px;transition:transform .15s}.app details[open]>summary>svg.i:first-child{transform:rotate(90deg)}
+
+/* ==== 第五版外壳 · 右侧浮卡（用户 2026-12-21 第二轮） ====
+   左边的目录、主内容区和底栏是同一块面：不画线、没有影子，分屏之间只留白。底部的渐变整个窗口只有一层，不再每栏各画一截，所以没有接缝。
+   只有右侧栏的一块块是浮卡：四边细线、浅影，停在底栏上方，渐变不盖到它。 */
+:root{--fade:72px;--veil:linear-gradient(transparent,color-mix(in srgb,var(--paper) 18%,transparent) 14px,color-mix(in srgb,var(--paper) 62%,transparent) 36px,color-mix(in srgb,var(--paper) 92%,transparent) 58px,var(--paper) var(--fade));--up:var(--paper)}
+:root.dark{--up:color-mix(in srgb,var(--ink) 3.5%,var(--paper))}
+:root[data-edge=flat]{
+  --bg:var(--paper);
+  & .app,& .app.dside{--bg:var(--paper)}
+  & .app .main .pn .paper>.ct,& .app .main .pn .paper.dside>.ct,& .app .main:is(.h,.v) .pn.foc .paper>.ct{background:none;box-shadow:none;border-radius:0}
+  & .app .main:not(.v) .pn .paper,& .app .main.v .pn:last-child .paper{padding-bottom:0}
+  /* 挨着底栏的内容一直铺到窗口底，从渐变下面穿过去；最后一行能滚到渐变上面 */
+  & .app .main:not(.v) .pn .paper>.ct>.sc,& .app .main.v .pn:last-child .paper>.ct>.sc{mask-image:none;padding-bottom:calc(var(--ftb) + var(--fade))}
+  & .app .main:not(.v) .pn .li .sc,& .app .main.v .pn:last-child .li .sc{padding-bottom:calc(var(--ftb) + var(--fade))}
+  & .app .win::after{content:"";position:absolute;inset:auto 0 0;height:calc(var(--ftb) + var(--fade) - 14px);background:var(--veil);z-index:1;pointer-events:none}
+  & .side{position:relative;z-index:2}
+  /* 卡抬亮以后，卡里的浅底也跟着往上挪一级，不然引用框和分段会看不见 */
+  & .fc{--paper:var(--up);--mist:color-mix(in srgb,var(--ink) 5%,var(--up));--hov:color-mix(in srgb,var(--ink) 7%,var(--up));--hov2:color-mix(in srgb,var(--ink) 12%,var(--up));background:var(--up);box-shadow:0 0 0 1px var(--hair),0 2px 4px rgb(var(--shade)/.03),0 18px 32px -20px rgb(var(--shade)/.24)}
+  /* 分屏只留白：左右之间多让 20px，上下靠下面那排页签分开 */
+  & .app:not(.phone) .main.h .pn+.dv+.pn{margin-left:20px}
+  & .main.v .pn+.dv+.pn::before{content:none}
+  & .main.v .pn+.dv+.pn .strip{height:46px;margin:0;padding:0 14px;box-shadow:none}
+  & .main.v .pn+.dv+.pn .strip .tab.cur{background:none}
+  & .main.v .pn.foc:last-child .strip .tab.cur{background:var(--paper);box-shadow:var(--chip)}
+  /* 手机上开着下面那块时，上面的正文自己淡掉最后一点 */
+  & .app.phone.sd .main .pn .paper>.ct>.sc{mask-image:linear-gradient(#000 calc(100% - 28px),transparent);padding-bottom:44px}
+  & .app.phone .main{margin:0}& .app.phone .strip{margin-inline:0}
+  /* 引导本来就是一整张，直接铺满 */
+  & .app.bare{--ftb:0px}& .app.bare .strip{height:0}& .app.bare .win::after{content:none}& .app.bare .main .pn .paper>.ct{margin:0;border-radius:0}& .app.bare .main .pn .paper>.ct>.sc{padding-bottom:40px}
+}

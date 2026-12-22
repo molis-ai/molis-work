@@ -26,7 +26,7 @@ export function answersOf(questions: readonly AgentQuestion[], replies: TalkHost
   return questions.flatMap((question): AgentQuestionAnswer[] => {
     const reply = replies.get(question.index), words = reply?.words.trim() ?? "";
     if (!reply || !given(reply)) return [];
-    if (question.type === "choice") return [{ question: question.index, ...(reply.indexes.size ? { indexes: [...reply.indexes] } : {}), ...(words ? { other: words } : {}) }];
+    if (question.type === "choice") return [{ question: question.index, indexes: [...reply.indexes], ...(words ? { other: words } : {}) }];
     return [{ question: question.index, value: question.type === "number" ? Number(words) : words }];
   });
 }
@@ -58,12 +58,12 @@ export function talkView(host: TalkHost): Step {
   }
   if (journey.phase === "failed" && !journey.adoption) return { id: "talk", view: "unread", back: true,
     left: before + spoken(esc(say("workbench.arrange.talk.unread")), journey.error ?? "", failure), actions: primary(say("workbench.arrange.talk.again"), "read-again") };
-  if (page.error) return { id: "talk", view: "failed", back: true, left: before + spoken(esc(say("workbench.arrange.talk.failed")), say("workbench.arrange.talk.kept"), failure), actions: packs + again };
+  if (page.error && !pending) return { id: "talk", view: "failed", back: true, left: before + spoken(esc(say("workbench.arrange.talk.failed")), say("workbench.arrange.talk.kept"), failure), actions: packs + again };
   if (pending && !host.waiting()) {
     const questions = pending.questions!, answered = questions.some(question => given(host.replies.get(question.index)));
     const lead = pending.prompt.trim() || say("workbench.arrange.talk.ask", { n: questions.length });
     return { id: "talk", view: "asking", back: true, left: before + spoken(esc(lead), say(questions.some(question => question.required) ? "workbench.arrange.talk.needed" : "workbench.arrange.talk.leave"),
-      `<div class="ob-questions">${questions.map(question => `<section><h2>${esc(question.prompt)}</h2>${question.help ? `<p class="ob-quiet">${esc(question.help)}</p>` : ""}${field(question, host.replies.get(question.index))}</section>`).join("")}</div>`),
+      `<div class="ob-questions">${questions.map(question => `<section><h2>${esc(question.prompt)}</h2>${question.help ? `<p class="ob-quiet">${esc(question.help)}</p>` : ""}${field(question, host.replies.get(question.index))}</section>`).join("")}</div>` + failure),
       ...(packs ? { right: otherWays(host) } : {}),
       actions: primary(say(answered ? "workbench.arrange.talk.done" : "workbench.arrange.talk.decide"), "answer", { disabled: !canGoOn(questions, host.replies) }) };
   }

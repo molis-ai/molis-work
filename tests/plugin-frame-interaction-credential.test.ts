@@ -845,94 +845,50 @@ test("PR-25 / P0-23 & S4-2-P1-02: userActivation alone never satisfies consume(u
   }
 });
 
-test("PR-25 / P0-24: onboarding sources and review escape untrusted mailbox titles, provider names, and citation labels", async () => {
-  const prevT = (globalThis as { t?: unknown }).t;
-  const prevFormat = (globalThis as { format?: unknown }).format;
-  const prevRecovery = (globalThis as { molisRecoveryParts?: unknown }).molisRecoveryParts;
-  const payload = '<img src=x onerror=window.__xss=1>';
-  const escapedPayload = "&lt;img src=x onerror=window.__xss=1&gt;";
-  Object.defineProperty(globalThis, "molisRecoveryParts", {
-    value: {
-      renderNote: ({ text }: { text: string }) => `<p class="mw-note">${text}</p>`,
-      renderFileKind: (name: string) => `<span class="mw-kind">${name}</span>`,
-    },
-    configurable: true,
-  });
-  Object.defineProperty(globalThis, "format", { value: { number: String }, configurable: true });
-  Object.defineProperty(globalThis, "t", {
-    value: {
-      text: (key: string, args?: Record<string, unknown>) => args ? `${key}:${Object.values(args).join("|")}` : key,
-    },
-    configurable: true,
-  });
+test("PR-25 / P0-24: every onboarding step escapes what others wrote: accounts, file names, the model's questions and proposal, plugin and draft names", async () => {
+  const before = { t: globalThis.t, format: globalThis.format, say: globalThis.say, document: globalThis.document };
+  const payload = '<img src=x onerror=window.__xss=1>', escaped = "&lt;img src=x onerror=window.__xss=1&gt;";
+  const install = (name: string, value: unknown) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+  install("t", { text: (key: string, args?: Record<string, unknown>) => args ? `${key}:${Object.values(args).join("|")}` : key });
+  install("say", { text: (ref: { literal?: string; key?: string }) => ref.literal ?? ref.key });
+  install("format", { number: String, list: (items: readonly string[]) => items.join(", ") });
+  install("document", { body: { dataset: {} } });
   try {
-    const { createSelection } = await import("../apps/workbench/src/browser/onboarding/selection.js");
-    const { createSourceView } = await import("../apps/workbench/src/browser/onboarding/sources.js");
-    const { createReview } = await import("../apps/workbench/src/browser/onboarding/review.js");
-    const mailSource = { kind: "mail" as const, selected: true, days: 7 };
-    const selectionState = {
-      config: {
-        mailboxes: [{
-          service_id: "custom-mail",
-          title: payload,
-          account_title: payload,
-          configured: true,
-          connections: [],
-        }],
-      },
-      journey: {
-        id: "j1",
-        phase: "selecting" as const,
-        oauth_status: "pending" as const,
-        sources: [mailSource],
-        summary: {
-          title: "Brief",
-          body: "Summary [S1]",
-          references: [{ label: payload, version: 1 as const, title: payload }],
-        },
-      },
-      grants: {},
-      uploads: new Map(),
-      source: (kind: string) => kind === "mail" ? mailSource : undefined,
-      picked: () => [mailSource],
-      existing: () => false,
-    };
-    const sources = createSelection(selectionState as never, false);
-    const page = { expanded: "mail", folded: new Set<string>(), busy: false, error: null, editing: false };
-    const progress = { counting: null, pausedScan: null, partialRestoredKinds: new Set<string>() };
-    const steps = { exitButton: () => "", stepsBar: () => "" };
-    const view = createSourceView(
-      selectionState as never,
-      page as never,
-      progress as never,
-      sources as never,
-      { sessionsWhy: () => "", sessionsConfig: () => "", sessionsLater: () => false } as never,
-      steps as never,
-      { pausedNativeDir: () => null } as never,
-    );
-    const renderedSources = view.sourcesView();
-    assert.ok(renderedSources.left.includes(escapedPayload), "sources view must HTML-escape untrusted mailbox title/provider");
-    assert.equal(renderedSources.left.includes(payload), false, "sources view must not emit raw HTML from mailbox title/provider");
-
-    const review = createReview(
-      selectionState as never,
-      page as never,
-      { draftPicked: null } as never,
-      steps as never,
-      { endpoint: "/api/onboarding/context" } as never,
-      { lateNotice: () => "", verificationPanel: () => "" } as never,
-      { takeChoice: () => "", documentsChoice: () => "" } as never,
-      () => {},
-    );
-    const renderedReview = review.review();
-    assert.ok(renderedReview.left.includes(`data-cite="${escapedPayload}"`), "review data-cite attribute must escape label");
-    assert.ok(renderedReview.left.includes(escapedPayload), "review citation text must escape label");
-    assert.equal(renderedReview.left.includes(payload), false, "review view must not emit raw HTML from citation label");
-  } finally {
-    Object.defineProperty(globalThis, "t", { value: prevT, configurable: true });
-    Object.defineProperty(globalThis, "format", { value: prevFormat, configurable: true });
-    Object.defineProperty(globalThis, "molisRecoveryParts", { value: prevRecovery, configurable: true });
-  }
+    const page = "../apps/workbench/src/browser/onboarding/";
+    const [{ askView }, { materialsView }, { modelView, talkView }, { planView }, { createSelection }, { Choices, Page, Progress, Selection }] = await Promise.all([
+      import(page + "ask.js"), import(page + "materials.js"), import(page + "talk.js"), import(page + "plan.js"), import(page + "selection.js"), import(page + "state.js")]);
+    const selection = new Selection(), literal = { literal: payload };
+    selection.config = { model: payload, ai_available: true, resume: { id: "other", title: payload }, document_takers: [{ plugin_id: "a", name: payload }, { plugin_id: "b", name: "b" }],
+      mailboxes: [{ service_id: "mail", title: payload, account_title: payload, configured: true, connections: [{ connection_id: "c", state: "connected", account_label: payload }] }] };
+    const files = [{ path: payload + ".md", size: 1, modified_ms: 1, identity: "1" }, { path: "b.csv", size: 1, modified_ms: 1, identity: "2" }];
+    const candidate = { candidate_id: "d", title: payload, selected: true, label: { text: literal, state: "idle" }, meta: [], evidence: payload, decision: null };
+    selection.journey = { id: "j", phase: "selecting", model: null, error: payload, summary: null, project_id: "p", project_title: payload, wish: payload, takers: [{ plugin_id: "t", name: payload }],
+      sources: [{ kind: "mail", selected: true, days: 7, connection_id: "c" }, { kind: "files", selected: true, metadata: { files, skipped: 0, truncated: false }, issues: [{ path: payload, reason: payload }] }, { kind: "browser", selected: false, text: payload }],
+      arrangement: { target: "new_project", proposal: { source: { kind: "draft", draft_id: "x", revision: 1 }, understanding: payload, title: payload, first_task: payload, put_away: [], unknown_plugins: [], gaps: [payload] } },
+      drafts: { plugin_id: "t", surface: null, status: "ready", batches: [{ batch_id: "b", snapshot: { batch_id: "b", revision: 1, notes: [], reference_only: 0, candidates: [candidate] } }], total: 1, error: null, timing: { ms: 0, calls: 0 } } };
+    const part = (part_id: string, decision: string, proposal: unknown) => ({ part_id, decision, proposal, layer: "project", candidates: [], consequences: [], affected_step_ids: [], title: literal, summary: literal });
+    const parts = [part("one", "create", { kind: "plugin", plugin_uuid: "one", name: literal }), part("away", "update", { kind: "plugin", plugin_uuid: "two", name: literal, put_away: true }), part("role", "create", { kind: "role", template: { title: literal, instructions: "" } }),
+      part("link", "needs_connection", { kind: "connection", category: "x", purpose: literal }), part("gone", "needs_install", { kind: "plugin", plugin_uuid: "three", name: literal })];
+    const question = { index: 1, prompt: payload, type: "choice", required: false, help: payload, options: [{ index: 1, label: payload, description: payload }], multiple: false, allow_other: true };
+    const talk = { work: { work_id: "w", state: "waiting-input" }, rounds: [{ run_id: "r", text: payload, phase: "awaiting-input", turns: [], awaiting_input: [{ pending_id: "q", kind: "choice", prompt: payload, options: [], allows_free_text: true, questions: [question] }] }] };
+    const view = new Page();
+    const host = { selection, page: view, progress: new Progress(), sources: createSelection(selection, false), choices: new Choices(), packs: () => [{ source: { kind: "package", plugin_id: payload }, title: literal, work: literal, first_task: literal, part_ids: [] }],
+      space: () => ({ title: payload, plugins: [{ plugin_uuid: "two", name: payload }], roles: [payload] }), words: (ref: { literal: string }) => ref.literal, talk: () => talk, replies: new Map([[1, { indexes: new Set<number>(), words: payload, own: true }]]), waiting: () => false,
+      preview: () => ({ preview_id: "v", parts }), adopting: () => ({ state: "idle", steps: new Map() }), firstTask: () => payload, title: () => payload } as never;
+    view.listing = true;
+    const drawn: [string, { left: string; right?: string; actions?: string }][] = [["ask", askView(host, null)], ["materials", materialsView(host, "")]];
+    view.adding = "browser"; drawn.push(["page text", askView(host, null)]);
+    view.tidy = true; drawn.push(["tidy", askView(host, null)], ["tidy plan", planView(host)]);
+    view.tidy = false; drawn.push(["plan", planView(host)], ["model", modelView(host)]);
+    view.folder = { state: "closed", name: payload, kind: "custom" }; drawn.push(["folder", materialsView(host, "")]);
+    selection.journey.phase = "arranging"; drawn.push(["asking", talkView(host)]);
+    talk.rounds[0]!.awaiting_input = []; talk.rounds[0]!.phase = "completed"; talk.rounds[0]!.turns = [{ kind: "assistant", text: payload }] as never; drawn.push(["reply", talkView(host)]);
+    selection.journey.phase = "failed"; drawn.push(["unread", talkView(host)]);
+    for (const [state, { left, right = "", actions = "" }] of drawn) {
+      assert.ok((left + right).includes(escaped), `${state} shows the words`);
+      assert.equal((left + right + actions).includes(payload), false, `${state} never writes them as markup`);
+    }
+  } finally { for (const [name, value] of Object.entries(before)) install(name, value); }
 });
 
 test("PR-49 P0-23: consume(undefined) and fallbackGestureCheck always fail closed even when parent userActivation is active", () => {

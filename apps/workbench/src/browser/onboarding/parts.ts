@@ -120,7 +120,7 @@ export function createStage({ app, bar: barElement, frame }: Frame, steps: Track
     app.setAttribute("aria-busy", String(busy()));
     frame.dataset.screen = next.view === "opening" ? "opening" : "onboard";
     const backward = !!last?.id && !!next.id && steps.ids.indexOf(next.id) < steps.ids.indexOf(last.id);
-    const start = (next.back ? btn({ variant: "ghost", size: "lg", icon: "back", label: say("workbench.arrange.back"), cls: "arrival-back", attrs: { "data-action": "back" } }) : "") + (next.id ? track(steps, next.id) : "");
+    const start = (next.back ? btn({ variant: "ghost", size: "lg", icon: "back", label: say("workbench.arrange.back"), cls: "arrival-back", attrs: { "data-action": "back", "aria-label": say("workbench.arrange.back") } }) : "") + (next.id ? track(steps, next.id) : "");
     const footer = start + "\0" + (next.actions ?? "");
     if (footer !== barHtml) { barHtml = footer; place(".bar-start", start); place(".bar-end", next.actions ?? ""); }
     const html = next.whole ?? `<div class="stage-single"><div class="stage-sheet welcome onboard${next.right ? "" : " is-single"}" data-ob-view="${next.view}"><section class="welcome-q ob-left" data-scroll>${next.left}</section>${

@@ -749,9 +749,9 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   for (const [name, text] of scanned) assert.doesNotMatch(text, /\bcoding\b/i, name + ' names a plugin');
   for (const locale of ['zh', 'en']) {
     const words = Object.entries(JSON.parse(readFileSync(`apps/workbench/resources/locales/${locale}.json`, 'utf8')).messages as Record<string, string>);
-    const onboarding = words.filter(([key]) => key.startsWith('workbench.context-onboarding.'));
+    const onboarding = words.filter(([key]) => /^workbench\.(?:context-onboarding|arrange)\./.test(key));
     assert.ok(onboarding.length >= 200, `${locale} still has onboarding words to check`);
-    for (const [key, text] of onboarding) assert.doesNotMatch(key + ' ' + String(text), /\bcoding\b/i, key);
+    for (const [key, text] of onboarding) assert.doesNotMatch(key + ' ' + JSON.stringify(text), /\bcoding\b/i, key);
   }
 
   const dir = await home(t), folder = join(dir, 'my-app');

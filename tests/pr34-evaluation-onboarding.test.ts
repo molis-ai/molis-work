@@ -368,7 +368,6 @@ function installDom(locale: "en" | "zh" | "ja" = "en") {
   g.t = { text: translate };
   g.say = { text: (v: { key: string; args?: Record<string, unknown> }) => translate(v.key, v.args) };
   g.format = { number: (v: number) => new Intl.NumberFormat(locale).format(v) };
-  g.molisRecoveryParts = { renderNote: () => "", renderFileKind: () => "" };
   g.molisWorkSubscribeShellEvents = () => ({ close() {} });
   g.molisAnchoredMenu = false;
   const toast = doc.createElement("div");

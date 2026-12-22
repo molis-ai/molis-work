@@ -8,10 +8,10 @@ import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import {
   ActionError, bindActionHandler, defineActionUsagesAction, referencesAction,
-  type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type BackgroundJobStep, type InferActionInput,
+  CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type BackgroundJobStep, type InferActionInput,
   type SearchEntry,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { abilitiesOf, judgeRulesOf, objectSourcesOf, type Ability, type JudgeRule, type ObjectSource } from "./catalog.js";
+import { abilitiesOf, isAbility, judgeRulesOf, objectSourcesOf, offeredOf, withAccounts, type Ability, type JudgeRule, type ObjectSource } from "./catalog.js";
 import { asCodedError, refusalReason, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
 import { assertReady, createExecutor, type ActionReach, type ExecutionPorts } from "./execute.js";
 import { currentStep, interruptedRun, jobSteps, OPEN_RUN_STATES, stepToAnswer, withStep, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
@@ -143,11 +143,28 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     if (active.has(stored.run_id)) return;
     const controller = new AbortController();
     active.set(stored.run_id, controller);
-    const release = () => { if (active.get(stored.run_id) === controller) active.delete(stored.run_id); ports.moved(stored); };
+    const over = () => { if (active.get(stored.run_id) === controller) active.delete(stored.run_id); };
     try {
-      const execution = await ports.background.start(control => executor.advance(control, stored.run_id), { signal: controller.signal });
-      void execution.result.then(release, release);
-    } catch (error) { release(); throw error; }
+      const execution = await ports.background.start(async control => {
+        try { return await executor.advance(control, stored.run_id); }
+        // Said while this work may still speak: a run left as running with nothing carrying it on is shown as cut off from now on.
+        finally { over(); try { ports.moved(stored); } catch { /* the plugin is stopping, and its page with it */ } }
+      }, { signal: controller.signal });
+      void execution.result.then(over, over);
+    } catch (error) { over(); throw error; }
+  };
+
+  /** These abilities, those of a service the person has no account of marked so. When the platform cannot say, each is left to its own action to refuse. */
+  const known = async (reach: ActionReach, directory: readonly ActionView[], views: readonly ActionView[]): Promise<Ability[]> => {
+    const abilities = abilitiesOf(directory, views), query = directory.find(view => view.capability_id === CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID);
+    if (!query || !abilities.some(one => one.service)) return abilities;
+    const accounts = await reach.invoke({ capability_id: query.capability_id, provider_id: query.provider.provider_id }, {}).then(found => found as readonly { readonly service_id: string }[], () => undefined);
+    return accounts ? withAccounts(abilities, new Set(accounts.map(one => one.service_id)), uiText.text("workflows.step.not-connected")) : abilities;
+  };
+  /** The abilities the steps of one workflow use, as they are now. */
+  const usedBy = async (reach: ActionReach, definition: readonly WorkflowStep[]): Promise<Ability[]> => {
+    const directory = await reach.discover(), uses = new Set(definition.flatMap(step => step.type === "ability" ? [`${step.action.provider_id}\0${step.action.capability_id}`] : []));
+    return known(reach, directory, directory.filter(view => isAbility(view) && uses.has(`${view.provider.provider_id}\0${view.capability_id}`)));
   };
 
   /** Every step as it would run now: what it lacks, in words. */
@@ -193,11 +210,11 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     })),
     bind(workflowsActions.get, async (input, _caller, reach) => {
       const found = ports.read(store => store.get(input.id));
-      return { workflow: found, gaps: gapsOf(found.steps, abilitiesOf(await reach.discover())), ai_available: ports.textModel().available };
+      return { workflow: found, gaps: gapsOf(found.steps, await usedBy(reach, found.steps)), ai_available: ports.textModel().available };
     }),
     bind(workflowsActions.abilities, async (input, _caller, reach) => {
       const directory = await reach.discover();
-      return { ...choicePage(abilitiesOf(directory), input, one => [one.group, one.title, one.action.provider_id, one.action.capability_id]), objects: objectSourcesOf(directory),
+      return { ...choicePage(await known(reach, directory, offeredOf(directory)), input, one => [one.group, one.title, one.action.provider_id, one.action.capability_id]), objects: objectSourcesOf(directory),
         // Someone who may not read the roles still sees everything else; an AI step then works as the Assistant.
         roles: await reach.invoke(characterRoleActions.list, {}).then(found => found as CharacterRoleCatalog, () => null) };
     }),
@@ -229,7 +246,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     bind(workflowsActions.start, async (input, _caller, reach) => {
       const found = ports.read(store => store.get(input.id));
       if (!found.steps.length) throw workflowsErrors.not_ready("Workflow has no steps", { key: "workflows.run.need-step" });
-      const abilities = abilitiesOf(await reach.discover());
+      const abilities = await usedBy(reach, found.steps);
       found.steps.forEach((step, index) => assertReady(found.steps, index, step.type === "ability"
         ? abilities.find(one => one.action.capability_id === step.action.capability_id && one.action.provider_id === step.action.provider_id) : undefined));
       const started = await ports.write(store => store.startRun(found));
@@ -292,7 +309,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     }),
     bind(workflowsActions.undoStep, (input, _caller, reach) => undo(input, reach)),
     bind(workflowsActions.usages, async input => ({ usages: ports.read(store => store.list()).flatMap(flow => usagesOf(flow, input.action)) })),
-    ...createWorkflowsSearchHandlers(projectId, ports.read, stepTitle, standing),
+    ...createWorkflowsSearchHandlers(projectId, ports.read, standing),
   ];
 }
 

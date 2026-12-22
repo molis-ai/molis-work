@@ -85,6 +85,7 @@ export function assertReady(steps: readonly WorkflowStep[], index: number, abili
   if (step.type === "ability") {
     const gap = abilityGap(step, ability);
     if (gap?.why === "gone") say("workflows.error.action-gone", { action: step.title });
+    if (gap?.why === "account") say("workflows.error.not-connected", { service: ability!.group });
     if (gap?.why === "off") say("workflows.error.action-unavailable", { action: step.title });
     if (gap?.why === "blank") say("workflows.error.action-field-required", { action: step.title, field: gap.title });
     if (gap?.why === "kind") say("workflows.error.action-field-type", { action: step.title, field: gap.title });

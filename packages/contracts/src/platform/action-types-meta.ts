@@ -392,6 +392,8 @@ export const ACTION_SCENE_TARGETS_SCHEMA = { type: "object", properties: { targe
 } } }, required: ["targets"] } as const;
 
 /** Canonical callable adapters, derived from the scene's own declaration; no separate capability/grant catalog. */
+/** One of the actions a scene gets from its declaration (`sceneConfigurationActions`): they set the scene up and do nothing else. */
+export const isSceneConfigurationAction = (action: { readonly capability_id: string }): boolean => /^scenes\.(?:targets|enable|disable):/u.test(action.capability_id);
 export function sceneConfigurationActions(scene: ActionSceneDefinition) {
   const define = <I, O>(name: string, title: string, description: string, permissions: readonly string[], input_schema: Record<string, unknown>, output_schema: Record<string, unknown>, write = false): ActionDefinition<I, O> => ({
     capability_id: `scenes.${name}:${scene.scene_id}:${scene.version}`, operation: write ? "command" : "query", action: {

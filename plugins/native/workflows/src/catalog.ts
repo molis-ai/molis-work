@@ -1,5 +1,10 @@
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { actionFieldLabel, isIrreversible, type ActionSchema, type ActionView, type EffectClass, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  ACTION_USAGES_OUTPUT_TYPE, actionFieldLabel, DUE_REMINDERS_INPUT_TYPE, FRAGMENT_OFFERS_OUTPUT_TYPE,
+  isArtifactCompareAction, isArtifactLinkSubjectsAction, isArtifactPreviewAction, isArtifactReferrersAction, isIrreversible, isSceneConfigurationAction, isSubjectReader, SUBJECT_OFFERS_OUTPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE,
+  type ActionSchema, type ActionView, type EffectClass, type ExactActionReference,
+} from "@molis-ai/molis-work-contracts/platform/actions";
+import { PRESENTATION_OVERVIEW_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { refusalReason, WORKFLOWS_PLUGIN_ID } from "./errors.js";
 import { isStepValue, type AbilityStep, type ValueType } from "./shape.js";
@@ -32,12 +37,17 @@ export interface Ability {
   readonly subject_kinds: readonly string[];
   readonly fields: readonly AbilityField[];
   readonly gives: readonly HandedValue[];
+  /** Where a person looks for it: a plugin of this project, a service they connect an account of, or the platform itself. */
+  readonly from: "plugin" | "service" | "platform";
+  /** The service whose account it uses, and whether the person has yet to connect one. */
+  readonly service?: string;
+  readonly unconnected?: true;
   readonly available: boolean;
   readonly reason?: string;
 }
 
 /** Objects a person can pick, by the plugin that lists them for the platform's search. */
-export interface ObjectSource { readonly action: ExactActionReference; readonly owner: string; readonly group: string; readonly kinds: readonly { readonly kind: string; readonly title: string }[] }
+export interface ObjectSource { readonly action: ExactActionReference; readonly owner: string; readonly group: string; readonly kinds: readonly { readonly kind: string; readonly title: string; readonly glyph?: string }[] }
 
 type Schema = { readonly type?: unknown; readonly properties?: Record<string, Schema>; readonly items?: Schema; readonly required?: unknown; readonly enum?: readonly unknown[];
   readonly const?: unknown; readonly title?: string; readonly description?: string; readonly anyOf?: readonly Schema[]; readonly oneOf?: readonly Schema[]; readonly allOf?: readonly Schema[] };
@@ -101,10 +111,29 @@ export function isAbility(view: ActionView): boolean {
     && !action.search_source && !action.file_source && !action.composer_source && !action.requires_trusted_decision && ownerOf(view) !== WORKFLOWS_PLUGIN_ID;
 }
 
-/** A send is always asked at its own step, so what only says "a workflow does not send by itself" does not make it unavailable. */
+/** What answers the platform rather than a person: it reads an object for a page, offers what to do with a selection, or feeds a list of the platform's own. */
+const PLATFORM_ANSWERS: readonly unknown[] = [FRAGMENT_OFFERS_OUTPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, ACTION_USAGES_OUTPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, PRESENTATION_OVERVIEW_OUTPUT_TYPE];
+const answersPlatform = ({ capability_id, action }: ActionView): boolean => PLATFORM_ANSWERS.includes(action.output_type) || action.input_type === DUE_REMINDERS_INPUT_TYPE || isSubjectReader(action)
+  || isArtifactPreviewAction(action) || isArtifactCompareAction(action) || isArtifactReferrersAction(action) || isArtifactLinkSubjectsAction(action) || isSceneConfigurationAction({ capability_id });
+
+/**
+ * The abilities worth showing to someone choosing a step. Every ability can be a step; left out here, by what they declare, are those that answer the
+ * platform, take back another command, or list what a person picks by name, and those only the owning plugin's page is for.
+ */
+export function offeredOf(directory: readonly ActionView[]): ActionView[] {
+  const takesBack = new Set(directory.flatMap(({ provider, action }) => action.undo ? [`${provider.provider_id}\0${action.undo.capability_id}`] : []));
+  return directory.filter(view => isAbility(view) && !answersPlatform(view) && view.action.workflow_content?.role !== "list" && !view.action.owner_only
+    && !takesBack.has(`${view.provider.provider_id}\0${view.capability_id}`));
+}
+
+/**
+ * A send is always asked at its own step. Until then two answers say no more than that: a workflow does not send by itself, and a page's plugin may
+ * not send for the person. Their nod is a call of its own (`workflows.runs.send`), judged again then.
+ */
 export const asksPerson = (view: Pick<ActionView, "action">): boolean => view.action.effect === "external_send";
+const WAITS_FOR_NOD: readonly string[] = ["actions.person_required", "actions.plugin_permission"];
 export function unavailableReason(view: ActionView): string | undefined {
-  if (view.availability.available || asksPerson(view) && view.availability.code === "actions.person_required") return undefined;
+  if (view.availability.available || asksPerson(view) && WAITS_FOR_NOD.includes(view.availability.code)) return undefined;
   return refusalReason(view.availability, "workflows.step.action-unavailable");
 }
 
@@ -112,12 +141,17 @@ export function abilityOf(view: ActionView): Ability {
   const reason = unavailableReason(view), job = view.action.background_job;
   return { action: reference(view), title: view.action.title, description: view.action.description, group: view.provider.title, owner: ownerOf(view), effect: view.action.effect,
     subject_kinds: view.action.subject_kinds, fields: fieldsOf(view), gives: job ? [] : handedOn(view.action.output_schema as Schema | undefined),
+    from: view.action.account ? "service" : view.provider.kind === "system" ? "platform" : "plugin", ...(view.action.account ? { service: view.action.account.service_id } : {}),
     available: reason === undefined, ...(reason === undefined ? {} : { reason }) };
 }
 
+/** Abilities of a service nobody has connected yet cannot run, and say so where they are chosen. */
+export const withAccounts = (abilities: readonly Ability[], connected: ReadonlySet<string>, reason: string): Ability[] =>
+  abilities.map(one => one.service !== undefined && !connected.has(one.service) ? { ...one, available: false, unconnected: true as const, reason } : one);
+
 /** Every ability of the directory. One that starts background work hands on what its status query answers once it is done, so that query's result is listed. */
-export function abilitiesOf(directory: readonly ActionView[]): Ability[] {
-  return directory.filter(isAbility).map(view => {
+export function abilitiesOf(directory: readonly ActionView[], views: readonly ActionView[] = directory.filter(isAbility)): Ability[] {
+  return views.map(view => {
     const job = view.action.background_job;
     const status = job && directory.find(row => row.capability_id === job.status.capability_id && row.provider.provider_id === view.provider.provider_id);
     return { ...abilityOf(view), ...(status ? { gives: handedOn(status.action.output_schema as Schema | undefined) } : {}) };
@@ -126,7 +160,7 @@ export function abilitiesOf(directory: readonly ActionView[]): Ability[] {
 
 export function objectSourcesOf(directory: readonly ActionView[]): ObjectSource[] {
   return directory.flatMap(view => view.action.search_source && ownerOf(view) !== WORKFLOWS_PLUGIN_ID && view.availability.available
-    ? [{ action: reference(view), owner: ownerOf(view), group: view.provider.title, kinds: view.action.search_source.kinds.map(({ kind, title }) => ({ kind, title })) }] : []);
+    ? [{ action: reference(view), owner: ownerOf(view), group: view.provider.title, kinds: view.action.search_source.kinds.map(({ kind, title, glyph }) => ({ kind, title, ...(glyph ? { glyph } : {}) })) }] : []);
 }
 
 /** A published rule a judge step can decide by, with the answers it can give. */
@@ -145,13 +179,14 @@ export function judgeRulesOf(directory: readonly ActionView[]): JudgeRule[] {
 }
 
 export type StepGap =
-  | { readonly why: "gone" | "off"; readonly reason?: string }
+  | { readonly why: "gone" | "account" | "off"; readonly reason?: string }
   | { readonly why: "blank"; readonly field: string; readonly title: string }
   | { readonly why: "kind"; readonly field: string; readonly title: string };
 
 /** What an ability step still lacks against the action as it is now: gone or off, a blank to fill, a fixed value of another type. */
 export function abilityGap(step: AbilityStep, ability: Ability | undefined): StepGap | undefined {
   if (!ability) return { why: "gone" };
+  if (ability.unconnected) return { why: "account" };
   if (!ability.available) return { why: "off", ...(ability.reason ? { reason: ability.reason } : {}) };
   for (const field of ability.fields) {
     const source = step.input[field.name], fixed = source && !isStepValue(source) && "value" in source ? source.value : undefined;

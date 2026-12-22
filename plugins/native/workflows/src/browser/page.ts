@@ -46,8 +46,8 @@ export interface Ui {
   roles: readonly PickedRole[];
   menu: Menu | null;
   query: string;
-  /** In the picker: the plugin or the object whose abilities are listed. */
-  within: { readonly owner: string; readonly group: string; readonly object?: PickedObject } | null;
+  /** In the picker: the plugin or the object whose abilities are listed, or the page of what is not a plugin of this project. */
+  within: { readonly owner: string; readonly group: string; readonly object?: PickedObject; readonly more?: true } | null;
   /** The steps before the last change, for one press back. */
   undo: readonly WorkflowStep[] | null;
   /** Start was pressed on something unfinished: every step now says what it lacks. */
@@ -101,7 +101,7 @@ export async function everyPage<T, A extends Paged<T>>(page: WorkflowsPage, path
   const items: T[] = [];
   let last: A, cursor: string | null = null;
   do {
-    last = await page.api<A>(path + (cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""));
+    last = await page.api<A>(`${path}?page_size=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
     items.push(...last.items); cursor = last.next_cursor;
   } while (cursor !== null);
   return { items, last };

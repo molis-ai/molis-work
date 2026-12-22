@@ -18,7 +18,8 @@ type DelegatingScope = NonNullable<ReturnType<typeof currentPluginAction>>;
 /** Whether `scope` can share an in-flight delegated command with another concurrent call of the same command and principal. */
 function canShareScope(scope: DelegatingScope): boolean {
   const caller = scope.caller;
-  return scope.definition.operation === "command"
+  // Work an action accepted for the background stands on its own call only: another run of the same step never keeps it going, or takes its place.
+  return scope.source !== undefined && scope.definition.operation === "command"
     && scope.definition.action.scheduling === "concurrent"
     && !scope.definition.action.requires_trusted_decision
     && !caller.stage_scene_metadata
@@ -239,6 +240,7 @@ function createActiveInvocation(pool: DelegationPool, context: PluginStartContex
     detach(participant) {
       if (!participants.delete(participant)) return;
       participant.scope.signal?.removeEventListener("abort", participant.onAbort);
+      participant.retained?.dispose?.();
       if (pool.peerSponsored.get(participant.scope)?.participant === participant) pool.peerSponsored.delete(participant.scope);
     },
     pruneAndAbortIfEmpty(reason) {
@@ -417,7 +419,9 @@ function createSharedInvocation(pool: DelegationPool, context: PluginStartContex
  * original caller under the workflow audience. The kernel checks the original caller and the live permissions of its intermediary
  * plugins. A direct person entry carries its proof from the running scope.
  * What this adds on top: the installation's `actions:delegate` grant on every call and again after every await, the action's own cancellation
- * and lifetime, and the plugin's `plugin_id` in `delegated_by` so the call log shows both parties. Nothing here works outside a running action.
+ * and lifetime, and the plugin's `plugin_id` in `delegated_by` so the call log shows both parties. Nothing here works outside a running action, or
+ * the background execution one accepted (`services.background.start`): there every target is asked of the entry that accepted it, the call carries no
+ * proof that the person pressed anything, and it ends with the execution, a cancel or a withdrawn grant.
  *
  * An original caller that is itself another plugin (audience `plugin`, its own grants) is not widened to the workflow audience (user decision
  * 2026-10-26, option A): the nested call stays that plugin's own call, with its audience, grants and installation identity, and is decided by

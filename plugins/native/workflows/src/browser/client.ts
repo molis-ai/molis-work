@@ -274,6 +274,9 @@ function pressed(page: WorkflowsPage, button: HTMLElement): void {
     case "undo-step": case "undo-step-again": return run(act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(ui.run!.run.run_id)}/undo-step`, { step, ...(wf === "undo-step-again" ? { again: true } : {}) })));
     case "open-made": { const made = ui.run?.run.steps.find(one => one.step_id === step)?.subject; if (made) page.host.openItem(made.owner, made.id); return; }
     case "talk": { const work_id = ui.run?.run.steps.find(one => one.step_id === step)?.conversation; if (work_id) document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id } })); return; }
+    // The conversation starts with this workflow in hand; what to build is the person's to say.
+    case "ask-assistant": { const flow = ui.flow!; document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true, source: { surface: page.host.pluginId, title: t.text("workflows.directory.name") },
+      object: { kind: "workflow", id: flow.workflow_id, title: flow.title || t.text("workflows.page.untitled"), version: String(flow.revision) } } })); return; }
     case "fold": ui.folds = { ...ui.folds, [step]: button.getAttribute("aria-expanded") !== "true" }; return drawFlow(page);
     case "run": return run(readRun(page, button.dataset.run!).then(found => { ui.run = found; ui.past = !isLive({ ...ui, past: false, run: found }); drawFlow(page); page.space.scrollTo({ top: 0 }); }));
     case "back": ui.past = false; return run(openFlow(page, ui.flow!.workflow_id));
@@ -288,6 +291,7 @@ function pressed(page: WorkflowsPage, button: HTMLElement): void {
       return openMenu(page, { kind: "add", after }, place ?? button);
     }
     case "within": ui.within = { owner: button.dataset.owner!, group: button.dataset.group! }; ui.query = ""; return refreshPicker(page);
+    case "within-more": ui.within = { owner: "", group: "", more: true }; ui.query = ""; return refreshPicker(page);
     case "within-object": {
       const object = ui.objects?.find(one => one.owner === button.dataset.owner && one.kind === button.dataset.kind && one.id === button.dataset.object);
       if (object) { ui.within = { owner: object.owner, group: object.group, object }; ui.query = ""; refreshPicker(page); }
@@ -433,6 +437,8 @@ export function workflowsClient(host: WorkflowsHost): void {
     if (root.hidden) return;
     begun ??= (async () => {
       await readList(page); drawList(page);
+      // Read ahead of the first workflow opened: it draws with the names of every blank.
+      void loadAbilities(page).catch(() => undefined);
       const place = wanted !== undefined ? wanted : readStoredJson<{ workflow?: string | null } | null>(placeKey(page), null, "session")?.workflow;
       if (place) await select(place, wanted === undefined);
     })().catch(error => { begun = undefined; page.failure(error); });

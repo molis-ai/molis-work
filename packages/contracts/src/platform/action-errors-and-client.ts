@@ -418,6 +418,13 @@ function boundBackgroundAuthority(caller: ActionCallContext, definition: ActionD
     assertCurrent: check,
     ...(signal ? { signal } : {}),
     ...(dispose ? { dispose } : {}),
+    // Each side answers for a target itself; a side that cannot refuses.
+    forTargets: (targets: readonly ActionReference[], options?: { readonly permissions?: readonly string[] }) => {
+      check();
+      if (!parent.forTargets || own && !own.forTargets) throw new ActionError("actions.forbidden", "This background authority does not reach other actions", { text_key: "common.error.forbidden" });
+      const reached = own ? { ...caller, retain_background_authority: (refs: readonly ActionReference[], permissions?: readonly string[]) => own.forTargets!(refs, { permissions }) } : caller;
+      return boundBackgroundAuthority(reached, definition, targets, parent.forTargets(targets, options), options?.permissions);
+    },
   });
 }
 

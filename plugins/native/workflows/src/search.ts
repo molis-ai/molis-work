@@ -16,17 +16,17 @@ export const workflowsSearchActions = {
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
 
-/** What the person wrote in a step, beside its name: an AI step's words, and the words set in a blank. */
+/** What a step says in words of its own, in no reader's language: the ability by the name it was saved with, and what the person wrote. */
 const written = (step: WorkflowStep): string[] => step.type === "ai" ? [step.instructions] : step.type !== "ability" ? []
-  : Object.values(step.input).flatMap(source => "text" in source ? [source.text.filter(part => typeof part === "string").join("")] : "value" in source && typeof source.value === "string" ? [source.value] : []);
+  : [step.group ? `${step.group} · ${step.title}` : step.title, ...Object.values(step.input).flatMap(source => "text" in source ? [source.text.filter(part => typeof part === "string").join("")] : "value" in source && typeof source.value === "string" ? [source.value] : [])];
 
 /** What a workflow's latest run asks of the directory's mark: the person, or only that it goes on. */
 const markOf = (state: WorkflowRun["state"]) => state === "running" ? "running" as const : state === "waiting" || state === "checking" || state === "held" ? "waiting" as const : undefined;
 
-export function createWorkflowsSearchHandlers(projectId: string, read: WorkflowsStores["read"], stepTitle: (step: WorkflowStep) => string,
+export function createWorkflowsSearchHandlers(projectId: string, read: WorkflowsStores["read"],
   standing: (store: WorkflowsStore, runId: string) => WorkflowRun): ActionHandlerBinding[] {
   const scoped = (caller: ActionCallContext) => { if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Workflow search requested for another project", { text_key: "common.error.forbidden" }); };
-  const content = (workflow: Workflow) => workflow.steps.map(step => [stepTitle(step), ...written(step)].filter(Boolean).join("\n")).join("\n\n");
+  const content = (workflow: Workflow) => workflow.steps.map(step => written(step).filter(Boolean).join("\n")).filter(Boolean).join("\n\n");
   return [
     bindDirectoryListHandler(workflowsSearchActions.directoryList, caller => {
       scoped(caller);

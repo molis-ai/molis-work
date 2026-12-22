@@ -48,9 +48,14 @@ function actionExecutionContext(context: ActionCallContext, reference: ExactActi
   const parent = runningHandlerContext()?.current_action;
   const retain = (references: readonly ActionReference[], background = false, additionalPermissions: readonly string[] = [], audience?: "workflow"): RetainedActionAuthority => {
     assertCurrent();
+    return capture(references, background, additionalPermissions, audience);
+  };
+  /** `accepted`: the authority of work this handler accepted, which reaches a target after the handler has ended. */
+  const capture = (references: readonly ActionReference[], background: boolean, additionalPermissions: readonly string[], audience?: "workflow", accepted?: RetainedActionAuthority): RetainedActionAuthority => {
     const required = Object.freeze([...new Set(additionalPermissions)]);
     if (!required.every(permission => context.permissions.includes(permission))) throw new ActionError("actions.forbidden", "Cannot retain permissions the caller lacks", { text_key: "common.error.forbidden" });
-    const inherited = background ? context.retain_background_authority?.(references, required) : undefined;
+    if (accepted && !accepted.forTargets) throw new ActionError("actions.forbidden", "This background authority does not reach other actions", { text_key: "common.error.forbidden" });
+    const inherited = accepted ? accepted.forTargets!(references, { permissions: required }) : background ? context.retain_background_authority?.(references, required) : undefined;
     const retainedContext = inherited ? { ...context, signal: inherited.signal, assert_authority_current: inherited.assertCurrent,
       validate_authority: () => inherited() } : context;
     // `audience` changes only how a target is seen (visibility and availability); the authority checks stay with the original caller.
@@ -66,7 +71,7 @@ function actionExecutionContext(context: ActionCallContext, reference: ExactActi
         ...(delegatingPluginId ? {
           delegated_by: delegatingPluginId,
           delegated_audience: retainedContext.audience,
-          delegated_from_person: delegationPersonEntry(retainedContext, !parent && !retainedContext.enclosing_plugins?.length
+          delegated_from_person: delegationPersonEntry(retainedContext, !background && !parent && !retainedContext.enclosing_plugins?.length
             && retainedContext.audience === "user" && retainedContext.principal?.kind === "human" && isDirectHuman(retainedContext)),
           ...(retainedContext.delegated_by || retainedContext.enclosing_plugins?.length
             ? { enclosing_plugins: [...new Set([delegatingPluginId, ...(retainedContext.delegated_by ? [retainedContext.delegated_by] : []), ...(retainedContext.enclosing_plugins ?? [])])] }
@@ -106,6 +111,10 @@ function actionExecutionContext(context: ActionCallContext, reference: ExactActi
       assertCurrent: check,
       ...(signal ? { signal } : {}),
       ...(inherited?.dispose ? { dispose: inherited.dispose } : {}),
+      ...(background ? { forTargets: (targets: readonly ActionReference[], options?: { readonly permissions?: readonly string[]; readonly audience?: "workflow" }) => {
+        check();
+        return capture(targets, true, options?.permissions ?? [], options?.audience, inherited);
+      } } : {}),
     });
   };
   return { ...context, retain_background_authority: undefined, current_action: Object.freeze({ capability_id: reference.capability_id, provider_id: reference.provider_id }),

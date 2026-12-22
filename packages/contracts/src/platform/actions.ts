@@ -12,7 +12,7 @@ import type { ComposerSourceDeclaration } from "./composer.js";
 
 export { actionReachesNetwork } from "./action-network.js";
 export { EFFECT_CLASSES, READ_ONLY_EFFECTS, isReadOnlyEffects, narrowAllowedEffects, type EffectClass } from "./shared-helpers.js";
-export { ACTION_SCENE_TARGETS_SCHEMA, sceneConfigurationActions, type SceneConfigurationInput } from "./action-types-meta.js";
+export { ACTION_SCENE_TARGETS_SCHEMA, isSceneConfigurationAction, sceneConfigurationActions, type SceneConfigurationInput } from "./action-types-meta.js";
 export { ACTION_RESULT_SUMMARY_KEYS, type ActionResultPresentation, type ActionResultSummaryKey, type ActionResultSummaryRef, type ActionResultView, presentActionResult, validActionResultSummaryRef, validActionResultView } from "./action-types-meta.js";
 export { actionDotPathValue, declaredUndo, type DeclaredUndo } from "./action-types-meta.js";
 export { bindActionHandler, type DeepReadonly, type FlatUnion, type InferActionInput, inputSchemaFor } from "./action-types-meta.js";
@@ -286,6 +286,11 @@ export interface RetainedActionAuthority {
   readonly signal?: AbortSignal;
   /** Release any revocation listener attached by this retained authority when the background job ends (`C-09`). */
   readonly dispose?: () => void;
+  /**
+   * Background authority only: the same caller's authority over other actions the accepted work calls, once its handler has answered. The entry that
+   * accepted the work is asked about each of them, this authority must still stand, and nothing in it says the person has just pressed anything.
+   */
+  readonly forTargets?: (references: readonly ActionReference[], options?: { readonly permissions?: readonly string[]; readonly audience?: "workflow" }) => RetainedActionAuthority;
 }
 
 export interface ServiceSelection {
@@ -347,6 +352,8 @@ export interface AgentActionScenario {
 }
 
 export const ACCOUNT_READ_AUDIENCES = ["user", "agent", "workflow", "mcp"] as const;
+/** The platform's query for the accounts the person has connected to one service, as an action's `account` names it. */
+export const CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID = "connectors.accounts.list";
 export const SERVICE_SEND_FAILURES = ["reauth_required", "scope_required", "forbidden", "not_found", "rate_limited", "invalid"] as const;
 
 export interface ActionAccount {

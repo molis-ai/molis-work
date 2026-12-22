@@ -16,35 +16,52 @@ const quiet = (words: string) => `<p class="wf-low wf-quiet">${words}</p>`;
 const effectNote = (ability: Ability) => !ability.available ? ability.reason ?? "" : ability.effect === "external_send" ? t.text("workflows.pick.asks") : ability.effect === "read" ? "" : t.text("workflows.pick.changes");
 const abilityRow = (ability: Ability, name = ability.title) => row(name, { wf: "choose-ability", capability: ability.action.capability_id, provider: ability.action.provider_id },
   { note: effectNote(ability), ...(ability.available ? {} : { off: ability.reason ?? "" }) });
-const own = () => row(t.text("workflows.step.ai"), { wf: "choose-own", own: "ai" }, { glyph: "sparkles", note: t.text("workflows.pick.ai") })
-  + row(t.text("workflows.pick.judge"), { wf: "choose-own", own: "judge" }, { glyph: "git-branch", note: t.text("workflows.pick.judge-note") })
-  + row(t.text("workflows.pick.review"), { wf: "choose-own", own: "review" }, { glyph: "user", note: t.text("workflows.pick.review-note") });
+/** The steps that are Workflows' own. */
+const OWN = () => [["ai", "sparkles", t.text("workflows.step.ai"), t.text("workflows.pick.ai")], ["judge", "git-branch", t.text("workflows.pick.judge"), t.text("workflows.pick.judge-note")],
+  ["review", "user", t.text("workflows.pick.review"), t.text("workflows.pick.review-note")]] as const;
+const ownRow = ([own, glyph, name, note]: ReturnType<typeof OWN>[number]) => row(name, { wf: "choose-own", own }, { glyph, note });
 
 /** The abilities for one object: those of its owner that act on its kind and say which blank is the object. */
 export const abilitiesOn = (ui: Ui, object: PickedObject) => (ui.abilities ?? []).filter(one => one.owner === object.owner && one.subject_kinds.includes(object.kind) && one.fields.some(field => field.subject));
 
 const FOUND = 12;
+/** A plugin of this project first, then a connected service, then what the platform itself does; a service nobody has connected comes last. */
+const place = (one: Ability) => one.unconnected ? 3 : one.from === "plugin" ? 0 : one.from === "service" ? 1 : 2;
+const providers = (abilities: readonly Ability[]) => [...new Map(abilities.map(one => [`${one.owner}\0${one.group}`, one])).values()];
+/** The picture a plugin's own things go by. */
+const glyphOf = (ui: Ui, owner: string, kind?: string) => { const kinds = ui.sources.find(source => source.owner === owner)?.kinds; return (kinds?.find(one => one.kind === kind) ?? kinds?.[0])?.glyph; };
+const providerRow = (ui: Ui, one: Ability) => row(one.group, { wf: "within", owner: one.owner, group: one.group }, { glyph: glyphOf(ui, one.owner) ?? (one.from === "service" ? "link" : "workflow") });
+const back = (label: string) => `<button type="button" class="wf-pick wf-pick--back" data-wf="within-none">${icon("chevron-left")}<span>${esc(label)}</span></button>`;
+
 /** Step one of adding: a thing or a plugin; step two: what to do with it. Typing finds either at once. */
 export function pickerRows(ui: Ui): string {
   if (!ui.abilities) return quiet(t("workflows.page.loading"));
   const query = ui.query.trim().toLocaleLowerCase(), within = ui.within, has = (...texts: string[]) => texts.some(one => one.toLocaleLowerCase().includes(query));
+  if (within?.more) {
+    const all = providers(ui.abilities).filter(one => !query || has(one.group)), platform = all.filter(one => place(one) === 2), away = all.filter(one => one.unconnected);
+    return back(t.text("workflows.pick.more")) + (platform.length ? group(t.text("workflows.pick.platform")) + `<div class="wf-columns wf-columns--flow">${platform.map(one => providerRow(ui, one)).join("")}</div>` : "")
+      // Nothing of these runs before an account is there: they are named, so a person knows what connecting one would add.
+      + (away.length ? group(t.text("workflows.pick.unconnected")) + quiet(t("workflows.pick.connect-first")) + `<p class="wf-away">${away.map(one => `<span>${esc(one.group)}</span>`).join("")}</p>` : "");
+  }
   if (within) {
     const list = within.object ? abilitiesOn(ui, within.object) : ui.abilities.filter(one => one.group === within.group && one.owner === within.owner);
-    return `<button type="button" class="wf-pick wf-pick--back" data-wf="within-none">${icon("chevron-left")}<span>${esc(within.object?.title ?? within.group)}</span></button>`
-      + (list.filter(one => !query || has(one.title, one.description)).map(one => abilityRow(one)).join("") || quiet(t("workflows.pick.nothing-on")));
+    return back(within.object?.title ?? within.group) + (list.filter(one => !query || has(one.title, one.description)).map(one => abilityRow(one)).join("") || quiet(t("workflows.pick.nothing-on")));
   }
   if (query) {
-    const found = ui.abilities.filter(one => has(one.group, one.title, one.description)).slice(0, FOUND), things = (ui.objects ?? []).filter(one => has(one.title)).slice(0, FOUND);
-    const rows = found.map(one => abilityRow(one, t.text("workflows.pick.of", { group: one.group, ability: one.title }))).join("") + things.map(objectRow).join("");
+    const found = ui.abilities.filter(one => has(one.group, one.title, one.description)).sort((left, right) => place(left) - place(right)).slice(0, FOUND), things = (ui.objects ?? []).filter(one => has(one.title)).slice(0, FOUND);
+    const rows = OWN().filter(([, , name, note]) => has(name, note)).map(ownRow).join("") + found.map(one => abilityRow(one, t.text("workflows.pick.of", { group: one.group, ability: one.title }))).join("") + things.map(one => objectRow(ui, one)).join("");
     return rows || quiet(t("workflows.pick.none"));
   }
-  const plugins = [...new Map(ui.abilities.map(one => [`${one.owner}\0${one.group}`, one])).values()], things = (ui.objects ?? []).filter(one => abilitiesOn(ui, one).length);
-  return own() + `<div class="wf-columns"><div>${things.length ? group(t.text("workflows.pick.things")) + things.slice(0, FOUND).map(objectRow).join("") : ""}</div><div>${group(t.text("workflows.pick.plugins"))}`
-    + `${plugins.map(one => row(one.group, { wf: "within", owner: one.owner, group: one.group }, { glyph: "workflow", note: "" })).join("")}</div></div>`;
+  const all = providers(ui.abilities), near = all.filter(one => place(one) < 2).sort((left, right) => place(left) - place(right)), things = (ui.objects ?? []).filter(one => abilitiesOn(ui, one).length);
+  const plugins = near.map(one => providerRow(ui, one)).join("") + (all.length > near.length ? row(t.text("workflows.pick.more"), { wf: "within-more" }, { glyph: "more" }) : "");
+  // An empty workflow starts from a thing or a plugin; what works on earlier results comes once there is one, or by its name.
+  return (ui.flow?.steps.length ? OWN().map(ownRow).join("") : "") + (things.length
+    ? `<div class="wf-columns"><div>${group(t.text("workflows.pick.things"))}${things.slice(0, FOUND).map(one => objectRow(ui, one)).join("")}</div><div>${group(t.text("workflows.pick.plugins"))}${plugins}</div></div>`
+    : `${group(t.text("workflows.pick.plugins"))}<div class="wf-columns wf-columns--flow">${plugins}</div>`);
 }
-const objectRow = (object: PickedObject) => row(object.title, { wf: "within-object", owner: object.owner, kind: object.kind, object: object.id }, { glyph: "file", note: object.group });
+const objectRow = (ui: Ui, object: PickedObject) => row(object.title, { wf: "within-object", owner: object.owner, kind: object.kind, object: object.id }, { glyph: glyphOf(ui, object.owner, object.kind) ?? "file", note: object.group });
 
-export const pickerHtml = (ui: Ui) => `<input class="mw-input" type="search" data-wf-query autocomplete="off" placeholder="${t("workflows.pick.find")}" aria-label="${t("workflows.pick.find")}" value="${esc(ui.query)}"><div data-wf-rows>${pickerRows(ui)}</div>`;
+export const pickerHtml = (ui: Ui, inline = false) => `<input class="mw-input" type="search" data-wf-query autocomplete="off" placeholder="${t("workflows.pick.find")}" aria-label="${t("workflows.pick.find")}" value="${esc(ui.query)}">${inline ? `<button type="button" class="wf-say-it" data-wf="ask-assistant">${icon("sparkles")}<span>${t("workflows.page.ask-assistant")}</span></button>` : ""}<div data-wf-rows>${pickerRows(ui)}</div>`;
 
 // ── One blank ──
 

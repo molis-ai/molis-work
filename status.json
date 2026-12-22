@@ -1,6 +1,6 @@
 {
   "revision": "7e2d18eec6ab21be06ed9ef0413eb5b7ec24c9e8",
-  "generatedAt": "2026-12-22T15:41:52Z",
+  "generatedAt": "2026-12-22T15:44:04Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -6582,15 +6582,12 @@
       "condition": "",
       "group": "merged",
       "prs": [
-        "3703",
-        "3723"
+        "3703"
       ],
-      "openPrs": [
-        "3723"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "Claude Code 与 Codex 的恢复、续发、批准、停止，运行中交接，任务板跟进，脱敏临时正文索引（117-7 消费），归属 3 种；还没用真实模型跑完整一轮 另有对应的开放 PR。",
+      "note": "Claude Code 与 Codex 的恢复、续发、批准、停止，运行中交接，任务板跟进，脱敏临时正文索引（117-7 消费），归属 3 种；还没用真实模型跑完整一轮",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -10138,6 +10135,10 @@
     {
       "number": 3722,
       "title": "Coding 停止只停这次回复，后台子任务继续"
+    },
+    {
+      "number": 3723,
+      "title": "115-6 · 真实模型走查后的五处修正"
     }
   ]
 }

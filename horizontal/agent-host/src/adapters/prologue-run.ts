@@ -571,6 +571,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         const code = (error as { code?: string }).code;
         let current = true;
         try { requireSynchronous(input.assertBeforeStart?.(), "Final authorization check must be synchronous"); } catch { current = false; }
+        // The conversation did not fit the window: nothing was sent, and the caller may say so instead of "unconfirmed".
+        if (current && code === "CONTEXT_BUDGET_EXCEEDED" && error instanceof Error) markDispatchRefusal(error);
         if (!current || !code || !REFUSED_BEFORE_RUN.has(code)) await abandon();
         else await deps.index.update(input.session_id, saved => { saved.attempts[attemptIndex]!.refused = { code, at: new Date().toISOString() }; }).catch(() => undefined);
       }

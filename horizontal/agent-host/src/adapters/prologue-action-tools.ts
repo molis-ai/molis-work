@@ -1,4 +1,4 @@
-import { actionRefOf } from "./prologue-common.js";
+import { actionRefOf, repeatableRead } from "./prologue-common.js";
 import { GATEWAY_FEEDBACK, feedbackFor, type GatewayFeedback, GATEWAY_TOOLS, FIXED_SUGGEST, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import { createHash, randomUUID } from "node:crypto";
 import { type DynamicTool, type EffectOrigin, type ToolRegistration, type ToolRunner, SYSTEM_TOOL_NAMES, type PolicyRule } from "@prologue/sdk";
@@ -129,7 +129,7 @@ export function prologueActionTools(
       description: actionDescription(view),
       parameters: schema.type !== "object" ? { type: "object", properties: { input: schema }, required: ["input"] } : schema,
       ...(actionReads(view)
-        ? { effectKind: "read" as const, concurrentRead: view.action.scheduling === "concurrent" }
+        ? repeatableRead(view.action.scheduling === "concurrent")
         : { effectKind: "external_send" as const }),
       timeoutMs: Math.min(timeoutMs, view.action.execution?.timeout_ms ?? timeoutMs),
     };

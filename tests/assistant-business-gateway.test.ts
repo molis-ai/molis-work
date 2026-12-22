@@ -2984,13 +2984,13 @@ test("a change's receipt survives micro-compaction in the next request; gateway 
     const held = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     await f.service.outcomes.decide(sent.work.work_id, { review_id: held.reviews[0]!.review_id, version: held.reviews[0]!.version, decision: "approve" });
     await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
-    // The runtime compacts only reads declared idempotent, and replays an idempotent call with the same arguments for the rest of
-    // the run. A capability read through the gateway can change between two calls (here a page counter), so the gateway does not
-    // declare its reads idempotent: each of the six identical reads reaches the owner, and none is answered from a held copy.
+    // The runtime compacts only reads declared idempotent. It never answers a `read` from an earlier one, so a capability whose answer
+    // can change between two calls (here a page counter) is declared too: each of the six identical reads reaches the owner.
     assert.equal(pages, 6, "every read reached the owner: none was replayed from an earlier call in the same run");
     const last = JSON.stringify(f.requests.at(-1));
-    for (let n = 1; n <= 6; n += 1) assert.ok(last.includes(`PAGE-${n}-${"p".repeat(800)}`), `read ${n} is still in the request as it was read`);
-    assert.ok(!last.includes("[observation compacted: read-capability"), "a read that may change is not swapped for 'call it again'");
+    assert.ok(last.includes("[observation compacted: read-capability"), "the first read, behind the last four tool turns, was compacted: compaction ran");
+    assert.ok(!last.includes(`PAGE-1-${"p".repeat(800)}`), "and its text is gone from the request");
+    for (let n = 3; n <= 6; n += 1) assert.ok(last.includes(`PAGE-${n}-${"p".repeat(800)}`), `recent read ${n} is in the request as it was read`);
     assert.ok(last.includes(receipt), "the change's receipt is still there in full: it cannot be fetched again, calling again would do it again");
   } finally { await f.close(); }
 });

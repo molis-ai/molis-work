@@ -228,6 +228,17 @@ export function textPageForModel(budgets: AssistantBudgets, windowTokens = DEFAU
   };
 }
 
+/**
+ * How a read the model can make again is registered. The SDK keeps a round's results out of every compaction unless the read is
+ * `idempotent`, together with all other results of the same step; a round that looks things up then only grows until it no longer
+ * fits its window. For a `read` that is all the word decides: reads are never answered from an earlier result, each call runs, and
+ * which run side by side is `concurrentRead`'s alone. A read whose result is a receipt (`submit-result`) or carries instructions
+ * (`read-role-prompt`) is not registered this way and stays.
+ */
+export function repeatableRead(concurrentRead: DynamicTool["registration"]["concurrentRead"] = false) {
+  return { effectKind: "read" as const, idempotent: true, concurrentRead };
+}
+
 /** The owner supplies only material frozen for this invocation and checks live authority at each read. */
 export function roundTextReader(read: (id: string, offset: number, length: number | undefined, runId?: string) => Promise<TextRange | undefined>,
   sessionId: string, selectPrompt?: SelectPrompt): DynamicTool {
@@ -235,7 +246,7 @@ export function roundTextReader(read: (id: string, offset: number, length: numbe
     registration: { name: ROUND_TEXT_READER, description: TOOL_PROMPTS.readText.body,
       parameters: { type: "object", additionalProperties: false, required: ["id", "offset"], properties: {
         id: { type: "string" }, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1 },
-      } }, effectKind: "read", timeoutMs: 10_000 },
+      } }, ...repeatableRead(), timeoutMs: 10_000 },
     run: async ({ args, signal, origin }) => {
       if (origin?.session !== sessionId) throw new Error(toolReply(TOOL_PROMPTS.textSession, selectPrompt));
       signal?.throwIfAborted();

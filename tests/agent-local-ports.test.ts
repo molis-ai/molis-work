@@ -1,4 +1,5 @@
-// 115-2: a command the AI runs can serve this Mac's ports while its conversation has the network, and only then (S-agent-network, S-command-sandbox).
+// @requires-platform darwin
+// 115-2: a command the AI runs can serve this Mac's ports while its conversation has the network, and only then (S-agent-network, S-command-sandbox). Linux gives every command a loopback of its own.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,7 +12,7 @@ server.on("error", error => { fs.writeFileSync("answer.txt", error.code); });
 server.listen(0, "127.0.0.1", () => fs.writeFileSync("answer.txt", String(server.address().port)));`;
 
 test("a development server the AI starts answers outside the sandbox, and going offline stops it and keeps the next one off", {
-  timeout: 60_000, skip: process.platform !== "darwin" && "Linux gives every command a loopback of its own",
+  timeout: 60_000,
 }, async t => {
   const f = await commandRounds(t), project = f.owner.project_id, talk = f.adapter.conversation!, answer = join(f.directory, "answer.txt");
   writeFileSync(join(f.directory, "server.cjs"), SERVER);

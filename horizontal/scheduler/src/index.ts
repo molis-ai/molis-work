@@ -4,7 +4,9 @@ import { ActionError, runIsMissed } from "@molis-ai/molis-work-contracts/platfor
 import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { openHomeBlockDatabase, readSqliteKeysetPage, rollbackPreservingError, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import {
+  openHomeBlockDatabase, readSqliteKeysetPage, homeTransaction, type HomeTables, type SqliteBaseline, type HomeDatabaseResult,
+} from "@molis-ai/molis-work-storage";
 
 export type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord };
 
@@ -240,17 +242,7 @@ export class DueRegistry {
   close(): void { this.db.close(); }
 
   private write<T>(run: () => T): T {
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      const value = run();
-      this.db.exec("COMMIT");
-      return value;
-    } catch (error) {
-      rollbackPreservingError(error, () => {
-        if (this.db.isTransaction) this.db.exec("ROLLBACK");
-      });
-      throw error;
-    }
+    return homeTransaction(this.db, run as () => HomeDatabaseResult<T>, "Due times");
   }
 }
 

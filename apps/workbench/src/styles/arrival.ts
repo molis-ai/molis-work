@@ -21,23 +21,25 @@ export const ONBOARDING_PART_STYLES = String.raw`
   .ob-mini-avatar { width: 16px; height: 16px; border-radius: 50%; background: var(--accent); }
   .ob-spoken { display: grid; gap: 14px; min-width: 0; }
   .ob-who { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
-  .ob-who svg { width: 16px; height: 16px; color: var(--accent); }
-  .ob-spoken > h1 { font-size: clamp(24px, 2.4vw, 32px); font-weight: var(--weight-title, 600); letter-spacing: -.028em; line-height: 1.32; text-wrap: pretty; overflow-wrap: anywhere; outline: none; }
+  .ob-who svg { box-sizing: border-box; width: 26px; height: 26px; padding: 6px; border-radius: 50%; background: var(--rail); color: var(--ink); }
+  .ob-spoken > h1 { font-size: 30px; font-weight: var(--weight-title, 600); letter-spacing: -.028em; line-height: 1.32; text-wrap: pretty; overflow-wrap: anywhere; outline: none; }
   .ob-spoken > .ob-sub { max-width: 40em; color: var(--muted); font-size: 15px; line-height: 1.6; }
   .ob-said { display: grid; justify-items: end; gap: 8px; }
-  .ob-said p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 82%; padding: 8px 14px; border-radius: 14px; background: var(--rail); font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ob-said p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 82%; padding: 8px 14px; border-radius: 14px; background: var(--rail); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
   .ob-picks { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px; }
-  .ob-pick { min-width: 150px; min-height: 52px; padding: 0 16px; border-radius: var(--r-card, 12px); justify-content: space-between; font-size: 14px; text-decoration: none; }
+  .ob-pick { min-width: 150px; min-height: 52px; padding: 0 16px; border-radius: var(--r-card, 12px); justify-content: space-between; font-size: 15px; text-decoration: none; }
   .ob-pick:not([aria-pressed="true"], [aria-current="true"]) { background: var(--paper); box-shadow: 0 0 0 1px var(--line), var(--lift-1); }
   .ob-pick .mw-choice__label { white-space: normal; text-align: start; }
-  .ob-pick.is-small { min-width: 0; min-height: 44px; }
+  .ob-pick.is-small { min-width: 0; min-height: 44px; font-size: 13px; }
   .ob-pick .mw-choice__label svg { width: 18px; height: 18px; }
+  .ob-pick .mw-choice__check, .ob-pick .mw-choice__check svg { width: 16px; height: 16px; }
+  .ob-pick.is-start .mw-choice__check { display: none; }
   .ob-grow { flex: 1; }
   .ob-compose { display: grid; gap: 8px; padding: 14px 14px 12px 18px; border-radius: 18px; background: var(--paper); box-shadow: 0 0 0 1px var(--line), var(--lift-1); }
   .ob-compose { transition: box-shadow var(--dur-move) var(--ease-quint); }
   .ob-compose:has(textarea:focus) { box-shadow: 0 0 0 1px var(--line-strong), var(--lift-2, var(--lift-1)); }
   .ob-compose[data-dropping] { outline: 2px dashed var(--accent); outline-offset: 2px; }
-  .ob-compose textarea { width: 100%; min-height: 72px; max-height: 32vh; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; line-height: 1.6; resize: none; field-sizing: content; }
+  .ob-compose textarea { width: 100%; min-height: 72px; max-height: 32vh; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; line-height: 1.6; resize: none; }
   /* The keyboard's place is a thin neutral line a step away from the control. A writing field says it with its own card's edge. */
   body.immersive-workbench.arrival-page .arrival[data-screen="onboard"] :is(button, a, summary, input, .ob-token):focus-visible { outline: 1.5px solid color-mix(in srgb, var(--ink) 62%, transparent); outline-offset: 2px; box-shadow: none; }
   body.immersive-workbench.arrival-page .arrival[data-screen="onboard"] .ob-pick:not([aria-pressed="true"], [aria-current="true"]):focus-visible, body.immersive-workbench.arrival-page .arrival[data-screen="onboard"] .ob-pack:focus-visible { box-shadow: 0 0 0 1px var(--line), var(--lift-1); }
@@ -64,18 +66,19 @@ export const ONBOARDING_PART_STYLES = String.raw`
   .ob-side { display: grid; gap: 12px; min-width: 0; }
   .ob-side > h2 { color: var(--muted); font-size: 13px; font-weight: var(--weight-control, 500); }
   .ob-packs { display: grid; gap: 10px; }
+  .ob-packs > .mw-btn { min-height: 44px; border-radius: var(--r-card, 12px); }
   .ob-pack { display: grid; grid-template-columns: 38px minmax(0, 1fr) 16px; align-items: center; gap: 14px; min-height: 68px; padding: 12px 16px; border: 0; border-radius: 14px; background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px var(--line), var(--lift-1); font: inherit; text-align: start; cursor: pointer; }
   .ob-pack:hover { background: var(--surface-soft); }
   .ob-pack > svg { width: 16px; height: 16px; color: var(--faint); }
   .ob-pack__mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--accent-soft); color: var(--accent); }
   .ob-pack__mark svg { width: 18px; height: 18px; }
-  .ob-pack strong { display: block; font-size: 14px; font-weight: var(--weight-title, 600); line-height: 20px; }
+  .ob-pack strong { display: block; font-size: 15px; font-weight: var(--weight-title, 600); line-height: 20px; }
   .ob-pack small { display: block; color: var(--muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
   .ob-folder { width: min(420px, 100%); padding: 18px 20px; border-radius: 16px; background: var(--paper); box-shadow: 0 0 0 1px var(--line), var(--lift-1); }
-  .ob-folder h2 { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; font-size: 14px; font-weight: var(--weight-title, 600); }
+  .ob-folder h2 { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; font-size: 15px; font-weight: var(--weight-title, 600); }
   .ob-folder h2 > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ob-folder small { color: var(--muted); font-size: 12px; font-weight: var(--weight-body, 400); }
-  .ob-folder li { display: flex; align-items: center; gap: 12px; min-height: 40px; border-top: 1px solid var(--line); font-size: 14px; }
+  .ob-folder li { display: flex; align-items: center; gap: 12px; min-height: 40px; border-top: 1px solid var(--line); font-size: 13px; }
   .ob-folder li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .ob-folder li.is-off { color: var(--faint); }
   .ob-folder :is(h2, li) svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
@@ -85,15 +88,13 @@ export const ONBOARDING_PART_STYLES = String.raw`
   .ob-model-card { display: grid; justify-items: start; gap: 8px; width: min(380px, 100%); padding: 26px; border-radius: 16px; background: var(--paper); box-shadow: 0 0 0 1px var(--line), var(--lift-1); }
   .ob-model-card svg { width: 28px; height: 28px; color: var(--accent); }
   .ob-model-card strong { font-size: 20px; font-weight: var(--weight-title, 600); overflow-wrap: anywhere; }
-  .ob-model-card p { color: var(--muted); font-size: 14px; line-height: 1.6; }
+  .ob-model-card p { color: var(--muted); font-size: 13px; line-height: 1.6; }
   .ob-questions { display: grid; gap: 22px; }
   .ob-questions h2 { margin-bottom: 10px; font-size: 15px; font-weight: var(--weight-title, 600); }
-  .ob-own { max-width: 360px; margin-top: 10px; }
+  .ob-own { max-width: 360px; min-height: 44px; margin-top: 10px; padding-inline: 14px; border-radius: var(--r-card, 12px); }
+  body.immersive-workbench.arrival-page .arrival[data-screen="onboard"] .ob-own:is(:focus, :focus-visible) { border-color: var(--line-strong); outline: none; box-shadow: var(--lift-1); }
   .ob-reply { font-size: 15px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .ob-dots { display: inline-flex; gap: 4px; margin-left: 8px; vertical-align: middle; }
-  .ob-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--faint); animation: ob-dot .9s ease-in-out infinite alternate; }
-  .ob-dots i:nth-child(2) { animation-delay: .2s; } .ob-dots i:nth-child(3) { animation-delay: .4s; }
-  @keyframes ob-dot { to { opacity: .3; } }
+  .ob-spoken > h1 > .mw-spinner { margin-left: 10px; vertical-align: middle; }
   .ob-plan { padding: 16px 20px; border-radius: 16px; background: var(--paper); box-shadow: 0 0 0 1px var(--line), var(--lift-1); font-size: 15px; line-height: 1.95; overflow-wrap: anywhere; }
   .ob-plan p + p { margin-top: 2px; }
   .ob-plan .ob-chip { vertical-align: middle; }
@@ -120,9 +121,10 @@ export const ONBOARDING_PART_STYLES = String.raw`
   .ob-mini { position: relative; } .onboard .ob-mini { width: min(420px, 100%); }
   .ob-mini :is(.ob-mini-tabs, .ob-mini-row, .ob-mini-roles, .ob-mini-composer) { transition: opacity var(--dur-arrive, 420ms) var(--ease-quint); } .ob-mini .is-dim { opacity: .28; }
   .ob-mini-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; } .ob-mini-tabs span { max-width: 100%; padding: 2px 8px; border-radius: 7px; background: var(--rail); font-size: 11px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ob-mini-tabs b { width: 32px; height: 6px; border-radius: 3px; background: var(--line-strong); } .ob-mini-tabs b:first-child { width: 62px; background: var(--ink); opacity: .55; }
   .ob-mini-name { display: block; margin-bottom: 6px; font-size: 17px; font-weight: var(--weight-title, 600); letter-spacing: -.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ob-mini-roles { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 12px 0; color: var(--muted); font-size: 12px; } .ob-mini-roles span { display: inline-flex; align-items: center; gap: 5px; } .ob-mini-roles svg { width: 13px; height: 13px; }
-  .ob-mini-composer small { overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+  .ob-mini-composer small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
   .ob-mini-done { position: absolute; right: -10px; top: -10px; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--action); color: var(--action-ink); box-shadow: var(--lift-1); } .ob-mini-done svg { width: 18px; height: 18px; }
 `;
 
@@ -273,7 +275,7 @@ export const ARRIVAL_STYLES = String.raw`
   .ob-greeting span { display: block; margin-top: 16px; color: var(--muted); font-size: 12px; letter-spacing: .03em; }
 
   /* ───────── New project: every step is a Welcome step ───────── */
-  .welcome.onboard { --ob-edge: clamp(28px, 5.4vw, 84px); grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); column-gap: clamp(32px, 4.6vw, 72px); padding-inline: max(var(--ob-edge), (100% - 1180px) / 2); }
+  .welcome.onboard { grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); column-gap: clamp(32px, 4.6vw, 72px); }
   .ob-left { align-self: stretch; min-height: 0; overflow: auto; display: flex; flex-direction: column; justify-content: safe center; gap: 22px; margin-inline: -6px; padding: 40px 6px; }
   .onboard .welcome-scene { min-height: 0; padding: 40px 2px; }
   .ob-right { display: grid; justify-items: stretch; width: calc(100% + 12px); max-height: 100%; overflow: auto; margin: 0 -6px; padding: 6px; }
@@ -329,17 +331,34 @@ export const ARRIVAL_STYLES = String.raw`
   /* ───────── The round (118-2): the Assistant speaks on the left, what it makes of the answers is on the right ───────── */
   .arrival-skip__short { display: none; }
   .arrival .arrival-skip { min-height: 36px; padding-inline: 14px; }
-  .welcome.onboard.is-single { grid-template-columns: minmax(0, 1fr); }
-  .is-single .ob-left { width: min(100%, 820px); margin-inline: auto; }
+  /* The guide is one whole window (118-1): nothing frames a step, and the name, the way past it, the words and the buttons keep to the same two edges. */
+  body[data-onboarding-mode] { --guide-edge: max(clamp(28px, 5.4vw, 84px), (100vw - 1180px) / 2); --arrival-titlebar-h: 76px; --dock-min: 104px; }
+  body[data-onboarding-mode] .arrival { isolation: isolate; background: var(--paper); }
+  body[data-onboarding-mode] .arrival::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(ellipse 65% 74% at 0% 4%, var(--accent-soft), transparent 100%), radial-gradient(ellipse 65% 78% at 100% 100%, var(--wash), transparent 100%); }
+  body[data-onboarding-mode] .opening-glow, body[data-onboarding-mode] .welcome::before { display: none; }
+  body[data-onboarding-mode] .stage-single { padding: 0; }
+  body[data-onboarding-mode] .stage-sheet { border-radius: 0; background: none; box-shadow: none; }
+  body[data-onboarding-mode] :is(.arrival-titlebar, .arrival-bar, .opening, .welcome) { padding-inline: var(--guide-edge); }
+  html[data-native-desktop="true"] body[data-onboarding-mode] .arrival-titlebar { padding-left: max(var(--desktop-window-safe-inline-start, 88px), var(--guide-edge)); }
+  body[data-onboarding-mode] .welcome:not(.onboard) .welcome-q { padding-inline: 0; }
+  @media (min-width: 901px) {
+    body[data-onboarding-mode] .arrival-bar { align-items: center; padding-block: 0 14px; }
+    body[data-onboarding-mode] .arrival-bar .mw-btn--lg { min-height: 50px; padding-inline: 20px; border-radius: var(--r-card, 12px); font-size: 15px; }
+    body[data-onboarding-mode] .arrival-bar .bar-start:not(:empty) { gap: 12px; min-height: 54px; padding-inline: 14px; border-radius: 16px; background: color-mix(in srgb, var(--ink) 5%, var(--paper)); box-shadow: inset 0 0 0 1px var(--line); }
+    body[data-onboarding-mode] .arrival-bar .arrival-back { min-height: 38px; padding-inline: 10px; border-color: transparent; background: none; box-shadow: none; }
+    body[data-onboarding-mode] .arrival-bar .arrival-back svg { display: none; }
+  }
   .is-deco .ob-right { justify-items: center; overflow: visible; }
   ${ONBOARDING_PART_STYLES}
 
   /* ───────── The hand-off between screens: a quiet stage while the next one is made ───────── */
+  @media (max-width: 1180px) { .ob-spoken > h1 { font-size: 24px; } }
   @media (max-width: 980px) {
     .welcome { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; align-content: center; }
     .welcome-scene { display: none; }
     /* The step's card goes under the question; the sheet scrolls as one. */
-    .welcome.onboard { display: block; overflow: auto; padding-inline: clamp(24px, 6vw, 72px); }
+    body[data-onboarding-mode] { --guide-edge: clamp(24px, 6vw, 72px); }
+    .welcome.onboard { display: block; overflow: auto; }
     .welcome.onboard .ob-left { overflow: visible; min-height: 0; padding-block: 28px 20px; }
     .onboard .welcome-scene { display: block; padding: 0 2px 32px; }
     .onboard .welcome-scene.is-deco { display: none; }
@@ -393,7 +412,7 @@ export const ARRIVAL_STYLES = String.raw`
     .arrival-titlebar { padding-left: 14px; }
     /* The right side's 44px glyphs share the row with the brand (07-S1): the brand keeps its mark, the name gives way. */
     .arrival:not([data-screen="welcome"]) .arrival-brand > .mw-wordmark { display: none; }
-    .welcome-q { padding-inline: 28px; } .welcome.onboard { padding-inline: 20px; } .onboard .ob-left { padding-inline: 2px; }
+    body[data-onboarding-mode] { --guide-edge: 20px; --arrival-titlebar-h: 56px; } .onboard .ob-left { padding-inline: 2px; }
     .welcome-q h1 { font-size: 24px; }
     .arrival-skip [data-slot="button-label"], .ob-hint { display: none; } .arrival-skip .arrival-skip__short { display: inline; }
     .ob-pick { flex: 1 1 140px; }

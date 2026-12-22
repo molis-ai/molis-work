@@ -76,7 +76,7 @@ export function askView(host: AskHost, pausedFolder: Source | null): Step {
   const browser = selection.source("browser"), wish = journey.wish ?? "", tidy = page.tidy, existing = selection.existing();
   const heading = tidy ? say("workbench.arrange.ask.tidy", { name }) : existing ? say("workbench.arrange.ask.add", { name }) : document.body.dataset.onboardingMode === "first_run" ? say("workbench.arrange.ask.first") : say("workbench.arrange.ask.new");
   const ready = Boolean(wish.trim()) || brought.some(sources.ready);
-  const compose = `<div class="ob-compose" data-ob-drop><textarea id="ob-wish" rows="3" aria-label="${esc(heading)}" placeholder="${esc(say(tidy ? "workbench.arrange.ask.tidy-example" : "workbench.arrange.ask.example"))}">${esc(wish)}</textarea>${
+  const compose = `<div class="ob-compose" data-ob-drop><textarea data-fit id="ob-wish" rows="3" aria-label="${esc(heading)}" placeholder="${esc(say(tidy ? "workbench.arrange.ask.tidy-example" : "workbench.arrange.ask.example"))}">${esc(wish)}</textarea>${
     brought.length ? `<div class="ob-brought">${brought.map(source => broughtChip(host, source)).join("")}</div>` : ""}<div class="ob-compose__foot">${
     tidy ? "" : `<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-slot="button" aria-label="${esc(say("workbench.arrange.bring"))}" title="${esc(say("workbench.arrange.bring"))}"${Object.entries(opens("ob-sources")).map(([key, value]) => value === true ? " " + key : ` ${key}="${value}"`).join("")}>${glyph("plus")}</button>${
       brought.length ? "" : `<span class="ob-quiet ob-hint">${esc(say("workbench.arrange.ask.hint"))}</span>`}`}<span class="ob-grow"></span>${
@@ -86,7 +86,7 @@ export function askView(host: AskHost, pausedFolder: Source | null): Step {
     btn({ label: say("workbench.arrange.source.mail-skip"), size: "sm", attrs: { "data-action": "skip-auth" } })}</div>` : "";
   const resume = selection.config.resume && selection.config.resume.id !== journey.id && !wish && !brought.length ? `<p class="ob-resume">${glyph("history")}<span>${esc(selection.config.resume.title
     ? say("workbench.arrange.resume-named", { title: selection.config.resume.title }) : say("workbench.arrange.resume"))}</span>${btn({ variant: "link", size: "sm", label: say("workbench.arrange.resume-go"), attrs: { "data-action": "resume" } })}</p>` : "";
-  const quick = tidy ? picks(heading, [say("workbench.arrange.tidy.finish"), say("workbench.arrange.tidy.next"), say("workbench.arrange.tidy.slim")].map(words => pick({ label: words, on: false, small: true, attrs: { "data-wish": words } }))) : "";
+  const quick = tidy ? picks(heading, [say("workbench.arrange.tidy.finish"), say("workbench.arrange.tidy.next"), say("workbench.arrange.tidy.slim")].map(words => pick({ label: words, on: false, small: true, start: true, attrs: { "data-wish": words } }))) : "";
   const left = spoken(esc(heading), tidy ? say("workbench.arrange.ask.tidy-sub") : "", compose + quick + side + counting(host, pausedFolder) + pending + errorLine(page.error ? failureText(page.error) : "") + resume)
     + (tidy ? "" : sourceMenu(host) + (native ? "" : picker("directory")) + picker("files") + picker("chat"));
   return { id: "ask", view: tidy ? "tidy" : "ask", left, right: tidy ? stateCard(host.space()) : packList(host), back: document.body.dataset.onboardingMode === "first_run" && !existing };

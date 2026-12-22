@@ -73,7 +73,7 @@ export function talkView(host: TalkHost): Step {
     left: before + spoken(esc(say("workbench.arrange.talk.failed")), round.stop_reason || say("workbench.arrange.talk.kept")), actions: packs + again };
   // The Assistant answered without a plan: what it said stands, and the person goes on in their own words.
   return { id: "talk", view: "reply", back: true, left: before + spoken(esc(say("workbench.arrange.talk.replied")), "", `<p class="ob-reply">${esc(replyText(round))}</p>
-    <div class="ob-compose"><textarea id="ob-more" rows="2" aria-label="${esc(say("workbench.arrange.talk.more"))}" placeholder="${esc(say("workbench.arrange.talk.more"))}"></textarea><div class="ob-compose__foot"><span class="ob-grow"></span>${primary(say("workbench.arrange.talk.send"), "say-more")}</div></div>`) };
+    <div class="ob-compose"><textarea data-fit id="ob-more" rows="2" aria-label="${esc(say("workbench.arrange.talk.more"))}" placeholder="${esc(say("workbench.arrange.talk.more"))}"></textarea><div class="ob-compose__foot"><span class="ob-grow"></span>${primary(say("workbench.arrange.talk.send"), "say-more")}</div></div>`) };
 }
 
 /** Beside the questions: the ready-made scenes, for whoever meant something else. */

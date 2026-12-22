@@ -18,9 +18,9 @@ export const btn = (o: Control) =>
   `<button type="button" class="mw-btn mw-btn--${o.variant ?? "secondary"}${o.size ? " mw-btn--" + o.size : ""}${o.cls ? " " + o.cls : ""}" data-slot="button"${o.disabled ? " disabled" : ""}${attrs(o.attrs)}>${
     o.icon ? glyph(o.icon) : ""}<span data-slot="button-label">${esc(o.label)}</span>${o.key ? `<kbd class="mw-btn__key" aria-hidden="true">${esc(o.key)}</kbd>` : ""}</button>`;
 
-/** One option of a question. `on` says it is chosen; several can be when the question allows it. */
-export const pick = (o: { label: string; on: boolean; icon?: string; small?: boolean; attrs: Attributes }) =>
-  `<button type="button" class="mw-choice ob-pick${o.small ? " is-small" : ""}" data-slot="choice" aria-pressed="${o.on}"${attrs(o.attrs)}><span class="mw-choice__label">${
+/** One option of a question. `on` says it is chosen; several can be when the question allows it. A `start` is no choice: pressing it goes on. */
+export const pick = (o: { label: string; on: boolean; icon?: string; small?: boolean; start?: boolean; attrs: Attributes }) =>
+  `<button type="button" class="mw-choice ob-pick${o.small ? " is-small" : ""}${o.start ? " is-start" : ""}" data-slot="choice" aria-pressed="${o.on}"${attrs(o.attrs)}><span class="mw-choice__label">${
     o.icon ? glyph(o.icon) : ""}${esc(o.label)}</span><span class="mw-choice__check" aria-hidden="true">${glyph("check")}</span></button>`;
 export const picks = (label: string, items: readonly string[]) => `<div class="ob-picks" role="group" aria-label="${esc(label)}">${items.join("")}</div>`;
 
@@ -54,7 +54,7 @@ export const opens = (id: string, haspopup = "menu"): Attributes => ({ id: id + 
 /** Every step is the Assistant speaking: who, one sentence in large type, a quieter line, then what the person can do about it. */
 export const spokenBy = (who: string, heading: string, sub = "", body = "") =>
   `<div class="ob-spoken"><div class="ob-who">${glyph("sparkles")}<span>${esc(who)}</span></div><h1 id="ob-title" tabindex="-1">${heading}</h1>${sub ? `<p class="ob-sub">${esc(sub)}</p>` : ""}${body}</div>`;
-export const thinking = '<span class="ob-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
+export const thinking = icons.running;
 /** What the person said before this step, in their own words. */
 export const saidBefore = (items: readonly string[]) => items.length ? `<div class="ob-said">${items.map(item => `<p>${item}</p>`).join("")}</div>` : "";
 export const errorLine = (text: string) => text ? `<p class="cx-error" role="alert">${esc(text)}</p>` : "";
@@ -65,7 +65,7 @@ export function miniWorkbench(o: { tabs?: readonly string[]; title?: string; row
   const dim = (part: number) => o.lit === undefined || o.lit >= part ? "" : " is-dim";
   const rows = o.rows ?? [{ icon: "target" }, { icon: "rss" }, { icon: "note" }];
   return `<div class="ob-mini${o.ready ? " is-ready" : ""}" aria-hidden="true"><div class="ob-mini-surface">${
-    o.tabs?.length ? `<div class="ob-mini-tabs${dim(1)}">${o.tabs.map(tab => `<span>${esc(tab)}</span>`).join("")}</div>` : ""}${
+    o.tabs?.length ? `<div class="ob-mini-tabs${dim(1)}">${o.tabs.map(tab => `<span>${esc(tab)}</span>`).join("")}</div>` : o.title ? "" : '<div class="ob-mini-tabs"><b></b><b></b><b></b></div>'}${
     o.title ? `<strong class="ob-mini-name">${esc(o.title)}</strong>` : '<b class="ob-mini-title"></b>'}${
     rows.map(({ icon, text }, at) => `<div class="ob-mini-row${dim(3)}"><i>${glyph(icon)}</i><span>${text ? `<em>${esc(text)}</em>` : `<b style="width:${[62, 48, 70][at % 3]}%"></b><s style="width:${[40, 58, 36][at % 3]}%"></s>`}</span></div>`).join("")}${
     o.roles?.length ? `<div class="ob-mini-roles${dim(2)}">${o.roles.map(role => `<span>${glyph("user")}${esc(role)}</span>`).join("")}</div>` : ""

@@ -17,28 +17,17 @@ import { isDirectHuman, type UnifiedPermissionService } from "@molis-ai/molis-wo
 import { connectorRequestServiceFrom } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { MATERIALS_PROVIDER_ID, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { importedFileOf, isLibraryKeptVersion } from "@molis-ai/molis-work-module-artifacts";
 import { canonicalJsonText, createExecutionLifetime, isRecord, pageCaller, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
-import type { AssetReaderPorts } from "../version-bodies.js";
-import { integrationRegistryFor } from "../integration-registry.js";
 import { attachmentInfo, keepServiceMaterial, readConversationAttachment } from "@molis-ai/molis-work-service-materials";
-import { onHomePermissionRevoked } from "../permission-host.js";
-import { setOffByPluginPage } from "../plugin-callers.js";
-import type { ProjectVersionStores } from "../project-version-stores.js";
-import { pinnedFile } from "../system-materials-actions.js";
-import { libraryBodyJsonNow, openLibraryOriginal } from "../version-bodies.js";
-import { actionAccountRequest, matchesDeliveryPath } from "./access.js";
+import { matchesDeliveryPath } from "./access-transport.js";
+import { actionAccountRequest } from "./access.js";
+import { connectorHost } from "./connector-host.js";
 import { CONNECTOR_RECORDS_READ_CAPABILITY_ID } from "./directory.js";
-import { apiOAuthContext, gatewayUrl } from "./oauth.js";
-import {
-  connectionAccess,
-  connectionSettingsPath,
-  connectorBindingUseId,
-  lastConnectorCheck,
-  pluginBindingScope,
-  shownState,
-  withConnectorConnections,
-} from "./store.js";
+import { gatewayUrl } from "./oauth-declarations.js";
+import { apiOAuthContext } from "./oauth-refresh.js";
+import { pluginBindingScope } from "./store-connections.js";
+import { connectionAccess, connectorBindingUseId, lastConnectorCheck, withConnectorConnections } from "./store-lifecycle.js";
+import { connectionSettingsPath, shownState } from "./store.js";
 
 // ---------------------------------------------------------------------------
 // Selected upload & material owner resolution (merged from action-files.ts)
@@ -58,12 +47,31 @@ function inlineUpload(name: string, data: Buffer, current: () => void) {
   return { name, bytes: data.length, sha256: createHash("sha256").update(data).digest("hex"), current, async read() { return data; } };
 }
 
+/** Which saved file a delivery names: a version of the project's, or one file of that version. */
+export interface SavedFileRequest {
+  readonly project_id: string;
+  readonly reference: ArtifactReference;
+  /** The file inside a workspace version; `null` for the version itself. */
+  readonly workspace_file: string | null;
+  /** A file a plugin holds for one run, not one of the 成果库. */
+  readonly snapshot: boolean;
+}
+
+/** A saved file as the project's owner reads it for this caller. `current` says whether it is still the version that was read. */
+export type SavedFile = { readonly name: string; current(): boolean } & (
+  | { readonly data: Buffer }
+  | { readonly bytes: number; readonly sha256: string; read(signal: AbortSignal): Promise<Buffer> }
+);
+
+/** The files kept in the caller's open project, read under this caller's own rights; nothing when it may not be read or is not there. */
+export type SavedFiles = (caller: ActionCallContext, request: SavedFileRequest) => SavedFile | undefined;
+
 /**
  * Resolve only a held, immutable file. The worker has neither the bytes nor a path it can open. An imported 成果's file is read as any read of
  * that version is, for this caller (C-11): its body at once, for the card the person reviews, and an original over the inline size when sent.
  */
 export function selectedUpload(home: string, caller: ActionCallContext, direct: boolean, input: unknown,
-  stores: () => ProjectVersionStores | undefined, permissions: AssetReaderPorts["permissions"]) {
+  files: SavedFiles) {
   if (!isRecord(input)) denied();
   const selected = caller.selected_files?.refs;
   const material = "subject" in input ? structuredClone(input) as unknown as MaterialRef : undefined;
@@ -97,35 +105,11 @@ export function selectedUpload(home: string, caller: ActionCallContext, direct: 
     !caller.permissions.includes("artifact:read") && !caller.permissions.includes("artifacts:read")) denied();
   const artifact = !material || material.subject?.kind === ARTIFACT_SUBJECT_KIND;
   if (artifact ? material && (snapshot || material.subject.id !== reference.version_uuid) : material.subject?.kind !== WORKSPACE_FILE_SUBJECT_KIND) denied();
-  const version = () => {
-    const store = stores();
-    const saved = snapshot ? undefined : store?.artifacts.query.getArtifactVersion(project, reference);
-    const record = snapshot ? store?.processItems.query.getArtifactVersion(project, reference) : saved;
-    if (!record || record.project_id !== project) denied();
-    return { record, saved };
-  };
-  const { record, saved } = version();
-  const { content, selection } = pinnedFile(caller, record, artifact ? null : material.subject.id, snapshot);
-  const current = () => {
-    const { record: now } = version();
-    if (now.content_digest !== record.content_digest || now.availability !== "available" || now.lifecycle_state !== "active") denied();
-  };
-  if (selection) denied();
-  if (content) return inlineUpload(content.path.at(-1)!, Buffer.from(content.text), current);
-  if (!artifact || saved?.origin.kind !== "imported" || saved.availability !== "available") denied();
-  // The body is in the row, or one the 成果库 keeps itself (batch 111-3b), read at once for the card the person reviews.
-  const reader = { homeDirectory: home, permissions }, kept = isLibraryKeptVersion(saved);
-  const file = importedFileOf(kept ? { ...saved, payload: libraryBodyJsonNow(reader, caller, saved) as typeof saved.payload } : saved);
+  const file = files(caller, { project_id: project, reference, workspace_file: artifact ? null : material.subject.id, snapshot });
   if (!file) denied();
-  const { filename, mime, stored } = file;
-  if (!stored) return inlineUpload(filename, file.bytes, current);
-  // Only a body the 成果库 keeps itself names an original kept beside it.
-  if (!kept) denied();
-  return { name: filename, bytes: stored.size_bytes, sha256: stored.sha256, current,
-    async read(signal: AbortSignal) {
-      // The asset is checked to be the original the body names before it is opened, and its bytes against that digest as they are read.
-      return Buffer.from(await openLibraryOriginal(reader, { ...caller, signal }, saved, { mime, ...stored }).bytes());
-    } };
+  const current = () => { if (!file.current()) denied(); };
+  return "data" in file ? inlineUpload(file.name, file.data, current)
+    : { name: file.name, bytes: file.bytes, sha256: file.sha256, current, read: (signal: AbortSignal) => file.read(signal) };
 }
 
 type SelectedUpload = ReturnType<typeof selectedUpload>;
@@ -147,7 +131,7 @@ function refuse(reason: keyof typeof serviceAccountErrors, service: string, deta
 type Permissions = Pick<UnifiedPermissionService, "check"> | undefined;
 
 function candidates(home: string, caller: ActionCallContext, use: ActionAccount, permissions: Permissions, selected?: string) {
-  const service = integrationRegistryFor(home).connectionService(use.service_id);
+  const service = connectorHost().integrations.of(home).connectionService(use.service_id);
   const profile = service && connectorRequestServiceFrom(service.declaration);
   if (!service || !profile) refuse("account_unavailable", use.service_id);
   const rows = withConnectorConnections(home, (store, readProtocol) => {
@@ -366,14 +350,14 @@ async function encodeActionUpload(
 }
 
 export function resolveActionAccount(home: string, caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown, permissions: Permissions,
-  stores: () => ProjectVersionStores | undefined): ActionInputAuthority {
+  files: SavedFiles): ActionInputAuthority {
   const use = definition.action.account!, id = use.service_id;
   const { account, ...fields } = input as Record<string, unknown>;
   if (account !== undefined && typeof account !== "string") refuse("account_unavailable", id);
   const resolve = () => selectActionCandidate(home, caller, use, provider, permissions, account);
   const first = resolve();
   const { row, service, origin } = first;
-  const direct = caller.audience === "user" && isDirectHuman(caller) && !setOffByPluginPage(caller);
+  const direct = caller.audience === "user" && isDirectHuman(caller) && !connectorHost().setOffByPluginPage(caller);
   const { send, post } = use;
   const { cursor, ...query } = fields;
   const current_action = { capability_id: definition.capability_id, provider_id: provider.provider_id };
@@ -384,7 +368,7 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
   const nextPath = jsonPost?.cursor_path && position() ? jsonPost.cursor_path : undefined;
   const path = send?.path ?? nextPath ?? post?.path;
   const target = path ? actionTarget(path, fields, origin, id) : undefined;
-  const file = send?.upload && selectedUpload(home, caller, direct, fields[send.upload.field], stores, () => permissions);
+  const file = send?.upload && selectedUpload(home, caller, direct, fields[send.upload.field], files);
   if (target && send?.upload && file) {
     delete target.content[send.upload.field];
     const part = send.upload.metadata_part;
@@ -441,7 +425,7 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
         caller.reviewed_account(execution.current_action!, input, selection);
       }
       const current = () => execution.assert_authority_current!();
-      lifetime = createExecutionLifetime({ signal: execution.execution_signal, watch: { check: current, subscribe: changed => onHomePermissionRevoked(home, changed) } });
+      lifetime = createExecutionLifetime({ signal: execution.execution_signal, watch: { check: current, subscribe: changed => connectorHost().onPermissionRevoked(home, changed) } });
       const control = { signal: lifetime.signal, current, beforeEffect: execution.beforeEffect };
       return {
         cursor: { read() { current(); return position(); }, next(value) { current(); return page.encode(value); } },

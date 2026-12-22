@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
+import { withConnectorConnections } from '@molis-ai/molis-work-service-connectors';
 import { createPagesPlugin, runPagesAi } from '@molis-ai/molis-work-plugin-pages';
 import { readRecords } from '@molis-ai/molis-work-service-observation';
 import { ensureStorageSpace, releaseHeldHomeSqlite, resetSecretStoreCache } from '@molis-ai/molis-work-storage';

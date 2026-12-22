@@ -11,8 +11,9 @@ import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ConnectorCallObservation } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { ASSISTANT_STORE_NAME, AssistantStore, assistantConnectionCheckers, connectorManagementActions, connectorRecordActions, createPluginConnectionsPort, pluginSlotScope, raiseConnectionNotice,
-  homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, assistantConnectionCheckers, AssistantStore, homeIntegrationRegistry, raiseConnectionNotice } from "@molis-ai/molis-work-app-local-host";
+import { connectorManagementActions, connectorRecordActions, createPluginConnectionsPort, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { pluginSlotScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { runInPluginAction, type PluginConnectionDispatch } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { startService } from "./fixtures/integration-plugins.js";

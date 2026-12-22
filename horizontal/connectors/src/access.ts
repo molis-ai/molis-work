@@ -6,30 +6,25 @@ import { type ConnectorCallControl, type ConnectorConnectionRecord, type Connect
 import { type PluginConnectionTarget, type PluginConnectionsPort, type SourceAccountPort, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
-import { type IntegrationRegistry, declaredRequestService, homeIntegrationRegistry } from "../integration-registry.js";
-import { onHomePermissionRevoked } from "../permission-host.js";
 import { DOCUMENT_RESPONSE_BYTES, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { assertProviderEvents, bindingOf } from "./access-sources.js";
 import {
-  type AccountAction, type PluginConnectionsPortOptions, type ReaderTarget, type SourceAccountCall, type UsableConnection,
-  attachTokenPartsHeader, checkAccountRead, createDeclaredSourceAccountClient, exchangeCredential, followWithin, pluginRequestErrors,
-  queryCredential, reachable, refuseCredentialHeaders, requireAccountGrant, resolveApiConnection, sendOnce, sendThrough, targetScope, usableConnection,
+  type AccountAction, attachTokenPartsHeader, checkAccountRead, createDeclaredSourceAccountClient, exchangeCredential, followWithin,
+  type PluginConnectionsPortOptions, pluginRequestErrors, queryCredential, reachable, type ReaderTarget, refuseCredentialHeaders,
+  requireAccountGrant, resolveApiConnection, sendOnce, sendThrough, type SourceAccountCall, targetScope, type UsableConnection, usableConnection,
 } from "./access-transport.js";
 import { accountText, inspectCliConnection } from "./cli.js";
-import { type StoredMcpConfiguration, closeProjectMcpSessions, inspectMcpConnection } from "./mcp-transport.js";
-import { ApiOAuthError, apiOAuthConnectionId, connectionTenantOrigin, connectorAccountControl, credentialHeader, gatewayUrl, readApiOAuthAccount, serviceTenant, tokenParts } from "./oauth.js";
+import { connectorHost, type ConnectorIntegrations, declaredRequestService } from "./connector-host.js";
+import type { StoredMcpConfiguration } from "./mcp-pool.js";
+import { closeProjectMcpSessions, inspectMcpConnection } from "./mcp-transport.js";
+import { connectorAccountControl } from "./oauth-authorization.js";
+import { connectionTenantOrigin, credentialHeader, gatewayUrl, serviceTenant, tokenParts } from "./oauth-declarations.js";
+import { ApiOAuthError, readApiOAuthAccount } from "./oauth-refresh.js";
 import type { ConnectorMcpDirectory } from "./outbound-mcp.js";
-import { hasConnectorsStore, lastConnectorCheck, refreshRefused, rememberConnectorCheck, shownState, withConnectorConnections, withConnectorProtocols, withConnectorRequest } from "./store.js";
-
-export {
-  type PluginConnectionsPortOptions, type SourceAccountCall, matchesDeliveryPath, pluginRequestErrors, pluginSlotScope,
-  resolveApiConnection, sourceAccountRequests, targetScope,
-} from "./access-transport.js";
-export {
-  type ConnectorSourcePortOptions, accountSources, assertProviderEvents, connectorReadyChecker, connectorSourcePullErrors,
-  listConnectorConnectionViews, readConnectorConnectionView, runWebSearch, setWebSearchDefault, sourceAccountClientFor,
-  supportsAccountSource, webSearchErrors, webSearchSettings,
-} from "./access-sources.js";
+import {
+  apiOAuthConnectionId, hasConnectorsStore, lastConnectorCheck, withConnectorConnections, withConnectorProtocols, withConnectorRequest,
+} from "./store-lifecycle.js";
+import { refreshRefused, rememberConnectorCheck, shownState } from "./store.js";
 
 /** The service, not the connection, said no for now: a check that ends this way is remembered with when to look again. */
 export const connectorCheckErrors = defineErrorCodes("connector.check", { rate_limited: "rate_limited" });
@@ -126,7 +121,7 @@ export function createPluginConnectionsPort(home: string, options: PluginConnect
       return sendThrough(home, { service_id: target.service_id }, service, connection, dispatch, what, options);
     },
     describe(target) {
-      if (target.service_kind === "source") return homeIntegrationRegistry(home).then(registry =>
+      if (target.service_kind === "source") return connectorHost().integrations.running(home).then(registry =>
         registry.hasSource(target.service_id) ? describeBinding(home, target, options) : { bound: false });
       return describeBinding(home, target, options);
     },
@@ -151,7 +146,7 @@ export function actionAccountRequest(home: string, service: PluginConnectionServ
 }
 
 /** Hold the same provider through the caller's last wait before writing a check or an observation. */
-export function accountProviderGuard(registry: IntegrationRegistry, connection: ConnectorConnectionRecord, preview = false) {
+export function accountProviderGuard(registry: ConnectorIntegrations, connection: ConnectorConnectionRecord, preview = false) {
   const { service_id: id, auth_method: method } = connection;
   const reader = method === "cli" || method === "token" && registry.connectionService(id)?.declaration.account_reader
     ? registry.accountProvider(id) : undefined;
@@ -185,7 +180,7 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
   const pinned = target.kind === "candidate" ? connectionTenantOrigin(id, { token: target.token }, home)
     : withConnectorConnections(home, store => store.targetOrigin(connection!.connection_id), "required");
   const current = () => { lifetime.assertActive(); caller.current(); if ("granted" in scope) requireAccountGrant(scope); };
-  const lifetime = createExecutionLifetime({ signal: caller.signal, watch: { check: current, subscribe: changed => onHomePermissionRevoked(home, changed) } });
+  const lifetime = createExecutionLifetime({ signal: caller.signal, watch: { check: current, subscribe: changed => connectorHost().onPermissionRevoked(home, changed) } });
   const control = { signal: lifetime.signal, current, beforeEffect: async () => { current(); await caller.beforeEffect(); current(); } };
   const port: SourceAccountPort = {
     describe: () => ({ bound: true, ...(pinned ? { origin: pinned } : {}),
@@ -272,7 +267,7 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
 }
 
 export async function readPluginIdentity(home: string, service: string, target: AccountTarget, control: ConnectorCallControl): Promise<AccountIdentity | null> {
-  const registry = await homeIntegrationRegistry(home);
+  const registry = await connectorHost().integrations.running(home);
   const declaration = registry.connectionService(service)?.declaration;
   if (!declaration?.account_reader) return null;
   const scope = registry.accountProvider(service);
@@ -295,7 +290,7 @@ export async function readPluginIdentity(home: string, service: string, target: 
 }
 
 async function previewRead(home: string, connection: ConnectorConnectionRecord, control: ConnectorCallControl): Promise<{ record_count?: number; items?: unknown[] }> {
-  const registry = await homeIntegrationRegistry(home);
+  const registry = await connectorHost().integrations.running(home);
   const service = connection.service_id, source = registry.accountSource(service);
   if (!source) return {};
   const scope = registry.sourceAccount(source.integration_id)!;
@@ -418,7 +413,7 @@ export async function checkConnectorConnection(home: string, id: string, remembe
   // when it fails for another reason; it answers that the account needs logging in again.
   if (row.auth_method === "oauth" && refreshRefused(home, row)) throw new ApiOAuthError("Account sign-in has expired", { key: "workbench.connectors.error.login-expired" }, row.service_id, true);
   const signal = control.signal;
-  const provider = row.auth_method === "token" || row.auth_method === "cli" ? accountProviderGuard(await homeIntegrationRegistry(home), row) : undefined;
+  const provider = row.auth_method === "token" || row.auth_method === "cli" ? accountProviderGuard(await connectorHost().integrations.running(home), row) : undefined;
   const current = () => { requireSynchronous(control.assertCurrent?.()); signal?.throwIfAborted(); provider?.(); };
   current();
   let result: Awaited<ReturnType<typeof inspectMcpConnection | typeof inspectCliConnection | typeof inspectApiConnection>>;

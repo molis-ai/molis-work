@@ -9,43 +9,16 @@ import { actionErrorKind, controlledConnectorFetch } from "@molis-ai/molis-work-
 import { isDeclaredOAuth } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { assertSecretStoreWritable } from "@molis-ai/molis-work-storage";
 import { untilAborted } from "@molis-ai/molis-work-host-base";
-import { builtinIntegrationDeclarations, type OAuthServiceOwner, homeIntegrationRegistry, syncIntegrationRegistry } from "../integration-registry.js";
+import { connectorHost, type OAuthReturn, type OAuthServiceOwner } from "./connector-host.js";
+import { assertConnectorAuthorizationPending, connectionAuthorization, type OAuthCallback, submitConnectorActivation } from "./oauth-authorization.js";
 import {
-  type OAuthCallback,
-  type OAuthReturn,
-  assertConnectorAuthorizationPending,
-  connectionAuthorization,
-  finishOAuthReturn,
-  submitConnectorActivation,
-} from "./oauth-authorization.js";
-import {
-  type OAuthNetwork,
-  type OAuthRequestDescription,
-  type OAuthRequestScope,
-  type OAuthResolvedSettings,
-  type OAuthSendChecks,
-  oauthAccount,
-  oauthAccountRequest,
-  oauthAuthorizationContext,
-  oauthContextValue,
-  oauthEndpointFingerprint,
-  oauthExpiry,
-  oauthKept,
-  oauthTokenRequest,
-  publicOAuthFetch,
-  resolveOAuthSettings,
-  scopeNames,
+  oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthContextValue, oauthEndpointFingerprint, oauthExpiry, oauthKept,
+  type OAuthNetwork, type OAuthRequestDescription, type OAuthRequestScope, type OAuthResolvedSettings, type OAuthSendChecks, oauthTokenRequest,
+  publicOAuthFetch, resolveOAuthSettings, scopeNames,
 } from "./oauth-declarations.js";
-import {
-  type ConnectorProtocolConfiguration,
-  connectorProtocolSecrets,
-  createSerializedQueue,
-  rememberVerifiedAccount,
-  tokenEndpointRefused,
-  withConnectorConnections,
-  withConnectorProtocols,
-  withConnectorRequest,
-} from "./store.js";
+import type { ConnectorProtocolConfiguration } from "./store-connections.js";
+import { connectorProtocolSecrets, createSerializedQueue, withConnectorConnections, withConnectorProtocols, withConnectorRequest } from "./store-lifecycle.js";
+import { rememberVerifiedAccount, tokenEndpointRefused } from "./store.js";
 
 // ---------------------------------------------------------------------------
 // Shared refresh coordination (RAC-1085, S-95, BM-1117)
@@ -166,7 +139,7 @@ export interface OAuthConfiguration extends ConnectorProtocolConfiguration {
 
 export const oauthConnectionErrors = defineErrorCodes("connector.oauth", { method_unavailable: "unavailable" });
 export type OAuthOwners = (serviceId: string, grant?: OAuthGrant) => Promise<OAuthServiceOwner | undefined>;
-export const registryOwners = (home: string): OAuthOwners => async (serviceId, grant) => (await homeIntegrationRegistry(home)).oauthOwner(serviceId, grant);
+export const registryOwners = (home: string): OAuthOwners => async (serviceId, grant) => (await connectorHost().integrations.running(home)).oauthOwner(serviceId, grant);
 
 export function methodFingerprint(owner: OAuthServiceOwner): string {
   return createHash("sha256").update(JSON.stringify([owner.method, owner.requestService, owner.accountOrigins])).digest("hex");
@@ -179,7 +152,7 @@ export function declaredMethod(owner: OAuthServiceOwner | undefined, serviceId: 
 
 /** Deployment credentials may be used only with the exact OAuth declaration they were provisioned for. */
 export function productOAuth(serviceId: string, method: PluginOAuthMethodDeclaration): boolean {
-  const service = builtinIntegrationDeclarations().connectionService(serviceId);
+  const service = connectorHost().integrations.built().connectionService(serviceId);
   return Boolean(service?.declaration.auth.methods.some(entry => isDeepStrictEqual(entry, method)));
 }
 
@@ -233,7 +206,7 @@ export async function assertStillDeclared(config: OAuthSource, owners: OAuthOwne
 }
 
 export function assertOAuthCurrent(home: string, config: OAuthSource): void {
-  assertOAuthSource(config, syncIntegrationRegistry(home)?.oauthOwner(config.serviceId, config.grant));
+  assertOAuthSource(config, connectorHost().integrations.known(home)?.oauthOwner(config.serviceId, config.grant));
 }
 
 export function pendingOAuthChecks(home: string, state: string, config: OAuthSource, owners: OAuthOwners): OAuthSendChecks {
@@ -404,7 +377,7 @@ export async function commitApiOAuth(home: string, state: string, config: OAuthC
       displayName: config.displayName, accountLabel: label, accessRef: secrets.reference("access"),
       refreshRef: refreshToken ? secrets.reference("oauth") : null, expiresRef: expires ? secrets.reference("expires") : null, stableAccountValidated: true } });
   rememberVerifiedAccount(home, config.connectionId, { login: label, ...(config.context.account_id ? { account_id: config.context.account_id } : {}) });
-  finishOAuthReturn(home, config.returnTo, state, { connected: config.connectionId, service: config.serviceId });
+  connectorHost().signInReturns.finish(home, config.returnTo, state, { connected: config.connectionId, service: config.serviceId });
   return { service_id: config.serviceId, ...result, ...(config.returnTo ? { return_to: config.returnTo } : {}) };
 }
 
@@ -475,7 +448,7 @@ async function renewed(home: string, id: string, read: { config: OAuthConfigurat
   const secrets = connectorProtocolSecrets(home, id);
   const checks = { ...refresh.control, current: () => {
     refresh.control.current();
-    const owner = syncIntegrationRegistry(home)?.oauthOwner(config.serviceId, config.grant);
+    const owner = connectorHost().integrations.known(home)?.oauthOwner(config.serviceId, config.grant);
     boundMethod(config, owner);
     if (owner?.installation_generation !== read.owner.installation_generation) throw new ApiOAuthError("OAuth provider changed during refresh", { key: "workbench.connectors.error.refresh-owner" });
   } };

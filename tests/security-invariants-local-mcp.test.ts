@@ -7,7 +7,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { McpProcessGroupTransport, MolisWorkLocalHost, acquireHomeOwner, callMcpConnectionTool, endLeftoverMcpProcessGroups, connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, mcpSessionOwner, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type McpSessionOwner } from "@molis-ai/molis-work-app-local-host";
+import { acquireHomeOwner, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import {
+  callMcpConnectionTool, connectLocalMcp, connectorLocalActions, connectorProtocolSecrets, McpProcessGroupTransport, mcpSessionOwner, type McpSessionOwner,
+} from "@molis-ai/molis-work-service-connectors/testing";
+import {
+  connectorManagementActions, type ConnectorProtocolConfiguration, endLeftoverMcpProcessGroups, withConnectorConnections, withConnectorProtocols,
+} from "@molis-ai/molis-work-service-connectors";
 import type { CallPrincipal, PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { hostChildEnvironment, inheritableEnvironment, startupCodeGroup } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { runDirectoryPickerCommand } from "../apps/local-host/dist/directory-picker.js";

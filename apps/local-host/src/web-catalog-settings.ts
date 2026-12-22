@@ -9,16 +9,14 @@ import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js
 import { agentDisplayModel } from "./agent-definitions/display-words.js";
 import { documentImports } from "./artifact-document-import.js";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
-import { listConnectorConnectionViews, supportsAccountSource } from "./connectors/access.js";
-import { connectorManagementActions, supportsConnectorRecords } from "./connectors/actions.js";
-import { connectorDirectory } from "./connectors/directory.js";
-import { connectorAuthorizationStatus, readConnectorAuthorizationPresentation } from "./connectors/oauth.js";
-import { withConnectorConnections } from "./connectors/store.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import { functionsConnectionStatus } from "./judgment-rules-host.js";
-import { connectorMcpProviderId } from "./local-provider-permissions.js";
+import {
+  connectorAuthorizationStatus, connectorDirectory, connectorManagementActions, connectorMcpProviderId, listConnectorConnectionViews,
+  readConnectorAuthorizationPresentation, supportsAccountSource, supportsConnectorRecords, withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { withModelChecks } from "./model-provider-setup.js";
 import { modelTemplatePageData } from "./model-provider-setup.js";

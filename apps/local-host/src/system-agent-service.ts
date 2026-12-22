@@ -1,7 +1,7 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import { prologueModelConfiguration, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { createAgentConnectorPorts } from "./agent-connector-ports.js";
+import { createAgentConnectorPorts } from "@molis-ai/molis-work-service-connectors";
 import { homePrompts } from "./agent-definitions/instructions.js";
 import { flushPendingOfferedSkills, withSkillToolAttempt } from "./agent-definitions/skill-catalog-host.js";
 import { composeAgentHost, workspaceRefFor, type AgentHostComposition, type AgentHostCompositionOptions } from "./agent-host-composition.js";

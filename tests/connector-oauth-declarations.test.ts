@@ -7,22 +7,10 @@ import test from "node:test";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OAuthIdentityDeclaration, PluginConnectionServiceDeclaration, PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import {
-  oauthAccount,
-  oauthAccountRequest,
-  oauthAuthorizationContext,
-  oauthAuthorizationUrl,
-  oauthContextValue,
-  oauthEndpoint,
-  oauthEndpointFingerprint,
-  oauthExpiry,
-  oauthKept,
-  oauthPinnedTenant,
-  oauthSecretRequired,
-  oauthTenantOrigin,
-  oauthTokenRequest,
-  publicOAuthFetch,
-  resolveOAuthSettings,
-} from "@molis-ai/molis-work-app-local-host";
+  oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthAuthorizationUrl, oauthContextValue, oauthEndpoint, oauthExpiry, oauthKept,
+  oauthPinnedTenant, oauthSecretRequired, oauthTenantOrigin, oauthTokenRequest, publicOAuthFetch, resolveOAuthSettings,
+} from "@molis-ai/molis-work-service-connectors/testing";
+import { oauthEndpointFingerprint } from "@molis-ai/molis-work-service-connectors";
 import { catalogIntegrationManifest, catalogOAuthMethod, catalogWhoami, githubIntegrationManifest, gmailIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { oauthSettingValueFault } from "@molis-ai/molis-work-plugin-sdk/oauth";

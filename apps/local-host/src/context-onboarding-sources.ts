@@ -7,9 +7,10 @@ import {
   type ExternalSessionEntry, type ExternalSessionHistoryOutput, type ExternalSessionListOutput, type ExternalSessionRow, type ExternalSessionRowSummary,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { connectorAccountControl } from "./connectors/oauth.js";
-import { listConnectorConnectionViews, resolveApiConnection, supportsAccountSource, withAccount } from "./connectors/access.js";
-import { withConnectorConnections, withConnectorRequest } from "./connectors/store.js";
+import {
+  connectorAccountControl, listConnectorConnectionViews, resolveApiConnection, supportsAccountSource, withAccount, withConnectorConnections,
+  withConnectorRequest,
+} from "@molis-ai/molis-work-service-connectors";
 import { contextFailure, isStagedDigest, type ContextFailure, type ContextFileMetadata, type ContextJourney, type ContextSource, type ContextSourceKind, type ImportFile, type StagedText } from "./context-onboarding-store.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 

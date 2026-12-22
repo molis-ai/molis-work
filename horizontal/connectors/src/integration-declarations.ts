@@ -21,9 +21,9 @@ import {
   ownedTextRef,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import type { HomeServices } from "./connectors/service-records.js";
-import { directoryWordResolver, workbenchPlatformText } from "./ui-text-provider.js";
-import { WORKBENCH_LANGUAGES } from "./web-locale.js";
+import { connectorHost } from "./connector-host.js";
+import type { HomeServices } from "./service-records.js";
+import { platformText } from "@molis-ai/molis-work-host-base";
 
 export type ConnectorWordReader = (word: PluginConnectionWord) => string;
 export const literalConnectorWord: ConnectorWordReader = word => typeof word === "string" ? word : "literal" in word ? word.literal : UI_TEXT_UNAVAILABLE;
@@ -35,16 +35,15 @@ export interface ConnectorTextSource {
 
 /** Project the declaration's actual words while keeping every machine value, URL and setting in the source declaration. */
 export function connectorWords(owner: TextOwner, reader: PluginTextReader | null, current?: () => boolean): ConnectorWordReader {
-  const resolve = directoryWordResolver(reader);
   return word => {
     if (typeof word === "string") return word;
     const ref = tryOwnedTextRef(word, owner);
     return ref === null ? UI_TEXT_UNAVAILABLE : "literal" in ref ? ref.literal
-      : current?.() === false ? UI_TEXT_UNAVAILABLE : resolve(ref, UI_TEXT_UNAVAILABLE);
+      : current?.() === false ? UI_TEXT_UNAVAILABLE : connectorHost().text.words(reader)(ref, UI_TEXT_UNAVAILABLE);
   };
 }
 
-export const platformConnectorWords = connectorWords(WORKBENCH_TEXT_OWNER, workbenchPlatformText);
+export const platformConnectorWords: ConnectorWordReader = word => connectorWords(WORKBENCH_TEXT_OWNER, platformText().words)(word);
 export const connectorLinks = (links: readonly PluginConnectionLink[], word: ConnectorWordReader) => links.map(({ label, url }) => ({ label: word(label), url }));
 
 /** Declarations supplied at registration, before any code is called. */
@@ -59,8 +58,9 @@ export function assertConnectorText(manifest: PluginManifest, source?: Connector
     || reader.available.length !== declared.available.length || declared.available.some(locale => !reader.pack(locale)))) {
     throw pluginErrors.declaration_invalid(`Locale packs do not match plugin ${manifest.plugin_uuid}`, { key: "common.error.invalid" });
   }
-  const common = WORKBENCH_LANGUAGES.languages.flatMap(({ tag }) => workbenchPlatformText.pack(tag) ?? []);
-  const shared = common.flatMap(pack => directoryPackProblems(manifest, pack, "locales/" + pack.locale + ".json", workbenchPlatformText.default));
+  const { languages, words } = platformText();
+  const common = languages.languages.flatMap(({ tag }) => words.pack(tag) ?? []);
+  const shared = common.flatMap(pack => directoryPackProblems(manifest, pack, "locales/" + pack.locale + ".json", words.default));
   const own = (declared?.available ?? []).flatMap(locale => directoryPackProblems(manifest, reader!.pack(locale)!, "locales/" + locale + ".json"));
   const problems = [...own, ...shared];
   if (problems.length) throw pluginErrors.declaration_invalid(`Plugin ${manifest.plugin_uuid} has ${problems.length} invalid directory text references`, { key: "common.error.invalid" });

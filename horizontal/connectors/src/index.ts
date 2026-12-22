@@ -1,0 +1,66 @@
+export {
+  accountSources, assertProviderEvents, connectorReadyChecker, type ConnectorSourcePortOptions, listConnectorConnectionViews, runWebSearch,
+  setWebSearchDefault, supportsAccountSource, webSearchSettings,
+} from "./access-sources.js";
+export { resolveApiConnection } from "./access-transport.js";
+export {
+  type CandidateCheck, checkCandidateKey, createPluginConnectionsPort, forgetProjectConnectionBindings, inspectApiConnection,
+  rememberCandidateCheck, verifyEnabledConnection, withAccount,
+} from "./access.js";
+export { resolveActionAccount, type SavedFileRequest, type SavedFiles } from "./action-account.js";
+export { connectorPluginSlotActions, connectorPluginSlotSwitch, connectorUsagesAction, connectorUsagesSwitchAction } from "./actions-slots.js";
+export {
+  connectorAccountActionProvider, connectorManagementActions, connectorRecordActions, connectorSetupAction, controlConnectorConnection,
+  type ManagedConnectorView, managementErrors,
+} from "./actions.js";
+export { connectorMethodsOf, createAgentConnectorPorts } from "./agent-connector-ports.js";
+export {
+  checkCli, cliAvailability, cliCall, cliLoginJob, connectCli, connectorCli, ConnectorCliError, connectPreparedCli, inspectCliConnection,
+  preparedCliRequest, readCliIdentity, startCliLogin, submitLocalMcpSetup,
+} from "./cli.js";
+export {
+  type ConnectorIntegrations, declaredRequestService, type McpServiceOwner, type OAuthReturn, type OAuthServiceOwner, provideConnectorHost,
+  type RegisteredWebSearch, type SourceAccountScope,
+} from "./connector-host.js";
+export {
+  CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_RECORDS_READ, connectorMcpProviderId,
+  EXTERNAL_MCP_PERMISSION, isMcpToolCapability,
+} from "./connector-permissions.js";
+export {
+  connectorDirectory, connectorLoginReady, connectorSetupChecker, type ConnectorSetupCheckScope, homeConnectorDirectory,
+  listConnectorSettingsCards, supportsConnectorRecords,
+} from "./directory.js";
+export {
+  acceptsAccounts, assertConnectorText, catalogLabel, connectorWords, hasIntegrationDeclarations, HOST_CORE_CONNECTION_SERVICES,
+  IntegrationDeclarations, type IntegrationDeclarationsView, matchesSite, type RegisteredConnectionService, type RegisteredIntegration,
+} from "./integration-declarations.js";
+export { captureMcpOperationSource, mcpSourcePin, type StoredMcpConfiguration } from "./mcp-pool.js";
+export { endLeftoverMcpProcessGroups } from "./mcp-process-groups.js";
+export {
+  closeInstallationMcpSessions, completeMcpAuthorization, inspectMcpConnection, startMcpConnection, type StartMcpConnectionInput,
+} from "./mcp-transport.js";
+export {
+  activateConnectorConnection, cancelConnectorAuthorization, cancelConnectorAuthorizationsForSession, checkConnectorSetupSubmission,
+  connectorAccountControl, type ConnectorActivation, connectorAuthorizationEnded, connectorAuthorizationInitiator, connectorAuthorizationStatus,
+  failInterruptedCliAuthorizations, isOAuthCallback, pendingConnectorAuthorizationsForSession, startConnectorSetupSubmission,
+  uninstallConnectionServices,
+} from "./oauth-authorization.js";
+export { mcpEndpointFor, mcpServerFor, oauthEndpointFingerprint } from "./oauth-declarations.js";
+export { ApiOAuthError, declaredMethod, type OAuthConfiguration } from "./oauth-refresh.js";
+export { completeApiOAuth, pollDeviceOAuth, registerConnectorDevicePolling, startApiOAuth, startDeviceOAuth } from "./oauth.js";
+export { createExternalMcpDirectory, OUTBOUND_MCP_HOME_TABLES, type ProjectMcpManagementPort } from "./outbound-mcp-external.js";
+export {
+  connectorMcpCapabilityId, type ConnectorMcpDirectory, type ConnectorMcpListingChange, connectorMcpResourceCapabilityId, type ConnectorMcpTool,
+  createConnectorMcpDirectory, readConnectorMcpSeen,
+} from "./outbound-mcp.js";
+export {
+  HomeServices, installedAuthPins, readConnectorAuthorizationPresentation, saveConnectorAuthorizationPresentation,
+} from "./service-records.js";
+export { ConnectorConnectionStore, type ConnectorProtocolConfiguration, normalizeConnectorTokenInput } from "./store-connections.js";
+export {
+  closeConnectorResources, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, connectorBindingUseId, connectorChangeMark, CONNECTORS_HOME_TABLES,
+  forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, lastConnectorCheck, registerConnectorNoticeCallbacks,
+  withConnectorConnections, withConnectorObservations, withConnectorProtocols, withConnectorRequest,
+} from "./store-lifecycle.js";
+export { connectionSwitchErrors, refreshRefused, refusalCode, rememberConnectorCheck, shownState, switchTarget } from "./store.js";
+export { WEB_SEARCH_HOME_TABLES } from "./web-search-store.js";

@@ -109,6 +109,8 @@ test("CIP-05 shell and account-login checks follow their own inputs", () => {
   assert.equal(decide({ affected: change("plugins/native/todo/src/store.ts") }).shell.mode, "none");
   for (const file of [
     "horizontal/account/src/a.ts",
+    "horizontal/installer/src/a.ts",
+    "horizontal/connectors/src/a.ts",
     ".github/actions/setup-work/action.yml",
     "apps/local-host/src/a.ts",
     "apps/workbench/src/a.ts",

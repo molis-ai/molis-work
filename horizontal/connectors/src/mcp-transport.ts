@@ -13,38 +13,27 @@ import { isLoopbackHttpOrigin, isLoopbackHttpUrl } from "@molis-ai/molis-work-co
 import { type CallPrincipal, capability, mcpActionReference, type PermissionRevokedEvent, permissionSubjectOf, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { assertSecretStoreWritable } from "@molis-ai/molis-work-storage";
-import { connectorMcpProviderId } from "../local-provider-permissions.js";
-import { PRODUCT_VERSION } from "../product-version.js";
 import { publicAddress } from "@molis-ai/molis-work-host-base";
-import { stdioMcpLaunch } from "../directory-picker.js";
-import { ConnectorMcpClient, type McpDispatchWatch, type McpInspection, inspectMcpClient, localMcpConnectionState, openLocalMcpClient, openStdioMcpChild, runStdioMcpChild, trackMcpDispatch, watchMcpReplies } from "./mcp-local.js";
+import { connectorHost } from "./connector-host.js";
+import { CONNECTOR_MCP_CAPABILITY_PREFIX, connectorMcpProviderId, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_PERMISSION } from "./connector-permissions.js";
 import {
-  type McpConfiguration, type McpConnectionBinding, type McpIdleRelease, type McpOperationAuthority, type McpRequestOptions,
-  type McpServerConfiguration, type McpSessionOwner, type McpSessionView, type OpenedMcpConnection, type PooledMcpConnection,
-  type StoredMcpConfiguration, activeMcpOperation, assertMcpAuthorizationPending, checkMcpOrigin, commitMcpConnection,
-  createMcpConnectionPool, guardConnectorMcpFetch, mcpConnectionIdentity, mcpCredentialBridge, mcpHostSession, mcpOperationAuthority,
-  mcpSourcePin, mcpWithdrawalOf, noOperation, productMcpClientEligible, resolveMcpServer, watchEventStream,
+  ConnectorMcpClient, inspectMcpClient, localMcpConnectionState, type McpDispatchWatch, type McpInspection, openLocalMcpClient, openStdioMcpChild,
+  runStdioMcpChild, trackMcpDispatch, watchMcpReplies,
+} from "./mcp-local.js";
+import {
+  activeMcpOperation, assertMcpAuthorizationPending, checkMcpOrigin, commitMcpConnection, createMcpConnectionPool, guardConnectorMcpFetch,
+  type McpConfiguration, type McpConnectionBinding, mcpConnectionIdentity, mcpCredentialBridge, mcpHostSession, type McpIdleRelease,
+  type McpOperationAuthority, mcpOperationAuthority, type McpRequestOptions, type McpServerConfiguration, type McpSessionOwner, type McpSessionView,
+  mcpSourcePin, mcpWithdrawalOf, noOperation, type OpenedMcpConnection, type PooledMcpConnection, productMcpClientEligible, resolveMcpServer,
+  type StoredMcpConfiguration, watchEventStream,
 } from "./mcp-pool.js";
 import { beginConnectorAuthorization, checkConnectorSetupSubmission, connectorProductAuth, finishConnectorAuthorization } from "./oauth-authorization.js";
 import { mcpAuthentication, mcpServerFor } from "./oauth-declarations.js";
-import { MCP_CALLBACK as CALLBACK, assertConnectorCredentialVault, saveConnectorAuthorizationPresentation } from "./service-records.js";
-import { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_PERMISSION, connectorProtocolSecrets, createSerializedQueue, mcpInputFingerprint, withConnectorConnections, withConnectorProtocols, withConnectorRequest } from "./store.js";
-
-export {
-  type LocalMcpConfiguration, type LocalMcpLaunch, type LocalMcpSetup, type McpDispatch, type McpDispatchWatch, type McpInspection,
-  McpProcessGroupTransport, businessMcpRequestId, connectLocalMcp, inspectMcpClient, localMcpConnectionState, localMcpEnvironment,
-  localMcpSetupPlan, openLocalMcpClient, startupCodeVariableRefused, trackMcpDispatch, useLocalMcpClient, validateLocalMcpLaunch,
-  watchMcpReplies, watchMcpStdioDispatch,
-} from "./mcp-local.js";
-export {
-  MCP_IDLE_RELEASE_MS, MCP_LISTING_MAX_AGE_MS, MCP_MESSAGE_MAX_BYTES, type McpConfiguration, type McpConnectionBinding, type McpIdleRelease,
-  type McpListingStart, type McpOperationAuthority, type McpOperationControl, type McpPoolTarget, type McpServerConfiguration,
-  type McpSessionOwner, type McpSessionView, type McpSourceCheck, type McpSourcePin, type McpSourceSnapshot, type OpenedMcpConnection,
-  type PooledMcpConnection, type StoredMcpConfiguration, activeMcpOperation, assertMcpAuthorizationPending, assertMcpSource,
-  captureMcpOperationSource, captureMcpSource, commitMcpConnection, createMcpConnectionPool, guardConnectorMcpFetch, limitMcpMessages,
-  mcpConnectionIdentity, mcpCredentialBridge, mcpDeclarationFingerprint, mcpOperationAuthority, mcpSourceCheck, mcpSourcePin,
-  mcpWithdrawalOf, productMcpClientEligible, resolveMcpServer,
-} from "./mcp-pool.js";
+import { assertConnectorCredentialVault, MCP_CALLBACK as CALLBACK, saveConnectorAuthorizationPresentation } from "./service-records.js";
+import { stdioMcpLaunch } from "./stdio-mcp-launch.js";
+import {
+  connectorProtocolSecrets, createSerializedQueue, mcpInputFingerprint, withConnectorConnections, withConnectorProtocols, withConnectorRequest,
+} from "./store-lifecycle.js";
 
 export interface StartMcpConnectionInput {
   serviceId: string; displayName: string; endpoint?: string; clientId?: string; clientSecret?: string;
@@ -225,7 +214,7 @@ async function openRemoteMcp(config: McpConfiguration, authority: McpOperationAu
   const headers = token ? { Authorization: `${authority.server.tokenScheme ?? "Bearer"} ${token}` } : undefined;
   let initialized = false;
   const connect = async (kind: "http" | "sse") => {
-    const client = new ConnectorMcpClient({ name: "molis-work", version: PRODUCT_VERSION }, { capabilities: {} });
+    const client = new ConnectorMcpClient({ name: "molis-work", version: connectorHost().release.version }, { capabilities: {} });
     const push = kind === "http" ? watchEventStream(session.fetch) : undefined;
     const transportOptions = { authProvider: config.mode === "oauth" ? session.oauth : undefined, requestInit: headers ? { headers } : undefined, fetch: push?.fetch ?? session.fetch };
     const transport = kind === "http" ? new StreamableHTTPClientTransport(new URL(config.endpoint), transportOptions) : new SSEClientTransport(new URL(config.endpoint), transportOptions);

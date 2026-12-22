@@ -13,10 +13,14 @@ import type { IntegrationProviderPort, PluginContribution, PluginStartContext, P
 import type { IntegrationBinding, PluginConnectionServiceDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorCallControl, SourceAccountClient } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { openTestHome } from "./fixtures/test-home.js";
-import { codePackageDefinition, type ExtensionHost, sourceAccountClientFor, createConnectorSourcePort, homeIntegrationRegistry, IntegrationRegistry, PluginInstallService, PluginPackageStore, sourceAccountRequests, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import {
+  codePackageDefinition, createConnectorSourcePort, type ExtensionHost, homeIntegrationRegistry, IntegrationRegistry, PluginInstallService,
+  PluginPackageStore,
+} from "@molis-ai/molis-work-app-local-host";
+import { pluginBindingScope, sourceAccountClientFor, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { definePlugin, parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";

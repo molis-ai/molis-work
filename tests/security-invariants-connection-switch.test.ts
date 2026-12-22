@@ -1,5 +1,8 @@
 import { startService } from "./fixtures/integration-plugins.js";
-import { withConnectorsStore } from "../apps/local-host/dist/connectors/store.js";
+import { pluginBindingScope, withConnectorsStore } from "@molis-ai/molis-work-service-connectors/testing";
+import {
+  connectorAccountActionProvider, connectorPluginSlotSwitch, connectorUsagesSwitchAction, withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
 // S-108: who may switch the account a consumer uses (spec assistant-service-connections §13.4): the contract every consumer's switch is
 // declared with, then the Host's aggregate and the two consumers it holds (model providers, plugin connection slots).
 import assert from "node:assert/strict";
@@ -9,8 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { connectorAccountActionProvider, connectorPluginSlotSwitch, connectorUsagesSwitchAction, modelProviderSwitch, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
+import { modelProviderSwitch } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, actionReachesAudience, type ActionAudience, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONNECTOR_USAGES_SWITCH_INPUT_TYPE, CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE, defineConnectorUsagesSwitchAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";

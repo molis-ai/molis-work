@@ -12,7 +12,12 @@ import {
   type PluginDefinition, type PluginEventRecord, type PluginEventSubscribeDeclaration, type PluginManifest, type PluginPermissionDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { announceConnectionChanged, connectorManagementActions, createPluginPlatform, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, DEMO_PROJECT_ID, ensureProjectPlugins, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, releaseProjectPlugins, seedDemoBoard, servicePermission, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import {
+  announceConnectionChanged, createPluginPlatform, DEMO_PROJECT_ID, ensureProjectPlugins, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores,
+  releaseProjectPlugins, seedDemoBoard, servicePermission,
+} from "@molis-ai/molis-work-app-local-host";
+import { CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, connectorManagementActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { PluginHostEvents, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -20,7 +25,6 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";

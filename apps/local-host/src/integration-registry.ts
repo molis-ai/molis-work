@@ -1,4 +1,3 @@
-import type { WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import type { BoundSource, PluginContribution, PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -8,59 +7,37 @@ import {
   type IntegrationBinding,
   type IntegrationKind,
   type IntegrationSourceBinding,
-  type IntegrationSourceReadMethod,
   type OAuthGrant,
-  type PluginAuthMethodDeclaration,
   type PluginConnectionServiceDeclaration,
-  type PluginMcpMethodDeclaration,
   type SourcePresentation,
   type SourcePresentationInput,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { existingHomeTable, homeSlot, homeTable, inLanguagePreview, languagePreviewUnavailable } from "@molis-ai/molis-work-host-base";
 import { currentPluginInvocation, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { PREINSTALLED_LIST, isPreinstalledDefinition, preinstalledIcons, preinstalledRelease } from "./preinstalled-packages.js";
 import { openPersonalPlugins } from "./home-side.js";
-import { installedAuthPins } from "./connectors/service-records.js";
-import { HomeServices } from "./connectors/service-records.js";
-import { anonymousWebSearch } from "./anysearch-transport.js";
-import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import {
-  HOST_CORE_CONNECTION_SERVICES,
-  IntegrationDeclarations,
   acceptsAccounts,
   assertConnectorText,
+  type ConnectorIntegrations,
   hasIntegrationDeclarations,
-  matchesSite,
-  type ConnectorWordReader,
+  HomeServices,
+  HOST_CORE_CONNECTION_SERVICES,
+  installedAuthPins,
+  IntegrationDeclarations,
   type IntegrationDeclarationsView,
+  matchesSite,
+  type McpServiceOwner,
+  type OAuthServiceOwner,
   type RegisteredConnectionService,
   type RegisteredIntegration,
-} from "./integration-declarations.js";
-import { existingHomeTable, homeSlot, homeTable, inLanguagePreview, languagePreviewUnavailable } from "@molis-ai/molis-work-host-base";
-
-export type { IntegrationDeclarationsView } from "./integration-declarations.js";
-
-export interface OAuthServiceOwner {
-  readonly additionalScopes?: readonly string[];
-  readonly plugin_id: string;
-  readonly install_id: string;
-  readonly method: PluginAuthMethodDeclaration | null;
-  readonly word?: ConnectorWordReader;
-  readonly installation_generation: string;
-  readonly requestService?: ConnectorRequestService;
-  readonly accountOrigins?: readonly string[];
-}
-
-/** The service record that authorizes a remote MCP operation. */
-export interface McpServiceOwner {
-  readonly plugin_id: string;
-  readonly install_id: string;
-  readonly installation_generation: string;
-  readonly method: PluginMcpMethodDeclaration;
-  /** The Home whose install table says which package the owner's installation runs (a product client asks it is the release's). */
-  readonly home?: string;
-}
+  type RegisteredWebSearch,
+  type SourceAccountScope,
+} from "@molis-ai/molis-work-service-connectors";
+import { anonymousWebSearch } from "./anysearch-transport.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 
 /** A package's instance in one partition: what it contributes, whether it still runs as the installation recorded, and what that installation holds. */
 interface PackageInstance {
@@ -71,23 +48,6 @@ interface PackageInstance {
   current: () => boolean;
   live: () => boolean;
   granted: (permission: string) => boolean;
-}
-
-/**
- * What one source call's account may reach (S-95, C7), read from the Home's registry and never from anything the integration says:
- * the service it pulls, its Manifest-declared request profile (`origins` / `tenant` / `request_credential` / `refresh`) and allowed
- * read methods, the installation the call runs as, and whether that
- * installation holds a permission now.
- */
-export interface SourceAccountScope {
-  readonly service_id: string;
-  readonly origins?: readonly string[];
-  readonly requestService?: ConnectorRequestService;
-  readonly readMethods?: readonly IntegrationSourceReadMethod[];
-  readonly install_id: string;
-  /** Whether the integration this scope was read for still runs: the same driver, its instance not let go (stopped, disabled, uninstalled). */
-  live(): boolean;
-  granted(permission: string): boolean;
 }
 
 /** S-95: the account can only be reached through the call's control.account. */
@@ -101,16 +61,7 @@ interface Registration {
   readonly declared: string;
 }
 
-/** A search source advertised by this registry. Account sources use a call-scoped handle to the selected connection. */
-export interface RegisteredWebSearch {
-  readonly id: string;
-  readonly title: string;
-  readonly max_query_characters?: number;
-  readonly account?: SourceAccountScope;
-  resolve(): Promise<WebSearchReader>;
-}
-
-export class IntegrationRegistry {
+export class IntegrationRegistry implements ConnectorIntegrations {
   private readonly declarations: IntegrationDeclarations;
   private readonly registrations = new Map<string, Registration>();
 
@@ -413,11 +364,6 @@ const registries = homeSlot("integrations", home => new IntegrationRegistry({ pl
 export const syncIntegrationRegistry = (home?: string): IntegrationRegistry | undefined => home ? existingHomeTable(home, registries) : undefined;
 
 export const integrationRegistryFor = (home: string): IntegrationRegistry => homeTable(home, registries);
-
-/** Resolves a service's Manifest-declared outbound request profile from the Home's live registry (including attached packages) or shipped Manifests. */
-export function declaredRequestService(serviceId: string, home?: string): ConnectorRequestService | undefined {
-  return (home ? integrationRegistryFor(home) : builtinIntegrationDeclarations()).requestService(serviceId);
-}
 
 /** A running partition uses its own instances. Global settings open personal space even before the first project. */
 export async function homeIntegrationRegistry(home: string): Promise<IntegrationRegistry> {

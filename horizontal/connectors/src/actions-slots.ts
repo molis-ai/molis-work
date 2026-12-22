@@ -28,20 +28,13 @@ import {
   defineConnectorUsagesSwitchAction,
 } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { homeIntegrationRegistry } from "../integration-registry.js";
-import { CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE } from "../local-provider-permissions.js";
 import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
-import { pluginSlotScope, targetScope } from "./access.js";
-import {
-  type ConnectorConnectionStore,
-  actionAllowedForCaller,
-  connectionSwitchErrors,
-  lastConnectorCheck,
-  refusalCode,
-  shownState,
-  switchTarget,
-  withConnectorConnections,
-} from "./store.js";
+import { pluginSlotScope, targetScope } from "./access-transport.js";
+import { connectorHost } from "./connector-host.js";
+import { CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE } from "./connector-permissions.js";
+import type { ConnectorConnectionStore } from "./store-connections.js";
+import { lastConnectorCheck, withConnectorConnections } from "./store-lifecycle.js";
+import { actionAllowedForCaller, connectionSwitchErrors, refusalCode, shownState, switchTarget } from "./store.js";
 
 // ---------------------------------------------------------------------------
 // Usage switch & usages read
@@ -236,7 +229,7 @@ async function assertDeclared(home: string, directory: PluginSlotDirectory, call
     throw pluginSlotErrors.slot_undeclared("Account binding does not match the declared slot", { key: "common.error.invalid" });
   }
   if (declared.service_kind !== "source") return;
-  const registry = await homeIntegrationRegistry(home);
+  const registry = await connectorHost().integrations.running(home);
   // S-71/S-97: the record belongs to the consumer, but only the current source provider uses the credential.
   // Read this again at the write so uninstalling the provider during beforeEffect cannot authorize a binding.
   const checkSource = () => {

@@ -12,7 +12,8 @@ import { COGNIA_PLUGIN_ID, COGNIA_ACTIONS, COGNIA_ACTION_PERMISSIONS, cogniaActi
 import { catalogPorts, catalogProject } from "./fixtures/catalog-host.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { openCogniaStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
-import { MolisWorkLocalHost, directoryForHome, pluginPagesFor, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { directoryForHome, MolisWorkLocalHost, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { validateKnowledgeGraph } from "../plugins/native/cognia/dist/sync-validation.js";
 import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";

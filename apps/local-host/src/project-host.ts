@@ -22,9 +22,9 @@ import { assertAutomationProject, automationCandidates, automationProjectSnapsho
 import { automationRecommendationProvider, type AutomationOfferHooks, type RecommendationEntry } from "./automation-recommendations.js";
 import { AutomationRecommender } from "./automation-recommender/index.js";
 import { openConfiguredModels } from "./configured-models.js";
-import { resolveActionAccount } from "./connectors/action-account.js";
-import { createConnectorMcpDirectory, type ConnectorMcpDirectory, type ProjectMcpManagementPort } from "./connectors/outbound-mcp.js";
-import { closeConnectorResources } from "./connectors/store.js";
+import {
+  closeConnectorResources, type ConnectorMcpDirectory, createConnectorMcpDirectory, type ProjectMcpManagementPort, resolveActionAccount,
+} from "@molis-ai/molis-work-service-connectors";
 import { DraftReferences } from "./contextual/contextual-service.js";
 import { assertPassiveProjectAvailable } from "./directory-access.js";
 import { closeHomeEvaluation, evaluationEnabled, evaluationForHome } from "./evaluation/host.js";
@@ -66,6 +66,7 @@ import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, H
 import { projectRuntimeFactory } from "./project-host-runtimes.js";
 import { projectActionInstallationsIn, withPreparedProject, type ProjectPluginHost } from "./project-plugin-ports.js";
 import { currentProjectPluginPlatforms, projectPluginJudge, projectPluginsActiveWorkCount, projectPluginsHaveWork } from "./project-plugin-state.js";
+import { projectSavedFiles } from "./saved-files.js";
 import type { SearchHost } from "./search-actions.js";
 import { createHostSessions, type HostSessions } from "./sessions-actions.js";
 import { ShelfPart } from "./shelf-part.js";
@@ -196,7 +197,8 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
           const document = documentAuthority(caller, definition, provider, input);
           if (!definition.action.account) return document;
           if (!home || document) throw new ActionError("actions.forbidden", "Invalid service action context", { text_key: "common.error.forbidden" });
-          return resolveActionAccount(home, caller, definition, provider, input, this.permissions?.service, () => this.host.openRuntimes().find(runtime => runtime.project_id === caller.project_id));
+          return resolveActionAccount(home, caller, definition, provider, input, this.permissions?.service,
+            projectSavedFiles(home, projectId => this.host.openRuntimes().find(runtime => runtime.project_id === projectId), () => this.permissions?.service));
         },
         actionProvidersChanged: (provider, scenes, offersChanged) => {
           this.search?.providerChanged(provider);

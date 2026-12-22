@@ -1,7 +1,7 @@
 import { openTestHome } from "./fixtures/test-home.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
-import { checkCandidateKey } from "../apps/local-host/dist/connectors/access.js";
+import { checkCandidateKey } from "@molis-ai/molis-work-service-connectors";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

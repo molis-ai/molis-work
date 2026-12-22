@@ -13,13 +13,12 @@ import { describeSqliteSchema, listSqliteObjects, openHomeSqliteFile } from "@mo
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { type AgentPromptInstallPreview, agentPromptInstallPreviews } from "./agent-question-surfaces.js";
 import { readBundledPackages } from "./bundled-packages.js";
-import { installedAuthPins } from "./connectors/service-records.js";
+import { assertConnectorText, connectorWords, hasIntegrationDeclarations, installedAuthPins } from "@molis-ai/molis-work-service-connectors";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { releasePackagesFor } from "./host-plugin-ids.js";
 import type { PluginInstallConfirmInput, PluginInstallPreviewInput, PluginRestoreInput } from "./installed-plugin-consent-actions.js";
 import { hasPackage, type InstalledPackageRepair, type InstalledRelease, isPendingUninstall, sameInstalledRelease } from "./installed-release.js";
 import { artifactReadViews, installedPageRelease, type InstalledPluginEntry, installedPluginViews, jobViews, permissionViews } from "./installed-stage-identity.js";
-import { assertConnectorText, connectorWords, hasIntegrationDeclarations } from "./integration-declarations.js";
 import { type ActiveSkillScene, builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf } from "./plugin-scenes.js";
 import type { PluginPackageStore } from "./plugin-package-store.js";
 import { assertSafeManifestPatterns, type KeptPackage, readKeptPackage } from "./plugin-package.js";

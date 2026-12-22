@@ -15,7 +15,12 @@ import type {
   PluginConnectionServiceDeclaration,
   PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { createConnectorSourcePort, IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, pluginPackageText, PluginInstallService, PREINSTALLED_LIST, readCodePackage, resolveOAuthSettings, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import {
+  createConnectorSourcePort, homeIntegrationRegistry, IntegrationRegistry, PluginInstallService, PluginPackageStore, pluginPackageText, PREINSTALLED_LIST,
+  readCodePackage,
+} from "@molis-ai/molis-work-app-local-host";
+import { connectorDirectory, oauthEndpointFingerprint, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { resolveOAuthSettings } from "@molis-ai/molis-work-service-connectors/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { platformDefinition, MemoryPluginConsentLedger, pluginLocaleReader, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { integrationCode, integrationPackage } from "./fixtures/home-upgrade-source.js";
@@ -251,10 +256,10 @@ const holderOf = (pluginId: string, serviceId: string) => fixturePlugin(pluginId
 
 test("RAC-488 the registry names no service: the old host file is gone and the keyed files hold no integration literal", () => {
   assert.equal(existsSync(join(root, "apps/local-host/src/official-integrations.ts")), false);
-  for (const file of ["integration-registry.ts", "integration-declarations.ts"]) {
-    assert.doesNotMatch(source(`apps/local-host/src/${file}`), /["'`](?:github|gmail|notion|feishu|lark|google-docs|google-drive|catalog)["'`]/u, file);
+  for (const file of ["apps/local-host/src/integration-registry.ts", "horizontal/connectors/src/integration-declarations.ts"]) {
+    assert.doesNotMatch(source(file), /["'`](?:github|gmail|notion|feishu|lark|google-docs|google-drive|catalog)["'`]/u, file);
   }
-  assert.doesNotMatch(source("apps/local-host/src/connectors/directory.ts"), /CATALOG_CONNECTORS/u, "the directory is built from declarations");
+  assert.doesNotMatch(source("horizontal/connectors/src/directory.ts"), /CATALOG_CONNECTORS/u, "the directory is built from declarations");
   assert.doesNotMatch(source("apps/local-host/src/artifact-document-import.ts"), /CONNECTOR_IDS/u, "document import reads the registry");
 });
 
@@ -572,7 +577,7 @@ const fixtureProvider = () => ({
 });
 
 test("RAC-890 a source's account reads the way its plugin says; the Host picks no integration's account function", async () => {
-  const host = source("apps/local-host/src/connectors/access.ts");
+  const host = source("horizontal/connectors/src/access.ts");
   assert.doesNotMatch(host, /AccountPresentation|sync_kind\s*===/u, "the Feed's Host side names no integration's account");
   const registry = await fixtureIntegrations(fixtureProvider);
   const github = await registry.bind("github", "source", binding("gh"));

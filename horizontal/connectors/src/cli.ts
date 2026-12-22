@@ -24,34 +24,19 @@ import {
   resolveLocalExecutable,
 } from "@molis-ai/molis-work-service-runtime-host";
 import { hostLog, readWorkbenchText, resolveActionErrorText, runProgram, untilAborted } from "@molis-ai/molis-work-host-base";
-import type { RegisteredConnectionService } from "../integration-declarations.js";
-import { homeIntegrationRegistry } from "../integration-registry.js";
-import { liveObservation } from "../observation-live.js";
-import { connectLocalMcp, localMcpEnvironment, localMcpSetupPlan, validateLocalMcpLaunch } from "./mcp-transport.js";
+import { connectorHost } from "./connector-host.js";
+import type { RegisteredConnectionService } from "./integration-declarations.js";
+import { connectLocalMcp, localMcpEnvironment, localMcpSetupPlan, validateLocalMcpLaunch } from "./mcp-local.js";
 import {
-  type ConnectorActivation,
-  type ConnectorSetupPlan,
-  activateConnectorConnection,
-  cancelConnectorAuthorization,
-  connectorAuthorizationStatus,
-  prepareConnectorAuthorization,
-  reopenFailedCliAuthorization,
-  requireConnectorInitiator,
-  setupInitiatorOf,
-  startConnectorSetupSubmission,
+  activateConnectorConnection, cancelConnectorAuthorization, type ConnectorActivation, connectorAuthorizationStatus, type ConnectorSetupPlan,
+  prepareConnectorAuthorization, reopenFailedCliAuthorization, requireConnectorInitiator, setupInitiatorOf, startConnectorSetupSubmission,
   type submitConnectorActivation,
 } from "./oauth-authorization.js";
 import type { ConnectorMcpDirectory } from "./outbound-mcp.js";
+import { cliConnectionRevisions, type ConnectorProtocolConfiguration } from "./store-connections.js";
 import {
-  type ConnectorProtocolConfiguration,
-  authorizationInput,
-  cliConnectionRevisions,
-  localSetupInput,
-  readConnectorsStore,
-  withConnectorConnections,
-  withConnectorProtocols,
-  withConnectorRequest,
-} from "./store.js";
+  authorizationInput, localSetupInput, readConnectorsStore, withConnectorConnections, withConnectorProtocols, withConnectorRequest,
+} from "./store-lifecycle.js";
 
 // ---------------------------------------------------------------------------
 // Account identity validation & CLI identity extraction (C-02)
@@ -163,7 +148,7 @@ export function connectorCli(service: RegisteredConnectionService | undefined) {
 }
 
 export async function cliCall(home: string, service: string) {
-  const registry = await homeIntegrationRegistry(home);
+  const registry = await connectorHost().integrations.running(home);
   const spec = connectorCli(registry.connectionService(service));
   if (!spec) throw new ConnectorCliError("No CLI configured for this service", { key: "workbench.connectors.error.cli-unavailable" });
   const root = resolve(home);
@@ -273,7 +258,7 @@ export async function checkCli(home: string, service: string, caller: ActionCall
 }
 
 function recordCliCheck(home: string, service: string, caller: ActionCallContext, result: CliAvailability): void {
-  const live = liveObservation(home);
+  const live = connectorHost().observation(home);
   if (live) try {
     live.sink("connections").bind(caller).record({ fact: "connections.cli_check", outcome: result.state === "check_failed" ? "failed" : "succeeded",
       subjects: [{ kind: "service", id: service }], detail: { state: result.state } });
@@ -470,7 +455,7 @@ const cliSetupInput = { type: "object", properties: { service_id: cliActionText,
 export type CliSetupInput = InferActionInput<typeof cliSetupInput>;
 
 async function cliSetupPlan(home: string, input: CliSetupInput): Promise<ConnectorSetupPlan> {
-  if (!connectorCli((await homeIntegrationRegistry(home)).connectionService(input.service_id))) throw connectorErrors["connector.connection.invalid"]("No CLI configured for this service", { key: "workbench.connectors.error.cli-unavailable" });
+  if (!connectorCli((await connectorHost().integrations.running(home)).connectionService(input.service_id))) throw connectorErrors["connector.connection.invalid"]("No CLI configured for this service", { key: "workbench.connectors.error.cli-unavailable" });
   if (!input.display_name.trim()) throw connectorErrors["connector.connection.invalid"]("Missing connection name", { key: "workbench.connectors.error.name-required" });
   return { service_id: input.service_id, display_name: input.display_name.trim(), method: "cli" };
 }

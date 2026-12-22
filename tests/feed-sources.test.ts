@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { withMaterials, createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
 
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 
 const gmailSource = (db: LocalProjectDatabase["db"], project_id = DEMO_PROJECT_ID) => createLocalFeedApplication(db).sources.upsert(accountSourceRecord("gmail", { project_id }));

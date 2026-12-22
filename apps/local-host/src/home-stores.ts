@@ -29,13 +29,11 @@ import { AGENT_DECLARATIONS_HOME_TABLES } from "./agent-definitions/skill-settin
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automation-recommender/index.js";
 import { charactersOwner } from "./character-native-execution.js";
 import { CLOUD_IM_TABLES } from "./cloud-im-client.js";
-import { CONNECTORS_HOME_TABLES } from "./connectors/store.js";
 import { CONTEXT_ONBOARDING_HOME_STORE, CONTEXT_ONBOARDING_HOME_TABLES } from "./context-onboarding-store.js";
 import {
-  AGENT_DEFINITIONS_HOME_TABLES, ASSISTANT_HOME_TABLES,
-  DISCUSSION_HOME_STORE, HOME_PLUGIN_RUNTIME_HOME_TABLES,
-  homeRestoreLeftovers, OUTBOUND_MCP_HOME_TABLES, PLACEMENT_HOME_TABLES,
+  AGENT_DEFINITIONS_HOME_TABLES, ASSISTANT_HOME_TABLES, DISCUSSION_HOME_STORE, HOME_PLUGIN_RUNTIME_HOME_TABLES, homeRestoreLeftovers, PLACEMENT_HOME_TABLES,
 } from "./home-plugin-store.js";
+import { CONNECTORS_HOME_TABLES, OUTBOUND_MCP_HOME_TABLES, WEB_SEARCH_HOME_TABLES } from "@molis-ai/molis-work-service-connectors";
 import { RUN_HOME_STORE } from "./host-endpoint.js";
 import { CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES, ORIGINAL_FILES_HOME_TABLES } from "@molis-ai/molis-work-service-materials";
 import { NAVIGATION_PINS_HOME_TABLES } from "./navigation-pins-store.js";
@@ -43,7 +41,6 @@ import { PERSON_SETTINGS_HOME_TABLES } from "./person-settings/index.js";
 import { NATIVE_SESSION_FILE } from "./personal-auth.js";
 import { TEAM_PUBLICATION_TABLES } from "./team-memory-http.js";
 import { TEAM_PAGE_DRAFT_TABLES } from "./team-page-drafts.js";
-import { WEB_SEARCH_HOME_TABLES } from "./web-search-store.js";
 
 const owned = (owner: string, ...stores: readonly HomeStoreDeclaration[]): HomeStore[] => stores.map(store => ({ ...store, owner }));
 

@@ -6,17 +6,16 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONNECTOR_USES, type ConnectorCardView, type ConnectorConnectionRecord, type ConnectorDirectoryEntry, type ConnectorUse, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
-import { connectorMethodsOf } from "../agent-connector-ports.js";
-import { acceptsAccounts, PLATFORM_OWNER } from "../integration-declarations.js";
-import { type IntegrationDeclarationsView, type IntegrationRegistry, homeIntegrationRegistry, integrationRegistryFor } from "../integration-registry.js";
-import { runBackgroundWorkIn } from "../product-home.js";
-import { installHostUiText } from "../ui-text-provider.js";
-import { listConnectorConnectionViews } from "./access.js";
+import { listConnectorConnectionViews } from "./access-sources.js";
+import { connectorMethodsOf } from "./agent-connector-ports.js";
 import { connectorCli } from "./cli.js";
-import type { StoredMcpConfiguration } from "./mcp-transport.js";
-import { connectorAuthorizationInitiator, connectorAuthorizationStatus } from "./oauth.js";
-import { connectorMcpProviderId } from "./outbound-mcp.js";
-import { type ConnectorWordReader, connectorLinks, projectConnectorStatus, withConnectorConnections, withConnectorObservations, withConnectorProtocols } from "./store.js";
+import { connectorHost, type ConnectorIntegrations } from "./connector-host.js";
+import { connectorMcpProviderId } from "./connector-permissions.js";
+import { acceptsAccounts, connectorLinks, type ConnectorWordReader, type IntegrationDeclarationsView, PLATFORM_OWNER } from "./integration-declarations.js";
+import type { StoredMcpConfiguration } from "./mcp-pool.js";
+import { connectorAuthorizationInitiator, connectorAuthorizationStatus } from "./oauth-authorization.js";
+import { withConnectorConnections, withConnectorObservations, withConnectorProtocols } from "./store-lifecycle.js";
+import { projectConnectorStatus } from "./store.js";
 
 // ---------------------------------------------------------------------------
 // connector-directory.ts
@@ -25,7 +24,7 @@ import { type ConnectorWordReader, connectorLinks, projectConnectorStatus, withC
 export const CONNECTOR_RECORDS_READ_CAPABILITY_ID = "connectors.records.read";
 
 /** Capability projection and execution use the same existing read adapter declaration. */
-export const supportsConnectorRecords = (connection: Pick<ConnectorConnectionRecord, "auth_method" | "service_id">, registry: IntegrationRegistry): boolean =>
+export const supportsConnectorRecords = (connection: Pick<ConnectorConnectionRecord, "auth_method" | "service_id">, registry: ConnectorIntegrations): boolean =>
   connection.auth_method === "cli" ? Boolean(connectorCli(registry.connectionService(connection.service_id))?.read)
     : ["token", "oauth"].includes(connection.auth_method) && Boolean(registry.accountSource(connection.service_id));
 
@@ -84,8 +83,8 @@ function connectorUses(kinds: ReadonlySet<IntegrationKind> | undefined, declarat
 }
 
 /** Only services with an account have a connection card. */
-export function connectorDirectory(declarations: IntegrationDeclarationsView & Partial<Pick<IntegrationRegistry, "mcpOwner">>): readonly ConnectorDirectoryEntryWithSource[] {
-  installHostUiText();
+export function connectorDirectory(declarations: IntegrationDeclarationsView & Partial<Pick<ConnectorIntegrations, "mcpOwner">>): readonly ConnectorDirectoryEntryWithSource[] {
+  connectorHost().text.install();
   const byService = new Map<string, Set<IntegrationKind>>();
   const declaredSources = new Set<string>();
   for (const { plugin_id, declaration: { service_id, kind, setup } } of declarations.listIntegrations()) {
@@ -119,8 +118,8 @@ export function connectorDirectory(declarations: IntegrationDeclarationsView & P
  * The Home keeps its services available in settings even while no partition runs their plugins.
  */
 export async function homeConnectorDirectory(home: string): Promise<readonly ConnectorDirectoryEntryWithSource[]> {
-  const list = async () => connectorDirectory(await homeIntegrationRegistry(home));
-  return activeLocale() === null ? runBackgroundWorkIn(home, list) : list();
+  const list = async () => connectorDirectory(await connectorHost().integrations.running(home));
+  return activeLocale() === null ? connectorHost().text.background(home, list) : list();
 }
 
 /**
@@ -160,7 +159,7 @@ export function describeConnectorStatus(home: string, id: string, actions: reado
     observations: withConnectorObservations(home, store => store.read(id), true) ?? {}, caller,
     noAuthentication: row.auth_method === "none" || protocol?.protocol === "mcp" && protocol.mode === "none",
     actions: actions.filter(view => view.provider.provider_id === connectorMcpProviderId(id)
-      || supportsConnectorRecords(row, integrationRegistryFor(home)) && view.capability_id === CONNECTOR_RECORDS_READ_CAPABILITY_ID),
+      || supportsConnectorRecords(row, connectorHost().integrations.of(home)) && view.capability_id === CONNECTOR_RECORDS_READ_CAPABILITY_ID),
   });
 }
 

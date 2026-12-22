@@ -5,7 +5,10 @@ import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRuleRecord, TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
-import { actionPermission, createHostPermissions, hostEnabledPlugins, hostJudgmentRuleEditPermission, withConnectorConnections, LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import {
+  actionPermission, createHostPermissions, hostEnabledPlugins, hostJudgmentRuleEditPermission, LocalMcpServer, MolisWorkLocalHost,
+} from "@molis-ai/molis-work-app-local-host";
+import { ConnectorConnectionStore, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { capability, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { functionAuthoringActions as authoring, functionContextActions, functionsActions, ruleFunctionAction, createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
@@ -15,7 +18,6 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginRuntime, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
-import { ConnectorConnectionStore } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { FUNCTIONS_HOME_TABLES, functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
 import { functionsConnectionSnapshot, withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";

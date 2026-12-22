@@ -12,7 +12,7 @@ import { restorePrologueRun } from "../horizontal/agent-host/dist/adapters/prolo
 import { modelReceipts } from "../horizontal/agent-host/dist/adapters/prologue-round-setup.js";
 import { conversationPort } from "../horizontal/agent-host/dist/adapters/prologue-recovery.js";
 import { originalRunEvents } from "../horizontal/agent-host/dist/adapters/prologue-model-switch.js";
-import { guardConnectorMcpFetch, trackMcpDispatch } from "../apps/local-host/dist/connectors/mcp-transport.js";
+import { guardConnectorMcpFetch, trackMcpDispatch } from "@molis-ai/molis-work-service-connectors/testing";
 
 test("P1-14: assertDirectoriesIdle resolves unindexed read-only subagents via parent session and tracks compaction runs", async () => {
   const dirA = "/tmp/project-a", dirB = "/tmp/project-b";

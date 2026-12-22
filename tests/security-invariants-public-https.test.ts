@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { createGzip, gzipSync } from "node:zlib";
 import test, { type TestContext } from "node:test";
-import { publicOAuthFetch } from "@molis-ai/molis-work-app-local-host";
+import { publicOAuthFetch } from "@molis-ai/molis-work-service-connectors/testing";
 import { sendPublicHttps, sendPublicHttpsResponse, type PublicHttpsFailure, type PublicLookup } from "@molis-ai/molis-work-host-base";
 
 /**

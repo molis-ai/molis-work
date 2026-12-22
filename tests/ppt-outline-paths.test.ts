@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { PluginHostExecutor, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { bindActionClient, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PPT_ACTION_PERMISSIONS, PPT_PLUGIN_ID, pptActions } from "@molis-ai/molis-work-plugin-ppt";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";

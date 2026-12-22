@@ -5,11 +5,14 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { checkCli, cliAvailability, ConnectorCliError, connectCli, inspectCliConnection, startCliLogin, cliLoginJob } from "../apps/local-host/dist/connectors/cli.js";
-import { connectorMethodsOf } from "../apps/local-host/dist/agent-connector-ports.js";
+import {
+  checkCli, cliAvailability, cliLoginJob, connectCli, CONNECTOR_RECORDS_READ, ConnectorCliError, connectorMethodsOf, connectorRecordActions,
+  inspectCliConnection, startCliLogin, withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
+import { connectorCliActions } from "@molis-ai/molis-work-service-connectors/testing";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { withConnectorConnections, connectorRecordActions, connectorCliActions, CONNECTOR_RECORDS_READ, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome } from "./fixtures/test-home.js";
 import { HOST_SEARCH_PATH_ENV, hostSearchPath, hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 

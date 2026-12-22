@@ -14,7 +14,7 @@ import { BrowserSiteDecisions, registerBrowserSurfaces } from "./browser/browser
 import { projectOrNull } from "./catalog-lookup.js";
 import { CloudImClient, cloudServiceEndpoint } from "./cloud-im-client.js";
 import { installComputerDesk, type ComputerShelf } from "./computer/computer-http.js";
-import { failInterruptedCliAuthorizations, registerConnectorDevicePolling } from "./connectors/oauth.js";
+import { failInterruptedCliAuthorizations, registerConnectorDevicePolling } from "@molis-ai/molis-work-service-connectors";
 import { registerOnboardingStagingCleanup } from "./context-onboarding-service.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { createLocalImServer } from "./im-server.js";

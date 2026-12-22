@@ -19,7 +19,7 @@ import type { HostSessions } from "./sessions-actions.js";
 import type { SearchHost } from "./search-actions.js";
 import type { PlacementHost } from "./placement-actions.js";
 import type { ShelfPart } from "./shelf-part.js";
-import type { ConnectorMcpDirectory, ProjectMcpManagementPort } from "./connectors/outbound-mcp.js";
+import type { ConnectorMcpDirectory, ProjectMcpManagementPort } from "@molis-ai/molis-work-service-connectors";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import type { projectSurfaceHome } from "./surface-home-http.js";
 import type { projectSurfaceContext, projectSurfacePosition, projectSurfaceSearch } from "./surface-project-read.js";

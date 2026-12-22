@@ -4,33 +4,40 @@ import { HOST_CONNECTIONS_OBSERVE_PERMISSION } from "@molis-ai/molis-work-contra
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { ConnectorCallControl, ConnectorConnectionStatus, ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import "../assistant/assistant-connection-notices.js";
-import { connectionChanged } from "../periodic-tasks.js";
-import { homeIntegrationRegistry } from "../integration-registry.js";
-import { CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_PROVIDER_ID, CONNECTOR_RECORDS_READ, CUSTOM_MCP_SERVICE } from "../local-provider-permissions.js";
-import { modelConnectionUsages, modelConnectionUsagesHandler } from "../model-provider-setup.js";
-import { modelProviderSwitch, modelProviderSwitchHandler } from "../model-provider-setup.js";
-import { webSearchActions, webSearchHandlers } from "../web-search-actions.js";
-import { accountProviderGuard, checkConnectorConnection, inspectApiConnection, listConnectorConnectionViews, readPluginIdentity, resolveApiConnection, verifyEnabledConnection } from "./access.js";
+import { listConnectorConnectionViews } from "./access-sources.js";
+import { resolveApiConnection } from "./access-transport.js";
+import { accountProviderGuard, checkConnectorConnection, inspectApiConnection, readPluginIdentity, verifyEnabledConnection } from "./access.js";
 import { listActionAccounts } from "./action-account.js";
-import { type PluginSlotDirectory, connectorPluginSlotActions, connectorPluginSlotHandlers, connectorPluginSlotSwitch, connectorPluginSlotSwitchHandler, connectorPluginSlotUsages, connectorPluginSlotUsagesHandler, connectorUsagesAction, connectorUsagesHandler, connectorUsagesSwitchAction, connectorUsagesSwitchHandler } from "./actions-slots.js";
-import { connectorCliActions, connectorCliHandlers, connectorLocalActions, connectorLocalHandlers, inspectCliConnection } from "./cli.js";
-import { CONNECTOR_RECORDS_READ_CAPABILITY_ID, type ConnectorActionInspector, describeConnectorStatus, listConnectorSettingsCards, supportsConnectorRecords } from "./directory.js";
-import { startMcpConnection } from "./mcp-transport.js";
-import { setupInitiatorOf } from "./oauth-authorization.js";
-import { ApiOAuthError, type ConnectorSetupPlan, apiOAuthConnectionId, cancelConnectorAuthorization, cancelConnectorAuthorizationsForConnection, connectorAccountControl, connectorAuthorizationStatus, mcpEndpointFor, mcpServerFor, prepareConnectorAuthorization, readApiOAuthAccount, requireConnectorInitiator } from "./oauth.js";
-import { type ConnectorMcpDirectory, type ProjectMcpManagementPort, listProjectMcpConnections, manageProjectMcp, noProjectMcp, projectMcpUsages, projectMcpUsagesHandler } from "./outbound-mcp.js";
-import { CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, authorizationInput, boundToCallingPlugin, connectionEffectGuard, connectionSwitchErrors, observeConnectorCall, refreshRefused, refusalCode, rememberConnectorCheck, requireConnectionForCaller, switchTarget, withConnectorConnections, withConnectorProtocols, withConnectorRequest } from "./store.js";
-
-export {
-  type ConnectorUsagesSwitchReport, type PluginSlotDirectory, connectorPluginSlotActions, connectorPluginSlotHandlers,
-  connectorPluginSlotSwitch, connectorPluginSlotSwitchHandler, connectorPluginSlotUsages, connectorPluginSlotUsagesHandler,
-  connectorUsagesAction, connectorUsagesHandler, connectorUsagesSwitchAction, connectorUsagesSwitchHandler, pluginSlotErrors,
+import {
+  connectorPluginSlotActions, connectorPluginSlotHandlers, connectorPluginSlotSwitch, connectorPluginSlotSwitchHandler, connectorPluginSlotUsages,
+  connectorPluginSlotUsagesHandler, connectorUsagesAction, connectorUsagesHandler, connectorUsagesSwitchAction, connectorUsagesSwitchHandler,
+  type PluginSlotDirectory,
 } from "./actions-slots.js";
-export {
-  CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_PROVIDER_ID,
-  CONNECTOR_RECORDS_READ, connectionEffectGuard, connectionSwitchErrors, refusalCode, requireConnectionForCaller,
-  supportsConnectorRecords, switchTarget,
-};
+import { connectorCliActions, connectorCliHandlers, connectorLocalActions, connectorLocalHandlers, inspectCliConnection } from "./cli.js";
+import { connectorHost } from "./connector-host.js";
+import {
+  CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_RECORDS_READ, CUSTOM_MCP_SERVICE,
+} from "./connector-permissions.js";
+import {
+  CONNECTOR_RECORDS_READ_CAPABILITY_ID, type ConnectorActionInspector, describeConnectorStatus, listConnectorSettingsCards, supportsConnectorRecords,
+} from "./directory.js";
+import { startMcpConnection } from "./mcp-transport.js";
+import {
+  cancelConnectorAuthorization, cancelConnectorAuthorizationsForConnection, connectorAccountControl, connectorAuthorizationStatus,
+  type ConnectorSetupPlan, prepareConnectorAuthorization, requireConnectorInitiator, setupInitiatorOf,
+} from "./oauth-authorization.js";
+import { mcpEndpointFor, mcpServerFor } from "./oauth-declarations.js";
+import { ApiOAuthError, readApiOAuthAccount } from "./oauth-refresh.js";
+import {
+  listProjectMcpConnections, manageProjectMcp, noProjectMcp, type ProjectMcpManagementPort, projectMcpUsages, projectMcpUsagesHandler,
+} from "./outbound-mcp-external.js";
+import type { ConnectorMcpDirectory } from "./outbound-mcp.js";
+import {
+  apiOAuthConnectionId, authorizationInput, boundToCallingPlugin, connectionEffectGuard, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID,
+  withConnectorConnections, withConnectorProtocols, withConnectorRequest,
+} from "./store-lifecycle.js";
+import { observeConnectorCall, refreshRefused, rememberConnectorCheck } from "./store.js";
+import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
 
 // ---------------------------------------------------------------------------
 // Management service & actions
@@ -48,7 +55,7 @@ export function controlConnectorConnection(home: string, id: string, action: "en
     return store.view(action === "disconnect" ? store.disconnect(id) : store.setEnabled(id, action === "enable"));
   });
   if (action === "remove") withConnectorProtocols(home, store => store.remove(id));
-  connectionChanged(home, id);
+  connectorHost().connectionChanged(home, id);
   return { connection_id: id, connection, removed: action === "remove", service_authorization_revoked: false };
 }
 
@@ -203,7 +210,7 @@ async function selectedPlan(home: string, input: InferActionInput<typeof setupIn
   if (!method || !["in_app", "paste"].includes(method.support)) throw setupErrors.unsupported("Selected connection method has no setup handler", { key: "workbench.connectors.error.method-unsupported" });
   if (!input.display_name.trim()) throw setupErrors.invalid("Missing connection name", { key: "workbench.connectors.error.name-required" });
   if (input.method !== "mcp" && [input.endpoint, input.authentication, input.transport].some(value => value !== undefined)) throw setupErrors.invalid("MCP options supplied for a different connection method", { key: "workbench.connectors.error.mcp-options" });
-  const registry = input.method === "mcp" ? await homeIntegrationRegistry(home) : undefined;
+  const registry = input.method === "mcp" ? await connectorHost().integrations.running(home) : undefined;
   const server = input.method === "mcp" ? mcpServerFor(registry?.mcpOwner(input.service_id)?.method, input.endpoint) : undefined;
   const endpoint = input.method === "mcp" ? mcpEndpointFor(server ? { [input.service_id]: server } : {}, input.service_id, input.endpoint) : undefined;
   const authentication = server?.auth;
@@ -292,7 +299,7 @@ export function connectorRecordHandlers(home: string, permissions?: Pick<Unified
     return withConnectorRequest(home, id, caller.signal, async signal => {
       const connection = withConnectorConnections(home, store => store.require(id), "required");
       const service = connection.service_id;
-      const registry = await homeIntegrationRegistry(home);
+      const registry = await connectorHost().integrations.running(home);
       if (!supportsConnectorRecords(connection, registry)) throw recordActionErrors.unsupported("No record reader for this connection", { key: "workbench.connectors.error.records-unsupported" });
       const provider = accountProviderGuard(registry, connection, true);
       const current = async () => {
@@ -400,8 +407,8 @@ export function connectorAccountActionProvider(home: string, remember: Connector
   permissions?: Pick<UnifiedPermissionService, "check">): ActionProviderRegistration {
   return {
     provider: { provider_id: CONNECTOR_PROVIDER_ID, title: "服务连接", title_text: { owner: "workbench", key: "workbench.provider.connectors" }, kind: "system" },
-    definitions: [connectorUsagesAction, projectMcpUsages, modelConnectionUsages, connectorPluginSlotUsages, connectorUsagesSwitchAction, modelProviderSwitch, connectorPluginSlotSwitch, ...Object.values(connectorAccountActions), ...Object.values(connectorManagementActions), ...Object.values(connectorRecordActions), ...Object.values(webSearchActions), connectorSetupAction, connectorSetupExecuteAction, ...Object.values(connectorLocalActions), ...Object.values(connectorCliActions), ...Object.values(connectorPluginSlotActions)],
-    handlers: [connectorUsagesHandler(home, clientFor), projectMcpUsagesHandler(home, projectMcp, pluginSlots?.projectNames.bind(pluginSlots)), modelConnectionUsagesHandler(home), connectorPluginSlotUsagesHandler(home, pluginSlots), connectorUsagesSwitchHandler(home, clientFor), modelProviderSwitchHandler(home), connectorPluginSlotSwitchHandler(home, pluginSlots),
+    definitions: [connectorUsagesAction, projectMcpUsages, connectorPluginSlotUsages, connectorUsagesSwitchAction, connectorPluginSlotSwitch, ...Object.values(connectorAccountActions), ...Object.values(connectorManagementActions), ...Object.values(connectorRecordActions), connectorSetupAction, connectorSetupExecuteAction, ...Object.values(connectorLocalActions), ...Object.values(connectorCliActions), ...Object.values(connectorPluginSlotActions)],
+    handlers: [connectorUsagesHandler(home, clientFor), projectMcpUsagesHandler(home, projectMcp, pluginSlots?.projectNames.bind(pluginSlots)), connectorPluginSlotUsagesHandler(home, pluginSlots), connectorUsagesSwitchHandler(home, clientFor), connectorPluginSlotSwitchHandler(home, pluginSlots),
       bindActionHandler(connectorAccountActions.list, (input, caller) => listActionAccounts(home, caller, input, permissions)),
       bindActionHandler(connectorAccountActions.read, async (input, caller) => {
         const id = input.connection_id;
@@ -410,7 +417,7 @@ export function connectorAccountActionProvider(home: string, remember: Connector
             const row = withConnectorConnections(home, store => store.get(id), true), revision = row?.updated_at;
             // S-70: an account whose refresh was refused is not read with its old access token; the person logs in again first.
             if (row?.auth_method === "oauth" && refreshRefused(home, row)) throw accountErrors.needs_auth("Account sign-in has expired", { key: "workbench.connectors.error.login-expired" });
-            const provider = row?.auth_method === "token" || row?.auth_method === "cli" ? accountProviderGuard(await homeIntegrationRegistry(home), row) : undefined;
+            const provider = row?.auth_method === "token" || row?.auth_method === "cli" ? accountProviderGuard(await connectorHost().integrations.running(home), row) : undefined;
             const current = () => {
               if (signal.aborted && !caller.signal?.aborted) throw accountErrors.disconnected("Connection changed during account read", { key: "workbench.connectors.error.read-changed" });
               signal.throwIfAborted();
@@ -437,6 +444,6 @@ export function connectorAccountActionProvider(home: string, remember: Connector
           }
           throw error;
         }
-      }), ...connectorManagementHandlers(home, remember, projectMcp, inspect), ...connectorRecordHandlers(home, permissions), ...webSearchHandlers(home), connectorSetupHandler(home), connectorSetupExecuteHandler(home, remember), ...connectorLocalHandlers(home, remember), ...connectorCliHandlers(home), ...connectorPluginSlotHandlers(home, pluginSlots)],
+      }), ...connectorManagementHandlers(home, remember, projectMcp, inspect), ...connectorRecordHandlers(home, permissions), connectorSetupHandler(home), connectorSetupExecuteHandler(home, remember), ...connectorLocalHandlers(home, remember), ...connectorCliHandlers(home), ...connectorPluginSlotHandlers(home, pluginSlots)],
   };
 }

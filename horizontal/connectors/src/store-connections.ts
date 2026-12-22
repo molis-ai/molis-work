@@ -6,7 +6,7 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { type ConnectorAddressFacts, type ConnectorConnectionAuthMethod, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionView, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
 import { homeTransaction, type openHomeSqliteDatabase, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
-import { HOST_CORE_CONNECTION_SERVICES } from "../integration-declarations.js";
+import { HOST_CORE_CONNECTION_SERVICES } from "./integration-declarations.js";
 
 export type ConnectorsDatabase = ReturnType<typeof openHomeSqliteDatabase>;
 type Database = Pick<ConnectorsDatabase, "prepare" | "exec">;

@@ -4,38 +4,22 @@ import { type ActionCallContext, ActionError, defineErrorCodes } from "@molis-ai
 import { isLoopbackHttpOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { type ConnectorCallControl, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { NO_FAVICON_LINK, escapeHtml, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { NO_FAVICON_LINK, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createFileSecretStore, readProductEnv, rollbackPreservingError, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { activeReleaseProfile } from "../active-release-profile.js";
-import { connectionChanged } from "../periodic-tasks.js";
-import { type ContextJourney, contextJourneyId, withContextJourneys } from "../context-onboarding-store.js";
-import { builtinIntegrationDeclarations, homeIntegrationRegistry, syncIntegrationRegistry } from "../integration-registry.js";
-import { platformChanged } from "../platform-sync-catalog.js";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provider.js";
-import { currentLocale, htmlLang } from "../web-locale.js";
-import type { LocalMcpLaunch, LocalMcpSetup, McpConfiguration, McpSourceCheck, McpSourceSnapshot } from "./mcp-transport.js";
+import { defaultPlatformLocale, pageLocale, platformLanguage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { connectorHost } from "./connector-host.js";
+import { CUSTOM_MCP_SERVICE } from "./connector-permissions.js";
+import type { LocalMcpLaunch, LocalMcpSetup } from "./mcp-local.js";
+import type { McpConfiguration, McpSourceCheck, McpSourceSnapshot } from "./mcp-pool.js";
 import { connectionTenantOrigin, oauthSecretRequired, resolveOAuthSettings, serviceTenant } from "./oauth-declarations.js";
+import { bindConnectorAuthorizationProtocol, clearConnectorAuthorizationPresentation, HomeServices, OAUTH_CALLBACK } from "./service-records.js";
 import {
-  HomeServices,
-  OAUTH_CALLBACK,
-  bindConnectorAuthorizationProtocol,
-  clearConnectorAuthorizationPresentation,
-} from "./service-records.js";
-import {
-  CUSTOM_MCP_SERVICE,
-  type ConnectorConnectionStore,
-  type ConnectorProtocolConfiguration,
-  connectionAuthorizationOf,
-  hasConnectorsStore,
-  inConnectorTransaction,
-  invalidateConnectorRequests,
+  connectionAuthorizationOf, type ConnectorConnectionStore, type ConnectorProtocolConfiguration, inConnectorTransaction,
   normalizeConnectorTokenInput,
-  readConnectorsStore,
-  withConnectorConnections,
-  withConnectorProtocols,
-  withConnectorsStore,
-} from "./store.js";
+} from "./store-connections.js";
+import {
+  hasConnectorsStore, invalidateConnectorRequests, readConnectorsStore, withConnectorConnections, withConnectorProtocols, withConnectorsStore,
+} from "./store-lifecycle.js";
 
 // ---------------------------------------------------------------------------
 // Authorization request lifecycle & setup submission
@@ -63,10 +47,11 @@ export interface ConnectorSetupInitiator {
   service_generation?: string;
 }
 
-const TTL = 10 * 60_000;
+/** How long a sign-in waits for the person. */
+export const AUTHORIZATION_TTL_MS = 10 * 60_000;
 const ACTIVE_AUTH_SQL = "(status IN ('prepared','pending') OR (status='failed' AND json_extract(setup_json,'$.method')='cli'))";
 const hash = (state: string) => createHash("sha256").update(state).digest("hex");
-const told = (home: string, changed: number | bigint) => { if (Number(changed) > 0) platformChanged(home, "connections"); };
+const told = (home: string, changed: number | bigint) => { if (Number(changed) > 0) connectorHost().connectionsChanged(home); };
 
 /** Builds the initiator record stored with prepared connector setup requests. */
 export function setupInitiatorOf(caller: Pick<ActionCallContext, "actor_id" | "project_id" | "runtime_session_id">): ConnectorSetupInitiator {
@@ -86,7 +71,7 @@ export function beginConnectorAuthorization(home: string, state: string, connect
   expireConnectorAuthorizations(home, now);
   const id = preparedId ?? randomUUID();
   const { expired, superseded } = withConnectorsStore(home, db => inConnectorTransaction(db, () => {
-    const expired = db.prepare("DELETE FROM connector_authorization_results WHERE setup_json IS NULL AND expires_at < ? RETURNING id").all(now - TTL);
+    const expired = db.prepare("DELETE FROM connector_authorization_results WHERE setup_json IS NULL AND expires_at < ? RETURNING id").all(now - AUTHORIZATION_TTL_MS);
     if (preparedId) {
       // A CLI retry keeps its original lifetime. Claiming a prepared request must succeed before it can supersede another one.
       const updated = db.prepare(`UPDATE connector_authorization_results SET state_hash=?, connection_id=?, status='pending',
@@ -94,10 +79,10 @@ export function beginConnectorAuthorization(home: string, state: string, connect
         WHERE id=? AND service_id=? AND status='prepared' AND expires_at>=?
           AND (json_extract(initiator_json,'$.service_generation') IS NULL
             OR json_extract(initiator_json,'$.service_generation')=(SELECT generation FROM connector_services WHERE service_id=?))`)
-        .run(hash(state), connectionId, now + TTL, id, serviceId, now, serviceId);
+        .run(hash(state), connectionId, now + AUTHORIZATION_TTL_MS, id, serviceId, now, serviceId);
       if (!updated.changes) throw connectorErrors["connector.connection.invalid"]("Setup request is no longer waiting for submission", { key: "workbench.connectors.error.setup-state" });
     } else {
-      db.prepare("INSERT INTO connector_authorization_results (id,state_hash,connection_id,service_id,status,expires_at) VALUES (?, ?, ?, ?, 'pending', ?)").run(id, hash(state), connectionId, serviceId, now + TTL);
+      db.prepare("INSERT INTO connector_authorization_results (id,state_hash,connection_id,service_id,status,expires_at) VALUES (?, ?, ?, ?, 'pending', ?)").run(id, hash(state), connectionId, serviceId, now + AUTHORIZATION_TTL_MS);
     }
     const superseded = supersedePending ? db.prepare("UPDATE connector_authorization_results SET status='failed' WHERE connection_id=? AND service_id=? AND id<>? AND status='pending' RETURNING id")
       .all(connectionId, serviceId, id) : [];
@@ -297,12 +282,13 @@ const WORDS = {
 
 /** Human-facing completion page for OAuth callbacks returning outside an onboarding journey. */
 export function connectorAuthorizationEnded(response: ServerResponse, outcome: keyof typeof WORDS, ended: { service?: string; connection?: string } = {}): void {
-  const word = workbenchDisplayReader(currentLocale()).text({ owner: workbenchPlatformText.owner, key: WORDS[outcome] });
+  const locale = pageLocale() ?? defaultPlatformLocale();
+  const word = readWorkbenchText(WORDS[outcome], locale);
   const named = (ended.service ? ` data-connector="${escapeHtml(ended.service)}"` : "") + (ended.connection ? ` data-connection="${escapeHtml(ended.connection)}"` : "");
   response.writeHead(outcome === "connected" ? 200 : 400, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
     "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
     "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'" });
-  response.end(`<!doctype html><html lang="${htmlLang()}"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark">${NO_FAVICON_LINK}`
+  response.end(`<!doctype html><html lang="${(platformLanguage(locale) ?? platformLanguage(defaultPlatformLocale())!).html_lang}"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark">${NO_FAVICON_LINK}`
     + `<title>Molis Work</title></head><body style="margin:24px;font:14px/1.6 system-ui,sans-serif;color:CanvasText;background:Canvas">`
     + `<p data-connector-authorization-ended="${outcome}"${named}>${escapeHtml(word)}</p><script>window.close()</script></body></html>`);
 }
@@ -341,7 +327,7 @@ export function matchesCallback(callback: OAuthCallback, path: string): boolean 
 export async function isOAuthCallback(home: string, path: string): Promise<boolean> {
   if (path === OAUTH_CALLBACK) return true;
   if (!path.endsWith("/oauth/callback")) return false;
-  return (await homeIntegrationRegistry(home)).connectionServices().some(({ declaration }) =>
+  return (await connectorHost().integrations.running(home)).connectionServices().some(({ declaration }) =>
     declaration.auth.methods.some(method => method.kind === "oauth" && matchesCallback(method.callback, path)));
 }
 
@@ -383,96 +369,8 @@ export function connectorAccountControl(home: string, connectionId: string,
 }
 
 // ---------------------------------------------------------------------------
-// Onboarding OAuth return & product OAuth configuration
+// Product OAuth configuration
 // ---------------------------------------------------------------------------
-
-/** A named service or account stays selected even if another mailbox connects. */
-export function selectedMailbox(home: string, source?: ContextJourney["sources"][number]) {
-  const boxes = syncIntegrationRegistry(home)?.mailboxes() ?? [];
-  if (source?.service_id) return boxes.find(box => box.service_id === source.service_id);
-  const matches = withConnectorConnections(home, store => boxes.filter(box => store.list(box.service_id).some(row =>
-    source?.connection_id ? row.connection_id === source.connection_id : store.state(row) === "connected")), true) ?? [];
-  return matches.length === 1 ? matches[0] : !source?.connection_id && boxes.length === 1 ? boxes[0] : undefined;
-}
-
-export function expiredMailOAuthMessage(home: string, journey: Pick<ContextJourney, "sources">): string {
-  const mailSource = journey.sources.find(source => source.kind === "mail");
-  const driver = selectedMailbox(home, mailSource);
-  return driver ? readWorkbenchText("workbench.connectors.error.mail-expired", undefined, textArgs({ account: driver.account_title, title: driver.title }))
-    : readWorkbenchText("workbench.connectors.error.mail-expired-default");
-}
-
-export interface OAuthReturn {
-  readonly onboarding?: { readonly id: string; readonly first_run?: true };
-}
-
-export function requestedOAuthReturn(home: string, body: { onboarding_id?: unknown; onboarding_first_run?: unknown }): OAuthReturn | undefined {
-  if (typeof body.onboarding_id !== "string") return undefined;
-  const onboarding = { id: contextJourneyId(body.onboarding_id), ...(body.onboarding_first_run === true ? { first_run: true as const } : {}) };
-  withContextJourneys(home, store => { if (store.get(onboarding.id).phase !== "selecting") throw new ActionError("actions.conflict", "Onboarding is no longer selecting sources", { text_key: "workbench.connectors.error.restart-source" }); });
-  return { onboarding };
-}
-
-export function beginOAuthReturn(home: string, back: OAuthReturn | undefined, state: string): void {
-  const onboarding = back?.onboarding;
-  if (!onboarding) return;
-  withContextJourneys(home, store => {
-    const journey = store.get(onboarding.id);
-    journey.oauth_status = "pending"; journey.oauth_state = state; journey.oauth_expires_at = Date.now() + TTL; journey.error = null;
-    journey.oauth_first_run = onboarding.first_run;
-    store.save(journey);
-  });
-}
-
-export function assertOAuthReturnPending(home: string, back: OAuthReturn | undefined, state: string): void {
-  const onboarding = back?.onboarding;
-  if (!onboarding) return;
-  withContextJourneys(home, store => {
-    const journey = store.get(onboarding.id);
-    if (journey.phase !== "selecting" || journey.oauth_status !== "pending" || (journey.oauth_state && journey.oauth_state !== state)) {
-      throw new ActionError("actions.conflict", "Onboarding authorization is no longer pending", { text_key: "workbench.connectors.error.authorization-ended" });
-    }
-  });
-}
-
-export function finishOAuthReturn(home: string, back: OAuthReturn | undefined, state: string, outcome: { connected: string; service?: string } | { ended: "cancelled" | "failed" }): void {
-  const onboarding = back?.onboarding;
-  if (!onboarding) return;
-  withContextJourneys(home, store => {
-    const journey = store.get(onboarding.id);
-    if ((journey.oauth_state && journey.oauth_state !== state) || journey.oauth_status !== "pending") return;
-    if ("connected" in outcome) {
-      if (journey.phase !== "selecting") return;
-      const mail = journey.sources.find(source => source.kind === "mail" && (!outcome.service || !source.service_id || source.service_id === outcome.service));
-      if (mail) {
-        mail.connection_id = outcome.connected;
-        if (outcome.service && !mail.service_id) mail.service_id = outcome.service;
-      }
-      journey.oauth_status = "connected";
-    } else {
-      journey.auto_start = false;
-      journey.oauth_status = outcome.ended;
-    }
-    store.save(journey);
-  });
-}
-
-export function expiredOAuthReturn(home: string, state: string): OAuthReturn | undefined {
-  return withContextJourneys(home, store => {
-    const journey = store.waitingForOAuth(state);
-    if (!journey || (journey.oauth_expires_at ?? 0) > Date.now()) return undefined;
-    journey.auto_start = false;
-    journey.oauth_status = "failed";
-    journey.error = expiredMailOAuthMessage(home, journey);
-    store.save(journey);
-    return { onboarding: { id: journey.id, ...(journey.oauth_first_run ? { first_run: true } : {}) } };
-  });
-}
-
-export function oauthReturnLocation(back: OAuthReturn | undefined, ended: "connected" | "cancelled" | "failed"): string | undefined {
-  const onboarding = back?.onboarding;
-  return onboarding ? `/onboarding?${onboarding.first_run ? "" : "mode=new-project&"}journey=${onboarding.id}&oauth=${ended}` : undefined;
-}
 
 /** Deployment configuration only. Never serialize this object into a settings response. */
 export function connectorProductAuth(service: string, protocol: "oauth" | "mcp", settingKeys: readonly string[] = []) {
@@ -494,7 +392,7 @@ export function productApiLoginReady(service: string, method: PluginOAuthMethodD
   const config = connectorProductAuth(service, "oauth", (method.settings ?? []).map(setting => setting.key));
   if (!config) return false;
   try {
-    return !oauthSecretRequired(method, resolveOAuthSettings(builtinIntegrationDeclarations().requestService(service), method, config.settings)) || Boolean(config.clientSecret);
+    return !oauthSecretRequired(method, resolveOAuthSettings(connectorHost().integrations.built().requestService(service), method, config.settings)) || Boolean(config.clientSecret);
   } catch { return false; }
 }
 
@@ -503,11 +401,11 @@ export function productDeviceLoginReady(service: string): boolean {
 }
 
 export function connectorBrokerOrigin(service: string): string | undefined {
-  const profile = activeReleaseProfile().connectors;
-  const services = readProductEnv("CONNECTOR_BROKER_SERVICES")?.split(",").map(name => name.trim()) ?? Object.keys(profile.applicationRefs);
+  const broker = connectorHost().release.broker();
+  const services = readProductEnv("CONNECTOR_BROKER_SERVICES")?.split(",").map(name => name.trim()) ?? broker.services;
   if (!services.includes(service)) return undefined;
   try {
-    const url = new URL(readProductEnv("CONNECTOR_BROKER_ORIGIN") ?? profile.brokerOrigin ?? "");
+    const url = new URL(readProductEnv("CONNECTOR_BROKER_ORIGIN") ?? broker.origin ?? "");
     if (url.protocol === "https:" && !url.username && !url.password && url.pathname === "/" && !url.search && !url.hash) return url.origin;
   } catch { /* Not deployed/configured yet. */ }
   return undefined;
@@ -584,7 +482,7 @@ export function activateConnectorConnection(home: string, completion: ConnectorA
     const config = { connectionId: row.connection_id, serviceId: row.service_id, protocol: "cli" as const, binary: completion.binary, fingerprint: completion.fingerprint };
     withConnectorProtocols(home, store => store.save(config));
   }
-  connectionChanged(home, row.connection_id);
+  connectorHost().connectionChanged(home, row.connection_id);
   return withConnectorConnections(home, store => store.view(row));
 }
 

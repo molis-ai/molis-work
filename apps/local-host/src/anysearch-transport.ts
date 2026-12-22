@@ -9,7 +9,7 @@ import type { WebSearchReader } from "@molis-ai/molis-work-contracts/platform/pl
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { WEB_SEARCH_BUILTIN_SOURCE } from "@molis-ai/molis-work-contracts/services/web-search";
 import { resolveModelHostname } from "@molis-ai/molis-work-service-agent-host";
-import type { RegisteredWebSearch } from "./integration-registry.js";
+import type { RegisteredWebSearch } from "@molis-ai/molis-work-service-connectors";
 import { pinnedHttpOptions } from "@molis-ai/molis-work-host-base/pinned-http";
 
 /** The binding id the search runtime gives AnySearch's provider; the transport accepts only calls bound to it. */

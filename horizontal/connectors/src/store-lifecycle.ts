@@ -7,9 +7,11 @@ import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { personalSpacePluginAllowed } from "@molis-ai/molis-work-service-permissions";
 import { type HomeTables, SQLITE_BUSY_TIMEOUT_MS, type SqliteBaseline, createFileSecretStore, homeKey, idempotentSqliteSchema, registerHomeTables, runWithMolisWorkHome, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { dropHomeTable, existingHomeTable, homeListeners, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
-import { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, isMcpToolCapability } from "../local-provider-permissions.js";
-import { setOffByPluginPage } from "../plugin-callers.js";
-import { CONNECTOR_CONNECTIONS_SCHEMA, CONNECTOR_PROTOCOLS_SCHEMA, type ConnectorBindingKey, type ConnectorConnectionSecrets, ConnectorConnectionStore, type ConnectorProtocolConfiguration, ConnectorProtocolStore, type ConnectorsDatabase, forgetPluginBindings, hasPluginBindings } from "./store-connections.js";
+import { connectorHost } from "./connector-host.js";
+import {
+  CONNECTOR_CONNECTIONS_SCHEMA, CONNECTOR_PROTOCOLS_SCHEMA, type ConnectorBindingKey, type ConnectorConnectionSecrets, ConnectorConnectionStore,
+  type ConnectorProtocolConfiguration, ConnectorProtocolStore, type ConnectorsDatabase, forgetPluginBindings, hasPluginBindings,
+} from "./store-connections.js";
 
 /** Latest technical facts, not configuration, grants, request bodies or business results. */
 export const CONNECTOR_OBSERVATIONS_SCHEMA = `
@@ -300,7 +302,7 @@ export function connectionAccess(home: string, service: Pick<UnifiedPermissionSe
     caller.principal?.kind === "plugin" ? caller.principal.plugin_uuid : undefined,
     caller.host_plugin?.plugin_id,
     caller.delegated_by,
-    setOffByPluginPage(caller),
+    connectorHost().setOffByPluginPage(caller),
     ...(caller.enclosing_plugins ?? []),
   ])].filter((id): id is string => typeof id === "string" && id.length > 0);
   if (!participants.length) {
@@ -354,6 +356,5 @@ export const localSetupInput = { type: "object", properties: {
 }, required: ["display_name", "source", "args", "cwd", "environment_names"] } as const;
 export type LocalMcpSetupInput = InferActionInput<typeof localSetupInput>;
 
-export { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, isMcpToolCapability };
 export const mcpInputFingerprint = (schema: Record<string, unknown>) =>
   createHash("sha256").update(canonicalJsonText(schema, "null")).digest("hex");

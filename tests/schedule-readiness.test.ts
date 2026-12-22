@@ -8,9 +8,8 @@ import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-c
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import {
-  MolisWorkLocalHost, molisWorkHostProjectReference, withConnectorConnections,
-} from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import {
   SCHEDULE_ACTION_PERMISSIONS, createScheduleRouteHandlers, scheduleActions as s,
 } from "@molis-ai/molis-work-plugin-schedule";

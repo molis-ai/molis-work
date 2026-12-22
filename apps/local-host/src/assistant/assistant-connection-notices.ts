@@ -5,7 +5,7 @@ import { homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-sto
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { ASSISTANT_STORE_NAME, AssistantStore } from "./assistant-store.js";
 import { assistantWords } from "./assistant-errors.js";
-import { registerConnectorNoticeCallbacks } from "../connectors/store.js";
+import { registerConnectorNoticeCallbacks } from "@molis-ai/molis-work-service-connectors";
 
 /**
  * The Assistant's side of a connection's notices (ASC-53, ASC-58): the connection code says when one of the person's connections needs

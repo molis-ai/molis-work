@@ -18,13 +18,20 @@ import { shelfActions, shelfManifest } from "@molis-ai/molis-work-module-shelf/s
 import { agentDelegationActions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { FUNCTIONS_PROVIDER_ID, functionAuthoringActions, functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
+import {
+  connectionEffectGuard, connectorCliActions, connectorLocalActions, pluginBindingScope, requireConnectionForCaller,
+} from "@molis-ai/molis-work-service-connectors/testing";
+import { connectorAccountActionProvider, connectorManagementActions, connectorRecordActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { PROJECT_ROOT_SCHEMA_SQL } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage, isPathWithin, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { actionPermission, AssistantStore, charactersProvider, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, connectionEffectGuard, servicePermission, SkillAuthoringService, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostJudgmentRuleEditPermission, hostPermissionAnswers, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, seedDemoBoard, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import {
+  actionPermission, AssistantStore, charactersProvider, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins,
+  type HostEnabledPlugins, hostJudgmentRuleEditPermission, hostPermissionAnswers, molisWorkHostProjectReference, pluginReachesPersonalSpace,
+  recordInstallConsent, recordProjectEnabledConsentAtHome, seedDemoBoard, servicePermission, SkillAuthoringService, webSearchActions,
+} from "@molis-ai/molis-work-app-local-host";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";

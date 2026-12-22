@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
-import { stdioMcpLaunch } from "@molis-ai/molis-work-app-local-host";
+import { stdioMcpLaunch } from "@molis-ai/molis-work-service-connectors/testing";
 
 const feishu = catalogIntegrationManifest("feishu").connection_services![0]!.auth.methods.find(method => "stdio" in method);
 assert.ok(feishu && "stdio" in feishu);

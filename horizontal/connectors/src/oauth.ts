@@ -3,50 +3,23 @@ import { resolve } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { assertSecretStoreWritable, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import type { PeriodicTasks } from "../periodic-tasks.js";
+import { connectorHost, type OAuthReturn } from "./connector-host.js";
 import {
-  type OAuthReturn, assertConnectorAuthorizationPending, assertOAuthReturnPending, beginConnectorAuthorization, beginOAuthReturn,
-  checkConnectorSetupSubmission, connectorAuthorizationPending, connectorBrokerOrigin, connectorProductAuth,
-  expireConnectorAuthorizations, expiredOAuthReturn, finishConnectorAuthorization, finishOAuthReturn, matchesCallback,
-  oauthCallbackOrigin, pendingConnectorAuthorizations,
+  assertConnectorAuthorizationPending, AUTHORIZATION_TTL_MS, beginConnectorAuthorization, checkConnectorSetupSubmission,
+  connectorAuthorizationPending, connectorBrokerOrigin, connectorProductAuth, expireConnectorAuthorizations, finishConnectorAuthorization,
+  matchesCallback, oauthCallbackOrigin, pendingConnectorAuthorizations,
 } from "./oauth-authorization.js";
 import { oauthAuthorizationUrl, oauthDeviceRequest, oauthSecretRequired, oauthTokenRequest, requestedMethod } from "./oauth-declarations.js";
 import {
-  ApiOAuthError, type ApiOAuthJson, type OAuthConfiguration, type OAuthOwners, assertOAuthCurrent, assertStillDeclared,
-  boundMethod, commitApiOAuth, declared, declaredMethod, exchange, jsonRequest, localOrigin, methodFingerprint,
-  oauthForReauthorization, object, pendingOAuthChecks, productOAuth, registryOwners, scopeRequest, sender, serialized,
-  settingsOf, text, withAuthorizationSender,
+  ApiOAuthError, type ApiOAuthJson, assertOAuthCurrent, assertStillDeclared, boundMethod, commitApiOAuth, declared, declaredMethod, exchange,
+  jsonRequest, localOrigin, methodFingerprint, type OAuthConfiguration, oauthForReauthorization, type OAuthOwners, object, pendingOAuthChecks,
+  productOAuth, registryOwners, scopeRequest, sender, serialized, settingsOf, text, withAuthorizationSender,
 } from "./oauth-refresh.js";
-import { OAUTH_CALLBACK, assertConnectorCredentialVault, readConnectorAuthorizationPresentation, saveConnectorAuthorizationPresentation } from "./service-records.js";
-import { type ConnectorAuthorizationSession, connectorProtocolSecrets, withConnectorProtocols, withConnectorRequest } from "./store.js";
-
-export { type ConnectorAuthorizationPresentation, OAUTH_CALLBACK, bindConnectorAuthorizationProtocol, clearConnectorAuthorizationPresentation, readConnectorAuthorizationPresentation, saveConnectorAuthorizationPresentation } from "./service-records.js";
-export { apiOAuthConnectionId } from "./store.js";
-export {
-  type OAuthNetwork, type OAuthRequestDescription, type OAuthRequestScope, type OAuthResolvedSettings, type OAuthSendChecks,
-  connectionTenantOrigin, credentialHeader, gatewayUrl, mcpAuthentication, mcpEndpointFor, mcpServerFor, oauthAccount,
-  oauthAccountRequest, oauthAuthorizationContext, oauthAuthorizationUrl, oauthClientAuth, oauthContextValue, oauthDeclarationErrors,
-  oauthDeviceRequest, oauthEndpoint, oauthEndpointFingerprint, oauthExpiry, oauthKept, oauthMethodOption, oauthPinnedTenant,
-  oauthScope, oauthSecretRequired, oauthTenantOrigin, oauthTokenRequest, publicOAuthFetch, resolveOAuthSettings, serviceTenant, tokenParts,
-} from "./oauth-declarations.js";
-export {
-  type ConnectorActivation, type ConnectorSetupPlan, type OAuthReturn, activateConnectorConnection, assertConnectorAuthorizationPending,
-  assertConnectorSetup, assertMcpActivationSource, assertOAuthReturnPending, beginConnectorAuthorization, beginOAuthReturn,
-  cancelConnectorAuthorization, cancelConnectorAuthorizationsForConnection, cancelConnectorAuthorizationsForSession,
-  checkConnectorSetupSubmission, connectionAuthorization, connectorAccountControl, connectorAuthorizationEnded,
-  connectorAuthorizationInitiator, connectorAuthorizationPending, connectorAuthorizationStatus, connectorBrokerOrigin,
-  connectorProductAuth, expireConnectorAuthorizations, expiredMailOAuthMessage, expiredOAuthReturn, failInterruptedCliAuthorizations,
-  finishConnectorAuthorization, finishOAuthReturn, isOAuthCallback, oauthRefreshGuard, oauthReturnLocation,
-  pendingConnectorAuthorizations, pendingConnectorAuthorizationsForSession, prepareConnectorAuthorization, productApiLoginReady,
-  productDeviceLoginReady, reopenFailedCliAuthorization, requestedOAuthReturn, requireConnectorInitiator, selectedMailbox,
-  startConnectorSetupSubmission, submitConnectorActivation, uninstallConnectionServices,
-} from "./oauth-authorization.js";
-export {
-  ApiOAuthError, type ApiOAuthJson, type OAuthConfiguration, type OAuthOwners, type SharedRefresh, type SharedRefreshOutcome,
-  type SharedRefreshRun, answer, apiOAuthContext, assertStillDeclared, commitApiOAuth, declared, declaredMethod, localOrigin,
-  methodFingerprint, oauthConnectionErrors, object, readApiOAuthAccount, registryOwners, resolveApiOAuthToken, sender, serialized,
-  settingsOf, startSharedRefresh, text,
-} from "./oauth-refresh.js";
+import {
+  assertConnectorCredentialVault, OAUTH_CALLBACK, readConnectorAuthorizationPresentation, saveConnectorAuthorizationPresentation,
+} from "./service-records.js";
+import type { ConnectorAuthorizationSession } from "./store-connections.js";
+import { connectorProtocolSecrets, withConnectorProtocols, withConnectorRequest } from "./store-lifecycle.js";
 
 // ---------------------------------------------------------------------------
 // Authorization-code OAuth entrypoints (startApiOAuth / completeApiOAuth)
@@ -140,7 +113,7 @@ export async function startApiOAuth(home: string, input: {
       href = declared(() => oauthAuthorizationUrl(requestedMethod(method, requestedScopes), resolved!, { clientId: configuration.clientId, redirectUri, state, codeChallenge }), input.serviceId);
     }
     saveConnectorAuthorizationPresentation(home, authorizationId, { authorization_url: href });
-    beginOAuthReturn(home, input.returnTo, state);
+    connectorHost().signInReturns.begin(home, input.returnTo, state, Date.now() + AUTHORIZATION_TTL_MS);
     return { authorization_id: authorizationId, connection_id: connectionId, authorization_url: href, redirect_uri: redirectUri, manual_callback: !brokerOrigin && !local };
   } catch (error) {
     finishConnectorAuthorization(home, state, "failed");
@@ -159,13 +132,13 @@ export async function completeApiOAuth(home: string, input: { origin: string; st
   const ended = (config: OAuthConfiguration) => {
     const how = error === "access_denied" ? "cancelled" : "failed";
     finishConnectorAuthorization(home, state, how);
-    finishOAuthReturn(home, config.returnTo, state, { ended: how });
+    connectorHost().signInReturns.finish(home, config.returnTo, state, { ended: how });
   };
   let session: ConnectorAuthorizationSession<OAuthConfiguration>;
   try { session = withConnectorProtocols(home, store => store.take<OAuthConfiguration>(state, Date.now(), "oauth")); } catch (refused) {
     const failure = new ApiOAuthError("Cannot consume OAuth session", refused instanceof ActionError && refused.text_key
       ? { key: refused.text_key, args: refused.text_args } : { key: "workbench.connectors.error.state-invalid" });
-    failure.returnTo = expiredOAuthReturn(home, state);
+    failure.returnTo = connectorHost().signInReturns.expired(home, state);
     throw failure;
   }
   const config = session.configuration;
@@ -175,7 +148,7 @@ export async function completeApiOAuth(home: string, input: { origin: string; st
     if (session.origin !== origin && oauthCallbackOrigin(config.callback, session.origin) !== origin) throw new ApiOAuthError("OAuth callback origin differs from start", { key: "workbench.connectors.error.redirect-origin" });
     const callback = returned ? `${returned.origin}${returned.pathname}` : input.callback ?? (oauthCallbackOrigin(config.callback, origin) + (config.callback?.path ?? OAUTH_CALLBACK));
     if (callback !== config.redirectUri || returned?.username || returned?.password || returned?.hash) throw new ApiOAuthError("OAuth redirect URI mismatch", { key: "workbench.connectors.error.redirect-mismatch" });
-    assertOAuthReturnPending(home, config.returnTo, state);
+    connectorHost().signInReturns.assertPending(home, config.returnTo, state);
     if (error) throw new ApiOAuthError("OAuth authorization cancelled or refused", { key: "workbench.connectors.error.authorization-denied" });
     const code = returned?.searchParams.get("code") || input.code;
     if (!code || code.length > (config.brokerOrigin ? 16000 : 4096)) throw new ApiOAuthError("Missing or invalid authorization code", { key: "workbench.connectors.error.code-missing" });
@@ -396,7 +369,19 @@ export async function pollDeviceOAuth(home: string, input: { origin: string; sta
 }
 
 /** Registers periodic RFC 8628 device-authorization polling on the Host's timer registry. */
-export function registerConnectorDevicePolling(home: string, periodic: PeriodicTasks): void {
+/** The Host's timers, as the waiting device sign-ins use them. */
+export interface ConnectorTimers {
+  every(task: {
+    readonly id: string;
+    readonly title: { readonly key: string };
+    readonly owner: string;
+    readonly intervalMs: number;
+    run(signal: AbortSignal): unknown;
+    onStop?(): unknown;
+  }): () => void;
+}
+
+export function registerConnectorDevicePolling(home: string, periodic: ConnectorTimers): void {
   const inFlight = new Map<string, Promise<unknown>>();
   const stopping = new AbortController();
   periodic.every({ id: "connector-device-authorization", title: { key: "workbench.periodic-tasks.connector-device-authorization" }, owner: "connectors", intervalMs: 2000,

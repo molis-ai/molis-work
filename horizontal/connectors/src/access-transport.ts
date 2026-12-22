@@ -7,14 +7,22 @@ import { type PluginConnectionDispatch, type PluginConnectionTarget, type Source
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { integrationRegistryFor } from "../integration-registry.js";
-import { onHomePermissionRevoked } from "../permission-host.js";
 import {
   dropHomeTable, existingHomeTable, homeSlot, homeTable, type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup, sendPublicHttps,
 } from "@molis-ai/molis-work-host-base";
 import { cliConnectionApi, credentialEcho, inspectCliConnection } from "./cli.js";
-import { ApiOAuthError, type OAuthNetwork, apiOAuthConnectionId, apiOAuthContext, credentialHeader, gatewayUrl, oauthRefreshGuard, resolveApiOAuthToken, tokenParts } from "./oauth.js";
-import { type ConnectionUse, type ConnectorConnectionStore, clearRefreshRefused, hasConnectorsStore, inRun, lastConnectorCheck, markRefreshRefused, onConnectorResourcesClose, pluginBindingScope, recordConnectionUse, refreshRefused, replacedOAuthShape, shownState, subscribeConnectorChanges, useOfError, useOfStatus, withConnectorConnections, withConnectorObservations, withConnectorProtocols, withConnectorRequest } from "./store.js";
+import { connectorHost } from "./connector-host.js";
+import { oauthRefreshGuard } from "./oauth-authorization.js";
+import { credentialHeader, gatewayUrl, type OAuthNetwork, tokenParts } from "./oauth-declarations.js";
+import { apiOAuthContext, ApiOAuthError, resolveApiOAuthToken } from "./oauth-refresh.js";
+import { type ConnectorConnectionStore, pluginBindingScope } from "./store-connections.js";
+import {
+  apiOAuthConnectionId, hasConnectorsStore, lastConnectorCheck, onConnectorResourcesClose, replacedOAuthShape, subscribeConnectorChanges,
+  withConnectorConnections, withConnectorObservations, withConnectorProtocols, withConnectorRequest,
+} from "./store-lifecycle.js";
+import {
+  clearRefreshRefused, type ConnectionUse, inRun, markRefreshRefused, recordConnectionUse, refreshRefused, shownState, useOfError, useOfStatus,
+} from "./store.js";
 
 export interface ApiConnectionAccess {
   connection: ConnectorConnectionRecord;
@@ -177,7 +185,7 @@ function holdTenantToken(home: string, id: string, url: string, token: string, u
   };
   const timer = setTimeout(drop, until - Date.now()).unref();
   const unsubscribe = subscribeConnectorChanges(home, changed => { if (changed === id) drop(); });
-  const revoke = onHomePermissionRevoked(home, drop);
+  const revoke = connectorHost().onPermissionRevoked(home, drop);
   const entry: TenantToken = { url, token, until, drop };
   held.set(id, entry);
 }
@@ -266,7 +274,7 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       const checked: PluginConnectionDispatch = { ...dispatch, current: () => { dispatch.current(); granted(); },
         beforeEffect: async () => { await dispatch.beforeEffect(); granted(); } };
       const lifetime = createExecutionLifetime({ signal: checked.signal,
-        watch: { check: granted, subscribe: changed => onHomePermissionRevoked(home, changed) } });
+        watch: { check: granted, subscribe: changed => connectorHost().onPermissionRevoked(home, changed) } });
       try {
         const response = await lifetime.wait(sendThrough(home, call, service, connection, { ...checked, signal: lifetime.signal }, what, options));
         lifetime.assertActive();
@@ -345,7 +353,7 @@ function readerQuery(reader: AccountReader, dispatch: PluginConnectionDispatch) 
 /** Slots cannot use an upgraded grant or a pasted token of unknown scope to write. */
 export function checkAccountRead(home: string, reader: AccountReader, connection: Pick<ConnectorConnectionRecord, "connection_id" | "auth_method">,
   dispatch: PluginConnectionDispatch) {
-  const service = integrationRegistryFor(home).connectionService(reader.service_id);
+  const service = connectorHost().integrations.of(home).connectionService(reader.service_id);
   if (!service) return;
   const write = dispatch.method !== "GET" && dispatch.method !== "HEAD";
   const additional = service.declaration.additional_scopes;
@@ -404,7 +412,7 @@ export async function sendThrough(home: string, reader: AccountReader, service: 
   }
   const { connection_id, auth_method, revision, pinned } = connection, scheme = service.credential[auth_method]!;
   const checkRead = checkAccountRead(home, reader, connection, dispatch);
-  const exchange = auth_method === "token" && integrationRegistryFor(home).connectionService(service_id)?.declaration.card?.credential?.exchange;
+  const exchange = auth_method === "token" && connectorHost().integrations.of(home).connectionService(service_id)?.declaration.card?.credential?.exchange;
   return withConnectorRequest(home, connection_id, dispatch.signal, async signal => {
     // The token, refreshed or not, stays here: a refusal names no credential, and the refreshed token is not in the answer.
     const current = () => { signal.throwIfAborted(); dispatch.current(); };

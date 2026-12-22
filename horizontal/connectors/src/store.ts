@@ -1,27 +1,8 @@
 import { type ActionCallContext, ActionError, type ActionHandlerBinding, type ActionReference, type ActionView, actionReachesAudience, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type ConnectorCallObservation, type ConnectorCheckObservation, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionStatus, type ConnectorObservations, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { hostLog, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
-import { type FailureClass, currentConnectorNoticeCallbacks, lastConnectorCheck, replacedOAuthShape, withConnectorConnections, withConnectorObservations } from "./store-lifecycle.js";
-
-export { assertConnectorText, connectorLinks, connectorWords, literalConnectorWord, platformConnectorWords, type ConnectorTextSource, type ConnectorWordReader } from "../integration-declarations.js";
-export {
-  CONNECTOR_AUTH_TTL_MS, CONNECTOR_CONNECTIONS_SCHEMA, CONNECTOR_PROTOCOLS_SCHEMA, type ConnectorAuthorizationSession,
-  type ConnectorBindingKey, type ConnectorConnectionSecrets, ConnectorConnectionStore, type ConnectorProtocolConfiguration,
-  ConnectorProtocolStore, type ConnectorTokenInput, type ConnectorsDatabase, type PluginBindingTarget, cliConnectionRevisions,
-  connectionAuthorizationOf, forgetPluginBindings, hasPluginBindings, inConnectorTransaction, isPluginBindingScope,
-  normalizeConnectorTokenInput, parsePluginBindingScope, pluginBindingErrors, pluginBindingScope, projectBindingsWhere,
-} from "./store-connections.js";
-export {
-  CONNECTORS_BASELINE, CONNECTORS_HOME_TABLES, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, CONNECTOR_MCP_CAPABILITY_PREFIX,
-  CONNECTOR_OBSERVATIONS_SCHEMA, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION,
-  type ConnectorNoticeCallbacks, ConnectorObservationStore, type FailureClass, type LocalMcpSetupInput, REPLACED_OAUTH_NOTE,
-  apiOAuthConnectionId, authorizationInput, boundToCallingPlugin, closeConnectorResources, connectionAccess, connectionEffectGuard,
-  connectorBindingUseId, connectorChangeMark, connectorProtocolSecrets, connectorRequestErrors, createSerializedQueue,
-  forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, invalidateConnectorBindingRequests,
-  invalidateConnectorRequests, isMcpToolCapability, lastConnectorCheck, localSetupInput, mcpInputFingerprint,
-  onConnectorResourcesClose, readConnectorsStore, registerConnectorNoticeCallbacks, replacedOAuthShape, requireConnectionForCaller,
-  subscribeConnectorChanges, withConnectorConnections, withConnectorObservations, withConnectorProtocols,
-  withConnectorRequest, withConnectorsStore,
+import {
+  currentConnectorNoticeCallbacks, type FailureClass, lastConnectorCheck, replacedOAuthShape, withConnectorConnections, withConnectorObservations,
 } from "./store-lifecycle.js";
 
 /** Whether `caller` holds audience, permissions, and optional allowlist access for `view`. */
@@ -308,4 +289,3 @@ export function refusalCode(error: unknown, fallback: (message: string, text: { 
   return error instanceof ActionError ? error.code : fallback("Account switch failed", { key: "common.error.conflict" }).code;
 }
 
-export type { ConnectorCheckObservation, ConnectorCallObservation, ConnectorObservations } from "@molis-ai/molis-work-contracts/services/connector-host";

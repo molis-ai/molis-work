@@ -27,13 +27,16 @@ import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/
 import { projectInstallation } from './fixtures/installed-package-host.js';
 import { ensureInstalledPlugins, releaseInstalledPlugins } from '../apps/local-host/dist/installed-plugin-host.js';
 import { installedPluginManifest } from '../apps/local-host/dist/installed-stage-identity.js';
-import { existingPartitionPluginHost, PARTITION_PLUGIN_IDLE_MS, partitionPluginScope, projectActionAvailability, runningPartitionPlatformServices, withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
+import {
+  existingPartitionPluginHost, PARTITION_PLUGIN_IDLE_MS, partitionPluginScope, projectActionAvailability, runningPartitionPlatformServices,
+} from '@molis-ai/molis-work-app-local-host';
+import { withConnectorConnections } from '@molis-ai/molis-work-service-connectors';
+import { pluginBindingScope } from '@molis-ai/molis-work-service-connectors/testing';
 import { createPackageProject, openTestHome } from './fixtures/test-home.js';
 import { ref as actionRef } from './fixtures/home-sandbox.js';
 import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
 import { createOwnScheduleJobs, SCHEDULE_OPERATION_WAKEUP } from '@molis-ai/molis-work-plugin-schedule';
 import { fireScheduleDue, openScheduleDatabase } from './fixtures/schedule-runtime.js';
-import { pluginBindingScope } from '@molis-ai/molis-work-app-local-host';
 import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins } from './fixtures/plugin-callers.js';
 import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withStage } from './fixtures/code-package.js';
 import { CONTENT_PLUGIN_ID, contentBundle } from './fixtures/content-package.js';

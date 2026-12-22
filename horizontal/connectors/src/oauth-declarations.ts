@@ -37,10 +37,12 @@ import {
   oauthValueTemplate,
 } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { builtinIntegrationDeclarations, type OAuthServiceOwner, declaredRequestService, integrationRegistryFor } from "../integration-registry.js";
 import { type PublicHttpsTestServer, type PublicLookup, publicAddress, sendPublicHttps } from "@molis-ai/molis-work-host-base";
-import type { McpServerConfiguration, StartMcpConnectionInput } from "./mcp-transport.js";
-import { CUSTOM_MCP_SERVICE, type ConnectorWordReader, literalConnectorWord } from "./store.js";
+import { connectorHost, declaredRequestService, type OAuthServiceOwner } from "./connector-host.js";
+import { CUSTOM_MCP_SERVICE } from "./connector-permissions.js";
+import { type ConnectorWordReader, literalConnectorWord } from "./integration-declarations.js";
+import type { McpServerConfiguration } from "./mcp-pool.js";
+import type { StartMcpConnectionInput } from "./mcp-transport.js";
 
 // The platform's one reader of an `oauth` method declared in a plugin's Manifest (W5-11 §2.2). Pure functions that turn
 // declarations, settings, and context into verified URLs/requests and read accounts out of responses (S-09, S-10, S-69).
@@ -475,7 +477,7 @@ export function publicOAuthFetch(checks: OAuthSendChecks, network: OAuthNetwork 
 
 /** Split only at declared field boundaries: a secret may itself contain the separator. */
 export function tokenParts(serviceId: string, secret: string, home?: string) {
-  const form = (home ? integrationRegistryFor(home) : builtinIntegrationDeclarations()).connectionService(serviceId)?.declaration.card?.credential;
+  const form = (home ? connectorHost().integrations.of(home) : connectorHost().integrations.built()).connectionService(serviceId)?.declaration.card?.credential;
   const parts: { token: string; site?: string; username?: string; header?: { header: string; query: string; value: string } } = { token: secret };
   if (!form) return parts;
   for (const { role } of form.fields) {

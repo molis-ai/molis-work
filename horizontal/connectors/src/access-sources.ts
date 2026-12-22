@@ -27,49 +27,25 @@ import { formatDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { agentMcpEndpoint } from "../agent-connector-ports.js";
 import { hostLog, readWorkbenchText, untilAborted } from "@molis-ai/molis-work-host-base";
-import { acceptsAccounts, catalogLabel } from "../integration-declarations.js";
 import {
-  type IntegrationRegistry,
-  type RegisteredWebSearch,
-  homeIntegrationRegistry,
-  syncIntegrationRegistry,
-} from "../integration-registry.js";
-import { liveObservation } from "../observation-live.js";
-import { onHomePermissionRevoked } from "../permission-host.js";
-import { dateTimeLocale } from "../web-locale.js";
-import {
-  type WebSearchDefault,
-  readWebSearchDefault,
-  readWebSearchLastUse,
-  writeWebSearchDefault,
-  writeWebSearchLastUse,
-} from "../web-search-store.js";
-import {
-  type PluginConnectionsPortOptions,
-  createDeclaredSourceAccountClient,
-  privateAddressRefusals,
-  requireAccountGrant,
-  sourceAccountRequests,
+  createDeclaredSourceAccountClient, type PluginConnectionsPortOptions, privateAddressRefusals, requireAccountGrant, sourceAccountRequests,
   targetScope,
 } from "./access-transport.js";
 import type { ManagedConnectorView } from "./actions.js";
+import { agentMcpEndpoint } from "./agent-connector-ports.js";
+import { connectorHost, type ConnectorIntegrations, type RegisteredWebSearch } from "./connector-host.js";
+import { CUSTOM_MCP_SERVICE } from "./connector-permissions.js";
 import type { ConnectorSetupCheckScope } from "./directory.js";
-import type { StoredMcpConfiguration } from "./mcp-transport.js";
+import { acceptsAccounts, catalogLabel } from "./integration-declarations.js";
+import type { StoredMcpConfiguration } from "./mcp-pool.js";
+import type { ConnectorConnectionStore } from "./store-connections.js";
 import {
-  CUSTOM_MCP_SERVICE,
-  type ConnectorConnectionStore,
-  SEARCH_AUTH_REFUSED,
-  hasConnectorsStore,
-  lastConnectorCheck,
-  rememberConnectorCheck,
-  replacedOAuthShape,
-  shownState,
-  withConnectorConnections,
-  withConnectorObservations,
-  withConnectorRequest,
-} from "./store.js";
+  hasConnectorsStore, lastConnectorCheck, replacedOAuthShape, withConnectorConnections, withConnectorObservations, withConnectorRequest,
+} from "./store-lifecycle.js";
+import { rememberConnectorCheck, SEARCH_AUTH_REFUSED, shownState } from "./store.js";
+import { readWebSearchDefault, readWebSearchLastUse, type WebSearchDefault, writeWebSearchDefault, writeWebSearchLastUse } from "./web-search-store.js";
+import { requestDateTimeLocale } from "@molis-ai/molis-work-host-base";
 
 
 // ---------------------------------------------------------------------------
@@ -88,7 +64,7 @@ export const connectorSourcePullErrors = defineErrorCodes("connector.source_pull
 export interface ConnectorSourcePortOptions {
   readonly partitionId?: string;
   readonly home: string;
-  readonly registry: () => Promise<IntegrationRegistry>;
+  readonly registry: () => Promise<ConnectorIntegrations>;
   /** Only for tests: how the source account's requests resolve names and which local server they may reach. */
   readonly requests?: PluginConnectionsPortOptions;
 }
@@ -102,7 +78,7 @@ const noAccount = (source_id: string): IntegrationSourceBinding => ({ source_id,
 /** Names the platform reads from the account; the Runtime client refuses them, and a Host asked anyway drops them. */
 const RESERVED = new Set(["token_refs", "connection_id", "credential_ref", "config"]);
 
-function requireAccountSource(registry: IntegrationRegistry, integration_id: string, service_id: string): void {
+function requireAccountSource(registry: ConnectorIntegrations, integration_id: string, service_id: string): void {
   const entry = registry.integration(integration_id);
   if (!entry || entry.declaration.kind !== "source" || entry.declaration.setup || entry.declaration.service_id !== service_id
     || !acceptsAccounts(registry.connectionService(service_id))) {
@@ -280,7 +256,7 @@ function pullClass(cursor: unknown, intent: Readonly<Record<string, unknown>> | 
 /** One pull from a bound account as a work record, in the call that asked for it; what the plugin made of the events is the plugin's. */
 function recordPull(home: string, target: PluginConnectionTarget, connectionId: string | null, integrationId: string, source: ObservationOwnerSourceClass | undefined,
   receipt: Pick<ConnectorPullReceipt, "driver_id" | "started_at" | "completed_at" | "result">): void {
-  const live = liveObservation(home), call_id = currentCallId(), { result } = receipt;
+  const live = connectorHost().observation(home), call_id = currentCallId(), { result } = receipt;
   if (!live) return;
   try {
     live.sink("connections").bind({ kind: "background", entry: "background", actor_id: `plugin:${target.plugin_id}`, project_id: target.project_id ?? null,
@@ -325,7 +301,7 @@ function refusal(integration_id: string): ConnectorPullReceipt {
  */
 export function sourceAccountClientFor(
   home: string,
-  registry: IntegrationRegistry,
+  registry: ConnectorIntegrations,
   integrationId: string,
   connectionId: string,
   call: ConnectorCallControl,
@@ -338,7 +314,7 @@ export function sourceAccountClientFor(
 
 function sourceAccountClientForScope(
   home: string,
-  scope: NonNullable<ReturnType<IntegrationRegistry["sourceAccount"]>>,
+  scope: NonNullable<ReturnType<ConnectorIntegrations["sourceAccount"]>>,
   connectionId: string,
   call: ConnectorCallControl,
   requests?: PluginConnectionsPortOptions,
@@ -372,7 +348,7 @@ function connectionViews(homeDirectory: string, rows: (store: ConnectorConnectio
     const endpoint = agentMcpEndpoint(protocol);
     const custom = protocol?.protocol === "mcp" && protocol.transport !== "stdio" && protocol.serviceId === CUSTOM_MCP_SERVICE && row.service_id === CUSTOM_MCP_SERVICE ? protocol : undefined;
     const granted = readProtocol(row.connection_id)?.grantedScopes;
-    const service = row.auth_method === "oauth" ? syncIntegrationRegistry(homeDirectory)?.connectionService(row.service_id)?.declaration : undefined;
+    const service = row.auth_method === "oauth" ? connectorHost().integrations.known(homeDirectory)?.connectionService(row.service_id)?.declaration : undefined;
     const missing = row.auth_method === "token" && !granted ? undefined : service?.additional_scopes?.filter(scope => !granted?.includes(scope));
     const view = { ...store.view(row), ...(missing?.length ? { missing_scopes: missing, scope_upgrade: service?.scope_upgrade } : {}), state: shownState(homeDirectory, row, store.state(row), observations.read(row.connection_id).check ?? null), ...(row.auth_method === "mcp" ? { agent_available: Boolean(endpoint), ...(endpoint ? { mcp_endpoint: endpoint } : {}) } : {}),
       ...(custom ? { mcp_authentication: custom.mode, mcp_endpoint: custom.endpoint } : {}),
@@ -417,7 +393,7 @@ interface SearchSource {
   readonly provider: RegisteredWebSearch;
 }
 
-function searchSources(home: string, registry: IntegrationRegistry, chosen: WebSearchDefault | null, partitionId?: string): SearchSource[] {
+function searchSources(home: string, registry: ConnectorIntegrations, chosen: WebSearchDefault | null, partitionId?: string): SearchSource[] {
   const sources: SearchSource[] = [];
   const accounts = listConnectorConnectionViews(home).filter(row => row.auth_method === "token" || row.auth_method === "oauth");
   for (const provider of registry.webSearchProviders(partitionId)) {
@@ -438,14 +414,14 @@ function searchSources(home: string, registry: IntegrationRegistry, chosen: WebS
 }
 
 export async function webSearchSettings(home: string, partitionId?: string): Promise<WebSearchSettingsView> {
-  const registry = await homeIntegrationRegistry(home);
+  const registry = await connectorHost().integrations.running(home);
   const chosen = readWebSearchDefault(home);
   const sources = searchSources(home, registry, chosen, partitionId).map(entry => entry.view);
   return { default_source: chosen.source_id, default_unusable: !sources.some(view => view.is_default && view.state === "ready"), sources, last_use: readWebSearchLastUse(home) };
 }
 
 export async function setWebSearchDefault(home: string, sourceId: string, beforeEffect: () => Promise<void>, partitionId?: string): Promise<WebSearchSettingsView> {
-  const registry = await homeIntegrationRegistry(home);
+  const registry = await connectorHost().integrations.running(home);
   await beforeEffect();
   const source = searchSources(home, registry, null, partitionId).find(({ view }) => view.kind !== "service" && view.source_id === sourceId);
   if (!source) throw webSearchErrors.source_unknown("Search source has no connected account", { key: "workbench.connectors.error.search-connect" });
@@ -463,7 +439,7 @@ export async function runWebSearch(home: string, input: { query: string; count?:
   const query = input.query;
   if (!query.trim()) throw webSearchErrors.query_invalid("Empty search query", { key: "workbench.connectors.error.search-empty" });
   const chosen = readWebSearchDefault(home);
-  const registry = await homeIntegrationRegistry(home);
+  const registry = await connectorHost().integrations.running(home);
   const selected = searchSources(home, registry, chosen, call.partitionId).find(({ view }) => view.is_default);
   if (!selected || selected.view.state !== "ready") throw webSearchErrors.source_unusable("Default web search source is unavailable", { key: "workbench.connectors.error.search-default" });
   const { view: source, provider } = selected;
@@ -489,7 +465,7 @@ export async function runWebSearch(home: string, input: { query: string; count?:
       }
       signal.throwIfAborted();
     };
-    const lifetime = createExecutionLifetime({ signal, ...(scope ? { watch: { check: current, subscribe: changed => onHomePermissionRevoked(home, changed) } } : {}) });
+    const lifetime = createExecutionLifetime({ signal, ...(scope ? { watch: { check: current, subscribe: changed => connectorHost().onPermissionRevoked(home, changed) } } : {}) });
     const check = () => { current(); lifetime.assertActive(); };
     const control = { signal: lifetime.signal, current: check, beforeEffect: async () => { check(); await call.beforeEffect(); check(); } };
     try {
@@ -547,7 +523,7 @@ function searchFailure(source: WebSearchSourceView, failure: Extract<WebSearchRe
   if (failure.kind === "rate_limited") {
     const retry = Date.parse(failure.retryAfterAt ?? "");
     return webSearchErrors.rate_limited("Search provider rate limit reached", Number.isFinite(retry)
-      ? { key: "workbench.connectors.error.search-retry-at", args: { source: source.title, time: formatDate(new Date(retry).toISOString(), "datetime-with-seconds", dateTimeLocale()) } }
+      ? { key: "workbench.connectors.error.search-retry-at", args: { source: source.title, time: formatDate(new Date(retry).toISOString(), "datetime-with-seconds", requestDateTimeLocale()) } }
       : { key: "workbench.connectors.error.search-rate", args: { source: source.title } });
   }
   if (failure.status === 402) return webSearchErrors.provider("Insufficient search provider balance", { key: "workbench.connectors.error.search-balance", args: { source: source.title } });

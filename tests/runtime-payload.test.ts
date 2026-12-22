@@ -470,7 +470,7 @@ test("AC-T1-03 and AC-T1-04 load without node-pty and report its absence at term
       });
       assert.equal(loaded, 1);
 
-      const { ConnectorCliError, startCliLogin } = await import("./apps/local-host/dist/connectors/cli.js");
+      const { ConnectorCliError, startCliLogin } = await import("@molis-ai/molis-work-service-connectors");
       const { startService } = await import("./tests/fixtures/integration-plugins.ts");
       await startService(process.env.MOLIS_WORK_HOME, "github");
       await assert.rejects(startCliLogin(process.env.MOLIS_WORK_HOME, "github"), error => {

@@ -10,10 +10,9 @@ import type { PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { oauthPublicHostName } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { pluginTextOwner, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createFileSecretStore, createLazyFileSecretStore, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
-import { connectorWords, serviceDeclaration, type RegisteredConnectionService } from "../integration-declarations.js";
-import { platformChanged } from "../platform-sync-catalog.js";
-import { PREINSTALLED_LIST } from "../preinstalled-packages.js";
 import { publicAddress } from "@molis-ai/molis-work-host-base";
+import { connectorHost } from "./connector-host.js";
+import { connectorWords, type RegisteredConnectionService, serviceDeclaration } from "./integration-declarations.js";
 import { type ConnectorsDatabase, inConnectorTransaction } from "./store-connections.js";
 import { hasConnectorsStore, invalidateConnectorRequests, readConnectorsStore, withConnectorProtocols, withConnectorsStore } from "./store-lifecycle.js";
 
@@ -127,7 +126,7 @@ function publicOrigin(address: string, service: string): string {
 
 // C-06: a program name alone cannot authorize different arguments, destinations or a different child environment.
 function pinnedLaunch(method: PluginAuthMethodDeclaration): boolean {
-  return PREINSTALLED_LIST.some(({ manifest }) => manifest.connection_services?.some(service =>
+  return connectorHost().release.manifests().some(manifest => manifest.connection_services?.some(service =>
     service.auth.methods.some(candidate => candidate.kind === method.kind && isDeepStrictEqual(candidate, method))));
 }
 
@@ -343,6 +342,6 @@ export class HomeServices {
       invalidateConnectorRequests(this.home, id);
       clearConnectorAuthorizationPresentation(this.home, id);
     }
-    if (cancelled.length > 0) platformChanged(this.home, "connections");
+    if (cancelled.length > 0) connectorHost().connectionsChanged(this.home);
   }
 }

@@ -11,10 +11,10 @@ import { openHomeSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS, homeSqlitePath, openHom
 import { workPartition } from "./assistant-service-shared.js";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PrologueNodeAdapterOptions, TaskPromptDelivery } from "@molis-ai/molis-work-service-agent-host";
-import { connectorSetupChecker, type ConnectorSetupCheckScope } from "../connectors/directory.js";
-import { connectorManagementActions, type ManagedConnectorView } from "../connectors/actions.js";
+import {
+  connectorManagementActions, connectorReadyChecker, connectorSetupChecker, type ConnectorSetupCheckScope, type ManagedConnectorView,
+} from "@molis-ai/molis-work-service-connectors";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { connectorReadyChecker } from "../connectors/access.js";
 import { activePermissionService } from "../permission-host.js";
 import { existsSync } from "node:fs";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";

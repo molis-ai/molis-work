@@ -4,33 +4,17 @@ import type { AgentMcpOperationControl } from "@molis-ai/molis-work-contracts/se
 import type { ConnectorMethodOption, ConnectorSetupLink } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { isDeclaredOAuth } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { cliAvailability, connectorCli } from "./connectors/cli.js";
+import { cliAvailability, connectorCli } from "./cli.js";
+import type { McpServiceOwner } from "./connector-host.js";
+import { CUSTOM_MCP_SERVICE } from "./connector-permissions.js";
+import { connectorLinks, PLATFORM_OWNER, type RegisteredConnectionService } from "./integration-declarations.js";
 import {
-  captureMcpOperationSource,
-  mcpCredentialBridge,
-  productMcpClientEligible,
-  resolveMcpConnectionToken,
-  type McpServerConfiguration,
-  type StoredMcpConfiguration,
-} from "./connectors/mcp-transport.js";
-import {
-  connectorProductAuth,
-  mcpServerFor,
-  oauthMethodOption,
-  oauthRefreshGuard,
-  productApiLoginReady,
-  productDeviceLoginReady,
-} from "./connectors/oauth.js";
-import {
-  CUSTOM_MCP_SERVICE,
-  connectorLinks,
-  connectorRequestErrors,
-  subscribeConnectorChanges,
-  withConnectorConnections,
-  withConnectorProtocols,
-} from "./connectors/store.js";
-import { PLATFORM_OWNER, type RegisteredConnectionService } from "./integration-declarations.js";
-import type { McpServiceOwner } from "./integration-registry.js";
+  captureMcpOperationSource, mcpCredentialBridge, type McpServerConfiguration, productMcpClientEligible, type StoredMcpConfiguration,
+} from "./mcp-pool.js";
+import { resolveMcpConnectionToken } from "./mcp-transport.js";
+import { connectorProductAuth, oauthRefreshGuard, productApiLoginReady, productDeviceLoginReady } from "./oauth-authorization.js";
+import { mcpServerFor, oauthMethodOption } from "./oauth-declarations.js";
+import { connectorRequestErrors, subscribeConnectorChanges, withConnectorConnections, withConnectorProtocols } from "./store-lifecycle.js";
 
 // ── Agent MCP connector ports ────────────────────────────────────────────────────────────────────────────────────────
 

@@ -8,6 +8,7 @@ import {
   type ActionExecutionContext,
   type ActionHandlerBinding,
   type ActionProvider,
+  type ActionRegistryPort,
   type ActionSchema,
   type ActionView,
   type InferActionInput,
@@ -15,7 +16,7 @@ import {
   defineErrorCodes,
   requireSynchronous,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability, mcpReadTrust, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, mcpReadTrust, permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   type AgentMcpLibrary,
   type AgentMcpServerView,
@@ -28,21 +29,11 @@ import {
 import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { homeSqlitePath, registerHomeTables, withHomeDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
-import { OUTBOUND_MCP_HOME_TABLES } from "../home-plugin-store.js";
-import { hostLog, readWorkbenchText, activeLocale } from "@molis-ai/molis-work-host-base";
-import type { MolisWorkProjectRuntime } from "../project-host-options.js";
-import type { HostActionDirectory, HostAuthorizationAccess } from "../project-host-ports.js";
-import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provider.js";
-import { currentLocale } from "../web-locale.js";
-import {
-  EXTERNAL_MCP_CAPABILITY_PREFIX,
-  EXTERNAL_MCP_PERMISSION,
-  observeConnectionCall,
-  projectConnectorStatus,
-  withConnectorConnections,
-  withConnectorObservations,
-} from "./store.js";
+import { type HomeTables, homeSqlitePath, registerHomeTables, withHomeDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
+import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION } from "./connector-permissions.js";
+import { withConnectorConnections, withConnectorObservations } from "./store-lifecycle.js";
+import { observeConnectionCall, projectConnectorStatus } from "./store.js";
 
 // ---------------------------------------------------------------------------
 // Shared MCP action contracts, schema normalization & registration set
@@ -95,18 +86,12 @@ function mcpActionInputSchema(schema: ActionSchema): ActionSchema {
 }
 
 export function mcpToolDescription(serverLabel: string, description: string | undefined): string {
-  return workbenchDisplayReader(activeLocale() ?? currentLocale()).text({
-    owner: workbenchPlatformText.owner, key: "workbench.mcp.external-tool",
-    args: textArgs({ server: serverLabel, description: description ?? "" }),
-  });
+  return readWorkbenchText("workbench.mcp.external-tool", undefined, textArgs({ server: serverLabel, description: description ?? "" }));
 }
 
 /** Model-facing MCP tool description (Decision 74 / 92): stable English framing for KV-cache stability. */
 export function mcpModelToolDescription(serverLabel: string, description: string | undefined): string {
-  return workbenchDisplayReader("en").text({
-    owner: workbenchPlatformText.owner, key: "workbench.mcp.external-tool",
-    args: textArgs({ server: serverLabel, description: description ?? "" }),
-  });
+  return readWorkbenchText("workbench.mcp.external-tool", "en", textArgs({ server: serverLabel, description: description ?? "" }));
 }
 
 function toolRegistration(definition: ActionDefinition, description: string | undefined) {
@@ -159,7 +144,7 @@ const EXTERNAL_MCP_OUTPUT: ActionSchema = {
 
 /** One tool contract and one registration lifetime. Each transport keeps its own authorization and observation. */
 export function registerMcpTool(options: {
-  registry: ReturnType<(HostActionDirectory & HostAuthorizationAccess)["actionRegistry"]>;
+  registry: ActionRegistryPort;
   set: ReturnType<typeof createRegistrationSet>;
   provider: ActionProvider;
   capabilityId: string;
@@ -206,6 +191,34 @@ export function registerMcpTool(options: {
 // ---------------------------------------------------------------------------
 // Unified SQLite storage in `home.db` (`outbound_mcp_state`)
 // ---------------------------------------------------------------------------
+
+const OUTBOUND_MCP_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS outbound_mcp_state (
+    kind TEXT NOT NULL CHECK (kind IN ('connector_seen', 'external_seen')),
+    scope_key TEXT NOT NULL,
+    project_id TEXT,
+    payload_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (kind, scope_key)
+  );
+  CREATE INDEX IF NOT EXISTS idx_outbound_mcp_state_project
+    ON outbound_mcp_state (project_id)
+    WHERE project_id IS NOT NULL;
+`;
+
+/** Unified outbound MCP discovery cache in `home/home.db` (`SLIM-09`). */
+export const OUTBOUND_MCP_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "horizontal/connectors",
+  schema: OUTBOUND_MCP_SCHEMA,
+  forgetProject: {
+    id: "outbound-mcp",
+    label: null,
+    forget(db, projectId) {
+      db.prepare("DELETE FROM outbound_mcp_state WHERE project_id = ?").run(projectId);
+    },
+  },
+};
 
 export type OutboundMcpStateKind = "connector_seen" | "external_seen";
 
@@ -296,7 +309,17 @@ export function describeProjectMcpStatus(home: string, owner: AgentSkillOwner, s
   return status;
 }
 
-type ExternalPlace = { project_id: string; storage_key: string };
+export type ExternalPlace = { project_id: string; storage_key: string };
+
+/** Where the tools of a Home's MCP servers are registered, what the person trusts, and what keeps a project's tools to that project. */
+export interface McpDirectoryHost {
+  /** The actions of one project, or the Home's own. */
+  actionRegistry(place?: ExternalPlace): ActionRegistryPort;
+  readonly permissions: { readonly service: UnifiedPermissionService } | undefined;
+  /** Refuses once the project was closed, moved or removed. */
+  holdAuthorizationProject(place: ExternalPlace): () => void;
+}
+
 type ExternalSeen = ExternalPlace & { plugin_id: string; runtime_id: string; tools: Omit<AgentMcpToolDescriptor, "trusted_read">[] };
 
 const isExternalSeen = (value: unknown): value is ExternalSeen => Boolean(value && typeof value === "object" && Array.isArray((value as ExternalSeen).tools));
@@ -314,8 +337,8 @@ function writeExternalMcpSeen(homeDirectory: string | undefined, key: string, en
 
 function registerExternalServerTools(options: {
   homeDirectory?: string;
-  permissions: (HostActionDirectory & HostAuthorizationAccess)["permissions"] extends infer P ? P extends { service: infer S } ? S | undefined : undefined : undefined;
-  registry: ReturnType<(HostActionDirectory & HostAuthorizationAccess)["actionRegistry"]>;
+  permissions: UnifiedPermissionService | undefined;
+  registry: ActionRegistryPort;
   set: ReturnType<typeof createRegistrationSet>;
   place: ExternalPlace;
   owner: AgentSkillOwner;
@@ -360,7 +383,7 @@ function registerExternalServerTools(options: {
 }
 
 /** Tools of connected external MCP servers enter the same project directory as every plugin action. */
-export function createExternalMcpDirectory(options: { localHost: HostActionDirectory & HostAuthorizationAccess; homeDirectory?: string }) {
+export function createExternalMcpDirectory(options: { localHost: McpDirectoryHost; homeDirectory?: string }) {
   let closed = false;
   type Registration = { assertCurrent: () => void; refreshTrust?: (scope: string, subject: string) => void; set?: ReturnType<typeof createRegistrationSet>; restoring?: Promise<void> };
   const registered = new Map<string, Registration>();
@@ -434,7 +457,7 @@ export function createExternalMcpDirectory(options: { localHost: HostActionDirec
       } };
     },
     refresh: (reference: ExternalPlace, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner) => sync(reference, runtimeId, library, owner),
-    sync: (runtime: MolisWorkProjectRuntime, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner, check?: () => void) =>
+    sync: (runtime: { readonly project_id: string; readonly store: { readonly path: string } }, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner, check?: () => void) =>
       sync({ project_id: runtime.project_id, storage_key: runtime.store.path }, runtimeId, library, owner, check),
     async restore(reference: ExternalPlace, libraryFor: (runtimeId: string) => Promise<AgentMcpLibrary | undefined>): Promise<void> {
       if (closed) return;

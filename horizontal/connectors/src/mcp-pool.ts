@@ -7,17 +7,16 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { declaredMcpMethod, type PluginMcpMethodDeclaration, type PluginMcpStdioDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { readPluginRuntimeRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { homeKey } from "@molis-ai/molis-work-storage";
-import { withReadOnlyHomePluginStore } from "../home-plugin-store.js";
-import { type IntegrationRegistry, type McpServiceOwner, homeIntegrationRegistry } from "../integration-registry.js";
-import { PREINSTALLED_LIST, isPreinstalledRecord } from "../preinstalled-packages.js";
 import { type PublicLookup, publicAddress, sendPublicHttpsResponse } from "@molis-ai/molis-work-host-base";
-import { type LocalMcpConfiguration, type McpDispatch, type McpDispatchWatch, type McpInspection, businessMcpRequestId } from "./mcp-local.js";
+import { connectorHost, type ConnectorIntegrations, type McpServiceOwner } from "./connector-host.js";
+import { CUSTOM_MCP_SERVICE } from "./connector-permissions.js";
+import { businessMcpRequestId, type LocalMcpConfiguration, type McpDispatch, type McpDispatchWatch, type McpInspection } from "./mcp-local.js";
 import { connectorAuthorizationPending, submitConnectorActivation } from "./oauth-authorization.js";
 import { mcpEndpointFor, mcpServerFor } from "./oauth-declarations.js";
 import { mcpOAuthOrigins } from "./service-records.js";
-import { CUSTOM_MCP_SERVICE, type ConnectorProtocolConfiguration, connectorProtocolSecrets, onConnectorResourcesClose, subscribeConnectorChanges, withConnectorConnections } from "./store.js";
+import type { ConnectorProtocolConfiguration } from "./store-connections.js";
+import { connectorProtocolSecrets, onConnectorResourcesClose, subscribeConnectorChanges, withConnectorConnections } from "./store-lifecycle.js";
 
 // ---------------------------------------------------------------------------
 // MCP configuration, source pinning & commit
@@ -92,7 +91,7 @@ export interface McpOperationAuthority {
 }
 
 export async function resolveMcpServer(home: string, serviceId: string, requested?: string, testServers?: Readonly<Record<string, McpServerConfiguration>>) {
-  const registry = await homeIntegrationRegistry(home), owner = registry.mcpOwner(serviceId);
+  const registry = await connectorHost().integrations.running(home), owner = registry.mcpOwner(serviceId);
   const server = testServers ? (Object.hasOwn(testServers, serviceId) ? testServers[serviceId] : undefined) : mcpServerFor(owner?.method, requested);
   const endpoint = mcpEndpointFor(server ? { [serviceId]: server } : {}, serviceId, requested, Boolean(testServers));
   const remote = !testServers && owner && "auth" in owner.method && !server?.loopback ? owner.method : undefined;
@@ -109,7 +108,7 @@ export function mcpOperationAuthority(config: McpConfiguration, resolved: Awaite
 /** Capture one source generation for the whole operation; address validation belongs to its protocol Host. */
 export async function captureMcpOperationSource(home: string, id: string) {
   const { config, revision } = activeMcpConfiguration(home, id);
-  const registry = await homeIntegrationRegistry(home);
+  const registry = await connectorHost().integrations.running(home);
   const source = config.transport === "stdio" ? undefined : captureMcpSource(registry, config);
   const identity = mcpConnectionIdentity(config);
   const check = () => {
@@ -171,7 +170,7 @@ function samePin(left: McpSourcePin | undefined, right: McpSourcePin): boolean {
 }
 
 /** A changed or withdrawn service cannot revive an operation that began before the change. */
-export function assertMcpSource(registry: IntegrationRegistry, config: McpConfiguration, snapshot?: McpSourceSnapshot): void {
+export function assertMcpSource(registry: ConnectorIntegrations, config: McpConfiguration, snapshot?: McpSourceSnapshot): void {
   if (config.serviceId === CUSTOM_MCP_SERVICE) return;
   const owner = registry.mcpOwner(config.serviceId);
   if (!owner || !snapshot || owner.installation_generation !== snapshot.installation_generation) throw connectorErrors["connector.mcp.configuration"]("MCP provider installation changed", { key: "workbench.connectors.error.mcp-owner" });
@@ -182,7 +181,7 @@ export function assertMcpSource(registry: IntegrationRegistry, config: McpConfig
 // A pending authorization cannot be redeemed by a different Host process (S-37).
 export const mcpHostSession = randomUUID();
 
-export function captureMcpSource(registry: IntegrationRegistry, config: McpConfiguration, pending = false): McpSourceSnapshot | undefined {
+export function captureMcpSource(registry: ConnectorIntegrations, config: McpConfiguration, pending = false): McpSourceSnapshot | undefined {
   if (config.serviceId === CUSTOM_MCP_SERVICE) return undefined;
   const owner = registry.mcpOwner(config.serviceId);
   if (!owner || !config.source) throw connectorErrors["connector.mcp.configuration"]("MCP provider declaration is missing or changed", { key: "workbench.connectors.error.mcp-owner" });
@@ -194,7 +193,7 @@ export function captureMcpSource(registry: IntegrationRegistry, config: McpConfi
   return snapshot;
 }
 
-export function mcpSourceCheck(registry: IntegrationRegistry): McpSourceCheck {
+export function mcpSourceCheck(registry: ConnectorIntegrations): McpSourceCheck {
   return (config, snapshot) => assertMcpSource(registry, config, snapshot);
 }
 
@@ -203,15 +202,14 @@ let originalMcpContributions: ReadonlyMap<string, OriginalMcpContribution> | und
 
 export function productMcpClientEligible(serviceId: string, owner: McpServiceOwner | undefined): boolean {
   if (!owner?.home) return false;
-  const record = withReadOnlyHomePluginStore(owner.home, db => readPluginRuntimeRecord(db, owner.install_id));
-  if (record?.plugin_id !== owner.plugin_id || !isPreinstalledRecord(record)) return false;
+  if (!connectorHost().release.runsOwnPackage(owner.home, owner.install_id, owner.plugin_id)) return false;
   return originalMcpClient(serviceId, owner.plugin_id, mcpDeclarationFingerprint(owner.method));
 }
 
 function originalMcpClient(serviceId: string, plugin: string, declaration: string): boolean {
   if (!originalMcpContributions) {
     const contributions = new Map<string, OriginalMcpContribution>();
-    for (const { manifest } of PREINSTALLED_LIST) for (const service of manifest.connection_services ?? []) {
+    for (const manifest of connectorHost().release.manifests()) for (const service of manifest.connection_services ?? []) {
       const method = service.auth.methods.find(declaredMcpMethod);
       if (method) contributions.set(service.service_id, { plugin_id: manifest.plugin_uuid, declaration: mcpDeclarationFingerprint(method) });
     }

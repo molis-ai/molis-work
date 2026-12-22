@@ -22,24 +22,14 @@ import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/
 import { inheritableEnvironment, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
-import { PRODUCT_VERSION } from "../product-version.js";
-import type { StdioMcpLaunch } from "../directory-picker.js";
 import { endProgram, OWN_PROCESS_GROUP } from "@molis-ai/molis-work-host-base";
+import { connectorHost } from "./connector-host.js";
+import { CUSTOM_MCP_SERVICE } from "./connector-permissions.js";
 import { forgetMcpProcessGroup, rememberMcpProcessGroup } from "./mcp-process-groups.js";
-import {
-  type ConnectorActivation,
-  type ConnectorSetupPlan,
-  activateConnectorConnection,
-  startConnectorSetupSubmission,
-} from "./oauth-authorization.js";
-import {
-  CUSTOM_MCP_SERVICE,
-  type ConnectorProtocolConfiguration,
-  type LocalMcpSetupInput,
-  connectorProtocolSecrets,
-  withConnectorConnections,
-  withConnectorRequest,
-} from "./store.js";
+import { activateConnectorConnection, type ConnectorActivation, type ConnectorSetupPlan, startConnectorSetupSubmission } from "./oauth-authorization.js";
+import type { StdioMcpLaunch } from "./stdio-mcp-launch.js";
+import type { ConnectorProtocolConfiguration } from "./store-connections.js";
+import { connectorProtocolSecrets, type LocalMcpSetupInput, withConnectorConnections, withConnectorRequest } from "./store-lifecycle.js";
 
 // ---------------------------------------------------------------------------
 // ConnectorMcpClient (unbounded ordinary request/reply over public Transport)
@@ -330,7 +320,7 @@ export async function openLocalMcpClient(home: string, config: LocalMcpConfigura
   const launch = validateLocalMcpLaunch(config.launch);
   if (launch.executable !== config.launch.executable || launch.cwd !== config.launch.cwd) throw localMcpInvalid();
   const values = localMcpEnvironment(launch, environment);
-  const client = new ConnectorMcpClient({ name: "molis-work", version: PRODUCT_VERSION }, { capabilities: {} });
+  const client = new ConnectorMcpClient({ name: "molis-work", version: connectorHost().release.version }, { capabilities: {} });
   const transport = new McpProcessGroupTransport({ command: launch.executable, args: launch.args, cwd: launch.cwd, env: values, stderr: "pipe" }, home);
   watchMcpStdioDispatch(transport, current);
   transport.stderr?.on("data", () => undefined);
@@ -429,7 +419,7 @@ export interface StdioChildRunControl {
 /** Starts a declared local stdio MCP server as a child process with its own ledger entry and cleanup. */
 export async function openStdioMcpChild(home: string, launch: StdioMcpLaunch, stdioTransport: ((parameters: StdioServerParameters) => Transport) | undefined, watch: () => McpDispatchWatch,
   use: StdioChildRunControl): Promise<{ client: Client; close(): Promise<void>; pushChannel(): number }> {
-  const client = new ConnectorMcpClient({ name: "molis-work", version: PRODUCT_VERSION }, { capabilities: {} });
+  const client = new ConnectorMcpClient({ name: "molis-work", version: connectorHost().release.version }, { capabilities: {} });
   const close = async () => {
     await client.close().catch(() => {});
     launch.cleanup();

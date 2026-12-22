@@ -79,10 +79,10 @@ function createNodeConversationBoards(options: PrologueNodeAdapterOptions, host:
 /** Messages between sessions, waits and background commands, and the rounds' step boards. */
 function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, state: RoundState, boards: ConversationBoards) {
   /** Tell a session's main round that is running now; false when it has none. */
-  const steerSession = async (sessionId: string, text: string) => {
+  const steerSession = async (sessionId: string, text: string, from: string) => {
     const run = state.liveSessions.get(sessionId), active = run ? state.activeRuns.get(run) : undefined;
     if (!active?.live()) return false;
-    await active.steer(text, SESSION_HANDOFF);
+    await active.steer(text, SESSION_HANDOFF, { note: { notice: "session-message", other_session: { title: from } } });
     return true;
   };
   const messages = createSessionMessages(runtime, {
@@ -97,7 +97,7 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
     async title(_project, sessionId) {
       return (await index.read(sessionId).catch(() => undefined))?.title ?? sessionId;
     },
-    steer: (sessionId, text) => steerSession(sessionId, text),
+    steer: steerSession,
     async overlapping(sessionId) {
       // The files this session's round under way names or wrote, against the other work under way in its directory.
       const saved = await index.read(sessionId).catch(() => undefined);
@@ -144,7 +144,7 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
     // Only a round still running hears about changes; a settled one reads the graph when it next starts.
     const active = state.activeRuns.get(run.run_id);
     if (!active?.live()) return false;
-    await active.steer(text, PLAN_UPDATE);
+    await active.steer(text, PLAN_UPDATE, { note: { notice: "plan-updated" } });
     return true;
   }, sessionId => state.liveSessions.has(sessionId), (place, sessionId) => readPlanUnknownStepIds(runtime, index, state, place, sessionId));
   return { messages, waitsPort, stepBoards };

@@ -1,5 +1,7 @@
 import { supplementContext, supplementIdentity, type SupplementContext } from "../material-instructions.js";
-import { projectInputReceipts, type InputReceipt, type ModelEvent, type SteerWithdrawal } from "@prologue/sdk";
+import { projectInputReceipts, type InputReceipt, type ModelEvent, type QueuedInput, type SteerWithdrawal } from "@prologue/sdk";
+import type { PrologueEvent } from "./prologue-stream.js";
+import type { SessionIndexStore } from "./prologue-session-index.js";
 import type { AgentRunRef, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentInputSend, AgentInputsPort, AgentInputWithdrawal, AgentSteerReceipt, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { agentErrors } from "../errors.js";
@@ -18,6 +20,32 @@ import { agentErrors } from "../errors.js";
 /** The ledger events `projectInputReceipts` reads; the rest never change a receipt. */
 const INPUT_EVENTS = new Set(["prompt", "steer-applied", "steer-read", "steer-withdrawn", "awaiting-input",
   "pending-settled", "pending-expired", "pending-cancelled", "completed", "failed", "cancelled", "tripped"]);
+
+/** What people see of an input the Host gave the model: words of theirs or of a page, or which note it was with its facts and no text. */
+export type ShownHostInput = Pick<AgentTurnView, "text" | "notice" | "reminder" | "review_id" | "other_session">;
+
+/**
+ * The model's wording, its fenced data and the ids in it are for the model only (specs/conversation-execution-ui §8.4). People get the
+ * person's own words the Host sent on, words a page wrote for them, or which note it was and its facts; an input nothing was kept
+ * for only leaves that there was one. Decided by the Host's record of the input, joined by its key and exact text, never by reading
+ * the wording (decision 90).
+ */
+export function shownHostInput(input: Pick<QueuedInput, "text" | "key" | "original">, record?: (identity: string) => SupplementContext | undefined): ShownHostInput {
+  if (input.original) return { text: input.original.text };
+  const kept = input.key ? record?.(supplementIdentity(input.key, input.text)) : undefined;
+  if (kept?.reminder) return { text: "", notice: "execution-reminder", reminder: structuredClone(kept.reminder) };
+  if (kept?.note) return { text: "", ...structuredClone(kept.note) };
+  return kept?.relayed === undefined ? { text: "", notice: "host-note" } : { text: kept.relayed };
+}
+
+/** An event of the runtime's as every record of the round keeps it, live or read back: the wording of a Host input goes no further than here. */
+export function projectHostInput(index: Pick<SessionIndexStore, "supplement">, session: string, event: PrologueEvent): PrologueEvent {
+  if (event.type !== "prompt") return event;
+  const prompt = event as Extract<PrologueEvent, { type: "prompt" }>;
+  if (prompt.role !== "user" || prompt.source !== "app") return event;
+  const shown = shownHostInput(prompt, identity => index.supplement(session, identity));
+  return { ...prompt, text: shown.text, shown };
+}
 
 /** The part of the run projection these facts touch. */
 interface InputLedger {

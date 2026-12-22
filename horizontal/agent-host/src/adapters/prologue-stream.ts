@@ -23,7 +23,7 @@ import type {
 import { SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import { agentToolActivityKind } from "../tool-catalog.js";
 import { skillReadCapability, skillReadHandles, rememberSkillReads, type SkillReadPages } from "./prologue-action-tools.js";
-import { noteInputEvent, steerOf } from "./prologue-inputs.js";
+import { noteInputEvent, shownHostInput, steerOf, type ShownHostInput } from "./prologue-inputs.js";
 
 /**
  * Projects Prologue's model event stream into contract shapes.
@@ -40,8 +40,8 @@ export type PrologueControlState = AgentControlState;
 export type PrologueEvent =
   | Extract<ModelEvent, { type: "skill-invoked" }>
   | { type: "prompt"; role: "system" | "user"; text: string; steerId?: string; key?: string; source?: "person" | "app" | "peer"; acceptedAtMs?: number; injection?: import("@prologue/sdk").ExactRef<"envelope">; carried?: Extract<ModelEvent, { type: "prompt" }>["carried"]; notice?: AgentTurnView["notice"]; reportedChild?: string; reportedRun?: string; selfUpdate?: true;
-      /** Set by the Host's own projection of a platform reminder (prologue-execution-reminders.ts), never by the runtime. */
-      reminder?: AgentTurnView["reminder"] }
+      /** Set by the Host's own projection of an app input (`projectHostInput`), never by the runtime. */
+      shown?: ShownHostInput; original?: Extract<ModelEvent, { type: "prompt" }>["original"] }
   | Extract<ModelEvent, { type: "repeat-noticed" }>
   | { type: "text-delta"; text: string }
   | { type: "reasoning-delta"; text: string }
@@ -355,7 +355,8 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   const failure = event.outcome === "failed" || event.errorCode ? failureOf(event) : {};
   const read = event.outcome === "returned" && !event.errorCode ? delegatedRuns(event.name, event.text) : undefined;
   const answers = event.name === "ask-user" && event.outcome === "returned" && !event.errorCode ? answeredWords(event.text) : undefined;
-  const output = event.text.slice(0, ACTIVITY_PREVIEW_CHARS);
+  // A refusal by the person is `ended_by`; the runtime's sentence about it is for the model and adds nothing a page could show.
+  const output = failure.ended_by === "person-declined" ? "" : event.text.slice(0, ACTIVITY_PREVIEW_CHARS);
   state.activity[index] = {
     ...prior,
     ...(materialId ? { read_material_id: materialId } : {}),
@@ -371,7 +372,7 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
     summary: event.errorCode ? `${event.name} · ${event.errorCode}` : event.name,
     ...answers,
     output,
-    output_truncated: output.length < event.text.length,
+    output_truncated: output !== "" && output.length < event.text.length,
     at,
     ...(listed ? { surface: "desktop" as const } : {}),
   };
@@ -483,9 +484,10 @@ const childCallId = (id: string) => `subagent-${id}`;
 
 function applyPrompt(state: PrologueStreamState, event: PrologueEvent, at: string | null): boolean {
   const prompt = event as Extract<PrologueEvent, { type: "prompt" }>;
-  // A platform reminder is shown by which one it is and its facts, never by the wording the model read (62-4B-1f).
-  const reminder = prompt.source === "app" && !prompt.text && prompt.notice === "execution-reminder" && prompt.reminder ? prompt.reminder : undefined;
-  if (prompt.text === "" && !(prompt.source === "peer" && prompt.notice) && !reminder) return false;
+  // An input of the Host's is kept as what people may see of it, never the wording the model read. An event that did not come through
+  // the Host's projection (a subtask's record, a record read without its session's index) shows no more than the event itself proves.
+  const host = prompt.role === "user" && prompt.source === "app" ? prompt.shown ?? shownHostInput(prompt) : undefined;
+  if (prompt.text === "" && !(prompt.source === "peer" && prompt.notice) && !host) return false;
   closeStreaming(state);
   const report = prompt.source === "peer" && prompt.reportedChild && childCallId(prompt.reportedChild);
   state.turns.push({
@@ -493,8 +495,8 @@ function applyPrompt(state: PrologueStreamState, event: PrologueEvent, at: strin
     turn_id: `${prompt.role}-${state.turns.length + 1}`,
     kind: prompt.role === "system" ? "system" : prompt.source === "app" || prompt.source === "peer" ? "notice" : "user",
     text: prompt.text,
+    ...host,
     ...(prompt.source === "peer" && !prompt.text && prompt.notice ? { notice: prompt.notice, ...(prompt.selfUpdate ? { self_update: true as const } : {}) } : {}),
-    ...(reminder ? { notice: "execution-reminder" as const, reminder: structuredClone(reminder) } : {}),
     at,
     sequence: state.next_sequence++,
     ...steerOf(prompt.role, prompt.steerId),

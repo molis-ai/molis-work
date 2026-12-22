@@ -210,6 +210,8 @@ export class AssistantInputs {
     const event = inputEvent(intent, text);
     const attached = Boolean(materials.length || context?.selection || intent.bindings);
     const derived = intent.byHost || !original || attached || !!event;
+    // Words a page wrote for the person are shown as written; the instructions and materials that go with them, or an event's, never are.
+    const relayed = derived && !original && !event && text.trim() ? text : undefined;
     const named = materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" ? [item.method.ref] : []);
     const instructions = [...(event ? [event.prompt] : []), ...(intent.bindings ? [SKILL_BINDINGS] : [])];
     const payload = this.compose(event ? "" : text, materials, context, { bindings: intent.bindings, event: event?.event, key: key.key });
@@ -218,7 +220,7 @@ export class AssistantInputs {
     const receipt = await port.send(hostSupplement({ ...message, ...(derived && original ? { original } : {}), ...key,
       ...(derived ? { source: "host" as const } : {}), ...(intent.about ? { about: intent.about } : {}),
       ...(intent.delivery ? { mode: intent.delivery } : {}), ...(intent.subtask?.operation === "send" ? { require_running: true as const } : {}) },
-      attached || event ? [...instructions, MATERIALS_NOTICE] : [], named, intent.connector_categories, intent.roles?.map(item => item.use)));
+      attached || event ? [...instructions, MATERIALS_NOTICE] : [], named, intent.connector_categories, intent.roles?.map(item => item.use), relayed));
     // A round that ended as the words arrived does not take them; they wait in its session for the next round.
     if (!receipt) throw assistantErrors.pending_request("The executor accepted the input without its delivery receipt.",
       { key: "workbench.assistant.error.pending-request" });

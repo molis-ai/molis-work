@@ -49,7 +49,8 @@ export interface InputReceiptRound { run_id?: string; awaiting_input?: readonly 
 export interface InputReceiptBoard { nodes: readonly { state: AgentStepState; title?: string; inserted?: AgentStepBoard["nodes"][number]["inserted"]; owner?: Pick<AgentStepOwner, "kind">; origins?: readonly { input_id: string }[]; reports: readonly { note: string; inputs?: readonly { input_id: string }[] }[] }[] }
 type AgentStepState = AgentStepBoard["nodes"][number]["state"];
 /** What the tray reads of an input waiting in the session for the next round (`AgentQueuedInput`). */
-export interface InputReceiptQueued { input_id: string; text: string }
+/** `text` is empty for a note of the Host's, which is not listed, and for another session's update, which is named by whose it is. */
+export interface InputReceiptQueued { input_id: string; text: string; source?: string }
 /**
  * What the page that sent a supplement lets the person do from its receipt (stage 3b-2a). Each resolves to the words the
  * page says once (or nothing), or throws with them; the page reads its round again afterwards.
@@ -364,7 +365,7 @@ export function createInputTray({ readText, say, make, button, latest, attempt, 
   const trays = new WeakMap<Element, Tray>();
   const open = (owner: Element, queued: readonly InputReceiptQueued[], round?: InputReceiptRound) => {
     const drawn = latest(owner), groups: { text: string; id: string; open?: () => void; queued?: boolean }[][] = GROUPS.map(() => []);
-    for (const one of queued) groups[0]!.push({ text: one.text, id: one.input_id, open: drawn.find(item => item.turn.steer!.id === one.input_id)?.open, queued: true });
+    for (const one of queued) if (one.text || one.source === "peer") groups[0]!.push({ text: one.text || readText("common.input-receipts.another-session"), id: one.input_id, open: drawn.find(item => item.turn.steer!.id === one.input_id)?.open, queued: true });
     for (const { turn, round: of, open: show } of drawn) {
       const steer = turn.steer!;
       // Only the latest round; one waiting in the session is listed with the queue.

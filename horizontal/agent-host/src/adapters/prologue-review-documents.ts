@@ -359,7 +359,7 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
         : document.kind === "mcp" ? { server: document.server, tool: document.tool } : request.kind;
       await active.steer(hostNote(REJECTED_EDIT, {
         source: "review-rejected", review_id: receipt.review_id, target, reason: note,
-      }), REJECTED_EDIT);
+      }), REJECTED_EDIT, { note: { notice: "review-declined", review_id: receipt.review_id } });
     },
   });
 }

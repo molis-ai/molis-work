@@ -1,5 +1,5 @@
 import { MATERIALS_NOTICE, validMaterialNotices, type MaterialNotices, type PromptUse, fencedMaterialText, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { AGENT_TEXT_MATERIAL_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, agentTextMaterialContent, planTextMaterial, type AgentStartRequest, type AgentTextMaterial, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionRef, type AgentSessionView, type AgentTurnView, type AgentOriginalInputDraft } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, agentTextMaterialContent, planTextMaterial, type AgentStartRequest, type AgentTextMaterial, type AgentHostNoteFacts, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionRef, type AgentSessionView, type AgentTurnView, type AgentOriginalInputDraft } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentPromptResolver, AgentStartAuthority } from "./index.js";
@@ -183,19 +183,27 @@ export interface SupplementContext {
   readonly categories: readonly string[];
   /** A platform reminder (62-4B-1f): which one and the facts it was given on, so a page says so without reading the model's wording. */
   readonly reminder?: AgentExecutionReminderFacts;
+  /** Which note of the Host's this is and its facts: what the run's record says instead of the model's wording. */
+  readonly note?: AgentHostNoteFacts;
+  /** Words a page wrote for the person, as written: the record shows these, without the instructions and materials the model got with them. */
+  readonly relayed?: string;
 }
+
+/** What the record keeps of a note the Host sends the model. Every sender names one, so no note reaches the model without it. */
+export type NoteFacts = Required<Pick<SupplementContext, "reminder">> | Required<Pick<SupplementContext, "note">>;
 
 type Marked = AgentInputSend & { [mark]?: SupplementContext };
 
 export function hostSupplement(input: AgentInputSend, prompts: readonly OwnedPrompt[], named: readonly SkillSelection[] = [],
-  categories?: ReadonlySet<string>, roles?: readonly PromptUse[]): AgentInputSend {
-  if (!prompts.length && !named.length && !categories?.size && !roles?.length) return input;
+  categories?: ReadonlySet<string>, roles?: readonly PromptUse[], relayed?: string): AgentInputSend {
+  if (!prompts.length && !named.length && !categories?.size && !roles?.length && relayed === undefined) return input;
   const clauses = prompts.map(({ owner_id, prompt_id, body, class: kind }): SupplementClause => {
     if (kind !== "internal") throw agentErrors.capability_unavailable("Supplements may reference only registered internal directives", { key: "common.error.invalid" });
     return { owner_id, prompt_id, class: kind, hash: promptHash(body) };
   });
   const marked: Marked = { ...input, key: input.key ?? `host.${randomUUID()}`, source: "host",
-    [mark]: { clauses, ...(roles?.length ? { roles: structuredClone(roles) } : {}), named: structuredClone(named), categories: [...(categories ?? [])] } };
+    [mark]: { clauses, ...(roles?.length ? { roles: structuredClone(roles) } : {}), named: structuredClone(named), categories: [...(categories ?? [])],
+      ...(relayed === undefined ? {} : { relayed }) } };
   return marked;
 }
 

@@ -20,8 +20,8 @@ interface MessageSessionOwner {
 interface MessageSessions {
   owner(sessionId: string): Promise<MessageSessionOwner | undefined>;
   title(project: string, sessionId: string): Promise<string>;
-  /** Tell a round that is running right now; false when the session has no live round. */
-  steer(sessionId: string, text: string): Promise<boolean>;
+  /** Tell a round that is running right now what another session, called `from` then, wrote; false when the session has no live round. */
+  steer(sessionId: string, text: string, from: string): Promise<boolean>;
   /** Other sessions of the project whose work under way names the same files as this session's. */
   overlapping(sessionId: string): Promise<string[]>;
   /** Load a session's index into this process, so the synchronous reach check below can read it. */
@@ -147,7 +147,8 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
         if (asked.state === "accepted") await ack(asked, "complete");
       }
       // A round running now hears it at once; otherwise it waits for the recipient's next round.
-      if (await sessions.steer(envelope.to.id, hostNote(SESSION_HANDOFF, await words(envelope, recipient.project)))) await ack(envelope, "deliver");
+      const letter = await words(envelope, recipient.project);
+      if (await sessions.steer(envelope.to.id, hostNote(SESSION_HANDOFF, letter), letter.from)) await ack(envelope, "deliver");
       await runtime.delivery.flush();
     })().catch(() => undefined);
   });

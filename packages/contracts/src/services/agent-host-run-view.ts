@@ -177,16 +177,32 @@ export type AgentTurnKind = "user" | "assistant" | "system" | "notice";
 /** Notices another session's input or a subtask stood for: every page that shows a conversation words these. */
 export const AGENT_PEER_NOTICES = ["peer-update", "subagent-input", "task-unavailable"] as const;
 export type AgentPeerNotice = typeof AGENT_PEER_NOTICES[number];
-/** The platform's own notices (62-4B-1f), each with its structured facts on the turn; a page that does not word them yet leaves them out. */
-export type AgentPlatformNotice = "repeat" | "execution-reminder" | AgentHostNotice;
+/**
+ * The platform's own notices, each with its structured facts on the turn; a page that does not word one leaves it out. `review-declined`:
+ * the model was told of the person's refusal, which the declined step itself shows. `host-note`: the Host told the model something and
+ * kept no words or facts for people with it.
+ */
+export type AgentPlatformNotice = "repeat" | "execution-reminder" | "review-declined" | "host-note" | AgentHostNotice;
 export const isAgentPeerNotice = (notice: AgentPeerNotice | AgentPlatformNotice | undefined): notice is AgentPeerNotice =>
   (AGENT_PEER_NOTICES as readonly string[]).includes(notice ?? "");
 
-/** What the Host itself tells the person about a round it closed after an interruption, or about history it held back: every page words these. */
-export const AGENT_HOST_NOTICES = ["recovered", "history-omitted"] as const;
+/**
+ * What the Host itself tells the person: a round it closed after an interruption, history it held back, a message from another
+ * conversation, another conversation given priority over shared files, a changed plan. Every page words these.
+ */
+export const AGENT_HOST_NOTICES = ["recovered", "history-omitted", "session-message", "session-priority", "plan-updated"] as const;
 export type AgentHostNotice = typeof AGENT_HOST_NOTICES[number];
 export const isAgentHostNotice = (notice: AgentPeerNotice | AgentPlatformNotice | undefined): notice is AgentHostNotice =>
   (AGENT_HOST_NOTICES as readonly string[]).includes(notice ?? "");
+
+/**
+ * What a note the Host gave the model says to people: which note it was and its facts, kept by the Host when it sends the note. The
+ * wording, the fenced data and the ids the model reads are never part of a run's record.
+ */
+export type AgentHostNoteFacts =
+  | { readonly notice: "review-declined"; readonly review_id: string }
+  | { readonly notice: "session-message" | "session-priority"; readonly other_session: { readonly title: string } }
+  | { readonly notice: "plan-updated" };
 
 export type AgentRecoveredOperationOutcome = "completed" | "failed" | "not-dispatched" | "unknown";
 
@@ -199,13 +215,17 @@ const RECOVERED_OPERATION_KEYS = {
 
 /**
  * A Host notice in words (decision 97), read with the page's own reader of platform words; undefined for any other turn. A recovered
- * round says it ended, then one line per operation the runtime settled, its own summary in a slot; held-back history says how many parts.
+ * round says it ended, then one line per operation the runtime settled, its own summary in a slot; held-back history says how many parts;
+ * a message or a priority names the other conversation as it was called then.
  */
-export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recovered" | "history">,
+export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recovered" | "history" | "other_session">,
   read: (key: string, args?: Record<string, string | number>) => string): string | undefined {
   if (turn.notice === "recovered") return [read("common.agent.recovered.notice"),
     ...(turn.recovered?.operations ?? []).map(operation => read(RECOVERED_OPERATION_KEYS[operation.outcome], { summary: operation.summary }))].join("\n");
   if (turn.notice === "history-omitted") return read("common.agent.history.omitted", { count: turn.history?.omitted ?? 0 });
+  if (turn.notice === "session-message") return read("common.agent.note.session-message", { title: turn.other_session?.title ?? "" });
+  if (turn.notice === "session-priority") return read("common.agent.note.session-priority", { title: turn.other_session?.title ?? "" });
+  if (turn.notice === "plan-updated") return read("common.agent.note.plan-updated");
   return undefined;
 }
 
@@ -216,8 +236,9 @@ export interface AgentTurnView {
   /**
    * Localized presentation for an empty notice only; never authorship, authority or a model instruction. `repeat`: the runtime noted
    * that the round keeps repeating itself (`repeat`); `execution-reminder`: the platform reminded the round of something it did
-   * (`reminder`, 62-4B-1f); `recovered` and `history-omitted`: the Host's own notices (`recovered`, `history`), worded through
-   * `agentHostNoticeText`.
+   * (`reminder`, 62-4B-1f); `review-declined`: the model was told of a refusal (`review_id`); `recovered`, `history-omitted`,
+   * `session-message`, `session-priority` and `plan-updated`: the Host's own notices (`recovered`, `history`, `other_session`), worded
+   * through `agentHostNoticeText`; `host-note`: a note to the model with nothing for people.
    */
   notice?: AgentPeerNotice | AgentPlatformNotice;
   /** With `notice: "repeat"`: what repeated and how many times in a row, as the runtime counted it. No tool name or arguments. */
@@ -228,6 +249,10 @@ export interface AgentTurnView {
   recovered?: { operations: ReadonlyArray<{ summary: string; outcome: AgentRecoveredOperationOutcome }> };
   /** With `notice: "history-omitted"`: how many parts of the earlier background could not be traced to their source and were not sent. */
   history?: { omitted: number };
+  /** With `notice: "review-declined"`: the review the person declined, whose step shows the decision. */
+  review_id?: string;
+  /** With `notice: "session-message"` or `"session-priority"`: the other conversation, by its title when the note was given. */
+  other_session?: { title: string };
   /** An empty update from the recipient session itself, verified against the original envelope. */
   self_update?: true;
   /** This notice is a verified report for a subagent activity in this run. Its text is the original report. */

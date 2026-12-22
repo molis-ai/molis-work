@@ -112,6 +112,7 @@ export type {
   AgentPeerNotice,
   AgentPlatformNotice,
   AgentHostNotice,
+  AgentHostNoteFacts,
   AgentRecoveredOperationOutcome,
   AgentToolActivityState,
   AgentToolActivityEnd,

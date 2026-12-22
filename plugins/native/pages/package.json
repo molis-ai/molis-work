@@ -42,6 +42,7 @@
   "dependencies": {
     "@molis-ai/molis-work-contracts": "workspace:*",
     "@molis-ai/molis-work-plugin-sdk": "workspace:*",
+    "fflate": "0.8.3",
     "highlight.js": "^11.11.2",
     "htmlparser2": "12.0.0",
     "lowlight": "^3.3.0",
@@ -64,13 +65,15 @@
     "maturity": "production",
     "capabilities": [
       "pages.ui-contribution.v1",
-      "pages.http-routes.v1"
+      "pages.http-routes.v1",
+      "pages.docx-export.v1"
     ],
     "registration": "./registration",
     "extraWorkspaceDependencies": [
       "@molis-ai/molis-work-plugin-sdk"
     ],
     "extraDependencies": {
+      "fflate": "0.8.3",
       "htmlparser2": "12.0.0",
       "marked": "18.0.11",
       "highlight.js": "^11.11.2",

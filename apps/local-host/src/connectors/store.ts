@@ -20,7 +20,7 @@ export {
   forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, invalidateConnectorBindingRequests,
   invalidateConnectorRequests, isMcpToolCapability, lastConnectorCheck, localSetupInput, mcpInputFingerprint,
   onConnectorResourcesClose, readConnectorsStore, registerConnectorNoticeCallbacks, replacedOAuthShape, requireConnectionForCaller,
-  subscribeConnectorChanges, untilAborted, withConnectorConnections, withConnectorObservations, withConnectorProtocols,
+  subscribeConnectorChanges, withConnectorConnections, withConnectorObservations, withConnectorProtocols,
   withConnectorRequest, withConnectorsStore,
 } from "./store-lifecycle.js";
 

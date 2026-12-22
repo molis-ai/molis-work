@@ -12,13 +12,10 @@ import { ASSET_BLOBS_DIRECTORY, ASSET_STAGING_DIRECTORY, LocalCatalogMetadata, L
 import { authorizationSettingsControl, webEffectControl } from "./authorization-settings-control.js";
 import { isOwnedCatalogOwner, projectSyncCatalog } from "./catalog-lookup.js";
 import { bytesIn } from "./directory-access.js";
-import { isSupportedRuntimeId, type SupportedRuntimeId } from "./installer/runtime-integration-contract.js";
-import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
-import type { MolisWorkUninstallServiceOptions, UninstallProjectAccess } from "./installer/uninstall-files.js";
-import { MolisWorkUninstallService } from "./installer/uninstall.js";
-import type { MolisWorkWebServiceAction } from "./installer/web-service-platform.js";
-import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
-import { attachmentFilesByOwner } from "./material-attachments.js";
+import type { SupportedRuntimeId } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { isSupportedRuntimeId, type RuntimeIntegrationService, type MolisWorkUninstallServiceOptions, type UninstallProjectAccess, type MolisWorkUninstallService, type MolisWorkWebServiceAction, type MolisWorkWebServiceManager } from "@molis-ai/molis-work-service-installer";
+import { hostInstaller } from "./host-installer.js";
+import { attachmentFilesByOwner } from "@molis-ai/molis-work-service-materials";
 import { isPersonalSpace } from "./personal-space.js";
 import { keptPluginDeclarations } from "./plugin-directory.js";
 import { ACCOUNT_SPACES_DIRECTORY, resolveConfiguredHome, TEAM_REPLICAS_DIRECTORY } from "./product-home.js";
@@ -162,7 +159,7 @@ export function createLocalUninstallService(options: Omit<MolisWorkUninstallServ
       } finally { storage?.close(); }
     },
   };
-  return new MolisWorkUninstallService({ ...options, homeDirectory, projects });
+  return hostInstaller.uninstall({ ...options, homeDirectory, projects });
 }
 
 /** A library and what SQLite keeps beside it while it is open or after a crash. */

@@ -10,7 +10,7 @@ export const MOTION_STYLES = `
   /* Something arrives: a surface's first reveal, a reading, a result, a card or a step. 7px from 40%, so words never blink. */
   @keyframes craft-rise { from { opacity: .4; transform: translateY(7px); } to { opacity: 1; transform: none; } }
   /* Something shown again, or a layer that only appears: a cross-fade. */
-  @keyframes craft-fade-in { from { opacity: var(--craft-fade-from, 0); } to { opacity: 1; } }
+  @keyframes craft-fade-in { from { opacity: 0; } to { opacity: 1; } }
   /* A menu grows from its control: down from one above it, up from one below it (and from the bar); 4px and .97. */
   @keyframes craft-drop { from { opacity: 0; transform: translateY(-4px) scale(.97); } to { opacity: 1; transform: none; } }
   @keyframes craft-rise-from-bar { from { opacity: 0; transform: translateY(4px) scale(.97); } to { opacity: 1; transform: none; } }

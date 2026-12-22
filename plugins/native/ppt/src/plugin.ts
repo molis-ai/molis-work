@@ -1,11 +1,13 @@
-import { actionReferenceOf, createPartitionStores, createPluginRouteBinder, isActionError, readPages } from "@molis-ai/molis-work-plugin-sdk";
-import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, type ActionView, type WorkflowPayload, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReferenceOf, createPartitionStores, createPluginRouteBinder, isActionError } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, type ActionExecutionContext, type WorkflowContentRole, type WorkflowPayload, type WorkflowPictures } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PPT_PLUGIN_ID, type OutlineDocument } from "./contract.js";
+import type { OutlineDocument } from "./contract.js";
 import { pptManifest } from "./manifest.js";
 import { createPptActionHandlers, createPptContentHandlers, pptActions, type PptActionPorts } from "./actions.js";
+import { createPptCharts } from "./charts.js";
+import { contentStations, stationItems, stationOf } from "./stations.js";
 import { pptAggregates, pptErrors, PptStore, type PptStores } from "./store.js";
+import { createPptSyncContent } from "./sync-content.js";
 import { pptUiContribution } from "./ui.js";
 import { promptBodies } from "./native-markdown.js";
 
@@ -15,7 +17,7 @@ import { promptBodies } from "./native-markdown.js";
  */
 export function createPptPlugin(): PluginDefinition {
   return { manifest: pptManifest,
-    syncProjection: () => ({ aggregates: pptAggregates }),
+    syncProjection: (_id, scope) => ({ aggregates: pptAggregates, content: createPptSyncContent(scope) }),
     prompt_bodies: promptBodies, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, fixed = context.services?.fixedVersions;
@@ -35,36 +37,15 @@ export function createPptPlugin(): PluginDefinition {
         complete: async (prompt, { beforeDispatch, ...request }) => { await beforeDispatch?.(); return model.complete(prompt, request); },
       } : {}),
       ...(directory ? {
-        listPages: async caller => {
-          const stations = await discoverContentStations(directory);
-          if (!stations.length) throw new ActionError("actions.forbidden", "No document source is readable by the caller", { text_key: "ppt.actions.pages-unavailable" });
-          const documents: OutlineDocument[] = [];
-          for (const station of stations) {
-            const pages = readPages(request => directory.invoke<Page<WorkflowStartItem>>(actionReferenceOf(station.list), request), caller.execution_signal ?? caller.signal!);
-            for await (const page of pages) {
-              for (const item of page.items) documents.push({ id: item.item_id, title: item.title, updated_at: item.at,
-                page_source: actionReferenceOf(station.read), provider_title: station.read.provider.title });
-            }
-          }
-          return documents;
-        },
+        listPages: caller => documents(directory, "read", caller, "ppt.actions.pages-unavailable"),
+        listPictureSources: caller => documents(directory, "pictures", caller, "ppt.image.no-documents"),
+        listTables: caller => documents(directory, "summary", caller, "ppt.chart.no-tables"),
         readPage: async (pageId, _caller, source) => {
-          const stations = await discoverContentStations(directory);
-          if (!source && stations.length > 1) throw pptErrors.invalid("Select the document source.",
-            { key: "ppt.outline.source-required" });
-          const station = source ? stations.find(({ read }) => read.provider.provider_id === source.provider_id
-            && read.capability_id === source.capability_id) : stations[0];
-          const unavailable = () => new ActionError("actions.forbidden", "The selected document source is unavailable.",
-            { text_key: "ppt.outline.source-unavailable" });
-          if (!station) throw unavailable();
-          try {
-            const page = await directory.invoke<WorkflowPayload>(actionReferenceOf(station.read), { item_id: pageId });
-            return { title: page.title, body: page.body };
-          } catch (error) {
-            if (isActionError(error, "actions.dependency_missing")) throw unavailable();
-            throw error;
-          }
+          const { title, body } = await readChosen<WorkflowPayload>(directory, "read", pageId, source);
+          return { title, body };
         },
+        readPictures: (pageId, source) => readChosen<WorkflowPictures>(directory, "pictures", pageId, source),
+        charts: createPptCharts(directory),
       } : {}),
     };
     return { views: [pptUiContribution],
@@ -89,23 +70,39 @@ function pptRoutes(context: PluginStartContext) {
     route(pptActions.promote, "ppt.promote", identified),
     route(pptActions.outline, "ppt.outline", identified),
     route(pptActions.outlineAi, "ppt.outline_ai", identified),
+    route(pptActions.imageSources, "ppt.images.sources", page),
+    route(pptActions.imagesIn, "ppt.images.document", ({ query }) => ({ page_id: query.page_id,
+      ...(query.capability_id ? { page_source: { provider_id: query.provider_id, capability_id: query.capability_id } } : {}) })),
+    route(pptActions.addImage, "ppt.images.add", identified),
+    route(pptActions.readImage, "ppt.images.read", request => ({ id: request.params.id, image_id: request.params.image })),
+    route(pptActions.chartTables, "ppt.charts.tables", page),
+    route(pptActions.readChart, "ppt.charts.read", ({ query: { provider_id, item_id, group_by, value } }) => ({ provider_id, item_id,
+      ...(group_by ? { group_by } : {}), ...(value ? { value } : {}) })),
+    route(pptActions.setChart, "ppt.charts.set", identified),
+    route(pptActions.checkCharts, "ppt.charts.check", identified),
+    route(pptActions.refreshCharts, "ppt.charts.refresh", identified),
   ];
 }
 
-/** Discover readable project content stations implementing the workflow-content `list` + `read` roles (Audit #10). */
-async function discoverContentStations(directory: PluginActionDirectory): Promise<Array<{ id: string; list: ActionView; read: ActionView }>> {
-  const views = await directory.discover();
-  const byStation = new Map<string, { id: string; list?: ActionView; read?: ActionView }>();
-  for (const view of views) {
-    const station = view.action.workflow_content;
-    if (!station || !view.availability.available || view.provider.plugin_id === PPT_PLUGIN_ID) continue;
-    if (station.role !== "list" && station.role !== "read") continue;
-    const key = JSON.stringify([view.provider.provider_id, station.id]);
-    const entry = byStation.get(key) ?? { id: station.id };
-    entry[station.role] = view;
-    byStation.set(key, entry);
+/** What every station serving a role lists; with none at all the caller is told why. */
+async function documents(directory: PluginActionDirectory, role: WorkflowContentRole, caller: ActionExecutionContext, none: "ppt.actions.pages-unavailable" | "ppt.image.no-documents" | "ppt.chart.no-tables"): Promise<OutlineDocument[]> {
+  const stations = await contentStations(directory, role);
+  if (!stations.length) throw new ActionError("actions.forbidden", "No content source is readable by the caller", { text_key: none });
+  const signal = caller.execution_signal ?? caller.signal!, items: OutlineDocument[] = [];
+  for (const station of stations) items.push(...await stationItems(directory, station, signal));
+  return items;
+}
+
+/** Reads one item through the exact action the list named; without one, only when a single station serves the role. */
+async function readChosen<T>(directory: PluginActionDirectory, role: WorkflowContentRole, itemId: string, source?: OutlineDocument["page_source"]): Promise<T> {
+  const stations = await contentStations(directory, role);
+  if (!source && stations.length > 1) throw pptErrors.invalid("Select the document source.", { key: "ppt.outline.source-required" });
+  const station = source ? stationOf(stations, source) : stations[0];
+  const unavailable = () => new ActionError("actions.forbidden", "The selected document source is unavailable.", { text_key: "ppt.outline.source-unavailable" });
+  if (!station) throw unavailable();
+  try { return await directory.invoke<T>(actionReferenceOf(station.asked), { item_id: itemId }); }
+  catch (error) {
+    if (isActionError(error, "actions.dependency_missing")) throw unavailable();
+    throw error;
   }
-  return [...byStation.values()]
-    .filter((entry): entry is { id: string; list: ActionView; read: ActionView } => Boolean(entry.list && entry.read))
-    .sort((left, right) => left.id.localeCompare(right.id));
 }

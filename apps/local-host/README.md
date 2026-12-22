@@ -46,9 +46,9 @@
 - **Central account assembly**: `src/account-host.ts` assembles `horizontal/account` (the contract follows the Auth upstream). For details see the [central account service](../../docs/horizontal/account.md).
 - The installation opens a team Home only after Work confirms the signed-in member's seat. The Home path includes both the member's personal-space ID and the tenant space ID. Leaving the Home retires its page proofs, network sessions, and storage connections. A confirmed membership or seat revocation fences the replica before retirement and recovers saved drafts to the same member's personal Shelf before removal.
 
-### Public material extraction
+### Reading materials
 
-[src/material-extraction.ts](src/material-extraction.ts) implements `contracts/services/materials`. In a bounded worker it extracts text from UTF-8 / HTML / PDF / Office files, old and new / ZIP; native PDF/OCR belongs to `native/materials`. On cancel or timeout it ends the worker at once and cleans the temporary files. [src/material-source-providers.ts](src/material-source-providers.ts) handles explicit web fetches and public-network material reads. It pins the IP on every hop, strictly blocks the internal network and cloud metadata (`C-04`), and follows the system HTTP(S) proxy and `NO_PROXY` (see [Network access](../../docs/platform/NETWORK.md)). Public web search all goes through the platform's default `WebSearchReader` and the one outbound channel `anysearch-transport.ts`.
+Files, pages, conversation attachments and original files are read by [`horizontal/materials`](../../horizontal/materials/README.md). The Host keeps the materials pane's actions (`src/system-materials-actions.ts`), what its own entry vouches for (`src/material-entry.ts`), the installed site readers it lends (`src/material-site-readers.ts`) and the native PDF/OCR helper (`native/materials`). Public web search all goes through the platform's default `WebSearchReader` and the one outbound channel `anysearch-transport.ts`.
 
 ## Where to read the code
 
@@ -67,6 +67,7 @@ The public entry is [src/index.ts](src/index.ts). Production calls use the packa
 | [src/mcp-server.ts](src/mcp-server.ts) | The Molis Work MCP server assembly and action/context forwarding |
 | [src/home-side.ts](src/home-side.ts) | Host and Home registration and runtime binding |
 | [src/permission-host.ts](src/permission-host.ts) | The only `UnifiedPermissionService` instance (`home/home.db`) |
+| [src/workspace-path-permission.ts](src/workspace-path-permission.ts) | The one question a plugin's folder entry (`services.vcs`, `services.reviews`) asks the permission service, and the one refusal it gives |
 | [src/directory-access.ts](src/directory-access.ts) | Reading and writing the project folder "read-only / read-write" switch |
 | [src/partition-plugin-host.ts](src/partition-plugin-host.ts) | The plugin host that runs per partition, and opening the standalone WAL partition databases |
 | [src/extension-host/launch.ts](src/extension-host/launch.ts) | Starting and isolating each tiered extension process (macOS + Linux, up to 4 per `local_access` tier, A9) |

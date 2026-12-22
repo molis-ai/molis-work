@@ -30,7 +30,7 @@ function greeting(say: ReadText) {
  */
 export function createTalk({ island, panel, workspace, session, display, signal, starters, input, say, glyph, restore, paintSide }: Options) {
   const slot = island.closest<HTMLElement>("[data-work-line-slot]") ?? island;
-  const bar = island.closest<HTMLElement>(".workbench-bar"), main = panel.querySelector<HTMLElement>(".assistant-main")!;
+  const bar = island.closest<HTMLElement>(".workbench-bar"), main = panel.querySelector<HTMLElement>(".assistant-main")!, thread = panel.querySelector<HTMLElement>("[data-assistant-thread]")!;
   const hello = el("div", "talk-hello"), title = el("h2", "talk-greeting"), offers = el("div", "talk-offers"), unsent = el("div", "talk-unsent");
   hello.innerHTML = PLANE; hello.append(title);
   offers.setAttribute("role", "group"); offers.setAttribute("aria-label", say("workbench.assistant-tabs.start-page"));
@@ -48,7 +48,15 @@ export function createTalk({ island, panel, workspace, session, display, signal,
     return start && session.works.find(work => work.work_id === session.curId)?.state === "idle";
   };
   const sides = [...bar?.querySelectorAll<HTMLElement>(".mw-bar-circles, .mw-bar-tools, :scope > .bar-start, :scope > .bar-end") ?? []];
+  /** The words fade out only on a side that has more of them. */
+  const fade = () => {
+    if (!on) return;
+    const above = thread.scrollTop > 1, below = thread.scrollHeight - thread.clientHeight - thread.scrollTop > 1, more = above && below ? "both" : above ? "start" : below ? "end" : "";
+    if ((thread.dataset.more ?? "") === more) return;
+    if (more) thread.dataset.more = more; else delete thread.dataset.more;
+  };
   const fit = () => {
+    fade();
     if (!on || changing || moving.length) return;
     // What must be settled before a send stands over the input, outside it.
     const before = island.previousElementSibling, rise = before instanceof HTMLElement && before.matches(".mw-composer-requirement") ? before.offsetHeight + 9 : 0;
@@ -131,6 +139,7 @@ export function createTalk({ island, panel, workspace, session, display, signal,
     return Boolean(here);
   };
   const watcher = new ResizeObserver(fit), rows = new MutationObserver(fit);
+  const sending = new MutationObserver(() => panel.toggleAttribute("data-posting", thread.hasAttribute("data-posting")));
   const set = (next: boolean) => {
     if (next === on) return;
     on = next;
@@ -138,18 +147,22 @@ export function createTalk({ island, panel, workspace, session, display, signal,
       unsent.hidden = !shownProblem; unsent.setAttribute("role", "alert");
       island.append(hello, offers, unsent); for (const node of [island, unsent, main]) watcher.observe(node);
       rows.observe(island.parentElement!, { childList: true });
+      sending.observe(thread, { attributes: true, attributeFilter: ["data-posting"] });
+      panel.toggleAttribute("data-posting", thread.hasAttribute("data-posting")); thread.dataset.overflowFade = "block";
       paint(true); fit();
     } else {
       for (const animation of moving) animation.cancel();
-      moving = []; start = false; shownProblem = ""; watcher.disconnect(); rows.disconnect();
+      moving = []; start = false; shownProblem = ""; watcher.disconnect(); rows.disconnect(); sending.disconnect();
+      panel.removeAttribute("data-posting"); delete thread.dataset.overflowFade; delete thread.dataset.more;
       for (const node of [hello, offers, unsent]) node.remove();
       document.body.removeAttribute("data-assistant-start");
       for (const side of sides) side.removeAttribute("data-talk-crowded");
       for (const name of ["--talk-h", "--talk-rise", "--talk-note"]) workspace.style.removeProperty(name);
     }
   };
+  thread.addEventListener("scroll", fade, { passive: true, signal });
   input.addEventListener("input", () => { if (start) paintOffers(); }, { signal });
   window.addEventListener("resize", fit, { passive: true, signal });
-  signal.addEventListener("abort", () => { watcher.disconnect(); rows.disconnect(); }, { once: true });
+  signal.addEventListener("abort", () => { watcher.disconnect(); rows.disconnect(); sending.disconnect(); document.body.removeAttribute("data-assistant-attention"); }, { once: true });
   return { set, paint: () => paint(), move, problem, fit, get start() { return start; } };
 }

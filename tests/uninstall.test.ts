@@ -9,11 +9,9 @@ import { copyFile, link, mkdir, mkdtemp, readFile, readdir, readlink, rm, stat, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test, { after, before } from "node:test";
-import { installMolisWorkHome } from "@molis-ai/molis-work-app-local-host";
-import { RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
 
 import { createDesktopUninstallService as createLocalUninstallService } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkWebServiceManager } from "@molis-ai/molis-work-app-local-host";
 
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -42,7 +40,7 @@ async function cloneInstalledHome(source: string, destination: string, immutable
 before(async () => {
   templateRoot = await mkdtemp(join(tmpdir(), "molis-work-uninstall-template-"));
   templateHome = join(templateRoot, ".molis-work");
-  await installMolisWorkHome({ homeDirectory: templateHome, sourceDirectory: ROOT, version: "0.1.0-uninstall-test" });
+  await hostInstaller.installHome({ homeDirectory: templateHome, sourceDirectory: ROOT, version: "0.1.0-uninstall-test" });
 });
 
 after(async () => {
@@ -57,12 +55,12 @@ async function fixture() {
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const userProject = await catalog.createProject({ display_name: "用户项目", actor_id: "user" });
   catalog.close();
-  const runtimeIntegrationService = new RuntimeIntegrationService({
+  const runtimeIntegrationService = hostInstaller.runtimeIntegrations({
     homeDirectory: home,
     userHomeDirectory: userHome,
     runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null },
   });
-  const webServiceManager = new MolisWorkWebServiceManager({
+  const webServiceManager = hostInstaller.webService({
     homeDirectory: home,
     userHomeDirectory: userHome,
     platform: "linux",
@@ -100,7 +98,7 @@ test("IMETA-04 safe uninstall preview is read-only and confirmation preserves ev
     assert.ok(result.receipt_path);
     assert.equal((await stat(result.receipt_path!)).isFile(), true);
 
-    await installMolisWorkHome({
+    await hostInstaller.installHome({
       homeDirectory: item.home,
       sourceDirectory: ROOT,
       version: "0.1.0-uninstall-test-reinstalled",
@@ -269,7 +267,7 @@ test("changed owned files block uninstall and a failed service step leaves a rec
   try {
     let loaded = false;
     let failStop = false;
-    const webServiceManager = new MolisWorkWebServiceManager({
+    const webServiceManager = hostInstaller.webService({
       homeDirectory: failed.home,
       userHomeDirectory: failed.userHome,
       platform: "darwin",
@@ -291,7 +289,7 @@ test("changed owned files block uninstall and a failed service step leaves a rec
     const install = await webServiceManager.prepare("install");
     await webServiceManager.confirm({ plan_id: install.plan_id, decision: "confirmed" });
     failStop = true;
-    const runtimeIntegrationService = new RuntimeIntegrationService({
+    const runtimeIntegrationService = hostInstaller.runtimeIntegrations({
       homeDirectory: failed.home,
       userHomeDirectory: failed.userHome,
       runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null },

@@ -4,7 +4,10 @@ import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path";
 import { Transform, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { rollbackPreservingError, withHomeDatabase, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type openHomeSqliteDatabase, type PartitionLibrary } from "@molis-ai/molis-work-storage";
+import {
+  withHomeDatabase, homeTransaction, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type openHomeSqliteDatabase, type
+  PartitionLibrary,
+} from "@molis-ai/molis-work-storage";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, platformErrorKind, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -505,12 +508,8 @@ export function partTitle(title: string, part: number, parts: number, max: numbe
 
 /** Adapt the Home SQLite handle to the Ledger, joining an existing transaction. */
 export function ledgerDatabase(db: ReturnType<typeof openHomeSqliteDatabase>): ContextLedgerDatabase {
-  const run = <T>(operation: () => T): T => {
-    if (db.isTransaction) return operation();
-    db.exec("BEGIN IMMEDIATE");
-    try { const value = operation(); db.exec("COMMIT"); return value; }
-    catch (error) { rollbackPreservingError(error, () => db.exec("ROLLBACK")); throw error; }
-  };
+  const run = <T>(operation: () => T): T =>
+    db.isTransaction ? operation() : homeTransaction(db, operation as () => HomeDatabaseResult<T>, "Context ledger");
   return {
     exec: sql => db.exec(sql),
     prepare: sql => {

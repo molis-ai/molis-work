@@ -100,7 +100,7 @@ export interface PrologueCheckPorts {
   directoryAuthorized?(projectId: string, path: string): Promise<boolean>;
   /** The project's workspace at this directory, authorized with its real path verified now, for its after-write checks; none when it is not. */
   workspaceAt?(projectId: string, path: string): Promise<string | undefined>;
-  /** Hold the original writable directory by owner, canonical path and filesystem identity through the actual command. */
+  /** Hold the original writable directory by owner and canonical path through the actual command. */
   holdCommandWorkspace?(projectId: string, workspaceId: string, directory: string, worktreeId?: string): Promise<(import("../review-decisions.js").ReviewDecisionControl & { identity?: string }) | undefined>;
   /** Same project output or named owned worktree, held through the accepting write or actual dispatch. */
   holdWorkspaceDirectory?(projectId: string, directory: string, worktreeId?: string): Promise<(import("../review-decisions.js").ReviewDecisionControl & { identity: string }) | undefined>;

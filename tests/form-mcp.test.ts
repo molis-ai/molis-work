@@ -69,7 +69,7 @@ test("Form standard MCP preserves submissions and publications across tool proce
   const tools = await handleMcpMessage({ id: 1, method: "tools/list", params: {} }, writer);
   assert.deepEqual((tools!.result as { tools: Array<{ name: string }> }).tools.map(item => item.name).filter(name => name.startsWith("form.")).sort(),
     ["list","get","create","update","publish","close","promote","artifacts.pin","delete","questions.add","questions.draft","submit","results","results.csv","answers.import","fillpage","search.entries","subject.read",
-      "content.list","content.read","content.receive","content.create"].map(tool).sort());
+      "content.list","content.read","content.receive","content.create","table.get","table.link","table.new","table.fill"].map(tool).sort());
   const restricted = await call(reader, "list");
   assert.equal(restricted.ai_available, false);
   assert.equal(restricted.ai_unavailable_reason, "actions.forbidden");

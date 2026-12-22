@@ -407,9 +407,38 @@ test("S-30 a side view hands the page only the events on the one list; any other
   const made = forwarded.event("molis:placement-result", { verb: "received" });
   assert.equal(made?.type, "molis:placement-result");
   assert.deepEqual(made?.init.detail, { verb: "received" });
+  // Whose page asked is for a frame's own port to say: from a side view it is dropped, so the request keeps the dialog that asks where to.
+  const asked = forwarded.event("molis:placement-request", { action: "move", object: { kind: "note", id: "1" }, to_project_id: "personal", plugin_id: "another-plugin" });
+  assert.equal((asked?.init.detail as { plugin_id?: unknown }).plugin_id, undefined);
   for (const name of ["molis:side-open", "molis:shelf-admit", "molis-work:open-settings-path", "constructor", "toString", "__proto__", "hasOwnProperty", "", 7, null, undefined, ["molis:placement-result"]]) {
     assert.equal(forwarded.event(name, {}), null, `name ${JSON.stringify(name)}`);
   }
+});
+
+test("S-30 only a page's own object of the project on show goes to the personal space without the dialog, and the port says whose page it is", () => {
+  const straight = vm.runInNewContext(browserExport("shell/placement", "goesStraightToPersonal"), {}) as (detail: object, view: object, here: string | null) => boolean;
+  const detail = { action: "move", to_project_id: "personal", plugin_id: "pages" };
+  const view = { object: { kind: "note", id: "1", project_id: "river" }, plugin: { plugin_id: "pages", title: "Pages" }, can: { move: true, copy: true, use_in_project: false } };
+  assert.equal(straight(detail, view, "river"), true);
+  for (const [why, asked, seen, here] of [
+    ["another plugin's object", { ...detail, plugin_id: "form" }, view, "river"], ["nobody said whose page", { ...detail, plugin_id: undefined }, view, "river"],
+    ["an empty name against an object without an owner", { ...detail, plugin_id: "" }, { ...view, plugin: null }, "river"],
+    ["another project's object", detail, view, "boat"], ["no project on show", detail, view, null], ["another place to go", { ...detail, to_project_id: "boat" }, view, "river"],
+    ["no place named", { ...detail, to_project_id: undefined }, view, "river"], ["a copy", { ...detail, action: "copy" }, view, "river"], ["an object that does not move", detail, { ...view, can: { ...view.can, move: false } }, "river"],
+  ] as const) assert.equal(straight(asked, seen, here), false, why);
+
+  const heard: { type: string; detail: Record<string, unknown> }[] = [], frame = {};
+  class CustomEvent { readonly detail: Record<string, unknown>; constructor(readonly type: string, init: { detail: Record<string, unknown> }) { this.detail = init.detail; } }
+  const realm = { window: { dispatchEvent: (event: { type: string; detail: Record<string, unknown> }) => heard.push(event) }, document: { activeElement: frame }, CustomEvent };
+  const present = vm.runInNewContext(browserExport("plugin-frame/messaging", "pagePresentation"), realm) as (...input: unknown[]) => (message: object) => void;
+  let pressed = false;
+  const receive = present({ alive: true, visible: true, listen() {} }, frame, { dataset: {} }, { id: "pages", plugin_id: "pages" }, "page-1", () => pressed);
+  const message = { type: "presentation", name: "placement-request", value: { ...detail, plugin_id: "form", object: { kind: "form", id: "1" } } };
+  receive(message);
+  assert.equal(heard.length, 0, "nothing without the person's press");
+  pressed = true;
+  receive(message);
+  assert.equal(heard[0]!.detail.plugin_id, "pages", "what the page says of itself is replaced");
 });
 
 test("S-30 RAC-916-L5: a known side owner relays the complete Assistant offer; foreign origins, opaque children and other windows remain refused", () => {

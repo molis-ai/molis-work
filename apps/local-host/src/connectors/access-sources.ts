@@ -28,7 +28,7 @@ import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-ag
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { agentMcpEndpoint } from "../agent-connector-ports.js";
-import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { hostLog, readWorkbenchText, untilAborted } from "@molis-ai/molis-work-host-base";
 import { acceptsAccounts, catalogLabel } from "../integration-declarations.js";
 import {
   type IntegrationRegistry,
@@ -66,13 +66,11 @@ import {
   rememberConnectorCheck,
   replacedOAuthShape,
   shownState,
-  untilAborted,
   withConnectorConnections,
   withConnectorObservations,
   withConnectorRequest,
 } from "./store.js";
 
-export { untilAborted } from "./store.js";
 
 // ---------------------------------------------------------------------------
 // Source pulls & account-bound source clients

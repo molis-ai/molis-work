@@ -9,6 +9,7 @@ import {
 } from "./contract.js";
 import { PPT_UI_CONTRIBUTION_ID } from "./ui.js";
 import { pptActions, PPT_ACTION_PERMISSIONS, pptContentActions } from "./actions.js";
+import { PPT_PICTURE_BODY_BYTES } from "./pictures.js";
 import { PPT_DATABASE, pptSync } from "./store.js";
 
 export { PPT_PLUGIN_ID };
@@ -37,6 +38,15 @@ const ACTION_TEXT = {
   "ppt.outline": ["ppt.cap.outline.title", "ppt.cap.outline.description"],
   "ppt.outline_ai": ["ppt.cap.outline-ai.title", "ppt.cap.outline-ai.description"],
   "ppt.outline_pages": ["ppt.cap.outline-pages.title", "ppt.cap.outline-pages.description"],
+  "ppt.images.sources": ["ppt.cap.images-sources.title", "ppt.cap.images-sources.description"],
+  "ppt.images.document": ["ppt.cap.images-document.title", "ppt.cap.images-document.description"],
+  "ppt.images.add": ["ppt.cap.images-add.title", "ppt.cap.images-add.description"],
+  "ppt.images.read": ["ppt.cap.images-read.title", "ppt.cap.images-read.description"],
+  "ppt.charts.tables": ["ppt.cap.charts-tables.title", "ppt.cap.charts-tables.description"],
+  "ppt.charts.read": ["ppt.cap.charts-read.title", "ppt.cap.charts-read.description"],
+  "ppt.charts.set": ["ppt.cap.charts-set.title", "ppt.cap.charts-set.description"],
+  "ppt.charts.check": ["ppt.cap.charts-check.title", "ppt.cap.charts-check.description"],
+  "ppt.charts.refresh": ["ppt.cap.charts-refresh.title", "ppt.cap.charts-refresh.description"],
   "ppt.placement.export": ["ppt.cap.placement-export.title", "ppt.cap.placement-export.description"],
   "ppt.placement.put": ["ppt.cap.placement-put.title", "ppt.cap.placement-put.description"],
   "ppt.placement.remove": ["ppt.cap.placement-remove.title", "ppt.cap.placement-remove.description"],
@@ -53,7 +63,7 @@ const PERMISSION_REASONS = {
   "ppt:read": { reason: "查看当前项目的演示稿、幻灯片与配色设置", key: "ppt.permission.ppt-read.reason" },
   "ppt:write": { reason: "新建、编辑、删除演示稿，以及按大纲生成或替换幻灯片", key: "ppt.permission.ppt-write.reason" },
   "model:invoke": { reason: "在你明确触发 AI 整理大纲时调用已配置的文字模型", key: "ppt.permission.model-invoke.reason" },
-  "actions:delegate": { reason: "从项目里已安装的文档插件读取文字来生成大纲", key: "ppt.permission.actions-delegate.reason" },
+  "actions:delegate": { reason: "从项目里已安装的其他插件读取文字、图片和表格汇总，用来生成大纲和放进幻灯片", key: "ppt.permission.actions-delegate.reason" },
   "storage:private": { reason: "在这台电脑上保存当前项目的演示稿", key: "ppt.permission.storage-private.reason" },
   "artifact:write": { reason: "把演示稿保存为成果库里的固定版本", key: "ppt.permission.artifact-write.reason" },
 } as const;
@@ -74,6 +84,10 @@ export const pptManifest: PluginManifest = {
   routes: [
     { route_id: "ppt.list", method: "GET", path: "/ppt" },
     { route_id: "ppt.outline_pages", method: "GET", path: "/ppt/outline-pages" },
+    { route_id: "ppt.images.sources", method: "GET", path: "/ppt/picture-documents" },
+    { route_id: "ppt.images.document", method: "GET", path: "/ppt/document-pictures" },
+    { route_id: "ppt.charts.tables", method: "GET", path: "/ppt/chart-tables" },
+    { route_id: "ppt.charts.read", method: "GET", path: "/ppt/chart-figures" },
     { route_id: "ppt.create", method: "POST", path: "/ppt", max_body_bytes: PPT_BODY_BYTES },
     { route_id: "ppt.get", method: "GET", path: "/ppt/:id" },
     { route_id: "ppt.update", method: "POST", path: "/ppt/:id", max_body_bytes: PPT_BODY_BYTES },
@@ -83,11 +97,16 @@ export const pptManifest: PluginManifest = {
     { route_id: "ppt.promote", method: "POST", path: "/ppt/:id/promote", max_body_bytes: PPT_BODY_BYTES },
     { route_id: "ppt.outline", method: "POST", path: "/ppt/:id/outline", max_body_bytes: PPT_BODY_BYTES },
     { route_id: "ppt.outline_ai", method: "POST", path: "/ppt/:id/outline-ai", max_body_bytes: PPT_BODY_BYTES },
+    { route_id: "ppt.images.add", method: "POST", path: "/ppt/:id/images", max_body_bytes: PPT_PICTURE_BODY_BYTES },
+    { route_id: "ppt.images.read", method: "GET", path: "/ppt/:id/images/:image" },
+    { route_id: "ppt.charts.check", method: "GET", path: "/ppt/:id/charts" },
+    { route_id: "ppt.charts.set", method: "POST", path: "/ppt/:id/charts", max_body_bytes: PPT_BODY_BYTES },
+    { route_id: "ppt.charts.refresh", method: "POST", path: "/ppt/:id/charts/refresh", max_body_bytes: PPT_BODY_BYTES },
   ],
   permissions: localizeManifestPermissions([
     ...PPT_ACTION_PERMISSIONS.filter(permission => permission !== "artifact:write").map(permission => ({ permission,
       reason: permission === "model:invoke" ? "让模型把文字整理成大纲（显式调用）" : "演示稿动作" })),
-    { permission: "actions:delegate", reason: "从项目里已安装的文档插件读取文字来生成大纲" },
+    { permission: "actions:delegate", reason: "从项目里已安装的其他插件读取文字、图片和表格汇总，用来生成大纲和放进幻灯片" },
     { permission: "storage:private", reason: "本机演示稿库" },
     { permission: "artifact:write", reason: "把演示稿存为成果" },
   ], PERMISSION_REASONS),

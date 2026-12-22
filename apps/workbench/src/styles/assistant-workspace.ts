@@ -14,7 +14,6 @@ html body.immersive-workbench[data-assistant-max] {
     --talk-r:calc(var(--talk-pad) + (var(--talk-room) - var(--talk-w) - var(--talk-lean)) / 2);
     --talk-bottom:calc(max(var(--talk-rest),env(safe-area-inset-bottom)) + var(--talk-note,0px));
     --talk-foot:calc(var(--talk-bottom) + var(--talk-h,56px) + var(--talk-rise,0px) + 10px);
-    background:var(--paper);
   }
   & [data-assistant-directory=open] { --talk-left:var(--conversation-width) }
   &[data-assistant-start] [data-assistant-directory] {
@@ -35,8 +34,8 @@ html body.immersive-workbench[data-assistant-max] {
   & .workbench-bar :is(.work-keys,[data-work-state]:not([data-state=wait])) { display:none }
   &[data-assistant-start] .workbench-bar .work-line-input { --capsule-pad:11px }
   &[data-assistant-start] .workbench-bar .work-pop { max-height:min(560px,var(--talk-top) - var(--conversation-top) - 20px) }
-  & [data-workspace]:has([data-assistant-island][data-attention]) [data-assistant-info-toggle][aria-expanded=false] { position:relative }
-  & [data-workspace]:has([data-assistant-island][data-attention]) [data-assistant-info-toggle][aria-expanded=false]::after { content:""; position:absolute; top:4px; right:4px; width:6px; height:6px; border-radius:50%; background:var(--amber) }
+  &[data-assistant-attention] [data-assistant-info-toggle][aria-expanded=false] { position:relative }
+  &[data-assistant-attention] [data-assistant-info-toggle][aria-expanded=false]::after { content:""; position:absolute; top:4px; right:4px; width:6px; height:6px; border-radius:50%; background:var(--amber) }
   & :is(.arrival-stage,[data-plugin-stage],.side-panel-divider,.tree-resizer,.titlebar-layout) { visibility:hidden }
   & .workbench-header.immersive-titlebar>.titlebar-layout { display:none }
   & .workbench-bar[data-work-bar] .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools) { opacity:1; visibility:visible }
@@ -47,7 +46,7 @@ html body.immersive-workbench[data-assistant-max] {
   & :is([data-assistant-chrome],.assistant-directory) .assistant-glyph-icon { display:grid; place-items:center; flex:none }
   & :is([data-assistant-chrome],.assistant-directory) svg { width:15px; height:15px }
   & .immersive-titlebar [data-assistant-info-toggle] { margin-inline-start:auto }
-  & .assistant-workspace-tab { width:auto; padding:0 9px; gap:8px; margin-inline:4px; font:inherit; font-size:13px; font-weight:600; color:var(--ink); background:var(--paper); box-shadow:var(--lift-1) }
+  & .assistant-workspace-tab { width:auto; padding:0 9px; gap:8px; margin-inline:4px; font:inherit; font-size:13px; font-weight:600; color:var(--ink); background:var(--nav-active) }
   & .assistant-workspace-tab .assistant-glyph-icon:last-child svg { width:12px; height:12px; color:var(--muted) }
   & .workbench-header.immersive-titlebar>.tab-strip[data-titlebar-tabs] { flex:0 1 auto }
   & .workbench-header.immersive-titlebar:has(>.tab-strip)>.desktop-titlebar-drag { flex:1 1 0 }
@@ -97,8 +96,8 @@ html body.immersive-workbench[data-assistant-max] {
     & .assistant-head-title { font-size:17px; line-height:24px }
     & .assistant-head-actions { margin-right:-7px }
     & .assistant-thread {
-      margin-inline:calc(-1 * var(--talk-l)) calc(-1 * var(--talk-r)); padding:22px var(--talk-r) 26px var(--talk-l); gap:27px; font-size:15.5px; line-height:1.82;
-      mask-image:linear-gradient(to bottom,transparent,#000 15px,#000 calc(100% - 17px),transparent);
+      margin-inline:calc(-1 * var(--talk-l)) calc(-1 * var(--talk-r)); padding:22px var(--talk-r) 26px var(--talk-l); gap:27px; font-size:15px; line-height:1.82;
+      &[data-overflow-fade][data-more] { --mw-fd:to bottom }
     }
     & .assistant-thread::before { margin:0 0 -27px }
     & .assistant-round { gap:10px 8px }
@@ -112,7 +111,7 @@ html body.immersive-workbench[data-assistant-max] {
     & .assistant-head [data-assistant-side-toggle] { display:none }
     &[data-side=closed] .assistant-side, & .assistant-side[data-handoff] > :not(.assistant-handoff) { display:none }
     & .assistant-side [data-assistant-block=attention] .assistant-block-head { min-height:38px; padding:0 }
-    & .assistant-side [data-assistant-block=attention] .assistant-block-title { font-size:13.5px }
+    & .assistant-side [data-assistant-block=attention] .assistant-block-title { font-size:13px }
     & .assistant-side { gap:22px; margin-bottom:calc(var(--dock-h) - var(--talk-foot)); padding:4px 24px 20px 18px; background:none; box-shadow:none; border-radius:0; animation:talk-side var(--dur-move) var(--ease-quint) }
     & .assistant-side[data-info=info]:not([data-details]) { overflow:auto; scrollbar-width:thin; overscroll-behavior:contain }
     & .assistant-side[data-info=info]:not([data-details]) .info-pane { flex:none; padding:0; margin:0; gap:22px; overflow:visible }
@@ -123,7 +122,7 @@ html body.immersive-workbench[data-assistant-max] {
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) { flex:none; padding:0; background:none; box-shadow:none; border-radius:0 }
     & .assistant-side .assistant-board { max-height:min(52dvh,520px); margin-inline:-8px; padding-inline:8px; overflow:hidden auto; scrollbar-width:thin }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-head { box-shadow:none; padding:0; min-height:38px; gap:8px; align-items:center; cursor:pointer }
-    & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-title { font-size:13.5px; font-weight:600 }
+    & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-title { font-size:13px; font-weight:600 }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-chevron { margin-left:auto; order:1 }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-head .assistant-glyph-icon svg { height:15px; width:15px }
     & .info-context h4, & .assistant-side> .assistant-board>.assistant-block-head[aria-expanded=false]~*, & .info-context>.assistant-block-head[aria-expanded=false]~* { display:none }
@@ -145,7 +144,7 @@ html body.immersive-workbench[data-assistant-max] {
     &[data-layout=drawer][data-side=open] .assistant-side { position:absolute; inset:0 0 calc(-1 * var(--talk-foot)) auto; width:min(330px,94%); margin:0; padding:12px 21px 24px; border-radius:18px 0 0 18px; background:var(--paper); box-shadow:var(--lift-3) }
   }
   @media (max-width:1120px) {
-    & [data-assistant-island] .assistant-panel[data-max] .assistant-thread { gap:21px; font-size:15px; line-height:1.75 }
+    & [data-assistant-island] .assistant-panel[data-max] .assistant-thread { gap:21px; line-height:1.75 }
     & [data-assistant-island] .assistant-panel[data-max] .assistant-thread::before { margin-bottom:-21px }
   }
   /* The plane beside an answer is the skin's accent through the folds' own strength. It gives way where the margin is narrow. */
@@ -158,7 +157,7 @@ html body.immersive-workbench[data-assistant-max] {
 
   /* Nothing said yet: a greeting over the input, a few ways to begin under it. While the first message is on its way its own words
      stand where they will stay; the input goes down once it is accepted. */
-  &[data-assistant-start] [data-assistant-island] .assistant-panel[data-max] .assistant-main:not(:has(> .assistant-thread[data-posting])) > * { visibility:hidden }
+  &[data-assistant-start] [data-assistant-island] .assistant-panel[data-max]:not([data-posting]) .assistant-main > * { visibility:hidden }
   & .talk-hello { position:absolute; inset:auto 0 calc(100% + var(--talk-rise,0px) + 32px); display:grid; justify-items:center; gap:11px; text-align:center; pointer-events:none }
   & .talk-hello[data-tight] { visibility:hidden }
   & .talk-hello > svg { width:190px; height:auto; overflow:visible; fill:var(--accent) }
@@ -166,18 +165,18 @@ html body.immersive-workbench[data-assistant-max] {
   & .talk-hello [data-fold=light] { fill:color-mix(in oklab,var(--accent) 46%,#fff) }
   & .talk-hello [data-fold=deep] { fill:color-mix(in oklab,var(--accent) 76%,#000) }
   & .talk-hello path.talk-trail { fill:none; stroke:color-mix(in srgb,var(--accent) 55%,transparent); stroke-width:1.6; stroke-linecap:round; stroke-dasharray:3.4 5.3 }
-  & .talk-greeting { margin:0; color:var(--ink); font-size:clamp(25px,2.2vw,31px); font-weight:570; line-height:1.35; overflow-wrap:anywhere }
+  & .talk-greeting { margin:0; color:var(--ink); font-size:30px; font-weight:570; line-height:1.35; overflow-wrap:anywhere }
   & .talk-offers { position:absolute; inset:calc(100% + 18px) 0 auto; display:flex; justify-content:center; gap:clamp(4px,1.3vw,20px) }
   & .talk-offers > .mw-btn { flex:0 1 auto; min-width:0; min-height:34px; gap:7px; border:0; background:none; box-shadow:none; color:var(--muted); font-size:13px; font-weight:400 }
   & .talk-offers > .mw-btn:hover { background:var(--nav-hover); color:var(--ink) }
   & .talk-offers .assistant-glyph-icon { display:grid; flex:none }
   & .talk-offers svg { width:15px; height:15px }
   & .talk-offers > .mw-btn > span:last-child { line-height:1.6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-  & :is(.talk-hello,.talk-offers,.talk-unsent)[hidden], & [data-assistant-island]:has(.mw-composer__files:not(:empty),.assistant-strip-chip:not(.is-optional)) > .talk-offers, &[data-assistant-start] [data-assistant-island]:has(.assistant-thread[data-posting]) > :is(.talk-hello,.talk-offers) { display:none }
+  & :is(.talk-hello,.talk-offers,.talk-unsent)[hidden], & [data-assistant-island]:has(.mw-composer__files:not(:empty),.assistant-strip-chip:not(.is-optional)) > .talk-offers, &[data-assistant-start] .assistant-panel[data-posting] ~ :is(.talk-hello,.talk-offers) { display:none }
   & .talk-unsent { position:absolute; inset:calc(100% + 8px) 0 auto; display:flex; justify-content:center; gap:0 4px; color:var(--ink-soft); font-size:13px; line-height:1.55 }
   &[data-assistant-start] .talk-unsent { top:calc(100% + 14px) }
   /* Sent again: the old reason goes with the words. */
-  & [data-assistant-island]:has(.assistant-thread[data-posting]) > .talk-unsent, & [data-assistant-island]:is([data-receiver=page],[data-receiver=discussion]) > .talk-unsent { display:none }
+  & .assistant-panel[data-posting] ~ .talk-unsent, & [data-assistant-island]:is([data-receiver=page],[data-receiver=discussion]) > .talk-unsent { display:none }
   & .talk-unsent p { flex:0 1 auto; min-width:0; margin:0; padding-top:4px; text-align:center; overflow-wrap:anywhere }
   & .talk-unsent .mw-failure-actions { display:contents }
   & .talk-unsent .mw-btn { display:inline-flex; min-height:20px; padding:0 5px; border:0; color:var(--accent); background:none; box-shadow:none; font-size:13px; font-weight:500 }
@@ -196,7 +195,6 @@ html body.immersive-workbench[data-assistant-max] {
     /* With the column open its board says how the tasks stand. */
     &[data-side-shown] > .assistant-board-ring { display:none }
     &:is([data-side-shown],:not(:has(> .assistant-board-ring:not([hidden])))) { --capsule-state:0px }
-    .work-line:not([data-thread-scope]) .work-line-input:has(> [data-work-state][data-state=wait]) & { --capsule-state:var(--capsule-h) }
     & .assistant-composer > .mw-composer > .mw-composer__box {
       grid-template-columns:var(--capsule-state) auto auto auto minmax(0,1fr) auto auto; column-gap:0;
       & .mw-composer__start > .mw-compose__anchor { grid-area:7/2; margin:0 }
@@ -208,6 +206,7 @@ html body.immersive-workbench[data-assistant-max] {
     }
     & .assistant-composer > .mw-composer[data-rest] > .mw-composer__box > .mw-composer__text { grid-area:7/5/8/6 }
   }
+  & .work-line:not([data-thread-scope]) .work-line-input:has(> [data-work-state][data-state=wait]) > .bar-center:not([data-receiver=page]) { --capsule-state:var(--capsule-h) }
   &[data-assistant-start] [data-assistant-island]:not([data-receiver=page]) {
     --capsule-pad:11px; --capsule-corner:24px;
     & .assistant-composer > .mw-composer > .mw-composer__box > .mw-composer__text { grid-area:5/1/6/-1; padding:7px 8px 11px }
@@ -232,12 +231,12 @@ html body.immersive-workbench[data-assistant-max] {
     & .arrival-tools { min-width:0; overflow-x:auto; scrollbar-width:none }
     & [data-assistant-directory] { --talk-pad:18px; --talk-rest:16px }
     & [data-assistant-island] .assistant-panel[data-max] .assistant-msg--user { max-width:92% }
-    & [data-assistant-island] .assistant-panel[data-max] .assistant-head-title { font-size:16px }
+    & [data-assistant-island] .assistant-panel[data-max] .assistant-head-title { font-size:15px }
     & .talk-hello { bottom:calc(100% + var(--talk-rise,0px) + 26px); gap:8px }
     & .talk-hello > svg { width:168px }
     & .talk-greeting { font-size:24px }
     & .talk-offers { flex-wrap:wrap; gap:0 6px; top:calc(100% + 10px) }
-    & .talk-offers > .mw-btn { max-width:100%; padding-inline:7px; gap:5px; font-size:12.5px }
+    & .talk-offers > .mw-btn { max-width:100%; padding-inline:7px; gap:5px; font-size:12px }
     & .talk-unsent { font-size:12px }
   }
   @media (max-width:374px) {
@@ -247,7 +246,7 @@ html body.immersive-workbench[data-assistant-max] {
   @media (max-height:565px) {
     & .talk-hello { bottom:calc(100% + var(--talk-rise,0px) + 16px); gap:6px }
     & .talk-hello > svg { width:115px }
-    & .talk-greeting { font-size:23px }
+    & .talk-greeting { font-size:20px }
     & .talk-offers { top:calc(100% + 7px) }
   }
   @media (max-height:455px) { & .talk-hello > svg { display:none } }

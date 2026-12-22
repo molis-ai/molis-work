@@ -128,14 +128,16 @@ export function formResultsTable(form: FormRecord, submissions: readonly FormSub
     workflow: localized("form.source.workflow", "工作流提交"),
     plugin: localized("form.source.plugin", "插件提交"),
   } as const;
-  const keys = ["request_id", "submitted_at", "source", ...columns.keys()];
+  const facts = ["request_id", "submitted_at", "source"], keys = [...facts, ...columns.keys()];
   const header = ["request_id", localized("form.csv.submitted-at", "提交时间"), localized("form.csv.source", "来源"), ...columns.values()];
-  const rows = [...submissions].sort((a, b) => a.submitted_at.localeCompare(b.submitted_at)).map(submission => {
+  const ordered = [...submissions].sort((a, b) => a.submitted_at.localeCompare(b.submitted_at));
+  const rows = ordered.map(submission => {
     const answers = new Map(submission.questions.map(question => [answerColumn(question), submission.answers[question.id] ?? ""]));
     return [submission.request_id?.trim() || submission.id, submission.submitted_at, source[submission.source],
       ...[...columns.keys()].map(key => answers.get(key) ?? "")];
   });
-  return { format: "molis.keyed-table.v1", keys, header, rows };
+  // A request id is one form's own; the answer's id is the one that stays apart from another form's in the same table.
+  return { keys, header, rows, facts, row_keys: ordered.map(submission => submission.id) };
 }
 
 /** Responses as a table a spreadsheet opens: one row per response, one column per question (UTF-8 with BOM for Excel). */

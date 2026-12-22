@@ -61,7 +61,7 @@ test("visual foundation enhances visible selects onto mw-menu", () => {
   assert.match(VISUAL_FOUNDATION_STYLES, /\.mw-select-picker__menu/);
   const workbench = renderMolisWorkWorkbenchWithPluginStylesheets();
   assert.match(workbench, /\.mw-select-picker \{/);
-  assert.match(workbench, /\.dataset-col-head \.mw-select-picker/);
+  assert.match(workbench, /\.dataset-col-tools :is\(\.mw-select, \.mw-select-picker\)/);
   // RAC-705 (PG-075): every work surface gets the one neutral tint; no selector is written for a plugin.
   assert.match(workbench, /\[data-work-surface\][^{}]*\{ --plugin-tint: var\(--ink-soft\); \}/);
   assert.match(workbench, /@keyframes craft-rise \{/);

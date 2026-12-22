@@ -1,7 +1,10 @@
+export * from "./external-tool-path.js";
+export * from "./file-state.js";
 export * from "./host-log.js";
 export * from "./host-errors.js";
 export * from "./host-endpoints.js";
 export * from "./host-process.js";
+export * from "./local-program.js";
 export * from "./public-https.js";
 export * from "./source-https.js";
 export * from "./socket-authority.js";
@@ -11,3 +14,4 @@ export * from "./sync-error-keys.js";
 export * from "./platform-text.js";
 export * from "./request-locale.js";
 export * from "./ui-error-words.js";
+export * from "./until-aborted.js";

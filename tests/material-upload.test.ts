@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { blobFromBytes, decodeMaterialUpload } from "@molis-ai/molis-work-plugin-sdk";
 import { contextFileSkip, contextSkipRuleName, materialFormats, materialFileRules, isSkippedFolder, materialTypeOf } from "@molis-ai/molis-work-contracts/services/materials";
-import { createMaterialExtractor, readsWholeByKind } from "../apps/local-host/src/material-extraction.js";
+import { readsWholeByKind } from "@molis-ai/molis-work-service-materials";
+import { createMaterialExtractor } from "@molis-ai/molis-work-service-materials/testing";
 
 const suffixes = () => materialFormats.filter(format => format.extractor).flatMap(format => format.extensions);
 

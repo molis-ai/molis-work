@@ -127,6 +127,7 @@ async function mounted(t: TestContext, initial: Doc[]) {
       return json({ documents: [doc] });
     }
     if (method === "GET" && parsed.pathname.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
+    if (method === "GET" && parsed.pathname.endsWith("/pages/templates")) return json({ items: [], next_cursor: null, unreadable: 0, default_missing: false });
     if (parsed.pathname.includes("/folders/") && parsed.pathname.endsWith("/delete")) return json({ ok: true });
     const [, id, action] = /^\/api\/plugins\/94020ba8-1177-4976-a21a-f2ee58b702e2\/pages\/([^/]+)(?:\/(.+))?$/.exec(parsed.pathname) ?? [];
     const current = store.get(decodeURIComponent(id ?? ""));

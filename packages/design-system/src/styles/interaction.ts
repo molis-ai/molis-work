@@ -265,8 +265,6 @@ export const INTERACTION_TRACE_STYLES = `
 .mw-ix-version { display: inline-flex; padding: 0 6px; border-radius: var(--r-tag, 6px); background: var(--control-fill); color: var(--ink-soft); font-size: 11px; line-height: 18px; }
 .mw-ix-target .mw-ix-version:not([data-changed]) { background: var(--paper); }
 .mw-ix-version[data-changed] { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--ink); }
-.mw-ix-into { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border-radius: var(--r-tag, 6px); background: var(--accent-soft); color: var(--ink); font-size: 12px; white-space: nowrap; }
-.mw-ix-into svg { width: 12px; height: 12px; }
 @media (prefers-reduced-motion: reduce) {
   .mw-ix-notice { animation: none; transition: none; }
 }

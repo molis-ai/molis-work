@@ -965,7 +965,6 @@
     "workbench.catalog-board.ex.ix-cap-q-expired": "问卷 · 已过期，草稿保留",
     "workbench.catalog-board.ex.ix-cap-q-open": "问卷 · 待答，带错误与冲突确认",
     "workbench.catalog-board.ex.ix-composer-continue": "继续说…",
-    "workbench.catalog-board.ex.ix-composer-target": "补充到问卷",
     "workbench.catalog-board.ex.ix-err-materials": "请选择 1–2 份材料。",
     "workbench.catalog-board.ex.ix-err-minutes": "请输入 15–120 之间的整数分钟。",
     "workbench.catalog-board.ex.ix-evidence-label": "依据",

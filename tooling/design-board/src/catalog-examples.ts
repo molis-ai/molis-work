@@ -1,4 +1,4 @@
-import { CONTEXT_TOOLBAR_CLIENT_SCRIPT, CONTEXT_TOOLBAR_STYLES, INPUT_RECEIPTS_CLIENT_SCRIPT, INPUT_RECEIPTS_STYLES, renderInteractionComposerTarget, renderInteractionNextSteps, renderInteractionOperation, renderInteractionOptions, renderInteractionQuestion, type InteractionField, type InteractionOperationView, INTERACTION_CLIENT_SCRIPT, INTERACTION_STYLES } from "@molis-ai/molis-work-design-system";
+import { CONTEXT_TOOLBAR_CLIENT_SCRIPT, CONTEXT_TOOLBAR_STYLES, INPUT_RECEIPTS_CLIENT_SCRIPT, INPUT_RECEIPTS_STYLES, renderInteractionNextSteps, renderInteractionOperation, renderInteractionOptions, renderInteractionQuestion, type InteractionField, type InteractionOperationView, INTERACTION_CLIENT_SCRIPT, INTERACTION_STYLES } from "@molis-ai/molis-work-design-system";
 import { resolveCatalogSay, type CatalogSay } from "./catalog-parts.js";
 import { readFileSync } from "node:fs";
 import { shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
@@ -244,8 +244,8 @@ function renderInteractionExample(say: CatalogSay = resolveCatalogSay()): string
     fields: fields().slice(2, 4), footer: { note: say('workbench.catalog-board.ex.ix-note-draft-local'), actions: [{ id: 'submit', label: say('workbench.catalog-board.ex.ix-act-submit'), variant: 'primary', type: 'submit', disabled: true }] } });
   const srcOpCard = say('workbench.catalog-board.ex.ix-src-op-card');
   const srcFollowup = say('workbench.catalog-board.ex.ix-src-followup-q');
-  const stepEntries: Array<[string, string, boolean?]> = [
-    [say('workbench.catalog-board.ex.ix-step-cap-collapsed'), renderInteractionNextSteps([{ id: 'question', label: say('workbench.catalog-board.ex.ix-step-resume'), source: say('workbench.catalog-board.ex.ix-src-question') }]), true],
+  const stepEntries: Array<[string, string]> = [
+    [say('workbench.catalog-board.ex.ix-step-cap-collapsed'), renderInteractionNextSteps([{ id: 'question', label: say('workbench.catalog-board.ex.ix-step-resume'), source: say('workbench.catalog-board.ex.ix-src-question') }])],
     [say('workbench.catalog-board.ex.ix-step-cap-submitted'), renderInteractionNextSteps([{ id: 'card', label: say('workbench.catalog-board.ex.ix-act-preview'), source: srcOpCard }])],
     [say('workbench.catalog-board.ex.ix-step-cap-running'), renderInteractionNextSteps([{ id: 'card', label: say('workbench.catalog-board.ex.ix-step-running'), source: srcOpCard, busy: true }])],
     [say('workbench.catalog-board.ex.ix-step-cap-done'), renderInteractionNextSteps([{ id: 'result', label: say('workbench.catalog-board.ex.ix-step-open-result'), source: srcOpCard }, { id: 'continue', label: say('workbench.catalog-board.ex.ix-act-continue'), source: srcOpCard, primary: false }])],
@@ -258,9 +258,8 @@ function renderInteractionExample(say: CatalogSay = resolveCatalogSay()): string
       { id: 'retry', label: say('workbench.catalog-board.ex.ix-step-retry-same'), source: say('workbench.catalog-board.ex.ix-src-prev-turn'), primary: false },
     ], say('workbench.catalog-board.ex.ix-steps-label'), { max: 3, more: count => say('workbench.catalog-board.ex.ix-steps-more', { count }) })],
   ];
-  const composerTarget = renderInteractionComposerTarget(say('workbench.catalog-board.ex.ix-composer-target'));
   const composerContinue = say('workbench.catalog-board.ex.ix-composer-continue');
-  const steps = stepEntries.map(([label, body, hasTarget]) => card(label, `<div class="mw-ix-composer-specimen">${body}<div class="mw-ix-composer-specimen__pill">${hasTarget ? composerTarget : ''}<span>${composerContinue}</span></div></div>`)).join('');
+  const steps = stepEntries.map(([label, body]) => card(label, `<div class="mw-ix-composer-specimen">${body}<div class="mw-ix-composer-specimen__pill"><span>${composerContinue}</span></div></div>`)).join('');
   const initialScriptCopy = {
     errMinutes,
     errMaterials,

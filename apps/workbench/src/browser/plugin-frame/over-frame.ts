@@ -242,7 +242,8 @@ export function childModal(port: MessagePort, scope: FrameScope): void {
 
 export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: () => boolean) {
   let open = false;
-  let aside: HTMLElement[] = [], parents: HTMLElement[] = [], cover: HTMLElement | null = null;
+  const aside = new Set<HTMLElement>();
+  let parents: HTMLElement[] = [], cover: HTMLElement | null = null;
   let dimmed: Element | null = null, parentWatch: MutationObserver | null = null, box = "";
   const stopParentWatch = () => { parentWatch?.disconnect(); parentWatch = null; };
   const ancestors = (): HTMLElement[] | null => {
@@ -254,19 +255,37 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: 
   const sameParents = (nodes: HTMLElement[]) => nodes.length === parents.length && nodes.every((node, at) => node === parents[at]);
   const clearAside = () => {
     for (const element of aside) element.inert = false;
-    aside = []; parents = []; dimmed?.removeAttribute("data-page-dialog"); dimmed = null;
+    aside.clear(); parents = []; dimmed?.removeAttribute("data-page-dialog"); dimmed = null;
+  };
+  const inertSiblings = (nodes: HTMLElement[]): boolean => {
+    const current = new Set<HTMLElement>();
+    let changed = false;
+    for (const node of nodes) {
+      for (const sibling of node.parentElement?.children ?? []) {
+        if (sibling !== node && sibling !== cover && sibling instanceof HTMLElement) {
+          current.add(sibling);
+          if (!sibling.inert) {
+            sibling.inert = true;
+            aside.add(sibling);
+            changed = true;
+          }
+        }
+      }
+    }
+    for (const element of [...aside]) {
+      if (!current.has(element)) {
+        element.inert = false;
+        aside.delete(element);
+        changed = true;
+      }
+    }
+    return changed;
   };
   const applyAside = (nodes: HTMLElement[]) => {
     dimmed = frame.closest("[data-work-surface]");
     dimmed?.setAttribute("data-page-dialog", "");
     parents = nodes;
-    for (const node of nodes) {
-      for (const sibling of node.parentElement?.children ?? []) {
-        if (sibling !== node && sibling !== cover && sibling instanceof HTMLElement && !sibling.inert) {
-          sibling.inert = true; aside.push(sibling);
-        }
-      }
-    }
+    inertSiblings(nodes);
   };
   const watchParents = (nodes: HTMLElement[]) => {
     stopParentWatch();
@@ -284,7 +303,7 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: 
     if (!visible()) { release(); return false; }
     const nodes = ancestors();
     if (!nodes) { release(); return false; }
-    if (sameParents(nodes)) return false;
+    if (sameParents(nodes)) return inertSiblings(nodes);
     clearAside(); applyAside(nodes); watchParents(nodes);
     return true;
   };
@@ -314,7 +333,10 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: 
     const nodes = ancestors();
     if (!nodes) return release();
     if (cover) {
-      if (sameParents(nodes)) return;
+      if (sameParents(nodes)) {
+        if (inertSiblings(nodes)) schedule();
+        return;
+      }
       clearAside(); applyAside(nodes); watchParents(nodes); schedule();
       return;
     }

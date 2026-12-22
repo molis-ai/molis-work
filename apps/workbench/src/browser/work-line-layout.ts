@@ -345,11 +345,24 @@ export function installLists({ line, state, column, tabs, lists, body, sources, 
     if (give) (open === "info" ? tabs.querySelector<HTMLElement>('[data-info-tab="info"]') : rowsShown()[0] ?? tabs.querySelector<HTMLElement>(`[data-info-tab="${open}"]`))?.focus();
   };
   let pendingFresh: ((event: WorkLineEvent) => boolean) | undefined;
-  const settledDraw = () => { const fresh = pendingFresh; pendingFresh = undefined; draw(fresh); };
+  let immediateFresh: ((event: WorkLineEvent) => boolean) | undefined;
+  let runningDraw = false;
+  const settledDraw = () => {
+    const fresh = runningDraw ? (immediateFresh ? pendingFresh : undefined) : pendingFresh;
+    runningDraw = false;
+    immediateFresh = undefined;
+    pendingFresh = undefined;
+    draw(fresh);
+  };
   const scheduleDraw = (fresh?: (event: WorkLineEvent) => boolean) => {
-    const prior = pendingFresh;
-    pendingFresh = fresh ? (prior ? event => prior(event) || fresh(event) : fresh) : undefined;
-    read.settled(settledDraw);
+    if (fresh) {
+      const prior = pendingFresh;
+      pendingFresh = prior ? event => prior(event) || fresh(event) : fresh;
+    }
+    immediateFresh = fresh;
+    runningDraw = true;
+    try { read.settled(settledDraw); }
+    finally { runningDraw = false; immediateFresh = undefined; }
   };
   bindListInteractions(column, tabs, lists, side, dialog, () => open, rowsShown, show,
     () => { earlier = true; scheduleDraw(); rowsShown()[EARLIER_AFTER]?.focus(); },
@@ -404,8 +417,22 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
     if (focusSelector && !stack.contains(document.activeElement)) (stack.querySelector<HTMLElement>(focusSelector) ?? stack.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
   };
   let pendingPrefer: string | undefined;
-  const settledPaint = () => { const prefer = pendingPrefer; pendingPrefer = undefined; paint(prefer); };
-  const schedulePaint = (prefer?: string) => { pendingPrefer = prefer; read.settled(settledPaint); };
+  let immediatePrefer: string | undefined;
+  let runningPaint = false;
+  const settledPaint = () => {
+    const prefer = runningPaint ? immediatePrefer : pendingPrefer;
+    runningPaint = false;
+    immediatePrefer = undefined;
+    pendingPrefer = undefined;
+    paint(prefer);
+  };
+  const schedulePaint = (prefer?: string) => {
+    if (prefer !== undefined) pendingPrefer = prefer;
+    immediatePrefer = prefer;
+    runningPaint = true;
+    try { read.settled(settledPaint); }
+    finally { runningPaint = false; immediatePrefer = undefined; }
+  };
   const open = () => {
     pop.hidden = false; state.setAttribute("aria-expanded", "true");
     schedulePaint(); (pop.querySelector<HTMLElement>("button") ?? pop).focus({ preventScroll: true });

@@ -965,7 +965,6 @@
     "workbench.catalog-board.ex.ix-cap-q-expired": "質問フォーム · 期限切れ（下書き保持）",
     "workbench.catalog-board.ex.ix-cap-q-open": "質問フォーム · 未回答（エラーと競合確認付き）",
     "workbench.catalog-board.ex.ix-composer-continue": "続けて入力…",
-    "workbench.catalog-board.ex.ix-composer-target": "質問フォームに補足",
     "workbench.catalog-board.ex.ix-err-materials": "資料を 1〜2 件選択してください。",
     "workbench.catalog-board.ex.ix-err-minutes": "15–120 の間の整数（分）を入力してください。",
     "workbench.catalog-board.ex.ix-evidence-label": "根拠",

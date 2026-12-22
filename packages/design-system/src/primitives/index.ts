@@ -15,7 +15,6 @@ export type { MwCheckError, MwCheckFact, MwCommandChipOptions } from "@molis-ai/
 export {
   renderInteractionAction, renderInteractionBadge, renderInteractionOptions, renderInteractionReferenceChip,
   renderInteractionField, renderInteractionQuestion, renderInteractionOperation, renderInteractionNextSteps,
-  renderInteractionComposerTarget,
   type InteractionTone, type InteractionBadge, type InteractionAction, type InteractionOption,
   type InteractionReference, type InteractionReferenceLabels, type InteractionCalendar, type InteractionControl,
   type InteractionField, type InteractionEvidence, type InteractionQuestionView, type InteractionOperationView,

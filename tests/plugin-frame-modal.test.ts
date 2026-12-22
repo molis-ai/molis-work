@@ -224,6 +224,7 @@ function createModalHarness(options: ModalHarnessOptions = {}) {
     modal, body, chrome, preExistingInert, workspace, pane1, pane2, pane3,
     surface, frame, siblingInPane1, otherSurfaceInPane2, otherSurfaceInPane3,
     activeObservers, rafQueue, flushMicrotasks, flushRaf, dispose,
+    createElement: (tag: string, attrs?: Record<string, string>) => new MockElement(tag, attrs),
     setVisible(next: boolean) { isVisible = next; },
     cover: () => body.children.find(el => el.className === "mw-modal-cover") ?? null,
   };
@@ -325,4 +326,55 @@ test("P2-3d pageModal releases cover and restores inert flags when an open frame
   assert.equal(h.siblingInPane1.inert, false);
   assert.equal(h.preExistingInert.inert, true);
   assert.equal(h.activeObservers.size, 0, "detaching disconnects observers cleanly");
+});
+
+test("pageModal marks newly inserted siblings inert and prunes disconnected aside entries when ancestors do not change", async () => {
+  const h = createModalHarness();
+  h.modal.report(true);
+  h.flushRaf();
+
+  const lateBodySibling = h.createElement("div");
+  const latePane4 = h.createElement("section");
+  const latePane1Sibling = h.createElement("div");
+  const preInertLateSibling = h.createElement("aside");
+  preInertLateSibling.inert = true;
+
+  h.body.append(lateBodySibling);
+  h.workspace.append(latePane4);
+  h.pane1.append(latePane1Sibling, preInertLateSibling);
+  await h.flushMicrotasks();
+
+  assert.equal(lateBodySibling.inert, true, "late sibling appended to body becomes inert");
+  assert.equal(latePane4.inert, true, "late sibling appended to workspace becomes inert");
+  assert.equal(latePane1Sibling.inert, true, "late sibling appended to active pane becomes inert");
+  assert.equal(preInertLateSibling.inert, true, "already-inert late sibling stays inert");
+  assert.equal(h.cover()?.inert, false, "modal cover is never marked inert");
+
+  // Removing tracked siblings prunes them from aside and restores their inert flag immediately.
+  latePane1Sibling.remove();
+  latePane4.remove();
+  await h.flushMicrotasks();
+  assert.equal(latePane1Sibling.inert, false, "disconnected sibling inert flag is cleared on prune");
+  assert.equal(latePane4.inert, false, "disconnected workspace sibling inert flag is cleared on prune");
+  assert.equal(lateBodySibling.inert, true, "remaining late sibling stays inert while modal is open");
+
+  // Closing the modal restores remaining late siblings while preserving pre-existing inert flags.
+  h.modal.report(false);
+  assert.equal(lateBodySibling.inert, false);
+  assert.equal(preInertLateSibling.inert, true, "pre-existing inert flag on late sibling is untouched after close");
+  assert.equal(h.preExistingInert.inert, true);
+
+  // Without MutationObserver delivery, sync() / layout follow also marks newly inserted siblings and prunes removed ones.
+  const quiet = createModalHarness({ fireMutations: false });
+  quiet.modal.report(true);
+  quiet.flushRaf();
+  const quietLate = quiet.createElement("section");
+  quiet.workspace.append(quietLate);
+  assert.equal(quietLate.inert, false);
+  quiet.modal.sync(true);
+  assert.equal(quietLate.inert, true, "sync(true) marks late sibling inert even when parents are unchanged");
+  quietLate.remove();
+  quiet.flushRaf();
+  assert.equal(quietLate.inert, false, "layout pass prunes disconnected aside entry");
+  quiet.dispose();
 });

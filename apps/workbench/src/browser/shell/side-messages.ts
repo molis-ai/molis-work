@@ -175,14 +175,18 @@ function handleSideTransferMessage(
   }
 }
 
-function createSideTransferRelay() {
+function createSideTransferRelay(panel: HTMLElement) {
   const sideFrames = new Map<HTMLIFrameElement, Map<number, SideTransferEntry>>();
   const pending: SideTransferRelayState["pending"] = new Map();
   let nextRequestId = 0;
   const now = () =>
     typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
   const noteFocused = (candidate: unknown) => {
-    if (candidate && sideFrames.has(candidate as HTMLIFrameElement))
+    if (
+      candidate &&
+      (candidate as HTMLIFrameElement).isConnected &&
+      sideFrames.has(candidate as HTMLIFrameElement)
+    )
       relay.recentFocus = { frame: candidate as HTMLIFrameElement, at: now() };
   };
   addEventListener("blur", () => {
@@ -252,9 +256,27 @@ function createSideTransferRelay() {
       dropPendingFor(frame, entry.sourceWindow);
     }
   };
+  const pruneDisconnected = () => {
+    for (const [frame, map] of [...sideFrames.entries()]) {
+      if (frame.isConnected) continue;
+      for (const frameId of [...map.keys()]) removeEntry(frame, frameId);
+    }
+    if (relay.recentFocus && !relay.recentFocus.frame.isConnected) relay.recentFocus = null;
+  };
+  if (
+    typeof MutationObserver === "function" &&
+    panel &&
+    typeof (panel as { nodeType?: unknown }).nodeType === "number"
+  ) {
+    new MutationObserver(() => {
+      if (sideFrames.size || relay.recentFocus) pruneDisconnected();
+    }).observe(panel, { childList: true, subtree: true });
+  }
   const register = (frame: HTMLIFrameElement, sourceWindow: Window, frameId: unknown) => {
+    pruneDisconnected();
     const pluginId = sidePluginOf(frame);
-    if (!pluginId || typeof frameId !== "number" || !Number.isSafeInteger(frameId) || frameId <= 0) return;
+    if (!frame.isConnected || !pluginId || typeof frameId !== "number" || !Number.isSafeInteger(frameId) || frameId <= 0)
+      return;
     const existing = sideFrames.get(frame);
     if (existing) {
       for (const [id, entry] of [...existing.entries()]) {
@@ -266,7 +288,13 @@ function createSideTransferRelay() {
     const proxy: TransferFrame = {
       frame,
       pluginId,
-      visible: () => sideVisible(frame) && frame.contentWindow === sourceWindow,
+      visible: () => {
+        if (!frame.isConnected) {
+          pruneDisconnected();
+          return false;
+        }
+        return sideVisible(frame) && frame.contentWindow === sourceWindow;
+      },
       source: () =>
         proxy.visible()
           ? askChild(frame, sourceWindow, { type: "molis:side-transfer-source", frameId })
@@ -316,8 +344,10 @@ function createSideTransferRelay() {
     entryFor,
   };
   return {
-    handle: (type: string, frame: HTMLIFrameElement | null, source: Window, data: Record<string, unknown>) =>
-      handleSideTransferMessage(relay, type, frame, source, data),
+    handle: (type: string, frame: HTMLIFrameElement | null, source: Window, data: Record<string, unknown>) => {
+      pruneDisconnected();
+      handleSideTransferMessage(relay, type, frame, source, data);
+    },
   };
 }
 
@@ -331,7 +361,7 @@ export function bindSideMessages(side: {
   place(): { url: string; title: string | null };
 }) {
   const MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || "");
-  const transfer = createSideTransferRelay();
+  const transfer = createSideTransferRelay(side.panel);
   addEventListener("message", (event) => {
     const data = (event.data ?? {}) as Record<string, unknown>;
     if (event.origin !== location.origin || !event.source || event.source === window) {

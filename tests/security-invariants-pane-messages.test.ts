@@ -1739,6 +1739,186 @@ test("S-30 bindSideMessages checks visibilityProperty and gates side-view transf
   assert.equal(releasedCount, 1);
 });
 
+test("S-30 side-messages and spatial-transfer prune disconnected side iframes removed without pagehide", async () => {
+  const sideMessagesBundle = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/shell/side-messages.ts", import.meta.url))],
+    bundle: true,
+    format: "iife",
+    globalName: "sideMessages",
+    platform: "browser",
+    write: false,
+  }).outputFiles[0]!.text;
+  const spatialTransferBundle = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/shell/spatial-transfer.ts", import.meta.url))],
+    bundle: true,
+    format: "iife",
+    globalName: "spatialTransfer",
+    platform: "browser",
+    write: false,
+  }).outputFiles[0]!.text;
+
+  // Part A: bindSideMessages prunes disconnected iframes via panel MutationObserver and on message/visible checks.
+  {
+    const observers: Array<() => void> = [];
+    class FakeMutationObserver {
+      constructor(private readonly cb: () => void) {}
+      observe() { observers.push(this.cb); }
+      disconnect() {}
+    }
+    const listeners: Record<string, Array<(event: unknown) => void>> = {};
+    const activeTimers = new Map<number, () => void>();
+    let nextTimer = 0;
+    const shelfWin = { name: "shelf-side-win", postMessage() {} };
+    const shelfWin2 = { name: "shelf-side-win-2", postMessage() {} };
+    const block = { dataset: { sideBlock: "plugin:system.shelf/side" } };
+    const makeFrame = (contentWindow: unknown) => {
+      const fListeners = new Map<string, Set<() => void>>();
+      return {
+        isConnected: true,
+        inert: false,
+        contentWindow,
+        fListeners,
+        getClientRects: () => [{ width: 320, height: 600 }],
+        checkVisibility: () => true,
+        closest: (sel: string) => (sel === "[data-side-block]" ? block : null),
+        addEventListener(type: string, fn: () => void) { (fListeners.get(type) ?? fListeners.set(type, new Set()).get(type)!).add(fn); },
+        removeEventListener(type: string, fn: () => void) { fListeners.get(type)?.delete(fn); },
+      };
+    };
+    const frame1 = makeFrame(shelfWin);
+    const frame2 = makeFrame(shelfWin2);
+    const registered: Array<{ frame: unknown; visible(): boolean }> = [];
+    let released = 0;
+    const doc = {
+      activeElement: null as unknown,
+      querySelectorAll: (sel: string) => (sel === "#side-panel iframe[data-side-frame]" ? [frame1, frame2].filter(f => f.isConnected) : []),
+    };
+    const win: Record<string, unknown> = {
+      location: { origin: ORIGIN },
+      navigator: { platform: "MacIntel" },
+      document: doc,
+      MutationObserver: FakeMutationObserver,
+      addEventListener(type: string, fn: (event: unknown) => void) { (listeners[type] ||= []).push(fn); },
+      removeEventListener(type: string, fn: (event: unknown) => void) {
+        const list = listeners[type];
+        if (list) listeners[type] = list.filter(item => item !== fn);
+      },
+      setTimeout: (fn: () => void) => { const id = ++nextTimer; activeTimers.set(id, fn); return id; },
+      clearTimeout: (id: number) => { activeTimers.delete(id); },
+      queueMicrotask,
+      molisSpatialTransfer: {
+        frame: (f: { frame: unknown; visible(): boolean }) => { registered.push(f); return () => { released += 1; }; },
+        touched() {},
+        received() {},
+      },
+    };
+    win.window = win;
+    vm.runInNewContext(sideMessagesBundle, win);
+    const { bindSideMessages } = win.sideMessages as {
+      bindSideMessages(side: { panel: unknown; request(): void; toggleAll(): void; chord(): void; status(): void; place(): { url: string; title: string | null } }): void;
+    };
+    bindSideMessages({ panel: { nodeType: 1 }, request() {}, toggleAll() {}, chord() {}, status() {}, place: () => ({ url: "/", title: null }) });
+    const sendMsg = (source: unknown, data: unknown) => {
+      for (const fn of [...(listeners.message ?? [])]) fn({ origin: ORIGIN, source, data });
+    };
+
+    // Register frame1 and arm a touch waiter, then directly detach frame1 without pagehide/unregister.
+    sendMsg(shelfWin, { type: "molis:side-transfer-register", frameId: 1 });
+    sendMsg(shelfWin, { type: "molis:side-transfer-touched", frameId: 1 });
+    assert.equal(registered.length, 1);
+    assert.equal(activeTimers.size, 1);
+    assert.equal(frame1.fListeners.get("focus")?.size ?? 0, 1);
+
+    frame1.isConnected = false;
+    assert.ok(observers.length >= 1, "bindSideMessages observes panel mutations");
+    for (const notify of observers) notify();
+    assert.equal(released, 1, "panel mutation prunes disconnected side iframe and releases its proxy");
+    assert.equal(activeTimers.size, 0, "pruning clears armed touch timer");
+    assert.equal(frame1.fListeners.get("focus")?.size ?? 0, 0, "pruning removes focus listener");
+
+    // Register frame2 and directly detach without firing MutationObserver: proxy.visible() and incoming messages both prune it.
+    sendMsg(shelfWin2, { type: "molis:side-transfer-register", frameId: 2 });
+    assert.equal(registered.length, 2);
+    frame2.isConnected = false;
+    assert.equal(registered[1]!.visible(), false, "disconnected proxy reports invisible and self-prunes");
+    assert.equal(released, 2, "visible() self-pruned disconnected side iframe exactly once");
+    sendMsg(shelfWin2, { type: "molis:side-transfer-unregister", frameId: 2 });
+    assert.equal(released, 2, "subsequent late message does not double-release");
+  }
+
+  // Part B: installSpatialTransfer prunes disconnected TransferFrames from frames & touched without release().
+  {
+    class FakeBitmap {
+      closed = false;
+      close() { this.closed = true; }
+    }
+    const docListeners: Record<string, Array<(event: unknown) => void>> = {};
+    const transfers: Array<unknown> = [];
+    const doc = {
+      visibilityState: "visible",
+      body: { dataset: { projectId: "p1" }, append() {} },
+      createElement: () => ({ className: "", setAttribute() {} }),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener(type: string, fn: (event: unknown) => void) { (docListeners[type] ||= []).push(fn); },
+    };
+    const sandbox: Record<string, unknown> = {
+      document: doc,
+      innerWidth: 1280,
+      innerHeight: 800,
+      performance: { now: () => 1000 },
+      ImageBitmap: FakeBitmap,
+      CSS: { escape: (v: string) => v },
+      DOMRect: { fromRect: (r: unknown) => r },
+      EventSource: undefined,
+      AbortController,
+      AbortSignal,
+      fetch: () => new Promise(() => {}),
+      addEventListener() {},
+      removeEventListener() {},
+      setTimeout: () => 0,
+      clearTimeout() {},
+      molisCraft: { transfer: (from: unknown, to: unknown) => { transfers.push({ from, to }); } },
+    };
+    sandbox.window = sandbox;
+    vm.runInNewContext(spatialTransferBundle, sandbox);
+    const { installSpatialTransfer } = sandbox.spatialTransfer as { installSpatialTransfer(): void };
+    installSpatialTransfer();
+    const api = sandbox.molisSpatialTransfer as {
+      frame(f: unknown): () => void;
+      touched(f: unknown): void;
+      received(msg: unknown, origin: unknown): void;
+    };
+    let sourceCalls = 0, anchorCalls = 0;
+    const detachedEl = { isConnected: true, getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }), offsetWidth: 100, clientLeft: 0, clientTop: 0, clientWidth: 100, clientHeight: 100 };
+    const proxy = {
+      frame: detachedEl,
+      pluginId: "system.shelf",
+      visible: () => true,
+      source: async () => { sourceCalls += 1; return { rect: { x: 0, y: 0, width: 20, height: 20 }, layout: "card", title: "stale" }; },
+      anchor: async () => { anchorCalls += 1; return { x: 0, y: 0, width: 20, height: 20 }; },
+      landed() {},
+      arrived() {},
+    };
+    api.frame(proxy);
+    api.touched(proxy);
+    // Directly disconnect without calling release().
+    detachedEl.isConnected = false;
+
+    const bmp = new FakeBitmap();
+    api.received({ type: "transfer-send", snapshot: { rect: { x: 0, y: 0, width: 10, height: 10 }, layout: "card", title: "x", thumbnail: bmp }, to: { kind: "assistant-composer" } }, proxy);
+    assert.equal(bmp.closed, true, "disconnected origin frame is refused and closes its ImageBitmap");
+
+    for (const fn of docListeners["molis-work:transfer-animate"] ?? []) {
+      fn({ detail: { to: { kind: "plugin", plugin_id: "system.shelf", anchor_id: "a1" } } });
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(anchorCalls, 0, "disconnected proxy is pruned and never queried for anchor");
+    assert.equal(sourceCalls, 0, "disconnected proxy is cleared from touched and never queried for source");
+    assert.equal(transfers.length, 0);
+  }
+});
+
 test("childTransfer bounds pending pull landings and clears timers on arrival and dispose", () => {
   const childBundle = buildSync({
     entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/transfer.ts", import.meta.url))],

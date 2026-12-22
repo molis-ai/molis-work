@@ -49,7 +49,7 @@ test("123-2 answers reach the chosen table under its own columns, each once; not
   assert.equal((await table()).rows.length, 4, "the same answer sent twice is one row");
   // A question the table has no column for brings one.
   const { form: now } = await actions.invoke(formActions.get, { id: form.id });
-  await actions.invoke(formActions.update, { id: form.id, questions: [...now.questions, { id: "phone", type: "text", title: "电话" }] });
+  await actions.invoke(formActions.update, { id: form.id, questions: [...now.questions.map(({ id, type, title, required }) => ({ id, type, title, required })), { id: "phone", type: "text", title: "电话" }] });
   await actions.invoke(formActions.submit, { id: form.id, answers: { name: "陈默", people: "1", phone: "123" }, request_id: "a-4", source: "fill" });
   assert.deepEqual([(await table()).columns, (await table()).rows.at(-1)], [["人数", "姓名", "场次", "电话"], ["1", "陈默", "", "123"]]);
   // Starting over with the same table finds every answer already there.

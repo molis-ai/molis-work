@@ -6,8 +6,7 @@ import {
   type HostSurfaceRefusalError,
 } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { releaseApplication } from "../release-profile.js";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { hostProcess, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 // ── Computer errors & refusals (repository-anti-corruption W3-02) ────────────
 
@@ -68,9 +67,6 @@ export interface AppIdentity { readonly bundle_id: string; readonly name: string
 
 export interface AppTierVerdict { readonly tier: AppTier; readonly reason: string; readonly built_in: boolean }
 
-/** Molis Work's own desktop app and the helper: the Assistant must never reach its own approval cards. */
-const MOLIS_BUNDLE_PREFIX = releaseApplication.identifier;
-
 function parsePidList(raw: string | undefined): number[] {
   if (!raw) return [];
   return raw.split(/[\s,;]+/u).map(part => Number(part.trim())).filter(pid => Number.isInteger(pid) && pid > 0);
@@ -90,9 +86,13 @@ export function isSelfProcess(pid: number | undefined, selfPids: readonly number
   return typeof pid === "number" && Number.isInteger(pid) && pid > 0 && selfPids.includes(pid);
 }
 
-/** Whether `app` is Molis Work's own desktop application or helper by bundle ID. */
+/**
+ * Whether `app` is Molis Work's own desktop application or helper by bundle ID: the Assistant must never reach its own approval
+ * cards. The identifier is the running application's, provided by the Host (`hostProcess()`).
+ */
 export function isMolisApp(app: AppIdentity): boolean {
-  return app.bundle_id === MOLIS_BUNDLE_PREFIX || app.bundle_id.startsWith(`${MOLIS_BUNDLE_PREFIX}.`);
+  const identifier = hostProcess().applicationIdentifier;
+  return app.bundle_id === identifier || app.bundle_id.startsWith(`${identifier}.`);
 }
 
 const FORBIDDEN_IDS: Readonly<Record<string, string>> = {

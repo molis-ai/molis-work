@@ -1,4 +1,4 @@
-import "./fixtures/host-text-tools-source.js";
+import "./fixtures/host-provisions-source.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, existsSync, writeFileSync } from "node:fs";

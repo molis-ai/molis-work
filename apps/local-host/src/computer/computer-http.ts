@@ -17,11 +17,8 @@ import { writeLocalJson } from "../web-http.js";
 import { resolveWebLocale } from "../web-locale.js";
 import type { WebCoreAttachments } from "../web-routing.js";
 import { createDesktopActionRiskAssessor } from "./computer-action-risk.js";
-import { ComputerDesk } from "./computer-desk.js";
-import { computerErrors } from "./computer-policy.js";
-import { ComputerRecords, presentComputerRecord } from "./computer-records.js";
-import { ComputerSettings, listVerifiableComputerApps, type DiscoveredComputerApp } from "./computer-settings.js";
-import { HelperConnection, type HelperPermission } from "./helper-connection.js";
+import { ComputerSettings } from "./computer-settings.js";
+import { ComputerDesk, ComputerRecords, HelperConnection, computerErrors, listVerifiableComputerApps, presentComputerRecord, type DiscoveredComputerApp, type HelperPermission } from "@molis-ai/molis-work-service-computer";
 
 // ── Computer tab HTTP endpoints ──────────────────────────────────────────────
 

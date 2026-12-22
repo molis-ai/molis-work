@@ -120,7 +120,7 @@ Computer Use 线由手册线（⑦）一起收尾，按统筹 10-20 的重新安
 | --- | --- | --- |
 | 合同与策略（桌面动作、应用 scope、切换按目标判断、一等拒绝原因、不可撤回、带寿命的批准） | Prologue 分支 `feat/desktop-computer-use`（工作树 `~/code/prologue-computer-use`） | 本任务 |
 | 原生助手 | `apps/local-host/native/computer/`（`build.sh`） | 本任务 |
-| 助手的拉起、协议、桌面驱动、分级与禁区、记录 | `apps/local-host/src/computer/`（与 `browser/` 并列） | 本任务 |
+| 助手的拉起、协议、桌面驱动、分级与禁区、记录 | `horizontal/computer/`；HTTP 路由、装配、设置与调模型的风险判断在 `apps/local-host/src/computer/` | 本任务 |
 | 一轮同时挂浏览器与桌面 | `horizontal/agent-host/src/adapters/prologue-surfaces.ts`、`packages/contracts/src/services/ui-surfaces.ts` | 本任务 |
 | 「电脑」标签、设置 | `apps/workbench/src/side-panel-computer.ts`、助理设置、`apps/workbench/src/i18n/` | 本任务 |
 

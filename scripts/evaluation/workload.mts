@@ -182,7 +182,7 @@ async function seedMainProjectCases(
       subjects: [{ kind: PAGES_SUBJECT_KIND, id: updatedDoc.document.id, version: updatedDoc.document.version }],
       evidence: [{ role: "document", ref: { kind: "owner", owner: PAGES_SUBJECT_KIND, id: updatedDoc.document.id, version: updatedDoc.document.version } }],
     });
-  await pagesClient.invoke(pagesActions.promote, { id: createdDoc.document.id });
+  await pagesClient.invoke(pagesActions.artifactPin, { subject_id: createdDoc.document.id });
 
   const agentRunId = await runModelSummaryRound(system, mainRef.project_id);
   const selfCertCallId = "call-eval-self-cert";

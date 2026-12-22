@@ -279,8 +279,16 @@ export function resolveKeptRule(input: AgentReviewDecisionInput, source: ReviewD
   if (input.lifespan === "once" && input.remember) {
     throw agentErrors.review_not_permitted("One-time approval cannot be remembered", { key: "workbench.agent-review.error.duration-conflict" });
   }
-  const keptRule = input.remember === "permanent" && (request.kind === "command" || permission?.mcp) ? permission : undefined;
-  if (input.remember !== "permanent") return undefined;
+  if (input.remember === undefined) return undefined;
+  if (input.remember === "files") {
+    if (source.kind !== "person") throw agentErrors.review_not_permitted("Only a person's explicit approval may create a standing rule", { key: "workbench.agent-review.error.person-only" });
+    const kept = permission && fileRulePermissions(permission)[0];
+    if (input.decision !== "approve" || request.kind !== "command" || !kept) {
+      throw agentErrors.capability_unavailable("This command names no single workspace file that may change", { key: "workbench.agent-review.error.remember-command" });
+    }
+    return kept;
+  }
+  const keptRule = request.kind === "command" || permission?.mcp ? permission : undefined;
   if (source.kind !== "person") throw agentErrors.review_not_permitted("Only a person's explicit approval may create a standing rule", { key: "workbench.agent-review.error.person-only" });
   if (input.decision !== "approve") {
     throw agentErrors.capability_unavailable("Standing approval requires a bounded command, eligible application or eligible MCP tool", { key: "workbench.agent-review.error.remember-unsupported" });
@@ -308,6 +316,10 @@ export function assertAdmissibleReview(request: AgentReviewRequest, authority?: 
   }
 }
 
+/** The rules that cover a command with another file, each as the permission it would be kept and checked as. */
+const fileRulePermissions = ({ files, download: _download, ...exact }: ReviewPermission): readonly ReviewPermission[] =>
+  (files ?? []).map(({ capability: key, label, coverage }) => ({ ...exact, capability: key, lasting: { label, coverage } }));
+
 export function policyCheckFor(permission: ReviewPermission, caller: PermissionCaller): PermissionCheckRequest {
   const trust = permission.mcp?.trust;
   return trust
@@ -315,12 +327,17 @@ export function policyCheckFor(permission: ReviewPermission, caller: PermissionC
     : { scope: permission.scope, subject: permission.subject, capability: permission.capability, effect: permission.effect, caller };
 }
 
-export function checkRequestForPolicy(source: PolicySource, request: AgentReviewRequest, permission: ReviewPermission | undefined): PermissionCheckRequest | undefined {
+export function checkRequestForPolicy(permissions: UnifiedPermissionService, source: PolicySource, request: AgentReviewRequest, permission: ReviewPermission | undefined): PermissionCheckRequest | undefined {
+  // A command rule is the exact command's or one that lets its file change: the one whose stored grant answered.
+  if (source.owner === "agent.command-rule" && permission?.lasting) {
+    return [permission, ...fileRulePermissions(permission)].map(rule => policyCheckFor(rule, subjectCheckCaller(request)))
+      .find(check => { const decision = permissions.check(check); return decision.verdict === "allow" && decision.grantId === source.id; });
+  }
   const fits = source.owner === "agent.desktop-app" ? permission?.subject.kind === "desktop_app" && permission.capability === capability.operateSurface
     : source.owner === "agent.folder-write" ? permission?.byFolder === true
     : source.owner === "agent.mcp-trust" ? !!permission?.mcp?.trust
     : source.owner === "agent.mcp-tool" ? !!permission?.mcp && !!permission.lasting
-    : (source.owner === "agent.command-rule" || source.owner === "agent.workspace-tier") && permission?.lasting !== undefined;
+    : source.owner === "agent.workspace-tier" && (permission?.lasting !== undefined || permission?.download === true) && !permission.mcp;
   return fits && permission ? policyCheckFor(permission, subjectCheckCaller(request)) : undefined;
 }
 
@@ -347,7 +364,8 @@ export function assertRuleCurrent(permissions: UnifiedPermissionService, source:
   }
   if (source.owner !== "agent.workspace-tier") return assertGrantCurrent(permissions, check, source.id);
   const decision = permissions.check(check);
-  if (decision.verdict !== "allow" || !(decision.via === "persistent_grant" || decision.via === "tier_default" && decision.grantId === source.id)) {
+  // An efficient workspace by default has no stored grant: its answer holds until the person turns the project cautious, not when they confirm it.
+  if (decision.verdict !== "allow" || !(decision.via === "persistent_grant" || decision.via === "tier_default" && (source.id === capability.workspaceAuto || decision.grantId === source.id))) {
     throw agentErrors.review_not_permitted("Project no longer allows automatic command execution", { key: "workbench.agent-review.error.automatic-off" });
   }
 }
@@ -403,17 +421,31 @@ export async function matchRuleGrant(permissions: UnifiedPermissionService, perm
   // given for sandboxed runs, and the efficient workspace tier answers only sandboxed ones (D-28, 65-0).
   if (permission.effect === "exec" && !sandboxed) return undefined;
   if (permission.byFolder && scope.kind === "partition") return matchFolderGrant(permissions, scope.partitionId, permission, now);
-  if (!permission.lasting && !permission.mcp?.trust) return undefined;
+  if (!permission.lasting && !permission.download && !permission.mcp?.trust) return undefined;
+  for (const rule of [permission, ...fileRulePermissions(permission)]) {
+    const matched = await matchOneRule(permissions, rule, sandboxed, now);
+    if (matched) return matched;
+  }
+  return undefined;
+}
+
+async function matchOneRule(permissions: UnifiedPermissionService, permission: ReviewPermission, sandboxed: boolean, now: () => Date): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
+  const { scope, subject } = permission;
+  if (subject.kind !== "assistant" && subject.kind !== "plugin") return undefined;
   const projectId = scope.kind === "partition" ? scope.partitionId : permission.mcp?.project;
   if (!projectId) return undefined;
   const caller: PermissionCaller = { principal: subject.kind === "assistant" ? { kind: "assistant" } : { kind: "plugin", plugin_uuid: subject.pluginUuid }, project_id: projectId };
   const check = policyCheckFor(permission, caller);
   const decision = permissions.check(check);
-  if (decision.verdict !== "allow" || !decision.grantId) return undefined;
+  if (decision.verdict !== "allow") return undefined;
   const owner = decision.via === "persistent_grant"
     ? permission.mcp?.trust ? "agent.mcp-trust" : permission.mcp ? "agent.mcp-tool" : "agent.command-rule"
     : !permission.mcp && decision.via === "tier_default" && sandboxed ? "agent.workspace-tier" : undefined;
   if (!owner) return undefined;
+  if (owner === "agent.workspace-tier" && !decision.grantId) {
+    const source: PolicySource = { kind: "policy", owner, id: capability.workspaceAuto, revision: 1, set_by: "molis-work", set_at: now().toISOString() };
+    return { source, assertCurrent: () => assertRuleCurrent(permissions, source, check) };
+  }
   const listed = await permissions.listGrants(personListCaller(projectId), { scopeKey: permissionScopeKey(scope), effect: "allow",
     ...(owner !== "agent.workspace-tier" ? { subjectKey: subjectKeyOf(check.subject), capabilityPrefix: check.capability }
       : { subjectKey: spaceSubjectKey(projectId), capabilityPrefix: capability.workspaceAuto }) });

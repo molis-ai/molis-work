@@ -8,6 +8,7 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import type { SessionControlEvent, SessionControlPort, SessionControlRun } from "@molis-ai/molis-work-service-sessions";
 import { PRODUCT_VERSION } from "./product-version.js";
+import { codexStepName } from "./sessions-codex-rpc.js";
 
 /**
  * Runs the person's own tools on their own sessions (S-sessions-control-person, specs/sessions-rebuild/control-design.md). Unlike the
@@ -318,7 +319,7 @@ class CodexRun extends ToolRun {
       if (type === "fileChange" && typeof item.id === "string" && Array.isArray(item.changes)) {
         this.changes.set(item.id, item.changes.flatMap(change => isRecord(change) && typeof change.path === "string" ? [change.path] : []).join("\n"));
       }
-      this.emit({ kind: "working", tool: type === "agentMessage" || type === "reasoning" ? null : type });
+      this.emit({ kind: "working", tool: codexStepName(item) });
     } else if (method === "turn/started" && isRecord(params.turn)) this.turn = words(params.turn.id);
     else if (method === "serverRequest/resolved") {
       const ask = String(params.requestId);

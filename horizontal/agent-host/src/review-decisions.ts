@@ -9,6 +9,7 @@ import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/ass
 import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { commandFileRules, downloadsDependencies, type CommandFile, type CommandFileSlot, type CommandPlanFacts } from "./command-rules.js";
 
 export interface ReviewDecisionControl {
   beforeEffect(): void | Promise<void>;
@@ -192,10 +193,19 @@ export interface ReviewPermission {
    * Present when the person may keep this as a lasting allow, and the only case a standing rule or the workspace tier can answer it:
    * an eligible MCP tool or a command inside the Host boundary that names no extra access (S-22), in a round without an explicit work selection.
    */
-  readonly lasting?: { readonly label: string; readonly coverage: Readonly<Record<string, unknown>> };
+  readonly lasting?: LastingAllow;
+  /**
+   * The same command with another file in place of the one it names (115-2): the rules that would cover it, the narrowest first, which is the
+   * one a card offers. Each is a lasting allow of its own under its own capability; none is read from the card.
+   */
+  readonly files?: readonly (LastingAllow & { readonly capability: string; readonly slot: CommandFileSlot })[];
+  /** Only downloads dependencies from the Host's package sources: the efficient workspace answers it, and it is never kept as an allow (S-22). */
+  readonly download?: true;
   /** A write into the round's own read-write folder, answered by the folder (spec §5.9 item 38); never kept as an allow of its own. */
   readonly byFolder?: true;
 }
+
+interface LastingAllow { readonly label: string; readonly coverage: Readonly<Record<string, unknown>> }
 
 export const projectScope = (projectId: string): PermissionScope => ({ kind: "partition", partitionId: projectId });
 
@@ -268,35 +278,32 @@ export function mcpToolPermission(owner: { project_id: string; plugin_id: string
 }
 
 /** A command as the runtime published it for review (the SDK's `CommandReview`), with the round's original execution root. */
-interface CommandFacts {
-  readonly executable: string;
-  readonly argv: readonly string[];
-  readonly cwd: string;
-  readonly envAllowlist: readonly string[];
+interface CommandFacts extends CommandPlanFacts {
   readonly timeoutMs: number;
   readonly escalate: boolean;
   readonly grants?: unknown;
-  readonly background?: boolean;
-  readonly outlivesRun?: boolean;
-  readonly workspacePath?: string;
 }
 
 /**
  * One exact command plan. Running outside the sandbox and the extra access it names are part of the key, so an allow of the plain
- * command never covers them (S-22); such a command has no `lasting`, and is approved for this once only.
+ * command never covers them (S-22); such a command has no `lasting`, and is approved for this once only, except that a dependency download is
+ * answered by the efficient workspace. `file` is the one workspace file the command names (`commandFile`), which a rule may let change.
  */
-export function commandPermission(owner: { project_id: string; plugin_id: string }, command: CommandFacts, rulesAllowed: boolean): ReviewPermission {
+export function commandPermission(owner: { project_id: string; plugin_id: string }, command: CommandFacts, rulesAllowed: boolean, file?: CommandFile): ReviewPermission {
   const digest = sha256Json([
     command.executable, command.argv, command.cwd, command.workspacePath ?? null, command.envAllowlist, command.timeoutMs,
     command.background === true, command.outlivesRun === true, command.escalate, command.grants ?? null,
   ]).slice(0, 32);
   const inBoundary = !command.escalate && command.grants === undefined;
+  const coverage = { kind: "command", command: command.executable, args: [...command.argv], cwd: command.workspacePath ? resolve(command.workspacePath, command.cwd) : command.cwd || "." };
+  const label = (argv: readonly string[]) => [command.executable, ...argv].join(" ").slice(0, 120);
+  const files = inBoundary && rulesAllowed ? commandFileRules(command, file).map(rule => ({ ...rule, coverage: { ...coverage, file: rule.slot },
+    label: label(command.argv.map((value, index) => index === rule.slot.argument ? `${rule.slot.directory}/*${rule.slot.suffix}` : value)) })) : [];
   return {
     scope: projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.exec(`cmd:${digest}`), effect: "exec",
-    ...(inBoundary && rulesAllowed ? { lasting: {
-      label: [command.executable, ...command.argv].join(" ").slice(0, 120),
-      coverage: { kind: "command", command: command.executable, args: [...command.argv], cwd: command.workspacePath ? resolve(command.workspacePath, command.cwd) : command.cwd || "." },
-    } } : {}),
+    ...(inBoundary && rulesAllowed ? { lasting: { label: label(command.argv), coverage } } : {}),
+    ...(files.length ? { files } : {}),
+    ...(rulesAllowed && !command.escalate && downloadsDependencies(command, command.grants) ? { download: true as const } : {}),
   };
 }
 

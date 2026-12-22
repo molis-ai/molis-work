@@ -1,4 +1,4 @@
-import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import type { ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsForSave, withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
@@ -22,7 +22,6 @@ import {
 const uiText = globalThis.t;
 
 type FormFile = { filename: string; content: string; count: number };
-type Versioned = FormAnswer & { artifact: ArtifactReference; ordinal: number };
 
 /** Neighbours ease to their new places when a question or an option moves or goes (the page's `molisReflow`, VUX-16/21). */
 const reflow: Reflow = (list, change) => (window.molisReflow ? window.molisReflow(list, change) : change());
@@ -157,14 +156,14 @@ const COMMANDS: readonly Command[] = [
     },
   },
   {
-    find: on("[data-form-artifact]", false),
-    async run(page, found) {
-      const id = found.dataset.formArtifact || page.sel?.id;
-      if (!id) return;
-      if (page.sel?.id === id) await save(page);
-      let payload: Versioned;
+    find: on("[data-form-artifact]"),
+    async run(page) {
+      const opened = open(page), { id } = opened;
+      await save(page);
+      const form = page.sel?.id === id ? page.sel : opened;
+      let pinned: ArtifactPinResult;
       try {
-        payload = await page.request<Versioned>("POST", formPath(id, "/promote"), {});
+        pinned = await page.request<ArtifactPinResult>("POST", formPath(id, "/pin"), {});
       } catch (error) {
         // A lost reply can follow a successful commit. Refresh the directory without replacing any editor input.
         await loadList(page).catch(() => {});
@@ -172,8 +171,8 @@ const COMMANDS: readonly Command[] = [
       }
       if (page.host.scope.signal.aborted) return;
       if (page.noteScope === "publication") showNote(page, "", false);
-      placed({ verb: "versioned", title: formTitle(payload.form), object: { kind: "form", id: payload.form.id }, artifact: payload.artifact,
-        note: uiText.text("form.fixed.done-note", { version: payload.ordinal }) });
+      placed({ verb: "versioned", title: formTitle(form), object: { kind: "form", id }, artifact: pinned.artifact,
+        note: uiText.text("form.fixed.done-note", { version: pinned.ordinal }) });
       await loadList(page);
     },
   },
@@ -335,7 +334,7 @@ function mountFormWorkbench(root: HTMLElement): void {
           <summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("form.more.aria")}" title="${uiText("form.more.aria")}">${stageIcon("more")}</summary>
           <div class="plugin-stage-more-actions">
             <button class="mw-btn mw-btn--ghost" type="button" data-form-export-fill>${uiText("form.export.fill-file")}</button>
-            <button class="mw-btn mw-btn--ghost" type="button" data-form-artifact="" data-form-artifact-bar title="${uiText("form.fixed.hint")}">${uiText("form.fixed.save")}</button>
+            <button class="mw-btn mw-btn--ghost" type="button" data-form-artifact data-form-artifact-bar title="${uiText("form.fixed.hint")}">${uiText("form.fixed.save")}</button>
             <button class="mw-btn mw-btn--ghost" type="button" data-form-reload>${uiText("form.action.reload")}</button>
             <button class="mw-btn mw-btn--ghost" type="button" data-form-close hidden>${uiText("form.collect.stop")}</button>
             <button class="mw-btn mw-btn--ghost" type="button" data-form-delete data-stage-danger>${uiText("form.action.delete")}</button>

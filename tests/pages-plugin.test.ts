@@ -5141,15 +5141,15 @@ test("BSH-01 AI 缺模型拒绝，配置模型返回候选，Promote 经统一�
   });
   const { document: linked } = await actions.invoke(pagesActions.update, { id: created.id, goal_id: "GOAL-SHIP" });
   assert.equal(linked.goal_id, "GOAL-SHIP");
-  const { document, artifact } = await actions.invoke(pagesActions.promote, { id: created.id, goal_id: "GOAL-SHIP" });
-  assert.deepEqual(document, { ...linked, fixed_ordinal: 1 });
+  const { artifact } = await actions.invoke(pagesActions.artifactPin, { subject_id: created.id });
+  assert.deepEqual((await actions.invoke(pagesActions.get, { id: created.id })).document, { ...linked, fixed_ordinal: 1 });
   const saved = await runtime.host.withProject(project.reference, ({ artifacts }) =>
     artifacts.query.getArtifactVersion(project.project_id, artifact));
   assert.deepEqual(saved?.origin, { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id: created.id }, revision: String(linked.version) });
   assert.deepEqual([saved?.version, saved?.content_ref, saved?.payload], [1, artifact.version_uuid, null]);
   assert.equal((await actions.invoke(pagesActions.get, { id: created.id })).document.goal_id, "GOAL-SHIP");
-  const again = await actions.invoke(pagesActions.promote, { id: created.id });
-  assert.deepEqual([again.artifact, again.document.fixed_ordinal, again.recovered], [artifact, 1, true]);
+  const again = await actions.invoke(pagesActions.artifactPin, { subject_id: created.id });
+  assert.deepEqual([again.artifact, again.ordinal, again.recovered], [artifact, 1, true]);
   const extractBody = await actions.invoke(pagesActions.extract, { id: created.id });
   assert.equal(extractBody.cards, 1);
   assert.equal(extractBody.created.length, 1);
@@ -5164,9 +5164,7 @@ test("BSH-01 AI 缺模型拒绝，配置模型返回候选，Promote 经统一�
     const store = openPagesStore(home, PROJECT);
     const page = store.create({ title: "只挂" });
     const { actions } = pagesTestPorts(store, PROJECT);
-    await assert.rejects(actions.invoke(pagesActions.promote, { id: page.id, goal_id: "GOAL-ONLY" }), { code: "pages.unavailable", text_key: "pages.error.publish-unavailable" });
-
-    assert.notEqual(store.get(page.id).goal_id, "GOAL-ONLY");
+    await assert.rejects(actions.invoke(pagesActions.artifactPin, { subject_id: page.id }), { code: "pages.unavailable", text_key: "pages.error.publish-unavailable" });
     store.close();
   });
 });

@@ -66,7 +66,7 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
   );
   await writeFile(
     path.join(claudeDir, "sess-unfiled.jsonl"),
-    `${JSON.stringify({ sessionId: "sess-unfiled", cwd: unfiledDir, timestamp: "2026-11-12T11:00:00Z", message: { role: "user", content: "Investigate standalone spike" } })}\n`,
+    `${JSON.stringify({ sessionId: "sess-unfiled", cwd: unfiledDir, timestamp: "2026-11-12T11:00:00Z", message: { role: "user", content: "Investigate standalone spike\n\nStart with the smallest case" } })}\n`,
   );
   if (options.withGemini) {
     const directory = path.join(userHome, ".gemini", "tmp", "alpha", "chats");
@@ -338,6 +338,8 @@ test("SRB-19: after failing to locate an older hit, the next hit and a return to
   await waitFor("document.querySelector('[data-session-key]')?.checkVisibility()");
   await evaluate("document.querySelector('[data-session-key]').click()");
   await waitFor("document.querySelector('.mw-transcript')?.textContent.includes('Updated contrast')");
+  // Only the conversation scrolls: were the surface to move as well, the session's bar and an open handoff would leave with it.
+  assert.deepEqual(await evaluate("(() => { document.querySelector('.mw-transcript__log > :last-child').scrollIntoView({ block: 'center' }); const pane = document.querySelector('.sessions-detail'), surface = pane.closest('.sessions-surface'); return [pane.scrollTop > 0, surface.scrollTop, surface.scrollHeight - surface.clientHeight]; })()"), [true, 0, 0]);
   await evaluate(`(() => {
     const original = window.fetch.bind(window);
     window.fetch = async (input, init) => {
@@ -1039,7 +1041,7 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await waitFor("document.querySelector('[data-sessions-undo] button')?.checkVisibility()");
   await evaluate("document.querySelector('[data-sessions-undo] button').click()");
   await waitFor("document.querySelectorAll('[data-unfiled-card]').length === 1");
-  assert.equal(await evaluate("document.querySelector('[data-unfiled-card] .sessions-row-title').textContent"), "Investigate standalone spike");
+  assert.equal(await evaluate("document.querySelector('[data-unfiled-card] .sessions-row-title').textContent"), "Investigate standalone spike", "one line of the message it is named after");
 
   // 2. Overlay `molisOpenSessionsScope("project_ai_read", { overlay: true })`: toggle on reveals `回到对话`, toggle off shows irrevocable note.
   await evaluate("globalThis.molisOpenSessionsScope('project_ai_read', { overlay: true })");

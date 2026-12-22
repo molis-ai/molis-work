@@ -156,7 +156,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
         removeTree(name) { files.delete(name); },
       }) },
     fixedVersions: {
-      async fix(input: PluginFixVersionInput) { pinned.push(input); return { ref: { asset_uuid: randomUUID() }, created: true }; },
+      async fix(input: PluginFixVersionInput) { pinned.push(input); const version_uuid = randomUUID(); return { ref: { asset_uuid: version_uuid }, version: { version_uuid, ordinal: 1 }, created: true }; },
       get: (id: string) => id === uuid ? { version_uuid: uuid } : null,
       open(id: string) {
         assert.ok(id === uuid || id === published);

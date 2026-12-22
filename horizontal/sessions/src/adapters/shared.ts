@@ -558,6 +558,9 @@ function classifyJsonlRecord(obj: Record<string, unknown>, subagent = false): Js
   return type !== undefined ? "unknown_type" : "other";
 }
 
+/** What Claude Code writes as a message of the person's when they stop it. It marks the record in no other way (decision 90: third-party text without a structured code); matched whole, so the same words inside a message stay the person's. */
+const INTERRUPTIONS: ReadonlySet<string> = new Set(["[Request interrupted by user]", "[Request interrupted by user for tool use]"]);
+
 export interface TranscriptAccumulator {
   entries: ExternalSessionEntry[];
   sourceBytes: number[];
@@ -610,7 +613,8 @@ export function createTranscriptAccumulator(): TranscriptAccumulator {
       if (bType === "image" || bType === "document" || bType === "audio" || bType === "file") {
         push({ role: "note", at, text: "[附件未读取]" });
       } else if (bType === "text" && typeof block.text === "string" && block.text.trim()) {
-        push({ role: rawRole === "user" || rawRole === "human" ? "you" : "tool", at, text: block.text });
+        const said = rawRole === "user" || rawRole === "human";
+        push({ role: said && INTERRUPTIONS.has(block.text) ? "note" : said ? "you" : "tool", at, text: block.text });
       } else if (bType === "tool_use" || bType === "toolCall") {
         const name = typeof block.name === "string" ? block.name : "tool";
         const summary = block.input !== undefined ? JSON.stringify(block.input) : block.arguments !== undefined ? JSON.stringify(block.arguments) : name;

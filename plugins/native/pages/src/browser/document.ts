@@ -4,6 +4,7 @@ import type { PagesPage } from "./page.js";
 import type { ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { PRESS_HOLDS_MS, readAllPages, statusOf } from "./dom.js";
+import type { ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { DocumentAnswer, Draft, PagesFolder, PagesRecord, PlacedDetail } from "./dom.js";
 import { renderList } from "./list.js";
 import { noteFailure, showNote } from "./notes.js";
@@ -611,13 +612,14 @@ export async function publishPage(page: PagesPage, id: string) {
     if (!current) return;
     assertReadable(page, current);
     draft = page.sel?.id === id ? draftOf(page) : null;
-    const payload = await page.api<DocumentAnswer>("POST", pageTail(id, "/promote"), {
-      goal_id: current.goal_id ?? "",
-    });
-    if (draft) adoptSaved(page, draft, payload.document); else storeDocument(page, payload.document);
-    if (payload.recovered) showNote(page, uiText.text("pages.version.recovered"), false);
-    placed({ verb: "versioned", title: payload.document.title, object: { kind: "pages_document", id: payload.document.id }, artifact: payload.artifact,
-      note: uiText.text("pages.version.saved-note", { version: payload.ordinal ?? payload.document.fixed_ordinal }) });
+    const { artifact, ordinal, recovered } = await page.api<ArtifactPinResult>("POST", pageTail(id, "/pin"), {});
+    // A pin writes nothing on the document: only the number of its newest version is new here.
+    const { sel } = page, open = sel?.id === id;
+    storeDocument(page, { ...(open ? sel : page.records.find(record => record.id === id) ?? current), fixed_ordinal: ordinal });
+    if (open) { page.sel = { ...sel, fixed_ordinal: ordinal }; syncEditorChrome(page); }
+    if (recovered) showNote(page, uiText.text("pages.version.recovered"), false);
+    placed({ verb: "versioned", title: current.title, object: { kind: "pages_document", id }, artifact,
+      note: uiText.text("pages.version.saved-note", { version: ordinal }) });
   } catch (error) {
     // This read may contain somebody else's edits. It is not an acknowledgement of our draft.
     try {

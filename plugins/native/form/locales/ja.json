@@ -256,8 +256,6 @@
     "form.cap.placement-put.description": "別の場所から持ってきたフォームをここに置きます。移動では同じもののまま、コピーでは新しい1件になります。",
     "form.cap.placement-remove.title": "移したフォームを取り除く",
     "form.cap.placement-remove.description": "フォームが別の場所へ移ったあと、ここから取り除きます。運んだときの版のままの場合だけ取り除きます。",
-    "form.cap.promote.description": "現在のフォーム構成を成果物ライブラリに固定バージョンとして保存します。回答データは含まれず、元のフォームは引き続き編集できます。",
-    "form.cap.promote.title": "フォームを成果物として保存",
     "form.cap.publish.description": "このパソコンで回答の収集を始めます。入力ページからの送信や、書き出した入力ページファイル経由の回収ができます。アシスタント・ワークフロー・プラグイン・MCP からの送信や取り込みも収集中のみ受け付けます。外部公開リンクや成果物は作成しません。",
     "form.cap.publish.title": "回答の収集を開始",
     "form.cap.questions-add.description": "入力した文章をそのまま自由記述の質問として追加します。ローカルで処理し、AI モデルは呼び出しません。",

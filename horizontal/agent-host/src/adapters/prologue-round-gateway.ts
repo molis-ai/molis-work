@@ -1,15 +1,17 @@
 import type { ToolFailureRecords } from "./prologue-stream-helpers.js";
 import { feedbackFor } from "../gateway-prompts.js";
 import { modelActionFailure, roundReadResults } from "./prologue-action-invocation.js";
-import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ActionError, actionReachesNetwork, exactBoundActionView, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import type { AgentActionClient, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
-import { childAnswerTool, gatewayProblem, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
+import { childAnswerTool, gatewayProblem, isGatewayChange, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
 import { accountPostQuery } from "./prologue-action-invocation.js";
 import { noteRefusalCode } from "./internal-ids.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
-import { pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
+import { agentActionToolName, pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
+import { actionRefOf } from "./prologue-common.js";
 import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension, type RoundExtensionPrepareContext } from "./prologue-round-extension.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import type { RoundMcp } from "./prologue-mcp-dispatch.js";
@@ -22,7 +24,7 @@ import type { PrologueStartInput } from "./prologue.js";
  * Scenario-specific per-round tools and hooks plug in through `extensions` with uniform lifecycle cleanup.
  */
 export function roundGateway(
-  deps: Pick<RunDeps, "state" | "runtime" | "options" | "index">,
+  deps: Pick<RunDeps, "state" | "runtime" | "options" | "index" | "network">,
   input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "beforeDispatch" | "text_materials" | "informChild"> & Partial<Pick<PrologueStartInput, "provenance">>,
   bare: boolean,
   stopping: () => boolean,
@@ -80,7 +82,31 @@ export function roundGateway(
     requireSynchronous(fence?.(), "Final dispatch check must be synchronous");
   } : undefined);
   state.actionReviews.set(input.session_id, reviews);
-  const client = input.action_gateway?.client;
+  // While the person has the network off, an action that would reach it is refused before anyone is asked to approve it, and again where it is sent.
+  // An action that must call another reaches what that one reaches; one that cannot be read is taken to reach out.
+  const reaches = async (client: AgentActionClient, view: ActionView | undefined, seen = new Set<string>()): Promise<boolean> => {
+    if (!view || actionReachesNetwork(view)) return true;
+    for (const required of view.action.required_actions ?? []) {
+      const key = `${required.provider_id}:${required.capability_id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (await reaches(client, await exactBoundActionView(client, required), seen)) return true;
+    }
+    return false;
+  };
+  const networked = <Client extends AgentActionClient>(client: Client): Client => ({ ...client, invoke: async (...call: Parameters<AgentActionClient["invoke"]>) => {
+    if (!deps.network.open(input.session_id) && await reaches(client, await exactBoundActionView(client, call[0]))) deps.network.assertOpen(input.session_id);
+    return client.invoke(...call);
+  } });
+  /** The catalog action a tool call names: one tool per frozen action, or the gateway's tools with the identity in their input. */
+  const calledAction = async (toolName: string, args: unknown): Promise<ActionView | undefined> => {
+    const fixed = input.actions?.tools.find(view => agentActionToolName(actionRefOf(view)) === toolName);
+    if (fixed || !client || toolName !== GATEWAY_TOOLS.read && !isGatewayChange(toolName) || !isRecord(args)) return fixed;
+    const { capability_id, provider_id } = args;
+    return typeof capability_id === "string" && typeof provider_id === "string" ? exactBoundActionView(client, { capability_id, provider_id }) : undefined;
+  };
+  const client = input.action_gateway && networked(input.action_gateway.client);
+  const actions = input.actions && { ...input.actions, client: networked(input.actions.client) };
   const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback,
     client: work && work.permission.mode !== "original" ? { ...client, direct: undefined } : client } : input.action_gateway;
   const pinnedRevisions = bare ? undefined : pinnedMaterialRevisions(input.text_materials);
@@ -100,15 +126,15 @@ export function roundGateway(
     });
   }, feedback, input);
   const gatewayTools = bare || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions, refusedInTool, results);
-  const extensionContext = { runtime, state, signal: actionController.signal, options: deps.options, input, bare };
+  const extensionContext = { runtime, state, signal: actionController.signal, options: deps.options, input, bare, networkOpen: () => deps.network.open(input.session_id) };
   const hasExtensionTools = !bare && extensions.some(extension => extension.contributesTools(extensionContext));
   // Fixed tools can retry only this round's own queries. No directory or other changes are offered.
   const execution = input.provenance?.frozen.execution;
   const queries = input.actions?.tools.filter(accountPostQuery);
-  const queryGateway = input.actions && queries?.length && execution === "operate"
-    ? { operate: true, feedback, client: { ...input.actions.client, discover: async () => queries } } : undefined;
+  const queryGateway = actions && queries?.length && execution === "operate"
+    ? { operate: true, feedback, client: { ...actions.client, discover: async () => queries } } : undefined;
   const actionTools = bare ? undefined : gatewayTools ? { ...gatewayTools, scope: "gateway" }
-    : prologueActionTools(input.actions, runtime.tools.limits.maxTimeoutMs, actionController.signal, input.character.tools.includes(SUGGEST_HOST_TOOL),
+    : prologueActionTools(actions, runtime.tools.limits.maxTimeoutMs, actionController.signal, input.character.tools.includes(SUGGEST_HOST_TOOL),
       // Extension tools are part of this pack's identity (the catalog allows one registration per name and `prepare` compares content).
       hasExtensionTools, reviews, pinnedRevisions, results, feedback, queryGateway);
   const gateway = gatewayForRun && { ...gatewayForRun, declare: gatewayTools?.declare };
@@ -135,6 +161,12 @@ export function roundGateway(
           else {
             if (stopping()) throw new Error("The original round is stopping.");
             requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
+          }
+          const called = deps.network.open(sessionId) ? undefined : await calledAction(context.toolName, context.input);
+          const caller = client ?? actions?.client;
+          if (called && caller && await reaches(caller, called)) {
+            await recordRefusal(context.origin, { reason: "not-authorized", code: "actions.forbidden" });
+            return { kind: "deny" as const, why: feedback("networkOff") };
           }
           const trustedRead = await mcp?.prepare(context.origin, context.toolName, context.input);
           const verdict = actionTools && "writes" in actionTools && actionTools.writes?.has(context.toolName)

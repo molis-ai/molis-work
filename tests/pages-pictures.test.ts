@@ -43,7 +43,7 @@ test("a document holds several large pictures, and every way out of the library 
   assert.deepEqual((await http<{ missing: string[] }>("/pictures/missing", { srcs: [src, "picture:" + "1".repeat(64)] })).missing, ["picture:" + "1".repeat(64)]);
 
   const whole = pictureSources(edited.document.body).map(ref => dataUrl([first, second, third].find(bytes => refOf(bytes) === ref)!));
-  const pinned = await http<{ artifact: { version_uuid: string } }>("/" + document.id + "/promote", {});
+  const pinned = await http<{ artifact: { version_uuid: string } }>("/" + document.id + "/pin", {});
   const fixed = await http<{ body: PagesBody }>("/" + document.id + "/versions/content?version=" + pinned.artifact.version_uuid);
   assert.deepEqual(pictureSources(fixed.body), whole, "a fixed version holds its pictures");
   const { pictures } = await pages.bound.invoke(pagesContentActions.pictures!, { item_id: document.id });

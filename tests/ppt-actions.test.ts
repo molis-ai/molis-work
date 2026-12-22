@@ -80,18 +80,18 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   // The export holds the slides without the store's stamps.
   const exported=await f.bound.invoke(actions.export,{id});
   assert.equal(exported.filename,'季度演示.json');assert.equal(exported.mime_type,'application/json');assert.deepEqual(JSON.parse(exported.content),{...presentation,slides});
-  const published=await invoke("promote",{id});
+  const published=await invoke("artifactPin",{subject_id:id});
   const stored = JSON.parse(new TextDecoder().decode(openAssetBlobStore(f.home).bytesSync(published.artifact.version_uuid)));
   assert.deepEqual(stored, { title: "季度演示", description: "", color_primary: "#b34d32", color_background: "#fcfcfb", color_text: "#292a2e",
     slides: slides.map(({ title, bullets, notes }) => ({ title, bullets, notes })) });
-  assert.deepEqual(published.presentation, presentation);
+  assert.deepEqual((await invoke("get", { id })).presentation, presentation);
   assert.equal((await invoke("get", { id })).fixed_ordinal, 1);
   assert.equal((await invoke("list")).items.find((item: PptRecord) => item.id === id).fixed_ordinal, 1);
   const store=openPptStore(f.home, 'b');let foreign:string;
   try{foreign=store.create({}).id;}finally{store.close();}
   for (const action of [actions.get, actions.export, actions.delete] as const)
     await assert.rejects(f.bound.invoke(action as never, { id: foreign }), { code: "ppt.not_found", text_key: "ppt.error.not-found" });
-  await f.host.closeProject(f.ref); assert.deepEqual((await invoke('get',{id})).presentation,published.presentation);
+  await f.host.closeProject(f.ref); assert.deepEqual((await invoke('get',{id})).presentation,presentation);
   await invoke('delete',{id}); assert.deepEqual((await invoke('list')).items,[]);
   const another=await fixture(t);assert.deepEqual((await another.bound.invoke(actions.list,{})).items,[]);
 });
@@ -114,7 +114,7 @@ test("a slide list saved with the version it read keeps what another writer adde
   assert.deepEqual(saved.slides.map(s => [s.title, s.copy_of ?? null, s.order]),
     [["甲（别处）", null, 1], ["乙（本人）", null, 2], ["丁", null, 3], ["丙（本人）", null, 4], ["丙（别处）", "c", 5]]);
   // The kept copy is a separate slide, without its local identity or the id of the slide it once referred to.
-  const pinned = await invoke("promote", { id });
+  const pinned = await invoke("artifactPin", { subject_id: id });
   const artifact = await f.host.withProject(f.ref, (runtime: MolisWorkProjectRuntime) => runtime.artifacts.query.getArtifactVersion(f.ref.project_id, pinned.artifact)!);
   assert.deepEqual([artifact.content_kind, artifact.content_ref, artifact.payload], ["reference", pinned.artifact.version_uuid, null]);
   const snapshot = JSON.parse(new TextDecoder().decode(openAssetBlobStore(f.home).bytesSync(pinned.artifact.version_uuid)));
@@ -145,25 +145,24 @@ test("PPT rolls back a failed fixed version and the next pin uses the edited dra
   const { bound, home, host, ref } = await fixture(t);
   const { presentation } = await bound.invoke(actions.create, { title: "Initial draft" });
   const id = presentation.id, sentinel = (await bound.invoke(actions.create, { title: "Constraint fixture" })).presentation;
-  await bound.invoke(actions.promote, { id: sentinel.id });
+  await bound.invoke(actions.artifactPin, { subject_id: sentinel.id });
   const db = openPartitionLibraryDatabase(home, ref.project_id, PPT_PLUGIN_ID);
   try {
     db.exec("CREATE UNIQUE INDEX fail_publication ON molis_fixed_versions ((1))");
-    await assert.rejects(bound.invoke(actions.promote, { id }), /UNIQUE constraint failed/u);
+    await assert.rejects(bound.invoke(actions.artifactPin, { subject_id: id }), /UNIQUE constraint failed/u);
     assert.deepEqual((await bound.invoke(actions.get, { id })).presentation, presentation);
     assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.latestArtifactVersion(ref.project_id, ownerLineId(PPT_PLUGIN_ID, PPT_SUBJECT_KIND, id))), null);
     db.exec("DROP INDEX fail_publication");
   } finally { db.close(); }
   await bound.invoke(actions.update, { id, title: "Later edit", slides });
   await host.closeProject(ref);
-  const pinned = await bound.invoke(actions.promote, { id });
+  const pinned = await bound.invoke(actions.artifactPin, { subject_id: id });
   assert.equal(pinned.recovered, false);
   assert.equal(pinned.ordinal, 1);
-  assert.equal(pinned.presentation.title, "Later edit");
-  assert.deepEqual(pinned.presentation.slides.map(slideContent), slides);
+  assert.deepEqual((await bound.invoke(actions.get, { id })).presentation.slides.map(slideContent), slides);
   const first = await host.withProject(ref, ({ artifacts }) => artifacts.query.getArtifactVersion(ref.project_id, pinned.artifact));
   assert.equal(first?.title, "Later edit");
-  const replay = await bound.invoke(actions.promote, { id });
+  const replay = await bound.invoke(actions.artifactPin, { subject_id: id });
   assert.deepEqual([replay.artifact, replay.ordinal, replay.recovered], [pinned.artifact, 1, true]);
 });
 
@@ -745,8 +744,8 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
     if (method === "GET" && parts.length === 1) {
       return f.bound.invoke(actions.get, { id: decodeURIComponent(parts[0]!) });
     }
-    if (method === "POST" && parts.length === 2 && parts[1] === "promote") {
-      return f.bound.invoke(actions.promote, { id: decodeURIComponent(parts[0]!) });
+    if (method === "POST" && parts.length === 2 && parts[1] === "pin") {
+      return f.bound.invoke(actions.artifactPin, { subject_id: decodeURIComponent(parts[0]!) });
     }
     if (method === "POST" && parts.length === 1) {
       const id = decodeURIComponent(parts[0]!);

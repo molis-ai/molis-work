@@ -246,26 +246,26 @@ test("Functions 只在 /api/functions；旧前缀 /api/plugins/functions 不再�
 
 // The Host no longer assembles Pages: there is no "environment without a publisher" any more (the Runtime always gives the plugin the project's 成果库),
 // so the old 409 `pages.unavailable` case has nothing left to refuse. What remains is that the HTTP route and the action write one line.
-test("W5-01-PAGES-05 promote through the HTTP route and through the action write the same 成果 line in the project", async t => {
+test("W5-01-PAGES-05 a pin through the HTTP route and through the action write the same 成果 line in the project", async t => {
   const f = await servePages(t);
   const created = await f.http<{ document: { id: string } }>("", { title: "发出去", goal_id: "CORE" });
-  const promoted = await f.http<{ artifact: { version_uuid: string }; ordinal: number }>(`/${created.document.id}/promote`, { goal_id: "CORE" });
+  const first = await f.http<{ artifact: { version_uuid: string }; ordinal: number }>(`/${created.document.id}/pin`, {});
   const versionOf = (reference: { version_uuid: string }) => f.host.withProject(f.project.reference, runtime =>
     runtime.artifacts.query.getArtifactVersion(f.project.project_id, reference));
-  const indexed = await versionOf(promoted.artifact);
-  assert.equal(promoted.ordinal, 1);
+  const indexed = await versionOf(first.artifact);
+  assert.equal(first.ordinal, 1);
   assert.ok(indexed?.origin.kind === "pinned");
   assert.deepEqual(indexed.origin.subject, { kind: PAGES_SUBJECT_KIND, id: created.document.id });
-  assert.equal(indexed.content_ref, promoted.artifact.version_uuid);
-  const same = await f.bound.invoke(pagesActions.promote, { id: created.document.id, goal_id: "CORE" });
-  assert.deepEqual(same.artifact, promoted.artifact);
+  assert.equal(indexed.content_ref, first.artifact.version_uuid);
+  const same = await f.bound.invoke(pagesActions.artifactPin, { subject_id: created.document.id });
+  assert.deepEqual(same.artifact, first.artifact);
 
   const action = await f.bound.invoke(pagesActions.create, { title: "Action 文档", goal_id: "CORE" });
-  const pinned = await f.bound.invoke(pagesActions.promote, { id: action.document.id, goal_id: "CORE" });
+  const pinned = await f.bound.invoke(pagesActions.artifactPin, { subject_id: action.document.id });
   const other = await versionOf(pinned.artifact);
   assert.ok(other?.origin.kind === "pinned");
   assert.deepEqual(other.origin.subject, { kind: PAGES_SUBJECT_KIND, id: action.document.id });
-  assert.equal(pinned.document.fixed_ordinal, 1);
+  assert.equal(pinned.ordinal, 1);
   assert.notEqual(other.artifact_id, indexed.artifact_id);
 });
 
@@ -385,7 +385,7 @@ test("Workbench 静态装配和实际 Runtime 贡献覆盖 catalog 的页面", a
   });
 });
 
-test("绑定项目的 MCP promote 走 Host Artifact 口", async t => {
+test("绑定项目的 MCP 固定版本走 Host Artifact 口", async t => {
   await withHome(async (home) => {
     const host = new MolisWorkLocalHost({ homeDirectory: home });
     // A failure while setting up (the grant, say) still closes the host: its running plugins (Schedule's reconcile loop) would
@@ -397,15 +397,15 @@ test("绑定项目的 MCP promote 走 Host Artifact 口", async t => {
       const project = await served.createProject("MCP Promote", [builtinPluginUuid("pages")]);
       const databasePath = project.database_path;
       const caller = { actor_id: "runtime:codex", project_id: project.project_id, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: "runtime:codex" }, permissions: [] };
-      const createName = molisWorkActionToolName(pagesActions.create), readName = molisWorkActionToolName(pagesActions.get), promoteName = molisWorkActionToolName(pagesActions.promote);
-      await served.grant(caller.actor_id, project.project_id, [pagesActions.create, pagesActions.get, pagesActions.promote]);
+      const createName = molisWorkActionToolName(pagesActions.create), readName = molisWorkActionToolName(pagesActions.get), pinName = molisWorkActionToolName(pagesActions.artifactPin);
+      await served.grant(caller.actor_id, project.project_id, [pagesActions.create, pagesActions.get, pagesActions.artifactPin]);
       const server = new MolisWorkServer("runtime", {
         databasePath,
         projectId: project.project_id,
         webBaseUrl: "http://127.0.0.1:4173",
       }, {
         homeDirectory: home,
-        runtimeContext: { runtime_id: "codex", stable_work_context_id: "pages-promote", host_declares_stable: true },
+        runtimeContext: { runtime_id: "codex", stable_work_context_id: "pages-pin", host_declares_stable: true },
         webBaseUrl: "http://127.0.0.1:4173",
       }, host);
       try {
@@ -428,14 +428,14 @@ test("绑定项目的 MCP promote 走 Host Artifact 口", async t => {
         assert.notEqual(current.result.isError, true, current.result.content[0]?.text);
         const read = JSON.parse(current.result.content[0]?.text ?? "{}") as { document: { version: number } };
         assert.ok(Number.isInteger(read.document.version));
-        const promoted = await server.handleMessage({
+        const pinned = await server.handleMessage({
           jsonrpc: "2.0",
           id: 3,
           method: "tools/call",
-          params: { name: promoteName, arguments: { id: page.document.id, goal_id: "CORE", expected_version: read.document.version } },
+          params: { name: pinName, arguments: { subject_id: page.document.id } },
         }) as { result: { isError: boolean; content: Array<{ text: string }> } };
-        assert.equal(promoted.result.isError, false, promoted.result.content[0]?.text);
-        const body = JSON.parse(promoted.result.content[0]?.text ?? "{}") as { artifact: { version_uuid: string }; ordinal: number };
+        assert.equal(pinned.result.isError, false, pinned.result.content[0]?.text);
+        const body = JSON.parse(pinned.result.content[0]?.text ?? "{}") as { artifact: { version_uuid: string }; ordinal: number };
         assert.equal(body.ordinal, 1);
         const verify = new LocalProjectDatabase(databasePath);
         try {

@@ -13954,6 +13954,13 @@
     "workbench.discussion.topic-title-placeholder": "Topic title",
     "workbench.discussion.topic-untitled": "Untitled topic",
     "workbench.discussion.topics-heading": "Topics",
+    "workbench.discussion.unread-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} unread",
+        "other": "{count} unread"
+      }
+    },
     "workbench.discussion.remove-object": "Remove {name}",
     "workbench.discussion.write-placeholder": "Write to project discussion…",
     "workbench.plugins.install.personal-space-scope-warning": "Installing in Personal Space activates this plugin across all your projects.",

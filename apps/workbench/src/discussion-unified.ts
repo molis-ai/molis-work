@@ -169,6 +169,10 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-msg-body{margin:0;font-size:var(--type-body-size,14px);line-height:1.55;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 .mw-disc-msg-body--empty{display:none}
 .mw-disc-msg-share{font-size:var(--type-note-size,12px);color:var(--ink-soft);padding:6px 8px;border:1px solid var(--line);border-radius:var(--r-tag,6px);background:var(--surface)}
+/* A message coming into view gets its place for objects. Without any, that place takes no room and the lines below stay put. */
+.mw-disc-msg>[data-im-object-part]:empty{margin-top:-4px}
+.mw-disc-unread-line{display:flex;align-items:center;gap:8px;color:var(--accent);font-size:var(--type-note-size,12px);font-weight:550}
+.mw-disc-unread-line::after{content:"";flex:1;height:1px;background:var(--line)}
 .mw-disc-latest{position:sticky;bottom:8px;align-self:center;z-index:2}
 .mw-disc-latest[hidden]{display:none}
 .mw-disc-quote-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-top:1px solid var(--line);background:var(--surface);font-size:var(--type-note-size,12px);color:var(--ink-soft)}

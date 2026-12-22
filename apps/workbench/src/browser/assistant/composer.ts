@@ -130,7 +130,9 @@ export function createComposer(options: Options) {
   const openConversation = () => { if (getWork()) { setPanel(true); reload().then(poll); return true; } if (session.works.length) { setPanel(true); options.setWorks(true); return true; } return false; };
   document.addEventListener("molis:discussion-return-bottom", (event) => { enterDiscussion((event as CustomEvent<{ threadId?: string }>).detail?.threadId || ""); input.focus(); }, { signal: session.signal });
   document.addEventListener("molis:discussion-state", (event) => {
-    const detail = (event as CustomEvent<{ target?: { threadId: string }; showUnreadDot?: boolean }>).detail || {};
+    const detail = (event as CustomEvent<{ target?: { threadId: string }; showUnreadDot?: boolean; dockedRight?: boolean; bottomActive?: boolean }>).detail || {};
+    // The discussion has one place to write in. Opened on the right, it leaves this one to the assistant.
+    if (display.discussionMode && detail.dockedRight && !detail.bottomActive) { leaveDiscussion(); syncComposer(); }
     if (display.discussionMode) { display.discussionThreadId = detail.target?.threadId || ""; heading.drawHead(); syncComposer(); }
     if (detail.showUnreadDot) host.lineConversation?.({ unread: true });
     refreshDiscussion();

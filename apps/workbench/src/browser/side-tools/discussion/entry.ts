@@ -1,4 +1,5 @@
 import type { ImThread } from "@molis-ai/molis-work-contracts/services/im";
+import { createReading, type Reading } from "./reading.js";
 import {
   createDrafts,
   createRoom,
@@ -14,7 +15,6 @@ import {
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 import {
   bindObjectDialog,
-  bindScroll,
   bindSearch,
   createView,
   type DiscussionObjects,
@@ -66,24 +66,18 @@ function createBindings(
   drafts: Drafts,
   view: DiscussionView,
   room: Room,
+  reading: Reading,
   { sendMessage }: Sender,
 ) {
   const { paintAll, setError, emitState } = view;
   const { ensureReady, refreshRoom, selectTarget } = room;
 
   return function bindDom() {
-    bindScroll(
-      state,
-      selectTarget,
-      document.querySelector<HTMLElement>("[data-discussion-messages]"),
-      document.querySelector<HTMLElement>("[data-discussion-latest]"),
-    );
-    bindScroll(
-      state,
-      selectTarget,
-      document.querySelector<HTMLElement>("[data-discussion-dock-messages]"),
-      document.querySelector<HTMLElement>("[data-discussion-dock-latest]"),
-    );
+    for (const prefix of ["", "dock-"])
+      reading.watch(
+        document.querySelector<HTMLElement>("[data-discussion-" + prefix + "messages]"),
+        document.querySelector<HTMLElement>("[data-discussion-" + prefix + "latest]"),
+      );
     for (const form of document.querySelectorAll<HTMLFormElement>(
       "[data-discussion-name-form], [data-discussion-dock-name-form]",
     )) {
@@ -144,19 +138,21 @@ function createBindings(
           newTopicForm.querySelector<HTMLTextAreaElement>("[data-discussion-topic-body]")?.value || "",
         ).trim();
         if (!title) return;
+        const room = state.room.id;
         try {
           setError("");
-          const res = await imApi<{ thread: ImThread }>("/rooms/" + encodeURIComponent(state.room.id) + "/threads", {
+          const res = await imApi<{ thread: ImThread }>("/rooms/" + encodeURIComponent(room) + "/threads", {
             client_id: crypto.randomUUID(),
             title,
             ...(body ? { body } : {}),
           });
+          if (state.room?.id !== room) return;
           newTopicForm.reset();
           newTopicForm.hidden = true;
           await refreshRoom();
-          if (res.thread?.id) await selectTarget(res.thread.id);
+          if (res.thread?.id && state.room?.id === room) await selectTarget(res.thread.id);
         } catch (error) {
-          setError({ cause: error });
+          if (state.room?.id === room) setError({ cause: error });
         }
       });
     }
@@ -197,6 +193,14 @@ function createBindings(
 function createDiscussion(discussionObjects?: DiscussionObjects) {
   const state = createState();
   const drafts = createDrafts(state);
+  const reading = createReading(state, {
+    changed: () => {
+      view.paintTopics();
+      view.emitState();
+    },
+    loadOlder: () => room.loadOlder(),
+    openLatest: () => room.openLatest(),
+  });
   const view = createView(
     state,
     drafts,
@@ -204,14 +208,23 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       refreshRoom: () => room.refreshRoom(),
       selectTarget: (id) => room.selectTarget(id),
     },
+    reading,
     discussionObjects,
   );
-  const room = createRoom(state, drafts, view, () => sender.clearSubmissions());
-  const sender = createSender(state, drafts, view, room);
-  const bindDom = createBindings(state, drafts, view, room, sender);
+  const room = createRoom(state, drafts, view, reading, () => sender.clearSubmissions());
+  const sender = createSender(state, drafts, view, reading, room);
+  const bindDom = createBindings(state, drafts, view, room, reading, sender);
   const { draftKey, draftAdapter } = drafts;
   const { ensureReady, selectTarget, refreshMessages, closeEvents } = room;
-  const { syncPrimaryYield, emitState, paintAll, setError, activeTitle, totalUnreadCount } = view;
+  const { syncPrimaryYield, emitState, paintAll, activeTitle, totalUnreadCount } = view;
+  const show = async () => {
+    try {
+      if (await ensureReady()) await refreshMessages();
+      else paintAll();
+    } catch (error) {
+      room.readFailed(error);
+    }
+  };
   const api = {
     bind: () => {
       bindDom();
@@ -222,6 +235,8 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       bindDom();
       state.bottomActive = true;
       state.dockedRight = false;
+      // One conversation, one place to write in it.
+      document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion", close: true } }));
       await selectTarget(threadId);
     },
     leaveBottom: () => {
@@ -233,24 +248,17 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       state.bottomActive = false;
       state.dockedRight = true;
       document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion" } }));
-      try {
-        if (await ensureReady()) await refreshMessages();
-        else paintAll();
-      } catch (error) {
-        setError({ cause: error }, room.retryRead);
-        paintAll();
-      }
+      await show();
     },
     openInSide: async () => {
       bindDom();
       state.dockedRight = true;
-      try {
-        if (await ensureReady()) await refreshMessages();
-        else paintAll();
-      } catch (error) {
-        setError({ cause: error }, room.retryRead);
-        paintAll();
+      if (state.bottomActive) {
+        // The bottom hears this and goes back to the assistant with its own draft.
+        state.bottomActive = false;
+        emitState();
       }
+      await show();
     },
     closeEvents,
     send: sender.sendMessage,

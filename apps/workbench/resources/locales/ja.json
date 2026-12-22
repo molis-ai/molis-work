@@ -12911,6 +12911,7 @@
     "workbench.discussion.topic-title-placeholder": "トピック名",
     "workbench.discussion.topic-untitled": "無題のトピック",
     "workbench.discussion.topics-heading": "トピック",
+    "workbench.discussion.unread-count": "未読 {count} 件",
     "workbench.discussion.remove-object": "「{name}」を外す",
     "workbench.discussion.write-placeholder": "プロジェクトの議論にメッセージを入力…",
     "workbench.plugins.install.personal-space-scope-warning": "個人スペースにインストールすると、このプラグインはすべてのプロジェクトで有効になります。",

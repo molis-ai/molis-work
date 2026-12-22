@@ -1,10 +1,11 @@
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
 import { describeSqliteSchema, ensureStorageSpace, homeSqlitePath, personalStorageSpace, readDatabaseSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 
 test("RAC-2382 RAC-2384 SLIM-05 both connector owner paths create and reopen tables in unified home/home.db", () => {

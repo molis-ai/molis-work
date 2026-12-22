@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions-source.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { assistantChildActivity, type AssistantActivity } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -196,6 +197,20 @@ test("a refused step is classified from the code recorded with it, with the fiel
   // Even in the exact shape the Host writes, words with no stored code are not read back for one.
   const unrecorded = refusedStep("HOST_RESPONSE_INVALID: actions.forbidden: 不能这样做");
   assert.deepEqual([unrecorded.error_code, unrecorded.failure], ["HOST_RESPONSE_INVALID", undefined]);
+});
+
+test("CUI-25: a browser action the person declined reads as declined, though its tool returned; another tool that returned stays done", () => {
+  const read = (name: string) => {
+    const state = emptyPrologueStreamState();
+    for (const event of [{ type: "tool-call", call: { id: "c", name, input: {} } },
+      { type: "tool-result", callId: "c", name, text: "denied; 0 action(s) performed\nThis effect is denied; the decision was \"rule-ask\"", outcome: "returned" }] as PrologueEvent[]) applyRunEvent(state, event, "2026-12-22T00:00:00.000Z");
+    applyToolFailures(state.activity, { c: { reason: "declined" } });
+    return { step: state.activity[0]!, shown: presentActivity(state.activity, undefined)[0] };
+  };
+  const { step, shown } = read("surface-act");
+  assert.deepEqual([step.state, step.ended_by, step.output], ["failed", "person-declined", ""]);
+  assert.deepEqual([shown?.verb, shown?.state, shown?.reason, shown?.detail], ["browser-act", "failed", "declined", undefined]);
+  assert.equal(read("read-capability").step.state, "completed");
 });
 
 test("a provider's error kind survives unrelated wording or no output and never attaches to an ambiguous id", () => {

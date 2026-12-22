@@ -8,7 +8,7 @@ import { shelfSurface } from "@molis-ai/molis-work-module-shelf/surface";
 import type { SyncSelection } from "@molis-ai/molis-work-module-sync-replication";
 import { studioSurface } from "@molis-ai/molis-work-plugin-studio/surface";
 import { bindPlatformFrames } from "@molis-ai/molis-work-ui-host/platform-surfaces";
-import { homeListeners } from "./home-tables.js";
+import { homeListeners } from "@molis-ai/molis-work-host-base";
 
 // ── Host framed surfaces & hosted platform part routes ───────────────────────────────────────────────────────────────
 

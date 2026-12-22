@@ -29,8 +29,9 @@ import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partit
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { directEligible } from "./assistant-round-actions.js";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { connectorAuthorizationInitiator, connectorAuthorizationStatus, pendingConnectorAuthorizationsForSession } from "../connectors/oauth.js";
-import { connectorManagementActions } from "../connectors/actions.js";
+import {
+  connectorAuthorizationInitiator, connectorAuthorizationStatus, connectorManagementActions, pendingConnectorAuthorizationsForSession,
+} from "@molis-ai/molis-work-service-connectors";
 
 /**
  * The person's materials in send order, within the person's own budget (one per material, one for the send). Long text travels by

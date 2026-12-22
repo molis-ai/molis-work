@@ -8,16 +8,21 @@ import { join } from "node:path";
 import test, { describe } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 
-import { completeApiOAuth, connectorAuthorizationStatus, connectorProtocolSecrets, homeIntegrationRegistry, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, pluginInstallActions, pluginInstallProvider, resolveApiOAuthToken, startApiOAuth, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type OAuthOwners, type OAuthServiceOwner } from "@molis-ai/molis-work-app-local-host";
+import {
+  homeIntegrationRegistry, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, pluginInstallProvider, PluginInstallService, PluginPackageStore,
+} from "@molis-ai/molis-work-app-local-host";
+import {
+  completeApiOAuth, connectorAuthorizationStatus, type ConnectorProtocolConfiguration, controlConnectorConnection, createAgentConnectorPorts,
+  type OAuthServiceOwner, startApiOAuth, withConnectorConnections, withConnectorProtocols,
+} from "@molis-ai/molis-work-service-connectors";
+import {
+  connectorProtocolSecrets, createConnectorMcpHost, type OAuthOwners, resolveApiOAuthToken, withConnectorsStore,
+} from "@molis-ai/molis-work-service-connectors/testing";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { PluginInstanceRecord, PluginContribution, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connector-ports.js";
-import { withConnectorsStore } from "../apps/local-host/dist/connectors/store.js";
-import { createConnectorMcpHost } from "../apps/local-host/dist/connectors/mcp-transport.js";
-import { controlConnectorConnection } from "../apps/local-host/dist/connectors/actions.js";
 import type { PluginInstallPreviewResult } from "../apps/local-host/dist/plugin-install-service.js";
 import { forgetInstallationRecords } from "../apps/local-host/dist/plugin-executor.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";

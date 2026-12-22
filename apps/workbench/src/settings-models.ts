@@ -534,11 +534,11 @@ function renderThinkingField(provider: ModelProviderRecord, p: ModelSettingsPrim
   const current: ModelThinkingMode = provider.thinking ?? "off";
   if (!TEXT_MODEL_API_FORMATS.includes(provider.api_format)) return `<div class="model-field">
       <label for="model-thinking">${uiText("workbench.settings-models.thinking")}</label>
-      <select class="mw-select" id="model-thinking" data-model-thinking="${p.escape(provider.provider_id)}" disabled><option value="off" selected>${p.escape(uiText.text("common.control.close"))}</option></select>
+      <select class="mw-select" id="model-thinking" data-model-thinking="${p.escape(provider.provider_id)}" disabled><option value="off" selected>${p.escape(uiText.text("workbench.settings-models.thinking-none"))}</option></select>
       <p class="model-field-note">${p.escape(uiText.text("workbench.settings-models.format-has-no-thinking-level-turn"))}</p>
     </div>`;
   const chosen = typeof current === "object" ? "budget" : current;
-  const options = ([["off", uiText.text("common.control.close")], ["adaptive", uiText.text("workbench.settings-models.thinking-adaptive")], ["budget", uiText.text("workbench.settings-models.thinking-budget")]] as const)
+  const options = ([["off", uiText.text("workbench.settings-models.thinking-none")], ["adaptive", uiText.text("workbench.settings-models.thinking-adaptive")], ["budget", uiText.text("workbench.settings-models.thinking-budget")]] as const)
     .map(([value, label]) => `<option value="${value}"${value === chosen ? " selected" : ""}>${p.escape(label)}</option>`).join("");
   const tokens = typeof current === "object" ? current.budget_tokens : SUGGESTED_THINKING_BUDGET;
   return `<div class="model-field">
@@ -625,7 +625,8 @@ function renderModelRow(providerId: string, model: ModelRecord, p: ModelSettings
       <option value="true"${model.vision === true ? " selected" : ""}>${uiText("workbench.settings-models.can-read-images")}</option>
       <option value="false"${model.vision === false ? " selected" : ""}>${uiText("workbench.settings-models.cannot-read-images")}</option>
     </select></label>
-    <label class="model-row-flag" title="${uiText("workbench.settings-models.tick-only-when-model-accepts-reasoning-effort-quick")}"><input type="checkbox" data-model-effort${model.reasoning_effort === true ? " checked" : ""}>${uiText("workbench.settings-models.reasoning-effort")}</label>`;
+    <label class="model-row-flag" title="${uiText("workbench.settings-models.tick-only-when-model-accepts-reasoning-effort-quick")}"><input type="checkbox" data-model-effort${model.reasoning_effort === true ? " checked" : ""}>${uiText("workbench.settings-models.reasoning-effort")}</label>
+    <label class="model-row-flag" title="${uiText("workbench.settings-models.thinking-off-hint")}"><input type="checkbox" data-model-no-thinking${model.thinking_off === true ? " checked" : ""}>${uiText("workbench.settings-models.thinking-off")}</label>`;
   const options = uiText.text("workbench.settings-models.model-options");
   const actions = [
     renderButton({ variant: "ghost", icon: "link", iconOnly: !draft, label: uiText.text("workbench.settings-models.test-model"),

@@ -6,7 +6,7 @@ import { directoryReadOnly, projectDirectoryErrors, type AddProjectPluginInput, 
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { exists } from "@molis-ai/molis-work-host-base";
+import { exists, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { createRuntimeContextModule, createRuntimeProjectBindingValidation } from "@molis-ai/molis-work-module-private-work-context";
 import { assertPartitionEnablementReady, normalizeProjectWorkspace, ProjectsModule } from "@molis-ai/molis-work-module-projects";
@@ -14,7 +14,6 @@ import { advanceReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime"
 import { LocalSqliteStorage, assertStorageOwner, bindDatabaseSpace, ensureStorageSpace, releaseHeldHomeSqlite, retainStorageOwner, type SqliteDatabase, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { withoutReplicaEcho } from "@molis-ai/molis-work-sync-journal";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
-import { homeSlot, homeTable } from "./home-tables.js";
 import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
 import { catalogErrors, createCatalogCommit, type CatalogCommit, type CreateMolisWorkProjectInput } from "./catalog-lookup.js";
 import { assertCurrentCatalog, assertOwnedCatalog, initializeCatalog, preflightProjectCatalog, projectCatalogJournal, projectPluginRequirements } from "./catalog-schema.js";

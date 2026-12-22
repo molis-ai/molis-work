@@ -9,8 +9,12 @@ import { request as httpRequest, createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { completeApiOAuth, connectorLoginReady, connectorProtocolSecrets, handleConnectorApiMethodsHttp, handleLocalConnectorsSettingsHttp, listConnectorConnectionViews,
-  resolveApiConnection, resolveApiOAuthToken, startApiOAuth, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration } from "@molis-ai/molis-work-app-local-host";
+import { handleConnectorApiMethodsHttp, handleLocalConnectorsSettingsHttp } from "@molis-ai/molis-work-app-local-host";
+import {
+  completeApiOAuth, connectorLoginReady, type ConnectorProtocolConfiguration, listConnectorConnectionViews, resolveApiConnection, startApiOAuth,
+  withConnectorConnections, withConnectorProtocols,
+} from "@molis-ai/molis-work-service-connectors";
+import { connectorProtocolSecrets, resolveApiOAuthToken } from "@molis-ai/molis-work-service-connectors/testing";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 // W5-11 slice 7 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md §2.4 "Notion"): Notion signs in through the

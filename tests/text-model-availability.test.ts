@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { ActionError, actionErrorFromAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { platformSettingsAt } from "@molis-ai/molis-work-app-workbench";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { configuredModelChoices, hostCompleteText, installHostUiText, textModelAvailability, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { configuredModelChoices, hostCompleteText, installHostUiText, textModelAvailability } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithLocale, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { pageText } from "./fixtures/page-text.js";
 

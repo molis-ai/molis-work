@@ -81,6 +81,8 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   fallback?: readonly PrologueFallbackTarget[];
   prompt_cache?: "off" | "best-effort" | "required";
   signal?: AbortSignal; max_output_tokens?: number; timeout_ms?: number;
+  /** Thinking is off and this model takes an explicit "off" (`ModelRecord.thinking_off`). It never goes to a backup. */
+  thinking_off?: true;
   /** When true, cancelling mid-stream after text has arrived returns the paid partial text with `kept: "cancelled"` (unless authority/credential was revoked). */
   keep_partial_on_cancel?: boolean;
 }

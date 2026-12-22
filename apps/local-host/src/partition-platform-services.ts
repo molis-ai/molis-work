@@ -14,9 +14,8 @@ import { DUE_REGISTRY_STORE, type DueEntryOwner, type DueEntryRecord, type DueEx
 import { openOverviewIndex, type OverviewGrant, type OverviewLibrary, overviewReach, OverviewService } from "@molis-ai/molis-work-service-search";
 import { createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, type DerivedIndex, homeSqlitePath, type LibraryTransactionHooks, openEvidenceLedger, openHomeSqliteFile, openSqliteConnection, runWithMolisWorkHome, SQLITE_BUSY_TIMEOUT_MS, TEXT_SEARCH_STORE } from "@molis-ai/molis-work-storage";
 import { attentionOverviewNotificationRows } from "./attention-reader.js";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { dropHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTablesKey, hostLog } from "@molis-ai/molis-work-host-base";
 import { outlivesCall } from "./extension-host/marshal.js";
-import { dropHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTablesKey } from "./home-tables.js";
 import { onHostWake } from "./host-endpoint.js";
 import { liveObservation } from "./observation-live.js";
 import type { PartitionPluginLease } from "./partition-plugin-assembly.js";

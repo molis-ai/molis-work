@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 
 import type { PluginModelFailure, PluginModelRequest, PluginModelSelection } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { homeProbe, person } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";

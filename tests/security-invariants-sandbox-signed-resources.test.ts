@@ -17,7 +17,9 @@ import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { pluginPackageDigest, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
-import { PluginPackageStore, createConnectorSourcePort, homeIntegrationRegistry, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { createConnectorSourcePort, homeIntegrationRegistry, pluginInstallActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host";
+import { CONNECTOR_MANAGEMENT_WRITE, connectorPluginSlotActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { packageAuthor, packageFiles, payloadOf, codeBundle } from "./fixtures/code-package.js";
 import { fixture, sandboxTimeout, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
@@ -25,7 +27,6 @@ import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/serv
 import { serveTestHost } from "./fixtures/test-home.js";
 import { signedResourceHttps } from "./fixtures/signed-resource-https.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 
 // A signed code package (`manifest.json` + `index.mjs`) installed into a project's partition, run in the Home's ExtensionHost like every
 // plugin, with the Host's own resources: its library in the partition (`databases.partition`), its declared files (`owner_files`), a

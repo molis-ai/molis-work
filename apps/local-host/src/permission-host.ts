@@ -7,6 +7,7 @@ import { ASSET_MANAGE_PERMISSIONS, capability, isDirectHuman, permissionSubjectO
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { mcpServerEnabled } from "@molis-ai/molis-work-service-connectors";
 import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost, type PermissionSyncOp } from "@molis-ai/molis-work-service-permissions";
 import { onCallEnded, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { homeKey, resolveHomeDirectory, homeSqlitePath, isPathWithin, onHeldHomeSqliteReleased, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
@@ -22,7 +23,7 @@ import { setOffByPluginPage } from "./plugin-callers.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-callers.js";
 import { registerActivePermissionServiceReader } from "./home-plugin-store.js";
 import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
-import { dropHomeTable, existingHomeTable, homeBinding, homeSlot, homeTable } from "./home-tables.js";
+import { dropHomeTable, existingHomeTable, homeBinding, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
 
 /**
@@ -114,42 +115,14 @@ function directoryIdOf(cap: string): string | undefined {
  * The unscoped Linux sandbox lookup propagates errors so a failed lookup cannot start a worker without the masks.
  */
 
-/**
- * Synchronous lookup of whether an external MCP server is currently enabled in `home/home.db` (`P1-04`):
- * - Home connector MCP connections (`connector_connections`: `auth_method = 'mcp'`, `enabled = 1`, `removed_at IS NULL`, `disconnected_at IS NULL`)
- * - Partition-scoped external MCP servers (`outbound_mcp_state`: `kind = 'external_seen'`, `project_id = scope.partitionId`)
- * Fails closed (`false`) if `home.db` does not exist or cannot be queried.
- */
+/** Whether an external MCP server is switched on in this Home, or in the scope's project (`P1-04`). Fails closed when `home.db` is missing or cannot be read. */
 export function homeMcpEnabled(home: string): (serverId: string, scope: PermissionScope) => boolean {
   const key = homeKey(home);
   return (serverId, scope) => {
     if (!serverId || !existsSync(homeSqlitePath(key, "home"))) return false;
     try {
-      return withHomeDatabase(key, PERMISSIONS_HOME_TABLES, ({ reader }) => {
-        const hasConnectors = Boolean(reader.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'connector_connections'").get());
-        if (hasConnectors) {
-          const activeConnector = reader.prepare(
-            "SELECT 1 FROM connector_connections WHERE connection_id = ? AND auth_method = 'mcp' AND enabled = 1 AND removed_at IS NULL AND disconnected_at IS NULL",
-          ).get(serverId);
-          if (activeConnector) return true;
-        }
-        if (scope.kind === "partition") {
-          const hasOutbound = Boolean(reader.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'outbound_mcp_state'").get());
-          if (hasOutbound) {
-            const rows = reader.prepare(
-              "SELECT payload_json FROM outbound_mcp_state WHERE kind = 'external_seen' AND project_id = ?",
-            ).all(scope.partitionId) as Array<{ payload_json?: unknown }>;
-            for (const row of rows) {
-              if (typeof row.payload_json !== "string") continue;
-              try {
-                const parsed = JSON.parse(row.payload_json) as { tools?: Array<{ server?: unknown }> };
-                if (Array.isArray(parsed.tools) && parsed.tools.some(tool => tool?.server === serverId)) return true;
-              } catch { /* ignore malformed row */ }
-            }
-          }
-        }
-        return false;
-      });
+      return withHomeDatabase(key, PERMISSIONS_HOME_TABLES, ({ reader }) =>
+        mcpServerEnabled(reader, serverId, scope.kind === "partition" ? scope.partitionId : undefined));
     } catch {
       return false;
     }

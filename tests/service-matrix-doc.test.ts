@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { homeConnectorDirectory } from "@molis-ai/molis-work-app-local-host";
+import { homeConnectorDirectory } from "@molis-ai/molis-work-service-connectors";
 import { openTestHome } from "./fixtures/test-home.js";
 
 /**

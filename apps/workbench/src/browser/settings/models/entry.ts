@@ -105,6 +105,7 @@ function modelFields(root: HTMLElement) {
         model_id,
         enabled: row.querySelector<HTMLInputElement>("[data-model-enabled]")!.checked,
         reasoning_effort: Boolean(row.querySelector<HTMLInputElement>("[data-model-effort]")?.checked),
+        thinking_off: Boolean(row.querySelector<HTMLInputElement>("[data-model-no-thinking]")?.checked),
         vision: { true: true, false: false }[row.querySelector<HTMLSelectElement>("[data-model-vision]")!.value as "true" | "false"],
         price: canPrice() ? priceOf(row).price : undefined,
         context_tokens: windowOf(row),

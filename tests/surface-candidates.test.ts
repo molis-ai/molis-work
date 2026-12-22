@@ -7,7 +7,7 @@ import { skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-wor
 import { surfaceCompositionActions, type SurfaceCandidate } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { ensureSystemAgentService, pluginControlActions } from "@molis-ai/molis-work-app-local-host";
 import { surfaceCandidates } from "@molis-ai/molis-work-service-surfaces";
-import { EXTERNAL_MCP_PERMISSION } from "../apps/local-host/dist/connectors/outbound-mcp.js";
+import { EXTERNAL_MCP_PERMISSION } from "@molis-ai/molis-work-service-connectors";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { methodBundle, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { kitHost } from "./fixtures/kit-host.js";

@@ -171,7 +171,7 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const isChild = body.messages.some((message: any) => message.role === "user" && (typeof message.content === "string"
       ? message.content.startsWith("CHILD_WRITE") : message.content.some((block: any) => block.type === "text" && block.text.startsWith("CHILD_WRITE"))));
-    if (JSON.stringify(body.messages).includes(note)) recipients.push(isChild ? "child" : "parent");
+    if (JSON.stringify(body.messages).includes("review-rejected")) recipients.push(isChild ? "child" : "parent");
     if (isChild) {
       childCalls++;
       if (decision === "command") return childCalls === 1 ? toolResponse("run-command", { executable: "pwd", argv: [] }) : toolResponse();
@@ -289,10 +289,11 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     const before = await adapter.subagents!.list(handle.ref);
     assert.equal(before[0]!.workspace_path, childPath); assert.match(before[0]!.task, /CHILD_WRITE/u);
     assert.equal(before[0]!.state, ["stop", "bridge-failure", "restart-pending"].includes(decision) ? "cancelled" : "completed");
-    assert.deepEqual(recipients, decision === "reject" ? ["child"] : [], "a bare SDK refusal needs no duplicate Host message");
+    const refused = decision === "reject" || decision === "reject-bare";
+    assert.deepEqual(recipients, refused ? ["child"] : [], "the subtask hears that the person declined, with a reason or without: the runtime's own words speak of a policy (134-2)");
     const revision = prompts.uses("system:agent-host/review.revise");
-    assert.equal(revision.length, decision === "reject" ? 1 : 0);
-    if (decision === "reject") assert.equal(revision[0]!.call_id, prompts.uses(`${owner.plugin_id}/${writer.prompt_id}`)[0]!.call_id);
+    assert.equal(revision.length, refused ? 1 : 0);
+    if (refused) assert.equal(revision[0]!.call_id, prompts.uses(`${owner.plugin_id}/${writer.prompt_id}`)[0]!.call_id);
     if (decision === "bridge-failure") {
       assert.equal(before[0]!.stop_category, "outcome-unknown", "the person is told to check before going on, in words read from the category");
       assert.equal(before[0]!.error, "Host review or ownership record of the subtask failed; it was stopped", "the error is the developers' diagnostic");

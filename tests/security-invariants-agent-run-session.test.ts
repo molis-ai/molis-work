@@ -8,9 +8,9 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import {
-  MolisWorkLocalHost, composeAgentHost, connectorSetupAction, connectorSetupExecuteAction, withConnectorConnections,
-} from "@molis-ai/molis-work-app-local-host";
+import { composeAgentHost, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { connectorSetupAction, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { connectorSetupExecuteAction } from "@molis-ai/molis-work-service-connectors/testing";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";

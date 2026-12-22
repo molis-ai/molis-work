@@ -1,11 +1,10 @@
 import { once } from "node:events";
 import type { ChildProcess } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { connect, type Socket } from "node:net";
+import { connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { WebSocketServer, type WebSocket } from "ws";
 import { HelperConnection } from "@molis-ai/molis-work-service-computer";
 import { BrowserHost } from "@molis-ai/molis-work-service-browser";
 
@@ -73,42 +72,56 @@ export function focusResponse({ node = 7, label = "Original field", sensitive = 
   ] } } };
 }
 
-/** Real Host child/process and CDP websocket, with a protocol peer instead of Chrome or a person's browser. */
+/** Real Host child process and its two DevTools pipes, with a protocol peer instead of Chrome or a person's browser: the child only carries the pipes to this process. */
 export async function browserTransport(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "surface-browser-fence-"));
-  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 }); await once(server, "listening");
+  const server = createServer().listen(0, "127.0.0.1"); await once(server, "listening");
   const address = server.address(); if (!address || typeof address === "string") throw new Error("missing fixture port");
   const executable = join(home, "protocol-browser");
-  await writeFile(executable, `#!${process.execPath}\nprocess.stderr.write(${JSON.stringify(`DevTools listening on ws://127.0.0.1:${address.port}\n`)});\nsetInterval(() => {}, 60000);\n`, { mode: 0o700 });
+  await writeFile(executable, `#!${process.execPath}\nconst fs = require("node:fs"), peer = require("node:net").connect(${address.port}, "127.0.0.1");
+fs.createReadStream(null, { fd: 3 }).pipe(peer).pipe(fs.createWriteStream(null, { fd: 4 }));\nsetInterval(() => {}, 60000);\n`, { mode: 0o700 });
   const frames: CdpFrame[] = [];
-  let peer: WebSocket | undefined, processChild: ChildProcess | undefined, nextTarget = 0, currentSession = "";
+  const say = (message: object) => { if (!peer) throw new Error("CDP not connected"); peer.write(JSON.stringify(message) + "\0"); };
+  let peer: Socket | undefined, processChild: ChildProcess | undefined, connection: Awaited<ReturnType<BrowserHost["browser"]>>["cdp"] | undefined, nextTarget = 0, currentSession = "";
   let resultFor: ((frame: CdpFrame) => Record<string, unknown> | undefined) | undefined;
   let hold: { method: string; matches: (frame: CdpFrame) => boolean; reached: ReturnType<typeof latch>; respond?: (result?: Record<string, unknown>) => void } | undefined;
   server.on("connection", socket => {
     peer = socket;
-    socket.on("message", bytes => {
-      const frame = JSON.parse(bytes.toString()) as CdpFrame; frames.push(frame);
+    let buffer = Buffer.alloc(0);
+    const hear = (text: string) => {
+      const frame = JSON.parse(text) as CdpFrame; frames.push(frame);
       const respond = (override?: Record<string, unknown>) => {
         let result: Record<string, unknown> = {};
         if (frame.method === "Target.createTarget") result = { targetId: `target-${++nextTarget}` };
         if (frame.method === "Target.attachToTarget") { currentSession = `session-${String(frame.params.targetId)}`; result = { sessionId: currentSession }; }
-        socket.send(JSON.stringify({ id: frame.id, result: override ?? resultFor?.(frame) ?? result }));
+        if (!socket.destroyed) socket.write(JSON.stringify({ id: frame.id, result: override ?? resultFor?.(frame) ?? result }) + "\0");
         if (frame.method === "Browser.close") processChild?.kill("SIGTERM");
       };
       if (hold?.method === frame.method && hold.matches(frame)) { const captured = hold; hold = undefined; captured.respond = respond; captured.reached.release(); } else respond();
+    };
+    socket.on("error", () => undefined);
+    socket.on("data", bytes => {
+      buffer = Buffer.concat([buffer, bytes]);
+      for (let at = buffer.indexOf(0); at >= 0; at = buffer.indexOf(0)) { const text = buffer.subarray(0, at).toString(); buffer = buffer.subarray(at + 1); hear(text); }
     });
   });
   const host = new BrowserHost({ homeDirectory: home, locate: () => ({ path: executable, name: "Protocol fixture" }) });
   const start = host.browser.bind(host);
-  t.mock.method(host, "browser", async () => { const running = await start(); processChild = running.child; return running; });
-  t.after(async () => { await host.close(); for (const socket of server.clients) socket.terminate(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(home, { recursive: true, force: true }); });
+  t.mock.method(host, "browser", async () => { const running = await start(); processChild = running.child; connection = running.cdp; return running; });
+  t.after(async () => { await host.close(); peer?.destroy(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(home, { recursive: true, force: true }); });
   return { host, frames, page: host.page("project"),
     respondWith(response: (frame: CdpFrame) => Record<string, unknown> | undefined) { resultFor = response; },
-    event(method: string, params: Record<string, unknown>, sessionId = currentSession) { if (!peer) throw new Error("CDP not connected"); peer.send(JSON.stringify({ method, params, sessionId })); },
+    /** Settles once the Host has handled the event: it reaches it through another process, so a turn or two of this one's loop is not enough. */
+    event(method: string, params: Record<string, unknown>, sessionId = currentSession): Promise<void> {
+      const handled = new Promise<void>(resolve => { const off = connection!.on(method, () => { off(); resolve(); }); });
+      say({ method, params, sessionId });
+      return handled;
+    },
     holdNext(method: string, matches: (frame: CdpFrame) => boolean = () => true) {
       const captured = { method, matches, reached: latch(), respond: undefined as ((result?: Record<string, unknown>) => void) | undefined }; hold = captured;
       return { reached: captured.reached.promise, release(result?: Record<string, unknown>) { if (!captured.respond) throw new Error("barrier not reached"); captured.respond(result); } };
     },
-    chooser() { if (!peer) throw new Error("CDP not connected"); peer.send(JSON.stringify({ method: "Page.fileChooserOpened", sessionId: currentSession, params: { backendNodeId: 9, mode: "selectSingle" } })); },
+    chooser(): Promise<void> { return this.event("Page.fileChooserOpened", { backendNodeId: 9, mode: "selectSingle" }); },
+    async until(ready: () => boolean) { for (const deadline = Date.now() + 10_000; !ready() && Date.now() < deadline;) await new Promise(resolve => setTimeout(resolve, 5)); },
   };
 }

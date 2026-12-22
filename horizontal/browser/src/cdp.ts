@@ -19,6 +19,9 @@ export class CdpError extends Error {
   }
 }
 
+/** The longest message taken from the browser. A page decides how much it logs, and one text can hold no more than about twice this. */
+export const LONGEST_MESSAGE = 256 * 1024 * 1024;
+
 export class CdpConnection {
   private nextId = 0;
   private readonly waiting = new Map<number, { resolve(value: CdpResult): void; reject(error: Error): void; method: string }>();
@@ -28,16 +31,25 @@ export class CdpConnection {
 
   /** `input` is what the browser reads commands from, `output` what it writes answers and events to. Each message ends with a zero byte. */
   constructor(private readonly input: Writable, private readonly output: Readable) {
-    let partial: Buffer[] = [];
+    let partial: Buffer[] = [], held = 0;
+    /** Adds to the message being read; too long a one ends the connection, and with it the browser. */
+    const take = (part: Buffer): boolean => {
+      held += part.length;
+      if (held <= LONGEST_MESSAGE) { partial.push(part); return true; }
+      partial = [];
+      output.destroy();
+      this.fail("Browser message too long");
+      return false;
+    };
     output.on("data", (chunk: Buffer) => {
       let from = 0;
       for (let end = chunk.indexOf(0); end !== -1; end = chunk.indexOf(0, from)) {
-        partial.push(chunk.subarray(from, end));
+        if (!take(chunk.subarray(from, end))) return;
         const text = Buffer.concat(partial).toString("utf8");
-        partial = []; from = end + 1;
+        partial = []; held = 0; from = end + 1;
         this.receive(text);
       }
-      if (from < chunk.length) partial.push(chunk.subarray(from));
+      if (from < chunk.length) take(chunk.subarray(from));
     });
     output.on("close", () => this.fail("Browser connection lost"));
     for (const pipe of [input, output]) pipe.on("error", () => this.fail("Browser connection failed"));

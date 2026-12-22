@@ -5,6 +5,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { PassThrough } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -64,4 +65,24 @@ test("a browser whose Host was killed quits by itself, and the next one on its p
     const { cookies } = await (await next.browser()).cdp.send("Storage.getCookies") as { cookies: { name: string }[] };
     assert.deepEqual(cookies.map(cookie => cookie.name), ["signed-in"]);
   } finally { await next.close(); }
+});
+
+test("a page that logs an endless message ends its browser, never the Host", async () => {
+  const { CdpConnection, CdpError, LONGEST_MESSAGE } = await import("../horizontal/browser/dist/cdp.js");
+  const connect = () => { const input = new PassThrough(), output = new PassThrough({ highWaterMark: 1 }); return { input, output, cdp: new CdpConnection(input, output) }; };
+  // Messages split and joined anywhere arrive whole, in order.
+  const whole = connect(), heard: unknown[] = [];
+  whole.cdp.on("Page.said", params => heard.push(params.text));
+  const bytes = Buffer.from(["一", "🙂 two", ""].map(text => JSON.stringify({ method: "Page.said", params: { text } }) + "\0").join(""));
+  for (const byte of bytes) whole.output.write(Buffer.of(byte));
+  whole.output.write(bytes);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(heard, ["一", "🙂 two", "", "一", "🙂 two", ""]);
+
+  const { output, cdp } = connect(), refused = assert.rejects(cdp.send("Browser.getVersion"), (error: unknown) => error instanceof CdpError && error.kind === "closed"), closed = new Promise<string>(resolve => cdp.onClose(resolve));
+  const piece = Buffer.alloc(16 * 1024 * 1024, "x");
+  for (let sent = 0; sent <= LONGEST_MESSAGE && !output.destroyed; sent += piece.length) { output.write(piece); await new Promise(resolve => setImmediate(resolve)); }
+  assert.equal(await closed, "Browser message too long");
+  await refused;
+  assert.equal(output.destroyed, true, "nothing more is read, so the browser stops");
 });

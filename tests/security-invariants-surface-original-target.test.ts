@@ -49,7 +49,7 @@ for (const next of ["document", "popup"] as const) test(`APR-11/13: the browser 
     await f.page.adoptPopup("replacement");
     f.page.targetInfo({ targetId: "replacement", title: "Other", url: "https://other.example/" });
   } else {
-    f.event("Page.frameNavigated", { frame: { id: "frame", loaderId: "replacement", url: "https://original.example/" } });
+    await f.event("Page.frameNavigated", { frame: { id: "frame", loaderId: "replacement", url: "https://original.example/" } });
   }
   for (let n = 0; n < 100 && (await f.surface.identity(control)) === original.identity; n++) await setImmediate();
   assert.notEqual(await f.surface.identity(control), original.identity);
@@ -426,8 +426,7 @@ test("APR-13: an original browser approval rejects a same-address replacement be
   const real = await realRun(t, f.surface), review = await real.pending();
   assert.match(JSON.stringify(review.document), /original approved text/u);
   assert.equal((await real.queue.decisions(review.review_id)).approve.available, true);
-  f.event("Page.frameNavigated", { frame: { id: "frame", loaderId: "replaced-before-approval", url: "https://original.example/" } });
-  await setImmediate(); await setImmediate();
+  await f.event("Page.frameNavigated", { frame: { id: "frame", loaderId: "replaced-before-approval", url: "https://original.example/" } });
   const decision = { review_id: review.review_id, version: review.reference.version, actor_id: "person" };
   await assert.rejects(real.queue.respond({ ...decision, decision: "approve" }), { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-changed" });
   assert.equal(real.queue.receipt(review.review_id)?.status, "pending");
@@ -480,7 +479,7 @@ for (const replacement of ["document", "same-label-focus"] as const) test(`APR-1
     assert.equal(dispatchTarget?.approved_focus, "7");
     f.replaceFocus();
   } else {
-    f.event("Page.frameNavigated", { frame: { id: "frame", loaderId: "replaced-at-input", url: "https://original.example/" } });
+    await f.event("Page.frameNavigated", { frame: { id: "frame", loaderId: "replaced-at-input", url: "https://original.example/" } });
   }
   await setImmediate(); await setImmediate();
   resume.release();

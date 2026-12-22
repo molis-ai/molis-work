@@ -1,6 +1,6 @@
 {
   "revision": "7e2d18eec6ab21be06ed9ef0413eb5b7ec24c9e8",
-  "generatedAt": "2026-12-22T15:44:04Z",
+  "generatedAt": "2026-12-22T15:49:23Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10139,6 +10139,10 @@
     {
       "number": 3723,
       "title": "115-6 · 真实模型走查后的五处修正"
+    },
+    {
+      "number": 3724,
+      "title": "fix(test): S-60 的「插件忙时宿主不停」不再偶发误报"
     }
   ]
 }

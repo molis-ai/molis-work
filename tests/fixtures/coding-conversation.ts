@@ -18,11 +18,12 @@ export const TASK_COLUMN_SHOWN = `document.querySelector(${JSON.stringify(TASK_C
  * A conversation on show in a real workbench, whose round is answered by `respond`; `work` starts the round, `side` is the column's own page.
  * `before` is a script run first in the workbench, which Coding's requests go through.
  */
-export async function openConversation(t: TestContext, respond: (request: CodingProviderRequest) => Response | Promise<Response>, before = "") {
+export async function openConversation(t: TestContext, respond: (request: CodingProviderRequest) => Response | Promise<Response>, before = "",
+  options: Pick<NonNullable<Parameters<typeof codingProductHost>[2]>, "sessions"> = {}) {
   const home = await codingProductHost(t, async request => {
     const aside = asideReply(JSON.stringify(request));
     return aside ? cogniaModelResponse(aside) : respond(request);
-  }, { memoryExtractAside: true });
+  }, { memoryExtractAside: true, ...options });
   const project = home.project.project_id, api = "/api/plugins/" + CODING_PLUGIN_ID;
   const { session: { session_id: id } } = await home.web.post<{ session: { session_id: string } }>("/projects/" + project + api + "/sessions", { title: "Release review" });
   const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
@@ -45,7 +46,9 @@ export async function openConversation(t: TestContext, respond: (request: Coding
     await page.evaluate("window.dispatchEvent(new Event('focus'))");
     return started.body.run.ref;
   };
-  return { home, page, frame, id, start,
+  /** The right column's own page, once the board is in it. */
+  const column = () => pluginFrameBrowser(t, host, CODING_PLUGIN_ID, TASK_COLUMN + " iframe");
+  return { home, page, frame, id, start, column,
     /** Coding's page in another place of the workbench: the right column, a second pane. */
     at: (place: string) => pluginFrameBrowser(t, host, CODING_PLUGIN_ID, undefined, place + " iframe[data-plugin-frame]"),
     /** Posts to the conversation's own address, as the page does. */
@@ -61,7 +64,7 @@ export async function openConversation(t: TestContext, respond: (request: Coding
       assert.equal(await page.evaluate(TASK_COLUMN_SHOWN), false, "a conversation with no tasks opens nothing");
       const ref = await start(task);
       await page.wait(TASK_COLUMN_SHOWN, { timeoutMs: 30_000 });
-      return { ref, side: await pluginFrameBrowser(t, host, CODING_PLUGIN_ID, TASK_COLUMN + " iframe") };
+      return { ref, side: await column() };
     },
   };
 }

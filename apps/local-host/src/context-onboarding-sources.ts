@@ -390,7 +390,7 @@ export async function readOnboardingSessions(client: BoundActionClient, signal?:
         if (selection) {
           const filing = page.session?.attribution;
           if (page.session_key !== session_key || page.session?.session_key !== session_key ||
-            (filing?.state !== "automatic" && filing?.state !== "confirmed") || filing.project.project_id !== selection.project_id) {
+            (filing?.state !== "auto" && filing?.state !== "manual") || filing.project.project_id !== selection.project_id) {
             throw sessionsErrors.scope_changed("History page does not belong to the selected session and project", { key: "workbench.sessions.organize-changed" });
           }
           row ??= page.session;

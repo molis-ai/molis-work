@@ -12,6 +12,7 @@ import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http"
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { writeSessionTools } from "./fixtures/session-tools.js";
 import type { SessionsPorts } from "@molis-ai/molis-work-service-sessions";
 import type { ExternalSessionListOutput, ExternalSessionScopeView } from "@molis-ai/molis-work-contracts/services/sessions";
 
@@ -33,7 +34,7 @@ after(async () => {
 // SRB-01..SRB-16: Real Chrome E2E verification of the Workbench Sessions surface, Read Scope Sheet (both tabs + overlay),
 // Unfiled view, Droid search bar, Project Settings tool-brought folder confirmation, and Assistant untrusted context strip.
 
-async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<SessionsPorts>; olderSessions?: number; longTranscript?: boolean; withGemini?: boolean } = {}) {
+async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<SessionsPorts>; olderSessions?: number; longTranscript?: boolean; withGemini?: boolean; withTools?: boolean } = {}) {
   const chrome = locateTestChrome();
   if (!chrome) { t.skip("Chrome is required for Sessions Workbench E2E"); return null; }
   const rawRoot = await mkdtemp(path.join(os.tmpdir(), "swb-e2e-"));
@@ -89,7 +90,9 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
   // `node:test` executes `t.after` callbacks in registration (FIFO) order: close browser context first, then Host/HTTP, then remove temp dir.
   let context: ChromeContext | undefined;
   t.after(async () => { await context?.close(); });
-  const home = await serveHomeRuntime(t, { sessions: { homeRoot: userHome, env: {}, ports: options.ports } });
+  const bin = path.join(root, "bin");
+  if (options.withTools) { await mkdir(bin); await writeSessionTools(bin); }
+  const home = await serveHomeRuntime(t, { sessions: { homeRoot: userHome, env: options.withTools ? { PATH: bin, HOME: userHome } : {}, ports: options.ports } });
   t.after(() => rm(rawRoot, { recursive: true, force: true }));
 
   const alpha = await home.project("Alpha");
@@ -163,7 +166,7 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
     return { home, alpha, beta, harness: cdp, sessionId, evaluate, waitFor, goto };
   }
   const shared = context;
-  return { ...await page(shared), anotherPage: () => page(shared) };
+  return { ...await page(shared), anotherPage: () => page(shared), userHome, alphaDir };
 }
 
 test("SRB-19: the directory and reader share a record, find reveals folded hits and Escape restores the filter", { timeout: 120_000 }, async t => {
@@ -363,6 +366,8 @@ test("SRB-19: after failing to locate an older hit, the next hit and a return to
 test("SRB-19: two sources remain readable through a timeout, a single-source retry, path search and split view", { timeout: 120_000 }, async t => {
   const calls: string[] = [];
   const ctx = await setupSessionsBrowser(t, { withGemini: true, ports: { commands: { run: async entry => {
+    // Reading Claude Code also asks it which sessions are open; that answer is not what this case is about.
+    if (entry === "claude-code") return { exit_code: 0, stderr: "", stdout: "[]" };
     calls.push(entry);
     if (calls.length === 1) throw sessionSourceFailure("timed_out", "Discovery timed out", true);
     return { exit_code: 0, stderr: "", stdout: "[]" };
@@ -513,6 +518,91 @@ for (const entry of ["paging", "list-search", "system-search"] as const) {
     }
   });
 }
+
+test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its question is answered in the conversation, and stopping gives the bar back", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { withTools: true });
+  if (!ctx) return;
+  const { home, alpha, harness, sessionId, evaluate, waitFor, goto } = ctx;
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 640);
+  const box = "document.querySelector('[data-assistant-island] textarea')";
+  const press = async (action: string) => {
+    const node = `document.querySelector('[data-control="${action}"]:not(:disabled)')`;
+    await waitFor(`${node}?.checkVisibility()`);
+    await evaluate(`${node}.click()`);
+  };
+  const say = async (text: string) => {
+    await waitFor(`document.activeElement === ${box} && ${box}.placeholder.includes('Claude Code')`);
+    await harness.command("Input.insertText", { text }, sessionId);
+    for (const type of ["keyDown", "keyUp"]) await harness.command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, sessionId);
+  };
+  const said = (text: string) => `[...document.querySelectorAll('.mw-transcript [data-who=you]')].filter(turn => turn.textContent.includes('${text}')).length`;
+  const pinned = "(() => { const pane = document.querySelector('.sessions-detail').getBoundingClientRect(), bar = document.querySelector('[data-session-bar]').getBoundingClientRect(); return bar.top >= pane.top && bar.bottom <= pane.top + 80; })()";
+
+  await waitFor("document.querySelectorAll('[data-session-key]').length > 0");
+  await evaluate("document.querySelector('[data-session-key]').click()");
+  const ordinary = await evaluate<string>(`${box}.placeholder`);
+  await press("resume");
+  await say("ask");
+  await waitFor("document.querySelector('.sessions-ask pre')?.textContent === 'npm test'");
+  assert.ok(await evaluate(`(() => { const card = document.querySelector('.sessions-ask').getBoundingClientRect(); return card.top >= 0 && card.top < innerHeight; })() && ${pinned}`), "the question and the way to stop are both in view");
+  await press("allow");
+  // The turn is over, not only the question: what is said next is a run of its own.
+  await waitFor(`!document.querySelector('.sessions-ask') && !document.querySelector('[data-control=stop]') && ${said("ask")} === 1`);
+
+  await say("slow");
+  // Stopped before the tool has the words, they would rightly be offered again.
+  await waitFor("document.querySelector('[data-session-tail]')?.innerText.includes('Bash')");
+  await press("stop");
+  await waitFor(`${box}.placeholder === ${JSON.stringify(ordinary)} && document.querySelector('[data-control=resume]')`);
+
+  // The tool wrote the words down and died before saying so: the record settles it, and they appear once.
+  await press("resume");
+  await say("crash after");
+  await waitFor(`document.querySelector('[data-session-tail] [role=alert]') && !document.querySelector('.sessions-receipt') && ${said("crash after")} === 1`);
+  // The tool died before reading them: only then can they be sent again.
+  await press("resume");
+  await say("crash");
+  await waitFor("document.querySelector('[data-control=resend]')");
+});
+
+test("a session is handed over: what to carry can be dropped, nothing moves before the original has stopped, and the receiver opens", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { withTools: true });
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto, userHome, alphaDir } = ctx;
+  await writeFile(path.join(userHome, "thread.json"), JSON.stringify({ id: "01a29bf4-c37c-7920-a60f-c403add62498", cwd: alphaDir, items: [] }));
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: { sources: ["claude-code", "codex"].map(entry_id => ({ entry_id, allowed: true, directories: { mode: "linked_projects" } })) } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`);
+  const press = async (action: string) => {
+    const node = `document.querySelector('[data-handoff="${action}"]:not(:disabled)')`;
+    await waitFor(`${node}?.checkVisibility()`);
+    await evaluate(`${node}.click()`);
+  };
+  const says = (text: string) => `document.querySelector('[data-sessions-handoff]')?.innerText.includes(${JSON.stringify(text)})`;
+  await waitFor("[...document.querySelectorAll('[data-session-key]')].some(row => row.textContent.includes('Fix contrast'))");
+  await evaluate("[...document.querySelectorAll('[data-session-key]')].find(row => row.textContent.includes('Fix contrast')).click()");
+  await waitFor("document.querySelector('[data-session-handoff]')?.checkVisibility()");
+  const key = await evaluate<string>("JSON.parse(document.querySelector('[data-sessions-detail]').dataset.assistantContext).object.id");
+  await home.host.sessions!.service.control.send({ session_key: key, message_id: crypto.randomUUID(), text: "slow" }, { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
+  await evaluate("document.querySelector('[data-session-handoff]').click()");
+  // Without a model the person writes the line; until then nothing can be handed over.
+  await waitFor("document.querySelector('[data-handoff-task]') && !document.querySelector('.sessions-handoff-waiting')");
+  await press("to:tool:codex");
+  assert.equal(await evaluate("document.querySelectorAll('[data-sessions-handoff] footer .mw-btn:not(:disabled)').length"), 0);
+  await evaluate("(() => { const box = document.querySelector('[data-handoff-task]'); box.focus(); box.value = 'Check the light theme too'; box.dispatchEvent(new Event('input', { bubbles: true })); })()");
+  await press("whole");
+  assert.equal(await evaluate("document.activeElement?.matches('[data-handoff-task]') || document.activeElement?.dataset.handoff === 'whole'"), true, "painting around the text field keeps the person's place");
+  await press("begin:stop");
+  await waitFor(says("Codex 接上了"));
+  assert.ok(await evaluate(says("Claude Code 停下了")), "each side is said by itself");
+  // A press on the card's own ground is no action.
+  await evaluate("document.querySelector('.sessions-handoff-task').click()");
+  assert.equal(await evaluate("document.querySelector('.sessions-detail-title').textContent.includes('Fix contrast')"), true);
+  await press("open");
+  await waitFor("[...document.querySelectorAll('.mw-transcript [data-who=you]')].some(turn => turn.checkVisibility() && turn.textContent.includes('Check the light theme too'))");
+});
 
 test("QEA-32: cloud scope A to B to save and off sends one account and reuses owner discovery", { timeout: 120_000 }, async t => {
   const ctx = await setupSessionsBrowser(t, { ports: { connections: {

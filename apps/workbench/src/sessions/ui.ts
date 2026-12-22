@@ -17,10 +17,10 @@ const SESSIONS_BODY_STYLES = `
 .sessions-layout,.sessions-list-pane,.sessions-detail{height:100%;min-width:0;min-height:0}
 .sessions-surface:not([data-sessions-active="project"]) [data-sessions-notes]{display:none}
 .sessions-list-pane,.sessions-detail{overflow:auto;overscroll-behavior:contain}
-.sessions-detail{outline:none}
+.sessions-detail{outline:none;scroll-padding-top:64px}
 .sessions-surface[data-expanded="true"] .sessions-list-pane,.sessions-surface [hidden]{display:none!important}
 .sessions-axis{box-sizing:border-box;padding:38px max(18px,(100% - 680px)/2) 64px;font-size:15px;line-height:1.55}
-.sessions-detail .sessions-axis{padding-block-start:18px}
+.sessions-detail .sessions-axis{padding-block-start:10px}
 .sessions-head,.sessions-source-top,.sessions-detail-top,.sessions-reader-footer,.sessions-first footer{display:flex;gap:10px;align-items:center;justify-content:space-between;min-width:0;flex-wrap:wrap}
 .sessions-head h1,.sessions-detail-title{margin:0;font-size:24px;font-weight:var(--weight-title);line-height:1.35;overflow-wrap:anywhere}
 .sessions-axis :where(button:not(.mw-btn,.mw-select-picker__trigger,.mw-select-picker__item),summary){color:inherit;background:none;border:0;cursor:pointer;font:inherit;padding:0;min-width:0}
@@ -35,6 +35,10 @@ const SESSIONS_BODY_STYLES = `
 .sessions-menu>summary::-webkit-details-marker{display:none}
 .sessions-menu>div{position:absolute;right:0;top:100%;display:grid;padding:5px;min-width:160px;max-width:min(252px,78vw);border-radius:var(--r-card);background:var(--paper);box-shadow:var(--lift-3);border:1px solid var(--line)}
 .sessions-menu>div button{justify-content:flex-start;box-shadow:none;border-color:transparent;text-align:left}
+.sessions-detail-top .sessions-menu>div{width:min(252px,78vw)}
+.sessions-menu [data-session-follow]>span{display:grid;min-width:0}
+.sessions-menu [data-session-follow] small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:12px;line-height:1.5;color:var(--muted)}
+.sessions-menu [data-session-follow] small:empty{display:none}
 .sessions-views{gap:24px;flex-wrap:wrap;margin:25px 0 12px}
 .sessions-views button[role="tab"]{font-size:13px;min-height:34px;border-radius:0;border-bottom:2px solid transparent;color:var(--muted)}
 .sessions-views button[role="tab"].is-current{color:var(--ink);border-color:currentColor;font-weight:var(--weight-title)}
@@ -102,7 +106,8 @@ const SESSIONS_BODY_STYLES = `
 .sessions-detail-meta span svg{width:13px;height:13px}
 .sessions-origin{display:grid;gap:8px;justify-items:start;margin-top:10px;font-size:13px;padding:12px;overflow-wrap:anywhere;background:var(--wash);border-radius:var(--r-control)}
 .sessions-detail-head{display:contents}
-.sessions-detail-search{position:sticky;z-index:2;top:0;background:var(--paper);gap:4px;padding-block:6px;font-size:12px}
+.sessions-detail-bar{position:sticky;z-index:3;top:0;background:var(--paper);padding-block:8px}
+.sessions-detail-search{gap:4px;padding-block:6px;font-size:12px}
 .sessions-detail-search input{flex:1;min-width:0}
 .sessions-attr-banner{margin-top:12px}
 .sessions-detail-scroll{margin-top:26px}
@@ -124,6 +129,19 @@ const SESSIONS_BODY_STYLES = `
 .sessions-detail .mw-step code{display:block;margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;font-size:12px}
 .sessions-detail .mw-transcript__hit[aria-current]{outline:2px solid var(--ink-soft);outline-offset:2px}
 .sessions-reader-footer{justify-content:flex-end;margin:26px -6px 0}
+.sessions-control{display:flex;align-items:center;gap:8px;margin-inline-start:8px;font-size:12px;min-height:32px}
+.sessions-control:empty,.sessions-tail:empty{display:none}
+.sessions-control>[role="status"]{display:inline-flex;align-items:center}
+.sessions-tail{display:grid;gap:14px;margin-top:22px}
+.sessions-receipt{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin:-8px 0 0;font-size:12px;color:var(--muted)}
+.sessions-tail-note{margin:0;font-size:13px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere}
+.sessions-tail [data-tone="attention"]{color:var(--amber)}
+.sessions-ask{display:grid;gap:12px;padding:18px 20px;border-radius:var(--r-card);background:var(--paper);box-shadow:var(--lift-2)}
+.sessions-ask:focus-visible{outline:2px solid var(--focus-stroke);outline-offset:2px}
+.sessions-ask h3{margin:0;font-size:15px;font-weight:var(--weight-title);color:var(--ink);overflow-wrap:anywhere}
+.sessions-ask pre{margin:0;max-height:240px;overflow:auto;padding:10px 13px;border-radius:var(--r-control);background:var(--wash);font:12.5px/1.6 var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+.sessions-ask p{margin:0;font-size:12px;line-height:1.6;color:var(--muted)}
+.sessions-ask>div{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 .sessions-detail-empty{padding-block:22px;color:var(--muted)}
 .sessions-head-actions,.sessions-views,.sessions-source-actions,.sessions-row-meta,.sessions-unfiled-controls,.sessions-detail-actions,.sessions-detail-meta,.sessions-detail-search,.sessions-scope-tabs,.sessions-tool-side{display:flex;align-items:center}
 .sessions-droid-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 8px;border-radius:var(--r-control);background:var(--wash);font-size:12px;color:var(--ink-soft)}
@@ -155,11 +173,69 @@ const SESSIONS_BODY_STYLES = `
 .sessions-tool-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--line);min-width:0}
 .sessions-tool-row:last-child{border-bottom:0}
 .sessions-tool-main{display:flex;align-items:flex-start;gap:10px;flex:1 1 200px;min-width:0}
+@container plugin-stage (min-width:861px){
+  .sessions-layout[data-handoff-open]{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,372px)}
+  /* The reading column lines up with the bar below; beside the handoff it stands in the middle of what is left. */
+  .sessions-layout[data-handoff-open] .sessions-axis{padding-inline:max(18px,(100% - 680px)/2)!important}
+}
+.sessions-handoff{min-width:0;min-height:0;height:100%;box-sizing:border-box;padding:8px 14px 88px 0;font-size:13px;line-height:1.6;color:var(--ink)}
+.sessions-handoff-card{display:flex;flex-direction:column;max-height:100%;box-sizing:border-box;background:var(--paper);border-radius:var(--r-card);box-shadow:var(--lift-2)}
+.sessions-handoff header{display:flex;flex:none;align-items:center;justify-content:space-between;min-height:48px;padding-inline:20px 8px}
+.sessions-handoff h2{margin:0;font-size:15px;font-weight:var(--weight-title);outline:none}
+.sessions-handoff-body{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:2px 20px 14px}
+.sessions-handoff footer{display:grid;flex:none;gap:12px;padding:12px 20px 18px}
+.sessions-handoff h3{margin:18px 0 8px;font-size:12px;font-weight:var(--weight-control);color:var(--muted)}
+.sessions-handoff-form h3:first-child{margin-top:4px}
+.sessions-handoff-to{display:flex;flex-wrap:wrap;gap:6px}
+.sessions-handoff-to .mw-btn{gap:6px}
+.sessions-handoff-to .mw-btn svg{width:14px;height:14px}
+.sessions-handoff-to .mw-btn[aria-pressed="true"]{background:var(--ink);color:var(--paper);border-color:transparent}
+.sessions-handoff-to .mw-btn[aria-pressed="true"] .sessions-mark{color:inherit}
+.sessions-handoff textarea{display:block;width:100%;box-sizing:border-box;min-height:62px;padding:8px 12px;resize:none;line-height:1.6}
+.sessions-handoff-item{display:flex;align-items:flex-start;gap:8px;margin-inline:-6px}
+.sessions-handoff-item button{display:flex;align-items:flex-start;gap:9px;min-width:0;padding:5px 6px;border:0;border-radius:var(--r-control);background:none;color:var(--ink);font:inherit;text-align:start;cursor:pointer}
+.sessions-handoff-item button:hover{background:var(--wash)}
+.sessions-handoff-item button:focus-visible{outline:2px solid var(--focus-stroke);outline-offset:1px}
+.sessions-handoff-item [role="checkbox"]{flex:1;position:relative;padding-inline-start:30px;overflow-wrap:anywhere}
+.sessions-handoff-item [role="checkbox"]::before{content:"";position:absolute;inset-inline-start:6px;top:8px;width:15px;height:15px;box-sizing:border-box;border:1px solid var(--line-strong,var(--line));border-radius:4px}
+.sessions-handoff-item [aria-checked="true"]::before{background:var(--ink);border-color:var(--ink)}
+.sessions-handoff-item [role="checkbox"]>svg{position:absolute;inset-inline-start:7px;top:9px;width:13px;height:13px;color:var(--paper)}
+.sessions-handoff-item [aria-checked="false"]{color:var(--muted)}
+.sessions-handoff-item [data-handoff^="source"]{flex:none;font-size:12px;color:var(--muted);line-height:21px}
+.sessions-handoff-item [data-handoff^="source"][aria-pressed="true"]{color:var(--ink);background:var(--wash)}
+.sessions-handoff-quote{display:none;margin:2px 0 8px 24px;padding:8px 12px;max-height:180px;overflow:auto;border-radius:var(--r-control);background:var(--wash);font-size:12px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.sessions-handoff-note{margin:8px 0 0;font-size:12px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere}
+.sessions-handoff footer .sessions-handoff-note{margin:0}
+.sessions-handoff-note[data-tone="attention"]{color:var(--amber)}
+.sessions-handoff-task{margin:4px 0 0;font-weight:var(--weight-control);white-space:pre-wrap;overflow-wrap:anywhere}
+.sessions-handoff-steps{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.sessions-handoff-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.sessions-handoff-waiting{display:grid;gap:12px;margin:12px 0 8px}
+.sessions-handoff-waiting i{height:10px;border-radius:5px;background:var(--wash)}
+.sessions-handoff-waiting i:nth-child(1){width:86%}
+.sessions-handoff-waiting i:nth-child(2){width:64%}
+.sessions-handoff-waiting i:nth-child(3){width:75%}
+.sessions-detail .mw-transcript__log>[data-shown][data-who="you"] .mw-turn__text{outline:2px solid var(--ink-soft);outline-offset:2px}
+.sessions-detail .mw-transcript__log>[data-shown]:not([data-who="you"]){background:var(--wash);border-radius:var(--r-control);box-shadow:0 0 0 8px var(--wash)}
 .sessions-tool-copy{display:grid;gap:2px;min-width:0}
 .sessions-tool-copy strong{font-size:13px;font-weight:var(--weight-control);color:var(--ink);overflow-wrap:anywhere}
 .sessions-tool-copy small{font-size:12px;color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
 .sessions-tool-copy code{overflow-wrap:anywhere}
+@container plugin-stage (max-width:860px){
+  .sessions-layout[data-handoff-open]{position:relative}
+  .sessions-handoff{position:absolute;z-index:5;inset:0;padding:8px 10px 10px;display:flex;flex-direction:column;justify-content:flex-end;pointer-events:none}
+  .sessions-handoff-card{pointer-events:auto}
+  /* The conversation is behind the card here, so what it says is shown in place. */
+  .sessions-handoff-quote{display:block}
+}
 @container plugin-stage (max-width:580px){
+  /* Two rows, and only the second stays: what the session is doing and how to stop it. */
+  .sessions-detail-bar{top:calc(-1 * var(--sessions-bar-row,32px) - 8px)}
+  .sessions-detail-top{row-gap:8px}
+  .sessions-detail-top::after{content:"";flex-basis:100%;order:1}
+  .sessions-detail-top :is(.sessions-control,[data-detail-find],.sessions-menu){order:2}
+  .sessions-detail-top .sessions-control{margin-inline:6px auto}
+  .sessions-detail-top [data-detail-find]::before{display:none}
   .sessions-axis{padding-block-start:24px}
   .sessions-head h1,.sessions-detail-title{font-size:20px}
   .sessions-axis .sessions-row{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;min-height:58px;padding-block:10px}
@@ -175,8 +251,14 @@ const SESSIONS_BODY_STYLES = `
   .sessions-detail-search button:not(.mw-btn){padding-inline:3px}
 }
 @media(pointer:coarse){
+  .sessions-detail-bar{--sessions-bar-row:44px}
   .sessions-surface .sessions-axis :is(button,summary,.sessions-first-modes label,.sessions-first-tool label,.sessions-filter-row select){min-height:44px;min-width:44px}
   .sessions-axis .sessions-filter-row input[type="search"]{min-height:44px}
+  .sessions-handoff button{min-height:44px;min-width:44px}
+  .sessions-handoff-item [role="checkbox"]{padding-block:11px}
+  .sessions-handoff-item [role="checkbox"]::before{top:14px}
+  .sessions-handoff-item [role="checkbox"]>svg{top:15px}
+  .sessions-handoff-item [data-handoff^="source"]{align-items:center}
   .sessions-scope-sheet .sessions-tool-main{min-height:44px;align-items:center}
   .sessions-scope-sheet summary.sessions-scope-hint{min-height:44px;padding-block:12px}
 }
@@ -215,7 +297,7 @@ export function renderSessionsStage(projectId?: string): string {
     `<dialog class="mw-dialog sessions-sources" data-sessions-sources aria-label="${uiText("workbench.sessions.sources-status")}"><div class="mw-dialog__shell"><header class="mw-form__header sessions-source-top"><h2>${uiText("workbench.sessions.sources-status")}</h2><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-sources-close aria-label="${uiText("common.control.close")}">${icon("x")}</button></header><div class="mw-form__body" data-sources-list></div></div></dialog>`,
     `<div data-sessions-notes hidden></div><div data-sessions-attention></div><div data-sessions-undo role="status"></div>`,
     `<div class="sessions-body" id="sessions-list-panel" data-sessions-body role="tabpanel"></div>`,
-    `</div></div><div class="sessions-detail" tabindex="-1" data-sessions-detail hidden></div>`,
+    `</div></div><div class="sessions-detail" tabindex="-1" data-sessions-detail hidden></div><aside class="sessions-handoff" data-sessions-handoff aria-labelledby="sessions-handoff-title" hidden></aside>`,
     `</div>${renderHelpDeclarationScript(workbenchSurfaceHelpDeclaration("sessions"))}</template></section>`,
   ].join("");
 }

@@ -140,6 +140,14 @@ export const SESSIONS_SUGGEST = definePlatformPrompt({
   body: promptBody("sessions.attribution.suggest"),
 });
 
+/** The person hands an external session's work over: what the receiver should do next and needs to know, each with the entry it comes from. */
+export const SESSIONS_HANDOFF = definePlatformPrompt({
+  owner_id: "system:sessions", prompt_id: "sessions.handoff.prepare", kind: "instruction", class: "editable", reply_language: "follow",
+  title: { key: "workbench.agent-sessions-prompt.sessions-handoff-prepare.title" }, purpose: { key: "workbench.agent-sessions-prompt.sessions-handoff-prepare.purpose" },
+  used_by: [{ key: "workbench.agent-sessions-prompt.sessions-handoff-prepare.used-by-1" }],
+  body: promptBody("sessions.handoff.prepare"),
+});
+
 /** Project automation suggestions ask whether each available skill or role fits what the project's folders show (specs/automation-recommender §7). */
 export const AUTOMATION_FIT = definePlatformPrompt({
   owner_id: "system:automation", prompt_id: "automation.fit", kind: "instruction", class: "editable", reply_language: "follow",

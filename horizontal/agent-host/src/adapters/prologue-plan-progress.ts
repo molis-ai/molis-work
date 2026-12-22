@@ -8,7 +8,7 @@ import { isValidStoryPoints } from "../tool-catalog.js";
 import { createHash } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
-import { BOARD_FOCUS, BOARD_FOCUS_READ } from "../run-prompts.js";
+import { BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ } from "../run-prompts.js";
 
 /**
  * The person's amendments and the step holder's intermediate progress, recorded by the Host. Step metrics and
@@ -220,8 +220,8 @@ interface BoardFocusTask {
   readonly state: AgentBoardTaskState;
   readonly parent?: string;
   readonly after?: readonly string[];
-  /** Who holds it, relative to this conversation: its own session, a subtask, another conversation, a role or a person. */
-  readonly holder?: "self" | "subtask" | "conversation" | "role" | "person";
+  /** Who holds it, relative to this conversation: its own session, a subtask, another conversation, a role, a person or another tool. */
+  readonly holder?: "self" | "subtask" | "conversation" | "role" | "person" | "external";
   /** The task this round holds. */
   readonly focus?: true;
 }
@@ -258,6 +258,8 @@ export function boardFocus(view: Pick<AgentConversationBoardView, "tasks">, node
   return { tasks, ...(finished ? { finished: { count: finished } } : {}) };
 }
 
+export const hasFollowed = (focus: BoardFocus) => focus.tasks.some(task => task.holder === "external");
+
 /**
  * The snapshot as the model reads it: the registered note, then the board as fenced data. The note points to board-read only for
  * a round that holds it (`boardRead`). The fence is named by the digest of the board's own JSON, so the same board gives the same
@@ -265,7 +267,7 @@ export function boardFocus(view: Pick<AgentConversationBoardView, "tasks">, node
  */
 export function boardFocusText(focus: BoardFocus, boardRead: boolean): string {
   const json = JSON.stringify(focus);
-  return composePrompt(BOARD_FOCUS.body, ...(boardRead ? [BOARD_FOCUS_READ.body] : []),
+  return composePrompt(BOARD_FOCUS.body, ...(hasFollowed(focus) ? [BOARD_FOCUS_FOLLOWED.body] : []), ...(boardRead ? [BOARD_FOCUS_READ.body] : []),
     fencedMaterials(focus, "BOARD_" + createHash("sha256").update(json).digest("hex")));
 }
 

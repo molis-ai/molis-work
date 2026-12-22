@@ -9,8 +9,8 @@ import { SYMBOL_TOOL_PREFIX } from "./prologue-symbol-tools.js";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER } from "./prologue-checkers.js";
 import { READ_ROLE_PROMPT, rolePromptDelivery } from "./prologue-model-switch.js";
-import { BOARD_FOCUS, BOARD_FOCUS_READ, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote, ROLE_POINTER, DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE, TASKBOARD_PROMPT } from "../run-prompts.js";
-import { boardFocus, boardFocusText } from "./prologue-plan-progress.js";
+import { BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote, ROLE_POINTER, DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE, TASKBOARD_PROMPT } from "../run-prompts.js";
+import { boardFocus, boardFocusText, hasFollowed } from "./prologue-plan-progress.js";
 import { conversationBoardPort, goalOf } from "./prologue-board-view.js";
 import { fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import { addMaterialBytes } from "./prologue-frozen.js";
@@ -275,6 +275,7 @@ export async function roundFocus(deps: RunDeps, input: PrologueStartInput, sessi
   // The very name the note gives: a round holding the tool under another name is not pointed to it.
   const boardRead = tools.includes("board-read");
   input.selectPrompt?.(BOARD_FOCUS);
+  if (hasFollowed(focus)) input.selectPrompt?.(BOARD_FOCUS_FOLLOWED);
   if (boardRead) input.selectPrompt?.(BOARD_FOCUS_READ);
   input.selectPrompt?.(MATERIALS_NOTICE);
   return boardFocusText(focus, boardRead);

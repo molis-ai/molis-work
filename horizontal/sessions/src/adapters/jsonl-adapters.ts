@@ -127,7 +127,7 @@ function isClaudeSessionJsonl(relative: string, fileName: string): { candidate: 
   return { candidate: true, stem };
 }
 
-export const claudeCodeAdapter = createJsonlAdapter({
+const claudeSessions = createJsonlAdapter({
   name: "Claude Code",
   maxDepth: 3,
   classify: isClaudeSessionJsonl,
@@ -139,6 +139,44 @@ export const claudeCodeAdapter = createJsonlAdapter({
   nativeIdFor: (check, meta) => (check.parent ? check.stem : meta.sessionId && isValidNativeId(meta.sessionId) ? meta.sessionId : check.stem),
   allowMetadataFallback: check => check.parent === undefined,
 });
+
+/** The sessions some process has open right now, by id: `true` while it works or waits for an answer. `null` when this version cannot list them. */
+async function openClaudeSessions(context: AdapterSourceContext, signal: AbortSignal): Promise<ReadonlyMap<string, boolean> | null> {
+  const route = context.tool.sessions.running;
+  if (route.via !== "command") return null;
+  try {
+    const result = await context.ports.commands.run(context.entry_id, route.argv, signal);
+    const listed: unknown = result.exit_code === 0 ? JSON.parse(result.stdout) : null;
+    if (!Array.isArray(listed)) return null;
+    return new Map(listed.flatMap(item => isRecord(item) && typeof item.sessionId === "string" ? [[item.sessionId, item.status !== "idle"] as const] : []));
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return null;
+  }
+}
+
+export const claudeCodeAdapter: ExternalSessionSourceAdapter = {
+  ...claudeSessions,
+  async discoverPage(context, cursor, signal, alreadyRead) {
+    const page = await claudeSessions.discoverPage(context, cursor, signal, alreadyRead);
+    const open = page.sessions.length ? await openClaudeSessions(context, signal) : null;
+    return open ? { ...page, sessions: page.sessions.map(item => ({ ...item, activity: open.get(item.native_id) ? "running" as const : "idle" as const })) } : page;
+  },
+  async openElsewhere(context, nativeId, signal) {
+    return (await openClaudeSessions(context, signal))?.has(nativeId) ?? null;
+  },
+  async hasMessage(context, nativeId, messageId, signal) {
+    if (!context.root || !isValidNativeId(nativeId)) return false;
+    const matched = await findJsonlSessionFile(context.ports, context.root, nativeId, isClaudeSessionJsonl, signal, 3, { allowMetadataFallback: check => check.parent === undefined });
+    if (!matched) return false;
+    const { lines } = await readJsonlLines(await context.ports.files.open(context.root, matched.relative, signal), signal);
+    return lines.some(({ line }) => {
+      if (!line.includes(messageId)) return false;
+      const record: unknown = JSON.parse(line);
+      return isRecord(record) && record.type === "user" && record.uuid === messageId;
+    });
+  },
+};
 
 // Decision 90, C-02/C-03: exact credential filenames veto reads during discovery and history lookup.
 const MINIMAX_CREDENTIAL_FILES = new Set(["auth.jsonl", "auth-token.jsonl", "credential.jsonl", "credentials.jsonl", "token.jsonl", "tokens.jsonl"]);

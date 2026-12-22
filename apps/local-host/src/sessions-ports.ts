@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { RUN_MATERIAL_BYTES, type AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   EXTERNAL_SESSION_NATIVE_ID_PATTERN,
   EXTERNAL_TOOLS,
@@ -23,6 +24,7 @@ import {
   identifySessionDirectory,
   identifySessionDirectoryAsync,
   type SessionAttributionSuggester,
+  type SessionHandoffPort,
   type SessionCommandResult,
   type SessionDirectoryIdentity,
   type SessionProjectSnapshot,
@@ -33,8 +35,8 @@ import {
   type SessionSuggestInput,
   type SessionsPorts,
 } from "@molis-ai/molis-work-service-sessions";
-import { SESSIONS_SUGGEST } from "./agent-definitions/system-prompts.js";
-import { materialPrompt, promptFingerprint, promptRequest } from "./agent-definitions/instructions.js";
+import { SESSIONS_HANDOFF, SESSIONS_SUGGEST } from "./agent-definitions/system-prompts.js";
+import { materialPrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { integrationRegistryFor } from "./integration-registry.js";
 import {
   cliCall, connectorCli, ConnectorCliError, type ConnectorProtocolConfiguration, readCliIdentity, refreshRefused, withConnectorConnections,
@@ -44,6 +46,7 @@ import { hostTextGeneration, type HostTextGeneration } from "./host-complete-tex
 import { hostTextOrigin, observeHostTextUsage } from "./host-complete-text.js";
 import { homePermissionServiceFor, onHomePermissionRevoked } from "./permission-host.js";
 import { createHostCodexProtocolsPort, createHostSessionFilesPort, sourceFailure } from "./sessions-codex-rpc.js";
+import { createHostSessionControlPort } from "./sessions-control-port.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 // R8 L5-16: execFile buffers the external tool session command's stdout/stderr whole in host memory before parsing.
@@ -73,7 +76,7 @@ function findTool(entryId: ExternalToolId): ExternalToolEntry | undefined {
 
 function declaredReadTemplates(tool: ExternalToolEntry): readonly (readonly string[])[] {
   const templates: (readonly string[])[] = [];
-  for (const route of [tool.sessions.discover, tool.sessions.list, tool.sessions.read, tool.sessions.search]) {
+  for (const route of [tool.sessions.discover, tool.sessions.list, tool.sessions.read, tool.sessions.search, tool.sessions.running]) {
     if (route && route.via === "command") templates.push(route.argv);
   }
   return templates;
@@ -358,7 +361,6 @@ export function createHostSessionsSuggester(
     const generate = generation();
     if (!generate) return null;
     return {
-      promptFingerprint: () => promptFingerprint(homeDirectory, SESSIONS_SUGGEST),
       async suggest(input: SessionSuggestInput, signal: AbortSignal, beforeDispatch?: () => void | Promise<void>): Promise<SessionSuggestDraft> {
         const projectCount = input.project_catalog?.count ?? input.projects.length;
         if (input.groups.length === 0 || projectCount === 0) return { items: [] };
@@ -379,6 +381,63 @@ export function createHostSessionsSuggester(
       },
     };
   };
+}
+
+// R8 external model-context budget: UTF-16 units of the conversation's newest entries sent in the request; the older ones go with it whole, to be read on demand.
+const HANDOFF_INPUT_BUDGET_CHARS = 160_000;
+const HANDOFF_SCHEMA = { type: "object", properties: { task: { type: "string" }, items: { type: "array", items: { type: "object", properties: { text: { type: "string" }, ref: { type: "integer", minimum: 0 } }, required: ["text", "ref"] } } }, required: ["task", "items"] } satisfies NonNullable<PrologueStructuredRequest["schema"]>;
+
+function createHostSessionHandoffPort(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory })): SessionHandoffPort {
+  const generate = generation();
+  return {
+    prepare: generate ? async (entries, signal, beforeDispatch) => {
+      const rows = entries.map((entry, ref) => ({ ref, who: entry.who, text: entry.text }));
+      let from = rows.length;
+      for (let size = 0; from > 0 && (size += JSON.stringify(rows[from - 1]).length) <= HANDOFF_INPUT_BUDGET_CHARS;) from--;
+      if (Buffer.byteLength(JSON.stringify(rows.slice(0, from))) > RUN_MATERIAL_BYTES.batch) throw sessionsErrors.material_too_large("The conversation is too long to read in one go", { key: "common.error.too-large" });
+      const older = handoffMaterials(rows.slice(0, from)), recent = rows.slice(from);
+      const prompt = materialPrompt(homeDirectory, SESSIONS_HANDOFF, fencedMaterials({ entries: recent, ...(older.length ? { older_entries: older.map(one => one.material_id) } : {}) }, `MATERIALS_${randomUUID()}`));
+      const onReceipt = observeHostTextUsage(homeDirectory, hostTextOrigin(), SESSIONS_HANDOFF.prompt_id);
+      const result = await generate(prompt.user, promptRequest(prompt, {
+        structured: { name: "session_handoff", schema: HANDOFF_SCHEMA }, signal, maxOutputTokens: "model-window", beforeDispatch,
+        ...(onReceipt ? { onReceipt } : {}), ...(older.length ? { text_materials: older } : {}),
+      }));
+      result.validateResult();
+      signal.throwIfAborted();
+      const value = result.structured as { task?: unknown; items?: unknown } | undefined;
+      // An answer that does not fit is no draft: the person writes the line themself, and nothing is dug out of its text.
+      return { task: typeof value?.task === "string" ? value.task.trim() : "",
+        items: (Array.isArray(value?.items) ? value.items as unknown[] : []).flatMap(item => item && typeof item === "object" && typeof (item as { text?: unknown }).text === "string" && Number.isInteger((item as { ref?: unknown }).ref)
+          ? [{ text: (item as { text: string }).text, entry: (item as { ref: number }).ref }] : []) };
+    } : null,
+    // Outside the Home, in a folder only this person can open: the receiving tool is theirs and reads it like any file of theirs.
+    async writeConversation(handoffId, pages) {
+      const folder = await handoffFolder(handoffId), file = path.join(folder, `${handoffId}.md`);
+      // Never a folder that is there already: it could be someone else's.
+      await fs.mkdir(folder, { mode: 0o700 });
+      try {
+        const handle = await fs.open(file, "wx", 0o400);
+        try { for await (const page of pages) await handle.appendFile(`${page}\n`); } finally { await handle.close(); }
+      } catch (error) { await fs.rm(folder, { recursive: true, force: true }); throw error; }
+      return file;
+    },
+    discardConversation: async handoffId => fs.rm(await handoffFolder(handoffId), { recursive: true, force: true }),
+  };
+}
+
+const handoffFolder = async (handoffId: string) => path.join(await fs.realpath(os.tmpdir()), `molis-handoff-${handoffId}`);
+
+/** Whole entries in as few materials as fit, oldest first. */
+function handoffMaterials(rows: readonly { ref: number; text: string }[]): AgentOnDemandTextMaterial[] {
+  const texts: string[] = [];
+  let open = "";
+  for (const row of rows) {
+    const line = `${JSON.stringify(row)}\n`;
+    if (open && Buffer.byteLength(open) + Buffer.byteLength(line) > RUN_MATERIAL_BYTES.item) { texts.push(open); open = ""; }
+    open += line;
+  }
+  if (open) texts.push(open);
+  return texts.map((text, index) => ({ material_id: `material:${randomUUID()}`, title: `Older entries ${index + 1}/${texts.length} (JSON lines)`, text, delivery: "on-demand" }));
 }
 
 export function createHostSessionsPorts(
@@ -413,6 +472,11 @@ export function createHostSessionsPorts(
       resolveBinary: async (tool, envWithRoot, signal) =>
         resolveVerifiedToolBinary(tool, undefined, homeRoot, await searchPath(), envWithRoot, signal),
     }),
+    control: createHostSessionControlPort({
+      homeRoot,
+      sourceEnv,
+      resolveBinary: async (tool, signal) => resolveVerifiedToolBinary(tool, undefined, homeRoot, await searchPath(), sourceEnv, signal),
+    }),
     connections: createHostConnectionsPort(homeDirectory, homeRoot, searchPath, sourceEnv),
     projects: {
       async read<T>(operation: (snapshot: SessionProjectSnapshot) => T): Promise<T> {
@@ -443,6 +507,7 @@ export function createHostSessionsPorts(
       },
     },
     suggester: createHostSessionsSuggester(homeDirectory, options.textGeneration),
+    handoff: () => createHostSessionHandoffPort(homeDirectory, options.textGeneration),
     searchChanged: onSearchChanged,
     permissions: {
       listGrantsSync: query => homePermissionServiceFor(homeDirectory).listGrantsSync(query),

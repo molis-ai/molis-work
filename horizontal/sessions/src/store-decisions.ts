@@ -62,7 +62,6 @@ export interface StoredSuggestionRow {
   reason: string;
   evidence: Array<{ kind: "directory" | "title" | "message"; text: string }>;
   input_digest: string;
-  prompt_fingerprint: string;
   created_at: string;
 }
 
@@ -72,7 +71,6 @@ export interface AggregatedProjectSessionGroup {
   directory_key: string | null;
   decision: string | null;
   decision_project_id: string | null;
-  derived_state: string | null;
   derived_project_id: string | null;
   reported_project_id: string | null;
   count: number;
@@ -115,7 +113,6 @@ function parseDecisionRow(raw: Record<string, unknown>): StoredAttributionDecisi
   return {
     decision: raw.decision === "project" || raw.decision === "leave_unfiled" ? raw.decision : "clear",
     project_id: typeof raw.project_id === "string" ? raw.project_id : null,
-    basis: raw.basis === "suggestion_accepted" ? "suggestion_accepted" : raw.basis === "user_chose" ? "user_chose" : null,
     revision: Number(raw.revision),
     decided_at: String(raw.decided_at),
   };
@@ -146,7 +143,6 @@ function parseSuggestionRow(raw: Record<string, unknown>): StoredSuggestionRow {
     ...(raw.reason_code === "material_too_large" || raw.reason_code === "material_capacity_full" ? { reason_code: raw.reason_code } : {}),
     evidence,
     input_digest: String(raw.input_digest ?? ""),
-    prompt_fingerprint: String(raw.prompt_fingerprint ?? ""),
     created_at: String(raw.created_at),
   };
 }
@@ -316,12 +312,12 @@ export class SessionsDecisionStore {
     return raw ? parseDecisionRow(raw) : null;
   }
 
-  previousAttribution(sessionKey: string): Pick<StoredAttributionDecision, "decision" | "project_id" | "basis"> | null {
+  previousAttribution(sessionKey: string): Pick<StoredAttributionDecision, "decision" | "project_id"> | null {
     const row = this.db.prepare(`
-      SELECT previous_decision AS decision, previous_project_id AS project_id, previous_basis AS basis
+      SELECT previous_decision AS decision, previous_project_id AS project_id
       FROM session_attributions WHERE session_key = ?
     `).get(sessionKey);
-    return (row as Pick<StoredAttributionDecision, "decision" | "project_id" | "basis"> | undefined) ?? null;
+    return (row as Pick<StoredAttributionDecision, "decision" | "project_id"> | undefined) ?? null;
   }
 
   allAttributionDecisions(): Map<string, StoredAttributionDecision> {
@@ -336,32 +332,30 @@ export class SessionsDecisionStore {
     session_key: string;
     decision: "project" | "leave_unfiled" | "clear";
     project_id: string | null;
-    basis: "user_chose" | "suggestion_accepted" | null;
     actor_id: string;
     decided_at: string;
   }): StoredAttributionDecision {
     const revision = (this.getAttributionDecision(input.session_key)?.revision ?? 0) + 1;
     this.db.prepare(`
-      INSERT INTO session_attributions (session_key, decision, project_id, basis, revision, decided_by, decided_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO session_attributions (session_key, decision, project_id, revision, decided_by, decided_at)
+      VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(session_key) DO UPDATE SET
         previous_decision = session_attributions.decision,
         previous_project_id = session_attributions.project_id,
-        previous_basis = session_attributions.basis,
-        decision = excluded.decision, project_id = excluded.project_id, basis = excluded.basis,
+        decision = excluded.decision, project_id = excluded.project_id,
         revision = excluded.revision, decided_by = excluded.decided_by, decided_at = excluded.decided_at
-    `).run(input.session_key, input.decision, input.project_id, input.basis, revision, input.actor_id, input.decided_at);
-    return { decision: input.decision, project_id: input.project_id, basis: input.basis, revision, decided_at: input.decided_at };
+    `).run(input.session_key, input.decision, input.project_id, revision, input.actor_id, input.decided_at);
+    return { decision: input.decision, project_id: input.project_id, revision, decided_at: input.decided_at };
   }
 
   getSuggestion(sessionKey: string): StoredSuggestionRow | undefined {
-    const raw = this.db.prepare("SELECT * FROM session_suggestions WHERE session_key = ?").get(sessionKey) as Record<string, unknown> | undefined;
+    const raw = this.db.prepare("SELECT * FROM session_filing_suggestions WHERE session_key = ?").get(sessionKey) as Record<string, unknown> | undefined;
     return raw ? parseSuggestionRow(raw) : undefined;
   }
 
   allSuggestions(): Map<string, StoredSuggestionRow> {
     const map = new Map<string, StoredSuggestionRow>();
-    for (const raw of this.db.prepare("SELECT * FROM session_suggestions").all() as Record<string, unknown>[]) {
+    for (const raw of this.db.prepare("SELECT * FROM session_filing_suggestions").all() as Record<string, unknown>[]) {
       const parsed = parseSuggestionRow(raw);
       map.set(parsed.session_key, parsed);
     }
@@ -370,29 +364,29 @@ export class SessionsDecisionStore {
 
   upsertSuggestion(row: StoredSuggestionRow): void {
     this.db.prepare(`
-      INSERT INTO session_suggestions (
-        session_key, status, project_id, alternatives, reason, reason_code, evidence, input_digest, prompt_fingerprint, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO session_filing_suggestions (
+        session_key, status, project_id, alternatives, reason, reason_code, evidence, input_digest, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(session_key) DO UPDATE SET
         status = excluded.status, project_id = excluded.project_id, alternatives = excluded.alternatives,
         reason = excluded.reason, reason_code = excluded.reason_code, evidence = excluded.evidence,
-        input_digest = excluded.input_digest, prompt_fingerprint = excluded.prompt_fingerprint, created_at = excluded.created_at
+        input_digest = excluded.input_digest, created_at = excluded.created_at
     `).run(
       row.session_key, row.status, row.project_id, JSON.stringify(row.alternatives), row.reason,
-      row.reason_code ?? null, JSON.stringify(row.evidence), row.input_digest, row.prompt_fingerprint, row.created_at,
+      row.reason_code ?? null, JSON.stringify(row.evidence), row.input_digest, row.created_at,
     );
   }
 
   aggregateProjectSessionGroups(): AggregatedProjectSessionGroup[] {
     const rows = this.db.prepare(`
       SELECT s.entry_id, s.location_key, s.directory_key, a.decision, a.project_id AS decision_project_id,
-        d.derived_state, d.derived_project_id, s.reported_project_id, COUNT(*) AS count
+        d.derived_project_id, s.reported_project_id, COUNT(*) AS count
       FROM external_sessions AS s
       LEFT JOIN session_attributions AS a ON a.session_key = s.session_key
-      LEFT JOIN session_directories AS d ON d.directory_key = s.directory_key
+      LEFT JOIN session_folders AS d ON d.directory_key = s.directory_key
       WHERE s.gone_at IS NULL AND s.subagent = 0
       GROUP BY s.entry_id, s.location_key, s.directory_key, a.decision, a.project_id,
-        d.derived_state, d.derived_project_id, s.reported_project_id
+        d.derived_project_id, s.reported_project_id
     `).all() as Record<string, unknown>[];
     return rows.map(raw => ({
       entry_id: String(raw.entry_id) as ExternalToolId,
@@ -400,7 +394,6 @@ export class SessionsDecisionStore {
       directory_key: typeof raw.directory_key === "string" ? raw.directory_key : null,
       decision: typeof raw.decision === "string" ? raw.decision : null,
       decision_project_id: typeof raw.decision_project_id === "string" ? raw.decision_project_id : null,
-      derived_state: typeof raw.derived_state === "string" ? raw.derived_state : null,
       derived_project_id: typeof raw.derived_project_id === "string" ? raw.derived_project_id : null,
       reported_project_id: typeof raw.reported_project_id === "string" ? raw.reported_project_id : null,
       count: Number(raw.count),

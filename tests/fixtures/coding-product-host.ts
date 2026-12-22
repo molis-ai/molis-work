@@ -33,6 +33,8 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
    * so `respond` and `requests` see only the rounds' own calls. Off for tests that script the extraction themselves.
    */
   memoryExtractAside?: boolean;
+  /** Where the sessions of other tools are, and the tools themselves. */
+  sessions?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["sessions"];
 } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "coding-product-"))), directory = join(home, "work");
   const previousBackend = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
@@ -83,7 +85,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   }); } finally { database.close(); }
   const open = async () => {
   const host: MolisWorkLocalHost = new MolisWorkLocalHost({ homeDirectory: home,
-    ...(options.pluginFixtures ? { pluginFixtures: options.pluginFixtures } : {}),
+    ...(options.pluginFixtures ? { pluginFixtures: options.pluginFixtures } : {}), ...(options.sessions ? { sessions: options.sessions } : {}),
     workspacesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)),
     workspaceFor: projectId => withCatalog({ homeDirectory: home }, catalog => workspaceRefFor(catalog, projectId)),
     directoriesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.projectDirectories(projectId)),

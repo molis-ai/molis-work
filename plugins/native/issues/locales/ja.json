@@ -96,7 +96,7 @@
     "issues.resume.dismiss": "今はしない",
     "issues.shots.actual-size": "元のサイズ",
     "issues.shots.close": "閉じる",
-    "issues.shots.counted": "スクリーンショット {count} / 6 枚",
+    "issues.shots.counted": "スクリーンショット {count} 枚",
     "issues.shots.draft-unsaved": "スクリーンショットの下書きをこの端末に保存できませんでした。ページを離れる前にもう一度お試しください。",
     "issues.shots.fit": "ウィンドウに合わせる",
     "issues.shots.max-bytes": "スクリーンショットの合計は 8 MiB 以内にしてください",

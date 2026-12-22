@@ -97,6 +97,8 @@ export function knowledgeCutPieces(index: Pick<SearchIndexPort, "catalog">, proj
 /** What the model is given for one piece: its title, its text (or each section's opening when it is long) and the section anchors. */
 export interface KnowledgeDraftInput {
   title: string; summary: string; text: string; sections: Array<{ anchor: string; title: string; offset?: number }>;
+  /** Total from this source revision when only a prefix of its anchors is shown. */
+  section_count?: number;
   material?: { id: string; delivery: "on-demand"; length: number; owner_truncated?: true };
 }
 interface DraftReader {
@@ -147,6 +149,7 @@ export interface KnowledgeOrganizerOptions {
 export const ORGANIZE_TEXT_CHARS = 12_000;
 /** Text shorter than this gets a card but no outline. */
 export const OUTLINE_MIN_CHARS = 2_000;
+const MAX_NOTES = 60;
 const MAX_SOURCE_CHANGED_RETRIES = 2;
 
 /** What a model wrote for a card, folded onto one line. */
@@ -194,15 +197,17 @@ export function cardSeen(card: KnowledgeCardRecord, piece: KnowledgePiece): Know
 /** Short pieces travel whole. A long piece has an initial preview and positions in the same revision for later reads. */
 export function draftInput(piece: KnowledgePiece): KnowledgeDraftInput {
   const outline = piece.content.length >= OUTLINE_MIN_CHARS ? outlineOf(piece.content) : [];
+  const sections = outline.slice(0, MAX_NOTES);
   const long = piece.content.length > ORGANIZE_TEXT_CHARS;
-  const sections = outline.length >= 2 ? outline.map(section => ({ anchor: section.anchor, title: section.title, ...(long ? { offset: section.start } : {}) })) : [];
+  const heads = sections.length >= 2 ? sections.map(section => ({ anchor: section.anchor, title: section.title, ...(long ? { offset: section.start } : {}) })) : [];
+  const sectionInfo = { sections: heads, ...(outline.length > sections.length ? { section_count: outline.length } : {}) };
   const material = long ? { material: { id: "source", delivery: "on-demand" as const, length: piece.content.length, ...(piece.content_truncated ? { owner_truncated: true as const } : {}) } } : {};
-  if (piece.content.length <= ORGANIZE_TEXT_CHARS || sections.length === 0) {
-    return { title: piece.title, summary: piece.summary, text: cutHead(piece.content, ORGANIZE_TEXT_CHARS), sections, ...material };
+  if (piece.content.length <= ORGANIZE_TEXT_CHARS || heads.length < 2) {
+    return { title: piece.title, summary: piece.summary, text: cutHead(piece.content, ORGANIZE_TEXT_CHARS), ...sectionInfo, ...material };
   }
-  const each = Math.max(200, Math.floor(ORGANIZE_TEXT_CHARS / outline.length));
-  const text = cutHead(outline.map(section => `[${section.anchor}] ${cutHead(piece.content.slice(section.start, section.start + section.own), each)}`).join("\n\n"), ORGANIZE_TEXT_CHARS);
-  return { title: piece.title, summary: piece.summary, text, sections, ...material };
+  const each = Math.max(200, Math.floor(ORGANIZE_TEXT_CHARS / sections.length));
+  const text = cutHead(sections.map(section => `[${section.anchor}] ${cutHead(piece.content.slice(section.start, section.start + section.own), each)}`).join("\n\n"), ORGANIZE_TEXT_CHARS);
+  return { title: piece.title, summary: piece.summary, text, ...sectionInfo, ...material };
 }
 
 /**

@@ -97,7 +97,13 @@
     "issues.resume.dismiss": "Not now",
     "issues.shots.actual-size": "Original size",
     "issues.shots.close": "Close",
-    "issues.shots.counted": "{count} / 6 screenshots",
+    "issues.shots.counted": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} screenshot",
+        "other": "{count} screenshots"
+      }
+    },
     "issues.shots.draft-unsaved": "Couldn’t save the screenshot draft locally. Try again before leaving this page.",
     "issues.shots.fit": "Fit to window",
     "issues.shots.max-bytes": "Screenshots can’t exceed 8 MiB in total",

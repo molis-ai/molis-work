@@ -91,7 +91,7 @@
     "issues.resume.dismiss": "先不用",
     "issues.shots.actual-size": "原始尺寸",
     "issues.shots.close": "关闭",
-    "issues.shots.counted": "{count} / 6 张截图",
+    "issues.shots.counted": "{count} 张截图",
     "issues.shots.draft-unsaved": "截图草稿没能保存在本机，请重试后再离开页面。",
     "issues.shots.fit": "适应窗口",
     "issues.shots.max-bytes": "截图合计不能超过 8 MiB",

@@ -77,7 +77,7 @@ test("K01-01 indexed cards organize and update with exact usage across successiv
   assert.equal(f.cards.get("a", { kind: "page", id: "p1" }), null, "deletion after FTS writes succeeds too");
 });
 
-test("K1: the organizer hands over every section anchor of a long outline", async t => {
+test("K1: the organizer distinguishes a partial set of section anchors from a complete outline", async t => {
   const f = await fixture(t);
   f.goals.clear();
   const chapters = Array.from({ length: 64 }, (_, i) => "# Chapter " + (i + 1) + "\n" + "abc ".repeat(64));
@@ -86,8 +86,8 @@ test("K1: the organizer hands over every section anchor of a long outline", asyn
   await f.indexAll();
   await f.organizer.kick("a");
   const sent = f.written.find(input => input.title === "完整章节")!;
-  assert.equal(sent.sections.length, chapters.length);
-  assert.equal(sent.sections.at(-1)?.title, "Chapter 64");
+  assert.equal(sent.section_count, chapters.length);
+  assert.equal(sent.sections.at(-1)?.anchor, "h60");
   assert.equal(sent.material?.length, body.length);
   assert.equal(card(f, "p1").state, "ready");
 });

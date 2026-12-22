@@ -125,7 +125,7 @@ async function readBriefSources(directory: BriefDirectory, views: readonly Actio
 /** What the brief actions need of the project half's start: its store, one transaction per write, the caller's directory, the clock. */
 export interface BriefPorts {
   read<T>(run: (store: BriefStore) => T): T;
-  write<T>(caller: ActionExecutionContext, run: (store: BriefStore) => T): Promise<T>;
+  write<T>(run: (store: BriefStore) => T): Promise<T>;
   /** The directory as the running action's caller; absent when the installation does not hold `actions:delegate`. */
   directory(): BriefDirectory;
   invalidate(brief: BriefRecord, change: "version" | "proposal" | "pin"): void;
@@ -136,8 +136,8 @@ export interface BriefPorts {
 const digest = (value: unknown) => createHash("sha256").update(canonicalJsonText(value, "null")).digest("hex");
 const savedView = (store: BriefStore, brief: BriefRecord): BriefSaved => ({ brief, version: store.version(brief), proposal: store.proposal(brief.brief_id) });
 const targetBrief = (store: BriefStore, briefId: string | undefined) => briefId ? store.get(briefId) : store.home();
-async function writeBrief(ports: BriefPorts, caller: ActionExecutionContext, update: (store: BriefStore) => { result: BriefSaved; change?: "version" | "proposal" }): Promise<BriefSaved> {
-  const { result, change } = await ports.write(caller, update);
+async function writeBrief(ports: BriefPorts, update: (store: BriefStore) => { result: BriefSaved; change?: "version" | "proposal" }): Promise<BriefSaved> {
+  const { result, change } = await ports.write(update);
   if (change) ports.invalidate(result.brief, change);
   return result;
 }
@@ -324,7 +324,7 @@ async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExec
   const sources = withTurns(await readBriefSources(directory, views, before.current?.sources ?? [], at, caller.execution_signal ?? caller.signal!), drafted.attention, before.current?.sources ?? []);
   const named = input.task ? isReadable(await readBriefSubjects(directory, views, [input.task]), input.task) : false;
   const body: BriefBody = { sources, ...drafted }, made = producedBy(caller, input.task, named);
-  return writeBrief(ports, caller, store => {
+  return writeBrief(ports, store => {
     const again = store.answered<BriefSaved>(caller.actor_id, input.request_id, hash);
     if (again) return { result: again };
     // The draft lands on the brief as it is now: a sentence the person changed meanwhile is measured here, in the write, so it goes to a
@@ -374,7 +374,7 @@ async function refreshBrief(ports: BriefPorts, { brief_id, task }: RefreshInput,
   };
   if (before.brief && current && !compareBriefBodies(current, bodyOf(current)).length) return { brief: before.brief, version: await shown(current), changed: false, changes: [] };
   const made = producedBy(caller, task, task ? isReadable(reads, task) : false);
-  const stored = await ports.write(caller, store => {
+  const stored = await ports.write(store => {
     const existing = targetBrief(store, brief_id), latest = existing && store.version(existing), body = bodyOf(latest);
     if (existing && latest && !compareBriefBodies(latest, body).length) return { brief: existing, version: latest, changed: false };
     const brief = store.append(existing ?? store.create({ brief_id: ports.newId("brief"), scope: "home", title: "" }, at), existing?.revision ?? 1, body, made, at);
@@ -388,7 +388,7 @@ async function refreshBrief(ports: BriefPorts, { brief_id, task }: RefreshInput,
 
 function editBrief(ports: BriefPorts, { brief_id, claim_id, text }: EditInput, caller: ActionExecutionContext): Promise<BriefSaved> {
   if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "Editing a brief requires a direct human caller", { text_key: "work-brief.error.edit-person-only" });
-  return writeBrief(ports, caller, store => {
+  return writeBrief(ports, store => {
     const brief = store.get(brief_id), at = ports.now();
     // The change lands on the current version: a sentence a refresh or a draft took out meanwhile comes back as the person's own words.
     const current = store.version(brief) ?? emptyBriefBody();
@@ -409,7 +409,7 @@ function editBrief(ports: BriefPorts, { brief_id, claim_id, text }: EditInput, c
 
 function resolveBrief(ports: BriefPorts, { brief_id, proposal_id, discard, choices }: ResolveInput, caller: ActionExecutionContext): Promise<BriefSaved> {
   if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "Resolving a brief proposal requires a direct human caller", { text_key: "work-brief.error.proposal-person-only" });
-  return writeBrief(ports, caller, store => {
+  return writeBrief(ports, store => {
     const brief = store.get(brief_id), proposal = store.proposal(brief_id), at = ports.now();
     if (!proposal || proposal.proposal_id !== proposal_id) throw workBriefErrors.not_found("Brief proposal not found", { key: "work-brief.error.proposal-not-found" }, { proposal_id });
     // Every change of the person since the draft is in `conflicts` (an edit re-measures the proposal); one that is not would be lost, so it is refused.
@@ -533,7 +533,7 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       if (actionCardRunInFlight(key)) throw refuseDealt(option_id, "running");
       return trackActionCardRun(key, async () => {
         // The claim: one run per option. A second click while this one runs meets `running` and stops.
-        await write(caller, store => {
+        await write(store => {
           const now = store.marks(brief_id).find(entry => entry.option_id === option_id);
           if (now && now.state !== "later" && now.state !== "failed") throw refuseDealt(option_id, now.state === "running" ? "unknown" : now.state);
           store.mark(brief_id, { option_id, state: "running", card: start, actor_id: caller.actor_id, at: ports.now() });
@@ -559,19 +559,19 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         } catch (error) {
           // Refused before anything ran: the option is free again (only while still active). Once invoked or aborted, write nothing more (C-09).
           const aborted = Boolean(caller.signal?.aborted || caller.execution_signal?.aborted);
-          if (!invoked && !aborted) await write(caller, store => store.mark(brief_id, { option_id, state: null })).catch(() => undefined);
+          if (!invoked && !aborted) await write(store => store.mark(brief_id, { option_id, state: null })).catch(() => undefined);
           throw error;
         }
         const result: NextMark = { option_id, state: stateOf(card), card, actor_id: caller.actor_id, at: ports.now() };
         // `unknown` is a read-time state, not a stored one: keep the `running` claim until the person clears it after checking at the owner's.
-        if (result.state !== "unknown") await write(caller, store => store.mark(brief_id, result));
+        if (result.state !== "unknown") await write(store => store.mark(brief_id, result));
         if (card.status === "stale") throw workBriefErrors.option_stale("Prepared brief step is stale", staleStepText(card, invoked), { option_id });
         return { brief_id, mark: result };
       });
     }),
     bindActionHandler(workBriefActions.setNext, ({ brief_id, option_id, state }, caller) => {
       if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "Marking a brief step requires a direct human caller", { text_key: "work-brief.error.step-person-only" });
-      return write(caller, store => {
+      return write(store => {
         const brief = store.get(brief_id);
         const mark = settledMarks(brief_id, store.marks(brief_id)).find(entry => entry.option_id === option_id);
         const clearingUnknown = state === null && mark?.state === "unknown";
@@ -657,8 +657,8 @@ export function createFixHandlers(ports: BriefPorts, versions: PluginFixedVersio
       snapshot: id => read(id).then(({ json }) => json),
       sourceRevision: value => value.edition_id,
       preview: value => ({ media_type: "text/markdown", text: markdownOf(value) }),
-      async save(value, caller, copyId) {
-        const saved = await ports.write(caller, store => {
+      async save(value, _caller, copyId) {
+        const saved = await ports.write(store => {
           const prior = store.find(copyId);
           if (prior) return { brief: prior, created: false };
           const at = ports.now();

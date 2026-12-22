@@ -73,7 +73,7 @@ export function createTodoNudgeHandlers(ports: Pick<TodoStores, "read" | "write"
       const { subject, letter } = reply.value as InferActionInput<typeof LETTER_SCHEMA>;
       return { subject: subject.replace(/\s+/gu, " ").trim(), letter: letter.trim() };
     }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
-    bindActionHandler(todoNudgeActions.record, (input, caller) => ports.write(caller, store => {
+    bindActionHandler(todoNudgeActions.record, (input, caller) => ports.write(store => {
       // The letter has gone out by now: what was finished or deleted meanwhile must not keep the rest from being written down.
       const ids = input.ids.filter(itemId => stillWaits(store.find(itemId)));
       return store.nudged(ids, { follow_up_on: input.follow_up_on, address: input.address }, ports.access(caller));

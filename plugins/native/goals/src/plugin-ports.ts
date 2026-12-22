@@ -252,7 +252,7 @@ export function goalsAcceptanceWiring(deps: {
     read: body => sqlite.read(database, body, database.journal ?? null),
     write: async (caller, body) => {
       let hung: typeof hanging = [];
-      const result = await database.transaction(() => caller.beforeEffect(), transaction => sqlite.write(transaction, () => {
+      const result = await database.transaction(transaction => sqlite.write(transaction, () => {
         hanging.length = 0;
         try {
           const value = body();

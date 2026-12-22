@@ -228,12 +228,12 @@ async function writeJobs<T>(
   apply: (store: ImagesStore) => T,
 ): Promise<T> {
   const changedJobs: string[] = [];
-  const result = await options.database.transaction(() => control.beforeEffect(), transaction => {
+  const result = await options.database.transaction(transaction => {
     assertOpen(isClosed());
     control.signal?.throwIfAborted();
     requireSynchronous(control.assert_authority_current?.());
     return apply(new ImagesStore(transaction, options.projectId, options.syncClient, changedJobs));
-  });
+  }, { before: () => control.beforeEffect() });
   invalidateJobs(options.ui, isClosed(), changedJobs, control);
   return result;
 }

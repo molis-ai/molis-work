@@ -1125,7 +1125,7 @@ test("a plugin's database transaction runs its synchronous body in the worker, o
   const { client, writer, grants, count } = await database();
   const { definition } = await load(`export default {
     async write(db) {
-      return db.transaction(async () => {}, tx => {
+      return db.transaction(tx => {
         tx.run("INSERT INTO notes (body) VALUES (?)", ["kept"]);
         const undone = tx.savepoint(() => { tx.run("INSERT INTO notes (body) VALUES (?)", ["undone"]); return { keep: false, value: "undone" }; });
         tx.savepoint(() => { tx.run("INSERT INTO notes (body) VALUES (?)", ["also kept"]); return { keep: true, value: 0 }; });
@@ -1133,8 +1133,8 @@ test("a plugin's database transaction runs its synchronous body in the worker, o
       });
     },
     read(db) { return db.get("SELECT count(*) AS n FROM notes").n; },
-    async throws(db) { return db.transaction(async () => {}, tx => { tx.run("INSERT INTO notes (body) VALUES ('x')"); throw new Error("body failed"); }); },
-    async later(db) { return db.transaction(async () => {}, async tx => { tx.run("INSERT INTO notes (body) VALUES ('x')"); }); },
+    async throws(db) { return db.transaction(tx => { tx.run("INSERT INTO notes (body) VALUES ('x')"); throw new Error("body failed"); }); },
+    async later(db) { return db.transaction(async tx => { tx.run("INSERT INTO notes (body) VALUES ('x')"); }); },
   };`);
   assert.deepEqual(await definition.write(client), { undone: "undone", inside: ["kept", "also kept"] });
   assert.equal(count(), 2);
@@ -1150,7 +1150,7 @@ test("SEC: C-09 a grant taken back during a plugin's transaction in the worker w
   const { client, writer, grants, count } = await database();
   const { definition } = await load(`export default {
     async write(db, revoke) {
-      return db.transaction(async () => {}, tx => {
+      return db.transaction(tx => {
         tx.run("INSERT INTO notes (body) VALUES ('first')");
         revoke();
         tx.run("INSERT INTO notes (body) VALUES ('second')");
@@ -1165,10 +1165,10 @@ test("SEC: C-09 a grant taken back during a plugin's transaction in the worker w
 test("SEC: a plugin's transaction handle kept past its commit is refused, and a worker ending inside its transaction rolls it back", async () => {
   const { client, writer, count } = await database();
   const { plugin, definition } = await load(`let kept; export default {
-    async write(db) { await db.transaction(async () => {}, tx => { kept = tx; tx.run("INSERT INTO notes (body) VALUES ('one')"); }); },
+    async write(db) { await db.transaction(tx => { kept = tx; tx.run("INSERT INTO notes (body) VALUES ('one')"); }); },
     useKept() { try { kept.run("INSERT INTO notes (body) VALUES ('two')"); return "used"; } catch (error) { return error.code; } },
     async crash(db) {
-      return db.transaction(async () => {}, tx => { tx.run("INSERT INTO notes (body) VALUES ('lost')"); process.exit(1); });
+      return db.transaction(tx => { tx.run("INSERT INTO notes (body) VALUES ('lost')"); process.exit(1); });
     },
   };`);
   await definition.write(client);
@@ -1188,7 +1188,7 @@ test("a plugin that committed its transaction and then waits past the silence bo
     const { client, writer, count } = await database();
     const { plugin, definition } = await load(`export default {
       async write(db) {
-        await db.transaction(async () => {}, tx => {
+        await db.transaction(tx => {
           tx.run("INSERT INTO notes (body) VALUES ('kept')");
         });
         // What a concurrent action does after its commit: wait on a model or an outside service, longer than the silence bound.
@@ -1206,7 +1206,7 @@ test("a plugin that committed its transaction and then waits past the silence bo
 test("SEC: C-09 a plugin whose transaction body never returns is stopped, its transaction rolled back, and the Host and other plugins go on", async () => {
   const { client, writer, count } = await database();
   const { plugin, definition } = await load(`export default {
-    async write(db) { return db.transaction(async () => {}, tx => { tx.run("INSERT INTO notes (body) VALUES ('lost')"); for (;;) {} }); },
+    async write(db) { return db.transaction(tx => { tx.run("INSERT INTO notes (body) VALUES ('lost')"); for (;;) {} }); },
   };`);
   const started = Date.now();
   await assert.rejects(async () => definition.write(client), (error: unknown) => error instanceof ActionError && error.code === "extension_host.not_answering");
@@ -1225,7 +1225,7 @@ test("SEC: C-12 the Host's own write waits for a plugin's open transaction, and 
   const { client, writer, count } = await database();
   const { definition } = await load(`export default {
     async write(db, opened) {
-      return db.transaction(async () => {}, tx => {
+      return db.transaction(tx => {
         tx.run("INSERT INTO notes (body) VALUES ('plugin')");
         opened();
         ${busy(300)}
@@ -1250,7 +1250,7 @@ test("SEC: C-12 two plugins' transactions never interleave: one's statements nev
   const { client, writer } = await database();
   const first = await load(`export default {
     async write(db, opened) {
-      return db.transaction(async () => {}, tx => {
+      return db.transaction(tx => {
         tx.run("INSERT INTO notes (body) VALUES ('first one')");
         opened();
         ${busy(300)}
@@ -1261,7 +1261,7 @@ test("SEC: C-12 two plugins' transactions never interleave: one's statements nev
   };`);
   const second = await load(`export default {
     async write(db) {
-      return db.transaction(async () => {}, tx => {
+      return db.transaction(tx => {
         const seen = tx.all("SELECT body FROM notes ORDER BY id").map(row => row.body);
         tx.run("INSERT INTO notes (body) VALUES ('second')");
         return seen;
@@ -1314,7 +1314,7 @@ test("SEC: transaction handles resolve to the exact live Host handle inside the 
   const { definition } = await load(`export default {
     async useTx(db, join) {
       let kept;
-      const inside = await db.transaction(async () => {}, tx => {
+      const inside = await db.transaction(tx => {
         kept = tx;
         tx.run("INSERT INTO notes (body) VALUES ('handle-test')");
         return join(tx);
@@ -1453,7 +1453,7 @@ test("SEC: servicesUntilStopped preserves ExtensionHost database write-halves an
 
   const { definition } = await load(`export default {
     async commitWithJoin(database, join) {
-      return await database.transaction(async () => {}, tx => {
+      return await database.transaction(tx => {
         tx.run("INSERT INTO notes (body) VALUES ('guarded-tx')");
         return join(tx);
       });
@@ -1480,7 +1480,7 @@ test("SEC: async work started inside a synchronous transaction callback inherits
     async admitAndFlush(db, afterTx) {
       let pending;
       let leakedTx;
-      await db.transaction(async () => {}, tx => {
+      await db.transaction(tx => {
         leakedTx = tx;
         tx.run("INSERT INTO notes (body) VALUES ('tx-parent')");
         pending = Promise.resolve().then(() => {

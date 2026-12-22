@@ -608,7 +608,7 @@ test("S-task-grant-subjects a reader can report only to its own installation for
     const storage = context.services!.storage!;
     storage.set("round-result", "reported");
     const database = context.services!.database!;
-    await database.transaction(caller.beforeEffect, tx => { tx.run("INSERT INTO round_reports (note) VALUES (?)", ["reported"]); });
+    await database.transaction(tx => { tx.run("INSERT INTO round_reports (note) VALUES (?)", ["reported"]); });
     return { saved: storage.get("round-result"), notes: database.all("SELECT note FROM round_reports").map(row => row.note) };
   });
   const a = await w.open("Reported round");

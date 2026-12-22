@@ -38,8 +38,8 @@ test("S-49 UPP-37 partition overviewRows writes are atomic with the transaction,
     try { return db.prepare(`SELECT kind, row_id, state FROM ${OVERVIEW_TABLE} ORDER BY kind, row_id`).all().map(row => ({ ...(row as object) })) as Array<{ kind: string; row_id: string; state: string | null }>; }
     finally { db.close(); }
   };
-  const write = (body: (rows: ReturnType<typeof overviewRows>, tx: Parameters<Parameters<typeof library.transaction>[1]>[0]) => void) =>
-    library.transaction(async () => {}, tx => body(overviewRows(tx), tx));
+  const write = (body: (rows: ReturnType<typeof overviewRows>, tx: Parameters<Parameters<typeof library.transaction>[0]>[0]) => void) =>
+    library.transaction(tx => body(overviewRows(tx), tx));
 
   await write(rows => rows.upsert("background_task", ROW));
   assert.deepEqual(ownRows(), [{ kind: "background_task", row_id: "s1", state: "running" }]);
@@ -59,10 +59,10 @@ test("S-49 UPP-37 partition overviewRows writes are atomic with the transaction,
   assert.deepEqual(ownRows(), [{ kind: "background_task", row_id: "s1", state: "running" }]);
 
   // The transaction handle exposes no Host hooks, and platform tables are refused by the SQLite owner boundary.
-  await library.transaction(async () => {}, tx => {
+  await library.transaction(tx => {
     for (const hook of ["beforeCommit", "afterCommit"]) assert.ok(!(hook in tx), `the plugin's handle has no ${hook}`);
   });
-  await assert.rejects(library.transaction(async () => {}, tx => { tx.run("DELETE FROM molis_storage_space"); }),
+  await assert.rejects(library.transaction(tx => { tx.run("DELETE FROM molis_storage_space"); }),
     (error: Error & { code?: string }) => {
       assert.equal(error.code, "ERR_SQLITE_ERROR");
       assert.match(error.message, /not authorized|is prohibited/u);

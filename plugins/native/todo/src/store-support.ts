@@ -271,16 +271,17 @@ export type RecordChange = (subject: ActionSubject, topics: readonly InvalidateT
 /** A batch may write several items, add a backlink, or only decide a suggestion. Notify once, after its transaction commits. */
 export function notifyingWrites(stores: TodoStores, ui?: Pick<PluginUiClient, "invalidate">, declared: readonly InvalidateTopic[] = []): TodoStores["write"] {
   if (!ui) return stores.write;
-  return async (caller, run) => {
+  return async run => {
     const topics = new Set<InvalidateTopic>();
     const subjects = new Map<string, ActionSubject>();
-    const result = await stores.write(caller, store => run(store.recordingChanges((subject, affected) => {
+    const result = await stores.write(store => run(store.recordingChanges((subject, affected) => {
       const pending = subject.kind === TODO_SUBJECT_KIND ? affected.filter(topic => !declared.includes(topic)) : affected;
       if (!pending.length) return;
       subjects.set(JSON.stringify([subject.kind, subject.id]), subject);
       for (const topic of pending) topics.add(topic);
     })));
-    if (subjects.size && !caller.signal?.aborted) ui.invalidate({ topics: [...topics], subjects: [...subjects.values()] });
+    // Once the caller's access has ended the Host refuses the notice, and the committed write and its result stand.
+    if (subjects.size) try { ui.invalidate({ topics: [...topics], subjects: [...subjects.values()] }); } catch { /* No notice for a caller whose access ended. */ }
     return result;
   };
 }

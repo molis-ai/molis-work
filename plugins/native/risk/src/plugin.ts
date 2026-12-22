@@ -25,7 +25,7 @@ export function createRiskPlugin(): PluginDefinition {
     const read: RiskActionPorts["read"] = run => run(reader);
     const ports: RiskActionPorts = {
       read,
-      write: (caller, run) => database.transaction(() => caller.beforeEffect(), tx => run(new RiskStore(tx), tx)),
+      write: run => database.transaction(tx => run(new RiskStore(tx), tx)),
       readSubject: async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context,
       schedule: (reference, input) => directory.invoke(reference, input),
       now: () => new Date().toISOString(),
@@ -40,7 +40,7 @@ export function createRiskPlugin(): PluginDefinition {
       },
       preview: risk => ({ media_type: "text/plain", text: [risk.title, risk.statement, risk.status,
         risk.impact, risk.likelihood, risk.owner_name, risk.treatment, ...risk.notes].filter(Boolean).join("\n") }),
-      save: (snapshot, caller, copyId) => ports.write(caller, (store, tx) => {
+      save: (snapshot, caller, copyId) => ports.write((store, tx) => {
         const id = `risk-${copyId}`;
         let risk = store.find(id, tx);
         if (!risk) {

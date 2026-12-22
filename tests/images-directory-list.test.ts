@@ -16,7 +16,7 @@ test("the directory opens jobs newest first and marks only a live generation as 
     get background() { return assert.fail("listing must not start a job"); },
   });
   t.after(() => { service.close(); database.close(); });
-  await database.transaction(async () => {}, tx => {
+  await database.transaction(tx => {
     const store = new ImagesStore(tx, projectId);
     const job = { project_id: projectId, connection_id: "c", connection_name: "Studio", api_format: "openai-images", model: "m",
       size: "", aspect_ratio: "", status: "running", images: [], error: "", finished_at: null } satisfies Partial<ImageJob>;

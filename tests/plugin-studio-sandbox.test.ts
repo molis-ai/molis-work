@@ -38,7 +38,7 @@ export default {
     const db = context.services.database;
     return { views: [], actions: [
       { capability_id: "notes.add", version: 1, async handle(caller: any, input: any) {
-        await db.transaction(caller.beforeEffect, (tx: any) => tx.run("INSERT INTO notes (text) VALUES (?)", [input.text]));
+        await db.transaction((tx: any) => tx.run("INSERT INTO notes (text) VALUES (?)", [input.text]));
         context.services.ui.invalidate({ topics: ["home"], reason: "note added" });
         return { added: input.text };
       } },

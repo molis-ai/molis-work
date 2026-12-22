@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, collectPagesSync, finishMappedPage, isRecord, mergeUnseenItems, pageWindow, sha256Json, spreadsheetCell, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { sameCarriedRecord, type ActionExecutionContext, type WorkflowAppendColumn, type WorkflowAppendInput, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sameCarriedRecord, type WorkflowAppendColumn, type WorkflowAppendInput, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   DatasetColumn,
   DatasetColumnInput,
@@ -72,7 +72,7 @@ export interface DatasetSql {
 /** Where the actions read and write: reads run on their own; a write waits for the call's authority and is one transaction. */
 export interface DatasetStores {
   read<T>(run: (store: DatasetStore) => T): T;
-  write<T>(caller: ActionExecutionContext, run: (store: DatasetStore) => T): Promise<T>;
+  write<T>(run: (store: DatasetStore) => T): Promise<T>;
 }
 
 /** One partition's tables: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */

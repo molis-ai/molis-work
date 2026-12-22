@@ -570,3 +570,115 @@ test("stopping the only background child leaves the Coding conversation usable",
   await t.waitFor(() => web.post(path + "/runs", { task: "Please check the docs instead", ...start }), { timeout: 20_000 });
   await t.waitFor(async () => assert.equal((await adapter.readSession({ runtime_id: "prologue", session_id: ref.session_id })).runs.length, 3), { timeout: 20_000 });
 });
+
+// The person stops the reply, not the work it handed out: a running and a queued sub-task go on, their results come back to the same
+// conversation, and stopping them all is a separate step that starts nothing.
+for (const then of ["wait", "message", "no-step", "stop-subtasks", "second-step", "stop-both-steps"] as const) test("stopping a Coding reply leaves its background sub-tasks going, then " + then, { timeout: 120_000 }, async t => {
+  const plugin = builtinPluginUuid("coding");
+  const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git"), plugin], pluginManifests: [codingManifest], host: { completeText: undefined } });
+  const { web } = await serveTestHost(t, { home: f.home, host: f.host });
+  const held = { FIRST_PART: Promise.withResolvers<void>(), SECOND_PART: Promise.withResolvers<void>(), LATER_PART: Promise.withResolvers<void>() }, writing = Promise.withResolvers<void>(), aside = Promise.withResolvers<void>();
+  t.after(() => { for (const part of Object.values(held)) part.resolve(); writing.resolve(); aside.resolve(); });
+  const started: string[] = [], told: string[] = [];
+  // Handed out without an open step, nothing waits for them: the person's next message brings what came back.
+  let step = then === "no-step" ? 1 : 0, later = 0, replying = false;
+  const bothSteps = then === "second-step" || then === "stop-both-steps";
+  await recordingTextModel(t, f.home, async body => {
+    const user = JSON.stringify(body.messages.filter(one => one.role === "user")), all = JSON.stringify(body.messages);
+    const tools = (body.tools as Array<{ name: string }> | undefined)?.map(tool => tool.name) ?? [];
+    if (!tools.includes("delegate-work")) {
+      const part = (["FIRST_PART", "SECOND_PART", "LATER_PART"] as const).find(name => user.includes(name));
+      if (!part) return "Check the module";
+      started.push(part);
+      await held[part].promise;
+      return part + " is done.";
+    }
+    step++;
+    if (step === 1) return reply({ name: "board-open", input: { id: "module-check", title: "Module check", onFailure: "block-for-human" } });
+    if (step <= 3) return reply({ name: "delegate-work", input: { subagent: { character: JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0],
+      tools: ["read"], instruction: step === 2 ? "FIRST_PART" : "SECOND_PART", background: true, idempotencyKey: "part-" + step } } });
+    if (step === 4) return (async function* () { replying = true; yield "I handed out both parts and"; await writing.promise; yield " will report."; })();
+    // The person's own round hands out a part too, under a step of its own: two waits stand side by side.
+    if (bothSteps && later < 2) {
+      later++;
+      if (later === 1) return reply({ name: "board-open", input: { id: "docs-check", title: "Docs check", onFailure: "block-for-human" } });
+      return reply({ name: "delegate-work", input: { subagent: { character: JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0],
+        tools: ["read"], instruction: "LATER_PART", background: true, idempotencyKey: "later" } } });
+    }
+    told.push(all);
+    if (then === "message" && told.length === 1) await aside.promise;
+    return "Noted.";
+  }, f.withCatalog);
+  limit({ host: f.host }, 1);
+  await f.agent.ready;
+  const adapter = f.agent.agentHost.adapter("prologue"), base = "/projects/" + f.projectId + "/api/plugins/" + plugin;
+  const { session } = await web.post<{ session: { session_id: string } }>(base + "/sessions", {});
+  const path = base + "/sessions/" + session.session_id;
+  const start = { workspace_id: f.workspaceId, intent: "collaborate", provider_id: "local-only", model_id: "fixture-model" };
+  const { run: { ref } } = await web.post<{ run: { ref: AgentRunRef } }>(path + "/runs", { task: "Check the module in two parts", ...start });
+  const rounds = async () => (await adapter.readSession({ runtime_id: "prologue", session_id: ref.session_id })).runs;
+  const parts = () => adapter.subagents!.list(ref);
+  const queued = async () => (await web.get<{ session: { queued: { wait_id: string; waiting_for: string; note?: string } | null } }>(path)).session.queued;
+  await t.waitFor(async () => { assert.ok(replying); assert.deepEqual(started, ["FIRST_PART"]); assert.equal((await parts()).length, 2); }, { timeout: 40_000 });
+
+  assert.deepEqual(await web.post(path + "/control", { kind: "stop", run_id: ref.run_id }), { accepted: true });
+  await t.waitFor(async () => assert.equal((await adapter.read(ref)).phase, "stopped"), { timeout: 10_000 });
+  assert.deepEqual((await parts()).map(part => [part.state, Boolean(part.queued)]), [["running", false], ["running", true]], "neither part was stopped with the reply");
+  await t.waitFor(async () => assert.equal((await queued())?.waiting_for, then === "no-step" ? undefined : "subtasks"), { timeout: 10_000 });
+  assert.equal((await queued())?.note, undefined);
+  const first = (await queued())?.wait_id;
+  if (then === "no-step") {
+    held.FIRST_PART.resolve(); held.SECOND_PART.resolve();
+    await t.waitFor(async () => assert.deepEqual((await parts()).map(part => part.state), ["completed", "completed"]), { timeout: 20_000 });
+    assert.equal((await rounds()).length, 1);
+  }
+
+  if (then === "stop-subtasks") {
+    const { wait_id } = (await queued())!;
+    assert.deepEqual(await web.post(path + "/queued", { action: "stop-subtasks", wait_id }), { stopped: 2 });
+    await t.waitFor(async () => assert.deepEqual((await parts()).map(part => part.state), ["cancelled", "cancelled"]), { timeout: 10_000 });
+    assert.equal(await queued(), null);
+    assert.deepEqual(started, ["FIRST_PART"], "the queued part never ran");
+    await t.waitFor(async () => assert.deepEqual((await adapter.conversationBoard!.read({ runtime_id: "prologue", session_id: ref.session_id })).tasks.filter(task => task.parent)
+      .map(task => task.state), ["held", "held"], "a stopped part's step is nobody's work under way"), { timeout: 10_000 });
+  }
+  if (then !== "wait") {
+    // Refused only while the round that just ended is still being filed (coding.server.busy).
+    await t.waitFor(() => web.post(path + "/runs", { task: "Please check the docs instead", ...start }), { timeout: 20_000 });
+    if (then === "message") {
+      // A part that ends while the person's own round is written comes back after it, never into a second round beside it.
+      await t.waitFor(() => assert.equal(told.length, 1), { timeout: 20_000 });
+      assert.ok(told[0]!.includes("Please check the docs instead"));
+      held.FIRST_PART.resolve();
+      await t.waitFor(async () => assert.equal((await parts())[0]!.state, "completed"), { timeout: 20_000 });
+      assert.equal((await rounds()).length, 2);
+      aside.resolve();
+    }
+    await t.waitFor(async () => assert.equal((await adapter.read((await rounds())[1]!)).phase, "completed"), { timeout: 20_000 });
+    if (then === "stop-subtasks") {
+      assert.equal((await rounds()).length, 2, "stopping the sub-tasks started no round of its own");
+      assert.equal(told.length, 1);
+      return;
+    }
+  }
+  if (then === "stop-both-steps") {
+    // The one a returning round is started for is read by its own id, whichever of the two the session shows.
+    const shown = (await queued())!.wait_id;
+    assert.notEqual(shown, first);
+    for (const id of [first, shown]) assert.equal((await adapter.collaboration!.read(f.projectId, ref.session_id, id))[0]!.wait?.wait_id, id);
+    assert.deepEqual(await web.post(path + "/queued", { action: "stop-subtasks" }), { stopped: 3 });
+    assert.equal(await queued(), null);
+    await t.waitFor(() => web.post(path + "/runs", { task: "And the changelog", ...start }), { timeout: 20_000 });
+    await t.waitFor(async () => assert.equal((await adapter.read((await rounds()).at(-1)!)).phase, "completed"), { timeout: 20_000 });
+    assert.equal((await rounds()).length, 3, "neither wait started a round");
+    assert.equal(told.length, 2);
+    return;
+  }
+  for (const part of Object.values(held)) part.resolve();
+  await t.waitFor(async () => {
+    assert.deepEqual((await parts()).map(part => part.state), ["completed", "completed"]);
+    for (const part of ["FIRST_PART", "SECOND_PART", ...(bothSteps ? ["LATER_PART"] : [])]) assert.ok(told.some(messages => messages.includes(part + " is done.")), part + " came back; waiting: " + JSON.stringify(await queued()));
+    assert.equal((await adapter.read((await rounds()).at(-1)!)).phase, "completed");
+    assert.equal(await queued(), null);
+  }, { timeout: 40_000 });
+});

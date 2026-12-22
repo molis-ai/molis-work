@@ -199,12 +199,13 @@ test("Cognia stops after a cancelled selection and checks authority before stori
     plugins: [{
     id, actions: [{ ...actions.query, provider: { provider_id: id, kind: "plugin", title: "Cognia" }, availability: { available: true } }],
     invoke: (reference, input, caller, runtime) => {
-      const handlers = createCogniaActionHandlers({ ...stores, fixedVersions: emptyFixedVersions, actions: runtime.actions, model: () => ai,
+      const handlers = createCogniaActionHandlers({ ...stores, write: run => stores.write(run, { before: async () => { throw new Error("grant revoked"); } }),
+        fixedVersions: emptyFixedVersions, actions: runtime.actions, model: () => ai,
         ai: () => ({ ...ai, signal: cancelled ? controller.signal : undefined }),
         scan: async () => assert.fail("question answering has no directory access"),
       });
       const query = handlers.find(item => item.capability_id === reference.capability_id)!;
-      return query.handle({ ...caller, beforeEffect: async () => { throw new Error("grant revoked"); } }, input);
+      return query.handle({ ...caller, beforeEffect: async () => {} }, input);
     },
   }],
   });
@@ -224,15 +225,14 @@ test("PR-41 / P0-31: Cognia rechecks reply.validateResult before writing drafts 
   const staleError = new ActionError("actions.configuration_changed", "model changed", { text_key: "common.error.conflict" });
   let stale = false;
 
-  // Draft synthesis rechecks validateResult inside stores.write before inserting.
+  // Draft synthesis rechecks validateResult inside stores.write, after the wait for the call, before inserting.
   await assert.rejects(
-    generateCogniaDraft(stores, { mode: "synthesize", material_ids: [source.id] }, {
+    generateCogniaDraft({ ...stores, write: run => stores.write(run, { before: async () => { stale = true; } }) }, { mode: "synthesize", material_ids: [source.id] }, {
       complete: async () => ({
         value: { title: "Draft", body: "Body [S1]", cited: ["S1"] },
         text: "",
         validateResult: () => { if (stale) throw staleError; },
       }),
-      beforeEffect: async () => { stale = true; },
     }),
     { code: "actions.configuration_changed" },
   );

@@ -5,7 +5,6 @@ import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import test, { after, type TestContext } from "node:test";
@@ -18,6 +17,7 @@ import { createMcpRuntimeContextHandlers } from "@molis-ai/molis-work-app-mcp";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, LocalProjectDatabase, ProjectDeletionService, createWebCatalogAccess, createMolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, type ProjectDeletionPorts } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { reserveLoopbackPort } from "../scripts/account-test-port.mjs";
 import { grantProjectTerminal, linkOutputFolder, projectTerminalProbe, startProjectTerminal, type ProjectTerminalProbe } from "./fixtures/project-terminal.js";
 
 /**
@@ -402,11 +402,6 @@ test("RAC-105-A-09: without a resident the forwarding MCP refuses deletion and p
 
 // ---- When the resident Host does not answer, and when its answer is a failure ---------------------------------------------
 
-const freePort = (): Promise<number> => new Promise((resolve, reject) => {
-  const probe = createServer();
-  probe.once("error", reject);
-  probe.listen(0, "127.0.0.1", () => { const { port } = probe.address() as { port: number }; probe.close(() => resolve(port)); });
-});
 /** What a Home keeps once a Host has run in it: the control token stays after the Host has stopped. */
 async function leaveTokenBehind(home: string): Promise<void> {
   await mkdir(join(home, "config"), { recursive: true });
@@ -423,7 +418,8 @@ test("RAC-105-A-09: a stopped Host's token does not permit the forwarding MCP to
   await localHost.withProject(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), () => undefined);
   // The normal state of a Home after Molis Work has run and stopped: the token file is there, nothing listens at the address.
   await leaveTokenBehind(home);
-  const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, runtimeHost(home), localHost, `http://127.0.0.1:${await freePort()}`);
+  const stopped = await reserveLoopbackPort(); await stopped.release();
+  const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, runtimeHost(home), localHost, stopped.origin);
   t.after(() => mcp.close());
 
   const deleted = await callTool(mcp, "molis_work_v1_project_delete", { project_id: project.project_id, delete_confirmed: true, idempotency_key: "mcp-stale-token" });

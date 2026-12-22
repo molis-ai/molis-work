@@ -42,7 +42,7 @@ const homeActions = () => {
 };
 const homeArrange = blocks => {
   const s=homePreview();
-  if(s.loading) return `<div class="fx wrap"><p role="status" aria-busy="true">${L("正在读取首页…","Loading home…","ホームを読み込んでいます…")}</p>${bt(L("模拟读取完成","Simulate success","読込完了を試す"),"homeEdit","loaded","s q",'id="hp-loaded"')}</div>`;
+  if(s.loading) return `<div class="fx wrap"><p role="status" aria-busy="true">${L("正在读取首页…","Loading home…","ホームを読み込んでいます…")}</p>${bt(L("模拟读取完成","Simulate success","読込完了を試す"),"homeEdit","loaded","s q",'id="hp-loaded" data-demo')}</div>`;
   if(s.error==="load") return `<p class="fx wrap" role="status">${L("首页没读到","Home couldn’t load","ホームを読み込めません")}${bt(L("重试","Retry","再試行"),"homeEdit","retry","s")}</p>`;
   if(s.error==="access") return `<p role="status" class="low">${L("已无权查看项目。","You no longer have project access.","このプロジェクトは閲覧できません。")}</p>`;
   const names=Object.keys(blocks);
@@ -178,7 +178,7 @@ function voiceControls() {
   const cancel = bt(L("丢弃","Discard","破棄"),"voiceCancel","","s q");
   if (v.phase === "failed") return `<span role="status" class="sm">${L("没转成，录音还在","Audio kept","変換失敗・録音あり")}</span>${bt(L("重试","Retry","再試行"),"voiceWait","","s")}${cancel}`;
   if (v.phase === "ready") return `<span class="sm" role="status" style="overflow-wrap:anywhere">${v.text}</span>${bt(L("插到光标处","Insert here","ここに挿入"),"voiceInsert","","s")}${cancel}`;
-  if (v.phase === "wait") return `<span class="sm" role="status">${L("转写中…","Transcribing…","文字起こし中…")}</span>${bt(L("取消","Cancel","中止"),"voiceCancel","","s")}${bt(L("模拟完成","Simulate result","成功を再現"),"voiceResult","ok","q s")}${bt(L("模拟失败","Simulate failure","失敗を再現"),"voiceResult","fail","q s")}`;
+  if (v.phase === "wait") return `<span class="sm" role="status">${L("转写中…","Transcribing…","文字起こし中…")}</span>${bt(L("取消","Cancel","中止"),"voiceCancel","","s")}${bt(L("模拟完成","Simulate result","成功を再現"),"voiceResult","ok","q s","data-demo")}${bt(L("模拟失败","Simulate failure","失敗を再現"),"voiceResult","fail","q s","data-demo")}`;
   return "";
 }
 POPS.mic = () => {
@@ -190,7 +190,7 @@ POPS.mic = () => {
     L("允许麦克风和语音识别后，离线也能转成文字。转完就删录音。","Allow the microphone and speech recognition for offline dictation. Audio is deleted after transcription.","マイクと音声認識を許可するとオフラインで使えます。変換後は録音を削除します。");
   const actions = remote ? bt(L("用本机","Use this Mac","このMacを使う"),"micStep","","s")+bt(L("使用此服务","Use service","サービスを使う"),"micok","remote","s p") :
     denied ? bt(L("继续打字","Keep typing","入力に戻る"),"voiceCancel","","s")+bt(L("已允许，再试","Retry after allowing","許可後に再試行"),"micStep","","p s") :
-    bt(L("开始听写","Dictate","音声入力"),"micok","local","s p")+bt(L("选其他服务","Other service","別のサービス"),"micStep","remote","s")+bt(L("模拟拒绝","Simulate denial","拒否を再現"),"micStep","denied","q s");
+    bt(L("开始听写","Dictate","音声入力"),"micok","local","s p")+bt(L("选其他服务","Other service","別のサービス"),"micStep","remote","s")+bt(L("模拟拒绝","Simulate denial","拒否を再現"),"micStep","denied","q s","data-demo");
   return {at:"#tl [data-a=rec]",w:328,right:1,h:`<div style="padding:12px"><div class="b">${title}</div><p class="low sm" style="margin:4px 0 12px">${info}</p><div class="fx wrap">${actions}</div></div>`};
 };
 A.micStep = v => { F().micStep = v; pops(); $("#pop button")?.focus(); };

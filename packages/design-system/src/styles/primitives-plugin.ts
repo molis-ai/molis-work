@@ -127,7 +127,7 @@ export const ON_DEMAND_HELP_PLUGIN_STYLES = `
   .mw-help-tip { gap: 10px; padding: 9px 12px; border-radius: var(--r-row); margin-bottom: 14px; > span:first-child svg { width: 15px; height: 15px; color: var(--accent); display: block; } @media (max-width: 600px) { flex-wrap: wrap; } }
   .mw-help-tip__text { flex: 1; min-width: 0; }
   .mw-help-tip__actions { gap: 8px; flex: none; }
-  .mw-btn.mw-help-auto-trigger { position: fixed; bottom: 12px; right: 14px; z-index: 20; background: color-mix(in srgb, var(--paper) 88%, transparent); backdrop-filter: blur(6px); }
+  .mw-btn.mw-help-auto-trigger { position: fixed; bottom: 36px; right: 14px; z-index: 20; background: color-mix(in srgb, var(--paper) 88%, transparent); backdrop-filter: blur(6px); }
   .mw-btn.mw-help-auto-trigger--top { bottom: auto; top: 10px; right: 14px; }
   @media (max-width: 760px) { .mw-btn.mw-help-auto-trigger { top: auto; bottom: 10px; right: 10px; } }
 `;
@@ -187,6 +187,11 @@ ${BUTTON_STYLES}
   .mw-input-group {
     &:hover:not(:focus-within) { border-color: var(--control-input); }
     svg { width: 14px; height: 14px; color: var(--muted); flex: none; }
+  }
+  /* Finding is quiet (decision 110 ⑦): a search field is a soft well and its edge comes with the focus. A field to fill in keeps its border. */
+  :is(.mw-input[type="search"]:not(.mw-input-group > *), .mw-input-group:has(> .mw-input[type="search"])):not(:focus, :focus-within) {
+    border-color: transparent; background-color: var(--control-fill); box-shadow: none;
+    &:hover { background-color: var(--control-fill-hover); }
   }
   :is(.mw-input-group, .mw-number):focus-within,
   .mw-input:focus-visible, .mw-textarea:focus-visible, .mw-select:focus-visible,

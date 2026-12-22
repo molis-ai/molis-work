@@ -16,6 +16,7 @@ import {
   type CodexThreadListResponse, type CodexThreadReadResponse, type SessionDirectoryEntry,
   type SessionPortFailureKind, type SessionsPorts,
 } from "@molis-ai/molis-work-service-sessions";
+import { endProgram, OWN_PROCESS_GROUP } from "@molis-ai/molis-work-host-base";
 import { PRODUCT_VERSION } from "./product-version.js";
 
 // ---- Session source failure mapping ----
@@ -255,12 +256,12 @@ async function callCodexAppServer<T>(
 ): Promise<T> {
   signal.throwIfAborted();
   return new Promise<T>((resolvePromise, rejectPromise) => {
-    const child = spawn(binary, ["app-server"], { stdio: ["pipe", "pipe", "ignore"], shell: false, cwd, env, windowsHide: true });
+    const child = spawn(binary, ["app-server"], { ...OWN_PROCESS_GROUP, stdio: ["pipe", "pipe", "ignore"], cwd, env });
     let settled = false, buffer = "", totalBytes = 0;
 
     const cleanup = () => {
       signal.removeEventListener("abort", onAbort);
-      try { child.kill("SIGTERM"); } catch { /* exited */ }
+      void endProgram(child);
     };
     const fail = (err: Error) => {
       if (settled) return;

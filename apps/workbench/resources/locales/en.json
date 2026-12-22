@@ -14422,7 +14422,7 @@
     "workbench.native-shelf.dropped-into": "Added to {place}",
     "workbench.native-shelf.drop-failed": "Couldn’t add it",
     "workbench.native-shelf.drop-left-on-shelf": "Not added to {place}. It’s on the Shelf",
-    "workbench.native-shelf.drop-left-count": "{count} not added. They’re on the Shelf.",
+    "workbench.native-shelf.drop-left-count": "{count} not added. Kept on the Shelf.",
     "workbench.native-shelf.drop-undo": "Undo",
     "workbench.native-shelf.web-page-not-file": "That’s a web page, not a file. Press {shortcut} to capture the page.",
     "workbench.package-install-card.artifact-reads": "Can read the bodies of these artifacts and process items: {types}",

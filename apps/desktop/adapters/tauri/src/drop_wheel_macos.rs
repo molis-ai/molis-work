@@ -1165,7 +1165,9 @@ fn read_cargo() -> Cargo {
             }
         }
         let cargo = read_board_cargo(&board);
-        *cache = Some((change, cargo.clone()));
+        // The count moves on before what is dragged is written, sooner than many files are: an early look finds nothing, and
+        // kept for the whole drag it would mean no wheel.
+        *cache = cargo.has_content().then(|| (change, cargo.clone()));
         cargo
     })
 }

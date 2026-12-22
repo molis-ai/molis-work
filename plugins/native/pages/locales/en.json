@@ -316,7 +316,7 @@
     "pages.error.import-format": "The format of {name} isn’t supported. Try exporting it as Markdown and importing it again.",
     "pages.error.import-no-content": "There’s no content in {name} that can be imported.",
     "pages.error.picture-refused": "{name} can’t go in a document. Pictures must be PNG, JPEG, GIF or WebP, up to about 1 MB.",
-    "pages.error.file-several": "{name} holds {count} documents. Use Import in Pages to choose.",
+    "pages.error.file-several": "{name} holds more than one document ({count}). Use Import in Pages to choose.",
     "pages.error.import-removed": "This batch was already imported. Documents deleted since then haven’t been recreated.",
     "pages.error.import-selection-empty": "Choose at least one document to import.",
     "pages.error.import-selection-missing": "A selected document isn’t in this batch. Preview the files and select again.",

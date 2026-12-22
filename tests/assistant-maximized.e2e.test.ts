@@ -668,6 +668,25 @@ test("WLN-43: the column opens by itself only for a conversation that came with 
   await click("[data-assistant-expand]");
   await waitFor("shown('[data-assistant-retract]')");
   assert.equal(await evaluate("shown('.assistant-side')"), false, "their choice holds for this conversation");
+  // Each conversation keeps its own choice.
+  const first = await evaluate<string>("one('[data-assistant-head]').dataset.about");
+  await click(".conversation-tools button:first-child");
+  await waitFor(started);
+  await click("[data-assistant-info-toggle]");
+  await waitFor("shown('.assistant-side')");
+  await click(`.assistant-directory [data-work-id="${first}"]`);
+  await waitFor(`one('[data-assistant-head]').dataset.about === '${first}' && !${started} && shown('[data-round]')`);
+  assert.equal(await evaluate("shown('.assistant-side')"), false);
+  // What waits for the person is marked on the key, and is there when the column opens.
+  await evaluate(`sample.memory_candidates = [{ candidate_id: "remember", version: 1, text: "周五验收", held: null }]; snapshot()`);
+  await waitFor("one(capsule).hasAttribute('data-attention')");
+  assert.notEqual(await evaluate("getComputedStyle(one('[data-assistant-info-toggle]'), '::after').content"), "none");
+  await click("[data-assistant-info-toggle]");
+  await waitFor("shown('.info-pane [data-assistant-block=attention]') && one('.info-pane [data-assistant-block=attention]').innerText.includes('周五验收')");
+  await shot(page, "attention");
+  await evaluate("sample.memory_candidates = []; snapshot()");
+  await click("[data-assistant-info-toggle]");
+  await waitFor("!shown('.assistant-side')");
   // Reading back is left alone when more arrives, whichever side opens or closes.
   const thread = "one('[data-assistant-thread]')";
   const say = (more: string) => evaluate(`(() => { const round = sample.rounds.at(-1), text = "把访谈原话逐条核对一遍。\\n\\n".repeat(60) + ${JSON.stringify(more)};
@@ -682,6 +701,28 @@ test("WLN-43: the column opens by itself only for a conversation that came with 
   await click("[data-directory-toggle]");
   await waitFor(aligned);
   assert.equal(await evaluate(`${thread}.scrollTop`), 400);
+});
+
+test("handing a long conversation on works with the column closed, and what was brought along is read before anything is said", { timeout: 90_000 }, async t => {
+  const page = await replayWork(t, "project");
+  if (!page) return;
+  const { evaluate, waitFor, click } = page;
+  await evaluate(talkHelpers);
+  await click("[data-assistant-expand]");
+  await waitFor("shown('[data-assistant-retract]') && !shown('.assistant-side')");
+  await evaluate(`(() => { const stream = molisWorkUiTransport;
+    window.molisWorkUiTransport = (input, init) => new URL(input, location.href).pathname.endsWith("/handoff")
+      ? Promise.resolve(Response.json({ revision: "one", busy: false, facts: [{ kind: "decision", text: "先改首次接入" }, { kind: "correction", text: "周五验收，不是周四" }] })) : stream(input, init); })()`);
+  await click(".assistant-handoff-end button");
+  await waitFor("shown('.assistant-side .assistant-handoff') && one('.assistant-side .assistant-handoff').contains(document.activeElement)");
+  await shot(page, "handoff");
+  await click(".assistant-side .assistant-handoff .assistant-folder-actions button:first-child");
+  await waitFor("!shown('.assistant-side') && document.activeElement === one('.assistant-handoff-end button')");
+  // The same empty conversation is a beginning without anything handed on, and something to read with it.
+  await evaluate("sample.rounds = []; sample.cards = []; sample.work.state = 'idle'; snapshot()");
+  await waitFor(`${started} && shown('.talk-greeting')`);
+  await evaluate("sample.handoff = [{ kind: 'correction', text: '周五验收，不是周四' }]; sample.handoff_checks = [{ title: '写入排期', state: 'pending' }]; snapshot()");
+  await waitFor(`!${started} && shown('.assistant-handoff-carried') && shown('.assistant-handoff-checks') && !shown('.talk-greeting')`);
 });
 
 test("WLN-45: in the space page, maximizing and restoring leave the floating sheet, the draft and the focus as they were", { timeout: 90_000 }, async t => {
@@ -710,6 +751,15 @@ test("WLN-45: in the space page, maximizing and restoring leave the floating she
   await click("[data-assistant-composer] textarea");
   for (const type of ["keyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, page.sessionId);
   await waitFor("shown('[data-assistant-expand]') && document.activeElement === one('[data-assistant-expand]')");
+  assert.deepEqual(await evaluate(`[box(), ${styles}]`), before);
+  // Closing it while maximized puts everything back as well.
+  await click("[data-assistant-expand]");
+  await waitFor("shown('.assistant-directory')");
+  await click("[data-assistant-panel-close]");
+  await waitFor("!shown('.assistant-main') && !document.body.hasAttribute('data-assistant-max') && !one('.talk-hello')");
+  await openWork(page, work);
+  await waitFor("shown('[data-round]') && shown('[data-assistant-expand]')");
+  await evaluate("one('[data-assistant-expand]').focus()");
   assert.deepEqual(await evaluate(`[box(), ${styles}]`), before);
   assert.equal(await evaluate("editor.value"), "没写完的一句");
   assert.equal((await readWork(page, work)).rounds.length, 1);

@@ -93,7 +93,9 @@ function buildHandoffChoices(
 
 export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel: HTMLElement,
   switchTo: (id: string | null) => Promise<void>, reload: () => Promise<void>, error: (cause: unknown) => void, signal?: AbortSignal,
-  flight?: { begin(source: string): void; end(source: string, succeeded: boolean): boolean }) {
+  flight?: { begin(source: string): void; end(source: string, succeeded: boolean): boolean },
+  /** Brings a closed column into view for the choice, and returns what puts it away again. */
+  reveal?: () => (() => void) | undefined) {
   const names: Record<AssistantHandoffFact["kind"], string> = {
     request: say("workbench.handoff.request"), later: say("workbench.handoff.later"), history: say("workbench.handoff.history"), decision: say("workbench.handoff.decision"),
     file: say("workbench.handoff.file"), todo: say("workbench.handoff.todo"), correction: say("workbench.handoff.correction"),
@@ -120,7 +122,8 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
     layout.observe(panel, { attributes: true, attributeFilter: ["data-layout"] });
     signal?.addEventListener("abort", () => layout.disconnect(), { once: true });
   }
-  const close = () => { active = false; place(); open.focus({ preventScroll: true }); };
+  let putAway: (() => void) | undefined;
+  const close = () => { active = false; place(); putAway?.(); putAway = undefined; open.focus({ preventScroll: true }); };
   open.onclick = () => previewHandoff();
   async function previewHandoff(changed = false) {
     const source = id;
@@ -148,6 +151,7 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
       });
       box.replaceChildren(choices, actions);
       active = true; place();
+      if (box.parentElement === side) putAway ??= reveal?.();
       (box.querySelector("input") ?? stay).focus({ preventScroll: true });
       if (box.parentElement === end) box.scrollIntoView({ block: "nearest" });
     } catch (cause) { if (source === id) error(cause); }

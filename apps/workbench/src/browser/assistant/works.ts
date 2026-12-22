@@ -417,6 +417,8 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
   const tasks = fold(".assistant-board", say("workbench.assistant-workspace.board"), "list"), context = fold("[data-info-context]", say("workbench.assistant-dock.context-title"), "panel");
   const small = matchMedia("(max-width: 719px)"), side = panel.querySelector<HTMLElement>("[data-assistant-side]")!;
   let on = false, docked = true, drawer = false;
+  // What waits for the person here belongs in sight of the words. The floating sheet keeps it under Details.
+  const attention = panel.querySelector<HTMLElement>("[data-assistant-block=attention]")!, attentionHome = document.createComment("attention"), infoPane = panel.querySelector<HTMLElement>("[data-info-pane]")!;
   const talk = createTalk({ island, panel, workspace, session, display, signal, starters, input, say, glyph, restore: () => set(false) });
   const place = () => {
     const position = small.matches ? (drawer ? "over" : "closed") : (docked ? "open" : "closed");
@@ -436,6 +438,7 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
   const change = (next: boolean) => {
     reading.reopen(); on = next; drawer = false;
     panel.toggleAttribute("data-max", on); document.body.toggleAttribute("data-assistant-max", on); expand.hidden = on; retract.hidden = !on; tasks(on); context(on);
+    if (on) { attention.before(attentionHome); infoPane.prepend(attention); } else attentionHome.replaceWith(attention);
     if (on) { (pane ?? workspace).append(directory.nav); if (left === fallback) header?.prepend(fallback, ...chooserHistory); if (dismiss === shade) workspace.append(shade); header?.insertBefore(tab, header.querySelector(".desktop-titlebar-drag, .arrival-spacer")); header?.append(right); }
     else { directory.reset(); directory.nav.remove(); tab.remove(); right.remove(); fallback.remove(); shade.remove(); chooserHistory.forEach(button => button.remove()); }
     place(); talk.set(on); if (signal.aborted) return; layout.paintLayout(); placeReferences(on ? panel.querySelector("[data-info-context]") : null); reading.show(); if (on) { directory.paint(); refresh(); }

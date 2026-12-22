@@ -34,7 +34,7 @@ export function createTalk({ island, panel, workspace, session, display, signal,
   const hello = el("div", "talk-hello"), title = el("h2", "talk-greeting"), offers = el("div", "talk-offers"), unsent = el("div", "talk-unsent");
   hello.innerHTML = PLANE; hello.append(title);
   offers.setAttribute("role", "group"); offers.setAttribute("aria-label", say("workbench.assistant-tabs.start-page"));
-  let on = false, start = false, shownOffers = "", shownProblem: Problem | null = null, moving: Animation[] = [], changing = false;
+  let on = false, start = false, shownOffers = "", shownProblem = "", moving: Animation[] = [], changing = false;
 
   /** Nothing has been said here yet. A work whose first message never started counts: its text is still in the input. */
   const starting = () => {
@@ -42,8 +42,10 @@ export function createTalk({ island, panel, workspace, session, display, signal,
     if (!session.curId) return true;
     if (session.justSent?.work === session.curId) return false;
     const view = session.view?.work.work_id === session.curId ? session.view : null;
-    if (view) return view.work.state === "idle" && !view.rounds.length && !view.cards.length;
-    return session.works.find(work => work.work_id === session.curId)?.state === "idle";
+    // What another conversation handed on is there to be read before anything is said.
+    if (view) return view.work.state === "idle" && !view.rounds.length && !view.cards.length && !view.handoff?.length && !view.handoff_checks?.length;
+    // Not read yet: stay where this one was entered from.
+    return start && session.works.find(work => work.work_id === session.curId)?.state === "idle";
   };
   const sides = [...bar?.querySelectorAll<HTMLElement>(".mw-bar-circles, .mw-bar-tools, :scope > .bar-start, :scope > .bar-end") ?? []];
   const fit = () => {
@@ -53,6 +55,8 @@ export function createTalk({ island, panel, workspace, session, display, signal,
     workspace.style.setProperty("--talk-h", `${island.offsetHeight}px`);
     workspace.style.setProperty("--talk-rise", `${rise}px`);
     workspace.style.setProperty("--talk-note", `${unsent.offsetHeight ? unsent.offsetHeight + 8 : 0}px`);
+    // Too little height for a tall draft and the greeting: the draft keeps its place.
+    hello.toggleAttribute("data-tight", start && hello.getBoundingClientRect().top < panel.getBoundingClientRect().top);
     // The bar's own keys step back where the input needs their place. They return with the space or the floating sheet.
     const box = slot.getBoundingClientRect();
     for (const side of sides) side.toggleAttribute("data-talk-crowded", !start && [...side.children].some(key => {
@@ -95,18 +99,20 @@ export function createTalk({ island, panel, workspace, session, display, signal,
       return button;
     }));
   };
-  const paint = () => {
+  const paint = (entering = false) => {
     if (!on) return;
     const next = starting();
-    if (next !== start) move(() => { start = next; document.body.toggleAttribute("data-assistant-start", start); hello.hidden = !start; });
+    if (next !== start || entering) move(() => { start = next; document.body.toggleAttribute("data-assistant-start", start); hello.hidden = !start; });
     if (start) { const words = greeting(say); if (title.textContent !== words) title.textContent = words; }
     paintOffers();
   };
   /** The reason beside the unsent text. True when it is shown here, so the thread need not repeat it. */
   const problem = (next: Problem | null) => {
     const here = on && next && (next.unsent || starting()) ? next : null;
-    if (here !== shownProblem) {
-      shownProblem = here;
+    // A conversation's own problem is a new object at every read. Redraw only for another reason, so what is open or focused stays.
+    const { callId } = (here ?? {}) as { callId?: string }, signature = here ? JSON.stringify([here.message, here.recovery, here.action, callId]) : "";
+    if (signature !== shownProblem) {
+      shownProblem = signature;
       unsent.hidden = !here; unsent.replaceChildren();
       if (here) {
         const key = el("button", "talk-unsent__key"), words = el("p", ""), label = say("workbench.assistant-talk.show-diagnostics");
@@ -129,10 +135,10 @@ export function createTalk({ island, panel, workspace, session, display, signal,
       unsent.hidden = !shownProblem; unsent.setAttribute("role", "alert");
       island.append(hello, offers, unsent); for (const node of [island, unsent, main]) watcher.observe(node);
       rows.observe(island.parentElement!, { childList: true });
-      start = !starting(); paint(); fit();
+      paint(true); fit();
     } else {
       for (const animation of moving) animation.cancel();
-      moving = []; start = false; shownProblem = null; watcher.disconnect(); rows.disconnect();
+      moving = []; start = false; shownProblem = ""; watcher.disconnect(); rows.disconnect();
       for (const node of [hello, offers, unsent]) node.remove();
       document.body.removeAttribute("data-assistant-start");
       for (const side of sides) side.removeAttribute("data-talk-crowded");
@@ -142,5 +148,5 @@ export function createTalk({ island, panel, workspace, session, display, signal,
   input.addEventListener("input", () => { if (start) paintOffers(); }, { signal });
   window.addEventListener("resize", fit, { passive: true, signal });
   signal.addEventListener("abort", () => { watcher.disconnect(); rows.disconnect(); }, { once: true });
-  return { set, paint, move, problem, fit, get start() { return start; } };
+  return { set, paint: () => paint(), move, problem, fit, get start() { return start; } };
 }

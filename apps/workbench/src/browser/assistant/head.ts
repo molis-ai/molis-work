@@ -170,7 +170,7 @@ export function createInfo({
     const children = work && session.view!.delegated ? session.view!.delegated : [];
     const look = objects.some((o) => o.state !== "current") || children.some((child) => WAITING.has(child.state) && !represented(session, child.work_id))
       || Boolean(work && (session.view!.memory_candidates === null || session.view!.memory_candidates?.length));
-    sideDot.hidden = !look;
+    sideDot.hidden = !look; island.toggleAttribute("data-attention", look);
   };
   return { eventPlaceholder, paintSum, paintSideDot, detailsPane, setDetails };
 }

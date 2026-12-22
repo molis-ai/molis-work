@@ -84,6 +84,14 @@ test("APR-13: production browser focus reads the open shadow chain and refuses u
   const foreignOrigin = `http://127.0.0.1:${foreignAddress.port}`;
   const crossSiteOrigin = `http://localhost:${foreignAddress.port}`;
   const server = createServer((request, response) => {
+    if (request.url === "/strict-csp") {
+      response.writeHead(200, {
+        "content-type": "text/html",
+        "content-security-policy": "style-src 'none'",
+      });
+      response.end(`<!doctype html><title>Strict CSP</title><body><input id="csp-pw" type="password" value="secret"></body>`);
+      return;
+    }
     response.writeHead(200, { "content-type": "text/html" });
     if (request.url === "/same-child") {
       response.end(`<!doctype html><body style="margin:0;background:#ffffff"><iframe id="foreign-grandchild" src="${foreignOrigin}/secret" style="position:fixed;left:20px;top:20px;width:200px;height:120px;border:0"></iframe></body>`);
@@ -411,6 +419,140 @@ test("APR-13: production browser focus reads the open shadow chain and refuses u
       const oopifPng = await surface.observe("screenshot", context, original);
       assert.deepEqual(readPngPixel(oopifPng, 150, 110, viewport), [0x1d, 0x1d, 0x1f],
         "unmocked real Chrome cross-site OOPIF grandchild omitted from Page.getFrameTree must still be masked with #1d1d1f");
+
+      // 4. Closed shadow root: password input, nested OTP input, and cross-site OOPIF iframe must all be redacted.
+      await page.evaluate(`(async () => {
+        document.documentElement.replaceChild(document.createElement('body'), document.body);
+        document.body.style.cssText = 'margin:0;background:#ffffff;';
+        const host = document.createElement('div');
+        const closed = host.attachShadow({ mode: 'closed' });
+        const pw = document.createElement('input');
+        pw.type = 'password';
+        pw.value = 'top-secret';
+        pw.style.cssText = 'position:fixed;left:20px;top:20px;width:160px;height:40px;border:0;padding:0;background:#00ff00;';
+        const nestedHost = document.createElement('div');
+        const nestedClosed = nestedHost.attachShadow({ mode: 'closed' });
+        const otp = document.createElement('input');
+        otp.setAttribute('autocomplete', 'one-time-code');
+        otp.value = '123456';
+        otp.style.cssText = 'position:fixed;left:20px;top:80px;width:160px;height:40px;border:0;padding:0;background:#00ff00;';
+        nestedClosed.append(otp);
+        const frame = document.createElement('iframe');
+        frame.src = ${JSON.stringify(`${crossSiteOrigin}/secret`)};
+        frame.style.cssText = 'position:fixed;left:20px;top:140px;width:200px;height:120px;border:0;';
+        const loaded = new Promise(resolve => { frame.onload = resolve; });
+        closed.append(pw, nestedHost, frame);
+        document.body.append(host);
+        await loaded;
+      })()`);
+      const closedPng = await surface.observe("screenshot", context, original);
+      assert.deepEqual(readPngPixel(closedPng, 100, 40, viewport), [0x1d, 0x1d, 0x1f],
+        "password input inside closed shadow root must be redacted #1d1d1f");
+      assert.deepEqual(readPngPixel(closedPng, 100, 100, viewport), [0x1d, 0x1d, 0x1f],
+        "one-time-code input inside nested closed shadow root must be redacted #1d1d1f");
+      assert.deepEqual(readPngPixel(closedPng, 120, 200, viewport), [0x1d, 0x1d, 0x1f],
+        "cross-site OOPIF iframe inside closed shadow root must be redacted #1d1d1f");
+      assert.deepEqual(readPngPixel(closedPng, 350, 40, viewport), [0xff, 0xff, 0xff],
+        "ordinary page area outside closed shadow sensitive elements stays visible");
+
+      // 5. Top-Layer <dialog>.showModal() and [popover] containing cross-site OOPIF iframes, plus <object> and <embed>.
+      await page.evaluate(`(async () => {
+        document.documentElement.replaceChild(document.createElement('body'), document.body);
+        document.body.style.cssText = 'margin:0;background:#ffffff;';
+        const dlg = document.createElement('dialog');
+        dlg.style.cssText = 'position:fixed;margin:0;padding:0;border:0;left:20px;top:20px;width:180px;height:120px;background:#ffffff;';
+        const dlgFrame = document.createElement('iframe');
+        dlgFrame.src = ${JSON.stringify(`${crossSiteOrigin}/secret`)};
+        dlgFrame.style.cssText = 'display:block;width:180px;height:120px;border:0;';
+        const dlgLoaded = new Promise(resolve => { dlgFrame.onload = resolve; });
+        dlg.append(dlgFrame);
+        document.body.append(dlg);
+        dlg.showModal();
+
+        const pop = document.createElement('div');
+        pop.setAttribute('popover', 'manual');
+        pop.style.cssText = 'position:fixed;inset:auto;margin:0;padding:0;border:0;left:240px;top:20px;width:180px;height:120px;background:#ffffff;';
+        const popFrame = document.createElement('iframe');
+        popFrame.src = ${JSON.stringify(`${crossSiteOrigin}/secret`)};
+        popFrame.style.cssText = 'display:block;width:180px;height:120px;border:0;';
+        const popLoaded = new Promise(resolve => { popFrame.onload = resolve; });
+        pop.append(popFrame);
+        document.body.append(pop);
+        pop.showPopover();
+
+        const obj = document.createElement('object');
+        obj.data = ${JSON.stringify(`${crossSiteOrigin}/secret`)};
+        obj.type = 'text/html';
+        obj.style.cssText = 'position:fixed;left:20px;top:180px;width:180px;height:120px;border:0;';
+        const objLoaded = new Promise(resolve => { obj.onload = resolve; });
+        document.body.append(obj);
+
+        const emb = document.createElement('embed');
+        emb.src = ${JSON.stringify(`${crossSiteOrigin}/secret`)};
+        emb.type = 'text/html';
+        emb.style.cssText = 'position:fixed;left:240px;top:180px;width:180px;height:120px;border:0;';
+        const embLoaded = new Promise(resolve => { emb.onload = resolve; });
+        document.body.append(emb);
+
+        const dataObj = document.createElement('object');
+        dataObj.data = 'data:text/html,<body style="margin:0;background:%2300ff00"></body>';
+        dataObj.type = 'text/html';
+        dataObj.style.cssText = 'position:fixed;left:460px;top:180px;width:180px;height:120px;border:0;';
+        const dataLoaded = new Promise(resolve => { dataObj.onload = resolve; });
+        document.body.append(dataObj);
+
+        await Promise.all([dlgLoaded, popLoaded, objLoaded, embLoaded, dataLoaded]);
+      })()`);
+      const topLayerPng = await surface.observe("screenshot", context, original);
+      assert.deepEqual(readPngPixel(topLayerPng, 110, 80, viewport), [0x1d, 0x1d, 0x1f],
+        "cross-site iframe inside Top-Layer dialog.showModal() must be redacted #1d1d1f");
+      assert.deepEqual(readPngPixel(topLayerPng, 330, 80, viewport), [0x1d, 0x1d, 0x1f],
+        "cross-site iframe inside Top-Layer [popover] must be redacted #1d1d1f");
+      assert.deepEqual(readPngPixel(topLayerPng, 110, 240, viewport), [0x1d, 0x1d, 0x1f],
+        "cross-site <object> nested context must be redacted #1d1d1f");
+      assert.deepEqual(readPngPixel(topLayerPng, 330, 240, viewport), [0x1d, 0x1d, 0x1f],
+        "cross-site <embed> nested context must be redacted #1d1d1f");
+      assert.deepEqual(readPngPixel(topLayerPng, 550, 240, viewport), [0x1d, 0x1d, 0x1f],
+        "opaque data: <object> nested context must be redacted #1d1d1f");
+      const topLayerLeftovers = await page.evaluate(`document.querySelectorAll('[id^="__molis_side_mask_"]').length`);
+      assert.equal(topLayerLeftovers, 0, "Top-Layer popover overlays and mask styles must be cleaned up");
+
+      // 6. Fail-closed when CDP DOM.getDocument fails: refuse before Page.captureScreenshot and clean up DOM masks.
+      screenshotCalls = 0;
+      page.session = (async (assertCurrent?: () => void) => {
+        const inner = await realSession(assertCurrent);
+        return {
+          ...inner,
+          send: async (method: string, params: Record<string, unknown> = {}, beforeSend?: () => void) => {
+            if (method === "DOM.getDocument") throw new Error("DOM inspection failed");
+            if (method === "Page.captureScreenshot") screenshotCalls += 1;
+            return inner.send(method, params, beforeSend);
+          },
+        };
+      }) as typeof page.session;
+      await assert.rejects(surface.observe("screenshot", context, original), {
+        code: "browser.load_failed",
+        text_key: "workbench.browser.error.mask-failed",
+      });
+      assert.equal(screenshotCalls, 0, "failed DOM.getDocument must fail closed before Page.captureScreenshot");
+      const domFailLeftovers = await page.evaluate(`document.querySelectorAll('[id^="__molis_side_mask_"]').length`);
+      assert.equal(domFailLeftovers, 0, "failed DOM.getDocument pass must still clean up injected masks");
+      page.session = realSession;
+
+      // 7. Strict CSP (style-src 'none') blocks DOM style/inline-style masking, yet PNG redaction still hides the password input.
+      await page.navigate(`http://127.0.0.1:${address.port}/strict-csp`);
+      for (let attempt = 0; ; attempt++) {
+        if (page.snapshot().title === "Strict CSP" && !page.snapshot().loading) break;
+        assert.ok(attempt < 100); await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      const cspTarget = await surfaceTarget(surface, context);
+      const cspBox = await page.evaluate(`(() => {
+        const r = document.getElementById('csp-pw').getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`) as { x: number; y: number };
+      const cspPng = await surface.observe("screenshot", context, cspTarget);
+      assert.deepEqual(readPngPixel(cspPng, cspBox.x, cspBox.y, page.snapshot().viewport), [0x1d, 0x1d, 0x1f],
+        "password input on strict style-src 'none' CSP page must still be redacted #1d1d1f in PNG");
     } finally {
       page.session = realSession;
     }

@@ -3,7 +3,9 @@ import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import type { HostSurfaceObservationKind, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { cutHead, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { CdpError } from "./cdp.js";
 import { browserErrors } from "./errors.js";
+import { redactPngRects, type RedactRect } from "./png-redact.js";
 import type { SurfaceElementOutline } from "./surface-node-types.js";
 import type { BrowserSurfaceRound, BrowserSurfaceSession } from "./surface-round.js";
 
@@ -13,27 +15,160 @@ const VIEWPORT_TEXT_PREVIEW_UNITS = 6_000;
 const ELEMENT_PREVIEW_LIMIT = 300;
 const encoder = new TextEncoder();
 
-type FrameTreeNode = { frame?: { id?: string; securityOrigin?: string }; childFrames?: FrameTreeNode[] };
+type FrameTreeNode = { frame?: { id?: string; securityOrigin?: string; mimeType?: string }; childFrames?: FrameTreeNode[] };
 
 interface CollectedFrame {
   readonly id: string;
   readonly parentId?: string;
   readonly foreignToParent: boolean;
+  readonly sameOriginToMain: boolean;
+  readonly mimeType?: string;
+}
+
+interface CdpDomNode {
+  readonly backendNodeId?: number;
+  readonly localName?: string;
+  readonly attributes?: readonly string[];
+  readonly children?: readonly CdpDomNode[];
+  readonly shadowRoots?: readonly CdpDomNode[];
+  readonly shadowRootType?: string;
+  readonly contentDocument?: CdpDomNode;
+  readonly frameId?: string;
+}
+
+interface RedactTarget {
+  readonly backendNodeId: number;
+  readonly clipAncestors: readonly number[];
 }
 
 function isOpaqueOrigin(origin: string | undefined): boolean {
   return !origin || origin === "null" || origin === "://";
 }
 
-function collectFrames(node: FrameTreeNode | undefined, parentId?: string, parentOrigin?: string, out: CollectedFrame[] = []): CollectedFrame[] {
+function collectFrames(
+  node: FrameTreeNode | undefined,
+  parentId?: string,
+  parentOrigin?: string,
+  parentSameOrigin = true,
+  out: CollectedFrame[] = [],
+): CollectedFrame[] {
   const id = typeof node?.frame?.id === "string" && node.frame.id ? node.frame.id : undefined;
   const origin = typeof node?.frame?.securityOrigin === "string" ? node.frame.securityOrigin : undefined;
+  const mimeType = typeof node?.frame?.mimeType === "string" ? node.frame.mimeType.toLowerCase() : undefined;
+  let nextSameOrigin = parentSameOrigin;
   if (id) {
     const foreignToParent = parentId !== undefined && (isOpaqueOrigin(origin) || isOpaqueOrigin(parentOrigin) || origin !== parentOrigin);
-    out.push({ id, ...(parentId !== undefined ? { parentId } : {}), foreignToParent });
+    const sameOriginToMain = parentId === undefined ? true : (parentSameOrigin && !foreignToParent);
+    nextSameOrigin = sameOriginToMain;
+    out.push({
+      id,
+      ...(parentId !== undefined ? { parentId } : {}),
+      foreignToParent,
+      sameOriginToMain,
+      ...(mimeType ? { mimeType } : {}),
+    });
   }
-  for (const child of node?.childFrames ?? []) collectFrames(child, id ?? parentId, id ? origin : parentOrigin, out);
+  for (const child of node?.childFrames ?? []) {
+    collectFrames(child, id ?? parentId, id ? origin : parentOrigin, nextSameOrigin, out);
+  }
   return out;
+}
+
+function domAttr(node: CdpDomNode, name: string): string | undefined {
+  const attrs = node.attributes;
+  if (!Array.isArray(attrs)) return undefined;
+  for (let i = 0; i + 1 < attrs.length; i += 2) {
+    if (attrs[i]?.toLowerCase() === name) return attrs[i + 1];
+  }
+  return undefined;
+}
+
+function isSensitiveDomNode(node: CdpDomNode, localName: string): boolean {
+  if (localName === "input" && domAttr(node, "type")?.trim().toLowerCase() === "password") return true;
+  const autocomplete = domAttr(node, "autocomplete");
+  return Boolean(autocomplete && /cc-|one-time-code/iu.test(autocomplete));
+}
+
+function isHtmlMimeType(mimeType: string | undefined): boolean {
+  return mimeType === "text/html" || mimeType === "application/xhtml+xml";
+}
+
+function collectRedactTargets(
+  node: CdpDomNode | undefined,
+  sameOriginMaskedFrames: ReadonlyMap<string, CollectedFrame>,
+  clipAncestors: readonly number[] = [],
+  out: RedactTarget[] = [],
+): RedactTarget[] {
+  if (!node || typeof node !== "object") return out;
+  const localName = typeof node.localName === "string" ? node.localName.toLowerCase() : "";
+  const backendNodeId = typeof node.backendNodeId === "number" && Number.isSafeInteger(node.backendNodeId) && node.backendNodeId > 0
+    ? node.backendNodeId
+    : undefined;
+  const pushRequired = () => {
+    if (backendNodeId === undefined) {
+      throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
+    }
+    out.push({ backendNodeId, clipAncestors });
+  };
+
+  if (localName) {
+    if (isSensitiveDomNode(node, localName)) {
+      pushRequired();
+      if (localName === "input") return out;
+    } else if (localName === "embed") {
+      pushRequired();
+      return out;
+    } else if (localName === "iframe" || localName === "frame" || localName === "object") {
+      const frame = typeof node.frameId === "string" ? sameOriginMaskedFrames.get(node.frameId) : undefined;
+      const isVerifiedSameOriginHtml = Boolean(
+        frame
+        && node.contentDocument
+        && (localName === "object"
+          ? isHtmlMimeType(frame.mimeType)
+          : (frame.mimeType === undefined || isHtmlMimeType(frame.mimeType))),
+      );
+      if (isVerifiedSameOriginHtml) {
+        const nextClip = backendNodeId !== undefined ? [...clipAncestors, backendNodeId] : clipAncestors;
+        collectRedactTargets(node.contentDocument, sameOriginMaskedFrames, nextClip, out);
+        return out;
+      }
+      if (localName !== "object" || node.frameId || domAttr(node, "data") !== undefined || domAttr(node, "type") !== undefined) {
+        pushRequired();
+        return out;
+      }
+    }
+  }
+
+  for (const shadow of node.shadowRoots ?? []) {
+    if (shadow.shadowRootType === "user-agent") continue;
+    collectRedactTargets(shadow, sameOriginMaskedFrames, clipAncestors, out);
+  }
+  for (const child of node.children ?? []) {
+    collectRedactTargets(child, sameOriginMaskedFrames, clipAncestors, out);
+  }
+  return out;
+}
+
+function quadBounds(quad: readonly number[]): RedactRect | null {
+  if (quad.length < 8) return null;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (let i = 0; i < 8; i += 2) {
+    const x = quad[i]!, y = quad[i + 1]!;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    if (x < left) left = x;
+    if (x > right) right = x;
+    if (y < top) top = y;
+    if (y > bottom) bottom = y;
+  }
+  return right > left && bottom > top ? { left, top, right, bottom } : null;
+}
+
+function intersectRect(a: RedactRect, b: RedactRect): RedactRect | null {
+  const left = Math.max(a.left, b.left);
+  const top = Math.max(a.top, b.top);
+  const right = Math.min(a.right, b.right);
+  const bottom = Math.min(a.bottom, b.bottom);
+  return right > left && bottom > top ? { left, top, right, bottom } : null;
 }
 
 async function isolatedContext(session: BrowserSurfaceSession, frameId: string, worldName: string): Promise<number> {
@@ -142,9 +277,11 @@ async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSes
       }
       const all = root.querySelectorAll ? root.querySelectorAll('*') : [];
       for (const el of all) {
-        if (el.localName === 'iframe' || el.localName === 'frame') {
+        if (el.localName === 'iframe' || el.localName === 'frame' || el.localName === 'object' || el.localName === 'embed') {
           let readable = false;
-          try { readable = Boolean(el.contentDocument); } catch { readable = false; }
+          if (el.localName !== 'embed') {
+            try { readable = Boolean(el.contentDocument); } catch { readable = false; }
+          }
           if (!readable) unreadable += 1;
         }
         if (el.shadowRoot) apply(el.shadowRoot);
@@ -160,16 +297,20 @@ async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSes
     let idx = 0;
     const cover = (root) => {
       if (!root || !root.querySelectorAll) return;
-      for (const f of root.querySelectorAll('iframe,frame')) {
+      for (const f of root.querySelectorAll('iframe,frame,object,embed')) {
         let readable = false;
-        try { readable = Boolean(f.contentDocument); } catch { readable = false; }
+        if (f.localName !== 'embed') {
+          try { readable = Boolean(f.contentDocument); } catch { readable = false; }
+        }
         if (readable) continue;
         const r = f.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0) continue;
         const ov = document.createElement('div');
         ov.id = id + '_ov_' + (idx++);
-        ov.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;background:#1d1d1f;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;';
+        ov.setAttribute('popover', 'manual');
+        ov.style.cssText = 'position:fixed;inset:auto;margin:0;padding:0;border:0;pointer-events:none;z-index:2147483647;background:#1d1d1f;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;';
         docEl.append(ov);
+        try { if (typeof ov.showPopover === 'function') ov.showPopover(); } catch {}
       }
       for (const el of root.querySelectorAll('*')) {
         if (el.shadowRoot) cover(el.shadowRoot);
@@ -197,6 +338,7 @@ async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSes
     let childMaskFailed = false;
     const maskedForeignChildren = new Map<string, number>();
     const unreadableByFrame = new Map<string, number>();
+    const sameOriginMaskedFrames = new Map<string, CollectedFrame>();
     for (const frame of frames.slice(1)) {
       try {
         const contextId = await isolatedContext(session, frame.id, "molis-surface-mask");
@@ -207,6 +349,7 @@ async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSes
         const unreadable = (masked.result as { value?: unknown } | undefined)?.value;
         if (typeof unreadable === "number") unreadableByFrame.set(frame.id, unreadable);
         else childMaskFailed = true;
+        if (frame.sameOriginToMain) sameOriginMaskedFrames.set(frame.id, frame);
         if (frame.foreignToParent && frame.parentId) {
           maskedForeignChildren.set(frame.parentId, (maskedForeignChildren.get(frame.parentId) ?? 0) + 1);
         }
@@ -220,6 +363,7 @@ async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSes
     const mainMask = await session.send("Runtime.evaluate", { contextId: mainContextId, expression: injectStyleExpression, returnByValue: true });
     session.assertCurrent();
     if (mainMask.exceptionDetails) throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
+    sameOriginMaskedFrames.set(mainFrame.id, mainFrame);
     const mainUnreadable = (mainMask.result as { value?: unknown } | undefined)?.value;
     if (typeof mainUnreadable === "number") unreadableByFrame.set(mainFrame.id, mainUnreadable);
     else childMaskFailed = true;
@@ -247,12 +391,89 @@ async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSes
         if (overlay.exceptionDetails) throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
       }
     }
+    // Pierce closed shadow roots, Top-Layer dialogs/popovers, and nested contexts via CDP DOM so PNG pixel redaction
+    // holds even when DOM-side masks cannot see closed shadow trees or are blocked by strict CSP / transforms.
+    let documentResult: { root?: CdpDomNode };
+    try {
+      documentResult = await session.send("DOM.getDocument", { depth: -1, pierce: true }) as { root?: CdpDomNode };
+    } catch {
+      session.assertCurrent();
+      throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
+    }
+    session.assertCurrent();
+    if (!documentResult.root || typeof documentResult.root !== "object") {
+      throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
+    }
+    const redactTargets = collectRedactTargets(documentResult.root, sameOriginMaskedFrames);
+    const redactRects: RedactRect[] = [];
+    if (redactTargets.length > 0) {
+      let metrics: { cssVisualViewport?: { pageX?: unknown; pageY?: unknown }; visualViewport?: { pageX?: unknown; pageY?: unknown } };
+      try {
+        metrics = await session.send("Page.getLayoutMetrics") as typeof metrics;
+      } catch {
+        session.assertCurrent();
+        throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
+      }
+      session.assertCurrent();
+      const viewportMetrics = metrics.cssVisualViewport ?? metrics.visualViewport;
+      const pageX = typeof viewportMetrics?.pageX === "number" && Number.isFinite(viewportMetrics.pageX) ? viewportMetrics.pageX : 0;
+      const pageY = typeof viewportMetrics?.pageY === "number" && Number.isFinite(viewportMetrics.pageY) ? viewportMetrics.pageY : 0;
+      const boxCache = new Map<number, RedactRect | null>();
+      const boxOf = async (backendNodeId: number): Promise<RedactRect | null> => {
+        if (boxCache.has(backendNodeId)) return boxCache.get(backendNodeId)!;
+        let result: Record<string, unknown>;
+        try {
+          result = await session.send("DOM.getBoxModel", { backendNodeId });
+        } catch (error) {
+          session.assertCurrent();
+          // Decision 90: Chromium CDP DOM.getBoxModel returns an unstructured protocol error message for unlaid-out (display: none) nodes.
+          if (error instanceof CdpError && error.kind === "protocol" && /could not compute box model/iu.test(error.message)) {
+            boxCache.set(backendNodeId, null);
+            return null;
+          }
+          throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
+        }
+        session.assertCurrent();
+        const border = (result.model as { border?: unknown } | undefined)?.border;
+        if (!Array.isArray(border) || border.length < 8) {
+          throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
+        }
+        const rect = quadBounds(border as number[]);
+        boxCache.set(backendNodeId, rect);
+        return rect;
+      };
+      for (const target of redactTargets) {
+        let rect = await boxOf(target.backendNodeId);
+        if (!rect) continue;
+        for (const ancestorId of target.clipAncestors) {
+          const clip = await boxOf(ancestorId);
+          if (!clip) { rect = null; break; }
+          rect = intersectRect(rect, clip);
+          if (!rect) break;
+        }
+        if (!rect) continue;
+        redactRects.push({
+          left: rect.left + pageX,
+          top: rect.top + pageY,
+          right: rect.right + pageX,
+          bottom: rect.bottom + pageY,
+        });
+      }
+    }
     const { width, height } = round.page.snapshot().viewport;
     const shot = await session.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false,
       clip: { x: 0, y: 0, width, height, scale: 1 / round.page.pixelRatio } });
     session.assertCurrent();
     if (typeof shot.data !== "string") throw browserErrors.load_failed("Browser returned no screenshot data", { key: "common.error.invalid" });
-    const bytes = new Uint8Array(Buffer.from(shot.data, "base64")); round.rememberScreen(bytes); return bytes;
+    let bytes: Uint8Array = new Uint8Array(Buffer.from(shot.data, "base64"));
+    if (redactRects.length > 0) {
+      try {
+        bytes = redactPngRects(bytes, redactRects, { width, height });
+      } catch {
+        throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
+      }
+    }
+    round.rememberScreen(bytes); return bytes;
   } finally {
     // Only remove this observation's masks, on the same CDP session even after its round has ended.
     for (const contextId of maskedContexts) {

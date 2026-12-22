@@ -20,6 +20,7 @@ async function fixture(t: TestContext, blocked: (origin: string) => boolean = ()
   let serial = 0;
   f.respondWith(frame => {
     if (frame.method === "Page.getFrameTree") return { frameTree: { frame: { id: "original-frame" } } };
+    if (frame.method === "DOM.getDocument") return { root: { nodeId: 1, backendNodeId: 1, nodeType: 9, nodeName: "#document", localName: "", children: [] } };
     if (frame.method === "Page.createIsolatedWorld") return { executionContextId: 12 };
     if (frame.method === "Runtime.evaluate" && frame.params.serializationOptions) return focusResponse({ objectId: `object-${++serial}` });
     if (frame.method === "Page.getNavigationHistory") return { currentIndex: -1, entries: [] };

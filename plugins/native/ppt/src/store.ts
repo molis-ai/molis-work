@@ -1,5 +1,5 @@
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { sameCarriedRecord, type ActionExecutionContext, type DeepReadonly, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sameCarriedRecord, type DeepReadonly, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration, PluginSyncDeclaration, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SyncAggregateDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -168,7 +168,7 @@ export interface PptSql {
 export interface PptStores {
   readonly ui?: Pick<PluginUiClient, "invalidate">;
   read<T>(run: (store: PptStore) => T): T;
-  write<T>(caller: ActionExecutionContext, run: (store: PptStore) => T): Promise<T>;
+  write<T>(run: (store: PptStore) => T): Promise<T>;
 }
 
 /** One partition's decks: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */

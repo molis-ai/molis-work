@@ -466,3 +466,16 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 .app:not(.phone) .cn .cr{position:relative}.app:not(.phone) .cn .cr:has(.cmb){min-width:28px;justify-content:flex-end}.app:not(.phone) .cn .cmb{position:absolute;right:0;top:-3px}.app:not(.phone) .cn .cr>.low{transition:opacity .15s}.app:not(.phone) .cn:is(:hover,:has(.cmb:focus-visible),:has(.cmb[aria-expanded=true])) .cr:has(.cmb)>.low{opacity:0}
 /* 打开的东西已经不在：和正文同一根中轴，从正文开头写起 */
 .app .t5gone{max-width:var(--mw,680px);margin:0}.app .t5gone .card{background:var(--mist);box-shadow:none}
+
+/* 117-10 终端：对话旁边的一栏、窄的时候的对话区、分屏，三处是同一个 */
+.tmc{flex:1;min-height:0;display:flex;flex-direction:column}.tmt{flex:1;min-height:120px;overflow:auto;cursor:text;padding:4px 20px 16px 24px;font:12.5px/1.7 var(--mono);scrollbar-width:thin}
+:is(.tmt .tmx,.tms) div{white-space:pre-wrap;overflow-wrap:anywhere}.tmt .o{color:var(--low)}:is(.tmt,.tms) .bad{color:var(--bad)}
+.tmi{display:flex;gap:1ch;min-height:21px;cursor:text}.tmi .tmq{flex:none}.tmi .tmq:empty{display:none}.tmi input{flex:1;min-width:20px;border:0;background:none;outline:none;font:inherit;padding:0}.tmi input.pw{color:transparent;caret-color:var(--ink)}
+.tmask{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 10px;font-size:13px;line-height:1.5}.tmask .bt{margin-left:auto}
+.tmnd{margin:auto;max-width:270px;text-align:center;display:grid;gap:6px;justify-items:center;padding-bottom:20px}.tmnd .bt{margin-top:8px}
+.tmv{display:flex;flex-direction:column}.tmv .tmt{font-size:13px;padding:0;min-height:200px}
+.tmcmd{display:flex;align-items:center;gap:10px;background:var(--mist);border-radius:11px;padding:7px 8px 7px 14px;margin-top:6px}.tmcmd code{flex:1;min-width:0;font:13px/1.6 var(--mono)}
+.tmr{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--low);min-height:26px}.tmr:hover{color:var(--ink)}.tmr svg.i{width:14px;height:14px}.tmr svg.i:last-child{width:11px;height:11px}.df.tms{font-size:12px;padding:10px 0;margin:4px 0 6px}.df.tms div{padding:0 14px;min-width:0}
+.cv .ib[data-a=term][aria-pressed=true]{background:var(--hov2);color:var(--ink)}
+.tmpt{color:var(--ink)!important;box-shadow:0 0 0 2px var(--accent)}
+.tmg{margin-top:8px}

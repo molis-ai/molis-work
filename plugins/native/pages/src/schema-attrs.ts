@@ -1,6 +1,7 @@
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PagesBody } from "./contract.js";
-import { MAX_PICTURE_BYTES, dataPicture, isPictureRef } from "./picture-refs.js";
+import { dataPicture, isPictureRef } from "./picture-refs.js";
+import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
 import type { DOMOutputSpec, Node } from "prosemirror-model";
 
 /**
@@ -208,7 +209,7 @@ export function safePagesImageSrc(value: unknown): string {
 
 /** A local picture of a kind and size a document can hold. */
 export function acceptedImageFile(file: { type: string; size: number }): boolean {
-  return /^image\/(?:png|jpeg|gif|webp)$/u.test(file.type.trim().toLowerCase()) && file.size > 0 && file.size <= MAX_PICTURE_BYTES;
+  return /^image\/(?:png|jpeg|gif|webp)$/u.test(file.type.trim().toLowerCase()) && file.size > 0 && file.size <= MATERIAL_FILE_MAX_BYTES;
 }
 
 /** A picture caption as the person typed it; only the blank ends are dropped. */

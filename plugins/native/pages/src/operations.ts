@@ -312,10 +312,10 @@ function forget(stores: PagesStores, requestId: string) {
 }
 
 // A different attempt can finish while this one waits for authority. Only the transaction knows which one wrote the document.
-async function saveDraft(stores: PagesStores, caller: GenerationCaller, request: PagesGenerationRecord, body: PagesBody,
+async function saveDraft(stores: PagesStores, request: PagesGenerationRecord, body: PagesBody,
   flags: PendingGenerationSave["flags"], result?: PluginModelResult) {
   let replayed = false;
-  const document = await stores.write(caller, store => {
+  const document = await stores.write(store => {
     result?.validateResult();
     return store.completeGeneration(request, body, flags, () => { replayed = true; });
   });
@@ -323,7 +323,7 @@ async function saveDraft(stores: PagesStores, caller: GenerationCaller, request:
   return { document, replayed };
 }
 
-async function retrySave(stores: PagesStores, caller: GenerationCaller, record: PagesGenerationRecord, pending: PendingGenerationSave) {
+async function retrySave(stores: PagesStores, record: PagesGenerationRecord, pending: PendingGenerationSave) {
   const original = pending.request;
   // Inbox's request hash identifies entries, not their content. Only the exact inputs can reuse the answer.
   if (original.title !== record.title || original.instructions !== record.instructions || original.mode !== record.mode
@@ -332,8 +332,8 @@ async function retrySave(stores: PagesStores, caller: GenerationCaller, record: 
   try {
     await pending.retry.recheck();
     const body = draftBody(pending.text, appendix(original));
-    // write awaits this caller's beforeEffect. Check the failed receipt in that transaction without starting another attempt.
-    return await saveDraft(stores, caller, original, body, pending.flags);
+    // The write rechecks this call. Check the failed receipt in that transaction without starting another attempt.
+    return await saveDraft(stores, original, body, pending.flags);
   } finally { pending.saving = false; }
 }
 
@@ -355,14 +355,14 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Ge
       forget(stores, record.request_id);
       throw generationErrors.superseded();
     }
-    return retrySave(stores, caller, record, pending);
+    return retrySave(stores, record, pending);
   }
   // Preflight the same serialized content that will be saved, including links, escapes and the smallest non-empty answer.
   const materials = appendix(existing ?? record);
   if (pagesBodyChars({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "x" }] }, ...materials] }) > MAX_BODY_CHARS) {
     throw pagesErrors.body_too_large("Source materials exceed the document limit", { key: "pages.error.materials-too-large" });
   }
-  const request = await stores.write(caller, store => store.beginGeneration(record));
+  const request = await stores.write(store => store.beginGeneration(record));
   if (request.status === "completed" && request.document_id) return { document: stores.read(store => store.get(request.document_id!)), replayed: true };
   let answer: PendingGenerationSave | undefined;
   const releaseAttempt = () => { stores.read(store => store.releaseGenerationAttempt(request)); };
@@ -388,7 +388,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Ge
     else failure ??= "failed";
     const message = error instanceof Error ? error.message : "Document generation failed";
     try {
-      const failed = await stores.write(caller, store => store.failGeneration(request, { failure, message, answer: answer?.flags }));
+      const failed = await stores.write(store => store.failGeneration(request, { failure, message, answer: answer?.flags }));
       if (answer && failed) answer.request = failed;
     } catch (writeError) {
       releaseAttempt();
@@ -423,7 +423,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Ge
     await refusedEnds();
     try {
       const body = draftBody(text, materials);
-      return await saveDraft(stores, caller, request, body, flags, result);
+      return await saveDraft(stores, request, body, flags, result);
     } catch (error) { return await fail(error); }
   } finally { if (answer) answer.saving = false; }
 }

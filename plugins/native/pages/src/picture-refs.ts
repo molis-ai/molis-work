@@ -1,3 +1,4 @@
+import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
 import type { PagesBody } from "./contract.js";
 
 /**
@@ -8,9 +9,8 @@ import type { PagesBody } from "./contract.js";
 const PICTURE_REF = /^picture:[0-9a-f]{64}$/u;
 const DATA_PICTURE = /^data:(image\/(?:png|jpeg|gif|webp));base64,([a-z0-9+/]+={0,2})$/iu;
 
-/** L5-16: one picture is held whole in memory while it is stored, read or handed over. The Shelf copies files up to the same size. */
-export const MAX_PICTURE_BYTES = 32 * 1024 * 1024;
-const MAX_PICTURE_DATA_CHARS = "data:image/jpeg;base64,".length + Math.ceil(MAX_PICTURE_BYTES / 3) * 4;
+/** L5-16: one picture is held whole in memory while it is stored, read or handed over, so it is as large as any one file here may be. */
+const MAX_PICTURE_DATA_CHARS = "data:image/jpeg;base64,".length + Math.ceil(MATERIAL_FILE_MAX_BYTES / 3) * 4;
 
 export type PictureRef = `picture:${string}`;
 export const isPictureRef = (value: unknown): value is PictureRef => typeof value === "string" && PICTURE_REF.test(value);

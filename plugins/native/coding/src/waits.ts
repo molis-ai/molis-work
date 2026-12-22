@@ -28,7 +28,7 @@ export const isHeldWait = (view: CodingWaitView): boolean => {
 /** What it waits on, for a person, in the active UI language. */
 const waitingOnUi = (wait: AgentCollaborationWait) => wait.conditions.map(one => one.label)
   .join(wait.mode === "any" ? waitWord("coding.wait.join-any", "，或") : waitWord("coding.wait.join-all", "，以及"));
-export const waitingFor = (wait: AgentCollaborationWait) => wait.by === "app" ? "work" : wait.conditions.some(one => one.kind === "envelope") ? "reply" : "command";
+export const waitingFor = (wait: AgentCollaborationWait) => wait.by === "app" ? "work" : wait.background_subtasks ? "subtasks" : wait.conditions.some(one => one.kind === "envelope") ? "reply" : "command";
 /** What the page shows about a waiting session; `note` is what was kept when the wait was held for the person. */
 export const waitViewOf = (view: CodingWaitView, note: string | undefined) => ({ wait_id: view.wait.wait_id, after_title: waitingOnUi(view.wait), waiting_for: waitingFor(view.wait),
   reason: view.wait.reason, at: view.wait.created_at, ...(note ? { note } : {}) });
@@ -51,7 +51,7 @@ export const holdReason = (view: CodingWaitView): string | undefined => {
 /**
  * The round a wait goes on to: what it waited for, how each thing stands, and the task it had been doing. What the wait
  * brought (a reply, a command's output) is put into the session's next turn by the Runtime; this only says where things
- * stand. `last` is the body of the round that waited (saved as `last-start:<session>`); `queued` is the round the person
+ * stand. `last` is the body of the round that waited (saved as `round-start:<run>`); `queued` is the round the person
  * queued behind another; `person` means the person chose to go on without it.
  */
 export const wakeBodyOf = (view: CodingWaitView, last: Record<string, unknown>, person = false, queued?: { body: Record<string, unknown> }) => {

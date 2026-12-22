@@ -43,15 +43,15 @@ test("ISSUE-09 images persist with the issue, unrelated edits preserve them, and
   assert.equal("supplement" in saved.context, false);
   assert.equal("images" in store.list({}).items[0]!, false);
   assert.equal(JSON.stringify(store.list({})).includes("base64"), false);
-  await store.update({ id: saved.id, title: "只改标题" }, caller);
+  await store.update({ id: saved.id, title: "只改标题" });
   assert.deepEqual(store.read(saved.id).images, [picture]);
-  await store.update({ id: saved.id, images: [{ ...picture, name: "新截图.png" }] }, caller);
+  await store.update({ id: saved.id, images: [{ ...picture, name: "新截图.png" }] });
   assert.equal(store.read(saved.id).images[0]!.name, "新截图.png");
   assert.equal(store.read(saved.id).image_count, 1);
-  await store.update({ id: saved.id, images: [] }, caller);
+  await store.update({ id: saved.id, images: [] });
   assert.deepEqual(store.read(saved.id).images, []);
   assert.equal(store.read(saved.id).context.recorded_at, saved.context.recorded_at);
-  await store.delete({ id: saved.id }, caller);
+  await store.delete({ id: saved.id });
   assert.equal(connection.client.get("SELECT count(*) AS n FROM issues")!.n, 0);
 });
 
@@ -69,14 +69,14 @@ test("ISSUE-09 a wrong image type or an oversized payload rejects the whole writ
     [{...picture,data_url:"data:image/png;base64,"+"A".repeat(3*1024*1024)}],
   ];
   for (const images of invalid) {
-    await assert.rejects(store.update({id:saved.id,title:"must not persist",images},caller),{code:"actions.input_invalid"});
+    await assert.rejects(store.update({id:saved.id,title:"must not persist",images}),{code:"actions.input_invalid"});
     assert.deepEqual(store.read(saved.id),saved);
   }
   const large = Buffer.alloc(2*1024*1024); Buffer.from(picture.data_url.split(",")[1]!,"base64").copy(large);
   await assert.rejects(store.create({...original,images:Array.from({length:5},()=>({...picture,data_url:"data:image/png;base64,"+large.toString("base64")}))},caller),
     { code: "actions.input_invalid", text_key: "issues.error.images-total", text_args: { limit: 8 } });
   const seven = Array.from({ length: 7 }, (_, at) => ({ ...picture, name: `截图 ${at}.png` }));
-  await store.update({ id: saved.id, images: seven }, caller);
+  await store.update({ id: saved.id, images: seven });
   assert.deepEqual(store.read(saved.id).images, seven);
   assert.equal(store.list({}).items.length,1);
 });
@@ -91,10 +91,10 @@ test("ISSUE-03 ISSUE-04 store preserves original words, persists versions and al
   assert.equal(issue.entered_via, "mcp"); assert.equal(issue.context.caller.actor_id, "external-client"); assert.equal(issue.context.page, null);
   assert.equal(second.read(issue.id).title, original.title);
   const waiting = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
-  const delayed = first.update({ id: issue.id, title: "晚到的修改" }, { ...caller,
-    beforeEffect: async () => { entered.resolve(); await waiting.promise; } });
+  const delayed = new IssueStore({ ...one.client, transaction: async (write, options) => { entered.resolve(); await waiting.promise; return one.client.transaction(write, options); } }, "home-owner")
+    .update({ id: issue.id, title: "晚到的修改" });
   await entered.promise;
-  const saved = await second.update({ id: issue.id, title: "另一窗口的修改" }, caller);
+  const saved = await second.update({ id: issue.id, title: "另一窗口的修改" });
   assert.equal(saved.version, 2); assert.equal(first.read(issue.id).title, "另一窗口的修改");
   waiting.resolve();
   const afterDelayed = await delayed;
@@ -102,7 +102,7 @@ test("ISSUE-03 ISSUE-04 store preserves original words, persists versions and al
   assert.equal(second.read(issue.id).description, original.description);
   assert.equal(new IssueStore(two.client, "another-owner").list({}).items.length, 0);
   assert.throws(() => new IssueStore(two.client, "another-owner").read(issue.id), { code: "actions.missing" });
-  await first.delete({ id: issue.id }, caller);
+  await first.delete({ id: issue.id });
   assert.throws(() => second.read(issue.id), { code: "actions.missing", text_key: "issues.error.issue-missing" });
 });
 
@@ -120,7 +120,7 @@ test("ISSUE-03 SLIM-20 issue pages keep their place across a newer record and a 
   assert.equal(typeof page.next_cursor, "string");
   t.mock.timers.tick(1);
   await store.create({ ...original, title: "newer" }, caller);
-  await store.delete({ id: page.items[1]!.id }, caller);
+  await store.delete({ id: page.items[1]!.id });
   const rest = store.list({ type: "experience", page_size: 5, cursor: page.next_cursor });
   assert.deepEqual([...page.items, ...rest.items].map(item => item.id), before);
   assert.equal(rest.next_cursor, null);
@@ -143,12 +143,12 @@ test("ISSUE-04 ISSUE-05 cancellation, revocation, async bodies and failures leav
   await assert.rejects(store.create(original, { ...caller, beforeEffect: async () => { granted = false; } }), /revoked/u);
   granted = true; assert.equal(store.list({}).items.length, 0);
   const issue = await store.create(original, caller);
-  await assert.rejects(connection.client.transaction(caller.beforeEffect, tx => {
+  await assert.rejects(connection.client.transaction(tx => {
     tx.run("UPDATE issues SET title='rollback' WHERE id=?", [issue.id]); throw new Error("rollback requested");
   }), /rollback requested/u);
   let escaped: PluginDatabaseTransaction | undefined;
   const resume = Promise.withResolvers<void>();
-  await assert.rejects(connection.client.transaction(caller.beforeEffect, async tx => {
+  await assert.rejects(connection.client.transaction(async tx => {
     escaped = tx; tx.run("UPDATE issues SET title='async' WHERE id=?", [issue.id]); await resume.promise;
     tx.run("DELETE FROM issues WHERE id=?", [issue.id]);
   }), { code: "actions.async_required" });
@@ -190,9 +190,9 @@ test("RAC-1662 decision 91: an issue's title, description and image name are kep
   const created = await store.create({ title, type: "bug", description, images: [{ ...picture, name }] }, caller);
   assert.deepEqual([created.title, created.description, created.images[0]!.name], [title, description, name], "create keeps all three whole");
   const short = await store.create(original, caller);
-  const updated = await store.update({ id: short.id, title: title + "!", description: description + "!", images: [{ ...picture, name: name + "!" }] }, caller);
+  const updated = await store.update({ id: short.id, title: title + "!", description: description + "!", images: [{ ...picture, name: name + "!" }] });
   assert.deepEqual([updated.title, updated.description, updated.images[0]!.name], [title + "!", description + "!", name + "!"], "update keeps all three whole");
-  await assert.rejects(store.update({ id: updated.id, title: "   " }, caller), { code: "actions.input_invalid", text_key: "issues.error.title-invalid" });
+  await assert.rejects(store.update({ id: updated.id, title: "   " }), { code: "actions.input_invalid", text_key: "issues.error.title-invalid" });
   assert.deepEqual(store.read(updated.id), updated, "the refused update changed nothing");
 });
 
@@ -232,7 +232,7 @@ test("C-08 S-issues-discard-token: issues.discard requires the one-time creation
 
   // Another owner cannot redeem this owner's creation token.
   const otherOwner = new IssueStore(connection.client, "other-owner");
-  await assert.rejects(otherOwner.discard({ id: victim.id, creation_token: victim.creation_token! }, caller), { code: "actions.missing" });
+  await assert.rejects(otherOwner.discard({ id: victim.id, creation_token: victim.creation_token! }), { code: "actions.missing" });
 
   // Editing invalidates discard even with the genuine token.
   await bound.invoke(issuesActions.update, { id: victim.id, title: "Edited by human" });
@@ -260,12 +260,12 @@ test("Issues update and delete save over whatever is there now", async t => {
     permissions: ["issues:read", "issues:write"], beforeEffect: async () => {},
   };
   const issue = await issuesOwner.store.create({ title: "Initial", type: "bug", description: "desc" }, issueCaller);
-  const issueV2 = await issuesOwner.store.update({ id: issue.id, title: "First change" }, issueCaller);
+  const issueV2 = await issuesOwner.store.update({ id: issue.id, title: "First change" });
   assert.equal(issueV2.title, "First change");
   assert.equal(issueV2.version, 2);
-  const issueV3 = await issuesOwner.store.update({ id: issue.id, title: "Second change" }, issueCaller);
+  const issueV3 = await issuesOwner.store.update({ id: issue.id, title: "Second change" });
   assert.equal(issueV3.title, "Second change");
   assert.equal(issueV3.version, 3);
-  const deleted = await issuesOwner.store.delete({ id: issue.id }, issueCaller);
+  const deleted = await issuesOwner.store.delete({ id: issue.id });
   assert.equal(deleted.deleted, true);
 });

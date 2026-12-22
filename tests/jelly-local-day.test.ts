@@ -23,7 +23,7 @@ async function startJelly(t: test.TestContext, nowIso: string) {
   const database = {
     get: (_sql: string, parameters: unknown[] = []) => { askedDays.push(...parameters); return { found: 1 }; },
     all: () => [],
-    transaction: async (check: () => unknown, run: (transaction: unknown) => unknown) => { await check(); return run({ all: () => [], get: () => undefined, run: () => undefined }); },
+    transaction: async (run: (transaction: unknown) => unknown) => { return run({ all: () => [], get: () => undefined, run: () => undefined }); },
   };
   const due = { list: () => ({ items: [], next_cursor: null }), register: (entry: { entry_key: string; due_at: string }) => { armed.push(entry); }, cancel: () => undefined };
   const fixedVersions = {

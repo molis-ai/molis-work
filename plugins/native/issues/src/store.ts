@@ -182,7 +182,7 @@ export class IssueStore {
   /** `capture.named`: the title and type came from Issue's own model call, so the list says it was named for the person. */
   async create(input: IssueCreate, caller: ActionExecutionContext, page: IssuePage | null = null, capture?: { id: string; validate: () => void; named?: boolean }): Promise<CreatedIssue> {
     checkFields(input);
-    return this.db.transaction(caller.beforeEffect, db => {
+    return this.db.transaction(db => {
       capture?.validate();
       if (capture && db.get("SELECT id FROM issues WHERE id=? AND submitter_id=?", [capture.id, this.owner])) return this.read(capture.id, db);
       const now = new Date().toISOString(), issueId = capture?.id ?? crypto.randomUUID();
@@ -193,12 +193,12 @@ export class IssueStore {
         [issueId, input.title, input.type, input.description, JSON.stringify(context), JSON.stringify(input.images ?? []), this.owner, entered, now, now]);
       const creation_token = ISSUE_CREATION_TOKENS.keep(db, issueId, 1, { scope: this.owner, createdAt: now });
       return { ...this.read(issueId, db), creation_token };
-    });
+    }, { before: caller.beforeEffect });
   }
-  async update(input: IssueUpdate, caller: ActionExecutionContext, validate?: () => void): Promise<Issue> {
+  async update(input: IssueUpdate, validate?: () => void): Promise<Issue> {
     checkId(input.id); checkFields(input);
     if (![input.title, input.type, input.description, input.images].some(value => value !== undefined)) throw new ActionError("actions.input_invalid", "Issue update has no changes", { text_key: "issues.error.update-empty" });
-    return this.db.transaction(caller.beforeEffect, db => {
+    return this.db.transaction(db => {
       validate?.();
       const current = this.read(input.id, db);
       db.run("UPDATE issues SET title=?,type=?,description=?,images_json=?,updated_at=?,version=version+1 WHERE id=? AND submitter_id=?",
@@ -207,9 +207,9 @@ export class IssueStore {
     });
   }
   /** Takes back a record nobody has changed since it was made using its one-time creation token (C-08, Decision 88 / Ruling 28 D1). */
-  async discard(input: IssueDiscard, caller: ActionExecutionContext): Promise<{ id: string; discarded: true }> {
+  async discard(input: IssueDiscard): Promise<{ id: string; discarded: true }> {
     checkId(input.id);
-    return this.db.transaction(caller.beforeEffect, db => {
+    return this.db.transaction(db => {
       const createdVersion = ISSUE_CREATION_TOKENS.consume(db, input.id, input.creation_token, {
         scope: this.owner,
         readCurrentVersion: () => this.read(input.id, db).version,
@@ -220,9 +220,9 @@ export class IssueStore {
       return { id: input.id, discarded: true };
     });
   }
-  async delete(input: IssueDelete, caller: ActionExecutionContext): Promise<{ id: string; deleted: true }> {
+  async delete(input: IssueDelete): Promise<{ id: string; deleted: true }> {
     checkId(input.id);
-    return this.db.transaction(caller.beforeEffect, db => {
+    return this.db.transaction(db => {
       this.read(input.id, db);
       ISSUE_CREATION_TOKENS.clear(db, input.id, this.owner);
       db.run("DELETE FROM issues WHERE id=? AND submitter_id=?", [input.id, this.owner]);

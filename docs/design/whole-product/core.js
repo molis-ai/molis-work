@@ -55,7 +55,7 @@ const base = id => id.split(":")[0], reg = id => REG[id] || REG[base(id)];
 const meta = id => { const m = reg(id).meta, r = { place: "c", i: "doc", ...(typeof m === "function" ? m(id) : m) }; if (r.place === "c" && !r.list && !r.bare && !/^(try|trycode|web|term)\b/.test(id)) r.list = "dir"; return r; };
 const INNER = l => !!l && !["dir", "pages", "tables", "feed", "coding", "flows", "refs"].includes(l), firstPane = () => (S.p.length > 1 && kind() !== "phone" ? 0 : S.fp);
 const W = () => $(".app").clientWidth, kind = () => (W() < 640 ? "phone" : W() < 1120 ? "mid" : "full");
-const cur = (i = S.fp) => S.p[i]?.cur, scope = () => (cur() === "chat" ? S.last : cur()), showing = id => S.p.some(p => p.cur === id);
+const cur = (i = S.fp) => S.p[i]?.cur, talky = id => id === "chat" || id === "term", scope = () => (talky(cur()) ? S.last : cur()), showing = id => S.p.some(p => p.cur === id);
 let CX = { place: "c", p: 0 };
 const hd = (id, extra = "") => {
   const m = meta(id), shut = v => ib("x", L("收起", "Close"), "shut", v);
@@ -120,7 +120,7 @@ function floats(on) {
 const box = () => { const a = $(".app").getBoundingClientRect(), c = $("#cap").getBoundingClientRect(); return { l: c.left - a.left, w: c.width, b: a.bottom - c.top, h: a.height }; };
 function talk() {
   const cv = $("#cv"), on = S.conv && !meta(cur()).bare, was = !cv.hidden, b0 = $(".ct .sc", cv), end = !b0 || b0.scrollTop + b0.clientHeight > b0.scrollHeight - 40; cv.hidden = !on; cv.style.display = on ? "" : "none"; if (!on) return;
-  CX = { place: "conv" }; const b = box(); if (S.fl.length && kind() !== "phone") b.w = Math.min(b.w, W() - fw() - 2 * G - b.l); const iw = kind() === "full" && !S.fl.length ? Math.min(304, W() - b.l - b.w - G - 14) : 0; S.tbw = iw > 200; const tbd = !!tbOf(S.last); Object.assign(cv.style, { left: b.l + "px", width: b.w + (iw > 200 ? iw + G : 0) + "px", bottom: b.b + 10 + "px" }); cv.className = "cv " + (tbd ? "tbd " : "") + (S.max ? "max " : "") + (was ? "" : "new"); cv.innerHTML = `<i class="sh" style="left:0;width:${b.w}px"></i>${iw > 200 ? `<i class="sh" style="right:0;width:${iw}px"></i>` : ""}<div class="ct" data-vt="${S.last}" style="flex:none;width:${b.w}px">${reg("chat").render("chat")}</div>${iw > 200 ? `<div class="inf" style="width:${iw}px">${INFO()}</div>` : ""}`; const s = $(".ct .sc", cv); if (s && end) s.scrollTop = s.scrollHeight;
+  CX = { place: "conv" }; const b = box(); if (S.fl.length && kind() !== "phone") b.w = Math.min(b.w, W() - fw() - 2 * G - b.l); const iw = kind() === "full" && !S.fl.length ? Math.min(S.inf === "term" && F().tm?.on ? 460 : 304, W() - b.l - b.w - G - 14) : 0; S.tbw = iw > 200; const tbd = !!tbOf(S.last); Object.assign(cv.style, { left: b.l + "px", width: b.w + (iw > 200 ? iw + G : 0) + "px", bottom: b.b + 10 + "px" }); cv.className = "cv " + (tbd ? "tbd " : "") + (S.max ? "max " : "") + (was ? "" : "new"); cv.innerHTML = `<i class="sh" style="left:0;width:${b.w}px"></i>${iw > 200 ? `<i class="sh" style="right:0;width:${iw}px"></i>` : ""}<div class="ct" data-vt="${S.last}" style="flex:none;width:${b.w}px">${reg("chat").render("chat")}</div>${iw > 200 ? `<div class="inf" style="width:${iw}px">${INFO()}</div>` : ""}`; const s = $(".ct .sc", cv); if (s && end) s.scrollTop = s.scrollHeight;
 }
 
 /* ---- 底栏 ---- */
@@ -180,7 +180,7 @@ function pops() {
 const all = () => { proto(); draw(); };
 
 /* ---- 打开、分屏 ---- */
-const go = (i, id) => { const p = S.p[i]; if (p.cur !== id) { (p.h ||= []).push(p.cur); p.fw = []; } p.cur = id; p.peek = false; p.full = false; S.fp = i; if (id !== "chat") S.last = id; };
+const go = (i, id) => { const p = S.p[i]; if (p.cur !== id) { (p.h ||= []).push(p.cur); p.fw = []; } p.cur = id; p.peek = false; p.full = false; S.fp = i; if (!talky(id)) S.last = id; };
 function open(id, o = {}) {
   if (!reg(id)) return; const m = meta(id); S.pop = null; S.topics = false; $(".sel")?.remove();
   if (id === "chat" && o.pane == null) { const i = S.p.findIndex(p => p.tabs.includes("chat")); if (i >= 0) go(i, "chat"); else S.conv = true; return all(); }
@@ -189,13 +189,13 @@ function open(id, o = {}) {
 }
 function beside(id) {
   if (kind() === "phone") return open(id); S.pop = null; if (id === "chat") S.conv = false; S.p.forEach(p => { if (p.tabs.length > 1 && p.tabs.includes(id)) { p.tabs = p.tabs.filter(x => x !== id); if (p.cur === id) p.cur = p.tabs.at(-1); } });
-  if (S.p.length < 2) { S.p.push({ tabs: [id], cur: id }); S.fp = 1; if (id !== "chat") S.last = id; } else { const o = 1 - S.fp; if (!S.p[o].tabs.includes(id)) S.p[o].tabs.push(id); go(o, id); } if (kind() === "mid") S.side = null; all();
+  if (S.p.length < 2) { S.p.push({ tabs: [id], cur: id }); S.fp = 1; if (!talky(id)) S.last = id; } else { const o = 1 - S.fp; if (!S.p[o].tabs.includes(id)) S.p[o].tabs.push(id); go(o, id); } if (kind() === "mid") S.side = null; all();
 }
 const tidy = () => { S.p = S.p.filter(p => p.tabs.length); if (!S.p.length) S.p = [{ tabs: ["home"], cur: "home" }]; S.fp = Math.min(S.fp, S.p.length - 1); };
 function at(p, o = {}) {
   clearVoice();
   Object.assign(S, { pop: o.pop || null, sel: [], dlg: o.dlg || null, topics: false, dsk: false, rec: false, dirOn: false, conv: !!o.conv, max: false, side: [].concat(o.side || []), dir: o.dir || "h", ratio: o.ratio || .5, inf: o.inf || "", tag: null, att: [], grown: false, when: "now", m: o.m || "p:river" }); $(".sel")?.remove(); $("#mn")?.remove(); S.mn = null; $(".app").classList.remove("dragging"); $(".dz")?.remove(); $("#say").value = ""; F().tbt = {}; F().tbc = {};
-  S.p = p.map(([t, c, peek]) => ({ tabs: t.slice(), cur: c || t[0], pin: !!peek && kind() === "full" })); S.fp = Math.min(o.f ?? 0, S.p.length - 1); S.last = cur() === "chat" ? S.p[0].cur : cur(); if (S.pop === "card") ask(); $$("#main .paper").forEach(x => { x.dataset.id = ""; }); all();
+  S.p = p.map(([t, c, peek]) => ({ tabs: t.slice(), cur: c || t[0], pin: !!peek && kind() === "full" })); S.fp = Math.min(o.f ?? 0, S.p.length - 1); S.last = talky(cur()) ? S.p[0].cur : cur(); if (S.pop === "card") ask(); $$("#main .paper").forEach(x => { x.dataset.id = ""; }); all();
 }
 const one = (c, o = {}) => { const t = WS()[o.m || "p:river"].tabs; at([[t.includes(c) ? t : [...t, c], c]], o); };
 
@@ -244,7 +244,7 @@ function dress() { if (S.skin) root.dataset.skin = S.skin; else delete root.data
 document.addEventListener("click", e => {
   const fc = e.target.closest(".fc"); if (fc && isUp(fc.dataset.id)) touch(fc.dataset.id);
   const el = e.target.closest("[data-a]"), pn = e.target.closest(".pn"); if (!e.target.closest(".sel")) $(".sel")?.remove(); if (S.mn && !e.target.closest("#mn,#cap")) { $("#mn")?.remove(); S.mn = null; }
-  if (pn && +pn.dataset.p !== S.fp) { S.fp = +pn.dataset.p; if (cur() !== "chat") S.last = cur(); $$(".pn").forEach(x => x.classList.toggle("foc", x === pn)); foot(); }
+  if (pn && +pn.dataset.p !== S.fp) { S.fp = +pn.dataset.p; if (!talky(cur())) S.last = cur(); $$(".pn").forEach(x => x.classList.toggle("foc", x === pn)); foot(); }
   if (!el) { if (e.target.classList.contains("scrim")) return A.dlg(); if (S.pop && !e.target.closest("#pop")) { S.pop = null; pops(); } if (S.topics && !e.target.closest(".topics")) { S.topics = false; proto(); } if (e.target.closest(".paper") && S.conv && !getSelection().toString()) { S.conv = false; talk(); foot(); } return; }
   const was = S.pop; (A[el.dataset.a] || (() => {}))(el.dataset.v, el, e); if (was && S.pop === was && !el.closest("#pop") && !["pop", "card", "pbsrc", "pbsee"].includes(el.dataset.a)) { S.pop = null; pops(); }
 });

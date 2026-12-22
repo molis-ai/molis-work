@@ -119,7 +119,7 @@ export interface AttentionEntriesWriter {
  * read it, so nothing here names either; what the person did with an entry is the platform's (`services.attention.setStatus`).
  *
  * ```ts
- * await services.database.transaction(caller.beforeEffect, tx => {
+ * await services.database.transaction(tx => {
  *   tx.run("UPDATE reviews SET state = 'waiting' WHERE id = ?", [id]);
  *   attentionEntries(tx, manifest.attention).create({ subject_type: "review", subject_id: id, reason: "needs_decision" });
  * });
@@ -190,7 +190,7 @@ const OPEN_PART = /^[A-Za-z0-9._:-]+$/u;
  * before it is written. The platform reads the table read-only and stamps the partition and installation.
  *
  * ```ts
- * await services.database.transaction(caller.beforeEffect, tx => {
+ * await services.database.transaction(tx => {
  *   tx.run("UPDATE todos SET done = 1 WHERE id = ?", [id]);
  *   overviewRows(tx).upsert("task", { row_id: id, title, status: "done", updated_at: now });
  * });

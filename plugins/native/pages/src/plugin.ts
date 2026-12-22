@@ -40,24 +40,13 @@ export function createPagesPlugin(): PluginDefinition {
     if (!actions) throw new ActionError("actions.unredeemed", "Action service is unavailable", { text_key: "common.error.unavailable" });
     // The generation attempts this instance started (memory only); reads and writes of this instance share them.
     const attempts = new Map<string, boolean>();
-    let recovering = true;
-    try {
-      await database.transaction(
-        async () => {
-          if (!recovering) throw new ActionError("actions.plugin_unavailable", "Pages startup recovery has ended", { text_key: "common.error.unavailable" });
-          context.requireGrant("storage:private");
-        },
-        transaction => { const store = new PagesStore(transaction, partition, attempts); store.recoverExpiredGenerations(); store.sweepPictures(); },
-      );
-    } finally {
-      recovering = false;
-    }
+    await database.transaction(transaction => { const store = new PagesStore(transaction, partition, attempts); store.recoverExpiredGenerations(); store.sweepPictures(); });
     const fixedOrdinals = (ids: readonly string[]) => new Map([...fixed.latest(PAGES_SUBJECT_KIND, ids)].map(([id, version]) => [id, version.ordinal] as const));
     const pendingChanges = new WeakMap<PagesStore, ReturnType<typeof createPagesChanges>>();
     const pendingSaves: NonNullable<PagesStores["pendingSaves"]> = new Map();
     const stores: PagesStores = {
       pendingSaves,
-      ...createPartitionStores<PagesStore, Parameters<PagesStores["write"]>[0]>(database, (db, readonly) => {
+      ...createPartitionStores<PagesStore>(database, (db, readonly) => {
         if (readonly) return new PagesStore(db, partition, attempts).withFixedVersions(fixedOrdinals);
         const changes = createPagesChanges();
         const store = new PagesStore(db, partition, attempts, undefined, undefined, changes.record).withFixedVersions(fixedOrdinals);
@@ -65,7 +54,7 @@ export function createPagesPlugin(): PluginDefinition {
         return store;
       }, {
         label: "Pages",
-        afterWrite: (caller, store) => pendingChanges.get(store)?.publish(context.services?.ui, caller),
+        afterWrite: store => pendingChanges.get(store)?.publish(context.services?.ui),
       }),
     };
     const model = context.services?.model, settings = context.services?.personSettings;
@@ -80,11 +69,11 @@ export function createPagesPlugin(): PluginDefinition {
         set: (key: string | null) => { if (key === null) settings.remove(PAGES_DEFAULT_TEMPLATE); else settings.set(PAGES_DEFAULT_TEMPLATE, key); },
       } } : {}),
       kept: versionUuid => fixed.readJson(versionUuid, PAGES_ARTIFACT_TYPE_ID),
-      async pin(id, caller) {
+      async pin(id) {
         const result = await pinPagesDocument(stores, fixed, id);
         const changes = createPagesChanges();
         changes.record("document", id);
-        changes.publish(context.services?.ui, caller);
+        changes.publish(context.services?.ui);
         return result;
       },
       modelAvailability: (): ActionAvailability => modelAvailabilityOf(model, "Pages has no text model"),

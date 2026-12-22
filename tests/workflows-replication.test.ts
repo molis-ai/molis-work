@@ -129,7 +129,7 @@ test("imported workflow history is blocked at the public continue action before 
   const ports: WorkflowsActionPorts = {
     fixedVersions: emptyFixedVersions,
     read: run => run(b),
-    write: async (caller, run) => { await caller.beforeEffect(); return run(b); },
+    write: async run => run(b),
     content: () => ({}) as ReturnType<WorkflowsActionPorts["content"]>,
     actions: () => ({
       discover: async () => { dispatched++; throw new Error("action discovery must not run"); },

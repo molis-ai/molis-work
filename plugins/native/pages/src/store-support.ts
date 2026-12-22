@@ -3,7 +3,6 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PRESENTATION_VALUES_INPUT_SCHEMA, definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { PresentationDeclaration, PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { PagesSql, PagesSqlValue } from "./store.js";
-import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGE_REQUEST_PROPERTIES } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { collectPagesSync, finishMappedPage, pageOutputSchema, parseJsonTupleCursor, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
@@ -116,14 +115,11 @@ export function createPagesChanges() {
     ids.add(id);
     changed.set(change, ids);
   };
-  const publish = (ui: Pick<PluginUiClient, "invalidate"> | undefined, caller: Pick<ActionExecutionContext, "signal" | "assert_authority_current">): void => {
+  const publish = (ui: Pick<PluginUiClient, "invalidate"> | undefined): void => {
     for (const [change, ids] of changed) {
-      if (caller.signal?.aborted || !ui) return;
       const { topics, kind } = destinations[change];
-      try {
-        caller.assert_authority_current?.();
-        ui.invalidate({ topics, subjects: Array.from(ids, id => ({ kind, id })) });
-      } catch { return; } // The activation can end after commit. Keep the successful write's receipt.
+      try { ui?.invalidate({ topics, subjects: Array.from(ids, id => ({ kind, id })) }); }
+      catch { return; } // The call or the activation can end after commit. Keep the successful write's receipt.
     }
   };
   return { record, publish };

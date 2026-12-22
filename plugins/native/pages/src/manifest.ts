@@ -58,6 +58,7 @@ export const ACTION_TEXT = {
   "pages.folders.create": ["pages.cap.folders-create.title", "pages.cap.folders-create.description"],
   "pages.folders.update": ["pages.cap.folders-update.title", "pages.cap.folders-update.description"],
   "pages.folders.delete": ["pages.cap.folders-delete.title", "pages.cap.folders-delete.description"],
+  "pages.folders.restore": ["pages.cap.folders-restore.title", "pages.cap.folders-restore.description"],
   "pages.import.preview": ["pages.cap.import-preview.title", "pages.cap.import-preview.description"],
   "pages.import": ["pages.cap.import.title", "pages.cap.import.description"],
   "pages.documents.import": ["pages.cap.documents-import.title", "pages.cap.documents-import.description"],
@@ -137,7 +138,7 @@ export const PAGES_DEFAULT_TEMPLATE = "default_template";
 const PAGES_BODY_BYTES = 1_000_000;
 /** L5-16. The larger document envelope covers UTF-8, block identities and edited_blocks, or base64 files for import. */
 const PAGES_DOCUMENT_BYTES = 15_000_000;
-/** L5-16. One picture (`MAX_PICTURE_BYTES`) as Base64 in its JSON envelope. */
+/** L5-16. One picture (`MATERIAL_FILE_MAX_BYTES`) as Base64 in its JSON envelope. */
 const PAGES_PICTURE_BYTES = 45_000_000;
 
 export const pagesManifest: PluginManifest = {

@@ -56,7 +56,10 @@ export function projectReviewCommitControl(instance: PluginInstance) {
       markTrustedDecisionSubmitted(original.caller);
       if (original.definition.action.trusted_send && original.checked) recorded.add(original.checked);
     },
-    rolledBack: () => markTrustedDecisionRolledBack(original.caller),
+    rolledBack: () => {
+      markTrustedDecisionRolledBack(original.caller);
+      if (original.checked) recorded.delete(original.checked);
+    },
   };
 }
 

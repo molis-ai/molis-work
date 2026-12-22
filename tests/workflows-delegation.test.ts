@@ -153,7 +153,7 @@ test("S-irreversible-callers a step that became a deletion is not offered and do
 test("S-irreversible-callers a send waits at its step whoever started the run; without the platform's proof of the person's decision nothing goes out", async t => {
   const letter = deskAction("letter", ["model:invoke"], { effect: "external_send" });
   const s = await openWorkflowsHome(t, { targets: [NOTE, letter] }), step = deskStep(letter, "周六见");
-  const flow = await s.save("发一封", [step]);
+  const flow = await s.save("发一封", [step, deskStep(NOTE, "发完记一笔")]);
   assert.ok((await offered(s)).includes(letter.capability_id));
   const runs = [await s.start(flow.workflow_id), (await typedActionClient(s.client).invoke(agent(s), w.start, { id: flow.workflow_id })).run.run_id];
   for (const id of runs) {
@@ -170,12 +170,13 @@ test("S-irreversible-callers a send waits at its step whoever started the run; w
   const review = await read("周日见"), press = { reference: review.reference, choice_id: "send", request_key: "press-1" };
   assert.deepEqual(s.reached, [], "reading the card sends nothing");
   await s.web.post(approvals + "/decide", press);
-  assert.equal((await s.settled(id!)).run.state, "done");
-  assert.deepEqual(s.reached.map(row => [row.title, row.audience, row.delegated_by]), [["周日见", "workflow", WORKFLOWS_PLUGIN_ID]]);
+  { const now = await s.settled(id!); assert.equal(now.run.state, "done", JSON.stringify(now.run.steps)); }
+  // What the send came to is written after its decision was, and the run goes on from there by itself.
+  assert.deepEqual(s.reached.map(row => [row.title, row.audience, row.delegated_by]), [["周日见", "workflow", WORKFLOWS_PLUGIN_ID], ["发完记一笔", "workflow", WORKFLOWS_PLUGIN_ID]]);
   // The same press again, or a new card for a step that is over, sends no second one.
   await s.web.post(approvals + "/decide", press).catch(() => undefined);
   await assert.rejects(read("再来一封"));
-  assert.equal(s.reached.length, 1);
+  assert.equal(s.reached.length, 2);
   assert.equal((await s.view(runs[1]!)).run.state, "waiting", "the other run still waits for its own nod");
 });
 

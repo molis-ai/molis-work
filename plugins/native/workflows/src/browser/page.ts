@@ -95,7 +95,7 @@ export function mountWorkflows(root: HTMLElement): void {
       <div data-wf-list aria-live="polite"><p class="wf-low mw-loading">${t("workflows.page.loading")}</p></div>
     </div>
     <div class="plugin-stage-workspace wf-space" data-wf-workspace hidden><div class="wf-page" data-wf-view></div></div>
-    <div class="wf-pop" data-wf-pop popover="auto" role="dialog" aria-label="${t("workflows.page.pick")}"></div>` });
+    <div class="wf-pop" data-wf-pop popover="auto" role="dialog" aria-modal="false" tabindex="-1" aria-label="${t("workflows.page.pick")}"></div>` });
 }
 
 /** Every page of a list, for a picker that searches what it holds. */

@@ -49,7 +49,7 @@ export class AssistantHandedWorks {
 }
 
 /**
- * The plugin that hands the work over, on behalf of the person or their Assistant. An external tool's call, or one the Host makes for a time or a
+ * The plugin that hands the work over, on behalf of the person. The Assistant's call, an external tool's, or one the Host makes for a time or a
  * scene, would reach through it everything the person's Assistant may do (C-11), so it is refused.
  */
 function handingPlugin(caller: ActionExecutionContext): string {
@@ -58,8 +58,8 @@ function handingPlugin(caller: ActionExecutionContext): string {
   if (!answer.available) throw actionErrorFromAvailability(answer);
   return caller.delegated_by!;
 }
-const handing = { availability: (caller: ActionCallContext): ActionAvailability => caller.delegated_by && (caller.principal.kind === "human" || caller.principal.kind === "assistant") && !caller.scene_binding ? { available: true }
-  : { available: false, code: "actions.forbidden", reason: "Only the person or their Assistant hands work over, through a plugin", text_key: "common.error.forbidden" } };
+const handing = { availability: (caller: ActionCallContext): ActionAvailability => caller.delegated_by && caller.principal.kind === "human" && !caller.scene_binding ? { available: true }
+  : { available: false, code: "actions.forbidden", reason: "Only what the person started hands work over, through a plugin", text_key: "common.error.forbidden" } };
 
 export function assistantHandedRegistration(service: () => AssistantHandedWorks, project: (projectId: string) => Promise<LocalHostProjectReference>, holdFolder: HoldFolder): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
   const here = (caller: ActionExecutionContext) => {

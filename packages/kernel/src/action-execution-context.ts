@@ -38,8 +38,11 @@ function actionExecutionContext(context: ActionCallContext, reference: ExactActi
   assertCurrent: () => void, effect: ((context: ActionCallContext, reference: ActionReference) => void | Promise<void>) | undefined,
   registry: CapabilityRegistry<ActionCallContext>, resolve: (reference: ActionReference) => HostCapabilityDescriptor | undefined,
   assertEnvironment?: (context: ActionCallContext, reference: ActionReference) => void, delegatingPluginId?: string,
-  /** The command runs under the person's protected decision to send one thing (`trusted_send`): that send is their own act, whatever card they pressed. */
-  approvesSend = false): ActionExecutionContext {
+  /**
+   * The command runs under the person's protected decision to send one thing (`trusted_send`): that send is their own act, whatever card they
+   * pressed. The work that goes on after it is asked `afterSend` before its effects, not the decision again, which was used up by the send.
+   */
+  approvesSend?: { readonly afterSend: typeof effect }): ActionExecutionContext {
   const entry = context.stage_scene_metadata?.entry;
   if (entry && (entry.capability_id !== reference.capability_id || entry.provider_id !== reference.provider_id)) {
     context = { ...context }; Reflect.deleteProperty(context, "stage_scene_metadata");
@@ -73,7 +76,7 @@ function actionExecutionContext(context: ActionCallContext, reference: ExactActi
         ...(delegatingPluginId ? {
           delegated_by: delegatingPluginId,
           delegated_audience: retainedContext.audience,
-          delegated_from_person: delegationPersonEntry(retainedContext, !background && (approvesSend || !parent) && !retainedContext.enclosing_plugins?.length
+          delegated_from_person: delegationPersonEntry(retainedContext, !background && (!!approvesSend || !parent) && !retainedContext.enclosing_plugins?.length
             && retainedContext.audience === "user" && retainedContext.principal?.kind === "human" && isDirectHuman(retainedContext)),
           ...(retainedContext.delegated_by || retainedContext.enclosing_plugins?.length
             ? { enclosing_plugins: [...new Set([delegatingPluginId, ...(retainedContext.delegated_by ? [retainedContext.delegated_by] : []), ...(retainedContext.enclosing_plugins ?? [])])] }
@@ -105,7 +108,7 @@ function actionExecutionContext(context: ActionCallContext, reference: ExactActi
         await context.validate_authority?.(saved.reference);
         await context.validate_permissions?.(saved.permissions);
       }
-      if (background) for (const saved of snapshots) await effect?.(retainedContext, saved.reference);
+      if (background) for (const saved of snapshots) await (approvesSend ? approvesSend.afterSend : effect)?.(retainedContext, saved.reference);
       check();
     };
     const signal = inherited ? inherited.signal : context.signal;
@@ -388,11 +391,12 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
       requireSynchronous(checkInputAuthority?.assertCurrent(), "Input authority check must be synchronous");
     });
     // Copy the context so a concurrent/nested invocation cannot replace this call's check.
+    const beforeEffect = (caller: ActionCallContext, target: ActionReference) => effects.beforeEffect?.(caller, target);
     try {
       const execution: ActionExecutionContext = { ...actionExecutionContext(context, reference,
         definition.action.permissions, assertCurrent, checkDecision?.beforeEffect ? async (caller, target) => {
-          await checkDecision.beforeEffect!(); await effects.beforeEffect?.(caller, target);
-        } : (caller, target) => effects.beforeEffect?.(caller, target), registry, ref => resolve(context, ref), effects.assertCurrent, provider.plugin_id, checkDecision !== undefined && definition.action.trusted_send !== undefined), ...(run ? { signal: run.signal } : {}), execution_signal: executionSignal };
+          await checkDecision.beforeEffect!(); await beforeEffect(caller, target);
+        } : beforeEffect, registry, ref => resolve(context, ref), effects.assertCurrent, provider.plugin_id, checkDecision && definition.action.trusted_send ? { afterSend: beforeEffect } : undefined), ...(run ? { signal: run.signal } : {}), execution_signal: executionSignal };
       if (checkInputAuthority?.open) {
         Object.assign(execution, { account: checkInputAuthority.open(execution) });
       }

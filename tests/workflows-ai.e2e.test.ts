@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { homePrompts, replyLanguage } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, rememberUiLocale, replyLanguage } from "@molis-ai/molis-work-app-local-host";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { WORKFLOWS_PLUGIN_ID, type RunView, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
 import { composePrompt, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
@@ -10,6 +10,7 @@ import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { directCallOf, pluginPromptBody } from "./fixtures/prompt-body.js";
@@ -41,6 +42,8 @@ test("a workflow started on its page writes with what an earlier step read, wait
     if (operation === "restore") register.reset(key, editor);
     result.title = name;
     await browser.setViewport(width, 900);
+    // What the run writes on by itself is in the language the person last chose; the debugger's navigation below does not count as their choice.
+    rememberUiLocale(homeDirectory, locale);
     const next = encodeURIComponent(`/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}&openItem=${workflow.workflow_id}`), text = words(locale);
     await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${next}` }, sessionId));
     await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
@@ -117,7 +120,7 @@ test("a workflow is put together by hand: search what can be done, say what AI s
   await waitFor("document.querySelector('[data-wf=start]')");
   await click("[data-wf=start]");
   await waitFor("document.querySelector('.wf-problem [data-wf=again]')", 20_000);
-  assert.equal(await evaluate("document.querySelector('.wf-problem span').textContent"), words("zh")("common.error.not-found"));
+  assert.equal(await evaluate("document.querySelector('.wf-problem span').textContent"), pageText("zh", "workflows")("common.error.not-found"));
   const runs = async () => (await web.get<{ items: { run_id: string; updated_at: string }[] }>(`${path}/${workflow.workflow_id}/runs`)).items, [first] = await runs();
   await click("[data-wf=again]");
   for (const end = Date.now() + 15_000; (await runs())[0]!.updated_at === first!.updated_at; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "the step is tried again");

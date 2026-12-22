@@ -166,6 +166,20 @@ export function drawFlow(page: WorkflowsPage): void {
 
 export const sameSteps = (left: readonly WorkflowStep[], right: readonly WorkflowStep[]) => JSON.stringify(left) === JSON.stringify(right);
 
+const bare = (node: Element) => node.cloneNode() as Element;
+/** Makes `shown` what `next` is and leaves alone every part that did not change, so a press under way on it still lands. `stays` is not touched where `at` stands for it. */
+function renew(shown: ParentNode & Node, next: ParentNode & Node, stays?: { readonly node: Node; readonly at: Node }): void {
+  const now = [...shown.childNodes], then = [...next.childNodes];
+  then.forEach((node, index) => {
+    const old = now[index];
+    if (!old) shown.appendChild(node);
+    else if (old.isEqualNode(node) || node === stays?.at && old === stays.node) return;
+    else if (old instanceof Element && node instanceof Element && bare(old).isEqualNode(bare(node))) renew(old, node, stays);
+    else old.replaceWith(node);
+  });
+  for (const extra of now.slice(then.length)) extra.remove();
+}
+
 /** Draws the page again without taking the words from under the person: where they are typing keeps its text and its cursor. */
 function redraw(view: HTMLElement, html: string): void {
   const active = document.activeElement, typing = active instanceof HTMLElement && view.contains(active) ? active : null;
@@ -178,14 +192,15 @@ function redraw(view: HTMLElement, html: string): void {
       const marker = document.createComment("");
       place.replaceWith(marker);
       const range = selectionIn(typing);
-      view.replaceChildren(next.content);
+      renew(view, next.content, { node: typing, at: marker });
+      if (typing.isConnected) return;
       marker.replaceWith(typing);
       typing.focus({ preventScroll: true });
       range?.();
       return;
     }
   }
-  view.replaceChildren(next.content);
+  renew(view, next.content);
   if (key) view.querySelector<HTMLElement>(key)?.focus({ preventScroll: true });
 }
 

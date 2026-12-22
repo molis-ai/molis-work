@@ -21,7 +21,7 @@ const shared = { scope: "project", scheduling: "concurrent", audiences: ["user",
 /**
  * How a plugin has the Assistant, or one of the person's own roles, do a piece of the person's work (`system.assistant.rules`, batch 124): an ordinary
  * conversation of its own, with that role's tools, that the person can follow and answer in. Reached only on a caller's behalf (`actions:delegate`),
- * for the person or their Assistant, by a plugin the person lets run Agents (`agent:run`): a plugin acting as itself, and an external tool, cannot hand work over this way. Whatever that work wants to
+ * for the person, by a plugin the person lets run Agents (`agent:run`): a plugin acting as itself, the Assistant, and an external tool cannot hand work over this way. Whatever that work wants to
  * send or change is asked there as in any conversation. It is in the person's own list and in no Agent's: a run an Agent started stops at such a
  * step for the person to press, and a direct call, the person's own included, is not one a plugin handed over and is refused.
  */

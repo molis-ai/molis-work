@@ -130,7 +130,11 @@ function insert(page: WorkflowsPage, make: (index: number) => WorkflowStep): voi
   const at = replaced >= 0 ? replaced : menu?.kind === "add" && menu.after ? steps.findIndex(step => step.step_id === menu.after) + 1 : steps.length;
   const made = make(at), step = replaced >= 0 ? { ...made, step_id: steps[replaced]!.step_id } : made;
   change(page, [...steps.slice(0, at), step, ...steps.slice(replaced >= 0 ? at + 1 : at)]);
-  requestAnimationFrame(() => page.view.querySelector<HTMLElement>(`[data-wf-step="${CSS.escape(step.step_id)}"] :is([data-wf-ask],[data-empty],.wf-word)`)?.focus());
+  // On to what the step still needs from the person: what AI is asked, then the first blank.
+  requestAnimationFrame(() => {
+    const row = page.view.querySelector(`[data-wf-step="${CSS.escape(step.step_id)}"]`);
+    (row?.querySelector<HTMLElement>("[data-wf-ask]") ?? row?.querySelector<HTMLElement>("[data-empty]") ?? row?.querySelector<HTMLElement>(".wf-word"))?.focus();
+  });
 }
 
 function chooseAbility(page: WorkflowsPage, capability: string, provider: string): void {
@@ -193,7 +197,7 @@ function openMenu(page: WorkflowsPage, menu: Menu, anchor: HTMLElement): void {
   for (const word of page.view.querySelectorAll("[data-open]")) word.removeAttribute("data-open");
   anchor.setAttribute("data-open", "");
   placeOverlay(pop, anchor.getBoundingClientRect(), "below");
-  (pop.querySelector<HTMLElement>("[data-wf-query]") ?? pop.querySelector<HTMLElement>("[aria-current]") ?? pop.querySelector<HTMLElement>("button,input"))?.focus({ preventScroll: true });
+  (pop.querySelector<HTMLElement>("[data-wf-query]") ?? pop.querySelector<HTMLElement>("[aria-current]") ?? pop.querySelector<HTMLElement>("button,input") ?? pop).focus({ preventScroll: true });
 }
 
 function closeMenu(page: WorkflowsPage): void {

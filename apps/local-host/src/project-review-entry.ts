@@ -1,7 +1,7 @@
 import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionUserAction,
-  type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+  type ActionReference, type InferActionInput, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PROJECT_APPROVAL_RULE_CHANGE_SCHEMA, PROJECT_APPROVAL_RULE_FILTER_SCHEMA, TRUSTED_REVIEW_COMMAND_SCHEMA, TRUSTED_REVIEW_READ_SCHEMA,
@@ -34,6 +34,27 @@ export function projectReviewPerson({ host, project }: Entry, signal: AbortSigna
     assertCurrent();
     return openProjectPersonContext(host, project, store, signal).caller;
   }, { activatePlugins: true });
+}
+
+/**
+ * What a decided command may go on with after this request has answered (a run that continues past its approved send) is still the person's: their
+ * session, this Host and each target are asked every time, and only the request itself is not.
+ */
+async function goingOn(entry: Entry, controls: ProtectedReviewEntry): Promise<ProtectedReviewEntry> {
+  const person = await projectReviewPerson(entry, undefined, controls.assertCurrent);
+  const retain = (references: readonly ActionReference[], permissions: readonly string[] = []): RetainedActionAuthority => {
+    const check = () => {
+      if (entry.host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host is closing", { text_key: "common.error.unavailable" });
+      for (const reference of references) requireSynchronous(person.assert_authority_current?.(reference, permissions));
+    };
+    check();
+    return Object.assign(async () => {
+      check();
+      for (const reference of references) await person.validate_authority?.(reference);
+      check();
+    }, { assertCurrent: check, forTargets: (targets: readonly ActionReference[], options?: { readonly permissions?: readonly string[] }) => retain(targets, options?.permissions) });
+  };
+  return { ...controls, caller: { ...controls.caller, retain_background_authority: retain } };
 }
 
 async function controls({ host, project, vote }: Entry, exposed: ActionExecutionContext): Promise<ProtectedReviewEntry> {
@@ -73,11 +94,11 @@ async function managementControls(held: ManagementReview): Promise<ProtectedRevi
 /** One of the two review actions, served to the page's door and to the management entry. */
 function reviewEntryAction<Input, Output>(defined: { readonly definition: ActionDefinition<Input, Output> },
   serve: (entry: Entry, input: Input, controls: ProtectedReviewEntry) => Promise<Output>) {
+  const decides = defined.definition.operation === "command";
   return defineAction<Input, Output>(defined.definition, async (caller, input) => {
-    const held = managementEntryOf(caller);
-    if (held) return await serve(held, input, await managementControls(held));
-    const entry = door.entryOf(caller);
-    return await serve(entry, input, await controls(entry, caller));
+    const held = managementEntryOf(caller), entry = held ?? door.entryOf(caller);
+    const own = held ? await managementControls(held) : await controls(entry, caller);
+    return await serve(entry, input, decides ? await goingOn(entry, own) : own);
   });
 }
 

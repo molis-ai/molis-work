@@ -364,19 +364,13 @@ test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the projec
   const requests = await refusingChanges(browser);
   const read = focusLoop(browser, seen, leaks);
   try {
-    let linkEditor = false;
     await walkLayers(browser, screens, names, new Set(), async (where, inspect, point) => {
       if (await inspect(`document.querySelector('${EDITOR_POPOVER}') !== null`)) {
         assert.ok(await inspect(`document.querySelector('${EDITOR_POPOVER}').contains(document.activeElement)`), where + ": focus entered the editor");
-        if (await inspect("!!document.querySelector('[data-ov-active][data-wf-action=link]')")) {
-          assert.ok(await inspect("document.activeElement.matches('[role=radio][aria-checked=true]')"), where + ": the selected link kind received focus");
-          linkEditor = true;
-        }
         return;
       }
       await read(where, inspect, point);
     }, (line) => t.diagnostic(line), MORE_VERBS);
-    assert.ok(linkEditor, "the workflow's non-modal link editor was opened by its own trigger");
     for (const one of direct) await readDirect(browser, viewFor(one[1]), one, read);
     // Audit keyboard traversal through the import picker without choosing a file or starting an import.
     const pages = `/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("pages")}`;

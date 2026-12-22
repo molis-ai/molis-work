@@ -1,6 +1,6 @@
 {
   "revision": "11890eddc9e78a5f740d5ffb5c8b12d3dc00ea7d",
-  "generatedAt": "2026-12-22T19:24:16Z",
+  "generatedAt": "2026-12-22T20:01:20Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 8,
@@ -6838,8 +6838,8 @@
       "batch": "120",
       "title": "离线语音输入和可选转写",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

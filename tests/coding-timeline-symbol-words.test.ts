@@ -42,6 +42,21 @@ test("91-2: the timeline names the child and the execution report distinguishes 
   });
 });
 
+test("CUI-25: the execution report says the person declined a step, not that it failed", () => {
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, ["coding"], () => {
+    const read = pageText(locale, "coding"), activity = [{ ended_by: "person-declined" as const, error_code: "EFFECT_NOT_AUTHORIZED" }, { error_code: "FILE_NOT_FOUND" }]
+      .map((more, i) => ({ call_id: String(i), name: "write", state: "failed" as const, target: `f${i}.ts`, summary: "", at: null, ...more }));
+    const report = createCodingExecutionReport({ session_id: "s1", runtime_id: "prologue", title: "Review", commands: [],
+      run: { ref: { session_id: "s1", run_id: "r1" }, phase: "completed", turns: [], activity, awaiting_input: [], command_outputs: [],
+        frozen: { role_id: "builder", execution: "operate", model_id: "fixture-model", prompts: [], skills: [],
+          mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/work", realpath_verified: true } },
+        usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" },
+        started_at: "2026-09-21T00:00:00Z", ended_at: "2026-09-21T00:01:00Z" } });
+    assert.ok(report.body_markdown.includes("write · f0.ts · " + read("coding.timeline.declined")), locale);
+    assert.ok(report.body_markdown.includes("write · f1.ts · " + read("coding.report.doc.activity-failed")), locale);
+  });
+});
+
 test("L7: failure explanations read structured error_code and stop_category fields, never prose regexes", () => {
   const words = codingTimelineWords(key => key);
   assert.equal(words.explainFailure({ error_code: "RESOURCE_CAPACITY_FULL" })?.titleKey, "coding.failure.room");

@@ -30,6 +30,13 @@ const LONG = [
   ...Array.from({ length: 3 }, (_, at) => step("s" + at, "search", "session")), step("test", "run-command", "pnpm test", "started"),
 ];
 
+test("CUI-25: a step the person declined is not counted among what did not succeed", () => {
+  const declined = step("w", "write", "a.ts", "failed", { error_code: "EFFECT_NOT_AUTHORIZED", ended_by: "person-declined" });
+  const only = line(round([declined], { phase: "completed" })), both = line(round([declined, step("x", "write", "b.ts", "failed")], { phase: "completed" }));
+  assert.deepEqual([only.failed, only.mark], [0, "round-ended"]);
+  assert.deepEqual([both.failed, both.mark], [1, "failed"], "a real failure beside it still is");
+});
+
 test("28 steps are one line of what was done and what went wrong, and the live line says what is happening beside the same failures", () => {
   const run = round(LONG), running = now(run), soFar = line(run);
   assert.equal(LONG.length, 28);
@@ -131,14 +138,16 @@ test("62-4B-1: Coding shows the Host's recovery and omission facts in the curren
     const words = ["workbench", "coding"].map(owner => shippedPagePack(owner, locale));
     const read = pageTextForPacks(locale, words);
     const rendered = withPagePacks(locale, words, () => visible.map(turn => turnHtml(turn, false, text => text)));
-    assert.deepEqual(rendered, [[
+    // Each is a plain sentence, drawn as one: names in it are text, never Markdown.
+    assert.deepEqual(rendered, [`<p>${[
       read("common.agent.recovered.notice"),
       read("common.agent.recovered.operation.completed", { summary: "read a" }),
       read("common.agent.recovered.operation.failed", { summary: "write b" }),
       read("common.agent.recovered.operation.not-dispatched", { summary: "write c" }),
       read("common.agent.recovered.operation.unknown", { summary: "check d" }),
-    ].join("\n"), read("common.agent.history.omitted", { count: 7 })]);
-    assert.ok(rendered[0]!.includes("check d") && rendered[1]!.includes("7"));
+    ].join("<br>")}</p>`, `<p>${read("common.agent.history.omitted", { count: 7 })}</p>`]);
+    const titled = withPagePacks(locale, words, () => turnHtml({ kind: "notice", text: "", notice: "session-message", other_session: { title: "**改** <b>" } }, false));
+    assert.ok(titled.includes("**改** &lt;b&gt;"), titled);
   }
 });
 

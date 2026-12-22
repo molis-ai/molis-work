@@ -1658,6 +1658,7 @@
     "coding.timeline.end.timed-out": "超时",
     "coding.timeline.end.unknown": "结果未知",
     "coding.timeline.failed": "失败",
+    "coding.timeline.declined": "你拒绝了，没有执行",
     "coding.timeline.held": "等待中",
     "coding.timeline.hours": "{hours} 小时 {minutes} 分",
     "coding.timeline.minutes": "{minutes} 分 {seconds} 秒",

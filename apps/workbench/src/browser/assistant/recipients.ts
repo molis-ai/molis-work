@@ -41,12 +41,13 @@ const formatAgo = (iso: string) => {
 function createRecipientMenuHelpers(opts: Options, closeSendTo: (back?: boolean) => void) {
   const { session, display, readText, choices, composer, input } = opts;
   const sendToGlyphs = { sparkles: icon("sparkles"), check: icon("check"), message: icon("message") };
-  const sendToItem = (mark: Element | null, label: string, detail: string, on: boolean, pick: () => void, unreadCount = 0) => {
+  const sendToItem = (mark: Element | null, label: string, detail: string, on: boolean, pick: () => void, unread: boolean | number = false) => {
     const item = el("button", "mw-menu__item mw-menu__item--described"); item.type = "button";
     attr(item, "role", "menuitemradio"); attr(item, "aria-checked", String(on));
     const named = el("span"); named.dataset.slot = "menu-item-label"; named.append(el("span", "", label), ...(detail ? [el("small", "mw-menu__desc", detail)] : []));
     item.append(...(mark ? [mark.cloneNode(true)] : []), named);
-    if (unreadCount > 0) { const badge = el("span", "mw-disc-unread-badge", String(unreadCount)); badge.dataset.discussionUnreadCount = String(unreadCount); item.append(badge); }
+    if (typeof unread === "number" && unread > 0) { const badge = el("span", "mw-disc-unread-badge", String(unread)); badge.dataset.discussionUnreadCount = String(unread); item.append(badge); }
+    else if (unread) { const dot = el("i", "mw-disc-unread-dot"); attr(dot, "aria-hidden", "true"); item.append(dot, el("span", "mw-sr-only", readText("common.presentation.state.unread"))); }
     if (on) { const tick = el("span", "mw-menu__shortcut"); attr(tick, "aria-hidden", "true"); tick.append(glyphOf(sendToGlyphs.check)); item.append(tick); }
     item.addEventListener("click", () => { closeSendTo(false); pick(); typeableOrCap(input, session.signal); });
     return item;
@@ -73,8 +74,8 @@ function createRecipientMenuHelpers(opts: Options, closeSendTo: (back?: boolean)
     if (!session.project) return [];
     const disc = globalThis.molisWorkDiscussion, topics = disc?.topics?.() || [], unread = disc?.unread?.() || {}, msgMark = glyphOf(sendToGlyphs.message);
     const items = [
-      sendToItem(msgMark, readText("workbench.discussion.main-title"), "", display.discussionMode && !display.discussionThreadId, () => composer.enterDiscussion(""), unread[""] ? (typeof unread[""] === "number" ? unread[""] : 1) : 0),
-      ...topics.map((topic) => sendToItem(msgMark, topic.title, formatAgo(topic.updated_at), display.discussionMode && display.discussionThreadId === topic.id, () => composer.enterDiscussion(topic.id), Number(unread[topic.id] ?? 0))),
+      sendToItem(msgMark, readText("workbench.discussion.main-title"), "", display.discussionMode && !display.discussionThreadId, () => composer.enterDiscussion(""), unread[""]),
+      ...topics.map((topic) => sendToItem(msgMark, topic.title, formatAgo(topic.updated_at), display.discussionMode && display.discussionThreadId === topic.id, () => composer.enterDiscussion(topic.id), unread[topic.id])),
     ];
     items.forEach((item, index) => { item.dataset.discussionTarget = index ? topics[index - 1]!.id : ""; });
     const group = sendToGroup(readText("workbench.discussion.group-label"), items); group.dataset.discussions = "";

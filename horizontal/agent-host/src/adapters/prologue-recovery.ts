@@ -1,7 +1,8 @@
 import { type EnvelopeAttachment, type ExactRef, type Runtime, type QueuedInput, buildExport, readExport, type SessionExport, type ModelEvent, type PurgePreview, type Effect, type UnknownForHandoff } from "@prologue/sdk";
 import type { PrologueEvent } from "./prologue-stream.js";
 import { originalInputOf } from "./prologue-model-switch.js";
-import { projectReminder, withoutQueuedReminders } from "./prologue-execution-reminders.js";
+import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
+import { projectHostInput, shownHostInput } from "./prologue-inputs.js";
 import { readSdkRunEvents, savedRefusal } from "./prologue-refusals.js";
 import type { AgentRecoveryReport, AgentRunRef, AgentSavedHistoryView, AgentSavedHistoryMessage, AgentHandoffWrite, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
@@ -71,8 +72,12 @@ const unclaimedWork = (index: SessionIndex, terminal: readonly { id: string }[],
   terminal.some(ref => !claimsRun(index, ref.id))
   || open.items.some(item => item.origin.session === index.ref.id && !index.attempts.some(attempt => attempt.run_id === item.origin.run || attempt.run_id === item.id));
 
-/** A supplement still waiting in the session, in the Host's words; the runtime's record stays its only owner. */
-export const queuedInput = (input: QueuedInput): AgentQueuedInput => ({ input_id: input.inputId, text: input.text,
+/**
+ * A supplement still waiting in the session, as the round that takes it will show it; the runtime's record stays its only owner.
+ * Another session's update has no text here: only the round that takes it can check whose report it is.
+ */
+export const queuedInput = (index: Pick<SessionIndex, "supplements">, input: QueuedInput): AgentQueuedInput => ({ input_id: input.inputId,
+  text: input.source === "app" ? shownHostInput(input, identity => index.supplements?.[identity]).text : input.source === "peer" ? "" : input.text,
   ...(input.original ? { original: { ...input.original } } : {}),
   ...(input.acceptedAtMs === undefined ? {} : { accepted_at_ms: input.acceptedAtMs }),
   source: input.source === "app" ? "host" : input.source, ...(input.key ? { key: input.key } : {}), ...(input.about ? { about: input.about } : {}),
@@ -90,7 +95,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
    */
   const queued = async (index: SessionIndex) => {
     const session = await runtime.sessions.open(index.ref);
-    return session ? (await withoutQueuedReminders(index, session)).map(queuedInput) : undefined;
+    return session ? (await withoutQueuedReminders(index, session)).map(input => queuedInput(index, input)) : undefined;
   };
 
   const inspect = async (sessionId: string): Promise<AgentRecoveryReport> => {
@@ -208,7 +213,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
         ...(parkedOnly ? { parked: true as const } : {}),
         ...(!ref ? { original_questions: pendingQuestions.filter(pending => pending.origin?.run === attempt.run_id).map(pending => ({ pending_id: pending.ref.id, pending_revision: pending.ref.revision, kind: pending.kind, why: pending.why })) } : {}),
         events: (await readSdkRunEvents(session, attempt.run_id, terminal))
-          .map(event => projectReminder(sessionIndex, id, projectPeerNotice(runtime, session.ref, event))) });
+          .map(event => projectHostInput(sessionIndex, id, projectPeerNotice(runtime, session.ref, event))) });
     }
     deps.state.sessions.set(id, index.ref);
     return { title: index.title, owner: index.owner, runs, ...(index.continues ? { continues: index.continues } : {}), ...(index.forked_from ? { forked_from: index.forked_from } : {}),
@@ -259,8 +264,12 @@ export function savedAgentHistoryView(json:string):AgentSavedHistoryView {
  return {runs:value.runs.map(run=>{
   const messages:AgentSavedHistoryMessage[]=[];
   for(const event of run.events){const row:Record<string,unknown>={...event},type=String(row.type);
-   const role=type==='prompt'?(row.role==='user'?'user':'system'):type==='text-delta'||type==='reasoning-delta'?'assistant':type==='tool-call'||type==='tool-result'?'tool':'event';
-   const text=typeof row.text==='string'?row.text:JSON.stringify(row);
+   // A transcript is what was said and done. The runtime's own events and what was only for the model (system parts, the Host's notes,
+   // other sessions' reports, whose sender only a live record can check) are not in it.
+   const role=type==='prompt'?'user':type==='text-delta'||type==='reasoning-delta'?'assistant':type==='tool-call'||type==='tool-result'?'tool':undefined;
+   const said=event.type==='prompt'?(event.role!=='user'||event.source==='peer'?'':event.source==='app'?shownHostInput(event).text:event.text):undefined;
+   if(!role||said==='')continue;
+   const text=said??(typeof row.text==='string'?row.text:JSON.stringify(row));
    const prior=messages.at(-1);if((type==='text-delta'||type==='reasoning-delta')&&prior?.role===role)prior.text+=text;else messages.push({role,text});
   }
   return {run_id:run.runId,outcome:String(run.events.at(-1)!.type),messages};

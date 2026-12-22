@@ -309,6 +309,8 @@ test("project main group uses live project access; tags, quotes, search and read
     assert.deepEqual((await f.call(bob.session,'GET',`/rooms/${room.id}/search?q=decision`)).body.items.map((m: { id: string })=>m.id),[messages[0].id]);
     assert.equal((await f.call(bob.session,'GET',`/rooms/${room.id}/read`)).body.unread[thread.id],true);
     await f.post(bob.session,`/rooms/${room.id}/read`,{message_id:messages[0].id});
+    assert.equal((await f.call(bob.session,'GET',`/rooms/${room.id}/read`)).body.unread[''],false,'what Bob wrote himself is not news to him');
+    await f.post(alice.session,`/rooms/${room.id}/messages`,{body:'For the group'});
     assert.equal((await f.call(bob.session,'GET',`/rooms/${room.id}/read`)).body.unread[''],true,'reading a thread never clears the group');
     await f.restart();
     assert.equal((await f.call(bob.session,'GET',`/rooms/${room.id}/read`)).body.unread[thread.id],false);

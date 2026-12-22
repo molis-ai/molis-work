@@ -115,6 +115,7 @@ async function openDiscussion(body: string, typed: string | null, search?: () =>
   });
   const page = {
     document, window, t, CustomEvent, AbortController,
+    ResizeObserver: class { observe() {} },
     Notification: class { constructor() { assert.fail("the discussion never requests an OS notification"); } },
     localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
     setTimeout: (fn: () => void) => queueMicrotask(fn), clearTimeout() {},
@@ -254,6 +255,25 @@ test("BLIND-25: discussion yields the primary action, closes old subscriptions a
     window.dispatchEvent(new Event(event));
     assert.equal(closed.at(-1), event);
   }
+});
+
+test("IM-12 a connection answered after the person changed project opens nothing for the project left behind", async () => {
+  const { page, project, api } = await openDiscussion("hello", null);
+  const session = Promise.withResolvers<void>(), request = page.molisWorkRequest, rooms: string[] = [];
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
+    const from = project.projectId;
+    if (path === "/im/api/session" && from === "two") await session.promise;
+    if (path.endsWith("/room")) rooms.push(path);
+    return request(path, options);
+  }, { show: request.show });
+  project.projectId = "two";
+  const left = api.ensureReady();
+  await settle();
+  project.projectId = "three";
+  assert.equal(await api.ensureReady(), true);
+  session.resolve();
+  assert.equal(await left, false);
+  assert.deepEqual(rooms, ["/im/api/projects/three/room"]);
 });
 
 // 决定 91: a topic takes the person's title and refers to the whole message by id.

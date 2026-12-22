@@ -309,6 +309,8 @@ interface AgentCapabilityRegistrar<Context> {
 interface AgentCapabilityPorts<Context> {
   /** Protected original of the current plugin Action; never read from capability arguments. */
   originalInput?(context: Context, caller?: HostPluginCaller): import("./material-instructions.js").SupplementAuthority | undefined;
+  /** Words a page wrote for the person that the Host stamped on this very call. */
+  relayedInput?(context: Context, caller?: HostPluginCaller): import("./material-instructions.js").RelayedWords | undefined;
   /** The Agent Host serving this context. */
   agentHost(context: Context): AgentHost;
   /**
@@ -517,7 +519,7 @@ export function registerAgentHostCapabilities<Context>(
     ...registerRunActions(register, calls),
     ...registerMessageActions(register, calls),
     // What this project's sessions wait for and how they go on, and what a plugin tells one of their rounds (session-actions), and the person's after-write checkers (write-checker-actions).
-    ...registerSessionActions(register, { pluginFor, originalInput: call => owners.originalInput?.(call.source, pluginFor(call)), adapter: (call, runtimeId) => ports.agentHost(call).adapter(runtimeId), projectId: ports.projectId, requireRun,
+    ...registerSessionActions(register, { pluginFor, originalInput: call => owners.originalInput?.(call.source, pluginFor(call)), relayedInput: call => owners.relayedInput?.(call.source, pluginFor(call)), adapter: (call, runtimeId) => ports.agentHost(call).adapter(runtimeId), projectId: ports.projectId, requireRun,
       ownsSession: (call, session) => readScopedSession(call, session).then(() => true, () => false), actions: async (call, runtimeId, session) => { const authority = await ports.authority(call); return authority.actions ? authority.actions(runtimeId, { session }) : undefined; } }),
     ...registerWriteCheckerActions(register, { pluginFor, projectId: ports.projectId, writeCheckers: call => owners.writeCheckers?.(call.source) ?? Promise.reject(agentErrors.capability_unavailable("Write checker service is not connected", { key: "common.error.invalid" })) }),
     ...registerRecoveryActions(register, calls),

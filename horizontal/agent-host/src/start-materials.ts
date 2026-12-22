@@ -6,7 +6,7 @@ import { platformErrorKind, type ActionProvider, type ActionSubject, type Action
 import { materialsActions, type MaterialRef, type MaterialsReadInput, type MaterialsReadResult, type MaterialsReadWindow } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions, type KnowledgePieceName, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_PICKED_MATERIALS_MAX, AGENT_READ_REVISION_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, agentPickReadsMaterials, planTextMaterial, type AgentMaterialChecklistItem, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentPickChangedPolicy, type AgentPickedMaterial, type AgentMaterialCite, type AgentStartRequest, type AgentTextMaterial, type AgentUnreadableMaterial, type AgentRoundSkill, type AgentRunSkillRead, isTerminalAgentPhase, STOPPED_ROUND_MATERIAL_PREFIX, type AgentCommandOutput, type AgentReviewReceipt, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionView, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_READ_REVISION_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, agentPickReadsMaterials, planTextMaterial, type AgentMaterialChecklistItem, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentPickChangedPolicy, type AgentPickedMaterial, type AgentMaterialCite, type AgentStartRequest, type AgentTextMaterial, type AgentUnreadableMaterial, type AgentRoundSkill, type AgentRunSkillRead, isTerminalAgentPhase, STOPPED_ROUND_MATERIAL_PREFIX, type AgentCommandOutput, type AgentReviewReceipt, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionView, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 import { type AgentManifest, type AgentSkillDefinition, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -138,7 +138,6 @@ export async function checkPickedMaterials(request: AgentMaterialsCheckRequest, 
 }
 
 function assertPicks(picks: readonly AgentPickedMaterial[]): void {
-  if (picks.length > AGENT_PICKED_MATERIALS_MAX) throw agentErrors.capability_unavailable("Too many picked materials", { key: "common.error.invalid" });
   if (new Set(picks.map(pick => agentPickedMaterialKey(pick.ref))).size !== picks.length) {
     throw agentErrors.capability_unavailable("Duplicate picked material", { key: "workbench.agent-host.error.materials-duplicate" });
   }

@@ -110,7 +110,7 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
   await main.click("[data-issue-thumbs] figure:first-child [data-remove]");
   await main.waitFor("document.querySelectorAll('[data-issue-thumbs] figure').length === 1");
   assert.deepEqual(await main.evaluate("[document.querySelector('[data-issue-thumbs] img').alt, document.activeElement.matches('[data-issue-thumbs] [data-remove]'), document.querySelector('[data-issue-composer] [data-issue-tip]').textContent]"),
-    ["after.png", true, "1 / 6 张截图"]);
+    ["after.png", true, "1 张截图"]);
 
   // Recorded without a model: the row waits as a draft, said quietly (amber is for the person's turn), and is no record to open elsewhere.
   const receipts: Array<{ path: string; status: number; requestId: string }> = [];

@@ -52,7 +52,7 @@ export { FeedConnectorSync } from "./connector-sync.js";
 export { connectorSlotOf, feedSourcePresentationId, integrationKeyOf, type FeedHydrate } from "./helpers.js";
 export { providerItemOf } from "./runtime-connector.js";
 
-export { FeedSourceScheduler, type FeedSourceSchedulerDispatch, type FeedSourceSchedulerResult } from "./source-scheduler.js";
+export { pullDueSource, type FeedDuePullDispatch, type FeedDuePullOutcome } from "./source-scheduler.js";
 
 export { promoteFeedItemToGoal, feedGoalsThroughDirectory, type FeedGoalPromotionPorts, type FeedGoalPromotionGoals, type FeedGoalPromotionInput } from "./goal-promotion.js";
 

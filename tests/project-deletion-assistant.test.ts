@@ -1,3 +1,4 @@
+import { dueClock } from "./fixtures/due-clock.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -31,7 +32,7 @@ async function assistantHome(t: { after(fn: () => Promise<void> | void): void })
   const personal = store.create({ actor_id: ACTOR, title: "个人工作", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   for (const work of [gone, archived, kept, personal]) {
     const due = new Date(Date.now() + 86_400_000).toISOString();
-    store.followUps.save(ACTOR, { followup_id: `fu-${work.work_id}`, work_id: work.work_id, label: "每周回看", text: "回看进度", repeat: "weekly", first_at: due, next_at: due,
+    store.followUps.save(ACTOR, { followup_id: `fu-${work.work_id}`, work_id: work.work_id, label: "每周回看", text: "回看进度", repeat: null, next_at: due,
       time_zone: "Asia/Shanghai", enabled: true, created_at: new Date().toISOString() });
     store.raiseNotice(ACTOR, { kind: "result", work_id: work.work_id, work_title: work.title, text: { original: "做完了" } }, `notice-${work.work_id}`);
     store.addRound(work.work_id, { run_id: `run-${work.work_id}`, text: "第一轮", materials: [], context: null, started_at: new Date().toISOString() });
@@ -111,7 +112,7 @@ function reply(text: string): Response {
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
-test("a running Assistant cancels the timed rounds the runtime queued for a deleted project's works", { timeout: 60_000 }, async t => {
+test("a running Assistant lets go of the timed rounds of a deleted project's works", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-purge-live-"));
   const modelEndpoint = await loopbackModel(t, async () => reply("好的。"));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
@@ -119,22 +120,21 @@ test("a running Assistant cancels the timed rounds the runtime queued for a dele
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
-  const store = new AssistantStore(db);
+  const store = new AssistantStore(db), clock = dueClock();
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, ACTOR);
-  t.after(async () => { db.close(); service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); });
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai", due: clock.port }, ACTOR);
+  t.after(async () => { db.close(); service.continuations.close(); await clock.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); });
   assert.equal(await service.notices.attachSchedule(), true);
   const sent = await service.send({ text: "帮我跟进今天的工作", request_id: "req-purge-1" }, { project_ref: { project_id: "project-gone", storage_key: "memory:project" } });
   for (let i = 0; i < 300 && (await service.read(sent.work.work_id)).work.state !== "completed"; i++) await new Promise(resolve => setTimeout(resolve, 20));
   const due = new Date(Date.now() + 3_600_000);
-  const followUp = await service.followUps.save({ work_id: sent.work.work_id, text: "汇总今天的进展", at: due.toISOString(), repeat: "daily", label: "每天汇总" });
-  const key = `fu-${followUp.followup_id}-${due.getTime()}`;
-  assert.equal(adapter.schedule!.find(key)?.state, "queued");
+  const followUp = await service.followUps.save({ work_id: sent.work.work_id, text: "汇总今天的进展", at: due.toISOString(), repeat: { unit: "day", every: 1 }, label: "每天汇总" });
+  assert.deepEqual(clock.entries().map(entry => [entry.partition_id, entry.entry_key]), [["project-gone", followUp.followup_id]], "under the project, so its deletion takes the time with it");
 
   const purged = await purgeAssistantProject(home, "project-gone", { stop: id => service.closeForProjectDeletion(id) });
 
   assert.equal(purged, 1);
   assert.deepEqual(service.followUps.list(), []);
-  assert.notEqual(adapter.schedule!.find(key)?.state, "queued", "the runtime no longer holds the timed round");
+  assert.deepEqual(clock.entries(), [], "its time is no longer waited for");
   assert.equal((await service.list()).length, 0);
 });

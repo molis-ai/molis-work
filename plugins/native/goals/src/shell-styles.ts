@@ -437,8 +437,8 @@ export const GOALS_OVERLAY_STYLES = `
   body.immersive-workbench .goal-tree { padding: 0; margin: 0; }
   body.immersive-workbench .goals-stage-root > .goal-frame-surface, body.immersive-workbench .immersive-plugin-stage > .goal-frame-surface { overflow: hidden; background: var(--canvas); padding: 0; }
   body.immersive-workbench .goals-stage-root > .goal-canvas-shell, body.immersive-workbench .immersive-plugin-stage > .goal-canvas-shell, body.immersive-workbench .tab-pane-body > .goal-canvas-shell { overflow: hidden; background: var(--canvas); }
-  body.immersive-workbench .goals-stage-root > .goal-canvas-shell[data-board-view="list"], body.immersive-workbench .immersive-plugin-stage > .goal-canvas-shell[data-board-view="list"], body.immersive-workbench .tab-pane-body > .goal-canvas-shell[data-board-view="list"] { background: var(--paper); }
-  body.immersive-workbench .goal-details-aside { background: var(--paper); box-shadow: none; }
+  body.immersive-workbench .goals-stage-root > .goal-canvas-shell[data-board-view="list"], body.immersive-workbench .immersive-plugin-stage > .goal-canvas-shell[data-board-view="list"], body.immersive-workbench .tab-pane-body > .goal-canvas-shell[data-board-view="list"] { background: none; }
+  body.immersive-workbench .goal-details-aside { background: none; box-shadow: none; }
   body.immersive-workbench .goal-event-document .event-form button[type=submit] { border-color: var(--action); }
   body.immersive-workbench .goal-event-document .event-form { width: min(100%, 880px); }
   body .goal-trash-dialog { border-radius: 8px; box-shadow: var(--lift-1); }

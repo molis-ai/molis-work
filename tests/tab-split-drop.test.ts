@@ -72,7 +72,7 @@ test("a proposed directory drop respects the available room and neighbours witho
 test("the split sash retains its handle, hit width and quiet focus treatment", () => {
   assert.equal(typeof browserModule("shell/tab-workspace-drag").bindSash, "function");
   assert.match(TAB_WORKSPACE_STYLES, new RegExp(`--tab-sash-gutter: ${TAB_SASH_GUTTER}px;`));
-  assert.match(TAB_WORKSPACE_STYLES, /--tab-sash-hit: 12px;/);
+  assert.match(TAB_WORKSPACE_STYLES, /--tab-sash-hit: 20px;/);
   assert.match(TAB_WORKSPACE_STYLES, /\.tab-sash-handle \{/);
   assert.match(TAB_WORKSPACE_STYLES, /\.tab-split\[data-direction="row"\] > \.tab-sash::before \{[\s\S]*width: 1px;/);
   assert.doesNotMatch(TAB_WORKSPACE_STYLES, /\.tab-sash:hover, body\.immersive-workbench \.tab-sash:focus-visible \{ background: var\(--blue\)/);

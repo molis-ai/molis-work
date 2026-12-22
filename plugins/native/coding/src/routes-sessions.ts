@@ -10,7 +10,7 @@ import { checkRoundNotices, roundImages, chosenEffort, nextConfiguration, runCon
 import { projectRuntime, requireProjectRuntime, runtimeDirectory, supports } from "./runtime-choice.js";
 import { chosenWorktree, roleForIntent, roundAfterParkedAnswer, startRound } from "./start-round.js";
 import { codingSkillChoices } from "./skills.js";
-import { codingInputPatch } from "./inputs.js";
+import { codingHeldChange, codingInputPatch } from "./inputs.js";
 import { codingWriterAssignments } from "./writers.js";
 import { codingStoreErrors, nextUpdatedAt, type CodingSessionRecord } from "./store.js";
 import { stateFromStatus, type CodingSessionState, sessionState } from "./projection.js";
@@ -270,7 +270,7 @@ const ROUTES: RouteMaker[] = [
       const body = bodyOf(request);
       if (typeof body.archive === "boolean") return { session: await changeCodingSessionLifecycle(a, execution, record, body.archive, beforeWrite) };
       if (record.archived) throw codingSessionErrors.archived_edit("Cannot edit an archived session", { key: "coding.server.archived-edit" });
-      const inputPatch=codingInputPatch(body);
+      const inputPatch=codingInputPatch(body), held=codingHeldChange(body.held);
       const materials = body.materials === undefined ? undefined : materialSelection(body.materials);
       if (materials && busy.has(record.session_id)) throw codingSessionErrors.materials_busy("Cannot change materials during submission or delivery", { key: "coding.server.materials-busy" });
       const configuration = body.configuration === undefined ? undefined : nextConfiguration(body.configuration);
@@ -285,6 +285,7 @@ const ROUTES: RouteMaker[] = [
       const budget = body.budget === undefined ? undefined : codingBudgetSelection(body.budget);
       const title = body.title === undefined ? undefined : filled(body.title, "coding.field.session-title");
       const { session, savedInputs } = await execution.sessions.saveEdit(beforeWrite, record, { inputs: inputPatch, configuration, title });
+      if (held) await execution.sessions.inputs.changeHeld(beforeWrite, record.session_id, held);
       await beforeWrite(); beforeWrite.assert_current();
       if (actionTools !== undefined) context.services!.storage!.set(`actions:${record.session_id}`, JSON.stringify(actionTools));
       if (sources !== undefined) context.services!.storage!.set(`mcp-sources:${record.session_id}`,JSON.stringify(sources));
@@ -410,7 +411,9 @@ const ROUTES: RouteMaker[] = [
       if (!wait || wait.wait.wait_id !== bodyOf(request).wait_id) throw codingSessionErrors.not_waiting("Session is not waiting on this request", { key: "coding.server.not-waiting" });
       if (action === "cancel") {
         // Giving up a wait for an answer withdraws the request; for the person's own queue, its cell goes.
-        await a.waits.cancel(record, wait, beforeWrite);
+        await a.waits.cancel(record, wait, beforeWrite).catch((error: { code?: unknown }) => {
+          throw error?.code === "agent.session_unknown" ? codingSessionErrors.not_waiting("The queued round has already started", { key: "coding.server.not-waiting" }) : error;
+        });
         let nextState: CodingSessionState = "idle";
         if (record.runtime_session_id) {
           const status = await codingActions(a.context, beforeWrite)

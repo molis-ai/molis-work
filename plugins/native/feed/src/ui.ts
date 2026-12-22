@@ -47,6 +47,8 @@ export interface FeedUiSource extends SourceRecord {
   /** Every message the source brought in, and how many of those the person ignored (the list leaves them out by default). */
   readonly item_count: number;
   readonly ignored_count: number;
+  /** Messages that could not be read in and wait for a retry. */
+  readonly set_aside: number;
   readonly ui_kind: FeedUiProvider;
   readonly type_label: string;
   readonly status_kind: "active" | "attention" | "syncing" | "paused";

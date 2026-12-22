@@ -36,7 +36,7 @@ const FIX = "artifact:write", CALLER_PERMISSIONS = [WRITE, FIX];
 const LISTENER = "3e3597a1-667c-4b47-a37a-7fec2dbfaee4", ANNOUNCED = `${ID}.announced`, WRITTEN = `${ID}.written`;
 const DATABASE: PluginDatabaseDeclaration = { version: 1, read_permission: READ, write_permission: WRITE,
   schema: "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);" };
-const TARGETS = ["database", "storage", "fix", "record", "event", "select", "invalidate", "retain"] as const;
+const TARGETS = ["database", "storage", "fix", "record", "event", "select", "invalidate"] as const;
 type Target = typeof TARGETS[number];
 const preview = artifactPreview(ID);
 const preparedVersions = new Map<string, string>();
@@ -46,11 +46,11 @@ const fixed = (name: string) => ({ object_kind: NOTE, object_id: name, artifact_
   content: { json: { name } } });
 
 /**
- * What a write needs to exist first, made by the test before the write: `select` and `retain` take a 成果 the probe fixed. A version is fixed
+ * What a write needs to exist first, made by the test before the write: `select` takes a 成果 the probe fixed. A version is fixed
  * only inside a call (it records who fixed it), so the probe fixes it in an action of its own, for a current caller.
  */
 async function prepare(fixture: Pick<Awaited<ReturnType<typeof platform>>, "client" | "plugin">, target: Target, name: string): Promise<void> {
-  if (target !== "select" && target !== "retain") return;
+  if (target !== "select") return;
   preparedVersions.set(name, await fixture.client.invoke(caller().context, fixture.plugin.keep, { name }));
 }
 
@@ -58,15 +58,13 @@ async function prepare(fixture: Pick<Awaited<ReturnType<typeof platform>>, "clie
 async function write(services: PluginHostServices, target: Target, name: string, wait: () => Promise<void>): Promise<void> {
   const content = { kind: "inline" as const, payload: { name } };
   if (target === "database") { await services.database!.transaction(wait, tx => tx.run("INSERT INTO notes (text) VALUES (?)", [name])); return; }
-  const expected = target === "select" ? services.outputs!.reference("fixed") : null;
   await wait();
   if (target === "storage") services.storage!.set(name, "written");
   else if (target === "fix") await services.fixedVersions!.fix(fixed(name));
   else if (target === "record") services.processItems!.record({ artifact_id: name, version: 1, artifact_type_id: ITEM, schema_version: 1, content });
   else if (target === "event") services.events!.publish({ event_type_id: WRITTEN, type_version: 1, payload: { name } });
-  else if (target === "select") services.outputs!.select({ port: "fixed", reference: { version_uuid: preparedVersions.get(name)! }, expected_reference: expected });
-  else if (target === "invalidate") services.outputs!.invalidate("item", name);
-  else services.outputs!.retain({ version_uuid: preparedVersions.get(name)! });
+  else if (target === "select") services.outputs!.select({ port: "fixed", reference: { version_uuid: preparedVersions.get(name)! } });
+  else services.outputs!.invalidate("item", name);
 }
 
 /** A plugin that exists only for the test: `write` waits for the test inside the wait it hands the service; `leave` writes after it returns. */
@@ -203,7 +201,6 @@ async function platform(t: TestContext) {
     if (target === "select") return preparedVersions.has(name) && running.wiring.outputReference(ID, "fixed")?.version_uuid === preparedVersions.get(name);
     if (target === "invalidate") return (store.db.prepare("SELECT invalidated_reason FROM plugin_port_outputs WHERE project_id = ? AND plugin_id = ? AND port = 'item'")
       .get(DEMO_PROJECT_ID, ID) as { invalidated_reason: string | null } | undefined)?.invalidated_reason === name;
-    if (target === "retain") return running.wiring.retained(ID).some(reference => reference.version_uuid === preparedVersions.get(name));
     // A fixed version is the owner's record, which the 成果库 indexes on its owner's line: neither may exist.
     if (target === "fix") return services.fixedVersions!.list(NOTE, name).length > 0 || !!artifacts.query.latestArtifactVersion(DEMO_PROJECT_ID, ownerLineId(ID, NOTE, name));
     return !!processItems.query.latestArtifactVersion(DEMO_PROJECT_ID, name);
@@ -389,7 +386,7 @@ test("S-18 action callback mutations cannot rewrite original-input proof or eras
   assert.equal(written("storage", "mutated-late"), false);
 });
 
-test("S-18 BL411-05 stopped output clients cannot invalidate or retain outside an action, including after restart", async t => {
+test("S-18 BL411-05 stopped output clients cannot invalidate outside an action, including after restart", async t => {
   const fixture = await platform(t), { client, plugin, written, wiring } = fixture, entries: HostLogEntry[] = [];
   t.after(captureHostLog(entries));
   await client.invoke(caller().context, plugin.output, { target: "storage", name: "before-stop" });
@@ -398,16 +395,12 @@ test("S-18 BL411-05 stopped output clients cannot invalidate or retain outside a
   await fixture.stop();
   for (const phase of ["stopped", "restarted"] as const) {
     if (phase === "restarted") await fixture.restart();
-    // BL-411: outside every call the refusal throws nothing; that nothing was written or retained shows it was refused.
+    // BL-411: outside every call the refusal throws nothing; that nothing was written shows it was refused.
     assert.equal(old.invalidate("item", phase), undefined);
-    assert.equal(old.retain(reference), undefined);
     assert.equal(written("invalidate", phase), false);
-    assert.deepEqual(wiring.retained(ID), []);
   }
   assert.deepEqual(entries.filter(entry => entry.event === "stopped_service_call" && entry.fields?.plugin_id === ID).map(entry => entry.fields?.method),
-    ["invalidate", "retain"], "BL411-05 the Host logs each refused method of the stopped activation once, though it was called in both phases");
+    ["invalidate"], "BL411-05 the Host logs each refused method of the stopped activation once, though it was called in both phases");
   plugin.services().outputs!.invalidate("item", "current-activation");
-  plugin.services().outputs!.retain(reference);
   assert.equal(written("invalidate", "current-activation"), true);
-  assert.deepEqual(wiring.retained(ID), [reference]);
 });

@@ -47,13 +47,9 @@ export function createFeedWriter(
       if (failure !== null) {
         await database.transaction(() => guard.beforeEffect(), transaction =>
           ports.within(transaction, actorId, () => app.capture.recordFailure(item, matched.map(rule => rule.rule_id), [failure]), changes.add));
-      } else {
-        const hasOpenFailure = app.listInboxEntries(item.project_id)
-          .some(entry => entry.subject_type === "feed_item" && entry.subject_id === item.item_id && entry.reason === "artifact_out_failed" && (entry.status === "open" || entry.status === "in_progress"));
-        if (hasOpenFailure) {
-          await database.transaction(() => guard.beforeEffect(), transaction =>
-            ports.within(transaction, actorId, () => app.capture.completeFailure(item), changes.add));
-        }
+      } else if (app.capture.hasOpenFailure(item)) {
+        await database.transaction(() => guard.beforeEffect(), transaction =>
+          ports.within(transaction, actorId, () => app.capture.completeFailure(item), changes.add));
       }
     }
   };

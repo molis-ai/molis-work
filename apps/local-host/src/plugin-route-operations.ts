@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { type ActionCallContext, ActionError, type ActionProgressEvent, actionResultSubject, isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { contributionPolicies, type PluginContribution, type PluginExecutionControl, type PluginManifest, type PluginRouteResponse, type PluginRouteStreamLine, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { InvalidateTopic, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { InvalidateTarget, InvalidateTopic, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILL_SELECTION_SCHEMA } from "@molis-ai/molis-work-contracts/services/skills";
@@ -26,24 +26,25 @@ export function refreshCapability(manifest: PluginManifest, capability: string):
   return contributionPolicies(manifest).some(policy => policy.refresh?.action === capability);
 }
 
+/** What an action that ended well makes stale: a refresh action answers it, a command declares it (or means its own pages), a query changes nothing. */
+export function settledInvalidation(manifest: PluginManifest, capability_id: string, input: unknown, output: unknown): { target: InvalidateTarget; onlyIfChanged?: true } | undefined {
+  const definition = manifest.actions?.find(item => item.capability_id === capability_id);
+  if (!definition) return undefined;
+  if (refreshCapability(manifest, capability_id)) {
+    const asked = input as PluginRefreshInput | undefined, answer = output as PluginRefreshOutput | undefined;
+    if (answer?.changed !== true || !Array.isArray(asked?.topics)) return undefined;
+    return { target: { topics: answer.invalidated_topics ?? asked.topics, subjects: asked.subjects, revision: answer.revision }, onlyIfChanged: true };
+  }
+  if (definition.operation !== "command") return undefined;
+  const subject = definition.action.result_subject ? actionResultSubject(definition.action, input, output)?.subject : undefined;
+  return { target: { topics: definition.action.invalidates ?? ["self"], ...(subject ? { subjects: [subject] } : {}) } };
+}
+
 export function settledPluginRefresh(pages: PluginPageAuthority, caller: ActionCallContext, action: CallDescription, observation: CallObservation): void {
   if (!action.plugin || !observation.outcome.ok || observation.aborted) return;
   const live = pages.refreshOwner(action.plugin.uuid, action.plugin.partition);
-  const definition = live?.manifest.actions?.find(item => item.capability_id === action.capability_id);
-  if (!live || !definition) return;
-  const origin = commandFromPluginPage(caller, action.plugin.uuid)?.origin_page;
-  if (refreshCapability(live.manifest, action.capability_id)) {
-    const input = observation.input as PluginRefreshInput | undefined, output = observation.result as PluginRefreshOutput | undefined;
-    if (output?.changed !== true || !Array.isArray(input?.topics)) return;
-    const target = { topics: output.invalidated_topics ?? input.topics, subjects: input.subjects, revision: output.revision };
-    pages.events.invalidate(live.owner, target, origin, true);
-  } else if (action.operation === "command") {
-    const subject = definition.action.result_subject
-      ? actionResultSubject(definition.action, observation.input, observation.result)?.subject : undefined;
-    pages.events.invalidate(live.owner, {
-      topics: definition.action.invalidates ?? ["self"], ...(subject ? { subjects: [subject] } : {}),
-    }, origin);
-  }
+  const settled = live && settledInvalidation(live.manifest, action.capability_id, observation.input, observation.result);
+  if (settled) pages.events.invalidate(live.owner, settled.target, commandFromPluginPage(caller, action.plugin.uuid)?.origin_page, settled.onlyIfChanged);
 }
 
 /**

@@ -1,5 +1,5 @@
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
-import type { ComposerAttachmentState, ComposerCommonOptions, ComposerDelivery, ComposerFileFact, ComposerMentionPick, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { ComposerAttachmentState, ComposerCommonOptions, ComposerDelivery, ComposerFileFact, ComposerHeldMessage, ComposerMentionPick, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { ActionRecovery, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
@@ -11,7 +11,7 @@ import type { ActionRecovery, ActionSubject } from "@molis-ai/molis-work-contrac
  *   and commands without their functions, what is missing, running and held. The page's own text box stays in its document,
  *   hidden, as a copy of the bar's text, so a page that writes into it (a prefill, a receipt clearing it) keeps working.
  * - Down, only what the person did in the bar: a control changed, a command or button chosen, stop or pause, a send, a `@` query
- *   and the row of its answer chosen (`mention-take`), a file to read, and the draft's read and writes through the page's own adapter.
+ *   and the row of its answer chosen (`mention-take`), a file to read, and the draft's read and writes (with its displaced messages') through the page's own adapter.
  *   The page never reads another receiver's text or strip, and a pick reaches it only as the `MaterialRef` the person put on its strip.
  *   Up, a `@` answer crosses as its rows' words only; the pick a row's `take` gives is checked here (`assertMaterialRef`) before the
  *   bar puts it on the strip.
@@ -55,6 +55,8 @@ export interface ComposerSnapshot {
   submitKeys: boolean;
   /** false has no draft, true uses composer ordering, owner orders its own writes. */
   draft: boolean | "owner";
+  /** The draft's owner keeps displaced messages (`ComposerDraftAdapter.held`). */
+  held?: true;
   running: boolean;
   hold: string | null;
 }
@@ -69,6 +71,9 @@ export type ComposerCalls = {
   "draft-read": [undefined, string];
   "draft-write": [string, undefined];
   "draft-sent": [undefined, undefined];
+  "held-read": [undefined, readonly ComposerHeldMessage[]];
+  "held-keep": [ComposerHeldMessage, undefined];
+  "held-drop": [string, undefined];
   submit: [ComposerSubmission, BridgedOutcome];
   check: [number, "sent" | "not-sent" | "unknown"];
   stop: [undefined, undefined];

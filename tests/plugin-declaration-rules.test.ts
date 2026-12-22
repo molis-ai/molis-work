@@ -597,7 +597,7 @@ const SHAPE_RULES: ReadonlyArray<{ rule: string; input: unknown; code: ManifestC
   { rule: "surface:browser without origins", input: declarationManifest({ permissions: [{ permission: "surface:browser", reason: "Show a site" }] }), code: "plugin.permission_invalid", problem: /surface:browser .*origins.*paths.*queries.*fragments/u },
   { rule: "surface:browser with an origin that has a path", input: declarationManifest({ permissions: [{ permission: "surface:browser", reason: "Show a site", origins: ["https://example.com/docs"] }] }), code: "plugin.permission_invalid", problem: /surface:browser .*origins.*paths.*queries.*fragments/u },
   { rule: "origins on another permission", input: declarationManifest({ permissions: [{ ...ARTIFACT_PERMISSIONS[0], origins: ["https://example.com"] }] }), code: "plugin.permission_invalid", problem: /Only surface:browser .*origins/u },
-  { rule: "no capabilities object", input: declarationManifest({ capabilities: undefined }), code: "plugin.manifest_invalid", problem: /^capabilities .*object/u },
+  { rule: "capabilities that are not an object", input: declarationManifest({ capabilities: [] }), code: "plugin.manifest_invalid", problem: /^capabilities .*object/u },
   { rule: "capabilities.provides that is not a list of strings", input: declarationManifest({ capabilities: { provides: "x" } }), code: "plugin.manifest_invalid", problem: /^capabilities\.provides .*array.*nonempty strings/u },
   { rule: "artifacts.produces that is not a list", input: declarationManifest({ artifacts: { produces: "x", consumes: [] } }), code: "plugin.manifest_invalid", problem: /^artifacts\.produces .*array/u },
   { rule: "an artifact type without an id", input: declarationManifest({ artifacts: { produces: [{ schema_version: 1 }], consumes: [] } }), code: "plugin.manifest_invalid", problem: /type ID .*positive integer schema_version/u },
@@ -637,6 +637,11 @@ test("Manifest shape: a kind is an unknown top-level field", () => {
     code: "plugin.manifest_invalid", kind: "invalid", text_key: "common.plugin-manifest.unknown-top-level-field",
     text_args: { field: JSON.stringify("kind") }, details: { reason: "unknown_field", field: "kind" },
   });
+});
+
+test("Manifest shape: a plugin that promises other plugins nothing leaves capabilities out", () => {
+  const { capabilities: _omitted, ...without } = declarationManifest();
+  assert.equal(parsePluginManifest(without).capabilities, undefined);
 });
 
 test("Manifest shape: omitting optional publisher parses cleanly (Decision 70)", () => {

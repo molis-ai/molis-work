@@ -297,7 +297,9 @@ function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["proj
       if (!view) throw new Error("Queued wait was not recorded");
       return view;
     },
-    release: (project, waitId, actorId, note) => boards.project.release(project, { wait_id: waitId }, actorId, note),
+    async release(project, waitId, actorId, note) {
+      if (!await boards.project.release(project, { wait_id: waitId }, actorId, note)) throw agentErrors.session_unknown("Wait not found in this project", { key: "workbench.agent-host.error.wait-missing" });
+    },
   };
 }
 

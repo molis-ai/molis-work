@@ -19,6 +19,7 @@ export {
 export {
   dispatchMcpProjectTool,
   isPlatformMcpTool,
+  changesRuntimeConnection,
   isRuntimeContextMcpTool,
   MCP_SERVER_INFO,
   platformMcpTools,

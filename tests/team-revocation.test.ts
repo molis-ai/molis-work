@@ -60,7 +60,7 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     for (const [actor, draft] of [[LOCAL_PERSON_ACTOR_ID, "  my offline draft\n"], ["other", "foreign draft"]] as const) {
       const project_ref = molisWorkHostProjectReference({projectId, databasePath: partitionDatabasePath(teamHome, projectId)});
       const work = assistant.create({actor_id: actor, title: "shared title", scope: projectId, origin: null, project_ref});
-      assistant.update(actor, work.work_id, work.revision, {draft});
+      assistant.update(actor, work.work_id, work.revision, {draft, held_drafts: [{id: "refused", text: draft + " held"}]});
     }
   } finally { db.close(); }
   const project = new LocalProjectDatabase(partitionDatabasePath(teamHome, projectId));
@@ -130,7 +130,7 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     assert.equal(source.teamId, team.teamId); assert.equal(source.userId, userId);
     return file.slice(separator + 2);
   });
-  assert.deepEqual(bodies.sort(), ["  my offline draft\n", "甲乙丙", "my offline title", "+!?",own,"my other draft"].sort());
+  assert.deepEqual(bodies.sort(), ["  my offline draft\n", "  my offline draft\n held", "甲乙丙", "my offline title", "+!?",own,"my other draft"].sort());
 });
 
 test("T7 ordinary and form drafts keep only whole edited words on Shelf across two process restarts", async t => {

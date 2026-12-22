@@ -512,7 +512,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "pending_delegation" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "stopped_reply" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer" | "handoff_preview">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "held_drafts" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "pending_delegation" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "stopped_reply" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer" | "handoff_preview">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {
@@ -525,7 +525,7 @@ export class AssistantStore extends AssistantStoreEntries {
       .run(next.revision, next.updated_at, next.archived ? 1 : 0, JSON.stringify(next), workId, actorId, current.revision).changes;
     if (!changed) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     const keys = Object.keys(patch);
-    this.emitChange(workId, keys.length > 0 && keys.every(key => key === "draft" || key === "question_drafts") ? "draft" : "changed");
+    this.emitChange(workId, keys.length > 0 && keys.every(key => key === "draft" || key === "held_drafts" || key === "question_drafts") ? "draft" : "changed");
     return next;
   }
 

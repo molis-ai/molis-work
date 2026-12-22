@@ -2,7 +2,7 @@ import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/ac
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
-import type { HomeLayout, HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeLayout, HomeLayoutState, SURFACES_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { positionMenuKey } from "./browser-utils.js";
@@ -21,6 +21,9 @@ import { subscribeShellEvents } from "./shell-event-stream.js";
 (globalThis as { molisWorkMainline?: { installRenderers: typeof installRenderers } }).molisWorkMainline?.installRenderers({
   escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t,
 });
+
+/** Its type is the contract's constant, so the two cannot part; importing the value would bring the whole contract module into the page. */
+const SURFACES: typeof SURFACES_PROVIDER_ID = "system.surfaces";
 
 interface HomeHost {
   root?: HTMLElement;
@@ -227,7 +230,7 @@ function createHomeSliceApplier(
   checkChanged: (prev: SurfaceHomeDisplay | null, next: SurfaceHomeDisplay) => void,
   refreshOffers: (ifOk?: boolean) => void,
   refreshBlocks: (detail: CustomPageBlockRefreshDetail) => void,
-  onPainted: (next: SurfaceHomeDisplay) => void, onError: (error: unknown) => void,
+  onPainted: (next: SurfaceHomeDisplay) => void, onError: (error: unknown) => void, rereadLayout: () => void,
 ) {
   const pendingSlices = new Map<string, Extract<ShellEventFrame, { kind: "invalidate" | "home_recent" }>>();
   const dirtySlices = new Map<string, { plugin: string; partition: string | null }>();
@@ -282,6 +285,7 @@ function createHomeSliceApplier(
         const plugin = group.owner_plugin_id, partition = plugin && display?.overview_partitions?.[plugin];
         if (plugin && partition !== undefined && group.plugin_card?.revision !== undefined) dirtySlices.set(JSON.stringify([plugin, partition]), { plugin, partition });
       }
+      rereadLayout();
       return;
     }
     if (frame.kind === "home_recent" && frame.recent_reader !== state[2]) return;
@@ -289,6 +293,8 @@ function createHomeSliceApplier(
     if (frame.partition_id !== null && frame.partition_id !== host.projectKey) return;
     if (frame.kind === "invalidate" && frame.reader_partition_id !== undefined && frame.reader_partition_id !== host.projectKey) return;
     const owner = frame.kind === "home_recent" ? frame.provider_id : frame.plugin_uuid;
+    // The arrangement itself changed somewhere: in another tab, by the assistant, or on another device.
+    if (owner === SURFACES) { rereadLayout(); return; }
     if (display && !display.slice_partitions?.[owner]?.includes(frame.partition_id)) return;
     const key = JSON.stringify([owner, frame.partition_id]);
     pendingSlices.set(key, frame);
@@ -305,7 +311,7 @@ function createHomeSliceApplier(
 
 async function arrangeHomeLayout(
   host: HomeHost, root: HTMLElement, groups: HTMLElement, status: HTMLElement, shared: HomeShared,
-  change: { change: "save"; layout: HomeLayout } | { change: "undo" | "reset" }, focus: string | undefined,
+  change: { change: "save"; layout: HomeLayout } | { change: "read" | "undo" | "reset" }, focus: string | undefined,
   sync: () => Promise<void>, repaint: (next: SurfaceHomeDisplay) => void, drop: () => void,
 ): Promise<void> {
   if (!shared[0] || shared[3]) return;
@@ -318,10 +324,13 @@ async function arrangeHomeLayout(
   try {
     const state = await host.read<HomeLayoutState>("", { layout: change }, request.signal);
     if (request.signal.aborted || !shared[0]) return;
+    // This page's own change comes back as a notice too: nothing differs, and what it says stays.
+    if (change.change === "read" && JSON.stringify(shared[0].layout) === JSON.stringify(state)) return;
     const updated: SurfaceHomeDisplay = { ...shared[0], layout: state };
     shared[0] = updated;
     if (prevOverrides !== JSON.stringify(rowOverridesOf(state.layout))) { await sync(); if (request.signal.aborted || !shared[0]) return; }
     else repaint(updated);
+    if (change.change === "read") return;
     status.innerHTML = "<p>" + escapeHtml(layoutWord(change.change === "save" ? "workbench.home.layout.saved" : change.change === "reset" ? "workbench.home.layout.reset-done" : "workbench.home.layout.undone")) + "</p>"
       + (state.can_undo ? homeButton("layout:undo", layoutWord(change.change === "undo" ? "workbench.home.layout.redo" : "workbench.home.layout.undo")) : "");
     if (focus ?? keep) groups.querySelector<HTMLElement>((focus ?? keep)!)?.focus({ preventScroll: true });
@@ -404,7 +413,7 @@ export function mountHome(host: HomeHost) {
   const repaint = (next: SurfaceHomeDisplay) => { paint(next); primary.apply(); corrections.afterPaint(); };
   const [applySlices, dirtySlices, clearDirtySlices, abortSlices, disposeSlices] = createHomeSliceApplier(
     host, visible, shared, checkPeekChanged, refreshPeekOffers, refreshBlocks, repaint,
-    error => { if (unsafeError(error)) drop(); caption("workbench.home.refresh-failed", "refresh", error); });
+    error => { if (unsafeError(error)) drop(); caption("workbench.home.refresh-failed", "refresh", error); }, () => void rereadLayout());
   const releases = [bindPersonalTasks(root), bindJotLine(root), bindFirstRun(root, () => { if (shared[0]) { paint(shared[0]); primary.apply(); } })];
   const onHomeRefresh = (event: Event) => { if ((event as CustomEvent).detail.trigger === "manual") void sync(true); else void applySlices(); };
   root.addEventListener("molis-work:view-refresh", onHomeRefresh);
@@ -434,10 +443,20 @@ export function mountHome(host: HomeHost) {
       if (request.signal.aborted || shared[1] !== request || !visible()) return;
       if (unsafeError(error)) { drop(); closePeek(); placement.close(false); }
       caption("workbench.home.refresh-failed", "refresh", error);
-    } finally { if (shared[1] === request) { shared[1] = null; void applySlices(); } }
+    } finally { if (shared[1] === request) { shared[1] = null; void applySlices(); if (layoutMoved) void rereadLayout(); } }
   }
-  const arrange = (change: { change: "save"; layout: HomeLayout } | { change: "undo" | "reset" }, focus?: string) =>
-    arrangeHomeLayout(host, root, groups, status, shared, change, focus, sync, repaint, drop);
+  let layoutMoved = false;
+  const arrange = async (change: { change: "save"; layout: HomeLayout } | { change: "read" | "undo" | "reset" }, focus?: string) => {
+    await arrangeHomeLayout(host, root, groups, status, shared, change, focus, sync, repaint, drop);
+    if (layoutMoved && !shared[3]) await rereadLayout();
+  };
+  /** One read or change at a time: a notice that arrives during one is read when it ends, and a hidden page rereads everything when shown. */
+  async function rereadLayout(): Promise<void> {
+    layoutMoved = visible();
+    if (!layoutMoved || !shared[0] || shared[1] || shared[3]) return;
+    layoutMoved = false;
+    await arrange({ change: "read" });
+  }
   const edit = (change: LayoutEdit, focus?: string) => {
     const blocks = shared[0] ? homeBlocks(shared[0].layout?.layout ?? null, shared[0].groups.flatMap(g => g.kind === "plugin" && g.owner_plugin_id ? [g.owner_plugin_id] : [])) : [];
     const layout = editLayout(blocks, change, rowOverridesOf(shared[0]?.layout?.layout ?? null));

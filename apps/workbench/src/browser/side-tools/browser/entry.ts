@@ -1,8 +1,9 @@
-import type {
-  BrowserClientMessage,
-  BrowserPageCapture,
-  BrowserPageState,
-  BrowserServerMessage,
+import {
+  BROWSER_MESSAGE_MAX_BYTES,
+  type BrowserClientMessage,
+  type BrowserPageCapture,
+  type BrowserPageState,
+  type BrowserServerMessage,
 } from "@molis-ai/molis-work-contracts/services/browser";
 import type { SideShown } from "../reviews.js";
 import { bindBrowserReviews, bindSites, browserButton, createBrowserView, setSite } from "./chrome.js";
@@ -513,6 +514,8 @@ function createFrameDrawer(canvas: HTMLCanvasElement) {
   };
 }
 
+const encoder = new TextEncoder();
+
 function createBrowserSocket(opts: {
   root: HTMLElement;
   projectId: string;
@@ -550,7 +553,14 @@ function createBrowserSocket(opts: {
   let queuedAddress: { input: string; engine?: string } | null = null;
 
   const sendRaw = (message: BrowserClientMessage) => {
-    if (socket && socket.readyState === 1 && ready) socket.send(JSON.stringify(message));
+    if (!socket || socket.readyState !== 1 || !ready) return;
+    const payload = JSON.stringify(message);
+    // Over the limit the server ends the connection: nothing is sent, and the person is told their text did not go in.
+    if (encoder.encode(payload).byteLength > BROWSER_MESSAGE_MAX_BYTES) {
+      fail(new Error(globalThis.t.text("workbench.side-panel-browser.text-too-long")));
+      return;
+    }
+    socket.send(payload);
   };
   const navigate = (input: string, engine?: string) => {
     session.chrome.picker.hidden = true;

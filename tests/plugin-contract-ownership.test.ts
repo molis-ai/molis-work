@@ -176,7 +176,7 @@ test("RAC-1750: Feed exposes its own public contract, and its root and store ent
   }));
   assert.deepEqual(codes(store.sourceErrors), { not_found: ["sources.not_found", 400], invalid_schedule: ["sources.invalid_schedule", 400], invalid_transition: ["sources.invalid_transition", 400] });
   assert.deepEqual(codes(store.listenerErrors), { lease_busy: ["listener.lease_busy", 400], delivery_failed: ["listener.delivery_failed", 400],
-    delivery_quarantined: ["listener.delivery_quarantined", 400], connector_failed: ["listener.connector_failed", 400] });
+    connector_failed: ["listener.connector_failed", 400] });
 });
 
 test("RAC-1751: the platform no longer exports Feed's, Sources', Signals' or the Listener's contracts", async () => {

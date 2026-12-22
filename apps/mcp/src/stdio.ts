@@ -2,8 +2,11 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 
-// R8: bound queued JSON-RPC requests awaiting serial dispatch so an unpaced client cannot grow memory without limit.
+// R8: how many requests may be unanswered at once, and how many replies may wait for a client that does not read them, so an unpaced client
+// cannot grow memory without limit.
 const MAX_PENDING_REQUESTS = 32;
+/** JSON-RPC's range for errors of the server's own. */
+const TOO_MANY_REQUESTS = -32000;
 // Includes the launcher handshake and the resident's existing 20-second cold start budget.
 const MCP_VALIDATION_TIMEOUT_MS = 30_000;
 // R8: keep only the tail of child stderr so a noisy launcher cannot exhaust memory during validation.
@@ -19,7 +22,10 @@ export interface McpLauncherValidationContext {
   onStderr?(output: string): void;
 }
 
-/** Serial dispatch with live EOF/cancellation observation while a request is awaiting IO. */
+/**
+ * The stdio transport: every request goes to `handleMessage` as it arrives and is answered when it is done, in whatever order that is. What
+ * may not run side by side is decided where it is known: the Host orders the work of a project, `LocalMcpServer` the use of its connection.
+ */
 export async function serveMcpStdio(options: {
   handleMessage(message: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown> | null>;
   onToolsChanged?(notify: () => void): (() => void) | void;
@@ -30,12 +36,12 @@ export async function serveMcpStdio(options: {
   const input = options.input ?? process.stdin;
   const output = options.output ?? process.stdout;
   const lines = createInterface({ input, crlfDelay: Infinity });
-  type Pending = { message: Record<string, unknown>; controller: AbortController; wireError?: Record<string, unknown> };
-  const queue: Pending[] = [];
-  let active: Pending | undefined;
-  let running = false;
+  /** `counted` while the request takes one of the places. */
+  type Running = { message: Record<string, unknown>; controller: AbortController; counted: boolean };
+  const running = new Set<Running>();
   let ended = false;
   let initialized = false;
+  let unwritten = 0;
   let writeChain: Promise<void> = Promise.resolve();
   let unsubscribeToolsChanged: (() => void) | void;
   await new Promise<void>((resolve, reject) => {
@@ -49,92 +55,87 @@ export async function serveMcpStdio(options: {
       output.removeListener("error", fail);
       lines.close();
     };
-    const stop = (reason = "MCP input closed") => {
+    /** Nothing new starts, and what runs is cancelled; the service ends once the last of it has let go. */
+    const stop = (reason: string) => {
       ended = true;
-      active?.controller.abort(new Error(reason));
-      queue.length = 0;
+      for (const request of running) request.controller.abort(new Error(reason));
+      if (!running.size) { cleanup(); resolve(); }
     };
     const fail = (error: unknown) => {
-      stop();
+      ended = true;
+      for (const request of running) request.controller.abort(new Error("MCP transport failed"));
       cleanup();
       reject(error);
     };
-    const onClose = () => {
-      stop();
-      if (!running) {
-        cleanup();
-        resolve();
-      }
-    };
-    const onAbort = () => {
-      stop("MCP server shutting down");
-      if (!running) {
-        cleanup();
-        resolve();
-      }
-    };
+    const onClose = () => stop("MCP input closed");
+    const onAbort = () => stop("MCP server shutting down");
+    // One line at a time, each written whole: replies finish in any order and a notification may come between them.
     const write = (message: Record<string, unknown>) => {
+      if (++unwritten > MAX_PENDING_REQUESTS && !ended) lines.pause();
       const next = writeChain.then(() => new Promise<void>((done, failed) => {
         if (ended) { done(); return; }
         output.write(JSON.stringify(message) + "\n", error => error ? failed(error) : done());
-      }));
+      })).finally(() => { if (--unwritten === MAX_PENDING_REQUESTS && !ended) lines.resume(); });
       writeChain = next.catch(() => {});
       return next;
     };
+    /** A line that belongs to no running request: a refusal of the protocol's own, or a notification. */
+    const say = (message: Record<string, unknown>) => {
+      void write(message).catch(error => { if (!ended) fail(error); });
+    };
+    const refuse = (id: unknown, code: number, message: string) => say({ jsonrpc: "2.0", id, error: { code, message } });
     unsubscribeToolsChanged = options.onToolsChanged?.(() => {
-      if (ended || !initialized) return;
-      void write({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }).catch(error => {
-        if (!ended) fail(error);
-      });
+      if (!ended && initialized) say({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
     });
-    async function drain() {
-      if (running) return;
-      running = true;
+    async function serve(request: Running) {
+      const { message, controller } = request;
       try {
-        while (!ended && queue.length) {
-          active = queue.shift()!;
-          if (active.controller.signal.aborted) continue;
-          try {
-            const response = active.wireError ?? await options.handleMessage(active.message, active.controller.signal);
-            if (!ended && !active.controller.signal.aborted && response && (active.wireError || Object.hasOwn(active.message, "id"))) {
-              await write(response);
-              if (!active.wireError && active.message.method === "initialize" && !("error" in response)) {
-                initialized = true;
-              }
-            }
-          } catch (error) { if (!active.controller.signal.aborted) throw error; }
-          finally { active = undefined; }
-        }
-      } finally { running = false; if (ended) { cleanup(); resolve(); } }
+        // Started once what the client sent with it has been read: a cancellation or the end of the input behind it still stops it unstarted.
+        await new Promise<void>(next => { setImmediate(next); });
+        if (controller.signal.aborted) return;
+        const response = await options.handleMessage(message, controller.signal);
+        // Its place is free before its reply is on the way, so a client that answers the reply with the next request never finds it taken.
+        request.counted = false;
+        if (controller.signal.aborted || !response || !Object.hasOwn(message, "id")) return;
+        await write(response);
+        if (message.method === "initialize" && !("error" in response)) initialized = true;
+      } catch (error) {
+        if (!controller.signal.aborted) fail(error);
+      } finally {
+        running.delete(request);
+        if (ended && !running.size) { cleanup(); resolve(); }
+      }
     }
     function onLine(line: string) {
       if (ended || !line.trim()) return;
-      let parsed: unknown, wireError: Record<string, unknown> | undefined;
+      let parsed: unknown;
       try { parsed = JSON.parse(line); }
-      catch { wireError = { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }; }
-      if (!wireError && (!parsed || typeof parsed !== "object" || Array.isArray(parsed))) {
-        wireError = { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
+      catch { refuse(null, -32700, "Parse error"); return; }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)
+        || !("jsonrpc" in parsed) || parsed.jsonrpc !== "2.0" || !("method" in parsed) || typeof parsed.method !== "string"
+        || ("id" in parsed && typeof parsed.id !== "string" && typeof parsed.id !== "number")) {
+        refuse(null, -32600, "Invalid request");
+        return;
       }
-      if (!wireError && parsed && typeof parsed === "object"
-        && (!("jsonrpc" in parsed) || parsed.jsonrpc !== "2.0" || !("method" in parsed) || typeof parsed.method !== "string"
-          || ("id" in parsed && typeof parsed.id !== "string" && typeof parsed.id !== "number"))) {
-        wireError = { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
-      }
-      const message = wireError ? {} : parsed as Record<string, unknown>;
-      if (!wireError && !Object.hasOwn(message, "id") && (typeof message.method !== "string" || !message.method.startsWith("notifications/"))) return;
-      if (message.method === "notifications/cancelled" && !Object.hasOwn(message, "id")) {
+      const message = parsed as Record<string, unknown>, method = parsed.method, notification = !Object.hasOwn(message, "id");
+      if (notification && !method.startsWith("notifications/")) return;
+      if (notification && method === "notifications/cancelled") {
         const params = message.params;
         const id = params && typeof params === "object" && "requestId" in params ? params.requestId : undefined;
         if (typeof id === "string" || typeof id === "number") {
-          for (const request of active ? [active, ...queue] : queue) {
-            if (request.message.id === id) request.controller.abort(new Error("MCP request cancelled"));
-          }
+          for (const request of running) if (request.message.id === id) request.controller.abort(new Error("MCP request cancelled"));
         }
         return;
       }
-      if (queue.length >= MAX_PENDING_REQUESTS) { fail(new Error("MCP pending request limit exceeded")); return; }
-      queue.push({ message, wireError, controller: new AbortController() });
-      void drain().catch(error => { if (!ended) fail(error); });
+      // What only this process answers is done as soon as it starts, so it neither waits for a place nor takes one.
+      const counted = !notification && method !== "ping" && method !== "initialize";
+      if (counted && [...running].filter(request => request.counted).length >= MAX_PENDING_REQUESTS) {
+        refuse(message.id, TOO_MANY_REQUESTS, `Too many requests in progress (${MAX_PENDING_REQUESTS}). This one was not started; send it again after one of them is answered.`);
+        return;
+      }
+      const request: Running = { message, controller: new AbortController(), counted };
+      running.add(request);
+      void serve(request);
     }
     lines.on("line", onLine);
     lines.once("close", onClose);

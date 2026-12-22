@@ -67,53 +67,51 @@ export interface SandboxPreviewSrcdocOptions {
   readonly pluginUuid: string;
   readonly nonce: string;
   readonly lang: string;
+  /** The platform's icon shapes, as an installed page's document carries them. */
+  readonly iconSprite?: string;
 }
 
-/** Escapes `</script` and `<!--` inside inline script JSON literals so authored data cannot break out of `<script>`. */
-const safeJson = safeJsonScriptLiteral;
+/**
+ * What the preview's two documents may load besides the draft's own client: the platform's frame programs, each at its exact address, and
+ * its style assets. It is the installed page's list (`framePolicy`, apps/workbench); neither frame can make a request of its own.
+ */
+export function studioSandboxPreviewSources(origin: string): { readonly scripts: readonly string[]; readonly styles: string } {
+  const assets = origin + "/assets/";
+  return { scripts: ["plugin-frame", "rich-text", "composer"].map(name => `${assets}molis-work-${name}.js`), styles: assets };
+}
 
 /**
  * Pure HTML builder for the Isolated Test Sandbox live preview iframe (C-01 / C-10):
  * mounted ONLY inside `<iframe sandbox="allow-scripts allow-forms" srcdoc="...">` (never `allow-same-origin`).
+ * It loads the frame program every installed page runs on and hands it the port the preview page sends; the draft's page is mounted by
+ * that program (`startChild`), so a page meets the same host here as after installing.
  */
 export function renderStudioSandboxPreviewSrcdoc(options: SandboxPreviewSrcdocOptions): string {
   const origin = new URL(options.origin).origin;
   const fullClient = new URL(options.clientUrl, origin);
-  const exactClientPath = fullClient.origin + fullClient.pathname;
+  const { scripts, styles } = studioSandboxPreviewSources(origin);
   const csp = [
     "default-src 'none'",
-    `script-src 'nonce-${options.nonce}' ${exactClientPath}`,
-    "style-src 'unsafe-inline'",
-    "img-src data: blob:",
-    "font-src data:",
+    `script-src 'nonce-${options.nonce}' ${fullClient.origin + fullClient.pathname} ${scripts.join(" ")}`,
+    `style-src 'unsafe-inline' ${styles}`,
+    `img-src data: blob: ${styles}`,
+    `font-src data: ${styles}`,
     "connect-src 'none'",
     "form-action 'none'",
     "base-uri 'none'",
   ].join("; ");
-  const lang = escapeHtml(options.lang);
-  const boot = {
-    origin,
-    challenge: options.challenge,
-    clientUrl: fullClient.href,
-    buildUuid: options.buildUuid,
-    pluginUuid: options.pluginUuid,
-  };
-  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">`
+  return `<!doctype html><html lang="${escapeHtml(options.lang)}"><head><meta charset="utf-8">`
     + `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">`
-    + `<meta name="color-scheme" content="light dark">`
-    + `<style>:root{color-scheme:light dark}html,body{margin:0;padding:0;min-height:100%;font:13px/1.6 system-ui,-apple-system,sans-serif;background:Canvas;color:CanvasText}#studio-sandbox-root{min-height:100%;box-sizing:border-box;padding:12px}</style>`
-    + `</head><body><div id="studio-sandbox-root" data-studio-sandbox-root="true"></div><script type="module" nonce="${escapeHtml(options.nonce)}">`
-    + `const BOOT=${safeJson(boot)};`
-    + `const root=document.getElementById("studio-sandbox-root");`
-    + `document.addEventListener?.("input",(event)=>{const el=event.target;if(!(el instanceof HTMLInputElement)||el.type!=="range"||el.dataset.slot!=="slider")return;const min=Number(el.min||0),max=Number(el.max||100),span=max-min;el.style.setProperty("--slider-progress",(span===0?0:((Number(el.value)-min)/span)*100)+"%");const out=el.closest(".mw-slider-field")?.querySelector("output");if(out)out.value=el.value;});`
-    + `let port=null,seq=0;`
-    + `const pending=new Map(),refreshHandlers=new Set();`
-    + `function callSandbox(reference,input){return new Promise((resolve,reject)=>{if(!port){reject(new Error("Sandbox preview channel is not connected."));return;}const id=++seq;pending.set(id,{resolve,reject});const capability_id=typeof reference==="string"?reference:reference?.capability_id;port.postMessage({type:"invoke",id,capability_id,input:input??{}});});}`
-    + `const sandboxHost={root,pluginId:BOOT.pluginUuid,buildUuid:BOOT.buildUuid,invokeAction:callSandbox,invoke:callSandbox,onRefresh(fn){if(typeof fn!=="function")return()=>{};refreshHandlers.add(fn);return()=>refreshHandlers.delete(fn);},showToast(message,tone){port?.postMessage({type:"toast",message:String(message??""),tone:tone??"info"});}};`
-    + `window.addEventListener("message",async(event)=>{if(!event.isTrusted||port||event.source!==window.parent||event.origin!==BOOT.origin)return;const data=event.data;if(!data||data.type!=="studio-sandbox-init"||data.challenge!==BOOT.challenge||!event.ports?.[0])return;port=event.ports[0];port.onmessage=(msg)=>{const d=msg.data;if(!d)return;if(d.type==="invoke-result"){const entry=pending.get(d.id);if(!entry)return;pending.delete(d.id);if(d.ok){if(Array.isArray(d.invalidated)&&d.invalidated.length){for(const fn of refreshHandlers){try{fn({invalidated:d.invalidated});}catch{}}}entry.resolve(d.output);}else{const err=new Error(d.error?.text||"Sandbox action failed");err.code=d.error?.code||"action-failed";entry.reject(err);}}else if(d.type==="refresh"){for(const fn of refreshHandlers){try{fn(d.detail??{});}catch{}}}};port.start();`
-    + `try{const {default:mount}=await import(BOOT.clientUrl);const mounted=typeof mount==="function";`
-    + `if(mounted){await mount(sandboxHost);}port.postMessage({type:"ready",mounted});}`
-    + `catch(error){const message=error instanceof Error?error.message:String(error);const stack=error instanceof Error&&error.stack?error.stack:"";port.postMessage({type:"error",message,stack});}});`
+    + `<link rel="stylesheet" href="${escapeHtml(styles)}molis-work-plugin-base.css">`
+    + `<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--surface);color:var(--ink)}body{container:plugin-stage / inline-size}body>[data-work-surface]{position:relative;width:100%;height:100%;min-width:0}</style>`
+    + `</head><body class="immersive-workbench">${options.iconSprite ?? ""}`
+    + `<section class="desktop-work-surface plugin-stage-shell" data-ui-client-root data-work-surface="${escapeHtml(options.pluginUuid)}" data-studio-sandbox-root="${escapeHtml(options.buildUuid)}"></section>`
+    + ["rich-text", "plugin-frame"].map(name => `<script src="${escapeHtml(styles)}molis-work-${name}.js"></script>`).join("")
+    + `<script type="module" nonce="${escapeHtml(options.nonce)}">`
+    + `const BOOT=${safeJsonScriptLiteral({ origin, challenge: options.challenge })};let port=null;`
+    + `window.addEventListener("message",async(event)=>{if(!event.isTrusted||port||event.source!==window.parent||event.origin!==BOOT.origin)return;const data=event.data;if(!data||data.type!=="studio-sandbox-init"||data.challenge!==BOOT.challenge||!event.ports?.[0])return;port=event.ports[0];port.start();`
+    // A page module that fails while it loads is reported by the frame as not fetched; its author needs the module's own words.
+    + `try{await window.molisPluginFrames.child(port,data.config);}catch(error){port.postMessage({type:"failed",message:[error,error?.cause].filter(Boolean).map(item=>String(item.message??item)).join("\\n")});}});`
     + `window.parent.postMessage({type:"studio-sandbox-boot",challenge:BOOT.challenge},BOOT.origin);`
     + `</script></body></html>`;
 }

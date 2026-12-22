@@ -107,7 +107,6 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
       body: "skills/guide/SKILL.md",
     }],
     state_machines: [sampleStateMachine(input.plugin_id)],
-    capabilities: { provides: [] },
     artifacts: { produces: [resultType],
       consumes: [{ artifact_type_id: resultType.artifact_type_id, schema_version: resultType.schema_version }] },
     ui: { contributions: [owner + ".main"],

@@ -43,6 +43,8 @@ export interface InputReceiptsPorts extends Pick<PagePorts, "api" | "q" | "trans
   readonly find: <Found extends Element = HTMLElement>(selector: string) => Found | null;
   /** Words whose answer was lost arrived after all; what still held them has let go (`acknowledge`). */
   readonly landed: (sent: { readonly id: string; readonly text: string }, said: string) => void;
+  /** The identity a session's send goes under, as its record will show it (`shows`). */
+  readonly identified: (id: string, input: string) => void;
   readonly receipts: ReceiptLinks;
 }
 
@@ -94,6 +96,10 @@ export interface InputReceipts {
   bubble(id: string, run: BubbleRun): HTMLElement | null;
 }
 
+/** Whether a read of the session has the send of this identity: as a round's opening words, a supplement in one, or one still waiting. */
+export const shows = (input: string, runs: readonly (OpenedRun & BubbleRun)[], waiting: readonly { readonly key?: string }[] = []) => waiting.some(one => one.key === input)
+  || runs.some(run => run.original_input?.ref?.input_id === input || run.turns.some(turn => turn.steer?.key === input));
+
 interface Receipt { readonly delivered: string; readonly replayed?: boolean }
 
 /**
@@ -135,7 +141,7 @@ const small = (text: string) => {
  * Interrupting drops the reply the model was writing: the page dims the one it was showing being written and says so. The runtime's
  * record does not mark that reply (a Prologue need in the spec), so the mark is the page's own and a reload loses it.
  */
-export function inputReceipts({ api, refresh, show, q, find, landed, receipts }: InputReceiptsPorts): InputReceipts {
+export function inputReceipts({ api, refresh, show, q, find, landed, identified, receipts }: InputReceiptsPorts): InputReceipts {
   const sentText = (mode: string) => mode === "next-boundary" ? uiText.text("coding.sent.next-boundary")
     : mode === "interrupt" ? uiText.text("coding.sent.interrupt")
     : mode === "after-run" ? uiText.text("coding.sent.after-run") : "";
@@ -179,6 +185,7 @@ export function inputReceipts({ api, refresh, show, q, find, landed, receipts }:
     // Only the words being asked for now are this request's; those of an earlier one, still in doubt, are not (a round continued meanwhile).
     const original = direct ? initials.get(id) : undefined, held = openings.get(id), opening = held?.settled ? undefined : held;
     if (opening) opening.input = original?.id;
+    if (opening?.input) identified(id, opening.input);
     try {
       const result = await api<Result & { run?: { ref: { run_id: string } } }>("/sessions/" + encodeURIComponent(id) + "/runs", "POST", { ...command,
         ...(original ? { original_input: { input_id: original.id, text: command.task } } : {}) });
@@ -220,6 +227,7 @@ export function inputReceipts({ api, refresh, show, q, find, landed, receipts }:
     const previouslyLost = sent.lost;
     sent.lost = false;
     items.set(sent.id, sent);
+    identified(sent.id, sent.key);
     arrived.delete(sent.id);
     notSent.delete(sent.id);
     show();

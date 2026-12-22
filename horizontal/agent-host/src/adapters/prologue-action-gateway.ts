@@ -428,8 +428,8 @@ export function prologueActionGateway(
   refused?: GatewayRefusalRecorder,
   results?: RoundReadResults,
 ) {
-  // Capability ids this round has seen offered (found or used), which the round's replies do not show the person.
   const reader = globalThis.crypto.randomUUID(); // The gateway and its authenticated client belong to this round.
+  // Capability and provider ids this round has seen offered (found or used), which the round's replies do not show the person.
   const known = new Set<string>();
   // Exact identities this round has seen offered: one missing later was taken away, not guessed.
   const offered = new Set<string>();
@@ -442,7 +442,7 @@ export function prologueActionGateway(
       const views = await gateway.client.discover();
       throw notOffered(feedback, views, args, offered);
     }
-    known.add(view.capability_id); offered.add(offeredKey(view)); declared.note(view);
+    known.add(view.capability_id).add(view.provider.provider_id); offered.add(offeredKey(view)); declared.note(view);
     if (!view.availability.available) throw unavailableAction(view, view.availability);
     const reads = actionReads(view);
     if (write && reads) throw toolFeedback(new ActionError("actions.gateway_mismatch", feedback("readRequired"), { text_key: "common.error.invalid" }));
@@ -453,7 +453,7 @@ export function prologueActionGateway(
     [GATEWAY_TOOLS.find]: guarded(async args => {
       const page = findCapabilityPage(await gateway.client.discover(), args, reader, gateway, feedback, results);
       for (const view of page.items) {
-        known.add(view.capability_id); offered.add(offeredKey(view)); declared.note(view);
+        known.add(view.capability_id).add(view.provider.provider_id); offered.add(offeredKey(view)); declared.note(view);
       }
       return page.text;
     }),
@@ -703,7 +703,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     const gone = notOffered(feedback, views, parsed, offered ?? new Set());
     return refusal(gone.code, gone.message);
   }
-  known?.add(view.capability_id); offered?.add(offeredKey(view));
+  known?.add(view.capability_id).add(view.provider.provider_id); offered?.add(offeredKey(view));
   gateway.declare?.(view);
   if (!view.availability.available) { report?.("unavailable"); return refusal(view.availability.code, `${actionReasonForModel(view.provider, view.availability)}. ${feedback("unavailable")}`); }
   const reads = actionReads(view);

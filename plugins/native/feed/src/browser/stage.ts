@@ -54,6 +54,13 @@ const ENTRY = "[data-feed-entry-id]";
 /** How long typing in search pauses before the list is read again (the same pause as Todo's search). */
 const SEARCH_PAUSE_MS = 250;
 
+/** What a reader button's write is said to have done once the person is no longer looking at the message. */
+const ACTION_DONE: Readonly<Record<string, string>> = Object.freeze({
+  save: "feed.ui.saved-material",
+  inbox: "feed.ui.added-inbox",
+  promote: "feed.ui.promoted",
+});
+
 /** The list's filter controls (search is read on input, these on change). */
 export const FILTER_FIELDS = "[data-feed-source-filter],[data-feed-type-filter],[data-feed-time-filter],[data-feed-status-filter],[data-feed-sort]";
 
@@ -203,9 +210,13 @@ export function feedStage(page: FeedPage) {
     if (!persisted || row.dataset.feedEntryRead === "read") { readOwed = ""; return; }
     if (row.dataset.feedReadPending !== "true") {
       row.dataset.feedReadPending = "true";
-      try { await page.api("/items/" + encodeURIComponent(itemId) + "/read", "POST", {}); check(); if (readOwed === id) readOwed = ""; row.dataset.feedEntryRead = "read"; if (detail) detail.dataset.feedDetailRead = "read"; markRead(row); void page.refreshSubject("feed_item", itemId).catch(page.error); }
-      catch (error) { try { check(); page.error(error); } catch { /* No late UI write. */ } }
-      finally { try { check(); delete row.dataset.feedReadPending; } catch { /* The old reader is inactive. */ } }
+      try {
+        await page.api("/items/" + encodeURIComponent(itemId) + "/read", "POST", {});
+        if (page.holds(check)) { if (readOwed === id) readOwed = ""; row.dataset.feedEntryRead = "read"; if (detail) detail.dataset.feedDetailRead = "read"; markRead(row); }
+        void page.refreshSubject("feed_item", itemId).catch(page.error);
+      }
+      catch (error) { page.failed(check, error, () => page.error(error)); }
+      finally { delete row.dataset.feedReadPending; }
     }
   };
   const filter = () => {
@@ -277,21 +288,18 @@ export function feedStage(page: FeedPage) {
   /** Undo puts the message back where it was (in Feed, saved, made a Goal, waiting in the Inbox), and the keyboard back on it. */
   const unignore = async (itemId: string) => {
     if (!host.scope.alive || unignoring.has(itemId)) return;
+    // The toast that offers this outlives the view: pressed from anywhere, it brings the message back.
     const check = page.guard();
-    try { check(); } catch { return; }
     unignoring.add(itemId);
     try {
       await page.api("/items/" + encodeURIComponent(itemId) + "/undo-ignore", "POST", {});
       if (!host.scope.alive) return;
-      check();
-      await page.refreshSubject("feed_item", itemId);
-      if (!host.scope.alive) return;
-      check();
+      await page.reread(check, page.refreshSubject("feed_item", itemId));
+      if (!host.scope.alive || !page.holds(check)) return;
       const back = rowOf(itemId);
       if (back && shown(back) && page.panel === "messages") { back.tabIndex = 0; back.focus({ preventScroll: true }); back.scrollIntoView({ block: "nearest" }); if (!isCraftStill()) window.molisCraft?.land(back); }
     } catch (error) {
-      if (!host.scope.alive) return;
-      try { check(); page.error(error); } catch { /* Old selection or unmounted view. */ }
+      if (host.scope.alive) page.failed(check, error, () => page.error(error));
     } finally {
       unignoring.delete(itemId);
     }
@@ -310,21 +318,26 @@ export function feedStage(page: FeedPage) {
     try { check(); } catch { return; }
     action.disabled = true;
     const release = page.pending(() => { if (action.isConnected) action.disabled = false; });
-    try { await page.api("/items/" + encodeURIComponent(itemId) + "/archive", "POST", {}); check(); }
-    catch (error) { try { check(); release(); page.error(error, q("[data-feed-action-status]", detail || host.root)); } catch { /* Old selection. */ } return; }
-    if (!host.scope.alive || page.panel !== panel || page.selection !== selection) { if (host.scope.alive) release(); return; }
-    // A read of the list begun before Feed had the change (the article's read mark, say) would draw the row back: it is let go,
-    // and the list is read again below.
-    page.change();
-    const afterChange = page.guard();
-    // The list may have been drawn again while Feed answered: the row is the one on the page now.
-    const status = quick === "saved" ? "saved" : value("status-filter", "active"), current = rowOf(itemId);
-    if (current && shown(current) && !focusedItem && status !== "all" && status !== "archived") await stepOut(current);
-    if (!host.scope.alive || page.panel !== panel || page.selection !== selection) return;
-    try { afterChange(); } catch { return; }
+    try { await page.api("/items/" + encodeURIComponent(itemId) + "/archive", "POST", {}); }
+    catch (error) { if (host.scope.alive) page.failed(check, error, () => { release(); page.error(error, q("[data-feed-action-status]", detail || host.root)); }); return; }
+    if (!host.scope.alive) return;
+    const stayed = (view: () => void) => page.holds(view) && page.panel === panel && page.selection === selection;
+    let view = check;
+    if (!stayed(check)) release();
+    else {
+      // A read of the list begun before Feed had the change (the article's read mark, say) would draw the row back: it is let go,
+      // and the list is read again below.
+      page.change();
+      view = page.guard();
+      // The list may have been drawn again while Feed answered: the row is the one on the page now.
+      const status = quick === "saved" ? "saved" : value("status-filter", "active"), current = rowOf(itemId);
+      if (current && shown(current) && !focusedItem && status !== "all" && status !== "archived") await stepOut(current);
+      if (!host.scope.alive) return;
+      if (stayed(view)) release();
+    }
+    // The message is ignored: the person is told wherever they are by now, with the way back.
     host.showToast(uiText.text("feed.stage.ignored-title", { title }), { undo: () => void unignore(itemId) });
-    release();
-    await page.refreshSubject("feed_item", itemId);
+    await page.reread(view, page.refreshSubject("feed_item", itemId));
   };
   const click = async (target: Element, event: MouseEvent): Promise<void> => {
     const materialPager = target.closest<HTMLButtonElement>("[data-feed-material-page]");
@@ -360,9 +373,19 @@ export function feedStage(page: FeedPage) {
       event.preventDefault(); if (action.disabled) return;
       if (action.dataset.feedAction === "archive") { await ignore(action); return; }
       const check = page.guard(); action.disabled = true; const release = page.pending(() => { if (action.isConnected) action.disabled = false; });
-      try { const result = await page.api<{ goal_id?: string }>("/items/" + encodeURIComponent(action.dataset.feedItemId!) + "/" + action.dataset.feedAction, "POST", { ...(action.dataset.feedRestoreTarget ? { restore_target: action.dataset.feedRestoreTarget } : {}) }); check(); if (result.goal_id) { host.openItem(GOALS_PLUGIN_ID, result.goal_id); void page.refreshSubject("feed_item", action.dataset.feedItemId!).catch(page.error); } else await page.refreshSubject("feed_item", action.dataset.feedItemId!); }
-      catch (error) { try { check(); page.error(error, q("[data-feed-action-status]", action.closest("[data-feed-detail]") || host.root)); } catch { /* Old selection. */ } }
-      finally { try { check(); release(); } catch { /* Old selection. */ } } return;
+      const itemId = action.dataset.feedItemId!, name = action.dataset.feedAction!;
+      try {
+        const result = await page.api<{ goal_id?: string }>("/items/" + encodeURIComponent(itemId) + "/" + name, "POST", { ...(action.dataset.feedRestoreTarget ? { restore_target: action.dataset.feedRestoreTarget } : {}) });
+        // A Goal opens only over the message it was made from: after the person moved on nothing is opened over what they are reading.
+        if (result.goal_id && page.holds(check)) { host.openItem(GOALS_PLUGIN_ID, result.goal_id); void page.refreshSubject("feed_item", itemId).catch(page.error); }
+        else {
+          await page.reread(check, page.refreshSubject("feed_item", itemId));
+          const done = ACTION_DONE[name];
+          if (done && !page.holds(check)) host.showToast(uiText.text(done));
+        }
+      }
+      catch (error) { page.failed(check, error, () => page.error(error, q("[data-feed-action-status]", action.closest("[data-feed-detail]") || host.root))); }
+      finally { if (page.holds(check)) release(); } return;
     }
     const row = target.closest<HTMLElement>(ENTRY); if (!row) return;
     await select(row.dataset.feedEntryId!, true);

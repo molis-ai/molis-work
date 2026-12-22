@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, collectPagesSync, finishMappedPage, isRecord, mergeUnseenItems, pageWindow, sha256Json, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, collectPagesSync, finishMappedPage, isRecord, mergeUnseenItems, pageWindow, sha256Json, spreadsheetCell, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameCarriedRecord, type ActionExecutionContext, type WorkflowAppendColumn, type WorkflowAppendInput, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
@@ -17,7 +17,8 @@ import type {
   DatasetTotal,
   DatasetVersionRecord,
 } from "./contract.js";
-import type { DatasetAppend, DatasetCreate, DatasetEdit, DatasetEditedCell, DatasetUpdate } from "./actions.js";
+import { withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
+import type { DatasetAppend, DatasetCreate, DatasetEdit, DatasetEditedCell, DatasetTaken, DatasetUpdate } from "./actions.js";
 import { datasetSnapshot } from "./contract.js";
 import { datasetErrors } from "./errors.js";
 import { DatasetRows, gather, type NewRow } from "./rows.js";
@@ -174,24 +175,53 @@ export class DatasetStore {
    * Saves only what changed since the version read: the cells typed in, the rows added and removed, and a field or the columns when they
    * changed. The rows not named stay as they are, whoever wrote them; a cell another writer also changed takes this edit.
    */
-  edit(id: string, patch: Omit<DatasetEdit, "id">): { dataset: DatasetTable; rows: DatasetRow[] } {
+  edit(id: string, patch: Omit<DatasetEdit, "id">): { dataset: DatasetTable; rows: DatasetRow[]; removed?: DatasetTaken } {
     return this.atomically(() => {
       const current = this.table(id), version = current.version + 1;
-      const columns = patch.columns !== undefined ? mergeColumns(current.columns, patch.columns, patch.read_version, patch.edited && new Set(patch.edited), version) : current.columns;
+      const merged = patch.columns !== undefined ? mergeColumns(current.columns, patch.columns, patch.read_version, patch.edited && new Set(patch.edited), version) : current.columns;
+      const columns = patch.restore?.columns.length ? columnsBack(current.columns, merged, patch.restore.columns, version) : merged;
       const sent = (patch.rows ?? []).map(row => ({ ...row, id: row.id || crypto.randomUUID() })), ids = sent.map(row => row.id);
       if (new Set(ids).size !== ids.length) throw invalidInput("Two dataset rows share an id");
       const rows = sent.length ? mergeRows(this.records.some(id, current.columns, ids), sent, columns, patch.read_version, new Set(ids), patch.edited_cells, version) : [];
       this.write({ ...current, title: patch.title !== undefined ? patch.title.trim() : current.title, description: patch.description ?? current.description,
         status: columns.length > 0 ? "ready" : "draft", columns, updated_at: new Date().toISOString(), version }, false);
-      this.records.remove(id, (patch.removed_rows ?? []).filter(row => !ids.includes(row)));
+      const leaving = (patch.removed_rows ?? []).filter(row => !ids.includes(row));
+      const removed = patch.keep_removed ? this.taken(current, columns, leaving) : undefined;
+      this.records.remove(id, leaving);
       this.records.patch(id, columns, rows);
       if (current.columns.some(column => !columns.some(kept => kept.id === column.id))) {
         // A removed column takes its cells with it, in every row.
         const held = this.records.all(id, [...columns, ...current.columns.filter(column => !columns.some(kept => kept.id === column.id))]);
         this.records.replace(id, columns, stampItems(held, held.map(row => ({ ...row, cells: Object.fromEntries(columns.map(column => [column.id, row.cells[column.id] ?? ""])) })), version, sameRow));
       }
-      return { dataset: this.table(id), rows: this.records.some(id, columns, ids) };
+      if (patch.restore) this.putBack(id, columns, patch.restore, version);
+      return { dataset: this.table(id), rows: this.records.some(id, columns, ids), ...(removed ? { removed } : {}) };
     });
+  }
+
+  /** What an edit is about to take out: the columns no longer among `columns`, with every row's value, and the rows `leaving`. */
+  private taken(current: DatasetTable, columns: readonly DatasetColumn[], leaving: readonly string[]): DatasetTaken {
+    const gone = current.columns.filter(column => !columns.some(kept => kept.id === column.id));
+    const held = gone.length ? this.records.all(current.id, gone) : [];
+    return {
+      columns: gone.map(({ id, name, type }) => ({ id, name, type, before: current.columns.slice(0, current.columns.findIndex(column => column.id === id)).map(column => column.id),
+        cells: Object.fromEntries(held.flatMap(row => row.cells[id] ? [[row.id, row.cells[id]]] : [])) })),
+      rows: this.records.placed(current.id, current.columns, leaving),
+    };
+  }
+
+  /** The rows of a removal go back to their places, and its columns' values into the rows that are still there. */
+  private putBack(id: string, columns: readonly DatasetColumn[], { columns: back, rows: returning }: DatasetTaken, version: number): void {
+    const stored = this.records.all(id, columns), here = new Set(stored.map(row => row.id));
+    const rows = stored.map(row => ({ ...row, cells: { ...row.cells, ...Object.fromEntries(back.flatMap(column => column.cells[row.id] === undefined ? [] : [[column.id, column.cells[row.id]!]])) } }));
+    const held = this.records.heldItems(id, returning.flatMap(row => row.source_item_key ?? []));
+    // From the last place to the first, so a place counted in the stored rows still holds.
+    for (const { order, source_item_key: key, ...row } of [...returning].sort((a, b) => b.order - a.order)) {
+      if (here.has(row.id)) continue;
+      // The item may have been added again meanwhile: a table names each item once.
+      rows.splice(this.records.countBefore(id, order), 0, { ...row, ...(key === undefined || held.has(key) ? {} : { source_item_key: key }) });
+    }
+    this.records.replace(id, columns, stampItems(stored, rows, version, sameRow));
   }
 
   /** Adds rows at the end, reading none of the ones there. A cell names its column by id or by name; an item (`key`) already in the table is left out. */
@@ -572,7 +602,7 @@ export function readFixedDataset(value: unknown): FixedDataset {
 
 export function fixedDatasetCsv(content: FixedDataset, newline = "\r\n", spreadsheet = false): string {
   // C-05: only a downloaded spreadsheet can interpret data as a formula. Keep published data unmodified.
-  const escape = (cell: string) => !cell && content.columns.length === 1 ? '""' : csvEscape(spreadsheet && /^[=+\-@\t\r]/u.test(cell) ? "'" + cell : cell);
+  const escape = (cell: string) => !cell && content.columns.length === 1 ? '""' : csvEscape(spreadsheet ? spreadsheetCell(cell) : cell);
   const header = content.columns.map(column => escape(column.name)).join(",");
   return [header, ...content.rows.map(row => row.map(escape).join(","))].join(newline);
 }
@@ -661,6 +691,12 @@ function mergeColumns(current: readonly DatasetColumn[], input: readonly Dataset
   const fresh = body.filter((_, index) => !input[index]?.id).map(column => column.id);
   const merged = mergeUnseenItems({ server: current, body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameColumn, bothChanged: "mine" }).items;
   return stampItems(current, merged.map((column, index) => ({ ...column, order: index + 1 })), version, sameColumn);
+}
+
+/** `columns` with the removed ones back at their places. One that is there already stays as it is. */
+function columnsBack(current: readonly DatasetColumn[], columns: readonly DatasetColumn[], back: DatasetTaken["columns"], version: number): DatasetColumn[] {
+  const next = back.reduce<readonly DatasetColumn[]>((list, { id, name, type, before }) => withItemBack(list, { id, name, type, order: 0 }, before), columns);
+  return stampItems(current, next.map((column, index) => ({ ...column, order: index + 1 })), version, sameColumn);
 }
 
 /**

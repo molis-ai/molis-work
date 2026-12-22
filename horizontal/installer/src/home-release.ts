@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { type Dirent, promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
@@ -19,7 +19,7 @@ import {
   type ReleaseManifest,
   type RuntimeDependencyPackage,
 } from "./home-contract.js";
-import { copyReleaseEntries, releaseAssetPaths, runtimeDependencyReleaseEntries } from "./home-source.js";
+import { copyReleaseEntries, isReleaseName, releaseAssetPaths, runtimeDependencyReleaseEntries } from "./home-source.js";
 
 export async function createRelease(stagingDirectory: string, source: InspectedSource, version: string): Promise<void> {
   await fs.mkdir(stagingDirectory, { recursive: false });
@@ -222,6 +222,25 @@ export async function inspectRelease(
   }
   if (manifest.content_digest === expectedContentDigest && !await complete(releaseDirectory, dependencies)) return "repairable";
   return manifest.content_digest === expectedContentDigest ? "valid" : "refreshable";
+}
+
+const INSTALL_ID = "[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
+/** The two names a directory of ours has only while one installation runs: `installProgram`'s staging copy and `promoteRelease`'s backup. */
+const LEFTOVER = new RegExp(`^(?:\\.staging-(?<staged>.+)|(?<kept>.+)\\.backup)-${INSTALL_ID}$`, "u");
+
+/** Whether an entry of `releases/` is what an installation cut short leaves behind. A link never is, whatever its name. */
+export function isInstallLeftover(entry: Dirent): boolean {
+  const { staged, kept } = LEFTOVER.exec(entry.name)?.groups ?? {};
+  return entry.isDirectory() && isReleaseName(staged ?? kept ?? "");
+}
+
+/** Only the installer holding the Home's installation writer calls this, after `recoverRefresh` has taken the copies its journal names. */
+export async function removeInstallLeftovers(home: string): Promise<string[]> {
+  const releases = path.join(home, "releases");
+  if (!(await lstatOrNull(releases))?.isDirectory()) return [];
+  const leftovers = (await fs.readdir(releases, { withFileTypes: true })).filter(isInstallLeftover).map(entry => path.join(releases, entry.name));
+  for (const leftover of leftovers) await fs.rm(leftover, { recursive: true, force: true });
+  return leftovers;
 }
 
 export async function promoteRelease(

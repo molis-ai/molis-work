@@ -107,10 +107,10 @@ export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plug
     };
     const beforeEffect = async () => { current(); await caller.beforeEffect(); current(); };
     await beforeEffect();
-    const { limits, timeoutMs, textFormat, pdfMode, ocrLanguages } = request;
+    const { limits, startPage, timeoutMs, textFormat, pdfMode, ocrLanguages } = request;
     let result: T;
     try {
-      result = await invoke({ signal, beforeEffect, limits, timeoutMs, textFormat, pdfMode, ocrLanguages, ...(allowedDomains ? { allowedDomains } : {}) }, caller);
+      result = await invoke({ signal, beforeEffect, limits, startPage, timeoutMs, textFormat, pdfMode, ocrLanguages, ...(allowedDomains ? { allowedDomains } : {}) }, caller);
     } catch (error) {
       if (scope.signal?.aborted && !caller.signal?.aborted && !request.signal?.aborted) current();
       throw error;

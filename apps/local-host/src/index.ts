@@ -395,7 +395,7 @@ export { memoryInputSnapshots } from "./memory/memory-plugin-scene.js";
 export { memoryExtractor } from "./memory/memory-upkeep.js";
 export { registerMemoryProjectDeletion } from "./memory/memory-effect.js";
 export { registerAgentSessionsProjectDeletion } from "./system-agent-service.js";
-export { handleComputerHttp, type ComputerShelf } from "./computer/computer-http.js";
+export { computerRoundStop, handleComputerHttp, type ComputerShelf } from "./computer/computer-http.js";
 export { assistantRelatedAction, assistantRelatedRegistration, type RelatedWorksSource } from "./assistant/assistant-line-actions.js";
 export { ASSISTANT_LINE_ACTIONS, ASSISTANT_TASK_TABLE_ACTION, ASSISTANT_WORK_KIND, assistantBackgroundTasks, assistantLineRegistration, type AssistantLineSource } from "./assistant/assistant-line-actions.js";
 export { assistantThreadActions } from "./assistant/assistant-line-actions.js";
@@ -458,7 +458,7 @@ export { entryUserAction } from "./entry-user-action.js";
 
 export { personalRuntimeSyncAuthority } from "./personal-sync.js";
 export { bindPersonalSpaceAuthority, assertPersonalSpaceAuthority } from "./personal-space.js";
-export { pluginSyncAuthority, withPluginSyncAuthority } from "./plugin-sync-database.js";
+export { pluginSyncAuthority, sweepDeletedOriginals, withPluginSyncAuthority } from "./plugin-sync-database.js";
 export { createProjectChunkedContent } from "./project-replication-content.js";
 
 // Trusted embedders compile declared baselines and bind their existing account/copy lease.

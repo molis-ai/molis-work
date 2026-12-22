@@ -307,6 +307,9 @@ export interface AssistantExecutorOffer {
   problem?: string;
 }
 
+/** One message kept beside a draft. `id` is its send's request id, when it had one. */
+export interface AssistantHeldDraft { id: string; text: string }
+
 export interface AssistantWork {
   /** This conversation arranges a space (118-2): its rounds hold the arranging tools of this arrangement and no others. */
   arrangement?: { id: string };
@@ -330,6 +333,8 @@ export interface AssistantWork {
   draft: string;
   /** Advances on every draft write, independently of other work changes. */
   draft_revision: number;
+  /** Whole messages newer words displaced from `draft` before they were known to have been sent. Never read by a model. */
+  held_drafts?: AssistantHeldDraft[];
   created_at: string;
   updated_at: string;
   archived: boolean;

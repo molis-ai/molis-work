@@ -45,9 +45,9 @@ const DECLARED_ID_PREFIX = "declared:";
 export function suggestFunctionKey(name: string, primitive: string = "choice"): string {
   const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 64);
   if (FUNCTION_KEY_PATTERN.test(slug)) return slug;
-  const fallback = slug.replace(/[^a-z0-9_]/g, "").slice(0, 61);
+  // A name that gives no key of its own (Chinese, a lone digit) would give every device the same one, and two synced rules cannot share it.
   const kind = primitive === "noul" || primitive === "score" ? primitive : "choice";
-  return `fn_${fallback || kind}`;
+  return `fn_${slug.slice(0, 52) || kind}_${crypto.randomUUID().slice(0, 8)}`;
 }
 
 export function assertFunctionKey(value: string): string {

@@ -136,11 +136,11 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     ...vcsDeclarationProblems(manifest.vcs, permissions), ...reviewsDeclarationProblems(manifest.reviews, permissions),
     ...runtimeDeclarationProblems(manifest.runtime), ...localAccessDeclarationProblems(manifest.local_access), ...limitsDeclarationProblems(manifest.limits)];
   if (serviceProblems.length > 0) invalid("Invalid service declarations", serviceProblems);
-  const capabilities = record(manifest.capabilities, "capabilities");
-  if (Object.hasOwn(capabilities, "consumes")) {
-    invalid("capabilities.consumes is obsolete");
+  if (manifest.capabilities !== undefined) {
+    const capabilities = record(manifest.capabilities, "capabilities");
+    if (Object.hasOwn(capabilities, "consumes")) invalid("capabilities.consumes is obsolete");
+    strings(capabilities.provides, "capabilities.provides");
   }
-  strings(capabilities.provides, "capabilities.provides");
   for (const field of ["artifacts", "process_items"] as const) {
     if (field === "process_items" && manifest.process_items === undefined) continue;
     const declared = record(manifest[field], field);

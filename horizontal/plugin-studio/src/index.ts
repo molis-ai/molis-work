@@ -12,7 +12,7 @@ export {
   type StudioStandard, type StudioStandardChoice, type StudioStandardGroup,
 } from './settings.js';
 export {
-  PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, pluginStudioActions, renderStudioSandboxPreviewSrcdoc, STUDIO_ROUND_TOOLS,
+  PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, pluginStudioActions, renderStudioSandboxPreviewSrcdoc, studioSandboxPreviewSources, STUDIO_ROUND_TOOLS,
   type PluginStudioPorts, type SandboxPreviewSrcdocOptions, type StudioSandboxCall, type StudioSandboxPort,
   type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxReport, type StudioSettingsView,
 } from './actions.js';

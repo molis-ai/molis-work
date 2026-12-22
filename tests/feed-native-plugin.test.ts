@@ -96,6 +96,7 @@ function source(overrides: Partial<FeedUiModel["sources"][number]> = {}): FeedUi
     updated_at: "2026-09-17T00:00:00.000Z",
     item_count: 0,
     ignored_count: 0,
+    set_aside: 0,
     ui_kind: "subscription",
     type_label: "RSS / Atom",
     status_kind: "active",
@@ -411,6 +412,18 @@ test("P1-62: selecting the other-account source option hides the generic add for
   assert.equal(panels.get("account")!.hidden, true);
 });
 
+test("a source with a message that could not be read in says so where it is listed and offers to retry it", () => {
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const words = pageText(locale, "feed")("feed.ui.not-read-in-count", { count: 2 });
+    const html = drawFeed({ surface: "workbench", model: model({ sources: [source({ set_aside: 2 })] }) }, locale);
+    const panel = taskConfigPanel(html, "source-a");
+    assert.match(panel, /data-source-runtime-action="sync" data-source-retry-set-aside data-source-id="source-a">/, locale);
+    assert.ok(panel.includes(words), `${locale}: the settings say how many`);
+    assert.ok(html.slice(0, html.indexOf("<section data-feed-task-config=")).includes(words), `${locale}: the source menu says it too`);
+  }
+  assert.doesNotMatch(drawFeed({ surface: "workbench", model: model({ sources: [source()] }) }), /data-source-retry-set-aside/);
+});
+
 test("Feed capture rule selector loads the shared directory instead of embedding a function list", () => {
   const overlays = drawFeed({
     surface: "workbench",
@@ -679,7 +692,7 @@ test("Missing page data gives Feed's own explanation to the browser in each lang
 
 test("A demo project whose Feed holds nothing is given no invented sources or messages (E-3)", () => {
   const built = buildFeedStageUiModel({
-    data: { snapshot: { items: [], sources: [], runs: [], out_rules: [], next_cursor: null, facets: [], run_cursors: {} }, attention_entries: [], source_catalog: [], source_messages: {}, source_presentations: {},
+    data: { snapshot: { items: [], sources: [], runs: [], out_rules: [], next_cursor: null, facets: [], run_cursors: {}, set_aside: {} }, attention_entries: [], source_catalog: [], source_messages: {}, source_presentations: {},
       connector_auth: { github: { bound: false }, gmail: { bound: false } }, rule_authoring_here: false } }, "/projects/demo");
   assert.deepEqual(built.entries, []);
   assert.deepEqual(built.sources, []);
@@ -705,6 +718,7 @@ test("P1-65: missing presentation for a disabled Gmail or catalog-presented conn
         next_cursor: null,
         facets: [],
         run_cursors: {},
+        set_aside: {},
       },
       attention_entries: [],
       source_catalog: [{ id: "linear-issues", name: "Linear", presentation: "linear:issues" }],
@@ -879,7 +893,7 @@ test("RAC-2507 RAC-2512 Feed stage and reader keep instance data, current sugges
   const definitions = Object.values(feedQueryActions);
   const service = typedActionClient(new ActionService());
   const dispose = service.registerProvider({ provider: { provider_id: feedManifest.plugin_uuid, plugin_id: feedManifest.plugin_uuid, kind: "plugin", title: "Feed", project_id: projectId }, definitions,
-    handlers: createFeedQueryHandlers(feed, projectId, { hydrate: async value => value, authStatus: () => ({ github: { bound: true }, gmail: { bound: false } }), linkedContext: async () => null,
+    handlers: createFeedQueryHandlers(feed, projectId, { hydrate: async value => value, authStatus: () => ({ github: { bound: true }, gmail: { bound: false } }), linkedContext: async () => null, pulling: () => false,
       stage: { sourceCatalog: async () => { catalogReads++; return catalog; }, recommendations: async () => {
         if (recommendationsFailure) throw recommendationsFailure;
         return { recommendations: [{ item_id: item.item_id, suggested_behavior_ids: [FEED_SAVE_OPTION_ID] }] };

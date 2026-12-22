@@ -1,6 +1,14 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `f6428c388a`（2026-12-20，缺失隔离的知情同意可在运行中改）
+## 当前包 · 官方 main `400809db58`（2026-12-21，子任务名额、补答和结果唤醒）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,008,107 字节**，SHA-256 为 `9fce79bf77cd80814ccee47194f5d8163a4f257cc8793b562cca5fbcd274c7ca`。官方提交为 `400809db58c8e7ebf5a210e8262ad117d3575415`，树为 `cd351ca8ae3bc6cae79afe66487dec15c4c15d3d`。对应 [Prologue #264](https://github.com/molis-ai/molis-prologue/pull/264)，保留 #263 的运行时命令沙箱授权。
+
+原生子代理可以接入应用并发预算。应用可以通过受限的统一工具使用原生派发。直接派出方能给标明补信息用途的原问题提供有来源的答复，个人决定仍由本人处理。任务板和执行回执负责取消、恢复与结果唤醒。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 196 个 Prologue 提交。上一份 `f6428c388a` 包（1,995,924 字节）可按 Git blob `0d4447f67238e21226590ccf647f8b7b3934cd58` 取回。
+
+## 上一份 · 官方 main `f6428c388a`（2026-12-20，缺失隔离的知情同意可在运行中改）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **1,995,924 字节**，SHA-256 为 `e9545a5d5097a96f92d57368952687729302fa34188193448930d1b70690a6e9`。官方提交为 `f6428c388a75fd18b8fc7e24b1537bf79bacf850`，树为 `a042c790f328e0e268c489f7d3d19d8d26aa2896`。用户于 2026-12-20 弹窗定由上游补运行中开关后换包（[65-0](../../specs/post-anticorruption-roadmap/reference/batches/65.md#batch-65-item-0)，D-28 知情放行）。相对 `531ca84b7f` 多一个首父提交 [#263](https://github.com/molis-ai/molis-prologue/pull/263)：
 

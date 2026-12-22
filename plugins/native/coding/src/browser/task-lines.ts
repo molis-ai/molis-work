@@ -51,11 +51,17 @@ export function boardHtml(state: ConversationBoardState, opened: OpenedStages, c
   return renderTaskBoard({ label, lines: lines(state.view, opened, current), ...(notice ? { notice, offline: true } : {}) });
 }
 
+/** A sealed attempt can be handed back to the parent during recovery and still own the same child record. */
+export const childIdOf = (task: AgentBoardTask): string | undefined =>
+  task.holder?.kind === "session" && task.holder.relation === "subtask" ? task.holder.subagent_id : task.returned_by?.subagent_id;
+
 const LIVE = new Set<AgentBoardTask["state"]>(["running", "waiting", "failed", "held", "checking"]);
 /** The tasks under way that hold no other: what is really being done now, the one that needs the person first. */
 export function liveTasks(view: AgentConversationBoardView): AgentBoardTask[] {
   const parents = new Set(view.tasks.map(task => task.parent)), rank = (task: AgentBoardTask) => task.state === "waiting" ? 0 : task.state === "failed" ? 1 : 2;
-  return view.tasks.filter(task => LIVE.has(task.state) && !parents.has(task.id)).sort((a, b) => rank(a) - rank(b));
+  // A planned step is also labelled queued. Only an actual subtask counts as work in progress here.
+  return view.tasks.filter(task => (LIVE.has(task.state) || task.state === "queued" && childIdOf(task)) && !parents.has(task.id))
+    .sort((a, b) => rank(a) - rank(b));
 }
 
 /**

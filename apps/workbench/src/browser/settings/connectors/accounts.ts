@@ -63,7 +63,7 @@ const clearUnsaved = (form: KeyForm) => {
 function showUnsavedKeyError(context: ConnectionPage, form: KeyForm, result: HTMLElement, error: Failure, replacing: boolean) {
   if (!UNSAVED_CODES.includes(error?.code)) return false;
   const name =
-    form.closest<HTMLElement>("[data-connection-item]")?.querySelector<HTMLElement>(".settings-connection-row__identity strong")?.textContent ||
+    form.closest<HTMLElement>("[data-connector-item]")?.querySelector("h2")?.textContent ||
     globalThis.t.text("workbench.connectors-settings.service");
   const kept = replacing
     ? globalThis.t.text("workbench.connectors-settings.new-key-wasn-t-put-current-key-keeps")
@@ -192,7 +192,7 @@ function bindConnectionManage(context: ConnectionPage) {
       const account =
         scope.querySelector<HTMLElement>(".connection-facts strong")?.textContent?.trim() ||
         scope.querySelector<HTMLElement>("h4")?.textContent?.trim() ||
-        scope.closest<HTMLElement>("[data-connector-item]")?.querySelector<HTMLElement>(".settings-connection-row__identity strong")?.textContent?.trim() ||
+        scope.closest<HTMLElement>("[data-connector-item]")?.querySelector("h2")?.textContent?.trim() ||
         scope.dataset.connectionService ||
         "";
       const removing = action === "remove";

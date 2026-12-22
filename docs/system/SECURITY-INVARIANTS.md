@@ -39,6 +39,8 @@ Services are registered in the Home; using an account needs the person's consent
 
 The connection credentials of external MCP clients are sealed entries in the Home keystore, and the Home holds no plaintext credential file; a rollback after a failed install and a Home snapshot restore both bring the credentials and the install record back to the same moment (`C-02`, batch 129, `129-3`). [S-mcp-client-credentials](security-invariants/S-mcp-client-credentials.md)
 
+A sign-in header for an MCP address the person typed cannot replace a header the transport owns, its value stays in the secret store, and it does not follow a redirect to another origin. [S-mcp-sign-in-header](security-invariants/S-mcp-sign-in-header.md)
+
 When the desktop app starts the local service, it first clears the environment and puts back only one allowlist, `ALLOWED` in `runtime_env.rs`. Secrets and code-loading variables the app started with are not passed to the service (C-06). [S-desktop-host-environment](security-invariants/S-desktop-host-environment.md)
 
 Fixed versions, bodies and publishing (batch 111): fixed versions a plugin saves for itself are written only through the platform, and the plugin's own SQL cannot reach `molis_fixed_versions`, see [S-fixed-versions](security-invariants/S-fixed-versions.md); bodies in the Home's blob store are written only once per asset UUID, and reads go through the Unified Permission Service first (C-11), see [S-asset-bytes](security-invariants/S-asset-bytes.md); which version in the personal space a project can read is decided only by the personal space's destination records, and references that arrive with project sync create no grant, see [S-publishing](security-invariants/S-publishing.md).

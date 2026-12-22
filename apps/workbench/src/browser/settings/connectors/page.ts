@@ -2,7 +2,7 @@ import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopb
 import type { UiRequestFailure, UiRequestInit } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createConnectorAuthorizationMonitor as createAuthorizationMonitor } from "../../../scripts/connector-replacement.js";
 import type { connectorSwitchLeft } from "../../../scripts/connector-replacement.js";
-import { setConnectionItemOpen, updateConnectionProgress, type ConnectionProgressState } from "../../service-connection-item.js";
+import { updateConnectionProgress, type ConnectionProgressState } from "../../service-connection-item.js";
 import type { SettingsPage } from "../elements.js";
 
 export type SwitchReport = Parameters<typeof connectorSwitchLeft>[0];
@@ -196,8 +196,9 @@ export function createConnectionPage(
   const standalone = () => !page.own || location.pathname.startsWith("/settings/");
   const byData = (selector: string, key: string, value: string) =>
     [...box.querySelectorAll<HTMLElement>(selector)].find((node) => node.dataset[key] === value);
-  const panelFor = (id: string) => byData("[data-connector-detail]", "connectorDetail", id);
   const itemFor = (id: string) => byData("[data-connector-item]", "connectorItem", id);
+  // The box has its own form for a typed address, so a service's own part is looked for first.
+  const panelFor = (id: string) => itemFor(id)?.querySelector<HTMLElement>("[data-connector-detail]") ?? byData("[data-connector-detail]", "connectorDetail", id);
   const rowFor = (id: string) => byData("[data-connection-row]", "connectionRow", id);
   const reveal = (node?: Element | null) => node?.scrollIntoView({ block: "center", behavior: connectorReduced() ? "auto" : "smooth" });
   const itemOf = (node: Element) => node?.closest<HTMLElement>("[data-connector-item]")!;
@@ -216,27 +217,32 @@ export function createConnectionPage(
     return next.pathname + next.search;
   };
   const { usagesOf, loadUsages, rereadUsages } = createUsageLoader();
-  const openItem = (item: HTMLElement) => { setConnectionItemOpen(item, true); loadUsages(item); };
-  const openService = (id: string, focus = true) => {
+  // A connected service is a dialog over the page; one with no account yet has its way to connect under the box.
+  const openItem = (item: HTMLElement) => {
+    if (item instanceof HTMLDialogElement) { if (!item.open) item.showModal(); }
+    else {
+      box.querySelectorAll<HTMLElement>("[data-box-flows] > [data-connector-item]").forEach((flow) => { flow.hidden = flow !== item; });
+      box.dispatchEvent(new CustomEvent("connection-flow", { detail: item.dataset.connectorItem }));
+    }
+    loadUsages(item);
+  };
+  /** `only`: the one account the person came for; the service's other accounts wait behind it. */
+  const openService = (id: string, focus = true, only?: string) => {
     const item = itemFor(id);
     if (!item) return null;
+    item.querySelectorAll<HTMLElement>("[data-connection-scope]").forEach((scope) => { scope.hidden = Boolean(only) && scope.dataset.connectionScope !== only; });
     openItem(item);
     if (standalone()) page.replace(new URL(pageUrl(id), location.origin));
-    if (focus)
+    if (focus && !(item instanceof HTMLDialogElement))
       requestAnimationFrame(() => {
-        item.scrollIntoView({ block: "start", behavior: connectorReduced() ? "auto" : "smooth" });
-        item.querySelector<HTMLElement>("[data-connection-toggle]")?.focus({ preventScroll: true });
+        item.scrollIntoView({ block: "nearest", behavior: connectorReduced() ? "auto" : "smooth" });
+        item.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
       });
     return item;
   };
-  box.addEventListener("click", (event) => {
-    const target = event.target instanceof Element ? event.target : null;
-    const item = target?.closest<HTMLElement>("[data-connector-item], [data-connector-orphan]");
-    if (!target || !item || !(target.closest<HTMLElement>("[data-connection-toggle]") || target.closest<HTMLElement>(".settings-connection-row")?.parentElement === item)) return;
-    if (item.dataset.open !== "true") return;
-    loadUsages(item);
-    if (item.dataset.connectorItem && standalone()) page.replace(new URL(pageUrl(item.dataset.connectorItem), location.origin));
-  });
+  box.querySelectorAll<HTMLDialogElement>("dialog").forEach((dialog) => dialog.addEventListener("close", () => {
+    if (dialog.dataset.connectorItem && standalone() && box.isConnected) page.replace(new URL(pageUrl(""), location.origin));
+  }));
   const stateOf = (item: HTMLElement) => item?.querySelector<StateMark>(":scope > .settings-connection-row > [data-connector-state]")!;
   const showState = (item: HTMLElement, name: string) => {
     const now = stateOf(item), next = template(name);
@@ -286,8 +292,7 @@ export function createConnectionPage(
       return perform(button, area.querySelector<HTMLElement>(result)!, () => run(area, button));
     });
   const serviceName = (panel: HTMLElement) =>
-    (itemOf(panel)?.querySelector<HTMLElement>(".settings-connection-row__identity strong") || panel.querySelector("h2")!)?.textContent!.trim() ||
-    panel.dataset.connectorDetail!;
+    itemOf(panel)?.querySelector("h2")?.textContent?.trim() || panel.querySelector("h2")?.textContent?.trim() || panel.dataset.connectorDetail!;
   const nameFor = (panel: HTMLElement) => panel.querySelector<HTMLInputElement>("[data-connector-new-name]")?.value.trim() || serviceName(panel);
   const unname = (scope: HTMLElement) =>
     scope.querySelectorAll<HTMLInputElement>("[data-connector-new-name][data-prefilled]").forEach((input) => {
@@ -297,6 +302,7 @@ export function createConnectionPage(
   const protocolBody = (area: HTMLElement) => {
     const body: Protocol = { service_id: area.dataset.protocolService!, display_name: nameFor(detailOf(area)), settings: {} };
     if (area.dataset.connectionId || box.dataset.setupConnection) body.connection_id = area.dataset.connectionId || box.dataset.setupConnection;
+    if (area.dataset.connectionRevision && area.dataset.connectionId) body.expected_revision = area.dataset.connectionRevision;
     if (area.dataset.addScope && area.dataset.connectionId) body.additional_scopes = [area.dataset.addScope];
     if (box.dataset.setupId) body.setup_id = box.dataset.setupId;
     area.querySelectorAll<Field>("[data-protocol-field]").forEach((input) => {
@@ -314,8 +320,11 @@ export function createConnectionPage(
       if (p.matches("[data-connector-item]")) openItem(p);
     }
   };
+  // Filled in by the box, which owns the form a typed address is signed in with.
+  const connectionAddress: { edit?(id: string): boolean } = {};
   return {
-    box, page, click, byData, panelFor, stateKey, noticeKey, draftKey, remember: connectorRemember, recalled: connectorRecalled, glue: connectorGlue,
+    connectionAddress, editAddress: (id: string) => connectionAddress.edit?.(id) ?? false,
+    box, page, click, byData, panelFor, openItem, stateKey, noticeKey, draftKey, remember: connectorRemember, recalled: connectorRecalled, glue: connectorGlue,
     reveal, itemOf, detailOf, make: connectorMake, settled, stopWaiting, wait(session: NonNullable<typeof waiting>) { waiting = session; },
     isWaiting: () => Boolean(waiting), busy: connectorBusy, say: connectorSay, output: connectorOutput, fail: connectorFail, api: connectorApi,
     template, usagesOf, rereadUsages, openService, showState, restoreState, step, recheck, reach, reload, completed, resultFor, perform,
@@ -497,7 +506,10 @@ export function bindAuthorization(context: ConnectionPage) {
     const body = protocolBody(area);
     const item = itemOf(area);
     if (!area.dataset.connectionId && !validate(area)) return;
-    const popup = reserveBrowser();
+    // A sign-in typed here needs no page of the service's.
+    const popup = body.token ? null : reserveBrowser();
+    const stop = new AbortController(), stopped = () => stop.abort();
+    area.addEventListener("connection-stop", stopped, { once: true });
     busy(button, true);
     output(resultFor(area), globalThis.t.text("workbench.connectors-settings.preparing-official-authorization"));
     try {
@@ -515,6 +527,8 @@ export function bindAuthorization(context: ConnectionPage) {
       const payload = await api<Connected & { authorization_url?: string; authorization_id: string; manual_callback?: boolean }>(
         "methods/" + button.dataset.protocolStart + "/start",
         body,
+        "POST",
+        stop.signal,
       );
       const url = payload.authorization_url;
       const id = payload.connection_id || payload.connection?.connection_id;
@@ -534,8 +548,10 @@ export function bindAuthorization(context: ConnectionPage) {
       popup?.close();
       restoreState(item);
       if (area.querySelector<HTMLElement>("[data-connection-progress]")!) step(area, "login", 0, "failed");
-      fail(resultFor(area), error);
+      if (stop.signal.aborted) resultFor(area).hidden = true;
+      else fail(resultFor(area), error);
     } finally {
+      area.removeEventListener("connection-stop", stopped);
       if (!isWaiting()) busy(button, false);
     }
   });

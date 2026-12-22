@@ -58,6 +58,8 @@ This minimal [Probe](../../examples/probe-plugin) package registers one service 
 
 `serviceAction` turns this read into a query, sets `scheduling: "concurrent"` and the action's `connections:use` permission, and adds an optional `account` selector to the input schema. Declare `connections:use` in the Manifest too. Keep the selector out of your own `input`. The Host uses it to choose the account and gives the handler a `request` function bound to that account.
 
+Mark a read that looks things up by its caller's words with `finds: true`, and name what the service works on in `connection_services[].card.does` (`things`, `writes`, `watches`): the connections page composes its one line from these. Give an input field the platform has no common name for a `title_text` of your own dictionary, so the confirmation card names it in the person's language.
+
 `index.mjs`
 
 ```js

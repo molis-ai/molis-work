@@ -2,6 +2,7 @@ import { ACTION_ERROR_CODE, defineErrorCodes } from "../platform/action-errors-a
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { ACTION_REFERENCE_SCHEMA, type ActionDefinition, type ActionReference, type ActionSchema } from "../platform/actions.js";
 import type { PluginConnectionServiceDeclaration, ConnectorAuthKind, ConnectorDirectoryGroupId, ConnectorCapability, ConnectorSetupLink, ConnectorMethodKind, ConnectorMethodSupport } from "../platform/plugin-integrations.js";
+import type { McpWaits } from "../platform/mcp-connection.js";
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 import type { PluginConnectionDescription, PluginConnectionRequest, PluginConnectionResponse } from "../platform/plugin-connections.js";
 
@@ -331,6 +332,10 @@ export type ConnectorConnectionView = Pick<ConnectorConnectionRecord,
     readonly confirmation?: { readonly revision: string; readonly generation: string; readonly previous: ConnectorAddressFacts | null; readonly current: ConnectorAddressFacts };
     readonly mcp_endpoint?: string;
     readonly mcp_authentication?: "oauth" | "bearer" | "none";
+    readonly mcp_transport?: "http" | "sse";
+    /** The name of the header the sign-in goes out in, never its value. */
+    readonly mcp_sign_in_header?: string;
+    readonly mcp_waits?: McpWaits;
     readonly agent_available?: boolean;
   };
 

@@ -1,5 +1,6 @@
 import type { McpTrustDetails } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { mountConnectionItems } from "../../service-connection-item.js";
+import { bindBox } from "./box.js";
+import { bindLines } from "./lines.js";
 import type { SettingsPage } from "../elements.js";
 import { bindAccounts, bindSwitching } from "./accounts.js";
 import { bindAuthorization, createConnectionPage, type Connected, type ConnectionPage, type Field, type Notice } from "./page.js";
@@ -261,7 +262,6 @@ function bindTools(context: ConnectionPage) {
 export function mount(box: HTMLElement, page: SettingsPage) {
   if (box.dataset.connectorsBound === "1") return;
   box.dataset.connectorsBound = "1";
-  mountConnectionItems(box);
   const context = createConnectionPage(box, page, mount);
   const watchConnection = bindAuthorization(context);
   bindAccounts(context);
@@ -269,47 +269,12 @@ export function mount(box: HTMLElement, page: SettingsPage) {
   bindDrafts(context);
   bindTools(context);
   const { click, openService, perform, api, output, recheck, recalled, remember, noticeKey, stateKey, reload, panelFor, glue, reveal, expand } = context;
-  const search = box.querySelector<HTMLInputElement>("[data-connectors-search]");
-  const filter = () => {
-    const query = search!.value.trim().toLocaleLowerCase();
-    let total = 0;
-    box.querySelectorAll<HTMLElement>("[data-connector-subgroup]").forEach((group) => {
-      let count = 0;
-      group.querySelectorAll<HTMLElement>("[data-connector-search]").forEach((item) => {
-        item.hidden = !item.dataset.connectorSearch!.includes(query);
-        if (!item.hidden) count++;
-      });
-      group.hidden = !count;
-      total += count;
-    });
-    box.querySelector<HTMLElement>("[data-connectors-no-results]")!.hidden = total > 0;
-  };
-  search?.addEventListener("input", filter);
-  const views = [...box.querySelectorAll<HTMLElement>("[data-connectors-view]")];
-  const showView = (which: string) => {
-    views.forEach((button) => {
-      const on = button.dataset.connectorsView === which;
-      button.classList.toggle("is-current", on);
-      button.setAttribute("aria-pressed", String(on));
-    });
-    box.querySelectorAll<HTMLElement>("[data-connectors-by-service]").forEach((node) => { node.hidden = which !== "service"; });
-    const uses = box.querySelector<HTMLElement>("[data-connectors-uses]");
-    if (uses) uses.hidden = which !== "use";
-  };
-  views.forEach((button) => button.addEventListener("click", () => showView(button.dataset.connectorsView!)));
-  box.querySelectorAll<HTMLElement>("[data-connectors-uses] .connection-uses__go").forEach((link) =>
-    link.addEventListener("click", (event) => {
-      event.preventDefault();
-      showView("service");
-      openService(link.getAttribute("href")!.slice("#connector-".length));
-    }),
-  );
-  box.querySelector<HTMLElement>("[data-connectors-reset]")?.addEventListener("click", () => {
-    search!.value = "";
-    filter();
-    search!.focus();
+  bindLines(context);
+  bindBox(context);
+  click("[data-connector-open]", (button) => {
+    button.closest("dialog")?.close();
+    openService(button.dataset.connectorOpen!);
   });
-  click("[data-connector-open]", (button) => openService(button.dataset.connectorOpen!));
   const slots = box.querySelector<HTMLElement>("[data-plugin-slots]");
   slots?.querySelectorAll<HTMLSelectElement>("[data-plugin-slot-account]").forEach((select) =>
     select.addEventListener("change", () => {
@@ -344,32 +309,31 @@ export function mount(box: HTMLElement, page: SettingsPage) {
   const params = page.address().searchParams;
   const id = box.dataset.openConnector || params.get("connector") || "";
   const notice = recalled<Notice & { service: string }>(noticeKey);
-  const opened = id ? openService(id, !notice) : null;
+  if (id && !notice) openService(id);
   click("[data-setup-cancel]", (button) =>
     perform(button, box.querySelector<HTMLElement>("[data-connector-feedback]")!, async () => {
       await api("authorizations/" + box.dataset.setupId, undefined, "DELETE");
       await reload(id);
     }),
   );
-  if (notice && panelFor(notice.service)) {
-    const panel = panelFor(notice.service)!;
+  const panel = notice && panelFor(notice.service);
+  if (notice) remember(noticeKey, null);
+  if (notice && panel) {
     const feedback = panel.querySelector<HTMLElement>("[data-connector-feedback]")!;
     const offered = notice.replaces && !box.dataset.setupId && offerReplacement(panel, notice.id, notice.replaces);
-    openService(notice.service, false);
-    output(
-      feedback,
-      box.dataset.setupId
-        ? glue(feedback.textContent, notice.message)
-        : glue(notice.message, offered ? globalThis.t.text("workbench.connectors-settings.below-can-move-what-used-old-connection-new") : ""),
-    );
-    remember(noticeKey, null);
-    if (!offered)
-      requestAnimationFrame(() => {
-        reveal(feedback);
-        feedback.focus?.({ preventScroll: true });
-      });
-  } else if (opened && box.dataset.openConnector)
-    requestAnimationFrame(() => opened.querySelector<HTMLElement>("[data-connection-toggle]")?.focus({ preventScroll: true }));
+    if (offered || box.dataset.setupId) {
+      openService(notice.service, false);
+      output(feedback, box.dataset.setupId ? glue(feedback.textContent, notice.message)
+        : glue(notice.message, globalThis.t.text("workbench.connectors-settings.below-can-move-what-used-old-connection-new")));
+      if (!offered) requestAnimationFrame(() => { reveal(feedback); feedback.focus?.({ preventScroll: true }); });
+    } else {
+      // Back on the page: the line says how things stand now, so the result is only announced and the line shown.
+      window.molisToast?.(notice.message);
+      const line = box.querySelector<HTMLElement>(notice.id ? '[data-connection-line="' + CSS.escape(notice.id) + '"]' : '[data-line-service="' + CSS.escape(notice.service) + '"]');
+      reveal(line);
+      line?.querySelector<HTMLElement>(".connection-line__side button")?.focus({ preventScroll: true });
+    }
+  }
   box.querySelectorAll<HTMLAnchorElement>("[data-connector-next-link]").forEach((link) => {
     const project = params.get("project") || /^\/projects\/([^/]+)/.exec(location.pathname)?.[1];
     const plugin = link.dataset.connectorNextLink;

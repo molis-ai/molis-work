@@ -8,10 +8,11 @@ import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import { validMcpSignInHeader } from "@molis-ai/molis-work-contracts/platform/mcp-connection";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { createAgentConnectorPorts, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
-import { createConnectorMcpHost, createMcpConnectionPool, type McpConfiguration, resolveMcpConnectionToken } from "@molis-ai/molis-work-service-connectors/testing";
+import { createConnectorMcpHost, createMcpConnectionPool, guardConnectorMcpFetch, type McpConfiguration, resolveMcpConnectionToken } from "@molis-ai/molis-work-service-connectors/testing";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
+import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const origin = "http://localhost:19357";
@@ -53,7 +54,7 @@ async function withVenue(options: Parameters<typeof venue>[0], run: (home: strin
 }
 const typed = (endpoint: string) => ({ serviceId: "mcp-bearer", displayName: "Venue", endpoint, origin });
 
-test("124-2 HP-16: a typed sign-in header goes out as written, on the handshake and every call, and never as a bearer token", () =>
+test("S-mcp-sign-in-header: a typed sign-in header goes out as written, on the handshake and every call, and never as a bearer token", () =>
   withVenue({ header: VALUE }, async (home, remote, host) => {
     const { connectionId } = await host.startMcpConnection(home, { ...typed(remote.endpoint), signInHeader: HEADER, token: VALUE });
     const answer = await host.callMcpConnectionTool(home, connectionId, "free_dates", {});
@@ -71,7 +72,7 @@ test("124-2: a refused header is named, and nothing is saved", () =>
     assert.deepEqual(withConnectorConnections(home, store => store.list("mcp-bearer")), []);
   }));
 
-test("124-2: a header the transport owns cannot carry a sign-in", async () => {
+test("S-mcp-sign-in-header: a header the transport owns cannot carry a sign-in", async () => {
   for (const name of ["X-Api-Key", "Authorization", "x-venue-key"]) assert.equal(validMcpSignInHeader(name), true, name);
   for (const name of ["", "Host", "Cookie", "Content-Length", "Mcp-Session-Id", "Proxy-Authorization", "Connection", "Last-Event-ID", "X Key", "X-Key\r\nHost"]) {
     assert.equal(validMcpSignInHeader(name), false, JSON.stringify(name));
@@ -81,6 +82,19 @@ test("124-2: a header the transport owns cannot carry a sign-in", async () => {
     await assert.rejects(host.startMcpConnection(home, { ...typed(remote.endpoint), signInHeader: HEADER }), { text_key: "workbench.connectors.error.header-value" });
     assert.deepEqual(remote.seen, [], "neither reaches the server");
   });
+});
+
+test("S-mcp-sign-in-header: the sign-in header stays behind when a redirect leaves the origin", async t => {
+  const seen: [string, string | undefined][] = [];
+  oauthNetwork(t, (url, { headers }) => {
+    seen.push([url, Object.entries(headers).find(([name]) => name.toLowerCase() === "x-venue-key")?.[1]]);
+    return url === "https://venue.example/mcp" ? new Response(null, { status: 302, headers: { location: "https://elsewhere.example/mcp" } })
+      : new Response("{}", { headers: { "content-type": "application/json" } });
+  });
+  const config = { serviceId: "mcp-bearer", endpoint: "https://venue.example/mcp", mode: "bearer", signInHeader: HEADER } as McpConfiguration;
+  const send = guardConnectorMcpFetch(config, { server: { endpoint: config.endpoint }, check() {}, commit() {} }, () => {}, (control => () => control)({}), false);
+  assert.equal((await send(config.endpoint, { headers: { [HEADER]: VALUE } })).status, 200);
+  assert.deepEqual(seen, [["https://venue.example/mcp", VALUE], ["https://elsewhere.example/mcp", undefined]]);
 });
 
 test("124-2: an address that lets everyone in connects without choosing how to sign in", () =>
@@ -121,7 +135,7 @@ test("124-2: a quiet connection is let go after its own idle time", async () => 
   await pool.closeHome(tmpdir());
 });
 
-test("124-2 HP-15 HP-16: a project MCP server signs in with the header of the account it uses, and keeps both waits", () =>
+test("S-mcp-sign-in-header: a project MCP server signs in with the header of the account it uses, and keeps both waits", () =>
   withVenue({ header: VALUE }, async (home, remote, host) => {
     const { connectionId } = await host.startMcpConnection(home, { ...typed(remote.endpoint), signInHeader: HEADER, token: VALUE });
     remote.seen.length = 0;

@@ -1608,12 +1608,18 @@
     "coding.settings.mcp.connect-wait": "Give up connecting after",
     "coding.settings.mcp.idle-wait": "Hang up when quiet for",
     "coding.settings.mcp.wait-seconds": {
-      "one": "{count} second",
-      "other": "{count} seconds"
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} second",
+        "other": "{count} seconds"
+      }
     },
     "coding.settings.mcp.wait-minutes": {
-      "one": "{count} minute",
-      "other": "{count} minutes"
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} minute",
+        "other": "{count} minutes"
+      }
     },
     "coding.settings.mcp.http-note": "Choosing a connected account fills in the server address and signs in the way that account does, including a custom sign-in header. After saving and connecting, choose in a session which tools this turn may use.",
     "coding.settings.mcp.connections": "Connect an account, or add an MCP address with a sign-in header",

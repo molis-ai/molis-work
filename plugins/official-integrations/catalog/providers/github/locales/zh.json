@@ -66,7 +66,7 @@
     "github.research.revision-of": "修订自：{revision}",
     "github.research.none": "无",
     "github.research.open-report": "打开研究包报告",
-    "github.does.things": "issue、PR 和仓库文件",
+    "github.does.things": "仓库文件、issue 和 PR",
     "github.does.writes": "开 issue、评论、关闭或重开",
     "github.does.watches": "通知"
   }

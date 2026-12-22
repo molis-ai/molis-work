@@ -15,4 +15,4 @@
 
 阅读样例在宽窗展开目录，方便对照。产品沿用工作台的开关和记忆规则。场景条、示例编号、模拟输入框和内存数据不进产品。本人主动引用、项目 AI 代读和真实资料留存沿用现行权限与资料合同。
 
-[115 批交接预演](index.html#handoff)只供讨论。控制与交接由 [115-6](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6) 另行定样和验收。这里没有连接真实工具、模型或项目。
+[115 批交接预演](index.html#handoff)只供讨论。控制与交接由 [115-6](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6) 另行定样和验收，[补充定样](../whole-product/index.html#ses-idle)已于 2026-12-21 确认。这里没有连接真实工具、模型或项目。

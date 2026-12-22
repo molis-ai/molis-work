@@ -27,7 +27,7 @@ import { handleBlueprintHttp } from "./blueprint-http.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { handleComposerSourcesHttp } from "./side-files-http.js";
 import { computerHolderFor } from "./computer/computer-http.js";
-import { handleUnscopedComputerFiles } from "./computer/computer-records.js";
+import { handleUnscopedComputerFiles } from "./computer/computer-record-source.js";
 import { handleContextualHttp } from "./contextual/contextual-http.js";
 import { pickLocalDirectory } from "./directory-picker.js";
 import { pluginReachDirectory } from "./effective-plugin-manifests.js";

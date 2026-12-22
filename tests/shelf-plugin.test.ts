@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { BASELINE_SKIN, INTERACTION_TEXTURE_STYLES, renderSkinScope } from "@molis-ai/molis-work-design-system";
@@ -1013,6 +1014,7 @@ test("P1-10 / data-15 Shelf removes 30/40/2000 shortcut caps, keeps >256 KiB UTF
         sources: [{ relative_path: "note.txt", name: "note.txt", kind: "text", mime: "text/plain" }],
         files: {
           read: (rel) => filesMap.get(rel) ?? null,
+          open: (rel) => filesMap.has(rel) ? blobFromBytes(filesMap.get(rel)!) : null,
           stat: (rel) => filesMap.has(rel) ? { kind: "file", byte_length: filesMap.get(rel)!.byteLength } : null,
           list: () => [],
         },
@@ -1089,6 +1091,7 @@ test("Wave 2C Shelf: writeCopy reverts B->A past stale expectedContentHash, enfo
         sources: [{ relative_path: "proposal.docx", name: "proposal.docx", kind: "file", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }],
         files: {
           read: (rel) => filesMap.get(rel) ?? null,
+          open: (rel) => filesMap.has(rel) ? blobFromBytes(filesMap.get(rel)!) : null,
           stat: (rel) => filesMap.has(rel) ? { kind: "file", byte_length: filesMap.get(rel)!.byteLength } : null,
           list: () => [],
         },

@@ -6,11 +6,11 @@ import type { MaterialSourceContent } from "@molis-ai/molis-work-contracts/platf
 import type { SiteReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import {
   isMaterialProxyConfigurationError, isMaterialSourceFailure, materialSourceErrors,
-  type MaterialExtraction, type MaterialUpload,
+  type MaterialExtraction, type MaterialSource,
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { activeLocale, defaultPlatformLocale, isHostEndpointPort, pageLocale, platformLanguage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
-import { extractHomeMaterial, extractMaterial, extractUploadedMaterial, materialErrors, type MaterialUploadOptions, type UploadedMaterial } from "./material-extraction.js";
+import { blobFromBytes, createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { extractHomeMaterial, extractMaterial, materialErrors, type HomeMaterialOptions } from "./material-extraction.js";
 import { DEFAULT_SOURCE_BYTES, fetchMaterialPublicBytes, materialHTMLArticle, readMaterialPublicBody, validateMaterialPublicURL, type MaterialPublicFetchOptions, type MaterialPublicResponse } from "./material-source-reader.js";
 
 const MAX_PAGE_BYTES = 4 * 1024 * 1024, MAX_PAGE_REDIRECTS = 5;
@@ -30,7 +30,7 @@ export function assertReadablePageType(type: string): void {
 }
 
 export async function extractMaterialPage(type: string, bytes: Buffer, signal: AbortSignal): Promise<MaterialExtraction> {
-  const result = await extractMaterial({ file_name: type === "text/plain" ? "page.txt" : "page.html", bytes },
+  const result = await extractMaterial({ file_name: type === "text/plain" ? "page.txt" : "page.html", blob: blobFromBytes(bytes) },
     { signal, textFormat: "markdown", limits: { maxBytes: MAX_PAGE_BYTES, maxCharacters: 2_000_000, maxTextBytes: 4 * 1024 * 1024 } });
   signal.throwIfAborted();
   return result;
@@ -154,7 +154,7 @@ export interface MaterialSiteReader {
   onPermissionRevoked(changed: () => void): () => void;
 }
 
-export interface MaterialSourceOptions extends MaterialUploadOptions {
+export interface MaterialSourceOptions extends HomeMaterialOptions {
   /** Exact host names the whole read may contact (the page, its redirects, the API and images it follows to); unset, every public host. */
   allowed_hosts?: readonly string[];
   /** URL supplied by the Host after checking the direct caller and gesture. */
@@ -163,7 +163,7 @@ export interface MaterialSourceOptions extends MaterialUploadOptions {
   siteReader?(hostname: string): Promise<MaterialSiteReader | undefined>;
   /** Dependency seams for offline parser/adapter regressions; HTTP routes never bind these fields. */
   fetch?: (url: string, options?: MaterialPublicFetchOptions) => Promise<MaterialPublicResponse>;
-  extractMaterial?: (upload: MaterialUpload, options?: MaterialUploadOptions) => Promise<UploadedMaterial>;
+  extractMaterial?: (source: MaterialSource, options?: HomeMaterialOptions) => Promise<MaterialExtraction>;
 }
 
 const sourceLocale = () => activeLocale() ?? pageLocale() ?? defaultPlatformLocale();
@@ -191,7 +191,6 @@ function isSourceControlFailure(error: unknown): boolean {
   if (typeof code !== "string") return false;
   return code.startsWith("actions.")
     || code.startsWith("plugin.")
-    || code === "material.cancelled"
     || code === "material.source.invalid_limit"
     || code === "material.source.invalid_url"
     || code === "material.source.private_address"
@@ -199,7 +198,7 @@ function isSourceControlFailure(error: unknown): boolean {
     || code === "material.source.cancelled";
 }
 
-function coverage(issues: string[], sufficient: boolean): UploadedMaterial["coverage"] {
+function coverage(issues: string[], sufficient: boolean): MaterialExtraction["coverage"] {
   return { status: !sufficient ? "insufficient" : issues.length ? "partial" : "sufficient", processed_pages: 1, total_pages: 1, issues };
 }
 
@@ -253,9 +252,7 @@ export async function readMaterialSource(source: string, options: MaterialSource
         extract: async material => effect(() => {
           extracting = true;
           current();
-          return (options.extractMaterial ?? extractUploadedMaterial)({
-            file_name: material.file_name, data_base64: Buffer.from(material.bytes).toString("base64"),
-          }, { signal, beforeEffect });
+          return (options.extractMaterial ?? extractHomeMaterial)(material, { signal, beforeEffect, pdfMode: "ocr" });
         }),
         text: (key, args) => readWorkbenchText(key, locale, args),
       }));
@@ -273,7 +270,7 @@ export async function readMaterialSource(source: string, options: MaterialSource
   const pasted = options.pastedLink === source;
   if (pasted && [204, 205].includes(response.status)) return { ...material, text: "", extractor: "public-text", coverage: coverage([], false) };
   if (pasted && (mime === "application/pdf" || file.endsWith(".pdf"))) {
-    const pdf = await extractHomeMaterial({ file_name: "source.pdf", bytes: response.data }, { ...options, pdfMode: "text" });
+    const pdf = await extractHomeMaterial({ file_name: "source.pdf", blob: blobFromBytes(response.data) }, { ...options, pdfMode: "text" });
     return { ...pdf, ...material };
   }
   if (mime === "text/html" || mime === "application/xhtml+xml") {

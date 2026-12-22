@@ -1,4 +1,5 @@
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   PluginManifest,
@@ -145,8 +146,19 @@ export interface PluginOwnerFilesGate extends PluginInstance {
   requireGrant(permission: string): void;
 }
 
+/** An opened file outlives neither the authority nor the call it was opened with: each part it hands over is checked as a read of its own. */
+export function authorizedBlob(blob: BlobSource | null, current: () => void): BlobSource | null {
+  return blob && Object.freeze<BlobSource>({
+    info: blob.info,
+    async *stream() {
+      current();
+      for await (const part of blob.stream()) { current(); yield part; }
+    },
+  });
+}
+
 /**
- * Every primitive is synchronous; the Host port itself carries no authority. Inside the plugin's own action (or a job it started) the
+ * Every primitive but an opened file's stream is synchronous; the Host port itself carries no authority. Inside the plugin's own action (or a job it started) the
  * action and its original caller decide. Outside every action and job (`start`, a route, a timer set up there) there is no caller to
  * ask, and the installation's current grants alone decide, as for every other service (`assertPluginActionCurrent`): a plugin whose
  * installation is stopped, disabled, uninstalled or without the grants can neither read nor write. Inside another instance's action,
@@ -188,6 +200,7 @@ export function createPluginOwnerFilesClient(manifest: PluginManifest, declarati
     const writer = Object.freeze<PluginOwnerFilesWriter>({
       stat(relative) { current(); return port.stat(relative); },
       read(relative) { current(); return port.read(relative); },
+      open(relative) { current(); return authorizedBlob(port.open(relative), current); },
       list(relative) { current(); return port.list(relative); },
       mkdir(relative) { current(); port.mkdir(relative); },
       writeFile(relative, bytes, mode) { current(); port.writeFile(relative, bytes, mode); },
@@ -206,6 +219,12 @@ export function createPluginOwnerFilesClient(manifest: PluginManifest, declarati
     rootPath() { read(); if (!rootPath) throw new ActionError("actions.unavailable", "File service has no local root", { text_key: "common.error.unavailable" }); return rootPath; },
     stat(relative) { read(); return port.stat(relative); },
     read(relative) { read(); return port.read(relative); },
+    open(relative) {
+      const scope = currentPluginInvocation();
+      const current = () => check(scope ?? currentPluginInvocation(), declaration.read_permission, false);
+      current();
+      return authorizedBlob(port.open(relative), current);
+    },
     list(relative) { read(); return port.list(relative); },
     async write<Result>(run: (writer: PluginOwnerFilesWriter) => Result | PromiseLike<Result>): Promise<Result> {
       const scope = currentPluginInvocation();

@@ -22,6 +22,7 @@ import { hostLog, readText } from "@molis-ai/molis-work-host-base";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import { attachConversationFile, readConversationAttachment, readMaterialUploads, extractHomeMaterial, readMaterialLocalPage, materialImageTextAvailable, materialOcrLanguages, readOriginalFile, readOriginalRange, registerOriginalFile, releaseOriginalFile, readMaterialSource } from "@molis-ai/molis-work-service-materials";
 import { homeSiteReaders } from "./material-site-readers.js";
+import { pluginMaterialSource } from "./plugin-material-handle.js";
 import { isRoutedMaterialLink } from "./material-entry.js";
 import { manifestWordResolver } from "./ui-text-provider.js";
 
@@ -179,7 +180,7 @@ export function pluginMaterialsFor(home: PluginPlatformHome | null | undefined, 
   if (!home) return undefined;
   return createPluginMaterialsClient(definition.manifest, {
     extractors: file => materialExtractors(effectivePluginManifests(project_id, home.directory), file),
-    extract: (source, options) => extractHomeMaterial(source, options),
+    extract: (source, options) => extractHomeMaterial(pluginMaterialSource(source), options),
     readDocuments: (files, options) => readMaterialUploads(files, { signal: options.signal, timeoutMs: options.timeoutMs }),
     // The same passive check the Host's own screens use; it starts no helper.
     ocrLanguages: materialOcrLanguages,

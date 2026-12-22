@@ -1,4 +1,4 @@
-import { createPartitionStores, createPluginRouteBinder, decodeMaterialUpload, modelAvailabilityOf } from "@molis-ai/molis-work-plugin-sdk";
+import { blobFromBytes, createPartitionStores, createPluginRouteBinder, decodeMaterialUpload, modelAvailabilityOf } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { lingguangAggregates, lingguangManifest } from "./manifest.js";
@@ -27,7 +27,7 @@ export function createLingguangPlugin(): PluginDefinition {
       ...(model ? { completeText: (prompt, options) => model.complete(prompt, { signal: options.signal, onText: options.onText, text_materials: options.text_materials }) } : {}),
       ...(materials?.extract ? { readFile: async (input, caller) => {
         const source = decodeMaterialUpload(input);
-        const material = await materials.extract!(source, { pdfMode: "ocr", signal: caller.signal });
+        const material = await materials.extract!({ file_name: source.file_name, blob: blobFromBytes(source.bytes) }, { pdfMode: "ocr", signal: caller.signal });
         return { text: material.text, coverage: material.coverage, file_name: source.file_name };
       } } : {}),
       ...(materials?.readSource ? { readSource: (input, caller) => materials.readSource!(input.url, { signal: caller.signal }) } : {}),

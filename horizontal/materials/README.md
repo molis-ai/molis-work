@@ -11,6 +11,7 @@ Reading what a person brings, for the Host, the Assistant and every plugin: a fi
 **Kept data** (`material-attachments.ts`, `material-origins.ts`). Conversation attachments and registered original files live in `home/home.db`, one row per owner and partition; attachment bytes are kept once by hash in `conversation-attachments/blobs/`. "Recently used" references live in the project database. The Host registers these tables (`home-stores.ts`, `project-database-schema.ts`).
 
 What the Host hands over:
+- a file a plugin hands in, with its handle already asked for without holding the Host while the plugin's worker is busy (`pluginMaterialSource` in `apps/local-host/src/plugin-material-handle.ts`). The package reads every handle alike and stops at the size limit, whatever size the handle states;
 - the installed reader of a site, through `MaterialSourceOptions.siteReader` (`homeSiteReaders` in `apps/local-host/src/material-site-readers.ts`). Whether it may still read, and when a permission is withdrawn, stay the Host's to say;
 - the action catalog, the project's folders and the file checks an origin read needs, through `MaterialOriginPorts`;
 - where the native helper lies, through `hostProcess().nativeDirectory()` of `@molis-ai/molis-work-host-base`. The helper's source and build stay in `apps/local-host/native/materials`.

@@ -3,6 +3,7 @@ import { constants, lstatSync, readdirSync, readSync, realpathSync } from "node:
 import { constants as bufferConstants } from "node:buffer";
 import { join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import {
   capability,
   permissionScopeKey,
@@ -25,7 +26,8 @@ import { isPluginUuid, pluginLibraryPath, pluginSubjectKey } from "@molis-ai/mol
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { openHomeSqliteFile, OWNER_FILES_DIRECTORY, readDatabaseSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import { assertReadStatement } from "./plugin-database-client.js";
-import { ownerFileErrors, ownerFileNode, ownerFileSegments, unsafeOwnerFile, withOwnerFile } from "./plugin-owner-files.js";
+import { authorizedBlob } from "@molis-ai/molis-work-plugin-runtime";
+import { ownerFileBlob, ownerFileErrors, ownerFileNode, ownerFileSegments, unsafeOwnerFile, withOwnerFile } from "./plugin-owner-files.js";
 import { ownerFilesRoot } from "./plugin-owner-files.js";
 
 /** Inputs for opening `services.predecessor` on a plugin activation (S14, S-predecessor-read). */
@@ -176,6 +178,17 @@ function createPredecessorFilesReader(home: string, partitionId: string | null, 
       if (!stat) return null;
       if (!stat.isFile()) throw unsafeOwnerFile();
       return readPlainFile(path);
+    },
+    open(relative: string): BlobSource | null {
+      assertPermitted();
+      const inspect = () => {
+        const base = resolveFilesBase();
+        const target = base ? walkPredecessorTarget(base, relative) : { path: "", stat: null };
+        if (target.stat && !target.stat.isFile()) throw unsafeOwnerFile();
+        return target;
+      };
+      const { stat } = inspect();
+      return stat && authorizedBlob(ownerFileBlob(stat, inspect), assertPermitted);
     },
     list(relative: string): readonly PluginOwnerFileEntry[] {
       assertPermitted();

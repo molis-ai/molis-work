@@ -15,7 +15,7 @@ export { abortPluginActivationCalls, currentPluginTextCall, onPluginActivationRe
 export { enclosingPluginsOf } from "./install-rules.js";
 export type { PluginInstance } from "./action-scope.js";
 export { inertAfterStop, StoppedServiceCalls, type StoppedServiceCall } from "./services.js";
-export { createPluginOwnerFilesClient } from "./private-storage.js";
+export { authorizedBlob, createPluginOwnerFilesClient } from "./private-storage.js";
 export type { PluginOwnerFilesGate } from "./private-storage.js";
 export { createPluginBackgroundClient } from "./activation-jobs.js";
 export { createPluginModelClient, pluginModelErrors } from "./model-service.js";

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { buffer } from "node:stream/consumers";
 import type { MaterialExtractor } from "@molis-ai/molis-work-contracts/services/materials";
 import { installHostUiText, MolisWorkLocalHost, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
@@ -119,7 +120,7 @@ test("a PDF without a preview follows the caller and reports extractor omissions
   const { signal } = new AbortController();
   for (const coverage of [{ truncated: true, total_pages: 1 }, { truncated: false, total_pages: 2 }]) {
     const reader = documentReader(pdf, async (source, options) => {
-      assert.equal(source.bytes.toString(), "stored bytes");
+      assert.equal((await buffer(source.blob.stream())).toString(), "stored bytes");
       assert.equal(options?.signal, signal);
       assert.equal(options?.timeoutMs, undefined);
       assert.equal(options?.limits?.maxCharacters, undefined);

@@ -17,7 +17,7 @@ import { bindPresentationOverviewHandler, definePublishedKind } from "@molis-ai/
 import { t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FeedApplication } from "./application.js";
 import { FEED_PLUGIN_ID, isHandInSource } from "./constants.js";
-import { sourceDeletedAt, type SourceQuery, type SourceRecord } from "./contract/sources.js";
+import { nextPullAt, sourceDeletedAt, type SourceQuery, type SourceRecord } from "./contract/sources.js";
 import { feedDisplayTitle } from "./helpers.js";
 import type { FeedOutRuleRecord, FeedSourceRecord } from "./projection.js";
 import type { FeedWriter } from "./runtime-writes.js";
@@ -144,14 +144,11 @@ export const feedRunsActions = {
 
 export function feedRunsOverview(feed: FeedApplication, projectId: string, window: RunsWindow): RunsOverview {
   assertRunsWindow(window);
-  const upcoming: ScheduledRun[] = feed.sources.list(projectId)
-    .flatMap(source => source.enabled && source.status !== "paused" && source.status !== "disconnected" && source.schedule.mode === "interval"
-      && source.schedule.enabled && source.schedule.next_pull_at && withinRunsWindow(source.schedule.next_pull_at, window)
-      ? [{
-        run_id: missedPullRunId(source.source_id, source.schedule.next_pull_at), title: source.name || source.source_id,
-        due_at: source.schedule.next_pull_at, project_id: projectId, open: { surface: FEED_PLUGIN_ID, id: source.source_id }, needs: ["network" as const],
-      }] : [])
-    .sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at));
+  const upcoming: ScheduledRun[] = feed.sources.list(projectId).flatMap(source => {
+    const due_at = nextPullAt(source, Date.parse(window.now));
+    return due_at !== null && withinRunsWindow(due_at, window)
+      ? [{ run_id: missedPullRunId(source.source_id, due_at), title: source.name || source.source_id, due_at, project_id: projectId, open: { surface: FEED_PLUGIN_ID, id: source.source_id }, needs: ["network" as const] }] : [];
+  }).sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at));
   let title = "Feed 来源";
   try { const word = uiText.text("feed.runs.source-title"); if (word !== "feed.runs.source-title") title = word; } catch { /* direct call has no text context */ }
   return { source: { surface: FEED_PLUGIN_ID, title }, upcoming, missed: [], expired: 0 };
@@ -172,8 +169,8 @@ export function writeFeedRunRows(rows: PluginOverviewRows, feed: FeedApplication
   const at = new Date(now).toISOString();
   const open = (sourceId: string) => OPEN_PART.test(sourceId) ? { open: { surface: FEED_PLUGIN_ID, id: sourceId } } : {};
   const upcoming = feed.sources.stored(projectId).flatMap(source => {
-    const due = source.schedule.mode === "interval" && source.schedule.enabled && source.schedule.next_pull_at;
-    return source.enabled && source.status !== "paused" && source.status !== "disconnected" && due && Date.parse(due) > now
+    const due = nextPullAt(source, now);
+    return due !== null && Date.parse(due) > now
       ? [{ row_id: missedPullRunId(source.source_id, due), title: source.name.trim() || source.source_id, due_at: due, updated_at: at, ...open(source.source_id) }] : [];
   });
   const distance = (due: string) => Math.abs(Date.parse(due) - now);

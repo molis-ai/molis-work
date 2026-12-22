@@ -51,9 +51,8 @@ const link = object({ subject: ACTION_SUBJECT_SCHEMA, added_by: id, added_at: ti
 const event = object({ event_id: id, kind: { enum: ["created", "updated", "status", "note", "linked", "unlinked"] }, detail: { type: "object" }, actor_id: id, at: timestamp });
 const changed = object({ risk });
 const candidate = object({ kind: reference, id: reference, label: text, plugin_title: text, snippet: text });
-const reviewSchema = object({ task_id: id, at: nullableSchema(text), state: { enum: ["scheduled", "paused", "done"] }, focus: text,
-  last_run_at: nullableSchema(text), result: nullableSchema(object({ text, important: { type: "boolean" }, at: text })),
-  failure: nullableSchema(text) });
+const reviewSchema = object({ task_id: id, at: nullableSchema(text), state: { enum: ["scheduled", "running", "paused", "done"] }, focus: text,
+  last_run_at: nullableSchema(text), result: nullableSchema(object({ text, at: text })), failed: { type: "boolean" }, work_id: nullableSchema(text) });
 
 /** The project's search, run as the caller (`actions:delegate`) so it reaches every source the person can read. */
 const SEARCH_QUERY: ActionReference = { capability_id: searchActions.query.capability_id };
@@ -85,9 +84,9 @@ export const riskActions = {
   update: define<{ risk: RiskRecord }>()("risk.update", "修改风险",
     "Update only the supplied fields. The latest save wins. A closed risk returns risk.closed and must be reopened before editing.",
     "local_write", updateInput, changed, { result: "record" }),
-  // C-08: a close can permanently delete the Schedule task and its conversation.
+  // C-08: a close can permanently delete the Schedule task.
   setStatus: define<{ risk: RiskRecord; review_left?: { task_id: string | null } }>()("risk.status.set", "改风险状态",
-    "Set status to open, mitigating, accepted or closed with an optional note. Setting closed, even again, attempts to permanently delete scheduled reviews and their conversations under the caller's permissions. Report review_left if present. A null task_id indicates a failed lookup. If Schedule is inaccessible, a review can remain even without review_left.",
+    "Set status to open, mitigating, accepted or closed with an optional note. Setting closed, even again, attempts to permanently delete scheduled reviews under the caller's permissions. Report review_left if present. A null task_id indicates a failed lookup. If Schedule is inaccessible, a review can remain even without review_left.",
     "destructive", object({ risk_id: id, status, note: text }, ["risk_id", "status"]),
     object({ risk, review_left: object({ task_id: nullableSchema(id) }) }, ["risk"]), { concurrent: true, result: "record" }),
   addLink: define<{ risk_id: string; links: RiskLink[] }>()("risk.links.add", "给风险关联内容",
@@ -119,9 +118,9 @@ export interface RiskActionPorts {
 // --- Scheduled reviews (one-off Schedule tasks about a risk) ------------------------------------------------------------------
 
 /**
- * A risk's review is a one-off Schedule task about the risk (specs/risk-plugin/implementation.md §4.5): Schedule keeps it, wakes it
- * and keeps its result; the risk only asks Schedule, as its own caller (`actions:delegate`), and shows what Schedule says. Nothing about
- * a review is written in the risk's own tables. The task's title and words are the person's (the risk's title, the focus they gave), so
+ * A risk's review is a one-off Schedule task about the risk (specs/risk-plugin/implementation.md §4.5): Schedule keeps when, and each time
+ * opens a conversation with the Assistant, which holds what came of it; the risk only asks Schedule, as its own caller (`actions:delegate`),
+ * and shows what Schedule says. Nothing about a review is written in the risk's own tables. The task's title and words are the person's (the risk's title, the focus they gave), so
  * nothing translated is stored in Schedule.
  */
 const SCHEDULE_TASKS = {
@@ -132,22 +131,24 @@ const SCHEDULE_TASKS = {
   delete: { capability_id: "schedule.tasks.delete" },
 } as const satisfies Record<string, ActionReference>;
 
-/** The part of a Schedule task the review reads; Schedule's own type stays Schedule's. */
+/** The part of a Schedule task the review reads; Schedule's own type stays Schedule's. Runs come newest first. */
 interface ScheduleTask {
-  task_id: string; title: string; instructions: string; enabled: boolean; run_at: string | null; last_run_at: string | null; last_error: string | null;
-  turns: { kind: string; text: string; important: boolean; created_at: string }[];
+  id: string; instructions: string; run_at: string | null; next_at: string | null; state: "on" | "paused" | "review" | "ended";
+  runs: { due_at: string; state: string; work_id: string | null; reply: string | null }[];
 }
 
 export interface RiskReview {
   task_id: string;
   at: string | null;
-  /** `scheduled` is on and not yet run; `paused` was switched off before its time; `done` has had its round (or its time passed). */
-  state: "scheduled" | "paused" | "done";
+  /** `scheduled` is on and not yet run; `running` is at it now; `paused` was switched off before its time, or missed it; `done` has had its round. */
+  state: "scheduled" | "running" | "paused" | "done";
   focus: string;
   last_run_at: string | null;
-  result: { text: string; important: boolean; at: string } | null;
-  /** The round did not finish (Schedule's sentence), shown apart from a result that says nothing changed. */
-  failure: string | null;
+  result: { text: string; at: string } | null;
+  /** The last round did not finish, shown apart from a result that says nothing changed. */
+  failed: boolean;
+  /** The last round's conversation, while it is there: what it looked at, and where to go on. */
+  work_id: string | null;
 }
 
 // Every review action waits on Schedule, so none holds the action queue while it does.
@@ -158,12 +159,12 @@ export const riskReviewActions = {
     "Read the scheduled review time, pause state and last outcome or failure. An unscheduled risk returns review=null. If Schedule is disabled or inaccessible, state is unavailable.",
     "query", object({ risk_id: id }), object({ state: { enum: ["ok", "unavailable"] }, review: nullableSchema(reviewSchema) }), { concurrent: true }),
   schedule: define<{ risk_id: string; review: RiskReview }>()("risk.review.schedule", "安排或改期风险复查",
-    "Schedule a one-time review for a risk that is not closed. Use a future timestamp with time zone within one year. Rescheduling to a new time enables the task. The focus defaults to the risk statement or title.",
+    "Schedule a one-time review for a risk that is not closed. Use a future timestamp with time zone. Rescheduling to a new time enables the task. The focus defaults to the risk statement or title.",
     "local_write", object({ risk_id: id, at: { type: "string", maxLength: 64 }, focus: text }, ["risk_id", "at"]), object({ risk_id: id, review: reviewSchema }), REVIEW_WRITE),
   enabled: define<{ risk_id: string; review: RiskReview }>()("risk.review.enabled", "暂停或恢复风险复查",
     "Pauses or resumes a scheduled risk review. Past-due reviews need to be scheduled again.", "local_write", object({ risk_id: id, enabled: { type: "boolean" } }), object({ risk_id: id, review: reviewSchema }), REVIEW_WRITE),
   cancel: define<{ risk_id: string; cancelled: boolean }>()("risk.review.cancel", "取消风险复查",
-    "Stop future runs and permanently delete the scheduled review and its conversation history. This cannot be undone. Return cancelled=false if no review exists.", "destructive", object({ risk_id: id }),
+    "Permanently delete the scheduled review. Conversations it already opened stay. This cannot be undone. Return cancelled=false if no review exists.", "destructive", object({ risk_id: id }),
     object({ risk_id: id, cancelled: { type: "boolean" } }), REVIEW_WRITE),
 };
 
@@ -180,23 +181,16 @@ async function ask<T>(ports: RiskReviewPorts, reference: ActionReference, input:
   }
 }
 
-async function reviewTask(ports: RiskReviewPorts, riskId: string): Promise<ScheduleTask | null> {
-  const listed = await ask<{ tasks: ScheduleTask[] }>(ports, SCHEDULE_TASKS.list, { subject: { kind: RISK_KIND, id: riskId } });
-  return listed.tasks[0] ?? null;
-}
+const reviewTasks = async (ports: RiskReviewPorts, riskId: string): Promise<ScheduleTask[]> =>
+  (await ask<{ items: ScheduleTask[] }>(ports, SCHEDULE_TASKS.list, { subject: { kind: RISK_KIND, id: riskId } })).items;
+const reviewTask = async (ports: RiskReviewPorts, riskId: string): Promise<ScheduleTask | null> => (await reviewTasks(ports, riskId))[0] ?? null;
 
-export function toRiskReview(task: ScheduleTask, now = Date.now()): RiskReview {
-  const answer = [...task.turns].reverse().find(turn => turn.kind === "assistant");
-  const failed = task.turns.at(-1)?.kind === "system" && task.last_error ? task.turns.at(-1)!.text : null;
-  const due = task.run_at ? Date.parse(task.run_at) : Number.NaN;
-  // Off before its time is paused, whatever ran earlier (a review run, rescheduled, then paused, can still resume); off after its time is done only if it ran or failed.
-  const last = task.last_run_at ?? (failed ? task.turns.at(-1)?.created_at : undefined);
-  const neverRan = !last || (Number.isFinite(due) && !(Date.parse(last) >= due));
-  const waiting = Number.isNaN(due) ? neverRan : due > now;
-  // A one-off task switched off before its time and left past it never ran: it is paused (and can be rescheduled), not "reviewed".
-  const state = task.enabled ? "scheduled" : waiting || neverRan ? "paused" : "done";
-  return { task_id: task.task_id, at: task.run_at, state, focus: task.instructions, last_run_at: task.last_run_at,
-    result: answer ? { text: answer.text, important: answer.important, at: answer.created_at } : null, failure: failed };
+export function toRiskReview(task: ScheduleTask): RiskReview {
+  // A missed time was never looked at: such a review is not done, and can be given a new time.
+  const ran = task.runs.filter(run => run.state !== "missed"), last = ran[0], answered = ran.find(run => run.reply);
+  const over = last !== undefined && task.run_at !== null && Date.parse(last.due_at) >= Date.parse(task.run_at);
+  return { task_id: task.id, at: task.run_at, state: last?.state === "running" ? "running" : task.next_at ? "scheduled" : over ? "done" : "paused",
+    focus: task.instructions, last_run_at: last?.due_at ?? null, result: answered ? { text: answered.reply!, at: answered.due_at } : null, failed: last?.state === "failed", work_id: last && last.state !== "gone" ? last.work_id : null };
 }
 
 /** One review write per risk at a time in this plugin instance: two concurrent schedules must not create two tasks. */
@@ -218,7 +212,7 @@ function deleteRiskReviews(ports: RiskReviewPorts, riskId: string): Promise<{ ta
   // or sees the close in its own risk read and refuses.
   return oneAtATime(riskId, async () => {
     let tasks: ScheduleTask[];
-    try { tasks = (await ask<{ tasks: ScheduleTask[] }>(ports, SCHEDULE_TASKS.list, { subject: { kind: RISK_KIND, id: riskId } })).tasks; }
+    try { tasks = await reviewTasks(ports, riskId); }
     catch (error) {
       // Unavailable includes an invisible Schedule directory. No task can be identified here.
       if (isActionError(error, "risk.review_unavailable")) return undefined;
@@ -226,8 +220,8 @@ function deleteRiskReviews(ports: RiskReviewPorts, riskId: string): Promise<{ ta
     }
     for (const task of tasks) {
       // One that did not go through is reported to the caller as review_left; the close stays.
-      try { await ports.schedule(SCHEDULE_TASKS.delete, { task_id: task.task_id }); }
-      catch { return { task_id: task.task_id }; }
+      try { await ports.schedule(SCHEDULE_TASKS.delete, { id: task.id }); }
+      catch { return { task_id: task.id }; }
     }
     return undefined;
   });
@@ -259,10 +253,10 @@ function createRiskReviewHandlers(ports: RiskReviewPorts): ActionHandlerBinding[
       if (risk.status === "closed") throw riskErrors.closed("The risk is closed; a review needs it reopened", { key: "risk.error.closed-review" });
       const words = focus?.trim() || risk.statement.trim() || risk.title;
       // The review task carries the risk's whole title; Schedule shortens it only where it shows it.
-      const fields = { title: risk.title, instructions: words, repeat: "none", at, subject: { kind: RISK_KIND, id: risk_id } };
+      const fields = { title: risk.title, instructions: words, at, subject: { kind: RISK_KIND, id: risk_id } };
       const task = await reviewTask(ports, risk_id);
       await caller.beforeEffect();
-      if (task) await ask(ports, SCHEDULE_TASKS.update, { task_id: task.task_id, ...fields });
+      if (task) await ask(ports, SCHEDULE_TASKS.update, { task_id: task.id, ...fields });
       else await ask(ports, SCHEDULE_TASKS.create, fields);
       const review = await current(risk_id);
       if (!review) throw riskErrors.review_unavailable("The scheduler no longer has the review", { key: "risk.error.review-missing" });
@@ -271,7 +265,7 @@ function createRiskReviewHandlers(ports: RiskReviewPorts): ActionHandlerBinding[
     bindActionHandler(riskReviewActions.enabled, async ({ risk_id, enabled }, caller) => oneAtATime(risk_id, async () => {
       const found = await existing(risk_id);
       await caller.beforeEffect();
-      await ask(ports, SCHEDULE_TASKS.enabled, { task_id: found.task_id, enabled });
+      await ask(ports, SCHEDULE_TASKS.enabled, { id: found.task_id, enabled });
       return { risk_id, review: (await current(risk_id)) ?? found };
     })),
     bindActionHandler(riskReviewActions.cancel, async ({ risk_id }, caller) => oneAtATime(risk_id, async () => {
@@ -279,7 +273,7 @@ function createRiskReviewHandlers(ports: RiskReviewPorts): ActionHandlerBinding[
       const found = await current(risk_id);
       if (!found) return { risk_id, cancelled: false };
       await caller.beforeEffect();
-      await ask(ports, SCHEDULE_TASKS.delete, { task_id: found.task_id });
+      await ask(ports, SCHEDULE_TASKS.delete, { id: found.task_id });
       return { risk_id, cancelled: true };
     })),
   ];

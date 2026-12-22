@@ -250,6 +250,10 @@
       "types": "./dist/services/assistant-budgets.d.ts",
       "import": "./dist/services/assistant-budgets.js"
     },
+    "./services/assistant-scheduled": {
+      "types": "./dist/services/assistant-scheduled.d.ts",
+      "import": "./dist/services/assistant-scheduled.js"
+    },
     "./services/assistant": {
       "types": "./dist/services/assistant.d.ts",
       "import": "./dist/services/assistant.js"

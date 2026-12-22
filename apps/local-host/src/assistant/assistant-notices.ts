@@ -1,7 +1,6 @@
 import { readWorkbenchRef, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
-import type { AgentScheduleCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assistantAsksPerson, assistantRoundOpen, assistantStateUnknown, type AssistantNotice, type AssistantNoticeKind, type AssistantRule, type AssistantWorkState, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredNotice, StoredWork } from "./assistant-store.js";
@@ -149,22 +148,13 @@ export class AssistantNotices {
     const signal = server ? AbortSignal.any([server, this.lifetime]) : this.lifetime;
     if (signal.aborted) return false;
     this.link.continuations.attach();
-    const schedule = await this.schedule().catch(() => null);
-    if (!schedule || signal.aborted) return false;
     // Jobs that ended while the Host was away are told now; the runtime looks again at those still followed.
     await this.link.jobs.attach(signal).catch(() => undefined);
     if (signal.aborted) return false;
-    await this.link.followUps.attach(schedule);
-    if (signal.aborted) return false;
+    signal.addEventListener("abort", this.link.followUps.attach(), { once: true });
     // Works whose sub-tasks all came back while the Host was away go on now.
     await this.link.delegations.attach(signal).catch(() => undefined);
     return !signal.aborted;
-  }
-
-  async schedule(): Promise<AgentScheduleCapability> {
-    const schedule = (await this.ports.host()).adapter(RUNTIME).schedule;
-    if (!schedule) throw assistantErrors.unsupported("Follow-up scheduler missing", { key: "common.error.invalid" });
-    return schedule;
   }
 
   /**

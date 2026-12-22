@@ -2,7 +2,7 @@ import { objectSchema as closed } from "./shared-helpers.js";
 import type { AgentRunRef, AgentRunView, AgentSessionRef } from "../services/agent-host.js";
 import type { AgentPendingQuestion } from "../services/agent-interaction.js";
 import type { ArtifactContentInput, ArtifactMetadata, ArtifactReference, ArtifactVersionRecord, ProcessItemRecord, ProcessItemResult } from "../modules/artifacts.js";
-import type { RecurrenceTiming } from "./recurrence.js";
+import type { DueRepeat } from "./recurrence.js";
 import type { Page, PageRequest } from "./refresh.js";
 import type { PersonSettingRecord } from "../services/person-settings.js";
 import { inputSchemaFor } from "./action-types-meta.js";
@@ -191,8 +191,9 @@ export interface PluginDueClient {
   /**
    * Registers or changes one entry that repeats. The platform puts it on its next time by itself after each wake and past each missed one, so
    * a plugin neither re-registers it nor works out dates. Answers its next time, or `null` when the rule has none left (nothing is kept).
+   * The same rule or interval again changes nothing.
    */
-  repeat(entryKey: string, timing: RecurrenceTiming): PluginDueEntry | null;
+  repeat(entryKey: string, timing: DueRepeat): PluginDueEntry | null;
   cancel(entryKey: string): boolean;
   list(page?: PageRequest): Page<PluginDueEntry>;
   /** The times this instance's own entries missed in the last 30 days (the Host was off or asleep past the grace); none of them was run. Oldest first. */

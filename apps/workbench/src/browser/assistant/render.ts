@@ -1,6 +1,7 @@
 import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantRecovery, AssistantWork, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { recurrenceText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderAssistantSavedText as savedAssistantText } from "../../assistant-text-html.js";
 import type { createConversation } from "./conversation.js";
 import { withdrawnCard, type createHandoff } from "./handoff.js";
@@ -40,8 +41,6 @@ const KEPT_WORD: Record<string, string> = { kept: "", auto_kept: "workbench.assi
   auto_disabled: "workbench.assistant-island.switched-off-its-own", disabled: "workbench.assistant-island.switched-off-assistant-asked" };
 const UNDONE_WORD: Record<string, string> = { auto_replaced: "workbench.assistant-island.undone-back-earlier-one", replaced: "workbench.assistant-island.undone-back-earlier-one", auto_disabled: "workbench.assistant-island.undone-switched-again", disabled: "workbench.assistant-island.undone-switched-again" };
 const FOLLOW_LAST = { failed: "workbench.assistant-followup.last-failed", missed: "workbench.assistant-followup.last-missed", skipped: "workbench.assistant-followup.last-skipped", started: "workbench.assistant-followup.last-started" };
-const FOLLOW_NEXT = { daily: "workbench.assistant-followup.next-daily", none: "workbench.assistant-followup.next-none", weekly: "workbench.assistant-followup.next-weekly" };
-const FOLLOW_ENDED = { daily: "workbench.assistant-followup.ended-daily", none: "workbench.assistant-followup.ended-none", weekly: "workbench.assistant-followup.ended-weekly" };
 const RECOVERY_OUTCOME = { completed: "workbench.assistant-island.happened", failed: "workbench.assistant-island.failed-did-not-happen", "not-dispatched": "workbench.assistant-island.not-executed", unknown: "workbench.assistant-island.outcome-unknown-check-where-would-have-happened" };
 
 export function createSummary({ pickable, api, adoptView, confirmMemoryRemoval, host, reload, session, setPanel, kit, blocks, readText }: SummaryOptions) {
@@ -178,7 +177,9 @@ function appendPathSteps(opts: SidePathOptions, work: AssistantWork | null,
   }
   if (scheduled.length) step("clock", "later", globalThis.t.text("workbench.assistant-followup.later"), ...scheduled.map((followUp) => {
     const at = (value: string) => ({ kind: "date", style: "datetime", at: value, time_zone: followUp.time_zone } as const);
-    const schedule = followUp.enabled && followUp.next_at ? globalThis.t.text(FOLLOW_NEXT[followUp.repeat], { at: at(followUp.next_at) }) : globalThis.t.text(FOLLOW_ENDED[followUp.repeat]);
+    const schedule = followUp.enabled && followUp.next_at ? followUp.repeat
+        ? globalThis.t.text("workbench.assistant-followup.next-repeat", { rule: recurrenceText(followUp.repeat.rule), at: at(followUp.next_at) }) : globalThis.t.text("workbench.assistant-followup.next-none", { at: at(followUp.next_at) })
+      : globalThis.t.text(followUp.repeat ? "workbench.assistant-followup.ended-repeat" : "workbench.assistant-followup.ended-none");
     const row = kit.card({ icon: "clock", title: followUp.label, sub: schedule, actions: followUp.enabled ? [kit.sideAct(globalThis.t.text("workbench.assistant-followup.cancel"), followUp.label, async () => { await api("/followups/remove", "POST", { followup_id: followUp.followup_id }); await reload(); }, true)] : [] });
     const content = row.querySelector<HTMLElement>(".assistant-item-text")!;
     content.querySelector<HTMLElement>(".assistant-item-title")!.translate = false;
@@ -190,7 +191,7 @@ function appendPathSteps(opts: SidePathOptions, work: AssistantWork | null,
         content.append(detail);
       }
     }
-    if (followUp.enabled) content.append(el("span", "assistant-item-sub", globalThis.t.text(session.view!.schedule_survives_close === undefined ? "workbench.assistant-followup.attaching" : session.view!.schedule_survives_close ? "workbench.assistant-followup.keep-running" : "workbench.assistant-followup.need-running")));
+    if (followUp.enabled) content.append(el("span", "assistant-item-sub", globalThis.t.text("workbench.assistant-followup.need-running")));
     return row;
   }));
 }

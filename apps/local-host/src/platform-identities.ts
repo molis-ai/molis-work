@@ -1,4 +1,5 @@
 import type { ActionDefinition, ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import { CHARACTERS_ACTIONS } from "@molis-ai/molis-work-module-characters";
 import { memorySettingOwner } from "@molis-ai/molis-work-service-memory";
@@ -43,7 +44,7 @@ export const platformActions = (): readonly Identity[] => [
   ...SURFACE_ACTION_DEFINITIONS, ...RUNTIME_SETTING_DEFINITIONS, ...PROJECT_WORKSPACE_DEFINITIONS, ...ARTIFACT_ACTIONS, ...SYSTEM_MATERIALS_DEFINITIONS,
   ...PROJECT_GUIDANCE_DEFINITIONS, ...CHARACTERS_ACTIONS, ...HOME_PROVIDER_DEFINITIONS,
   ...Object.values(ASSISTANT_RULE_ACTIONS), ...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS), ...Object.values(ASSISTANT_METHOD_ACTIONS),
-  ...Object.values(ASSISTANT_RUNS_ACTIONS), ...Object.values(assistantThreadActions), assistantRelatedAction,
+  ...Object.values(ASSISTANT_RUNS_ACTIONS), ...Object.values(assistantThreadActions), ...Object.values(assistantScheduledActions), assistantRelatedAction,
   ...Object.values(ASSISTANT_LINE_ACTIONS), ASSISTANT_TASK_TABLE_ACTION, ...Object.values(computerRecordActions),
 ];
 

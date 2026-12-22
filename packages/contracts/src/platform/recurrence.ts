@@ -37,6 +37,14 @@ export const recurrenceTimingSchema = { type: "object", properties: {
 }, required: ["rule", "start", "time", "time_zone"], additionalProperties: false } as const;
 export type RecurrenceTiming = InferActionInput<typeof recurrenceTimingSchema>;
 
+/**
+ * A plain interval, for work with no clock time of its own (a source read every 30 minutes): first at `from`, then every so many minutes
+ * after it. Its missed times are one gap, not a list: only the first is noted.
+ */
+export interface DueInterval { readonly every_minutes: number; readonly from: string }
+/** What an entry of the due registry may repeat by. */
+export type DueRepeat = RecurrenceTiming | DueInterval;
+
 const readInput = { type: "object", properties: {
   text: { type: "string", minLength: 1, pattern: "\\S", description: "The person's own sentence about how something repeats." },
   start: { ...civilDate, description: "The date it may first fall on." },

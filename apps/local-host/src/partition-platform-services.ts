@@ -3,7 +3,7 @@ import { existsSync, lstatSync } from "node:fs";
 import path from "node:path";
 import { type ActionCallContext, ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OverviewReadRequest, OverviewReadResult, PluginDueClient, PluginDueEntry, PluginManifest, PluginPersonSettingsClient, PluginPersonSettingsDeclaration, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
+import type { DueRepeat } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
 import { AttentionDispositions } from "./attention-dispositions.js";
@@ -191,12 +191,48 @@ export function registerPartitionDue(home: string, owner: DueEntryOwner, entry: 
 }
 
 /** As `registerPartitionDue`, for an entry that repeats; null when its rule has no time left. */
-function repeatPartitionDue(home: string, owner: DueEntryOwner, entryKey: string, timing: RecurrenceTiming): DueEntryRecord | null {
+function repeatPartitionDue(home: string, owner: DueEntryOwner, entryKey: string, timing: DueRepeat): DueEntryRecord | null {
   const services = runningPartitionPlatformServices(home);
   if (services) return services.repeatDue(owner, entryKey, timing);
   const due = openDueRegistry(home);
   try { return due.repeat(owner, entryKey, timing); } finally { due.close(); }
 }
+
+/**
+ * A part of the platform that keeps times of its own, such as the Assistant's timed rounds (batch 125): its entries sit in the one registry
+ * under its own name (`system.*`) and its handler is called in this process, where a plugin's would wake its instance.
+ */
+export interface PlatformDueOwner {
+  due(entry: DueEntryRecord): Promise<void>;
+  /** Times passed while nothing ran; none is run now. */
+  missed(entries: readonly DueExpiredRecord[]): void;
+}
+const platformDueOwners = homeSlot("platform-due-owners", () => new Map<string, PlatformDueOwner>(), { lifetime: "process" });
+const isPlatformOwner = (id: string): boolean => id.startsWith("system.");
+
+/** Takes this owner's entries from now on, and tells the timer there is someone to hand them to. */
+export function attachPlatformDue(home: string, ownerId: string, owner: PlatformDueOwner): () => void {
+  const owners = homeTable(home, platformDueOwners);
+  owners.set(ownerId, owner);
+  runningPartitionPlatformServices(home)?.timer.arm();
+  return () => { if (owners.get(ownerId) === owner) owners.delete(ownerId); };
+}
+
+/** One platform owner's own entries. A partition's deletion takes its entries with it, as a plugin's. */
+export function platformDueEntries(home: string, ownerId: string) {
+  const owner = (partitionId: string): DueEntryOwner => ({ install_id: ownerId, plugin_id: ownerId, partition_id: partitionId });
+  return {
+    register: (partitionId: string, entry: PluginDueEntry): string => registerPartitionDue(home, owner(partitionId), entry).due_at,
+    repeat: (partitionId: string, entryKey: string, timing: DueRepeat): string | null => repeatPartitionDue(home, owner(partitionId), entryKey, timing)?.due_at ?? null,
+    cancel(partitionId: string, entryKey: string): void {
+      const services = runningPartitionPlatformServices(home);
+      if (services) { services.cancelDue(owner(partitionId), entryKey); return; }
+      const due = openDueRegistry(home);
+      try { due.cancel(owner(partitionId), entryKey); } finally { due.close(); }
+    },
+  };
+}
+export type PlatformDueEntries = ReturnType<typeof platformDueEntries>;
 
 const overviewKey = (library: OverviewLibrary) => JSON.stringify([library.partition_id, library.install_id]);
 
@@ -218,6 +254,12 @@ export class PartitionPlatformServices {
     this.timer = new DueTimer(this.due, {
       now,
       wake: async entry => {
+        if (isPlatformOwner(entry.plugin_id)) {
+          const owner = homeTable(this.home, platformDueOwners).get(entry.plugin_id);
+          // Not started yet: the entry stays and is tried again within the grace.
+          if (!owner) throw new ActionError("actions.unavailable", "The platform part that keeps this time has not started", { text_key: "common.error.unavailable" });
+          return owner.due(entry);
+        }
         const lease = await options.assembly.acquire(entry.plugin_id, entry.partition_id, "due");
         try {
           await options.deliverDue?.(lease, entry);
@@ -225,7 +267,13 @@ export class PartitionPlatformServices {
           lease.release();
         }
       },
-      ...(options.expired ? { expired: options.expired } : {}),
+      expired: entries => {
+        for (const [id, owner] of homeTable(this.home, platformDueOwners)) {
+          const own = entries.filter(entry => entry.plugin_id === id);
+          if (own.length) owner.missed(own);
+        }
+        options.expired?.(entries);
+      },
       ...(options.failed ? { failed: options.failed } : {}),
     });
     this.overview = new OverviewService(openOverviewIndex({ homeDirectory: options.home, partitionRoot }), {
@@ -264,7 +312,7 @@ export class PartitionPlatformServices {
     this.timer.arm();
   }
 
-  repeatDue(owner: DueEntryOwner, entryKey: string, timing: RecurrenceTiming): DueEntryRecord | null {
+  repeatDue(owner: DueEntryOwner, entryKey: string, timing: DueRepeat): DueEntryRecord | null {
     const record = this.due.repeat(owner, entryKey, timing);
     this.timer.arm();
     return record;

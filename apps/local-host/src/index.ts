@@ -389,7 +389,7 @@ export { roundGetsSidePanel, roundStartInput } from "./assistant/assistant-servi
 // The Home's one Assistant as the Host composes it, its person clients included: what a check of who it calls as runs against.
 export { assistantPanelActions, assistantPanelProvider, assistantServiceFor, closeAssistantService, type AssistantHttpPorts } from "./assistant/assistant-http.js";
 export { assistantSurroundings } from "./assistant/assistant-work-connections.js";
-export { AssistantFollowUps, AssistantFollowUpRecords, FOLLOW_UP_KIND, type AssistantFollowUpPorts } from "./assistant/assistant-followups.js";
+export { AssistantFollowUps, AssistantFollowUpRecords, ASSISTANT_DUE_OWNER, type AssistantFollowUpPorts } from "./assistant/assistant-followups.js";
 export { agentQuestionHtml, questionErrors } from "./agent-question-card.js";
 export { CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps, NEXT_STEP, type NextStepCard, type NextStepReview, type OutcomeCard } from "./agent-question-card.js";
 export { withPluginInteraction } from "./plugin-callers.js";

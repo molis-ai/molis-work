@@ -72,6 +72,7 @@ function sameSource(a: AgentDefinitionSource, b: AgentDefinitionSource): boolean
 const ASSISTANT_ROLES = {
   "assistant-delegated": { name: "workbench.agent-assistant-role.assistant-delegated.name", purpose: "workbench.agent-assistant-role.assistant-delegated.purpose" },
   "assistant-report": { name: "workbench.agent-assistant-role.assistant-report.name", purpose: "workbench.agent-assistant-role.assistant-report.purpose" },
+  "assistant-scheduled": { name: "workbench.agent-assistant-role.assistant-scheduled.name", purpose: "workbench.agent-assistant-role.assistant-scheduled.purpose" },
   assistant: { name: "workbench.agent-assistant-role.assistant.name", purpose: "workbench.agent-assistant-role.assistant.purpose" },
   "thread-reply": { name: "workbench.agent-assistant-role.thread-reply.name", purpose: "workbench.agent-assistant-role.thread-reply.purpose" },
 } as const;

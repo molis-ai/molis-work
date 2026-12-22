@@ -2,10 +2,10 @@ import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
 import { ActionError, RUN_MISSED_GRACE_MS, runIsMissed } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
+import type { DueInterval, DueRepeat, RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { isTimeZone, nextRecurrenceTimes, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isTimeZone, nextRecurrenceTimes, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
 import { openHomeBlockDatabase, readSqliteKeysetPage, rollbackPreservingError, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 
 export type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord };
@@ -71,8 +71,20 @@ const iso = (value: string): string => {
 };
 const rowOf = (row: Record<string, unknown>): DueEntryRecord => ({ install_id: String(row.install_id), plugin_id: String(row.plugin_id),
   partition_id: String(row.partition_id), entry_key: String(row.entry_key), due_at: String(row.due_at), source: row.source as DueEntrySource,
-  ...(typeof row.repeat_json === "string" ? { repeat: JSON.parse(row.repeat_json) as RecurrenceTiming } : {}) });
-const nextTime = (timing: RecurrenceTiming, after: number): string | null => nextRecurrenceTimes(timing, after)[0]?.at ?? null;
+  ...(typeof row.repeat_json === "string" ? { repeat: JSON.parse(row.repeat_json) as DueRepeat } : {}) });
+const isInterval = (repeat: DueRepeat): repeat is DueInterval => "every_minutes" in repeat;
+/** Its first time after `after`. */
+function nextTime(repeat: DueRepeat, after: number): string | null {
+  if (!isInterval(repeat)) return nextRecurrenceTimes(repeat, after)[0]?.at ?? null;
+  const from = Date.parse(repeat.from), step = repeat.every_minutes * 60_000;
+  return new Date(from > after ? from : from + (Math.floor((after - from) / step) + 1) * step).toISOString();
+}
+/** Why a rule or interval cannot be kept, or null. `never`: it is well formed and simply has no time. */
+function repeatProblem(repeat: DueRepeat): string | null {
+  if (isInterval(repeat)) return Number.isSafeInteger(repeat.every_minutes) && repeat.every_minutes >= 1 && iso(repeat.from) ? null : "interval";
+  return recurrenceProblem(repeat.rule, repeat.start) ?? (repeat.time_zone !== null && !isTimeZone(repeat.time_zone) ? "time_zone" : null);
+}
+const followsClock = (repeat: DueRepeat): repeat is RecurrenceTiming => !isInterval(repeat) && repeat.time_zone === null;
 
 export class DueRegistry {
   constructor(private readonly db: Database, private readonly now: () => Date) {}
@@ -85,21 +97,22 @@ export class DueRegistry {
   }
 
   /** Registers (or changes) an entry that repeats, on its next time from now. Null when the rule has no time left: nothing stays under the key. */
-  repeat(owner: DueEntryOwner, entryKey: string, timing: RecurrenceTiming): DueEntryRecord | null {
+  repeat(owner: DueEntryOwner, entryKey: string, timing: DueRepeat): DueEntryRecord | null {
     checkOwner(owner);
     checkKey(entryKey);
-    const problem = recurrenceProblem(timing.rule, timing.start);
+    const problem = repeatProblem(timing);
     // A rule that no longer has a time ahead is not an error: it simply is over.
-    if ((problem && problem !== "never") || (timing.time_zone !== null && !isTimeZone(timing.time_zone))) {
-      throw new ActionError("actions.input_invalid", `Repeating due entry has an unusable rule (${problem ?? "time_zone"})`, { text_key: "common.error.invalid" });
-    }
+    if (problem && problem !== "never") throw new ActionError("actions.input_invalid", `Repeating due entry has an unusable rule (${problem})`, { text_key: "common.error.invalid" });
+    // The same rule again changes nothing, so an owner may say what it keeps each time it starts: a time that is due, or was missed, is still dealt with.
+    const kept = this.db.prepare("SELECT * FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = 'plugin' AND entry_key = ?").get(owner.install_id, owner.partition_id, entryKey);
+    if (kept && typeof kept.repeat_json === "string" && canonicalJsonText(JSON.parse(kept.repeat_json)) === canonicalJsonText(timing)) return rowOf(kept);
     const next = problem ? null : nextTime(timing, this.now().getTime());
     if (next !== null) return this.put(owner, entryKey, next, "plugin", timing);
     this.cancel(owner, entryKey);
     return null;
   }
 
-  private put(owner: DueEntryOwner, entryKey: string, dueAt: string, source: DueEntrySource, repeat?: RecurrenceTiming): DueEntryRecord {
+  private put(owner: DueEntryOwner, entryKey: string, dueAt: string, source: DueEntrySource, repeat?: DueRepeat): DueEntryRecord {
     return this.write(() => {
       this.db.prepare(`INSERT INTO due_entries (install_id, plugin_id, partition_id, entry_key, due_at, source, registered_at, repeat_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (install_id, partition_id, source, entry_key) DO UPDATE SET due_at = excluded.due_at, plugin_id = excluded.plugin_id, registered_at = excluded.registered_at, repeat_json = excluded.repeat_json`)
@@ -115,7 +128,7 @@ export class DueRegistry {
       const move = this.db.prepare("UPDATE due_entries SET due_at = ? WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ?");
       for (const raw of this.db.prepare("SELECT * FROM due_entries WHERE repeat_json IS NOT NULL AND due_at > ?").all(now.toISOString())) {
         const row = rowOf(raw);
-        const next = row.repeat!.time_zone === null ? nextTime(row.repeat!, now.getTime()) : null;
+        const next = followsClock(row.repeat!) ? nextTime(row.repeat, now.getTime()) : null;
         if (next !== null && next !== row.due_at) move.run(next, row.install_id, row.partition_id, row.source, row.entry_key);
       }
     });
@@ -251,8 +264,8 @@ export class DueRegistry {
         while (missed !== null && Date.parse(missed) < oldest) {
           this.note({ ...row, due_at: missed }, "expired", at);
           expired.push({ ...row, due_at: missed, expired_at: at });
-          // A Home closed for years is not walked day by day: only the times still kept are noted.
-          missed = nextTime(row.repeat, Math.max(Date.parse(missed), now.getTime() - MISSED_KEPT_MS));
+          // A Home closed for years is not walked day by day: only the times still kept are noted, and an interval's gap is noted once.
+          missed = nextTime(row.repeat, isInterval(row.repeat) ? oldest : Math.max(Date.parse(missed), now.getTime() - MISSED_KEPT_MS));
         }
         this.advance(row, missed);
         if (missed !== null && Date.parse(missed) <= now.getTime()) due.push({ ...row, due_at: missed });
@@ -349,7 +362,8 @@ const RETRY_FIRST_MS = 60_000, RETRY_MOST_MS = 30 * 60_000;
 
 /**
  * The one timer of the registry: armed for the earliest entry, it reads what is due, wakes each (plugin, partition) through `wake` (the
- * per-partition assembly's `acquire(..., "due")` in the Host), takes each off only once its wake succeeded, and arms itself again. `arm()` is
+ * per-partition assembly's `acquire(..., "due")` in the Host; different owners at the same time, one owner's entries in time order), takes
+ * each off only once its wake succeeded, and arms itself again. `arm()` is
  * called after every change to the registry. A wake that fails is told to `failed` and tried again later, the entry put off in this process
  * alone (doubling from a minute); a Host that stops before the wake finished finds the entry still there when it starts.
  */
@@ -403,30 +417,19 @@ export class DueTimer {
           if (expired.length) {
             try { this.options.expired?.(expired); } catch { /* An expired-entry listener never drops due wakeups. */ }
           }
+          // One owner's entries go one after another; another owner's do not wait for them, so a slow pull never holds up a reminder.
+          const owners = new Map<string, DueEntryRecord[]>();
           for (const entry of due) {
-            if (this.closed) break;
-            const key = dueKey(entry), off = this.putOff.get(key);
-            missing.delete(key);
-            if (!this.registry.stillDue(entry)) { this.putOff.delete(key); continue; }
-            if (off && off.until > now.getTime()) continue;
-            let woken = false;
-            try {
-              await this.options.wake(entry);
-              woken = true;
-              this.putOff.delete(key);
-              if (this.closed) {
-                // Best-effort settle if the registry is still open; never treat a post-close DB closure as a wake failure.
-                try { this.registry.settle(entry); } catch { /* registry already closed during shutdown */ }
-                break;
-              }
-              this.registry.settle(entry);
-            } catch (error) {
-              if (this.closed && woken) break;
-              const wait = off ? Math.min(off.wait * 2, RETRY_MOST_MS) : RETRY_FIRST_MS;
-              this.putOff.set(key, { entry, until: now.getTime() + wait, wait });
-              this.options.failed?.(entry, error);
-            }
+            const owner = JSON.stringify([entry.install_id, entry.partition_id]), own = owners.get(owner);
+            if (own) own.push(entry); else owners.set(owner, [entry]);
           }
+          await Promise.all([...owners.values()].map(async entries => {
+            for (const entry of entries) {
+              if (this.closed) return;
+              missing.delete(dueKey(entry));
+              await this.hand(entry, now);
+            }
+          }));
           cursor = page.next_cursor;
         } while (!this.closed && cursor !== null);
         for (const key of missing) this.putOff.delete(key);
@@ -436,6 +439,30 @@ export class DueTimer {
       }
     });
     return this.running;
+  }
+
+  /** Wakes one entry and takes it off once that worked; a wake that failed puts it off. */
+  private async hand(entry: DueEntryRecord, now: Date): Promise<void> {
+    const key = dueKey(entry), off = this.putOff.get(key);
+    if (!this.registry.stillDue(entry)) { this.putOff.delete(key); return; }
+    if (off && off.until > now.getTime()) return;
+    let woken = false;
+    try {
+      await this.options.wake(entry);
+      woken = true;
+      this.putOff.delete(key);
+      if (this.closed) {
+        // Best-effort settle if the registry is still open; never treat a post-close DB closure as a wake failure.
+        try { this.registry.settle(entry); } catch { /* registry already closed during shutdown */ }
+        return;
+      }
+      this.registry.settle(entry);
+    } catch (error) {
+      if (this.closed && woken) return;
+      const wait = off ? Math.min(off.wait * 2, RETRY_MOST_MS) : RETRY_FIRST_MS;
+      this.putOff.set(key, { entry, until: now.getTime() + wait, wait });
+      this.options.failed?.(entry, error);
+    }
   }
 
   /** Resolves once any in-flight `fire()` round has completed. */

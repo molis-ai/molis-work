@@ -1,3 +1,5 @@
+import type { AssistantFollowUpPorts } from "./assistant-followups.js";
+import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { AgentSubjectReader, AgentHost, AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, findSubjectReaders, type SubjectReaderOwnerFilter, type HostOfferedOriginalInput, type ActionCallContext, type ActionSubjectContext, type ActionView, type BoundActionClient, ACTION_FIELD_CHOICE_KEYS, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -67,6 +69,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   /** IANA zone the person works in, so "tomorrow" means their tomorrow. */
   timeZone?: string;
   /** The Home directory owning these partitions, used to scope cached executor availability observations. */
+  /** The Assistant's own entries in the platform's due registry; without it, timed rounds cannot be kept. */
+  due?: AssistantFollowUpPorts<StoredWork>["due"];
   homeDirectory?: string;
   /** The person's own client in the work's partition, to drive the plugin that carries it as its page would; a dispatch's (a Send, a follow-up's round) is its own. */
   personActions?(work: Pick<StoredWork, "project_ref">, use?: "dispatch", handed?: ExecutorHanded, executorPluginId?: string): Promise<BoundActionClient>;
@@ -264,7 +268,7 @@ export const saveRuleInput = { type: "object", required: ["rule"], properties: {
 export const addFollowUpInput = { type: "object", required: ["text", "at", "label"], properties: {
   text: { type: "string", title: "Task instruction", pattern: "\\S" },
   at: { type: "string", format: "date-time", title: "First run time", description: `${OFFSET_TIMESTAMP_FORMAT} in the future, using the offset at the target time in this turn’s time zone.` },
-  repeat: { type: "string", title: "Repeat", oneOf: [option("none", "Once"), option("daily", "Daily"), option("weekly", "Weekly")], description: "none runs once. daily and weekly repeat at the same time." },
+  repeat: { ...recurrenceRuleSchema, title: "Repeat", description: "Omit to run once. Otherwise the rule it repeats by, from the day of at and always at that clock time." },
   label: { type: "string", title: "Schedule label", pattern: "\\S" },
 } } as const;
 

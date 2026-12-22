@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { zonedParts } from "@molis-ai/molis-work-plugin-sdk";
+import { nextRecurrenceTimes, recurrenceProblem, wallClockIn, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentActionReviewControl, AgentRuntimeAdapter, AgentScheduleCapability, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { RUN_MISSED_GRACE_MS, assertRunsWindow, withinRunsWindow, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantRoundOpen, assistantStateUnknown, type AssistantFollowUp, type AssistantNotice, type AssistantNoticeKind, type AssistantRule, type AssistantRuleInput, type AssistantSavedText, type AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { dateArg, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -11,6 +11,8 @@ import type { AddFollowUpInput } from "./assistant-service-shared.js";
 import { assistantErrors, whenThere, assistantWords, savedFailure } from "./assistant-errors.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { PartitionReminder } from "../partition-plugin-scope.js";
+import type { PlatformDueEntries, PlatformDueOwner } from "../partition-platform-services.js";
+import type { DueEntryRecord, DueExpiredRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
 
 async function inFollowUpWorkEffect<T>(adapter: AgentRuntimeAdapter, control: AgentActionReviewControl, operation: () => Promise<T>): Promise<T> {
   await control.beforeEffect(); control.assertCurrent();
@@ -20,12 +22,13 @@ async function inFollowUpWorkEffect<T>(adapter: AgentRuntimeAdapter, control: Ag
 /**
  * The Assistant's reminders and follow-ups (W4-05, the first collaborator split out of `AssistantService` along a
  * package-shaped boundary): the reminders the person set in Plugins, told once each as they come due; the timed rounds
- * the person asked for on a work (kept by Prologue's durable queue); and the person's attention rules. It reaches the rest
+ * the person asked for on a work (kept in the platform's one due registry, which also works out when each comes next); and the person's attention rules. It reaches the rest
  * of the Assistant only through `AssistantFollowUpPorts` and owns its own table (`AssistantFollowUpRecords`), so moving the
  * Assistant into its own package moves this file as it is.
  */
 
-export const FOLLOW_UP_KIND = "assistant.follow-up";
+/** Whose the timed rounds are in the due registry. */
+export const ASSISTANT_DUE_OWNER = "system.assistant";
 
 /** The schedule label belongs to the work view. Only the request is the task. */
 type ScheduledRequest = Pick<AssistantFollowUp, "text" | "label">;
@@ -94,16 +97,18 @@ export interface AssistantFollowUpPorts<W extends FollowUpWork> {
   executorGone(work: W): Promise<boolean>;
   /** Check `stillCurrent` again at dispatch. Never reconstruct the task from rendered text. */
   send(work: W, request: ScheduledRequest, requestId: string, stillCurrent: () => boolean): Promise<unknown>;
-  schedule(): Promise<AgentScheduleCapability>;
+  /** The due registry's entries of the Assistant, and being handed the ones that come due. */
+  readonly due: PlatformDueEntries & { attach(owner: PlatformDueOwner): () => void };
 }
 
-function followUpTask(followUp: AssistantFollowUp, sessionId: string) {
-  return { key: `fu-${followUp.followup_id}-${Date.parse(followUp.next_at!)}`, session_id: sessionId, kind: FOLLOW_UP_KIND,
-    payload: { followup_id: followUp.followup_id }, due_at: followUp.next_at!, max_attempts: 1 };
+/** A follow-up's rule as the platform's clock takes it: from its first day on, at that clock time in its zone. */
+function timingOf(rule: RecurrenceTiming["rule"], first: string, timeZone: string): RecurrenceTiming {
+  const { day, time } = wallClockIn(Date.parse(first), timeZone);
+  return { rule, start: day, time, time_zone: timeZone };
 }
+const nextOf = (followUp: AssistantFollowUp, after: number): string | undefined => followUp.repeat ? nextRecurrenceTimes(followUp.repeat, after)[0]?.at : undefined;
 
 export class AssistantFollowUps<W extends FollowUpWork> {
-  #detachSchedule: (() => void) | null = null;
   /** A timed round whose work cannot be read when the Host starts, by the follow-up: written when it starts failing. */
   #unreadableWorks = repeatingFailure("assistant", "followup_work_unreadable");
 
@@ -115,8 +120,8 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   pending(): boolean { return this.list().some(item => item.enabled && item.next_at); }
 
   /**
-   * A standing request on a work: at `at` (and then daily or weekly), start a round of it with these words. The time is
-   * kept by Prologue's durable local queue (it survives a restart), not by a timer of the Host's own.
+   * A standing request on a work: at `at`, and then by its rule, start a round of it with these words. The time is kept in the
+   * platform's due registry (it survives a restart), not by a timer of the Assistant's own.
    */
   async save(input: AddFollowUpInput & { work_id: string; time_zone?: string }, control?: AgentActionReviewControl): Promise<AssistantFollowUp> {
     const { ports } = this, work = ports.work(String(input?.work_id ?? ""));
@@ -126,125 +131,129 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     const label = typeof input.label === "string" ? input.label.trim() : "";
     if (!text || !label) throw assistantErrors.invalid("Follow-up needs instructions and a label", { key: "workbench.assistant.error.schedule-fields" });
     if (ports.textLimit !== undefined && text.length > ports.textLimit) throw assistantErrors.invalid("Follow-up instructions exceed the text limit", { key: "workbench.assistant.error.schedule-limit", args: { limit: ports.textLimit } });
-    const at = new Date(String(input.at));
-    if (Number.isNaN(at.getTime()) || at.getTime() <= ports.now().getTime()) throw assistantErrors.invalid("Follow-up must have a future date and time", { key: "workbench.assistant.error.schedule-time" });
-    const repeat = input.repeat ?? "none";
-    if (!["none", "daily", "weekly"].includes(repeat)) throw assistantErrors.invalid("Unsupported follow-up recurrence", { key: "workbench.assistant.error.schedule-repeat" });
+    const at = new Date(String(input.at)), now = ports.now().getTime();
+    if (Number.isNaN(at.getTime()) || at.getTime() <= now) throw assistantErrors.invalid("Follow-up must have a future date and time", { key: "workbench.assistant.error.schedule-time" });
+    const time_zone = input.time_zone || ports.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const repeat = input.repeat ? timingOf(input.repeat, at.toISOString(), time_zone) : null;
+    if (repeat && recurrenceProblem(repeat.rule, repeat.start)) throw assistantErrors.invalid("Follow-up has an unusable repeat rule", { key: "workbench.assistant.error.schedule-repeat" });
     if (!work.session_id) throw assistantErrors.state("Scheduling requires a previous turn", { key: "workbench.assistant.error.schedule-first" });
     const held = await ports.holdWork?.(work);
     try {
-      const schedule = await ports.schedule();
       const assertCurrent = () => {
         control?.assertCurrent(); held?.assertCurrent();
         const current = ports.work(work.work_id);
         if (current.archived || current.session_id !== work.session_id) throw assistantErrors.state("Work changed before scheduling", { key: "workbench.assistant.error.schedule-changed" });
       };
       await control?.beforeEffect(); assertCurrent();
-      const first = at.toISOString();
-      const followUp: AssistantFollowUp = { followup_id: randomUUID(), work_id: work.work_id, label, text, repeat, first_at: first, next_at: first,
-        time_zone: input.time_zone || ports.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone, enabled: true, created_at: ports.now().toISOString() };
-      this.#runnerFor(schedule);
-      // Queued first, recorded last and only once (C-09): every wait is over before the record is written, so a call that was cancelled or
-      // withdrawn meanwhile has nothing to take back. A queued time without its record does nothing when it comes (`#runTask`).
-      await schedule.enqueue(followUpTask(followUp, work.session_id), { beforeCommit: async () => { await control?.beforeEffect(); assertCurrent(); return assertCurrent; } });
-      assertCurrent();
-      ports.records.save(ports.actorId, followUp);
-      return followUp;
+      const followUp: AssistantFollowUp = { followup_id: randomUUID(), work_id: work.work_id, label, text, repeat, time_zone, enabled: true, created_at: ports.now().toISOString() };
+      const next = repeat ? nextOf(followUp, now) : at.toISOString();
+      if (!next) throw assistantErrors.invalid("Follow-up rule has no time ahead", { key: "workbench.assistant.error.schedule-repeat" });
+      const saved = { ...followUp, next_at: next };
+      // The record, then its entry in the registry: one without its entry is given it again when the Assistant starts (`attach`).
+      ports.records.save(ports.actorId, saved);
+      this.#keep(saved, work);
+      return saved;
     } finally { held?.release(); }
+  }
+
+  /** Its entry in the registry, set again harmlessly: the same time or rule stays as it is. */
+  #keep(followUp: AssistantFollowUp, work: Pick<W, "scope">): void {
+    const partition = work.scope.project_id;
+    if (followUp.repeat) this.ports.due.repeat(partition, followUp.followup_id, followUp.repeat);
+    else this.ports.due.register(partition, { entry_key: followUp.followup_id, due_at: followUp.next_at! });
+  }
+
+  #drop(followUp: AssistantFollowUp): void {
+    const work = whenThere(() => this.ports.work(followUp.work_id));
+    // A deleted work's entry finds no follow-up when it comes and goes then.
+    if (work) this.ports.due.cancel(work.scope.project_id, followUp.followup_id);
   }
 
   async remove(followupId: string): Promise<boolean> {
     const followUp = this.list().find(item => item.followup_id === followupId);
-    const removed = this.ports.records.remove(this.ports.actorId, followupId);
-    if (followUp?.next_at) await (await this.ports.schedule().catch(() => null))?.cancel(followUpTask(followUp, "").key).catch(() => null);
-    return removed;
+    if (followUp) this.#drop(followUp);
+    return this.ports.records.remove(this.ports.actorId, followupId);
   }
 
   /** The work is put away: its timed rounds stop with it, each saying why. */
   async stopForArchive(workId: string, original?: { adapter: AgentRuntimeAdapter; control: AgentActionReviewControl }): Promise<void> {
     const { ports } = this, at = ports.now().toISOString();
-    const followUps = this.list(workId).filter(item => item.enabled || item.missed?.length);
-    const schedule = followUps.some(item => item.next_at) ? await ports.schedule().catch(error => { if (original) throw error; return null; }) : null;
-    for (const followUp of followUps) {
-      const { next_at, missed: _missed, ...rest } = followUp;
-      if (next_at && schedule) {
-        const cancel = () => schedule.cancel(followUpTask(followUp, "").key);
-        if (original) await inFollowUpWorkEffect(original.adapter, original.control, cancel);
-        else await cancel().catch(() => null);
-      }
-      await original?.control.beforeEffect(); original?.control.assertCurrent();
-      ports.records.save(ports.actorId, { ...rest, enabled: false, last: { due_at: next_at ?? at, at, outcome: "skipped", detail: assistantWords("workbench.assistant-followup.archived") } }, followUp);
+    for (const followUp of this.list(workId).filter(item => item.enabled)) {
+      const { next_at, ...rest } = followUp;
+      const stop = async () => {
+        ports.records.save(ports.actorId, { ...rest, enabled: false, last: { due_at: next_at ?? at, at, outcome: "skipped", detail: assistantWords("workbench.assistant-followup.archived") } }, followUp);
+        this.#drop(followUp);
+      };
+      if (original) await inFollowUpWorkEffect(original.adapter, original.control, stop);
+      else await stop();
     }
   }
 
   /**
-   * Become the runner for timed rounds, and make sure each standing one has its queued task (idempotent by key: one per
-   * follow-up and due time). Called when the Host starts; tasks that fell due meanwhile run as soon as it attaches.
+   * Take the timed rounds that come due from now on, and see that each standing one has its entry. One whose time passed while Molis Work
+   * was not running is told as missed and goes on to its next time.
    */
-  async attach(schedule: AgentScheduleCapability): Promise<void> {
-    this.#runnerFor(schedule);
+  attach(): () => void {
+    const detach = this.ports.due.attach({ due: entry => this.#due(entry), missed: entries => this.#missed(entries) });
+    const now = this.ports.now().getTime();
     for (const followUp of this.list().filter(item => item.enabled && item.next_at)) {
-      // A work that is gone has nothing to queue; one that cannot be read is written and left for the next start (its task, if any, stays queued).
+      // A work that is gone has nothing to keep; one that cannot be read is written and left for the next start (its entry, if any, stays).
       let work: W | null;
       try { work = whenThere(() => this.ports.work(followUp.work_id)); this.#unreadableWorks.worked(followUp.followup_id); }
       catch (error) { this.#unreadableWorks.failed(followUp.followup_id, error, { followup_id: followUp.followup_id }); continue; }
-      if (!work?.session_id) continue;
-      const task = followUpTask(followUp, work.session_id), queued = schedule.find(task.key);
-      // A task that failed before its runner attached is decided by the normal missed-time rule.
-      if (queued && (queued.state === "failed" || queued.state === "reconcile-required")) { await this.#run(followUp).catch(() => undefined); continue; }
-      const held = await this.ports.holdWork?.(work).catch(() => undefined);
-      if (this.ports.holdWork && !held) continue;
-      try { await this.#enqueueCurrent(followUp, work.session_id, schedule, held && { assertCurrent: held.assertCurrent }); }
-      catch (error) { this.#unreadableWorks.failed(followUp.followup_id, error, { followup_id: followUp.followup_id }); }
-      finally { held?.release(); }
+      if (!work) continue;
+      if (now - Date.parse(followUp.next_at!) > RUN_MISSED_GRACE_MS) this.#miss(followUp, work, followUp.next_at!);
+      const current = this.list().find(item => item.followup_id === followUp.followup_id);
+      if (current?.enabled && current.next_at) this.#keep(current, work);
+    }
+    return detach;
+  }
+
+  /** Times the registry passed over: each follow-up is told once, by the last time it missed. */
+  #missed(entries: readonly DueExpiredRecord[]): void {
+    for (const [id, entry] of new Map(entries.map(item => [item.entry_key, item]))) {
+      const followUp = this.list().find(item => item.followup_id === id && item.enabled);
+      const work = followUp && whenThere(() => this.ports.work(followUp.work_id));
+      if (followUp && work) this.#miss(followUp, work, entry.due_at);
     }
   }
 
-  /** What the queue says about running with the window closed, for the person to read beside their timed rounds. */
-  async claim(): Promise<{ survives_window_close: boolean; why: string } | null> {
-    if (!this.#detachSchedule) return null;
-    return (await this.ports.schedule().catch(() => null))?.claim() ?? null;
+  #miss(followUp: AssistantFollowUp, work: W, due: string): void {
+    const { ports } = this;
+    ports.notify({ kind: "failed", work_id: work.work_id, work_title: work.title,
+      text: assistantWords("workbench.assistant-notice.followup-missed", { label: followUp.label, at: dateArg(due, "datetime", { time_zone: followUp.time_zone }) }) }, `followup:${followUp.followup_id}:${due}:missed`);
+    this.#settle(followUp, due, "missed", assistantWords("workbench.assistant-followup.missed"));
   }
 
-  #runnerFor(schedule: AgentScheduleCapability): void {
-    if (!this.#detachSchedule) this.#detachSchedule = schedule.handle(FOLLOW_UP_KIND, task => this.#runTask(task));
+  /** What became of one time, and when the next is. False when the follow-up was changed or removed meanwhile. */
+  #settle(followUp: AssistantFollowUp, due: string, outcome: NonNullable<AssistantFollowUp["last"]>["outcome"], detail?: AssistantSavedText, ended = false): boolean {
+    const now = this.ports.now(), next = ended ? undefined : nextOf(followUp, Math.max(now.getTime(), Date.parse(due)));
+    const { next_at: _next, ...rest } = followUp;
+    return this.ports.records.save(this.ports.actorId, { ...rest, ...(next ? { next_at: next } : {}), enabled: next !== undefined,
+      last: { due_at: due, at: now.toISOString(), outcome, ...(detail ? { detail } : {}) } }, followUp);
   }
 
   #isCurrent(expected: AssistantFollowUp): boolean {
     return isDeepStrictEqual(this.list().find(item => item.followup_id === expected.followup_id), expected);
   }
 
-  async #enqueueCurrent(followUp: AssistantFollowUp, sessionId: string, schedule: AgentScheduleCapability,
-    original?: Pick<AgentActionReviewControl, "assertCurrent">): Promise<void> {
-    if (!this.#isCurrent(followUp)) return;
-    const task = followUpTask(followUp, sessionId);
-    const assertCurrent = () => {
-      original?.assertCurrent();
-      if (!this.#isCurrent(followUp)) throw assistantErrors.state("Follow-up changed before enqueue", { key: "workbench.assistant.error.schedule-updated" });
-    };
-    await schedule.enqueue(task, { beforeCommit: async () => { assertCurrent(); return assertCurrent; } });
-    if (!this.#isCurrent(followUp)) await schedule.cancel(task.key);
-  }
-
-  /** One due time of one follow-up, handed back by the queue. A task for a time since changed or removed does nothing. */
-  async #runTask(task: AgentScheduledTask): Promise<void> {
-    const followUp = this.list().find(item => item.followup_id === String(task.payload.followup_id ?? ""));
-    if (!followUp || !followUp.enabled || !followUp.next_at || Date.parse(followUp.next_at) !== Date.parse(task.due_at)) return;
-    await this.#run(followUp);
+  /** One time of one follow-up came. An entry for one since removed or stopped does nothing. */
+  async #due(entry: DueEntryRecord): Promise<void> {
+    const followUp = this.list().find(item => item.followup_id === entry.entry_key);
+    if (followUp?.enabled) await this.#run(followUp, entry.due_at);
+    else this.ports.due.cancel(entry.partition_id, entry.entry_key);
   }
 
   /**
-   * A due time came. Too late (Molis Work was not running) is reported and moved on, never replayed; a work still busy is
-   * skipped; otherwise one round starts (its request id is the due time, so it cannot start twice). Then the next time is
-   * queued. The standing request is read again across every await: deletion stops future work and its final write.
+   * A time came: a work still busy is skipped; otherwise one round starts (its request id is the due time, so it cannot start twice). The
+   * standing request is read again across every await: deletion stops future work and its final write.
    */
-  async #run(followUp: AssistantFollowUp): Promise<void> {
+  async #run(followUp: AssistantFollowUp, due: string): Promise<void> {
     const { ports } = this;
     if (!this.#isCurrent(followUp)) return;
-    const now = ports.now(), due = followUp.next_at!;
     let outcome: NonNullable<AssistantFollowUp["last"]>["outcome"] = "started", detail: AssistantSavedText | undefined;
     // Gone is said so. A store that cannot be read writes nothing to the follow-up: it is written to the Host log (once, the same key as at
-    // start) and thrown, so the queue keeps this time failed and the next start decides it again by the same grace rule.
+    // start) and thrown, so the registry keeps this time and tries it again within the grace.
     let work: W | undefined;
     try { work = whenThere(() => ports.work(followUp.work_id)) ?? undefined; this.#unreadableWorks.worked(followUp.followup_id); }
     catch (error) { this.#unreadableWorks.failed(followUp.followup_id, error, { followup_id: followUp.followup_id }); throw error; }
@@ -258,11 +267,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
       if (!current()) return;
       if (!work) { outcome = "failed"; detail = assistantWords("workbench.assistant-followup.missing"); }
       else if (work.archived) { outcome = "skipped"; detail = assistantWords("workbench.assistant-followup.archived-skip"); }
-      else if (work && now.getTime() - Date.parse(due) > RUN_MISSED_GRACE_MS) {
-        outcome = "missed"; detail = assistantWords("workbench.assistant-followup.missed");
-        ports.notify({ kind: "failed", work_id: work.work_id, work_title: work.title,
-          text: assistantWords("workbench.assistant-notice.followup-missed", { label: followUp.label, at: dateArg(due, "datetime", { time_zone: followUp.time_zone }) }) }, `followup:${followUp.followup_id}:${due}:missed`);
-      } else if (work) {
+      else {
         const host = await ports.host();
         if (!current()) return;
         const state = await ports.state(host, work);
@@ -288,15 +293,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
         }
       }
       if (!current()) return;
-      const days = followUp.repeat === "daily" ? 1 : followUp.repeat === "weekly" ? 7 : 0;
-      const first = Date.parse(followUp.first_at);
-      let next = days && !work?.archived ? sameLocalTimeLater(Date.parse(due), days, followUp.time_zone, first) : undefined;
-      while (next !== undefined && next <= now.getTime()) next = sameLocalTimeLater(next, days, followUp.time_zone, first);
-      const { next_at: _next, missed: _earlier, ...rest } = followUp;
-      const saved: AssistantFollowUp = { ...rest, ...(next !== undefined ? { next_at: new Date(next).toISOString() } : {}), enabled: next !== undefined,
-        last: { due_at: due, at: now.toISOString(), outcome, ...(detail ? { detail } : {}) } };
-      if (!ports.records.save(ports.actorId, saved, followUp)) return;
-      if (next !== undefined && work?.session_id) await this.#enqueueCurrent(saved, work.session_id, await ports.schedule(), held && { assertCurrent: held.assertCurrent });
+      this.#settle(followUp, due, outcome, detail, !work || work.archived);
     } finally { held?.release(); }
   }
 
@@ -380,23 +377,6 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     this.ports.setRules(next);
     return next;
   }
-}
-
-/** The same wall-clock time `days` later where the person is: “每天六点” stays at six across a daylight-saving change. */
-export function sameLocalTimeLater(at: number, days: number, timeZone: string | undefined, first = at): number {
-  let wall: (ms: number) => number;
-  try {
-    const parts = zonedParts(timeZone, { seconds: true });
-    wall = ms => {
-      const part = parts(ms);
-      return Date.UTC(+part.year!, +part.month! - 1, +part.day!, +part.hour!, +part.minute!, +part.second!) + ms % 1000;
-    };
-  } catch { return at + days * 86_400_000; }
-  const day = 86_400_000, today = wall(at), original = wall(first);
-  const clock = original - Math.floor(original / day) * day;
-  const target = (Math.floor(today / day) + days) * day + clock;
-  const guess = target - (today - at);
-  return target - (wall(guess) - guess);
 }
 
 /** The follow-ups' runs in a window: queued upcoming times only (missed follow-ups are never backfilled, User 2026-12-06 §5.3). */

@@ -33,6 +33,7 @@ import { reaskMaterial, AssistantRoundMaterials, assertRoleMaterials } from "./a
 import { checkMaterialEdition, readComposerMaterials, AssistantMaterialAccess } from "./assistant-attachments.js";
 import { assertSameWorkItem, eventServes, lineEventsFor, verifyWorkItem, workItemIdOf } from "./assistant-line-actions.js";
 import { AssistantReportRounds, REPORT_SURFACE } from "./assistant-task-reports.js";
+import { AssistantScheduledWorks } from "./assistant-scheduled.js";
 import { recoveryView, stateOf, type CapabilityTitles } from "./assistant-present.js";
 import { AssistantDispatch } from "./assistant-dispatch.js";
 import { AssistantOutcomes } from "./assistant-outcomes.js";
@@ -53,7 +54,6 @@ export { holdingRule } from "./assistant-notices.js";
 export { spokenTurns, stopInWords, presentActivity, TOOL_ACTIVITY_VERBS } from "./assistant-present.js";
 
 /** Recall words: the platform memory's own (Chinese two-character pieces and Latin words). */
-export { sameLocalTimeLater } from "./assistant-followups.js";
 
 function checkContext(value: unknown): AssistantContextSnapshot | null {
   if (value === undefined || value === null) return null;
@@ -78,6 +78,9 @@ async function holdExistingWorkLifetime(ports: Pick<AssistantServicePorts, "host
   return host ? holdAssistantWorkLifetime(host, existing) : undefined;
 }
 
+const noDue = (): never => { throw assistantErrors.unsupported("Follow-up scheduler missing", { key: "common.error.unavailable" }); };
+const NO_DUE: NonNullable<AssistantServicePorts["due"]> = { register: noDue, repeat: noDue, cancel: () => undefined, attach: () => () => undefined };
+
 export class AssistantService {
   /** The maps a round being started keeps until it is recorded, shared by the collaborators that prepare it. */
   readonly handoff: AssistantHandoff;
@@ -96,6 +99,8 @@ export class AssistantService {
   readonly jobs: AssistantJobs;
   /** The reminders, timed rounds and attention rules of this person. */
   readonly followUps: AssistantFollowUps<StoredWork>;
+  /** Conversations opened when a time a plugin keeps came (`assistant.scheduled.run`). */
+  readonly scheduled: AssistantScheduledWorks;
   /** Reading a work, running its rounds, what the person decides, what a round is given, memory, usage and notices (each its own collaborator). */
   readonly reads: AssistantWorkReads;
   readonly dispatcher: AssistantDispatch;
@@ -122,7 +127,7 @@ export class AssistantService {
     ({ continuations: this.continuations, jobs: this.jobs, offers: this.offers, followUps: this.followUps, delegations: this.delegations,
       materialAccess: this.materialAccess, reads: this.reads, handoff: this.handoff, dispatcher: this.dispatcher, outcomes: this.outcomes,
       workSubtasks: this.workSubtasks, materials: this.materials, memory: this.memory, usage: this.usage, notices: this.notices,
-      sdkSubtasks: this.sdkSubtasks, subtaskReports: this.subtaskReports, reports: this.reports } = wired);
+      sdkSubtasks: this.sdkSubtasks, subtaskReports: this.subtaskReports, reports: this.reports, scheduled: this.scheduled } = wired);
   }
 
   list(): Promise<AssistantWork[]> { return listWorkViews(this.store.list(this.actorId), this.ports, this.reads, this.notices); }
@@ -354,7 +359,7 @@ function wireAssistantCollaborators(
     },
     setting: key => store.setting(actorId, key), setSetting: (key, value) => store.setSetting(actorId, key, value),
     rules: () => store.rules(actorId), setRules: rules => store.setRules(actorId, rules), pages: () => ports.pages(),
-    host: () => ports.host(), state: (host, work) => service.reads.stateFor(host, work), executorGone: work => service.reads.executorGone(work), schedule: () => service.notices.schedule(),
+    host: () => ports.host(), state: (host, work) => service.reads.stateFor(host, work), executorGone: work => service.reads.executorGone(work), due: ports.due ?? NO_DUE,
     send: (work, { label, text }, request_id, stillCurrent) => hostStarted(() =>
       service.send({ work_id: work.work_id, text, request_id }, { schedule_label: label }, "host", stillCurrent)) });
   const delegations = new AssistantDelegations({ store, actorId, subtaskReports: { read: (...args) => service.subtaskReports.read(...args), kick: id => service.subtaskReports.kick(id), attach: () => service.subtaskReports.attach() }, stepGate: continuations.stepGate, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
@@ -422,7 +427,11 @@ function wireAssistantCollaborators(
         .map(work => jobs.followedJobKeys(work)),
     )).flat()),
   });
-  return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtaskReports, reports };
+  const scheduled = new AssistantScheduledWorks({ actorId, store, projectTitle: async id => ports.projectTitle?.(id),
+    state: work => reads.stateSafely(work),
+    reply: async work => [...((await reads.assistantPart(work)).rounds[0]?.turns ?? [])].reverse().find(turn => turn.kind === "assistant" && turn.text?.trim())?.text,
+    start: (work, text, context, intent, caller) => hostStarted(() => dispatcher.dispatch(work, text, [], context, undefined, "host", undefined, caller.beforeStart, caller.assertBeforeStart, intent)) });
+  return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtaskReports, reports, scheduled };
 }
 
 interface SendDeps {

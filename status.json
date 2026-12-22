@@ -1,6 +1,6 @@
 {
   "revision": "1ff2bcd0e92d8d64a6e898cbbae43f2d5e052a28",
-  "generatedAt": "2026-12-22T17:23:32Z",
+  "generatedAt": "2026-12-22T17:30:17Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10136,6 +10136,10 @@
     {
       "number": 3728,
       "title": "平台收敛 · 写入前的授权复查由平台自动做"
+    },
+    {
+      "number": 3730,
+      "title": "fix(deps): 修三条 Dependabot 提醒（mammoth 1.12.3、semver 7.8.6）"
     }
   ]
 }

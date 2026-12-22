@@ -12,6 +12,10 @@ import { type AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-r
 import type { SyncEvent, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { parseSteps, workflowsActions, WORKFLOWS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-workflows";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
+
+test.after(installTextForTest({ locale: "zh", packs: [shippedPagePack("workflows", "zh")] }));
 
 const importedRun = { code: "workflows.invalid", text_key: "workflows.error.run-other-device" };
 

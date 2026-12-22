@@ -58,7 +58,7 @@ test("handed work is one conversation of the role it names, in a round the Host 
 
 test("a plugin asks about, and stops, only what it handed over", async () => {
   const b = bench(), { work_id } = await b.run(), gone = { state: "gone", reply: null };
-  b.world.state = "waiting";
+  b.world.state = "waiting-input";
   assert.equal((await b.read(work_id)).state, "waiting");
   assert.deepEqual(await b.read(work_id, { delegated_by: OTHER }), gone);
   assert.deepEqual(await b.read(work_id, { project_id: "project-b" }), gone);

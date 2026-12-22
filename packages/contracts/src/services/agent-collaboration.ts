@@ -125,7 +125,8 @@ export type AgentContinuationStarter = (request: AgentContinuationStartRequest) 
 
 /** The Agent Host runtime's side: the project's waits and continuations, read and controlled; the views are always read anew. */
 export interface AgentCollaborationPort {
-  read(project: string, sessionId?: string): Promise<AgentCollaborationSessionView[]>;
+  /** With `waitId`, the session as that one of its waits stands, while it is open: it may have another. */
+  read(project: string, sessionId?: string, waitId?: string): Promise<AgentCollaborationSessionView[]>;
   /**
    * Who starts a continuation once it may go on by itself (specs/work-line/spec.md, result return): the runtime asks
    * `starter` each time, and only when the session has no round going or starting. One starter at a time; the returned

@@ -626,6 +626,7 @@ for (const then of ["wait", "message", "no-step", "stop-subtasks", "second-step"
   assert.deepEqual((await parts()).map(part => [part.state, Boolean(part.queued)]), [["running", false], ["running", true]], "neither part was stopped with the reply");
   await t.waitFor(async () => assert.equal((await queued())?.waiting_for, then === "no-step" ? undefined : "subtasks"), { timeout: 10_000 });
   assert.equal((await queued())?.note, undefined);
+  const first = (await queued())?.wait_id;
   if (then === "no-step") {
     held.FIRST_PART.resolve(); held.SECOND_PART.resolve();
     await t.waitFor(async () => assert.deepEqual((await parts()).map(part => part.state), ["completed", "completed"]), { timeout: 20_000 });
@@ -661,6 +662,10 @@ for (const then of ["wait", "message", "no-step", "stop-subtasks", "second-step"
     }
   }
   if (then === "stop-both-steps") {
+    // The one a returning round is started for is read by its own id, whichever of the two the session shows.
+    const shown = (await queued())!.wait_id;
+    assert.notEqual(shown, first);
+    for (const id of [first, shown]) assert.equal((await adapter.collaboration!.read(f.projectId, ref.session_id, id))[0]!.wait?.wait_id, id);
     assert.deepEqual(await web.post(path + "/queued", { action: "stop-subtasks" }), { stopped: 3 });
     assert.equal(await queued(), null);
     await t.waitFor(() => web.post(path + "/runs", { task: "And the changelog", ...start }), { timeout: 20_000 });

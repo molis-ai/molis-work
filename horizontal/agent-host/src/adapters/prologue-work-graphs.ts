@@ -675,11 +675,11 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
   const stillHeld = (wait: StepWait, continuation: AgentContinuationView) => HELD.includes(continuation.state) && HELD.includes(nodeOf(wait.scope.board, wait.scope.node)?.state ?? "");
   /**
    * A session's wait that still matters: the open one, or the latest whose continuation was not taken up or given up. Two rounds
-   * may each have left one: one that is over and goes on by itself comes first, the longest over of them, so what came back never
-   * waits for the other. A wait that ends its step (a job a work follows, §6.0o) is not one: nothing goes on in the session from it.
+   * may each have left one: one that is over and goes on by itself comes first, the oldest of them, so what came back never waits
+   * for the other. `waitId` asks for that one alone. A wait that ends its step (a job a work follows, §6.0o) is not one: nothing goes on in the session from it.
    */
-  const sessionView = async (sessionId: string): Promise<AgentCollaborationSessionView> => {
-    const held = [...runtime.waits.list({ session: sessionId })].filter(isStepWait).filter(wait => wait.afterwards !== "end-step").sort((a, b) => b.createdAtMs - a.createdAtMs);
+  const sessionView = async (sessionId: string, waitId?: string): Promise<AgentCollaborationSessionView> => {
+    const held = [...runtime.waits.list({ session: sessionId })].filter(isStepWait).filter(wait => wait.afterwards !== "end-step" && (waitId === undefined || wait.ref.id === waitId)).sort((a, b) => b.createdAtMs - a.createdAtMs);
     const open = held.flatMap(wait => {
       const continuation = continuationOf(wait);
       return wait.state === "waiting" || continuation && !["started", "cancelled"].includes(continuation.state) && (!HELD.includes(continuation.state) || stillHeld(wait, continuation))
@@ -689,10 +689,10 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
     const next = due.at(-1) ?? open[0];
     return next ? { session_id: sessionId, wait: await waitView(runtime, sessions, next.wait), ...(next.continuation ? { continuation: next.continuation } : {}) } : { session_id: sessionId };
   };
-  const read = async (project: string, sessionId?: string): Promise<AgentCollaborationSessionView[]> => {
+  const read = async (project: string, sessionId?: string, waitId?: string): Promise<AgentCollaborationSessionView[]> => {
     const ids = sessionId ? [sessionId] : [...new Set(runtime.waits.list().map(wait => wait.session.id))];
     const out: AgentCollaborationSessionView[] = [];
-    for (const id of ids) if (await inProject(project, id)) out.push(await sessionView(id));
+    for (const id of ids) if (await inProject(project, id)) out.push(await sessionView(id, waitId));
     return out;
   };
   const owned = async (project: string, waitId: string) => {

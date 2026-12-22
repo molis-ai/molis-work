@@ -316,14 +316,13 @@ export function feedStage(page: FeedPage) {
     // A read of the list begun before Feed had the change (the article's read mark, say) would draw the row back: it is let go,
     // and the list is read again below.
     page.change();
-    const afterChange = page.guard();
     // The list may have been drawn again while Feed answered: the row is the one on the page now.
     const status = quick === "saved" ? "saved" : value("status-filter", "active"), current = rowOf(itemId);
     if (current && shown(current) && !focusedItem && status !== "all" && status !== "archived") await stepOut(current);
-    if (!host.scope.alive || page.panel !== panel || page.selection !== selection) return;
-    try { afterChange(); } catch { return; }
+    // Keep the UXP-09 Undo toast on benign same-list epoch bumps (e.g. clicking another row during stepOut),
+    // while still dropping it on unmount, hidden/disconnected view, or panel/source switches.
+    if (!host.scope.alive || !host.scope.visible || !host.root.isConnected || page.panel !== panel || page.selection !== selection) return;
     host.showToast(uiText.text("feed.stage.ignored-title", { title }), { undo: () => void unignore(itemId) });
-    release();
     await page.refreshSubject("feed_item", itemId);
   };
   const click = async (target: Element, event: MouseEvent): Promise<void> => {

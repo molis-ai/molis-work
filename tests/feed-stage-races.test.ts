@@ -456,13 +456,19 @@ test("P2-5b: clicking Undo after Feed unmounts is a no-op, and unmounting mid-fl
   }
 });
 
-test("P2-5b: stale ignore after stepOut exit animation skips toast, release, and refreshSubject on unmount, source switch, or panel switch", async (t) => {
+test("P2-5b: stale ignore after stepOut exit animation skips toast and refreshSubject on unmount, hidden view, source switch, or panel switch", async (t) => {
   const cases = [
     {
       name: "unmount during exit animation",
       mutate: (h: Awaited<ReturnType<typeof createStageHarness>>) => {
         h.scope.alive = false;
         h.root.isConnected = false;
+      },
+    },
+    {
+      name: "view hidden during exit animation",
+      mutate: (h: Awaited<ReturnType<typeof createStageHarness>>) => {
+        h.scope.visible = false;
       },
     },
     {
@@ -476,12 +482,6 @@ test("P2-5b: stale ignore after stepOut exit animation skips toast, release, and
       name: "panel switch on same source during exit animation",
       mutate: (h: Awaited<ReturnType<typeof createStageHarness>>) => {
         h.page.panel = "rules";
-      },
-    },
-    {
-      name: "view change / filter reload during exit animation",
-      mutate: (h: Awaited<ReturnType<typeof createStageHarness>>) => {
-        h.page.change();
       },
     },
   ];
@@ -507,7 +507,37 @@ test("P2-5b: stale ignore after stepOut exit animation skips toast, release, and
     assert.ok(releaseBeforeMutation >= 1, `${scenario.name}: page.change() already ran pending cleanup`);
   }
 
-  // Control: when view stays alive and unchanged across the animation, toast + release + refreshSubject run normally.
+  // P2-7d: benign same-list epoch bump during stepOut (e.g. clicking another row on the same messages list) keeps the UXP-09 Undo toast.
+  {
+    const motion = deferred<void>();
+    const h = await createStageHarness(t, { motionDeferred: motion });
+
+    const ignoring = h.triggerIgnore("item-1");
+    await flushMicrotasks();
+    assert.equal(h.row1.removed, true);
+    assert.equal(h.toasts.length, 0);
+    const releaseBeforeBump = h.releaseCalls;
+    assert.ok(releaseBeforeBump >= 1, "page.change() already ran pending cleanup before stepOut");
+
+    // Same panel & source, still alive/visible/connected, but epoch bumped by selecting another row.
+    h.page.change();
+    const releaseAfterBump = h.releaseCalls;
+    motion.resolve();
+    await ignoring;
+
+    assert.equal(h.toasts.length, 1, "same-list epoch bump during stepOut must still show the UXP-09 Undo toast");
+    assert.equal(typeof h.toasts[0]!.undo, "function");
+    assert.equal(h.releaseCalls, releaseAfterBump, "dead post-animation release() must not be called again");
+    assert.deepEqual(h.refreshCalls, [{ kind: "feed_item", id: "item-1" }]);
+
+    // Verify the shown Undo callback still works.
+    h.apiCalls.length = 0;
+    h.toasts[0]!.undo!();
+    await flushMicrotasks();
+    assert.deepEqual(h.apiCalls, [{ path: "/items/item-1/undo-ignore", method: "POST" }]);
+  }
+
+  // Control: when view stays alive and unchanged across the animation, toast + refreshSubject run normally without redundant release().
   {
     const motion = deferred<void>();
     const h = await createStageHarness(t, { motionDeferred: motion });
@@ -517,13 +547,14 @@ test("P2-5b: stale ignore after stepOut exit animation skips toast, release, and
     assert.equal(h.toasts.length, 0);
     assert.equal(h.refreshCalls.length, 0);
     const releaseBeforeFinish = h.releaseCalls;
+    assert.ok(releaseBeforeFinish >= 1, "page.change() already ran pending cleanup");
 
     motion.resolve();
     await ignoring;
 
     assert.equal(h.toasts.length, 1);
     assert.equal(typeof h.toasts[0]!.undo, "function");
-    assert.equal(h.releaseCalls, releaseBeforeFinish + 1);
+    assert.equal(h.releaseCalls, releaseBeforeFinish, "no redundant release() after page.change() already cleaned up pending");
     assert.deepEqual(h.refreshCalls, [{ kind: "feed_item", id: "item-1" }]);
   }
 });

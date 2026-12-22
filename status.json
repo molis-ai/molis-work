@@ -1,6 +1,6 @@
 {
   "revision": "7606ed2b6e895bb27174bfee73a4b4ee8516d56a",
-  "generatedAt": "2026-12-22T04:26:20Z",
+  "generatedAt": "2026-12-22T04:29:24Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10202,6 +10202,10 @@
     {
       "number": 3674,
       "title": "docs: sync 2026-12-20 daily review Track 2 cleanups and SDK/contract additions"
+    },
+    {
+      "number": 3675,
+      "title": "fix(browser): redact closed shadow roots, Top-Layer frames, and object/embed in screenshots (C-07/C-02)"
     }
   ]
 }

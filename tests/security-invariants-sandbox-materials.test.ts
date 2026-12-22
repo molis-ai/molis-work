@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { buffer } from "node:stream/consumers";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialDocumentBatch, MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
@@ -25,16 +26,17 @@ const batch = (): MaterialDocumentBatch => ({ documents: [{ name: "note.md", for
 // The plugin's code: `extract` and `readDocuments` of a note it holds, in the action the test runs it in.
 const CODE = servicesCode({
   "example.sbx.read": `
-    const file = { file_name: "note.md", bytes: new TextEncoder().encode(${JSON.stringify(TEXT)}) };
-    if (input.method === "readDocuments") return services.materials.readDocuments([file]);
-    return services.materials.extract(file, { textFormat: "markdown" });`,
+    const file_name = "note.md", bytes = new TextEncoder().encode(${JSON.stringify(TEXT)});
+    if (input.method === "readDocuments") return services.materials.readDocuments([{ file_name, bytes }]);
+    const blob = { info: { size: bytes.byteLength }, async *stream() { yield bytes.subarray(0, 5); yield bytes.subarray(5); } };
+    return services.materials.extract({ file_name, blob }, { textFormat: "markdown" });`,
 });
 
 async function rig(t: TestContext) {
   const reads: Array<{ method: string; name: string; bytes?: Buffer; options: PluginMaterialsDispatch }> = [];
   const state = { granted: true, active: true };
   const port: PluginMaterialsPort = {
-    async extract(source, options) { await options.beforeEffect(); reads.push({ method: "extract", name: source.file_name, bytes: Buffer.from(source.bytes), options }); return extraction("正文"); },
+    async extract(source, options) { await options.beforeEffect(); reads.push({ method: "extract", name: source.file_name, bytes: await buffer(source.blob.stream()), options }); return extraction("正文"); },
     async readDocuments(files, options) { await options.beforeEffect(); reads.push({ method: "readDocuments", name: files[0]!.file_name, options }); return batch(); },
     async readSource() { throw new Error("not asked"); },
   };

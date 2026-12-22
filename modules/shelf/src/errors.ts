@@ -1,4 +1,5 @@
 import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import type { PluginOwnerFilesReader } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -63,6 +64,13 @@ export function isShelfFailure(error: unknown): error is ShelfFailure {
  * The bytes of a copy on the shelf, read through the files client. A copy whose file is gone is a refusal with a plain sentence (the row is on
  * the shelf, the file is not), not the system's text with the path in it; any other failure to read stays what it is.
  */
+/** The copy to be read part by part; a reader that needs no more than its text never holds the whole file. */
+export function openShelfCopy(files: PluginOwnerFilesReader, relative: string): BlobSource {
+  const blob = files.open(relative);
+  if (!blob) throw shelfErrors.missing_output("Shelf copy is missing", { key: "workbench.shelf.error.copy-missing" });
+  return blob;
+}
+
 export function readShelfCopy(files: PluginOwnerFilesReader, relative: string): Buffer {
   const bytes = files.read(relative);
   if (!bytes) throw shelfErrors.missing_output("Shelf copy is missing", { key: "workbench.shelf.error.copy-missing" });

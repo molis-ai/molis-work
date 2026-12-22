@@ -10,8 +10,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, isActionRecovery, isPlatformTextKey, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
-import type { PluginDatabase, PluginDatabaseTransaction, PluginDefinition, PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabase, PluginDatabaseTransaction, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { readTextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { currentPluginInvocation, isActivePluginRouteControl, isPluginRaised, platformRefusal, pluginRaised } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
@@ -39,8 +40,11 @@ const ACTIVATION_MEMBERS = ["start", "stop", "syncProjection"] as const;
 
 /** Live synchronous transaction handles on the Host stack, scoped to the channel that owns each handle and removed on exit. */
 const liveHandles = new Map<string, { readonly channel: string; readonly handle: object }>();
-/** Host-issued route execution controls per plugin channel so `routedControls` WeakMap identity survives ExtensionHost IPC round-trips. */
-const liveRouteControls = new Map<string, Map<string, PluginExecutionControl>>();
+/**
+ * Host objects a plugin was given for one call and may hand back as themselves, per plugin channel: a route's execution control (its
+ * `routedControls` identity survives the round trip) and a file's handle (`BlobSource`: the Host reads its own, not a copy through the plugin).
+ */
+const liveCallHandles = new Map<string, Map<string, object>>();
 
 function withLiveHandle<T>(channel: string, handle: object, run: (token: string) => T): T {
   const token = randomBytes(16).toString("base64url");
@@ -48,42 +52,46 @@ function withLiveHandle<T>(channel: string, handle: object, run: (token: string)
   try { return run(token); } finally { liveHandles.delete(token); }
 }
 
-function registerRouteControl(channel: string, control: PluginExecutionControl, onDrop?: (cleanup: () => void) => void): string {
+function registerCallHandle(channel: string, handle: object, onDrop?: (cleanup: () => void) => void): string {
   const token = randomBytes(16).toString("base64url");
-  let map = liveRouteControls.get(channel);
-  if (!map) liveRouteControls.set(channel, map = new Map());
-  map.set(token, control);
+  let map = liveCallHandles.get(channel);
+  if (!map) liveCallHandles.set(channel, map = new Map());
+  map.set(token, handle);
   // Release each token deterministically when its call binding completes so live long-running routes are never evicted by short ones.
   onDrop?.(() => {
-    const entries = liveRouteControls.get(channel);
+    const entries = liveCallHandles.get(channel);
     entries?.delete(token);
-    if (entries?.size === 0) liveRouteControls.delete(channel);
+    if (entries?.size === 0) liveCallHandles.delete(channel);
   });
   return token;
 }
 
-/** Drop all Host-issued route control handles owned by `channel` when its worker ends. */
+/** Drop every call handle issued to `channel` when its worker ends. */
 export function releaseChannelHandles(channel: string): void {
-  liveRouteControls.delete(channel);
+  liveCallHandles.delete(channel);
 }
 
 /** Resolve an opaque handle token from `channel` back to the exact live Host handle, or undefined when expired/foreign. */
 export function resolveLiveHandle(channel: string, token: string): object | undefined {
   const entry = liveHandles.get(token);
   if (entry) return entry.channel === channel ? entry.handle : undefined;
-  return liveRouteControls.get(channel)?.get(token);
+  return liveCallHandles.get(channel)?.get(token);
 }
 
-/** From now on, a plugin database or routed execution control crosses the ExtensionHost as its bridged form. */
+const isBlobSource = (value: object): value is BlobSource => "stream" in value && typeof value.stream === "function"
+  && "info" in value && isRecord(value.info) && typeof value.info.size === "number";
+
+/** From now on, a plugin database, a routed execution control or a file's handle crosses the ExtensionHost as its bridged form. */
 export function sendDatabaseBridges(): void {
   sendBridgesAs((value, binding, onDrop) => {
     const channel = (binding as { readonly channel?: string } | undefined)?.channel ?? "";
     const writes = pluginDatabaseWrites(value);
     if (writes) return { tag: "database", form: databaseBridge(value as PluginDatabase, writes, channel) };
     if (channel && (isRoutedControl(value) || isActivePluginRouteControl(value))) {
-      const token = registerRouteControl(channel, value as PluginExecutionControl, onDrop);
-      return { tag: "route_control", form: { token, ...value } };
+      return { tag: "route_control", form: { token: registerCallHandle(channel, value, onDrop), ...value } };
     }
+    // Only a call's: what the activation is given lives until the plugin stops, and the Host's readers take a handle inside a call.
+    if (binding instanceof HostCall && binding !== binding.owner.activation && isBlobSource(value)) return { tag: "blob", form: { token: registerCallHandle(channel, value, onDrop), ...value } };
     return undefined;
   });
 }

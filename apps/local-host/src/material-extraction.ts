@@ -7,16 +7,17 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import {
   documentExtensions, materialFormatOf,
   type MaterialDocumentBatch, type MaterialDocumentOptions, type MaterialDocumentReader,
   type MaterialExtraction, type MaterialExtractionOptions, type MaterialExtractor,
-  type MaterialFormat, type MaterialLimits, type MaterialSource, type MaterialUpload,
+  type MaterialBytes, type MaterialFormat, type MaterialLimits, type MaterialSource, type MaterialUpload,
 } from "@molis-ai/molis-work-contracts/services/materials";
-import { decodeMaterialUpload } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiIntlLocale, listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { activeLocale, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { untilAborted } from "./connectors/store-lifecycle.js";
 import type { DocumentWorkerWarning, RawMaterialDocumentBatch } from "./material-documents-parser.js";
 import type { PdfWorkerIssue, RawPdfExtraction } from "./material-pdf-worker.js";
 import {
@@ -208,7 +209,38 @@ export function materialOcrLanguages(): Promise<readonly string[]> {
     });
 }
 
-export async function extractNativeMaterial(source: MaterialSource, options: MaterialExtractionOptions, limits: MaterialLimits, native: NativeMaterialOptions): Promise<MaterialExtraction> {
+const fileSizeRefused = () => materialErrors.invalid_data("Empty file or extraction limit exceeded", { key: "workbench.material.error.file-size" });
+
+/**
+ * The handle's parts, counted as they come: a plugin can hand in a handle of its own, so the size it states bounds nothing. A cancelled read
+ * ends at once, even while the handle's owner has not answered.
+ */
+async function* boundedParts(blob: BlobSource, maxBytes: number, signal?: AbortSignal): AsyncGenerator<Uint8Array, void> {
+  const parts = blob.stream()[Symbol.asyncIterator]();
+  let total = 0, ended = false;
+  try {
+    for (;;) {
+      const next = Promise.resolve(parts.next()), part = await (signal ? untilAborted(next, signal) : next);
+      if (part.done) { ended = true; break; }
+      if (!(part.value instanceof Uint8Array)) throw materialErrors.invalid_data("Material handle did not answer bytes", { key: "common.error.invalid" });
+      total += part.value.byteLength;
+      if (total > maxBytes) throw fileSizeRefused();
+      yield part.value;
+    }
+    if (!total) throw fileSizeRefused();
+  } finally {
+    // Not awaited: a handle that never answers its last part would not answer this either.
+    if (!ended) void (async () => parts.return?.())().catch(() => {});
+  }
+}
+
+async function wholeBytes(blob: BlobSource, maxBytes: number, signal?: AbortSignal): Promise<Uint8Array> {
+  const parts: Uint8Array[] = [];
+  for await (const part of boundedParts(blob, maxBytes, signal)) parts.push(part);
+  return parts.length === 1 ? parts[0]! : Buffer.concat(parts);
+}
+
+async function extractNativeMaterial(source: MaterialSource, options: MaterialExtractionOptions, limits: MaterialLimits, native: NativeMaterialOptions): Promise<MaterialExtraction> {
   const locale = native.locale;
   options.signal?.throwIfAborted();
   if ((native.platform ?? process.platform) !== "darwin") throw materialErrors.native_unavailable("Native extraction requires macOS", { key: "workbench.material-native.error.macos-required" });
@@ -223,7 +255,7 @@ export async function extractNativeMaterial(source: MaterialSource, options: Mat
   try {
     options.signal?.throwIfAborted();
     const input = path.join(work, `source${extension}`);
-    await writeFile(input, source.bytes, { mode: 0o600, signal: options.signal });
+    await writeFile(input, boundedParts(source.blob, limits.maxBytes, options.signal), { mode: 0o600 });
     await native.beforeEffect?.();
     options.signal?.throwIfAborted();
     const args = ["extract", input];
@@ -312,11 +344,11 @@ async function runHtmlWorker(bytes: Uint8Array, format: string | undefined, mark
   return { ...raw, coverage: { ...raw.coverage, issues: raw.coverage.issues.map(issue => formatMaterialTextIssue(issue)) } };
 }
 
-function extractPdf(source: MaterialSource, options: MaterialExtractionOptions, limits: MaterialLimits, startPage: number): Promise<MaterialExtraction> {
+function extractPdf(source: MaterialBytes, options: MaterialExtractionOptions, limits: MaterialLimits, startPage: number): Promise<MaterialExtraction> {
   return runPdfWorker(new Uint8Array(source.bytes), limits, startPage, options, activeLocale() ?? undefined);
 }
 
-async function extractOffice(source: MaterialSource, type: string, options: MaterialExtractionOptions, limits: MaterialLimits): Promise<MaterialExtraction> {
+async function extractOffice(source: MaterialBytes, type: string, options: MaterialExtractionOptions, limits: MaterialLimits): Promise<MaterialExtraction> {
   const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(source.bytes), type }, options, "Document");
   const text = boundedMaterialText(read.text, limits), truncated = text !== read.text;
   return {
@@ -338,7 +370,8 @@ export function createMaterialExtractor(native: NativeMaterialOptions = {}): Mat
   return async (source, options = {}) => {
     options.signal?.throwIfAborted();
     const limits = checkedLimits(options), startPage = checkedStartPage(options), format = materialFormatOf(source.file_name), type = format?.extractor;
-    if (!source.bytes.length || source.bytes.length > limits.maxBytes) throw materialErrors.invalid_data("Empty file or extraction limit exceeded", { key: "workbench.material.error.file-size" });
+    if (typeof source.blob?.stream !== "function") throw materialErrors.invalid_data("Material source has no blob handle", { key: "common.error.invalid" });
+    if (!source.blob.info.size || source.blob.info.size > limits.maxBytes) throw fileSizeRefused();
     if (!type && !format?.office) throw materialErrors.unsupported("Unsupported material format", { key: "workbench.material.error.format" });
     let normalizedOptions = options;
     if (options.ocrLanguages !== undefined) {
@@ -349,11 +382,15 @@ export function createMaterialExtractor(native: NativeMaterialOptions = {}): Mat
         normalizedOptions = { ...options, ocrLanguages: Intl.getCanonicalLocales(tags) };
       } catch { throw materialErrors.invalid_limits("Invalid OCR language", { key: "workbench.material-native.error.unsupported-language" }); }
     }
-    const result = format?.office ? await extractOffice(source, format.office, options, limits)
-      : type === "html" ? await runHtmlWorker(new Uint8Array(source.bytes), format?.document, options.textFormat === "markdown", limits, options)
-      : type === "text" || type === "data" ? extractMaterialText(source.bytes, format?.document, options.textFormat === "markdown", limits)
-      : type === "pdf" && options.pdfMode !== "ocr" ? await extractPdf(source, options, limits, startPage)
-      : await extractNativeMaterial(source, normalizedOptions, limits, native);
+    let result: MaterialExtraction;
+    if (type === "image" || (type === "pdf" && options.pdfMode === "ocr")) result = await extractNativeMaterial(source, normalizedOptions, limits, native);
+    else {
+      const read = { file_name: source.file_name, bytes: await wholeBytes(source.blob, limits.maxBytes, options.signal) };
+      result = format?.office ? await extractOffice(read, format.office, options, limits)
+        : type === "pdf" ? await extractPdf(read, options, limits, startPage)
+        : type === "html" ? await runHtmlWorker(new Uint8Array(read.bytes), format?.document, options.textFormat === "markdown", limits, options)
+        : extractMaterialText(read.bytes, format?.document, options.textFormat === "markdown", limits);
+    }
     options.signal?.throwIfAborted();
     return result;
   };
@@ -361,7 +398,7 @@ export function createMaterialExtractor(native: NativeMaterialOptions = {}): Mat
 
 export const extractMaterial: MaterialExtractor = createMaterialExtractor();
 
-/** Host configuration only. Plugins receive bytes and choices, never the helper path or the Home directory. */
+/** Host configuration only. Plugins give a handle and choices, never the helper path or the Home directory. */
 export interface HomeMaterialOptions extends MaterialExtractionOptions, NativeMaterialOptions {}
 
 /** Existing Host extraction; reading keeps no business record or uploaded copy. */
@@ -375,24 +412,6 @@ export async function extractHomeMaterial(source: MaterialSource, options: HomeM
   const result = await extract(source, options);
   await check();
   return result;
-}
-
-export interface UploadedMaterial extends MaterialExtraction { file_name: string }
-export type MaterialUploadOptions = HomeMaterialOptions;
-
-/** Current file-reading result shape; transport validation is shared with Runtime plugins through the SDK. */
-export async function extractUploadedMaterial(upload: MaterialUpload, options: MaterialUploadOptions = {}): Promise<UploadedMaterial> {
-  try {
-    options.signal?.throwIfAborted(); await options.beforeEffect?.(); options.signal?.throwIfAborted();
-    const source = decodeMaterialUpload(upload);
-    const result = await extractHomeMaterial(source, { ...options, pdfMode: "ocr" });
-    const { title: _title, ...material } = result;
-    const { truncated: _truncated, ...coverage } = result.coverage;
-    return { ...material, coverage, file_name: source.file_name };
-  } catch (error) {
-    if (options.signal?.aborted) throw materialErrors.cancelled("Material extraction cancelled", { key: "common.error.cancelled" });
-    throw error;
-  }
 }
 
 /** No cap of its own: the whole text, as far as the reader's worker can hold it (its memory cap still stops a file it cannot). */
@@ -412,7 +431,7 @@ export function readsWholeByKind(fileName: string): boolean {
  * in full, HTML's visible text, every page of a PDF's text layer, a Word file's body as Markdown. Unlike the extractor above it takes
  * no limits from its caller; a file its worker cannot hold fails with the worker's reason, by itself.
  */
-export async function readWholeMaterial(source: MaterialSource, signal?: AbortSignal): Promise<MaterialExtraction> {
+export async function readWholeMaterial(source: MaterialBytes, signal?: AbortSignal): Promise<MaterialExtraction> {
   const format = materialFormatOf(source.file_name), type = format?.extractor, options = signal ? { signal } : {};
   if (!source.bytes.length) throw materialErrors.invalid_data("Empty file", { key: "common.error.empty-upload-data" });
   if (type === "html") return runHtmlWorker(new Uint8Array(source.bytes), format?.document, true, WHOLE, options);
@@ -462,7 +481,7 @@ export const readMaterialDocuments: MaterialDocumentReader = async (sources, opt
 /** Validate transport before allocating decoded bytes and before transferring to the parser worker. */
 export async function readMaterialUploads(uploads: readonly MaterialUpload[], options: MaterialDocumentOptions = {}): Promise<MaterialDocumentBatch> {
   options.signal?.throwIfAborted(); checkDocumentCount(uploads);
-  const sources: MaterialSource[] = [];
+  const sources: MaterialBytes[] = [];
   for (const upload of uploads) {
     checkDocumentName(upload?.file_name);
     if (typeof upload.data_base64 !== "string") invalidDocument("Invalid import file metadata", { key: "common.error.invalid" });

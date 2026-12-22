@@ -115,7 +115,7 @@ test("PG-026-S1-9 a cancel decides on the run's row as its write finds it: a run
     const host = openTestShelfFiles(home);
     let open!: () => void;
     const turn = new Promise<void>(resolve => { open = resolve; });
-    const files: PluginOwnerFilesClient = { rootPath: () => host.rootPath(), stat: relative => host.stat(relative), read: relative => host.read(relative), list: relative => host.list(relative),
+    const files: PluginOwnerFilesClient = { rootPath: () => host.rootPath(), stat: relative => host.stat(relative), read: relative => host.read(relative), open: relative => host.open(relative), list: relative => host.list(relative),
       write: <Result>(run: (writer: PluginOwnerFilesWriter) => Result | PromiseLike<Result>) => turn.then(() => host.write(run)) };
     await host.write(writer => writer.replaceFileAtomic("catalog.json", running));
     const cancelling = openShelfService(root, files).cancelJob(jobId);

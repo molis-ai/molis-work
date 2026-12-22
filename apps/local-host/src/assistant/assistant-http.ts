@@ -20,6 +20,7 @@ import { executorInputActions, assistantPersonActions, purgeAssistantProject } f
 import { AssistantThreads } from "./assistant-threads.js";
 import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import { randomUUID } from "node:crypto";
+import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -34,7 +35,7 @@ import { bindLocalWebActions, bindLocalWebProjectAiActions, localPersonCaller, l
 import { currentProjectPluginState } from "../project-plugin-state.js";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions as projectDirectoryContract } from "@molis-ai/molis-work-contracts/modules/projects";
-import { parseWorkspaceFileSubjectId, resolveWorkspaceFileSubject } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { parseWorkspaceFileSubjectId, resolveWorkspaceFileSubject, resolveWorkspaceId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { MATERIALS_PROVIDER_ID, materialsActions as materialsContract, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { MolisWorkLocalHost } from "../project-host.js";
@@ -277,21 +278,93 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   return entry;
 }
 
+function isPathWithinRoot(root: string, candidate: string): boolean {
+  return candidate === root || candidate.startsWith(root + path.sep);
+}
+
 /**
- * For pinned (`snapshot` / `fixed`) workspace materials served from SQLite without touching disk, also check the linked
- * folder's canonical path when still present in this project so a credential directory linked as a workspace root cannot
- * bypass `C-03` via a human-captured snapshot.
+ * Verifies a workspace disk path against `C-03` using lexical checks plus `lstatSync`/`realpathSync`:
+ * refuses credential roots/targets, escaping symlinks, and dangling/unresolvable symlinks.
  */
-async function assertPinnedWorkspacePathAllowed(actions: BoundActionClient, ref: MaterialRef): Promise<void> {
-  const parsed = parseWorkspaceFileSubjectId(ref.subject.id);
-  if (!parsed) return;
-  const directories = await actions.invoke(projectDirectoryActions.get, {});
-  const resolved = resolveWorkspaceFileSubject(ref.subject, directories);
-  if (!resolved) return;
-  const folder = directories.directories.find(item => item.workspace_id === resolved.workspace_id);
-  if (folder && isCredentialPath(path.join(folder.canonical_path, ...resolved.path))) {
+function assertWorkspaceDiskPathAllowed(canonicalRoot: string, segments: readonly string[]): void {
+  const lexical = path.join(canonicalRoot, ...segments);
+  if (isCredentialPath(canonicalRoot) || isCredentialPath(lexical)) {
     throw c03WorkspaceMaterialForbidden();
   }
+  let realRoot: string;
+  try {
+    realRoot = realpathSync(canonicalRoot);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      if (lstatSync(canonicalRoot, { throwIfNoEntry: false })?.isSymbolicLink()) {
+        throw c03WorkspaceMaterialForbidden();
+      }
+      return;
+    }
+    throw c03WorkspaceMaterialForbidden();
+  }
+  if (isCredentialPath(realRoot) || (realRoot !== canonicalRoot && lstatSync(canonicalRoot, { throwIfNoEntry: false })?.isSymbolicLink())) {
+    throw c03WorkspaceMaterialForbidden();
+  }
+  let current = realRoot;
+  for (const segment of segments) {
+    const next = path.join(current, segment);
+    let stat: ReturnType<typeof lstatSync>;
+    try {
+      stat = lstatSync(next, { throwIfNoEntry: false });
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ENOTDIR") return;
+      throw c03WorkspaceMaterialForbidden();
+    }
+    if (!stat) return;
+    if (stat.isSymbolicLink()) {
+      let resolvedTarget: string;
+      try {
+        resolvedTarget = realpathSync(next);
+      } catch {
+        throw c03WorkspaceMaterialForbidden();
+      }
+      if (isCredentialPath(resolvedTarget) || !isPathWithinRoot(realRoot, resolvedTarget)) {
+        throw c03WorkspaceMaterialForbidden();
+      }
+      current = resolvedTarget;
+      continue;
+    }
+    current = next;
+  }
+  let realLeaf: string;
+  try {
+    realLeaf = realpathSync(current);
+  } catch {
+    throw c03WorkspaceMaterialForbidden();
+  }
+  if (isCredentialPath(realLeaf) || !isPathWithinRoot(realRoot, realLeaf)) {
+    throw c03WorkspaceMaterialForbidden();
+  }
+}
+
+/**
+ * For pinned (`snapshot` / `fixed`) workspace materials served from SQLite without touching disk (and root-level workspace
+ * subjects without a relative path), check the linked folder's canonical path and resolved `realpathSync` target so a
+ * credential directory root or escaping/dangling/credential symlink cannot bypass `C-03`.
+ */
+async function assertPinnedWorkspacePathAllowed(actions: BoundActionClient, ref: Pick<MaterialRef, "subject">): Promise<void> {
+  const { subject } = ref;
+  if (subject.kind !== WORKSPACE_FILE_SUBJECT_KIND && subject.kind !== WORKSPACE_FOLDER_SUBJECT_KIND) return;
+  const directories = await actions.invoke(projectDirectoryActions.get, {});
+  const resolved = resolveWorkspaceFileSubject(subject, directories);
+  if (resolved) {
+    const folder = directories.directories.find(item => item.workspace_id === resolved.workspace_id);
+    if (folder) assertWorkspaceDiskPathAllowed(folder.canonical_path, resolved.path);
+    return;
+  }
+  // Root-level workspace subjects (`<ws>` or `<ws>:`) do not parse via `parseWorkspaceFileSubjectId`; still check the linked root.
+  const rawWorkspaceId = subject.id.endsWith(":") ? subject.id.slice(0, -1) : subject.id;
+  const mappedWorkspaceId = resolveWorkspaceId(rawWorkspaceId, directories);
+  const rootFolder = mappedWorkspaceId ? directories.directories.find(item => item.workspace_id === mappedWorkspaceId) : undefined;
+  if (rootFolder) assertWorkspaceDiskPathAllowed(rootFolder.canonical_path, []);
 }
 
 /**
@@ -303,7 +376,9 @@ function personMaterialReader(host: HostPersonEntry): NonNullable<AssistantServi
   return async (project, ref, signal) => {
     assertPinnedMaterialNotCredential(ref);
     const actions = bindLocalWebProjectAiActions(host, project, [...LOCAL_OWNER_PERMISSIONS, ...MATERIALS_OWNER_PERMISSIONS], { signal });
-    if (ref.pin.mode === "snapshot" || ref.pin.mode === "fixed") {
+    const unparsedWorkspaceRoot = (ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || ref.subject.kind === WORKSPACE_FOLDER_SUBJECT_KIND)
+      && !parseWorkspaceFileSubjectId(ref.subject.id);
+    if (ref.pin.mode === "snapshot" || ref.pin.mode === "fixed" || unparsedWorkspaceRoot) {
       await assertPinnedWorkspacePathAllowed(actions, ref);
     }
     const result = await actions.invoke(materialsActions.read, { ref, mode: "text" });

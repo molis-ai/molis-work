@@ -423,6 +423,9 @@ export async function readPickedPiece(actions: { invoke(definition: { capability
     text: read.text };
 }
 
+/** Placeholder 64-hex revision for `workspace_folder` C-03 read probes (`WORKSPACE_FOLDER_REVISION`). */
+const KNOWLEDGE_FOLDER_PROBE_REVISION = "0".repeat(64);
+
 /** C-03 refusal matching `workspacePathAuthorizer` in `project-capabilities.ts`. */
 export const c03WorkspaceMaterialForbidden = () => new ActionError("actions.forbidden", "Workspace path failed C-03", {
   text_key: "common.error.forbidden",
@@ -460,8 +463,9 @@ export async function readComposerMaterials(materials: AssistantMaterial[], scop
     if (subject.kind !== WORKSPACE_FILE_SUBJECT_KIND && subject.kind !== WORKSPACE_FOLDER_SUBJECT_KIND) continue;
     try {
       assertWorkspaceSubjectNotCredential(subject);
-      if (ports.readMaterial && scope.project_ref && subject.kind === WORKSPACE_FILE_SUBJECT_KIND) {
-        await ports.readMaterial(scope.project_ref, { subject, pin: { mode: "current", read_revision: "size:0" } });
+      if (ports.readMaterial && scope.project_ref) {
+        const read_revision = subject.kind === WORKSPACE_FOLDER_SUBJECT_KIND ? KNOWLEDGE_FOLDER_PROBE_REVISION : "size:0";
+        await ports.readMaterial(scope.project_ref, { subject, pin: { mode: "current", read_revision } });
       }
     } catch (error) {
       if (error instanceof ActionError && error.code === "actions.forbidden") {
@@ -568,9 +572,10 @@ export async function checkMaterialEdition(work: StoredWork, material: ReadMater
     if (!reference || !("subject" in reference)) throw denied();
     if (reference.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || reference.subject.kind === WORKSPACE_FOLDER_SUBJECT_KIND) {
       assertWorkspaceSubjectNotCredential(reference.subject);
-      if (ports.readMaterial && work.project_ref && reference.subject.kind === WORKSPACE_FILE_SUBJECT_KIND) {
+      if (ports.readMaterial && work.project_ref) {
         try {
-          await ports.readMaterial(work.project_ref, { subject: reference.subject, pin: { mode: "current", read_revision: "size:0" } }, signal);
+          const read_revision = reference.subject.kind === WORKSPACE_FOLDER_SUBJECT_KIND ? KNOWLEDGE_FOLDER_PROBE_REVISION : "size:0";
+          await ports.readMaterial(work.project_ref, { subject: reference.subject, pin: { mode: "current", read_revision } }, signal);
         } catch (error) {
           signal?.throwIfAborted();
           if (error instanceof ActionError && error.code === "actions.forbidden") throw error;

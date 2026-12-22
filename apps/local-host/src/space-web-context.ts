@@ -26,7 +26,7 @@ import { bindTeamAi } from "./team-ai.js";
 import { bindTeamCatalogAuthority } from "./team-spaces.js";
 import { markTeamRevoked, resumeTeamEvictions } from "./team-spaces.js";
 import { accountReplicaHome, accountSpace, listTeamSpaces, nextCachedTeam, prepareAccountReplicaHome, readTeamStatus, TeamAccessRevoked, TeamSeatUnconfirmed } from "./team-spaces.js";
-import { localizeActionErrorResponse, readErrorWord, webPageScope, webSurfaceSession } from "@molis-ai/molis-work-host-base";
+import { localizeActionErrorResponse, readErrorWord, webPageScope, webSurfaceSession, type UpgradeHandler } from "@molis-ai/molis-work-host-base";
 import { requestHost, shouldNotifySync, writeLocalJson, type LocalMutationState } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { WebServerOptions } from "./web-routing.js";
@@ -39,7 +39,8 @@ import { resolveWebControlToken } from "./web-control-token.js";
 export interface SpaceWebSurface {
   /** Settles once the request has been answered, for a caller that waits for it. */
   handleRequest(request: IncomingMessage, response: ServerResponse): void | Promise<void>;
-  handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
+  /** `false` when none of the Home's sockets is at this address: `receiveUpgrades` answers it. */
+  handleUpgrade: UpgradeHandler;
   /** Stops its streams, then the Home's transport and the Host it owns; settles once they have released the Home. */
   close(): Promise<void>;
   storageOwner?(): StorageOwner;

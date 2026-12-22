@@ -13,7 +13,7 @@ function receiptsWith(answer: { next: () => unknown }) {
   const receipts = inputReceipts({
     api: (async (path: string, _method: string, body: { key: string }) => { sent.push({ session: decodeURIComponent(path.split("/")[2]!), key: body.key }); return answer.next(); }) as never,
     q: (() => null) as never, translate: ((key: string) => key) as never, refresh: () => {}, show: () => {}, find: () => null,
-    landed: one => { landed.push(one); }, receipts: {} as never,
+    landed: one => { landed.push(one); }, identified: () => {}, receipts: {} as never,
   });
   return { receipts, sent, landed };
 }

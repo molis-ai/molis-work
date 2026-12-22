@@ -9,7 +9,7 @@ export type ExternalToolSurface = "cli" | "ide" | "desktop" | "cloud";
 export type ExternalToolRegion = "global" | "cn" | "unspecified";
 export type ExternalToolTrust = "official" | "help" | "repository" | "third_party" | "unverified";
 export type ExternalToolGap = "not_offered" | "private_store" | "interactive_only" | "needs_account" | "unverified";
-export type ExternalSessionCapability = "discover" | "list" | "read" | "search" | "resume" | "send" | "stop" | "export";
+export type ExternalSessionCapability = "discover" | "list" | "read" | "search" | "running" | "resume" | "send" | "stop" | "export";
 
 /** A way in counts only on these three sources: a third party's word, or anything unchecked, can only be a gap. */
 export type ExternalToolReachedTrust = "official" | "help" | "repository";
@@ -100,10 +100,10 @@ const lead = (note: string) => gap("unverified", `线索：${note}`, "third_part
 const inApp = (note = "只在产品界面里有，程序调不了", trust: "official" | "third_party" = "official") => gap("interactive_only", note, trust);
 const hidden = (note = "私有或加密的存储，不解析") => gap("private_store", note, "third_party");
 
-const ALL_PENDING = { discover: pending(), list: pending(), read: pending(), search: pending(), resume: pending(), send: pending(), stop: pending(), export: pending() } as const;
-const APP_ONLY = { discover: inApp(), list: inApp(), read: inApp(), search: inApp(), resume: inApp(), send: inApp(), stop: inApp(), export: pending() } as const;
+const ALL_PENDING = { discover: pending(), list: pending(), read: pending(), search: pending(), running: pending(), resume: pending(), send: pending(), stop: pending(), export: pending() } as const;
+const APP_ONLY = { discover: inApp(), list: inApp(), read: inApp(), search: inApp(), running: pending(), resume: inApp(), send: inApp(), stop: inApp(), export: pending() } as const;
 const thirdPartyApp = inApp("只在产品界面里有（第三方说法）", "third_party");
-const PRIVATE_APP = { discover: hidden(), list: thirdPartyApp, read: hidden(), search: thirdPartyApp, resume: thirdPartyApp, send: thirdPartyApp, stop: thirdPartyApp,
+const PRIVATE_APP = { discover: hidden(), list: thirdPartyApp, read: hidden(), search: thirdPartyApp, running: pending(), resume: thirdPartyApp, send: thirdPartyApp, stop: thirdPartyApp,
   export: gap("not_offered", "没有导出（第三方说法）", "third_party") } as const;
 
 /** Not checked tool by tool: nothing runs these yet (S-sessions-read-only-commands). A tool's adapter confirms them when it lands. */
@@ -132,10 +132,11 @@ const REGISTER = [
       discover: { via: "protocol", protocol: "codex app-server", method: "thread/list", trust: "official" },
       list: { via: "protocol", protocol: "codex app-server", method: "thread/list", trust: "official" },
       read: { via: "protocol", protocol: "codex app-server", method: "thread/read", trust: "official" },
+      running: gap("not_offered", "只有开着它的进程知道；别的 `codex app-server` 一律回 `notLoaded`", "help"),
       resume: { via: "command", argv: ["resume", "{session_id}"], output: "interactive", trust: "help" },
-      send: { via: "command", argv: ["exec", "resume", "{session_id}"], output: "text", trust: "help" },
+      send: { via: "protocol", protocol: "codex app-server", method: "turn/start", trust: "official" },
       stop: { via: "protocol", protocol: "codex app-server", method: "turn/interrupt", trust: "official" } },
-    checked: { on: "2026-11-05", version: "0.166.0" } },
+    checked: { on: "2026-12-21", version: "0.177.3" } },
   { id: "claude-code", session_feature: { rank: 1, glyph: "burst" }, session_adapter: "claudeCodeAdapter", display_name: "Claude Code", vendor: "Anthropic", surface: "cli", region: "global", detect: { commands: ["claude"], ...VERSION_PROBE },
     data_root: CLAUDE_PROJECTS, mcp_integration: true, terminal: { command: "claude" },
     session_env: ["CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"], character_import: { config_root: { base: "home", segments: [".claude"] }, argv_template: ["{prompt}"],
@@ -147,9 +148,10 @@ const REGISTER = [
       read: { via: "local_record", root: CLAUDE_PROJECTS, format: "internal", trust: "official" },
       search: inApp("只在会话选择器里有"),
       resume: { via: "command", argv: ["--resume", "{session_id}"], output: "interactive", trust: "official" },
-      send: { via: "command", argv: ["-p", "--resume", "{session_id}"], output: "text", trust: "official" },
-      stop: pending("`claude agents --json` 只列运行中的") },
-    checked: { on: "2026-11-15" } },
+      running: { via: "command", argv: ["agents", "--json"], output: "json", trust: "help" },
+      send: { via: "protocol", protocol: "claude stream-json", method: "user", trust: "official" },
+      stop: { via: "protocol", protocol: "claude stream-json", method: "interrupt", trust: "official" } },
+    checked: { on: "2026-12-21", version: "2.1.295" } },
   // The Agent CLI. `~/.cursor` is shared with the editor, which is `cursor-editor` and imports nothing.
   { id: "cursor", display_name: "Cursor", vendor: "Cursor", surface: "cli", region: "global",
     detect: { commands: ["cursor-agent", "agent"], real_path_pattern: "(?:^|[/\\\\])\\.cursor(?:-agent)?[/\\\\]|cursor-agent", ...VERSION_PROBE },
@@ -184,6 +186,7 @@ const REGISTER = [
       list: gap("unverified", "`grok sessions list` 无 `--json` 标志，输出格式未核", "help", "export"),
       read: { via: "command", argv: ["export", "{session_id}"], output: "text", trust: "help" },
       search: gap("unverified", "`grok sessions search` 无 `--json` 标志，输出格式未核", "help", "export"),
+      running: gap("unverified", "公开资料未查到", "unverified", "export"),
       resume: { via: "command", argv: ["--resume", "{session_id}"], output: "interactive", trust: "help" },
       send: gap("unverified", "公开资料未查到", "unverified", "export"),
       stop: gap("unverified", "公开资料未查到", "unverified", "export"),
@@ -261,7 +264,7 @@ const REGISTER = [
     sessions: {
       discover: gap("unverified", "`amp threads list` 存在，输出格式未核", "unverified", "export"), list: gap("unverified", "`amp threads list` 存在，输出格式未核", "unverified", "export"),
       read: { via: "command", argv: ["threads", "markdown", "{session_id}"], output: "text", trust: "official" },
-      search: gap("unverified", "`amp threads search` 存在，输出格式未核", "unverified", "export"), resume: gap("unverified", "公开资料未查到", "unverified", "export"),
+      search: gap("unverified", "`amp threads search` 存在，输出格式未核", "unverified", "export"), running: gap("unverified", "公开资料未查到", "unverified", "export"), resume: gap("unverified", "公开资料未查到", "unverified", "export"),
       send: gap("unverified", "公开资料未查到", "unverified", "export"), stop: gap("unverified", "公开资料未查到", "unverified", "export"),
       // The JSON goes to the thread's creator only.
       export: { via: "command", argv: ["threads", "export", "{session_id}"], output: "json", trust: "official" } },

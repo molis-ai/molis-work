@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { itemsAfterSave, itemsForSave, mergeWritten, withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { liveMarks, mergeLine, mergeLines, mergeUnseenItems, stampItems, type BothChanged, type StampedItem } from "@molis-ai/molis-work-plugin-sdk";
 
 // A whole-page save of a list lands on the latest record and keeps what the page had not seen (decision 70): one case per
@@ -163,6 +163,17 @@ test("保存合并: without the read text no line either side holds is lost", ()
   assert.equal(mergeLines({ base: undefined, mine: lines("a"), theirs: lines("a", "b") }).text, lines("a", "b"));
 });
 
+test("保存合并: a long text two writers changed in a few far-apart places merges line by line", () => {
+  for (const count of [600, 20_000]) {
+    const base = Array.from({ length: count }, (_, at) => `line ${at}`);
+    const mine = base.with(count / 2, "mine");
+    const theirs = ["title", ...base.with(200, "theirs"), "summary"];
+    const merged = ["title", ...base.with(200, "theirs").with(count / 2, "mine"), "summary"];
+    assert.deepEqual(mergeLines({ base: lines(...base), mine: lines(...mine), theirs: lines(...theirs) }),
+      { text: lines(...merged), marks: [], coarse: false });
+  }
+});
+
 test("保存合并: past the step budget both versions of the middle stay, marked, and the result says coarse", () => {
   const base = Array.from({ length: 600 }, (_, at) => `line ${at}\n`).join("");
   const mine = base.replace("line 0\n", "mine 0\n").replace("line 599\n", "mine 599\n");
@@ -213,4 +224,20 @@ test("many additions under one anchor keep their relative order exactly once", (
   const result = merge([a, ...added, b], [b, a], []);
   assert.deepEqual(result.items, [b, a, ...added]);
   assert.deepEqual(result.kept, ids(added));
+});
+
+test("two writers' texts: a change on either side stays, line breaks alone are no change, and a side the other did not touch comes back as given", () => {
+  const base = "one\r\ntwo\r\n";
+  assert.equal(mergeWritten({ base, mine: "one mine\ntwo\n", theirs: base }), "one mine\ntwo\n");
+  assert.equal(mergeWritten({ base, mine: "one\ntwo\n", theirs: "one\r\ntwo\r\nthree\r\n" }), "one\r\ntwo\r\nthree\r\n");
+  assert.equal(mergeWritten({ base, mine: "one mine\ntwo\n", theirs: "one\r\ntwo\r\nthree\r\n" }), "one mine\ntwo\nthree\n");
+  assert.equal(mergeWritten({ base, mine: "one mine\ntwo\n", theirs: "one theirs\r\ntwo\r\n" }), "one mine\none theirs\ntwo\n");
+});
+
+test("undoing a removal puts the item after the nearest one that stood before it and is still there", () => {
+  const list = (...names: string[]) => names.map(id => ({ id }));
+  assert.deepEqual(withItemBack(list("a", "c"), { id: "b" }, ["a"]), list("a", "b", "c"));
+  assert.deepEqual(withItemBack(list("x", "a", "d"), { id: "c" }, ["a", "b"]), list("x", "a", "c", "d"));
+  assert.deepEqual(withItemBack(list("b"), { id: "a" }, []), list("a", "b"));
+  assert.deepEqual(withItemBack(list("b", "a"), { id: "a" }, []), list("b", "a"), "already back");
 });

@@ -139,13 +139,14 @@ export function bindAccountHost(host: HostPersonEntry, home: string, options?: A
       assertCurrent();
     };
     check();
-    const result = await operation(owner, { assertCurrent: check, signal: requestSignal });
+    const result = await operation(owner, { assertCurrent: check, authority: assertCurrent, signal: requestSignal });
     check();
     return result;
   })());
   const binding: AccountHostBinding = {
     borrowedSession: options?.session, home, configuration, storage, fetch: fetcher, assertAccountCurrent, session, run,
-    manage: (origin, operation, input, signal) => run(origin, signal, async (_owner, control) => {
+    manage: (origin, operation, input, signal) => run(origin, signal, async (owner, control) => {
+      await owner.accessToken(control); // A due renewal belongs to the login; inside the action it would end with the page.
       const caller = await localWebActionContext(host, undefined, ACCOUNT_PERMISSIONS, control.signal);
       control.assertCurrent();
       const authority = withControlChecks(caller, {

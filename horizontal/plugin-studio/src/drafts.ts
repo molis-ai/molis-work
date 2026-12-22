@@ -23,7 +23,7 @@ function skeleton(pluginUuid: string, title: string): Record<string, string> {
     "manifest.json": JSON.stringify({
       plugin_uuid: pluginUuid, name: title,
       entrypoints: [{ deployment: "local", entrypoint: "./" + PLUGIN_PACKAGE_FILES.entry }],
-      permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
+      permissions: [], artifacts: { produces: [], consumes: [] },
       ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: pluginUuid } },
     } satisfies PluginManifest, null, 2) + "\n",
     "package.json": JSON.stringify({ name: "draft-" + pluginUuid.slice(0, 8), private: true, type: "module" }, null, 2) + "\n",

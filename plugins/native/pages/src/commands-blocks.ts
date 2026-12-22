@@ -5,7 +5,7 @@ import { deleteAtPos, deleteSpan as deleteSpanDoc, duplicateAtPos, duplicateSpan
 import { pagesSchema } from "./schema.js";
 import { LIST_PARENT, blockPos, caretAt, coveredRows, rowUnderSelection, slashSession, spanIsGroup } from "./commands-selection.js";
 import { bookmarkLabel, imageAlt, readPagesText as localized, safePagesBookmarkTitle, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesImageWidth } from "./schema-attrs.js";
-import { blocksFromMarkdown } from "./markdown.js";
+import { blocksFromMarkdown } from "./written-markdown.js";
 
 // Move, copy, delete, and convert whole rows or selected spans.
 

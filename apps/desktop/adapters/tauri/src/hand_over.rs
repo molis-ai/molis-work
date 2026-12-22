@@ -176,7 +176,7 @@ fn request(place: &Place, handed: &Handed<'_>, request_id: &str) -> serde_json::
 }
 
 pub fn hand_over(place: &Place, handed: &Handed<'_>) -> Result<Made, String> {
-    let body = request(place, handed, &crate::shelf_http::idempotency_key());
+    let body = request(place, handed, &crate::personal_session::idempotency_key()?);
     let path = format!("{}/api/contextual/hand-over", place.space);
     let answer = post_json_within(&path, &body, HAND_OVER_WAIT)?;
     serde_json::from_str(&answer).map_err(|_| crate::shelf_http::bad_response_message())

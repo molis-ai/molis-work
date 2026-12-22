@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { createPluginMaterialsClient, runInPluginAction, type PluginMaterialsDispatch, type PluginMaterialsPort } from "@molis-ai/molis-work-plugin-runtime";
 
 // BL-492: a plugin's `readSource` can be held to a list of exact domains (the reader's side is tested in tests/jelly-source-providers.test.ts).
@@ -41,4 +42,25 @@ test("BL492-05 the plugin client passes a checked list to the Host's reader, and
     await assert.rejects(read({ allowedDomains } as never), code("plugin.materials_domains_invalid"), JSON.stringify(allowedDomains).slice(0, 60));
   }
   assert.equal(dispatches.length, before, "no refused list reached the Host's reader");
+});
+
+test("the plugin client hands every reading option to the Host, so a long PDF continues where the last window ended", async () => {
+  const dispatches: PluginMaterialsDispatch[] = [];
+  const port: PluginMaterialsPort = {
+    async extract(source, options) {
+      dispatches.push(options);
+      return { text: source.file_name, extractor: "probe", coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } } as unknown as Awaited<ReturnType<PluginMaterialsPort["extract"]>>;
+    },
+    async readDocuments() { throw new Error("not read"); }, async readSource() { throw new Error("not read"); },
+  };
+  const reading: PluginManifest = { ...manifest, permissions: [{ permission: "materials:read", reason: "probe" }] };
+  const client = createPluginMaterialsClient(reading, port, { install_id: "install-pages", installation_generation: "g1", project_id: null, assertActive() {}, requireGrant() {} });
+  const definition: ActionDefinition = { capability_id: "example.pages.read", operation: "command", action: {
+    title: "read", description: "probe", scope: "home", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"], permissions: ["materials:read"], scheduling: "concurrent",
+    input_schema: { type: "object" } } };
+  const caller = { permissions: ["materials:read"], audience: "user", principal: { kind: "human", entry: "workbench" }, signal: new AbortController().signal, beforeEffect: async () => {} } as unknown as ActionExecutionContext;
+  const request = { startPage: 201, limits: { maxPages: 200 }, timeoutMs: 5_000, textFormat: "markdown", pdfMode: "text", ocrLanguages: ["en"] } as const;
+  await runInPluginAction({ install_id: "install-pages", installation_generation: "g1", definition, caller }, () => client.extract!({ file_name: "long.pdf", blob: blobFromBytes(new Uint8Array()) }, request));
+  const { startPage, limits, timeoutMs, textFormat, pdfMode, ocrLanguages } = dispatches[0]!;
+  assert.deepEqual({ startPage, limits, timeoutMs, textFormat, pdfMode, ocrLanguages }, request);
 });

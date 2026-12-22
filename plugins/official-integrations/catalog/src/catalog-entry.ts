@@ -2,7 +2,7 @@ import type { IntegrationProviderItem } from "@molis-ai/molis-work-contracts/pla
 import { connectorGatewayBase, type ConnectorRequestTenant, type PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { oauthTenantSiteOrigin } from "@molis-ai/molis-work-plugin-sdk/oauth";
-import { asList, asRecord, CatalogLiveError, USER_AGENT, type CatalogAuthContext, type CatalogHttpRequest, type CatalogServiceSpec } from "./http.js";
+import { asList, asRecord, CatalogLiveError, USER_AGENT, type CatalogAuthContext, type CatalogHttp, type CatalogHttpRequest, type CatalogServiceSpec } from "./http.js";
 
 /**
  * Where an Atlassian OAuth token is sent for a site (`ConnectorRequestTenant.gateway`). It lives here, not with the request profiles, so the
@@ -56,6 +56,28 @@ export function mapList(
     if (!mapped?.externalId || !mapped.title) return [];
     return [{ ...mapped, tags: [...new Set(["catalog", connectorId, ...(mapped.tags ?? [])])] }];
   });
+}
+
+/**
+ * A listing read to its end, for an entry whose service cannot answer newest first: `next` is the service's token for the following page,
+ * empty after the last one.
+ */
+export async function readPages(
+  http: CatalogHttp,
+  request: (page: string) => CatalogHttpRequest,
+  read: (json: unknown) => { items: IntegrationProviderItem[]; next: string },
+): Promise<IntegrationProviderItem[]> {
+  const items = new Map<string, IntegrationProviderItem>();
+  const asked = new Set<string>();
+  let page = "";
+  do {
+    asked.add(page);
+    const found = read((await http.json(request(page))).json);
+    for (const entry of found.items) items.set(entry.externalId, entry);
+    page = found.next;
+    if (page && asked.has(page)) throw new CatalogLiveError("provider", undefined, "Catalog pagination returned a repeated page");
+  } while (page);
+  return [...items.values()];
 }
 
 export function get(url: string, headers: Record<string, string>): CatalogHttpRequest {

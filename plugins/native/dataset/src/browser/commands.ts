@@ -4,6 +4,7 @@ import { DATASET_TABLE_BODY_BYTES, datasetContent } from "../contract.js";
 import { datasetDisplayTitle } from "../display-title.js";
 import { datasetUrl, uiText } from "./page.js";
 import * as grid from "./table.js";
+import { catchUp } from "./undo.js";
 import type { Dataset, DatasetPage, Failure, Place } from "./types.js";
 import type { DatasetRecord } from "../contract.js";
 
@@ -130,13 +131,7 @@ async function generateColumn(page: DatasetPage, withModel: boolean): Promise<vo
     page.showNote("");
     // Edits made while the column was being named go first. The Host keeps both, so that save can already bring the column.
     if (s.saveRun || page.unsaved()) await page.save().catch(page.showSaveFailure);
-    while (s.read?.id === table.id && payload.dataset.version > s.read.version) {
-      const read = s.read, latest = await page.readAgain();
-      // Another page or a save came in meanwhile: that is the page to read again.
-      if (s.read !== read) continue;
-      page.bringIn(latest);
-      break;
-    }
+    await catchUp(page, payload.dataset);
     showNewColumns(page, table);
   }
   await page.loadList();

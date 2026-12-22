@@ -2,6 +2,7 @@
 // what a snapshot holds, what a restore refuses (C-02 keys, C-03 paths, C-11 another Home or space, C-12 a held Home, an interrupted swap,
 // a runtime caught mid-write, another build's storage), and that memories, candidates and grants are exactly as they were at the snapshot.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { existsSync, linkSync, lstatSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
@@ -369,6 +370,30 @@ test("HB-15 a signed-in account's Home under spaces/ is backed up and restored l
   assert.deepEqual(readFileSync(inSpace("security/secrets.key")), key, "its key never comes from a snapshot");
   assert.equal(hasMcpClientCredential(space, "runtime:codex"), true);
   assert.equal(hasMcpClientCredential(space, "runtime:claude"), false, "a client connected in the account's Home after the snapshot is set aside too");
+});
+
+test("HB-18 C-02 a product file whose atomic write was cut off never blocks a snapshot or enters it; any other unregistered name is still refused", { timeout: 90_000 }, async t => {
+  const f = await initializedHome(t), config = join(f.home, "config"), security = join(f.home, "security");
+  await mkdir(config, { recursive: true, mode: 0o700 });
+  // The real writer, ended between its write and its rename.
+  const cutOff = (target: string) => execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import fs from "node:fs";
+    import { atomicWriteFileSync } from "@molis-ai/molis-work-storage";
+    fs.renameSync = () => process.exit(0);
+    atomicWriteFileSync(process.argv[1], "half written");`, target]);
+  cutOff(join(config, "ui-locale.json"));
+  cutOff(join(security, "secrets.json"));
+  const leftovers = [config, security].map(directory => readdirSync(directory).filter(name => name.endsWith(".tmp")).map(name => join(directory, name)));
+  assert.deepEqual(leftovers.map(names => names.length), [1, 1]);
+  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+  assert.deepEqual(manifestOf(f.snapshot).entries.filter(entry => entry.path.endsWith(".tmp")), []);
+  assert.equal((await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot })).status, "restored");
+
+  for (const name of [".ui-locale.json.tmp", "ui-locale.json.123.1766000000000.0a1b2c3d.tmp", ".ui-locale.json.123.1766000000000.0a1b2c3d", ".ui-locale.json.123.1766000000000.0a1b2c.tmp"]) {
+    writeFileSync(join(config, name), "not ours");
+    await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: join(f.area, "other") }), { code: "host.home_snapshot.invalid" }, name);
+    await rm(join(config, name));
+  }
 });
 
 /** A Host behind the desktop HTTP composition on an existing Home, closed by the test (not removed: the Home outlives it). */

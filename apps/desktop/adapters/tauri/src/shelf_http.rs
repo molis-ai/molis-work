@@ -1,12 +1,11 @@
 use crate::loopback_http;
 use crate::native_language::{active_tag, text, text_with, texts, words, ShelfNoticeCode, Word};
 use crate::sensitive_path::{is_credential_path, sensitive_path_reason, SensitivePathReason};
-use crate::web_identity::control_token;
 use serde::Deserialize;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 /// Shelf's routes on its Home instance, outside any project.
 const SHELF_API: &str = "/api/platform/shelf";
@@ -559,7 +558,7 @@ fn json_error(payload: &str) -> Option<String> {
         .and_then(|value| value.error)
 }
 
-fn post_json(path: &str, body: &serde_json::Value) -> Result<String, String> {
+pub(crate) fn post_json(path: &str, body: &serde_json::Value) -> Result<String, String> {
     post_json_offering(path, body, None)
 }
 
@@ -578,7 +577,7 @@ fn post_json_offering(
 }
 
 /// `headers` are extra `(name, value)` pairs; the caller has already checked their values.
-pub(crate) fn post_json_with(
+fn post_json_with(
     path: &str,
     body: &serde_json::Value,
     headers: &[(&str, &str)],
@@ -600,24 +599,15 @@ pub(crate) fn delete_json(path: &str, body: &serde_json::Value) -> Result<String
 }
 
 pub(crate) fn get_json(path: &str) -> Result<String, String> {
-    let token = control_token()?;
     let language = active_tag();
-    let (host, origin) = (crate::host_port::host(), crate::host_port::origin());
-    let head = loopback_http::Head {
-        method: "GET",
-        target: path,
-        host: &host,
-        origin: &origin,
-        content_type: None,
-        content_length: None,
-        headers: &[
-            ("x-molis-work-control-token", token.as_str()),
-            ("accept-language", language.as_str()),
-        ],
-    };
     exchange_http(
-        &token,
-        &head,
+        &loopback_http::ShellCall {
+            method: "GET",
+            target: path,
+            content_type: None,
+            content_length: None,
+            headers: &[("accept-language", &language)],
+        },
         b"",
         Duration::from_millis(400),
         Duration::from_secs(10),
@@ -625,36 +615,25 @@ pub(crate) fn get_json(path: &str) -> Result<String, String> {
 }
 
 fn send_json(
-    method: &'static str,
+    method: &str,
     path: &str,
     body: &serde_json::Value,
     headers: &[(&str, &str)],
     total: Duration,
 ) -> Result<String, String> {
-    let token = control_token()?;
-    let language = active_tag();
     let encoded = body.to_string();
-    let key = idempotency_key();
-    let mut all = vec![
-        ("x-molis-work-control-token", token.as_str()),
-        ("x-molis-work-idempotency-key", key.as_str()),
-        // What the Host refuses with is read by the person here.
-        ("accept-language", language.as_str()),
-    ];
+    let language = active_tag();
+    // What the Host refuses with is read by the person here.
+    let mut all = vec![("accept-language", language.as_str())];
     all.extend_from_slice(headers);
-    let (host, origin) = (crate::host_port::host(), crate::host_port::origin());
-    let head = loopback_http::Head {
-        method,
-        target: path,
-        host: &host,
-        origin: &origin,
-        content_type: Some("application/json"),
-        content_length: Some(encoded.len() as u64),
-        headers: &all,
-    };
     exchange_http(
-        &token,
-        &head,
+        &loopback_http::ShellCall {
+            method,
+            target: path,
+            content_type: Some("application/json"),
+            content_length: Some(encoded.len() as u64),
+            headers: &all,
+        },
         encoded.as_bytes(),
         Duration::from_millis(800),
         total,
@@ -683,29 +662,30 @@ pub(crate) fn bad_response_message() -> String {
 }
 
 fn exchange_http(
-    token: &str,
-    head: &loopback_http::Head<'_>,
+    call: &loopback_http::ShellCall<'_>,
     body: &[u8],
     connect: Duration,
     total: Duration,
 ) -> Result<String, String> {
-    loopback_http::exchange(
-        crate::host_port::address(),
-        token,
-        head,
-        body,
-        connect,
-        total,
-        None,
-    )
-    .map_err(|failure| match failure {
-        loopback_http::Failure::Refused(message) => message,
-        loopback_http::Failure::Unreachable | loopback_http::Failure::Invalid => {
-            unreachable_message()
-        }
-        loopback_http::Failure::Incomplete | loopback_http::Failure::TooLarge => {
-            bad_response_message()
-        }
+    loopback_http::shell_call(call, |control, head| {
+        loopback_http::exchange(
+            crate::host_port::address(),
+            control,
+            head,
+            body,
+            connect,
+            total,
+            None,
+        )
+        .map_err(|failure| match failure {
+            loopback_http::Failure::Refused(message) => message,
+            loopback_http::Failure::Unreachable | loopback_http::Failure::Invalid => {
+                unreachable_message()
+            }
+            loopback_http::Failure::Incomplete | loopback_http::Failure::TooLarge => {
+                bad_response_message()
+            }
+        })
     })
     .and_then(http_payload)
 }
@@ -718,14 +698,6 @@ fn http_payload(response: loopback_http::Response) -> Result<String, String> {
             .unwrap_or_else(|| text(words::SHELF_COULDNT_ADD_ITEM_SHELF_PLEASE).into()));
     }
     Ok(payload)
-}
-
-pub(crate) fn idempotency_key() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|value| value.as_nanos())
-        .unwrap_or(0);
-    format!("shelf-wheel-{nanos}")
 }
 
 fn mime_for(filename: &str) -> &'static str {

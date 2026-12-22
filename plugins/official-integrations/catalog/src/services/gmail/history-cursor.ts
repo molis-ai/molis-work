@@ -70,7 +70,6 @@ export type GmailLiveCursor = {
 type GmailFullSyncReason =
   | "missing"
   | "fixture"
-  | "stale_history"
   | "scope_changed";
 
 type GmailCursorInvalidReason =
@@ -127,6 +126,8 @@ export type GmailHistoryPageDecision =
       messageIds: string[];
       /** Only consumed records (or the completely drained response) are covered. */
       candidateCursor: GmailLiveCursor;
+      /** The batch stopped at its limit with history left after the candidate cursor. */
+      more: boolean;
     }
   | {
       kind: "fail";
@@ -389,14 +390,6 @@ export function decideGmailSyncFromCursor(raw: unknown): GmailSyncEntryDecision 
   };
 }
 
-/**
- * Closed decision when the provider signals a stale/invalid startHistoryId
- * (typically HTTP 404 on history.list). Requires a complete full resync; no cursor advance.
- */
-export function decideGmailStaleHistoryRecovery(): GmailSyncEntryDecision {
-  return fullSync("stale_history");
-}
-
 /** A source range change requires one complete snapshot before history resumes. */
 export function decideGmailScopeChangeRecovery(): GmailSyncEntryDecision {
   return fullSync("scope_changed");
@@ -450,9 +443,9 @@ function collectGmailHistoryMessageIds(history: unknown): string[] {
 type HistoryMetadata = { at: string; scope?: GmailScope; accountEmail?: string };
 const unsafeHistoryPage = (): GmailHistoryPageDecision => ({ kind: "fail", reason: "unsafe_page", message: "Gmail history page cannot establish safe progress" });
 
-function historyBatch(state: GmailHistoryReduceState, metadata: HistoryMetadata, position?: GmailLiveCursor["position"]): GmailHistoryPageDecision {
+function historyBatch(state: GmailHistoryReduceState, metadata: HistoryMetadata, more: boolean, position?: GmailLiveCursor["position"]): GmailHistoryPageDecision {
   const built = buildGmailLiveCursor({ historyId: state.cursor.historyId, provenance: "history", ...metadata, position });
-  return built.ok ? { kind: "complete", messageIds: state.messageIds, candidateCursor: built.cursor }
+  return built.ok ? { kind: "complete", messageIds: state.messageIds, candidateCursor: built.cursor, more }
     : { kind: "fail", reason: "incomplete", message: built.message };
 }
 
@@ -471,7 +464,7 @@ function consumeHistoryRecords(state: GmailHistoryReduceState, history: unknown,
       const id = ids[index]!;
       if (seen.has(id)) continue;
       if (state.messageIds.length === GMAIL_DETAIL_FETCH_LIMIT) {
-        return historyBatch(state, metadata, index ? { historyId: record.id, offset: index } : undefined);
+        return historyBatch(state, metadata, true, index ? { historyId: record.id, offset: index } : undefined);
       }
       seen.add(id); state.messageIds.push(id);
     }
@@ -495,13 +488,13 @@ export function reduceGmailHistoryPage(
   if (batch) return batch;
   if (token != null && token !== "") {
     if (next.pagesSeen === GMAIL_HISTORY_PAGE_LIMIT || next.messageIds.length === GMAIL_DETAIL_FETCH_LIMIT) {
-      return next.cursor.position || next.cursor.historyId === state.startHistoryId ? unsafeHistoryPage() : historyBatch(next, metadata);
+      return next.cursor.position || next.cursor.historyId === state.startHistoryId ? unsafeHistoryPage() : historyBatch(next, metadata, true);
     }
     return { kind: "continue", nextPageToken: token, ...next };
   }
   if (next.cursor.position) return unsafeHistoryPage();
   next.cursor = { ...next.cursor, historyId: page.historyId };
-  return historyBatch(next, metadata);
+  return historyBatch(next, metadata, false);
 }
 
 export function initialGmailHistoryReduceState(cursor: GmailLiveCursor): GmailHistoryReduceState {

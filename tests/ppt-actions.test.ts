@@ -1360,3 +1360,52 @@ test("P2-10 PPT: leaveDeck surfaces save failure note when user cancels discard 
   assert.equal(note.hidden, true, "AbortError does not surface a save failure note");
   assert.equal(note.textContent, "");
 });
+
+test("PPT sends the space kept at the end of a deck or slide title once, not again with the next save", async t => {
+  const { FakeEl, doc, docRoot, root } = createPptDom();
+  const stop = new AbortController(), timers = new Map<number, () => void>(), posts: Array<Record<string, unknown>> = [];
+  t.after(() => stop.abort());
+  let nextTimer = 1, stored = {
+    id: "deck-space", project_id: "p", title: "季度", description: "", color_primary: "#2a6f97", color_background: "#fcfcfb", color_text: "#292a2e",
+    slides: [{ id: "s1", title: "封面", bullets: ["要点"], notes: "", order: 1 }], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z",
+  };
+  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  const molisWorkRequest = async (url: string, init?: { method?: string; body?: { title?: string; slides?: typeof stored.slides } }) => {
+    if (!new URL(url, "http://local").pathname.endsWith("/deck-space")) return { items: [stored], next_cursor: null, ai_available: true };
+    if (init?.method === "POST") {
+      posts.push(JSON.parse(JSON.stringify(init.body)));
+      stored = { ...stored, title: (init.body?.title ?? stored.title).trim(), slides: (init.body?.slides ?? stored.slides).map(slide => ({ ...stored.slides[0]!, ...slide, title: (slide.title ?? stored.slides[0]!.title).trim() })), version: stored.version + 1 };
+    }
+    return { presentation: stored };
+  };
+  const ctx = vm.createContext({
+    document: doc, window: new EventTarget(), Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
+    HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event, DOMException,
+    AbortController, AbortSignal, URL, crypto, Error, CSS: { escape: (v: string) => v },
+    setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; }, clearTimeout: (id: number) => { timers.delete(id); },
+    molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), console,
+  });
+  vm.runInContext(pageTextScript("zh", "ppt"), ctx);
+  (vm.runInContext(pageClientScript("ppt"), ctx) as (host: unknown) => void)({
+    root, pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path, onRefresh: () => () => {},
+    scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) }, actionAvailability: async () => ({ available: true }),
+  });
+  await settle();
+  docRoot.querySelector('[data-ppt-id="deck-space"]')!.dispatchEvent(new Event("click", { bubbles: true }));
+  await settle();
+  const type = async (selector: string, value: string) => {
+    const field = docRoot.querySelector(selector)!;
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    const due = [...timers.values()];
+    timers.clear();
+    for (const fn of due) fn();
+    await settle();
+  };
+  await type("[data-ppt-title]", "季度汇报 ");
+  await type("[data-ppt-slide-title]", "封面页 ");
+  assert.deepEqual([posts[0]!.title, posts[1]!.edited, docRoot.querySelector("[data-ppt-title]")!.value], ["季度汇报 ", ["s1"], "季度汇报 "]);
+  await type("[data-ppt-description]", "说明");
+  const { title, edited, slides, description } = posts.at(-1)!;
+  assert.deepEqual({ title, edited, slides, description }, { title: undefined, edited: [], slides: undefined, description: "说明" }, "a rename made elsewhere is not put back");
+});

@@ -224,16 +224,15 @@ test("RAC-1471: a refused discovery keeps the stdio server answering the next re
       output.destroy();
     });
 
-    // Write both requests first: the refusal must not stop the already queued ping from being answered.
+    // Write both requests first: the refusal must not keep the ping sent with it from being answered. Each reply is matched by its id.
     input.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) + "\n");
     input.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" }) + "\n");
-    const first = await readLine(reader, serving, signal);
-    assert.equal(first.id, 1, "the refused discovery answered first");
-    assert.equal(first.error?.code, -32603);
-    assert.equal(first.result, undefined);
-    const second = await readLine(reader, serving, signal);
-    assert.equal(second.id, 2);
-    assert.deepEqual(second.result, {});
+    const replies = [await readLine(reader, serving, signal), await readLine(reader, serving, signal)];
+    assert.deepEqual(replies.map(reply => reply.id).sort(), [1, 2], "each request has exactly one reply");
+    const refused = replies.find(reply => reply.id === 1)!, pinged = replies.find(reply => reply.id === 2)!;
+    assert.equal(refused.error?.code, -32603, "the discovery is refused");
+    assert.equal(refused.result, undefined);
+    assert.deepEqual(pinged.result, {});
     assert.equal(settled, false, "the process stayed open for the next request");
     assert.equal(input.writableEnded, false, "nothing closed the input on our behalf");
 

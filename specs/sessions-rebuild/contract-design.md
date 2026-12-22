@@ -354,7 +354,7 @@ SRB-13 的测试至少覆盖：中断后重扫行数不变、两个 `location_ke
 
 两个读取动作的受众写五种，是为了登记一次、各入口共用；实际能读什么由处理器按第 7.4 节收窄。
 
-恢复、发送、停止、交接的动作第 60 批再加，不在这里占位：只读与控制的授权分开（需求 §1.1、SRB-11），早加没有消费者。
+恢复、发送、停止、交接的动作由 115-6 加，见[控制设计](control-design.md)，不在这里占位：只读与控制的授权分开（需求 §1.1、SRB-11），早加没有消费者。
 
 ### 6.1 `sessions.list@1`
 
@@ -804,6 +804,8 @@ export interface MolisWorkRuntimeContextUnbindResult {
 存量：片 P-1 之前 `context_bind` 写下的行不是本人的 id，自动不算；终端面板写下的行 `bound_by` 是本人的 id，分不出来，算本人建的。用户 2026-11-09 定接受，不修存量：不加维护逻辑，不写合同变更登记。影响范围见第 12 节第 21 行。
 
 ### 8.2 归属怎样算
+
+> **2026-12-21 起收成 3 种**（[决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84) `R-18`，由 115-6 落地）。下表第 1 行是 `manual`，第 4 行是 `auto`，其余都是 `unfiled`：`candidates` 给候选，`left` 表示本人选了先不归，原项目被删的也回到这里等本人再归，`reported` 是工具自己报的项目，只在待归类里预选，本人点一下才归。匹配规则和先后不变。`basis`、`suggestion_accepted`、`derived_state` 和提示词版本锁已删除，缓存表改名为 `session_folders`、`session_filing_suggestions`。现行形状以 `packages/contracts/src/services/sessions.ts` 为准，下面的 9 种和 §8.3、§9.2 里的旧字段只作当时的记录。
 
 单条决定之外的归属是算出来的，不存第二份关系（需求 §1.3）。缓存在 `session_directories` 上，一个目录一行，带目录表摘要，摘要不符就重算，所以项目解除、删除后不会靠旧值继续生效。
 

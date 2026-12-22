@@ -330,7 +330,7 @@ function recordedConnection(state: RuntimeProjectConnection, update: (cache: Con
   return {
     get connection() { return state.connection; }, set connection(value) { state.connection = value; },
     get explicit() { return state.explicit; }, observe: context => state.observe(context),
-    clear: (clearRefresh = true) => { state.clear(clearRefresh); update({ kind: "clear", clearRefresh }); },
+    clear: (context, clearRefresh = true) => { state.clear(context, clearRefresh); update({ kind: "clear", clearRefresh }); },
     accept: (connection, context) => { state.accept(connection, context); update({ kind: "accept", connection }); },
   };
 }

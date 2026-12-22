@@ -74,8 +74,9 @@ function restoreWorkspaceLayout(
       (workspace.currentWorkItemId
         ? (workspace.readItemLayouts()[workspace.currentWorkItemId]?.state ?? null)
         : JSON.parse(localStorage.getItem(workspace.storageKey) || "null"));
-    if (!resetLayout && panes.isCurrent(stored)) {
-      workspace.state = ops.normalizeLayout(stored);
+    const saved = resetLayout ? null : panes.readSaved(stored);
+    if (saved) {
+      workspace.state = ops.normalizeLayout(saved);
     } else if (stored || resetLayout) {
       workspace.state = ops.create();
       workspace.tabHistory.clear();

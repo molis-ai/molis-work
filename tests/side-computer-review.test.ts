@@ -32,7 +32,7 @@ test("a computer review asks once per request, keeps rejection first and withdra
       }],
     }),
   });
-  const panel = bindComputerReviews({ state: () => ({ control: { mode, work_id: "task" } }), visible: () => true, routePrefix: "", approval });
+  const panel = bindComputerReviews({ state: () => ({ control: { mode, session_id: "task" } }), visible: () => true, routePrefix: "", approval });
   const actions = () => [...approval.innerHTML.matchAll(/data-computer-review="([^"]+)"/g)].map(match => match[1]);
   panel.follow();
   await setImmediate();

@@ -12,7 +12,7 @@ export { browserAddress, loadFailureProblem, safeFilename, shortcutCommands } fr
 export type { BrowserListener, BrowserPage } from "./browser-page.js";
 import { CdpConnection, type CdpParams } from "./cdp.js";
 import { locateBrowser, type LocatedBrowser } from "./locate.js";
-import { trackHostChildEndpoint } from "@molis-ai/molis-work-host-base";
+import { hostLog, trackHostChildEndpoint } from "@molis-ai/molis-work-host-base";
 
 /**
  * The side panel's browser (specs/archive/side-panel D03/D04): one Chrome-family process per Home, started on first use with
@@ -70,6 +70,18 @@ export class BrowserHost {
   get uploadsRoot(): string { return this.uploadDir; }
   downloadPath(guid: string): string { return path.join(this.downloadDir, guid); }
 
+  /** Removes one staged copy: a folder directly in `uploadsRoot`. Any other path, such as a file the Assistant uploads from its own folder, is not ours to remove. */
+  removeUpload(directory: string): void {
+    if (path.dirname(directory) === this.uploadDir) removeOwnEntries(this.uploadDir, [path.basename(directory)]);
+  }
+
+  /** What an earlier browser left. Its pages are gone and with them every use of an upload; a download is opened only through the page that made it. */
+  private clearLeftoverFiles(): void {
+    removeOwnEntries(this.uploadDir, fs.readdirSync(this.uploadDir));
+    removeOwnEntries(this.downloadDir, fs.readdirSync(this.downloadDir)
+      .filter(guid => ![...this.pages.values()].some(page => page.download(guid)?.state === "completed")));
+  }
+
   /** The running browser, started if needed. Failures become the page's structured problem. */
   async browser(): Promise<Running> {
     // A replacement must not take the profile while the old process is still exiting.
@@ -121,6 +133,7 @@ export class BrowserHost {
     this.engine = located.name;
     for (const dir of [this.profile, this.downloadDir, this.uploadDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     await this.stopLeftover();
+    this.clearLeftoverFiles();
     const child = spawn(located.path, [
       `--user-data-dir=${this.profile}`,
       "--remote-debugging-port=0",
@@ -261,6 +274,15 @@ export class BrowserHost {
     const info = params.targetInfo as { targetId: string; url: string; title: string; type: string } | undefined;
     if (!info || info.type !== "page") return;
     for (const page of this.pages.values()) if (page.owns(info.targetId)) apply(page, info);
+  }
+}
+
+/** Removes entries of one of the browser's own temporary directories. A link in it goes, never what it points to; a directory that is itself a link is left alone. */
+function removeOwnEntries(directory: string, names: readonly string[]): void {
+  if (!fs.lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return;
+  for (const name of names) {
+    try { fs.rmSync(path.join(directory, name), { recursive: true, force: true }); }
+    catch (error) { hostLog.warn("browser", "temporary_file_not_removed", error); }
   }
 }
 

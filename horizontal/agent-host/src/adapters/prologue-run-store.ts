@@ -3,7 +3,7 @@ import { submittedOpening } from "./prologue-session-index.js";
 import { isTerminalAgentPhase, type AgentRunView, freezeAgentRunView, type AgentCommandOutputRef, type AgentRunRef, type AgentSessionView, type AgentCommandOutput, type AgentWriteCheckNote } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { type PrologueControlPort, type PrologueRestoredSession, type PrologueRuntimePort, type PrologueAdapterPorts, type PrologueModelConfiguration, type PrologueRunPort, type PrologueRunTiming, readResource, sameRef, type CommandEvent } from "./prologue-node-kit.js";
-import { noteResultIds, sanitizeInternalIds } from "./internal-ids.js";
+import { sanitizeInternalIds, savedRunIds } from "./internal-ids.js";
 import { applyRunEvent, runStreamState, ACTIVITY_PREVIEW_CHARS, POST_TERMINAL_EVENTS, prologuePhaseOf, withRunFacts, type PrologueEvent, type PrologueStreamState } from "./prologue-stream.js";
 import type { PrologueMemoryUsage } from "./prologue-memory-values.js";
 import type { PrologueApprovalBridge } from "./prologue-approvals.js";
@@ -40,13 +40,11 @@ function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: Pr
 /** One interpretation of persisted progress for both the directory and full history. */
 export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number], readCall?: Parameters<typeof closeInterruptedPrologueStream>[1], actions = false) {
   const state = runStreamState(saved.frozen.model_context?.prompt_includes_cache ?? false, saved, saved.frozen);
-  const ids = actions ? new Set<string>() : undefined;
   state.turns.push({ turn_id: "user-1", kind: "user", text: saved.task, at: saved.started_at, sequence: 0 });
   const isSubmitted = submittedOpening(saved.task_opening ?? saved.task);
   let endedAt: string | null = null;
   for (const event of saved.events ?? []) {
     if (isSubmitted(event)) continue;
-    if (ids) noteResultIds(ids, event as { type: string; [key: string]: unknown });
     const atMs = (event as { atMs?: unknown }).atMs;
     const at = typeof atMs === "number" && Number.isFinite(atMs) ? new Date(atMs).toISOString() : null;
     applyRunEvent(state, event, at, readCall);
@@ -87,7 +85,8 @@ export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number
       state.stop_category = "outcome-unknown";
     }
   }
-  if (ids) {
+  if (actions) {
+    const ids = savedRunIds(saved.events ?? [], saved.tool_refusals);
     for (const turn of state.turns) {
       if (turn.kind === "assistant" && turn.text) turn.text = sanitizeInternalIds(turn.text, ids, saved.task).text;
     }

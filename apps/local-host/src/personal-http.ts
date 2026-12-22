@@ -91,7 +91,7 @@ export function createPersonalAccountProtocol(current: () => InstallationLogin |
       };
       const run: AccountHostBinding["run"] = async (origin, signal, operation) => {
         check(); if (origin !== login.auth.config.productOrigin) throw accountErrors.forbidden("Account product origin mismatch", { key: "common.error.forbidden" });
-        const control: AccountCallControl = { signal, assertCurrent: () => { check(); if (signal.aborted) throw accountErrors.cancelled("Installation login cancelled", { key: "common.error.cancelled" }); } };
+        const control: AccountCallControl = { signal, authority: check, assertCurrent: () => { check(); if (signal.aborted) throw accountErrors.cancelled("Installation login cancelled", { key: "common.error.cancelled" }); } };
         try { const result = await operation(login.auth.sessions, control); control.assertCurrent(); return result; }
         catch (error) { if (error instanceof Error && "code" in error && error.code === "account.forbidden") throw error; control.assertCurrent(); throw error; }
       };

@@ -39,6 +39,7 @@ const SERVICE_STATE = {
 const START_REFUSAL: Record<string, string> = {
   "plugin.integration_declaration_conflict": "workbench.settings-plugins.integration-id-taken",
   "plugin.declaration_invalid": "workbench.settings-plugins.invalid-declaration",
+  "plugin.capability_missing": "workbench.plugin-runtime.error.dependency-unavailable",
 };
 const formatPluginDay = (iso: string) => (iso ? globalThis.format.date(String(iso), "date") : "");
 const isServiceOnly = (plugin: Plugin) => plugin.manifest_available && plugin.has_views === false;

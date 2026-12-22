@@ -111,6 +111,25 @@ test("超出步数预算时退成整删整增，但一行都不丢", () => {
   assert.equal(sides.after, after);
 });
 
+test("长文本里零散改了几千行，仍逐行对齐，只列改动的行", () => {
+  const before = Array.from({ length: 20_000 }, (_, index) => `L${index}`);
+  const after = before.map((line, index) => index % 5 === 2 ? `new ${line}` : line);
+  const diff = compareTexts(before.join("\n"), after.join("\n"));
+  assert.equal(diff.coarse, false);
+  assert.equal(diff.ops.filter(op => op.kind === "equal").length, 16_000);
+  assert.deepEqual(reconstructSides(diff.ops), { before: before.join("\n"), after: after.join("\n") });
+});
+
+test("重复行和挪动的行也按最少改动对齐，两侧原文都能还原", () => {
+  const repeated = compareTexts("a\n\nb\n\nc\n", "b\n\nc\n\na\n");
+  assert.equal(repeated.ops.filter(op => op.kind === "equal").length, 3);
+  assert.deepEqual(reconstructSides(repeated.ops), { before: "a\n\nb\n\nc\n", after: "b\n\nc\n\na\n" });
+  // The two sides give the same number of changes whichever is the longer one.
+  for (const [before, after] of [["x\na\nb\nc\nd\n", "b\nd\n"], ["b\nd\n", "x\na\nb\nc\nd\n"]] as const) {
+    assert.deepEqual(compareTexts(before, after).ops.filter(op => op.kind === "equal").map(op => op.line.text), ["b", "d"]);
+  }
+});
+
 test("一段连续改动按整段对齐，而不是逐条配对", () => {
   const rows = compareTexts("A\nB\nZ\n", "C\nD\nZ\n").ops.map(textDiffRow);
   const pairs = alignSplitRows(rows);

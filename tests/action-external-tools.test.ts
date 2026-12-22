@@ -14,7 +14,7 @@ import { withPageText } from "./fixtures/page-text.js";
 const ROOT = join(import.meta.dirname, "..");
 const REGISTER_FILE = "packages/contracts/src/platform/external-tools.ts";
 const tools: readonly ExternalToolEntry[] = EXTERNAL_TOOLS;
-const CAPABILITIES: readonly ExternalSessionCapability[] = ["discover", "list", "read", "search", "resume", "send", "stop", "export"];
+const CAPABILITIES: readonly ExternalSessionCapability[] = ["discover", "list", "read", "search", "running", "resume", "send", "stop", "export"];
 const accesses = (tool: ExternalToolEntry): ExternalToolAccess[] => CAPABILITIES.map(capability => tool.sessions[capability]);
 
 const DERIVED_ID_TYPES = new Set(["CharacterImportRuntimeId", "SupportedRuntimeId", "TerminalRuntime", "ExternalToolId"]);

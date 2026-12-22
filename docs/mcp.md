@@ -8,7 +8,7 @@ Runtime 经 MCP 连接 Molis Work 的项目。Runtime 消费 `molis_work_v1_cont
 
 Runtime 宿主只在自己能保证稳定性的情况下提供 Session ID；它不是 Git 地址、目录名、仓库结构或模型从对话中推断的字符串。Molis Work 支持任意 MCP Runtime 在每次 `tools/call` 的 `_meta.threadId`、`_meta.sessionId` 或 `_meta["molis-work/sessionId"]` 中提供 Session ID，也支持 Claude Code 等 adapter 的稳定环境信号；普通工具参数不会被当成宿主身份。同一个长驻 MCP 进程收到不同 Session ID 时会清掉前一个 Session 的连接。没有 Session ID 时，Molis Work 仍可把 canonical workspace 用于查找历史候选，但绝不把目录或 MCP 进程伪装成 Session。一个 workspace 可关联多个 `project_id`；普通选择不自动设默认。
 
-安装本身不会写入 Runtime 配置。Codex 和 Claude Code 应由用户在接入预览中确认后使用稳定 launcher；其他 Runtime host 可以显式提供同一组环境值：
+安装本身不会写入 Runtime 配置。目前能接入的是 Codex、Claude Code、OpenCode、Pi Agent 和 Grok Build：在「设置 › AI 与执行工具」预览并确认后，Molis Work 为它生成独立凭据，并把下面这组启动配置写进它的 MCP 设置。其他客户端还没有接入入口，手写同样的配置没有凭据，只能看到连接工具，读不到任何项目动作。接入后，还要在「能力 › 对外接入」打开允许它使用的空间。
 
 ```bash
 MOLIS_WORK_HOME="$HOME/.molis-work" \

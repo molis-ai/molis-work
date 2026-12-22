@@ -165,6 +165,8 @@ export function createWebStorageResources(options: {
   periodic: PeriodicTasks;
   webViewCache: MolisWorkWebViewCache;
   listening(): ReturnType<Server["address"]>;
+  /** `computerRoundStop`. */
+  endComputerRound(sessionId: string): Promise<void>;
   resources: Array<readonly [string, () => unknown]>;
 }) {
   const { home, localHost, withCatalog, fixture, periodic, webViewCache, resources } = options;
@@ -192,7 +194,7 @@ export function createWebStorageResources(options: {
   const browserHost = lazyBrowserHost(home, options.listening);
   resources.push(["browser", () => browserHost.current()?.close()]);
   const sites = new BrowserSiteDecisions(home), drivers = new Map<string, HostSurfaceDriver>();
-  const computer = installComputerDesk(localHost, home, periodic, homeShelf(localHost));
+  const computer = installComputerDesk(localHost, home, periodic, homeShelf(localHost), options.endComputerRound);
   resources.push(["computer", () => computer.close()]);
   const projectExists = async (id: string) => Boolean(fixture && id === fixture.projectId)
     || await withCatalog({ homeDirectory: home }, catalog => projectOrNull(catalog, id) !== null);

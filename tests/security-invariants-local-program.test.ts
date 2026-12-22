@@ -15,6 +15,11 @@ import { ensureTool } from "@molis-ai/molis-work-service-code-intelligence/testi
 const posix = { skip: process.platform === "win32" ? "process groups are POSIX" : false, timeout: 30_000 };
 const env = { PATH: "/usr/bin:/bin" };
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+/** Linux lists an ended orphan until init collects it, so a process the Host stopped may still be there for a moment. */
+async function gone(pid: number): Promise<boolean> {
+  for (const deadline = Date.now() + 5_000; alive(pid); await new Promise(resolve => setTimeout(resolve, 20))) if (Date.now() > deadline) return false;
+  return true;
+}
 
 /** A program that starts a grandchild, which ignores a hang-up and holds the output, writes its pid and waits for it. */
 async function nested(t: TestContext) {
@@ -41,7 +46,7 @@ test("C-09 a cancelled run ends what the program started and is answered at once
   stop.abort();
   await assert.rejects(run, (error: unknown) => error instanceof ProgramStopped && error.reason === "cancelled");
   assert.ok(Date.now() - from < 5_000, "the grandchild holding the output does not keep the Host waiting");
-  assert.equal(alive(pid), false);
+  assert.ok(await gone(pid));
 });
 
 test("C-09 cancelling a version-control run ends what git started", posix, async t => {
@@ -51,7 +56,7 @@ test("C-09 cancelling a version-control run ends what git started", posix, async
   stop.abort();
   await assert.rejects(run, { code: "vcs.cancelled" });
   assert.ok(Date.now() - from < 5_000);
-  assert.equal(alive(pid), false);
+  assert.ok(await gone(pid));
 });
 
 test("a program that ignores SIGTERM is killed after its grace, with what it started", posix, async t => {
@@ -59,8 +64,7 @@ test("a program that ignores SIGTERM is killed after its grace, with what it sta
   const child = spawn("/bin/sh", ["-c", `trap '' TERM; ${n.script}; wait`], { ...OWN_PROCESS_GROUP, cwd: n.dir, env, stdio: "ignore" });
   const pid = await n.started();
   await endProgram(child, 300);
-  await new Promise(resolve => setTimeout(resolve, 100));
-  assert.deepEqual([alive(child.pid!), alive(pid)], [false, false]);
+  assert.deepEqual([await gone(child.pid!), await gone(pid)], [true, true]);
 });
 
 test("a run that ends by itself keeps its answer, its exit code and its input; one byte past the limit stops it", posix, async () => {
@@ -76,8 +80,7 @@ test("C-09 a language server that will not leave is ended with its helpers", pos
   const child = spawn("/bin/sh", ["-c", n.script], { ...OWN_PROCESS_GROUP, cwd: n.dir, env, stdio: ["pipe", "pipe", "pipe"] });
   const client = connectLanguageServer(child), pid = await n.started();
   await client.close();
-  await new Promise(resolve => setTimeout(resolve, 100));
-  assert.equal(alive(pid), false);
+  assert.ok(await gone(pid));
 });
 
 test("C-09 stopping a tool install ends npm's own workers", posix, async t => {
@@ -87,8 +90,8 @@ test("C-09 stopping a tool install ends npm's own workers", posix, async t => {
   const install = ensureTool({ package: "fake-lsp", version: "1.2.3", bin: "fake-lsp" },
     { findProgram: name => name === "npm" ? npm : null, toolsRoot: join(n.dir, "tools"), allow: () => true, signal: stop.signal });
   const pid = await n.started();
-  stop.abort(new Error("stopped by the person"));
-  await assert.rejects(install);
-  await new Promise(resolve => setTimeout(resolve, 100));
-  assert.equal(alive(pid), false);
+  const stopped = new Error("stopped by the person");
+  stop.abort(stopped);
+  await assert.rejects(install, error => error === stopped);
+  assert.ok(await gone(pid));
 });

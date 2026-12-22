@@ -157,6 +157,17 @@ test("118-2 roles: a scene makes the role it describes, uses the same one when i
   assert.equal((await roles()).members.length, 2, "the person's own version stays");
 });
 
+test("118-2 the person's own layer: a role goes to the person, and nothing that needs a space is opened", async t => {
+  const { user } = await hostWithProject(t);
+  const mine = await adopt(user, scene({ editor: role("只写结论。"), pages: plugin(pages) }, { editor: "personal" }), "personal", { kind: "personal" });
+  assert.deepEqual(mine.decisions, { editor: "create", pages: "scope_mismatch" });
+  assert.equal(states(mine.applied.steps).editor, "created");
+  const { originals, members } = await user.invoke(characterRoleActions.list, {});
+  assert.deepEqual([originals.map(item => item.title), members.length], [["编辑"], 0]);
+  assert.equal(states((await user.invoke(a.revert, { adoption_id: mine.applied.adoption_id, request_id: "undo-personal" })).undo.steps).editor, "restored");
+  assert.equal((await user.invoke(characterRoleActions.list, {})).originals.length, 0);
+});
+
 test("118-2 connections: a missing account is named and never made, and the rest of the scene goes on", async t => {
   const { user } = await hostWithProject(t);
   const result = await adopt(user, scene({ calendar: { kind: "connection", category: "calendar", purpose: { literal: "查空闲" } }, pages: plugin(pages) }), "connection");
@@ -170,12 +181,13 @@ test("118-2 connections: a missing account is named and never made, and the rest
 const OUTLINE = "notes.outline.v1", NOTES = "9b0f3c1e-52a4-4d0b-8c55-0c6a1f7e2d11";
 function notesOwner() {
   const items = new Map<string, { body: unknown; revision: number; origin: ContentAdoptionInput["blueprint"] | null }>(), receipts = new Map<string, ContentAdoptionResult>();
-  const state = { open: true, loseAnswer: false, undoable: true, writes: 0 };
+  const state = { open: true, loseAnswer: false, broken: false, undoable: true, writes: 0 };
   const exact = (capability_id: string) => ({ capability_id, provider_id: "notes" });
   const owner = (): ContentOwner => ({ title: { literal: "提纲" }, schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, ...(!state.open && { unavailable: "owner_disabled" as const }),
     binding: { provider_id: "notes", project_scoped: true, install_id: "i", generation: "g", text_owner: NOTES, adopt: exact("notes.adopt"), read: exact("notes.read"), ...(state.undoable && { revert: exact("notes.revert") }) } });
   const current = (id: string) => { const item = items.get(id); return item ? { state: "present" as const, value: item.body as never, revision: item.revision, origin: item.origin } : { state: "missing" as const }; };
   const answer = (action: string, input: unknown): unknown => {
+    if (state.broken) throw new Error("the plugin crashed");
     if (action === "notes.adopt") {
       const { request_id, body, blueprint } = input as ContentAdoptionInput;
       const known = receipts.get(request_id);
@@ -247,6 +259,12 @@ test("118-2 content: a lost answer is settled by the same request, a changed ite
   notes.items.get("note-2")!.revision = 7;
   assert.deepEqual(states((await user.invoke(a.revert, { adoption_id: mine.applied.adoption_id, request_id: "undo-mine" })).undo.steps), { outline: "revision_changed" });
   assert.ok(notes.items.has("note-2"));
+  notes.state.broken = true;
+  const read = await user.invoke(a.read, { adoption_id: mine.applied.adoption_id });
+  assert.ok(read.apply_steps[0]?.state === "applied" && read.apply_steps[0].current === "owner_unavailable", "a crashed owner is named, and the record still reads");
+  const crashed = await adopt(user, scene({ outline: outline("四"), notes: plugin(NOTES) }), "crashed");
+  assert.deepEqual([crashed.decisions.outline, crashed.decisions.notes], ["owner_unavailable", "create"], "the rest of the scene goes on");
+  notes.state.broken = false;
   notes.state.undoable = false;
   const fixed = await adopt(user, scene({ outline: outline("三") }), "fixed");
   assert.deepEqual(states((await user.invoke(a.revert, { adoption_id: fixed.applied.adoption_id, request_id: "undo-fixed" })).undo.steps), { outline: "no_revert" });

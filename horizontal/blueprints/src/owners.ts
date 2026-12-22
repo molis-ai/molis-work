@@ -283,7 +283,7 @@ export function roleOwner({ access, unmade, origin }: PartScope): PartOwner<Role
 type ContentNow = Extract<ContentAdoptionCurrent, { state: "present" | "missing" }>;
 
 /** Content goes to whichever installed owner declares its type (`adopts`); the platform holds no adoption code for any plugin. */
-export function contentOwner({ access, origin, opening, choices }: PartScope): PartOwner<ContentPlan, ContentNow> {
+export function contentOwner({ access, origin, opening, choices }: PartScope, assertCurrent: () => void): PartOwner<ContentPlan, ContentNow> {
   const live = ({ owner, type }: ContentPlan) => access.contentOwners(type).find(({ binding }) => binding.provider_id === owner.provider_id && binding.project_scoped === owner.project_scoped);
   const call = <Input, Output>(reference: ExactActionReference, input: Input) => access.invoke(reference as unknown as ActionDefinition<Input, Output> & { provider_id: string }, input);
   const read = async (owner: ContentBinding, queries: ContentAdoptionReadInput["queries"]) => {
@@ -291,9 +291,13 @@ export function contentOwner({ access, origin, opening, choices }: PartScope): P
     if (results.length !== queries.length) throw blueprintsErrors.dependency_unmet("A content owner answered some of the reads only", { key: "workbench.blueprints.error.owner-unavailable" });
     return results;
   };
+  /** An owner is a plugin's own code: one that fails or answers badly holds up its own part, never the rest of the scene. */
+  const answered = async <Value>(asked: Promise<Value>): Promise<Value | undefined> => {
+    try { return await asked; } catch { assertCurrent(); return undefined; }
+  };
   const now = async (plan: ContentPlan): Promise<ContentNow | undefined> => {
     if (!plan.subject) return undefined;
-    const [result] = await read(plan.owner, [{ by: "subject", subject: plan.subject }]);
+    const [result] = await answered(read(plan.owner, [{ by: "subject", subject: plan.subject }])) ?? [];
     return result?.kind === "subject" && result.current.state !== "unavailable" ? result.current : undefined;
   };
   return {
@@ -310,8 +314,9 @@ export function contentOwner({ access, origin, opening, choices }: PartScope): P
       // It answers once this adoption has opened the plugin.
       if (unavailable) return { decision: "create", title, candidates: [candidate(binding.adopt, MISSING)] };
       const plan = { kind: "content", type, body, owner: binding, origin: origin(part_id) } as const;
-      const [found] = await read(binding, [{ by: "proposal", type, blueprint: plan.origin, body }]);
-      const match = found?.kind === "proposal" ? found.candidates.find(({ current }) => current.state === "present" && same(current.value, body)) : undefined;
+      const [found] = await answered(read(binding, [{ by: "proposal", type, blueprint: plan.origin, body }])) ?? [];
+      if (!found) return { decision: "skip", title, reason: "owner_unavailable" };
+      const match = found.kind === "proposal" ? found.candidates.find(({ current }) => current.state === "present" && same(current.value, body)) : undefined;
       if (match?.current.state !== "present") return { decision: "create", title, candidates: [candidate(binding.adopt, MISSING)], plan: { ...plan, selection: { kind: "create" } } };
       return { decision: "reuse", title, candidates: [candidate(binding.adopt, match.current, match.subject)],
         plan: { ...plan, subject: match.subject, selection: { kind: "reuse", subject: match.subject, expected_revision: match.current.revision } } };

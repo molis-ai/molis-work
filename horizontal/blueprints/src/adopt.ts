@@ -32,7 +32,8 @@ async function beforeWrite(caller: Guard): Promise<void> {
 
 /** The one table of owners: a kind of part is planned, written, read back and undone by its entry, and by nothing else. */
 const OWNERS: { readonly [K in Kind]: (scope: PartScope, caller: Guard) => unknown } = {
-  plugin: pluginOwner, connection: connectionOwner, skill: skillOwner, role: roleOwner, content: contentOwner,
+  plugin: pluginOwner, connection: connectionOwner, skill: skillOwner, role: roleOwner,
+  content: (scope, caller) => contentOwner(scope, () => assertCurrent(caller)),
   setting: (scope, caller) => settingOwner(scope, () => assertCurrent(caller)),
 };
 /** A step's plan was made by the same entry, so each owner only ever sees its own plans. */
@@ -208,7 +209,9 @@ export class AdoptionExecution {
     const save = (step: StepRecord, next: BlueprintApplyStep, status?: PendingOwnerStatus) => this.change(caller, record, step, next, "apply", status);
     await owner.begin?.(steps);
     const wanted = (step: StepRecord) => selected.has(step.part_id) && run.part(step).decision !== "skip";
-    const unplanned = steps.filter(step => !settled(step) && !step.plan && wanted(step));
+    // Only a plan the person reviewed, or one already being written, is kept; anything else is planned on what is there now.
+    const stale = (step: StepRecord) => !step.plan || !owner.reviewed && step.apply.state !== "pending_verification";
+    const unplanned = steps.filter(step => !settled(step) && stale(step) && wanted(step));
     const planned = unplanned.length ? await owner.plan(unplanned.map(run.part)) : new Map<string, PlannedPart>();
     const check: { step: StepRecord; plan: StepPlan; done?: OwnerWrite }[] = [];
     for (const step of steps) {
@@ -218,7 +221,8 @@ export class AdoptionExecution {
       if (!selected.has(part_id)) { await save(step, { part_id, state: "skipped", reason: "not_selected" }); continue; }
       if (part.decision === "skip") { await save(step, { part_id, state: "skipped", reason: part.reason }); continue; }
       if (now.decision === "skip") { await save(step, { part_id, state: "skipped", reason: now.reason }); continue; }
-      const plan = step.plan ??= planned.get(part_id)?.plan ?? null;
+      if (planned.has(part_id)) step.plan = planned.get(part_id)!.plan ?? null;
+      const { plan } = step;
       if (!plan) {
         // Nothing to write: an account is there or it is not, or several owners would take the content and the person has not picked one.
         await save(step, now.decision === "reuse" ? { part_id, state: "applied", outcome: "reused" }

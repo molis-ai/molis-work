@@ -550,7 +550,9 @@ type Ask = (home: string, input: Parameters<ContextualEvaluate>[0]) => ReturnTyp
 const askDefaultModel: Ask = async (home, { state, questions, signal, recordUse }) => {
   let model: string | undefined;
   const asked = Object.fromEntries(Object.entries(questions).map(([name, { instructions, criteria }]) =>
-    [name, { instructions, options: name === "next" ? { ...criteria, [UNSURE_KEY]: UNSURE_OPTION.body } : criteria }]));
+    [name, { instructions, options: name === "next" ? { ...criteria, [UNSURE_KEY]: UNSURE_OPTION.body } : criteria,
+      // Only the entry's slot hangs on it: an answer without it still ranks the actions.
+      ...(name === "place" ? { optional: true as const } : {}) }]));
   const result = await hostJudgment(home)({ questions: asked, material: state, signal,
     beforeDispatch: modelDispatch(() => signal.throwIfAborted(), recordUse), onReceipt: receipt => { model = receipt.configuredModel; } });
   if (!result.answers) throw new ActionError("actions.output_invalid", `Judgment answer not usable: ${result.kept}`, { text_key: "common.error.unavailable" });

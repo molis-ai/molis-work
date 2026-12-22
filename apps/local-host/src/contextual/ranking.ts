@@ -245,7 +245,9 @@ export type JudgmentQuestions = Readonly<Record<"next" | "surface", JudgmentQues
 
 /** The creation entries a judgment chooses between for these words; none when there is nothing to choose or the words are not for putting anywhere. */
 export function placesToJudge(candidates: readonly ContextualCandidate[], focus?: SurfaceFocus): ContextualCandidate[] {
-  const entries = focus && takesPlace(focus) ? judgedCandidates(candidates, focus).filter(isPlace) : [];
+  // With somewhere on the left to put them, that leads and the row has no entry to fill.
+  const beside = candidates.some(candidate => candidate.available && candidate.origin === "attach");
+  const entries = focus && takesPlace(focus) && !beside ? judgedCandidates(candidates, focus).filter(isPlace) : [];
   return entries.length > 1 ? entries : [];
 }
 
@@ -279,7 +281,8 @@ export function readContextualJudgment(body: unknown, candidates: readonly Conte
   const keys = new Set(candidates.filter(candidate => candidate.available).map(candidate => candidate.key));
   const intents = new Set<string>(INTENT_ORDER);
   const next = record(answers.next), intent = record(answers.intent), surface = record(answers.surface);
-  const place = candidates.find(candidate => candidate.available && isPlace(candidate) && candidate.key === record(answers.place).choice)?.key;
+  const places = new Set([UNSURE_KEY, ...candidates.filter(candidate => candidate.available && isPlace(candidate)).map(candidate => candidate.key)]);
+  const fits = Object.entries(probabilities(record(answers.place), places)).sort((a, b) => b[1] - a[1])[0]?.[0], place = fits === UNSURE_KEY ? undefined : fits;
   const form = typeof surface.choice === "string" && (ASSISTANT_FORMS as readonly string[]).includes(surface.choice) ? surface.choice as AssistantForm : "none";
   const nextProbabilities = probabilities(next, keys);
   if (!Object.keys(nextProbabilities).length && next.choice !== UNSURE_KEY) return null;
@@ -408,7 +411,7 @@ export function planContextualLayout(input: PlanInput): ContextualLayoutPlan {
   }
   // The row before this one may still be on screen (the pointer rests on it): what it holds can be chosen until it goes.
   const listed = input.candidates.filter(candidate => !isDestination(candidate) || primary.includes(candidate.key) || shown.includes(candidate.key) || (passage && candidate.always_card));
-  return { context_id: input.focus.context_id, basis: judged ? "judgment" : "rules", primary, emphasis, more, assistant, candidates: listed };
+  return { context_id: input.focus.context_id, basis: judged || (place && primary.includes(place)) ? "judgment" : "rules", primary, emphasis, more, assistant, candidates: listed };
 }
 
 /** Digest of what was sent, kept in receipts instead of the text itself. */

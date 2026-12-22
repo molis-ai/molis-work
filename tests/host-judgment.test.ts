@@ -64,6 +64,13 @@ test("decision 70: an answer that does not pick a listed key for every question 
   assert.deepEqual(await cut.judge({ questions: QUESTIONS, material: MATERIAL }), { answers: null, kept: "truncated", reply: '{"keep":"ye' });
 });
 
+test("119-2: an optional question left unanswered does not cost the others their answers", async t => {
+  const { judge, sent } = await judgeWith(t, () => ({ value: '{"keep":"yes"}', structured: { keep: "yes" } }));
+  assert.deepEqual(await judge({ questions: { ...QUESTIONS, urgency: { ...QUESTIONS.urgency, optional: true } }, material: MATERIAL }), { answers: { keep: "yes" } });
+  assert.deepEqual((sent[0]!.structured?.schema as { required: string[] }).required, ["keep"]);
+  assert.deepEqual(JSON.parse(sent[0]!.prompt.slice(0, sent[0]!.prompt.indexOf(UNTRUSTED_MATERIALS_NOTICE))), { questions: QUESTIONS }, "how the answer is checked is not part of what the model reads");
+});
+
 test("decision 91: a material too long for the window is sent whole, to be read on demand", async t => {
   const long = `${"会议纪要第一段。".repeat(80_000)}最后一句。`;
   const { judge, sent } = await judgeWith(t, () => ({ value: '{"keep":"no","urgency":"0"}', structured: { keep: "no", urgency: "0" } }));

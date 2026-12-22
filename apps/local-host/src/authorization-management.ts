@@ -358,7 +358,7 @@ const door = webEntryDoor<AuthorizationManagementPorts>("agent:authorizations");
 const action = agentAuthorizationActions;
 const canManage = (ports: AuthorizationManagementPorts, id: string | null) => id === null || ports.projects.has(id);
 /** Owners whose rows already name who holds them; the others' actor is a plugin or provider id the page shows by its title. */
-const SELF_NAMED: ReadonlySet<AuthorizationOwner> = new Set(["desktop-app", "browser", "mcp-client", "assistant-policy", "uninstalled-plugin", "unsandboxed-commands"]);
+const SELF_NAMED: ReadonlySet<AuthorizationOwner> = new Set(["desktop-app", "browser", "mcp-client", "assistant-policy", "uninstalled-plugin", "unsandboxed-commands", "voice-transcription"]);
 
 const personSource = (grant: PermissionGrantRecord) => ({
   kind: "person" as const,
@@ -416,6 +416,17 @@ function unsandboxedCommandsAuthorization(grant: PermissionGrantRecord): Authori
   };
 }
 
+/** The transcription service the person's dictation goes to (S-voice-input): the service by its name, and the address as its scope. */
+function voiceTranscriptionAuthorization(grant: PermissionGrantRecord): AuthorizationEntry {
+  const { name, origin } = grant.coverage ?? {};
+  return {
+    owner: "voice-transcription", id: grant.grantId, expected: grant.grantId, project_id: null, title: typeof name === "string" ? name : grant.capability, actor: grant.subjectKey,
+    scope: typeof origin === "string" ? [origin] : [], mode: "automatic", lifetime: "ongoing", expires_at: null, status: "active", source: personSource(grant),
+    recent_use_at: null, changes: ["revoke"],
+  };
+}
+
+const voiceQuery = { scopeKey: "home" as const, capabilityPrefix: capability.voiceTranscription, effect: "allow" as const };
 const unsandboxedQuery = { scopeKey: "home" as const, capabilityPrefix: capability.commandsWithoutSandbox, effect: "allow" as const };
 
 function clientNames(ports: AuthorizationManagementPorts, grants: readonly PermissionGrantRecord[]) {
@@ -513,6 +524,9 @@ async function listAuthorizations(ports: AuthorizationManagementPorts, filter: A
     "unsandboxed-commands": async () => service
       ? (await service.listGrants(caller, unsandboxedQuery)).items.filter(row => row.capability === capability.commandsWithoutSandbox).map(unsandboxedCommandsAuthorization)
       : [],
+    "voice-transcription": async () => service
+      ? (await service.listGrants(caller, voiceQuery)).items.filter(row => row.capability === capability.voiceTranscription).map(voiceTranscriptionAuthorization)
+      : [],
   };
   const owners = AUTHORIZATION_OWNERS.filter(owner => !filter.owners?.length || filter.owners.includes(owner));
   const results = await Promise.allSettled(owners.map(owner => reads[owner]()));
@@ -558,22 +572,24 @@ async function authorizationDetail(ports: AuthorizationManagementPorts, key: Aut
     case "desktop-app":
     case "browser":
     case "command":
-    case "unsandboxed-commands": {
+    case "unsandboxed-commands":
+    case "voice-transcription": {
       const service = ports.host.permissions?.service;
       if (!service) throw missing();
       const query = key.owner === "command" ? { capabilityPrefix: "exec:cmd:", effect: "allow" as const }
-        : key.owner === "unsandboxed-commands" ? unsandboxedQuery
+        : key.owner === "unsandboxed-commands" ? unsandboxedQuery : key.owner === "voice-transcription" ? voiceQuery
           : { scopeKey: "home" as const, capabilityPrefix: capability.operateSurface };
       const grant = (await service.listGrants(caller, query)).items.find(row =>
         row.grantId === key.id
         && (key.owner === "command" || key.owner === "unsandboxed-commands" && row.capability === capability.commandsWithoutSandbox
+          || key.owner === "voice-transcription" && row.capability === capability.voiceTranscription
           || row.capability === capability.operateSurface && row.subjectKey.startsWith(key.owner === "desktop-app" ? "desktop_app:" : "browser:")));
       if (!grant) throw missing();
-      const recent = key.owner === "browser" || key.owner === "unsandboxed-commands" ? undefined
+      const recent = key.owner === "browser" || key.owner === "unsandboxed-commands" || key.owner === "voice-transcription" ? undefined
         : await ports.agents().then(host => host.reviews.recentAuthorizationUses()).catch(() => undefined);
       const current = key.owner === "desktop-app" ? desktopAppAuthorization(grant, recent)
         : key.owner === "browser" ? browserSiteAuthorization(grant)
-          : key.owner === "unsandboxed-commands" ? unsandboxedCommandsAuthorization(grant)
+          : key.owner === "unsandboxed-commands" ? unsandboxedCommandsAuthorization(grant) : key.owner === "voice-transcription" ? voiceTranscriptionAuthorization(grant)
             : commandAuthorization(grant, recent);
       if (!canManage(ports, current.project_id)) throw missing();
       const actorTitle = SELF_NAMED.has(key.owner) ? current.actor

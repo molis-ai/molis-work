@@ -8,10 +8,17 @@ export function isImageModelApiFormat(value: unknown): value is ImageModelApiFor
   return IMAGE_MODEL_API_FORMATS.some(format => value === format);
 }
 
+/** Speech to text: a recording goes up as a file, its words come back. */
+export const TRANSCRIPTION_MODEL_API_FORMATS = ["openai-transcriptions"] as const;
+type TranscriptionModelApiFormat = (typeof TRANSCRIPTION_MODEL_API_FORMATS)[number];
+export function isTranscriptionModelApiFormat(value: unknown): value is TranscriptionModelApiFormat {
+  return TRANSCRIPTION_MODEL_API_FORMATS.some(format => value === format);
+}
+
 const textFormats = ["anthropic-messages", "openai-chat-completions"] as const;
-export type ModelApiFormat = (typeof textFormats)[number] | ImageModelApiFormat | "typesafe";
+export type ModelApiFormat = (typeof textFormats)[number] | ImageModelApiFormat | TranscriptionModelApiFormat | "typesafe";
 export const TEXT_MODEL_API_FORMATS: readonly ModelApiFormat[] = textFormats;
-export const ALL_MODEL_API_FORMATS: readonly ModelApiFormat[] = [...textFormats, ...IMAGE_MODEL_API_FORMATS, "typesafe"];
+export const ALL_MODEL_API_FORMATS: readonly ModelApiFormat[] = [...textFormats, ...IMAGE_MODEL_API_FORMATS, ...TRANSCRIPTION_MODEL_API_FORMATS, "typesafe"];
 
 /** Public choices from the model-provider templates. A custom service specifies its own model and sizes. */
 export interface ImageModelTemplate {
@@ -358,6 +365,9 @@ export function modelEndpointUrl(
   }
   if (provider.api_format === "gemini-images") {
     return model ? `${base}/models/${encodeURIComponent(model)}:generateContent` : base;
+  }
+  if (provider.api_format === "openai-transcriptions") {
+    return /\/audio\/transcriptions$/iu.test(base) ? base : `${base}/audio/transcriptions`;
   }
   if (provider.api_format === "typesafe") {
     return base;

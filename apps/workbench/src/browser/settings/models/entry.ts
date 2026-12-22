@@ -6,6 +6,7 @@ import {
   type ModelPrice,
 } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
 import { updateConnectionProgress, type ConnectionProgressState } from "../../service-connection-item.js";
 import { actionButton, element as el, type ModelOptions } from "../elements.js";
 
@@ -206,6 +207,60 @@ function bindFallback(root: HTMLElement) {
   });
 }
 
+// What turns dictation into text (120-2): the choice is the person's own permission, read and written through `/api/voice/settings`.
+function bindVoiceService(root: HTMLElement) {
+  const section = root.querySelector<HTMLElement>("[data-model-voice]");
+  if (!section) return;
+  const path = "/api/voice/settings", readText = globalThis.t.text;
+  const choice = section.querySelector<HTMLSelectElement>("[data-model-voice-choice]")!;
+  const note = section.querySelector<HTMLElement>("[data-model-voice-note]")!;
+  const error = section.querySelector<HTMLElement>("[data-model-voice-error]")!;
+  const confirm = section.querySelector<HTMLDialogElement>("[data-model-voice-confirm]")!;
+  let now: VoiceSettings | undefined;
+  const wanted = () => now?.services[Number(choice.value || "-1")];
+  const paint = (settings: VoiceSettings) => {
+    now = settings;
+    const { availability, chosen, services, device } = settings;
+    const gone = !availability.available && availability.problem === "service_unavailable";
+    section.hidden = !services.length && !gone;
+    note.hidden = !gone;
+    // The choice that no longer holds is named by neither row, so that this Mac can be picked in its place.
+    const lost = gone ? [Object.assign(new Option(readText("workbench.settings-models.voice-none"), "lost", true, true), { disabled: true })] : [];
+    choice.replaceChildren(...lost, new Option(readText(device ? "workbench.settings-models.voice-device" : "workbench.settings-models.voice-none"), ""),
+      ...services.map((service, index) => new Option(service.title, String(index))));
+    const at = chosen ? services.findIndex((service) => service.provider_id === chosen.provider_id && service.model_id === chosen.model_id) : -1;
+    choice.value = gone ? "lost" : at < 0 ? "" : String(at);
+    choice.disabled = false;
+  };
+  const fail = (failure: unknown) => {
+    section.hidden = error.hidden = false;
+    molisWorkRequest.show(error, failure);
+  };
+  const write = (service: VoiceSettings["chosen"]) => {
+    error.hidden = choice.disabled = true;
+    molisWorkRequest<VoiceSettings>(path, { body: { service } }).then(paint, (failure: unknown) => {
+      if (now) paint(now);
+      fail(failure);
+    });
+  };
+  molisWorkRequest<VoiceSettings>(path, { method: "GET" }).then(paint, fail);
+  choice.addEventListener("change", () => {
+    const service = wanted();
+    if (!service) return write(null);
+    confirm.querySelector<HTMLElement>("[data-model-voice-what]")!.textContent = readText("common.voice.service-text", {
+      address: new URL(service.origin).host,
+      service: service.title,
+    });
+    confirm.returnValue = "";
+    confirm.showModal();
+  });
+  confirm.addEventListener("close", () => {
+    const service = wanted();
+    if (confirm.returnValue === "confirm" && service) write(service);
+    else if (now) paint(now);
+  });
+}
+
 const mutate = <T>(path: string, body: unknown, method: "POST" | "DELETE" = "POST") =>
   molisWorkRequest<T>("/api/settings/models/" + path, {
     method,
@@ -364,6 +419,7 @@ function createModelView(root: HTMLElement, options: ModelOptions, otherTabs: Br
       root.replaceChildren(...replacement.childNodes);
       view.showPrices();
       bindFallback(root);
+      bindVoiceService(root);
       view.dirty = false;
     },
     released(key) {
@@ -723,6 +779,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
     if (required?.disabled && required.selected) find<HTMLSelectElement>("[data-model-prompt-cache]").value = "off";
   });
   bindFallback(root);
+  bindVoiceService(root);
   const onBeforeUnload = (event: BeforeUnloadEvent) => {
     if (!root.isConnected) return window.removeEventListener("beforeunload", onBeforeUnload);
     if (view.dirty) {

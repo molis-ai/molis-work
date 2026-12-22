@@ -159,6 +159,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-connectors",
       "@molis-ai/molis-work-service-installer",
       "@molis-ai/molis-work-service-materials",
+      "@molis-ai/molis-work-service-voice",
       "@molis-ai/molis-work-module-sync-replication",
       "@molis-ai/molis-work-service-prompts",
       "@molis-ai/molis-work-service-code-intelligence",
@@ -478,6 +479,12 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-sdk",
       "@molis-ai/molis-work-storage"
     ]
+  }),
+  // 120-2: voice input (one dictation, what turns it into text, the recording it holds in memory); its socket, assembly, settings and the
+  // person's chosen service stay with the Host, the native helper in apps/local-host/native/voice.
+  entry("horizontal/voice", "@molis-ai/molis-work-contracts/services/voice", {
+    maturity: "production",
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-host-base"]
   }),
   // 62-4B-2e: the browser the Host drives (Chrome over the DevTools protocol, its pages and search engines, reading and operating a page);
   // its HTTP routes, socket and the person's site decisions stay with the Host.

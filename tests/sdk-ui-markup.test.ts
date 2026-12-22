@@ -138,7 +138,7 @@ function composerSamples(): readonly string[] {
   const controls = [{ kind: "select" as const, id: "mode", label: "方式", value: "a", options: [{ value: "a", label: "甲" }] }, { kind: "toggle" as const, id: "web", label: "联网", on: true }];
   const yes = { available: true } as const;
   return [
-    renderComposer({ kind: "ai", labels: ai, receiver: { label: "Coding", resetLabel: "改回发给助理" }, state: "running", text: "补一句", controls, voice: "语音", status: { caption: "运行中", text: "正在做这一轮", action: "查看" } }),
+    renderComposer({ kind: "ai", labels: ai, receiver: { label: "Coding", resetLabel: "改回发给助理" }, state: "running", text: "补一句", controls, status: { caption: "运行中", text: "正在做这一轮", action: "查看" } }),
     renderComposer({ kind: "plain", labels: plain, placeholder: "写评论", disabled: { caption: "不可用", reason: "这条已关闭" } }),
     renderComposer({ kind: "plain", labels: plain, state: "sending", text: "好的", status: { caption: "发送中", text: "正在发送…" } }),
     renderComposerDeliveryMenu("c1", ai, { "next-boundary": yes, interrupt: { available: false, reason: "不收" }, "after-run": yes }, true),

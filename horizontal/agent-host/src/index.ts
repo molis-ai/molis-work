@@ -625,5 +625,6 @@ function goalCheckOf(authority: AgentStartAuthority, runtimeId: string, { plugin
 }
 
 export { PrologueInferenceError, inferenceServiceUnavailableReason, isDispatchRefusal, modelFailureReason } from "./inference.js";
+export { TRANSCRIPTION_MAX_BYTES } from "./adapters/prologue-inference.js";
 export { reportedTokenTotal, reportedPromptTotal, promptIncludesCache, checkPrologueLocalStructure } from "./inference.js";
 export type { PrologueAttemptReceipt, PrologueTextInput, PrologueInputImage, PrologueTextResult, PrologueExecutionReceipt, PrologueStructuredRequest, PrologueTextProgress, PrologueInferenceClient } from "./inference.js";

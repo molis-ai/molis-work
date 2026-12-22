@@ -1,5 +1,5 @@
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
-import { listBuiltInProtocols, type JsonSchema, type ModelParams, type ToolCall, type ToolSpec, type DynamicTool, type ResourceBinding, type Runtime, collectRun, type ExactRef, type ModelDispatchAttempt, type ModelProtocol, type ModelTarget, type UsageReceipt } from "@prologue/sdk";
+import { listBuiltInProtocols, OPENAI_TRANSCRIPTIONS, type JsonSchema, type ModelParams, type ToolCall, type ToolSpec, type DynamicTool, type ResourceBinding, type Runtime, collectRun, type ExactRef, type ModelDispatchAttempt, type ModelProtocol, type ModelTarget, type UsageReceipt } from "@prologue/sdk";
 import { checkPrologueLocalStructure, type PrologueStructuredRequest, PrologueInferenceError, type PrologueExecutionReceipt, type PrologueInputImage, isDispatchRefusal, markDispatchRefusal, modelFailureReason, promptIncludesCache, type PrologueAttemptReceipt, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
 import { ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type SelectPrompt, dispatchParts } from "../model-dispatch.js";
@@ -33,6 +33,9 @@ type StructuredRoute =
     readonly answerOf: (call: ToolCall) => unknown };
 
 const PROTOCOL_KNOBS: ReadonlyMap<string, readonly string[]> = new Map(listBuiltInProtocols().map(described => [described.protocol, described.supports]));
+
+/** The largest recording the runtime sends in one transcription. */
+export const TRANSCRIPTION_MAX_BYTES: number = OPENAI_TRANSCRIPTIONS.maxAudioBytes;
 
 /** The one tool the model is given on the `tool` route. Model-visible text, English (batch 127). */
 const SUBMIT_ANSWER = { name: "submit_answer", description: TOOL_PROMPTS.submitAnswer.body } as const;
@@ -500,6 +503,23 @@ export function createPrologueInference(runtime: Runtime,
         }
         return images;
       } finally { for (const ref of receipt.images) await runtime.resources.revoke(ref); }
+    })),
+    transcribe: input => bounded(input, wait => execute(input, wait, async credentialRef => {
+      const bytes = input.recording;
+      const stage = runtime.resources.stage({ mediaKind: "binary", byteLength: bytes.byteLength, label: "dictation" });
+      stage.write(bytes);
+      const audio = stage.publish().ref;
+      let text: ExactRef<"resource"> | undefined;
+      try {
+        // `json`: only the words are used, and some models of this wire take no other answer.
+        const receipt = await runtime.speech.transcribe({ protocol: input.protocol, endpoint: input.endpoint, model: input.model, audio, responseFormat: "json",
+          ...(credentialRef ? { credentialRef } : { auth: "none" as const }), ...(input.language ? { language: input.language } : {}), timeoutMs: wait.timeoutMs, signal: wait.signal });
+        text = receipt.ref;
+        return receipt.text;
+      } finally {
+        await runtime.resources.revoke(audio);
+        if (text) await runtime.resources.revoke(text);
+      }
     })),
     // The key a check is made with may not be saved yet: it is written for this probe alone and destroyed when the probe ends, so a
     // failed check leaves no key behind (it never goes through the bridge's cache of saved keys). A model reached without a key gets none.

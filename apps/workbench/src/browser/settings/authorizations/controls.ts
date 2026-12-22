@@ -34,7 +34,7 @@ export const isUninstalled = (entry: Pick<Grant, "owner" | "status">) =>
 export const scopeKindOf = (entry: Grant) => {
   if (entry.kind === "directory-grant") return entry.project_id ? "space" : entry.every_space ? "home" : "device";
   if (entry.project_id) return "space";
-  if (["desktop-app", "computer", "browser", "local-directory", "unsandboxed-commands"].includes(entry.owner)) return "device";
+  if (["desktop-app", "computer", "browser", "local-directory", "unsandboxed-commands", "voice-transcription"].includes(entry.owner)) return "device";
   return "home";
 };
 

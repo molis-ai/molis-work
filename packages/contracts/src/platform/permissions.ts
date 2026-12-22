@@ -359,6 +359,12 @@ export const capability = {
    * Without the sandbox every command is still asked: no lasting command allow and no efficient workspace tier answers one (S-22).
    */
   commandsWithoutSandbox: "trust:commands-without-sandbox",
+  /**
+   * The person's choice to have their dictation turned into text by a service instead of on this computer (120-2, S-voice-input): a lasting
+   * allow in the `home` scope under `human`, set and withdrawn only by the person. Its coverage is the choice itself (the service, its model
+   * and the address they saw), kept nowhere else: withdrawing it is what sends no more recordings there.
+   */
+  voiceTranscription: "trust:voice-transcription",
   exec: (commandPrefix: string) => `exec:${commandPrefix}` as const,
   tool: (toolName: string) => `tool:${toolName}` as const,
   action: (capabilityId: string) => `action:${capabilityId}` as const,

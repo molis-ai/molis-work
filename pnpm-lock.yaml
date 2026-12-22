@@ -154,6 +154,9 @@ importers:
       '@molis-ai/molis-work-service-surfaces':
         specifier: workspace:*
         version: link:horizontal/surfaces
+      '@molis-ai/molis-work-service-voice':
+        specifier: workspace:*
+        version: link:horizontal/voice
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:packages/storage
@@ -429,6 +432,9 @@ importers:
       '@molis-ai/molis-work-service-surfaces':
         specifier: workspace:*
         version: link:../../horizontal/surfaces
+      '@molis-ai/molis-work-service-voice':
+        specifier: workspace:*
+        version: link:../../horizontal/voice
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -893,6 +899,15 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+
+  horizontal/voice:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
 
   modules/acceptance:
     dependencies:

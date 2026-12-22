@@ -43,6 +43,7 @@ import type { HostObservation } from "./observation-host.js";
 import type { HostPermissions } from "./permission-host.js";
 import { withPreparedActions } from "./plugin-actions-client.js";
 import { pluginContextProvider } from "./plugin-context-provider.js";
+import { voiceInputProvider } from "./voice/voice-http.js";
 import { pluginDataActionProvider } from "./plugin-data-export.js";
 import { pluginInstallProviderFor } from "./plugin-install-composition.js";
 import { ownerFilesRoot } from "./plugin-owner-files.js";
@@ -173,7 +174,7 @@ export function buildHostPlatformProviders(parts: {
     actionUsagesProvider(callerClient, home ? () => localHost.permissions?.service : undefined),
     contextOnboardingProvider(),
     ...(home && recommendations ? [adoptionProvider(localHost, home, callerClient)] : []),
-    agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), pluginContextProvider(), commandTierProvider(),
+    agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), pluginContextProvider(), commandTierProvider(), voiceInputProvider(localHost),
     mainlineProvider(callerClient, home ? mainlineHost(home, plugins) : undefined, taskReviews),
     ...kitProviders({ clientFor: callerClient, library: async () => agents()?.mcpLibrary(), plugins, home, permissions: () => localHost.permissions?.service }),
     overviewReadProvider({ source: () => hostOverviewSource(localHost), partitions: () => localHost.partitions() }),

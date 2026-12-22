@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import test, { type TestContext } from "node:test";
+import { WebSocket } from "ws";
+import type { VoiceServerMessage, VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
+import type { VoiceHelperPort } from "@molis-ai/molis-work-service-voice";
+import { deferred, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+
+// S-voice-input: who can start a recording, where it may go, and what is left of it. The microphone is a stand-in; the page connection, the
+// person's choice, the permission page, the model runtime and the transcription request are the product's own.
+
+const RECORDING = Buffer.from("\0\0\0\u001cftypM4A \0\0\0\0M4A mp42isom" + "sound".repeat(200), "latin1");
+
+function standIn() {
+  const asked: string[] = [], listeners = new Set<(event: never) => void>();
+  const helper = {
+    problemBefore: () => null, recognizes: () => true,
+    on: (listener: (event: never) => void) => { listeners.add(listener); return () => listeners.delete(listener); },
+    call: async (op: string, params: Record<string, number> = {}) => {
+      asked.push(op);
+      if (op === "recognize") return { text: "heard here" };
+      return op === "read" ? { total: RECORDING.length, bytes: RECORDING.subarray(params.offset, params.offset! + params.length!).toString("base64") } : {};
+    },
+  } as unknown as VoiceHelperPort;
+  return { helper, asked };
+}
+
+/** A transcription service on this machine; `hold` keeps its answer back. */
+async function service(t: TestContext) {
+  const got: { path: string; body: string }[] = [];
+  let hold: Promise<void> | undefined, arrived = deferred();
+  const server = createServer((request: IncomingMessage, response: ServerResponse) => void (async () => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    got.push({ path: request.url ?? "", body: Buffer.concat(chunks).toString("latin1") });
+    arrived.resolve();
+    await hold;
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ text: "written by the service" }));
+  })());
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const address = server.address(); assert.ok(address && typeof address === "object");
+  return { got, base: `http://127.0.0.1:${address.port}/v1`, origin: `http://127.0.0.1:${address.port}`,
+    holdNext: (until: Promise<void>) => { hold = until; arrived = deferred(); return () => arrived.promise; } };
+}
+
+async function open(t: TestContext) {
+  const mic = standIn(), f = await serveHomeRuntime(t, {}, { voiceHelper: mic.helper }), page = await fetch(f.origin + "/"), html = await page.text();
+  const proof = /<meta name="molis-work-page-session" content="([^"]+)"/.exec(html)?.[1] ?? "", cookie = page.headers.getSetCookie().find(value => value.startsWith("molis-work-web-"))?.split(";")[0] ?? "";
+  const sockets: WebSocket[] = [];
+  t.after(() => { for (const socket of sockets) socket.terminate(); });
+  const connect = async (token = proof) => {
+    const socket = new WebSocket(f.origin.replace("http:", "ws:") + "/voice", { origin: f.origin, headers: { cookie } }), said: VoiceServerMessage[] = [];
+    sockets.push(socket);
+    socket.on("message", raw => { said.push(JSON.parse(String(raw)) as VoiceServerMessage); socket.emit("said"); });
+    await once(socket, "open");
+    const send = (message: unknown) => socket.send(JSON.stringify(message));
+    const until = async <T extends VoiceServerMessage["type"]>(type: T) => {
+      for (;;) { const found = said.findLast(one => one.type === type); if (found) return found as Extract<VoiceServerMessage, { type: T }>; await once(socket, "said"); }
+    };
+    send({ type: "auth", token });
+    return { socket, said, send, until };
+  };
+  const settings = () => f.web.get<VoiceSettings>("/api/voice/settings"), choose = (service: unknown) => f.web.post<VoiceSettings>("/api/voice/settings", { service });
+  const provide = (base: string, over: object = {}) => f.web.post("/api/settings/models/studio", { display_name: "Studio", base_url: base, api_format: "openai-transcriptions", auth_mode: "none", enabled: true,
+    models: [{ model_id: "whisper-1", enabled: true }], ...over });
+  return { f, mic, connect, settings, choose, provide };
+}
+
+test("S-voice-input: only an authenticated page of the person reaches the microphone, and a page that goes away lets the recording go", { timeout: 60_000 }, async t => {
+  const c = await open(t);
+  const stranger = await c.connect("not-the-page");
+  assert.equal((await stranger.until("failed")).retry, false);
+  if (stranger.socket.readyState !== WebSocket.CLOSED) await once(stranger.socket, "close");
+  assert.deepEqual(c.mic.asked, []);
+  const page = await c.connect();
+  assert.deepEqual((await page.until("ready")).availability, { available: true, route: { kind: "device" } });
+  page.send({ type: "start", language: "en" });
+  await page.until("recording");
+  page.socket.close(); await once(page.socket, "close");
+  while (c.mic.asked.at(-1) !== "discard") await new Promise(setImmediate);
+  assert.deepEqual(c.mic.asked, ["prepare", "start", "discard"], "nothing was recognized or read");
+});
+
+test("S-voice-input: the action directory says whether voice input can be used and offers no way to start it", { timeout: 60_000 }, async t => {
+  const c = await open(t), project = await c.f.project("听写");
+  const seen = async (audience: "user" | "agent" | "workflow" | "mcp") => (await c.f.host.inspectActions({ ...person([], project.project_id), audience }, project.reference)).filter(view => view.provider.provider_id === "system.voice");
+  const [status, ...more] = await seen("user");
+  assert.deepEqual([status?.capability_id, status?.action.effect, status?.action.audiences, more.length], ["voice.status.read", "read", ["user", "plugin"], 0]);
+  for (const audience of ["agent", "workflow", "mcp"] as const) assert.deepEqual(await seen(audience), [], audience);
+  assert.deepEqual(c.mic.asked, []);
+});
+
+test("S-voice-input: a recording goes to a service only at the address the person agreed to, and withdrawing it stops one on its way", { timeout: 60_000 }, async t => {
+  const c = await open(t), studio = await service(t);
+  await c.provide(studio.base);
+  const offered = await c.settings();
+  assert.deepEqual([offered.chosen, offered.services], [null, [{ provider_id: "studio", model_id: "whisper-1", title: "Studio · whisper-1", origin: studio.origin }]], "a configured service is offered, not used");
+  await assert.rejects(c.choose({ ...offered.services[0], origin: "https://elsewhere.example" }), { code: "voice.service_unavailable" });
+  assert.equal((await c.settings()).chosen, null);
+  assert.deepEqual((await c.choose(offered.services[0])).availability, { available: true, route: { kind: "service", title: "Studio · whisper-1", host: new URL(studio.origin).host } });
+
+  const page = await c.connect();
+  page.send({ type: "start", language: "zh-CN" });
+  await page.until("recording");
+  page.send({ type: "finish" });
+  assert.equal((await page.until("text")).text, "written by the service");
+  const [request] = studio.got;
+  assert.equal(request?.path, "/v1/audio/transcriptions");
+  assert.ok(request.body.includes(RECORDING.toString("latin1")), "the whole recording");
+  assert.match(request.body, /name="model"\r\n\r\nwhisper-1\r\n/);
+  assert.match(request.body, /name="language"\r\n\r\nzh\r\n/);
+  assert.equal(c.mic.asked.includes("recognize"), false);
+  assert.equal(c.mic.asked.at(-1), "discard");
+
+  // Withdrawn on the permission page while the service still holds the request.
+  const release = deferred(), arrived = studio.holdNext(release.promise), second = await c.connect();
+  t.after(() => release.resolve());
+  second.send({ type: "start", language: "zh" });
+  await second.until("recording");
+  second.send({ type: "finish" });
+  await arrived();
+  const listed = await c.f.web.get<{ entries: { owner: string; id: string; expected: string; scope: string[] }[] }>("/api/settings/authorizations");
+  const row = listed.entries.find(entry => entry.owner === "voice-transcription");
+  assert.deepEqual(row?.scope, [studio.origin]);
+  await c.f.web.post("/api/settings/authorizations", { owner: row!.owner, id: row!.id, expected: row!.expected, kind: "revoke" });
+  const failed = await second.until("failed");
+  assert.equal(failed.code, "voice.service_unavailable");
+  release.resolve();
+  assert.deepEqual([(await c.settings()).chosen, (await c.settings()).availability], [null, { available: true, route: { kind: "device" } }], "the choice was that permission and nothing else");
+  second.send({ type: "retry" });
+  await new Promise(setImmediate);
+  assert.equal(studio.got.length, 2, "another try sends nothing either");
+  assert.equal(second.said.some(message => message.type === "text"), false);
+});
+
+test("S-voice-input: a service that moved or was switched off is not the one the person agreed to, and nothing stands in for it", { timeout: 60_000 }, async t => {
+  const c = await open(t), studio = await service(t), other = await service(t);
+  await c.provide(studio.base);
+  await c.choose((await c.settings()).services[0]);
+  for (const change of [() => c.provide(other.base), () => c.provide(studio.base, { enabled: false })]) {
+    await change();
+    assert.deepEqual((await c.settings()).availability, { available: false, problem: "service_unavailable" });
+    const page = await c.connect();
+    page.send({ type: "start", language: "en" });
+    assert.equal((await page.until("failed")).code, "voice.service_unavailable");
+  }
+  assert.deepEqual([c.mic.asked, studio.got, other.got], [[], [], []], "no microphone, no request, no fallback to this computer");
+});

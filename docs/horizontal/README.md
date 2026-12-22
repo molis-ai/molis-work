@@ -11,6 +11,7 @@ The `horizontal/` directory holds the horizontal runtime services, the platform 
 - [Code intelligence](../../horizontal/code-intelligence/README.md): language servers for one folder, started on demand: symbol lookups, the check of a proposed write, what is installed, and the isolated download the person allowed.
 - [Browser](../../horizontal/browser/README.md): the Home's Chrome over the DevTools protocol, pages, search engines, and the page surface driver for the side panel and Assistant.
 - [Computer use](../../horizontal/computer/README.md): the desk that hands the person's or the Assistant's desktop actions to the native helper, its rounds and records, and the checks around an action.
+- [Voice input](../../horizontal/voice/README.md): one dictation from its first sound to its words, on this computer or through the transcription service the person chose, with the recording in memory only.
 - [Materials](../../horizontal/materials/README.md): files, pages and pasted links as text, conversation attachments, the original files a plugin may read again, recent uses and origins.
 - [Installer](../../horizontal/installer/README.md): the program of a Home, the connections of the coding tools installed here, the background service of the web entry, uninstalling, and the distributed packages.
 - [Service connections](connector-host.md) (`horizontal/connectors`): accounts of outside services, sign-in and refresh, requests with an account, MCP servers and their tools.

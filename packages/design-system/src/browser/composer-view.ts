@@ -298,8 +298,7 @@ export function composerMenus(c: Composer): ComposerMenus {
 export function firstScreen(c: ComposerBasics, text: string): MwComposerOptions {
   const { options, ai, labels } = c;
   const common = { text, mentions: Boolean(options.mentions), add: Boolean(options.attachments || options.commands?.length || c.offersSources || (c.toolsInAdd && options.controls?.length)),
-    ...(!c.toolsInAdd && options.controls ? { controls: options.controls } : {}),
-    ...(options.voice ? { voice: options.voice } : {}) };
+    ...(!c.toolsInAdd && options.controls ? { controls: options.controls } : {}) };
   if (!ai) return { kind: "plain", labels, ...common };
   const receiver = ai.receiver?.();
   return { kind: "ai", labels: ai.labels, canStop: Boolean(ai.stop), ...common, ...(receiver ? { receiver: { label: receiver.label, ...(receiver.icon ? { icon: receiver.icon } : {}), ...(receiver.open ? { open: true } : {}), ...(receiver.reset ? { resetLabel: receiver.resetLabel ?? c.fill(labels.remove, { name: receiver.label }) } : {}) } } : {}) };
@@ -376,7 +375,7 @@ function oneLine({ shell, field, toolsInAdd }: Composer) {
  */
 function atRest(c: Composer) {
   const state = shownState(c);
-  return c.delivery === "next-boundary" && !c.field.disabled && !c.items.length && !c.restored && (!state || state === "running" && !c.field.value.trim()) && !status(c) && oneLine(c);
+  return c.delivery === "next-boundary" && !c.dictating && !c.field.disabled && !c.items.length && !c.restored && (!state || state === "running" && !c.field.value.trim()) && !status(c) && oneLine(c);
 }
 
 /** A split or rotation can wrap a draft without an edit. Watch the shell, whose width does

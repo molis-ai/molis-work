@@ -14,6 +14,8 @@ import { BrowserSiteDecisions, registerBrowserSurfaces } from "./browser/browser
 import { projectOrNull } from "./catalog-lookup.js";
 import { CloudImClient, cloudServiceEndpoint } from "./cloud-im-client.js";
 import { installComputerDesk, type ComputerShelf } from "./computer/computer-http.js";
+import { installVoiceInput } from "./voice/voice-http.js";
+import type { VoiceHelperPort } from "@molis-ai/molis-work-service-voice";
 import { failInterruptedCliAuthorizations, registerConnectorDevicePolling } from "@molis-ai/molis-work-service-connectors";
 import { registerOnboardingStagingCleanup } from "./context-onboarding-service.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
@@ -167,6 +169,7 @@ export function createWebStorageResources(options: {
   listening(): ReturnType<Server["address"]>;
   /** `computerRoundStop`. */
   endComputerRound(sessionId: string): Promise<void>;
+  readonly voiceHelper?: VoiceHelperPort;
   resources: Array<readonly [string, () => unknown]>;
 }) {
   const { home, localHost, withCatalog, fixture, periodic, webViewCache, resources } = options;
@@ -196,6 +199,8 @@ export function createWebStorageResources(options: {
   const sites = new BrowserSiteDecisions(home), drivers = new Map<string, HostSurfaceDriver>();
   const computer = installComputerDesk(localHost, home, periodic, homeShelf(localHost), options.endComputerRound);
   resources.push(["computer", () => computer.close()]);
+  const voice = installVoiceInput(localHost, home, options.voiceHelper);
+  resources.push(["voice", () => voice.close()]);
   const projectExists = async (id: string) => Boolean(fixture && id === fixture.projectId)
     || await withCatalog({ homeDirectory: home }, catalog => projectOrNull(catalog, id) !== null);
   const unregister = registerBrowserSurfaces(localHost, {
@@ -208,7 +213,7 @@ export function createWebStorageResources(options: {
     },
   });
   resources.push(["browser-surfaces", unregister]);
-  return { im, browserHost, sites, computer, projectExists, activeScheduleCount: projectSchedulers.activeCount };
+  return { im, browserHost, sites, computer, voice, projectExists, activeScheduleCount: projectSchedulers.activeCount };
 }
 
 // --- Background assistant & leftover deletion sweeps ---

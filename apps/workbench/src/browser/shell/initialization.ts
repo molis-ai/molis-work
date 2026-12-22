@@ -36,6 +36,7 @@ import { createDeferredClients } from "./plugin-clients.js";
 import { workRecordsFactory } from "./plugin-event-recovery.js";
 import { bindPluginRestart, createMembership, createOpenObject } from "./plugin-membership.js";
 import { createPluginWorkbench } from "./plugin-workbench.js";
+import { installVoicePort } from "../voice-port.js";
 import type { DeferredHost, Records, Route, ShellUi } from "./ports.js";
 import { createSettingsDirectory } from "./settings-directory.js";
 import { installSpatialTransfer } from "./spatial-transfer.js";
@@ -696,6 +697,7 @@ export function mountShell(ui: ShellUi) {
     executors: () => refs.assistantIsland?.executors?.() ?? null,
   });
   bindNavigation();
+  installVoicePort();
   const barMenus = createBarMenus(document.querySelector<HTMLElement>("[data-work-bar]")!);
   mountPluginPanel(barMenus, {
     membership: pluginMembership,

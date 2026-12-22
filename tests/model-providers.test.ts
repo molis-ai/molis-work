@@ -46,6 +46,12 @@ test("image endpoint urls preserve a full endpoint and encode a custom model as 
   assert.equal(new URL(gemini).pathname, "/v1beta/models/custom%2Fv2:generateContent");
 });
 
+test("a transcription service is asked at its transcriptions address, never at the chat one", () => {
+  for (const base_url of ["https://voice.example/v1", "https://voice.example/v1/", "https://voice.example/v1/audio/transcriptions"]) {
+    assert.equal(modelEndpointUrl({ api_format: "openai-transcriptions", base_url }, "whisper-1"), "https://voice.example/v1/audio/transcriptions");
+  }
+});
+
 /** 这两个地址是对着真实服务验证过的，别改坏。 */
 test("两种格式的请求地址，就是真实跑通的那两个", () => {
   assert.equal(

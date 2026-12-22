@@ -24,6 +24,7 @@ import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connect
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { PRODUCT_VERSION } from "../product-version.js";
 import type { StdioMcpLaunch } from "../directory-picker.js";
+import { endProgram, OWN_PROCESS_GROUP } from "@molis-ai/molis-work-host-base";
 import { forgetMcpProcessGroup, rememberMcpProcessGroup } from "./mcp-process-groups.js";
 import {
   type ConnectorActivation,
@@ -152,18 +153,8 @@ const STDIO_GRACE_MS = 2_000;
 
 /** A declared variable on C-06's block list, named so the person knows which one to take out and why. */
 export const startupCodeVariableRefused = (name: string) => connectorErrors["connector.mcp.configuration"]("Disallowed startup environment variable", { key: "workbench.settings-connector-local.error.startup-code-variable", args: { name } }, { variable: name });
-const groups = process.platform !== "win32";
+const groups = OWN_PROCESS_GROUP.detached;
 const pause = () => new Promise<void>(resolve => setTimeout(resolve, STDIO_GRACE_MS).unref());
-
-function running(child: ChildProcess, pid: number): boolean {
-  if (!groups) return child.exitCode === null && child.signalCode === null;
-  try { process.kill(-pid, 0); return true; }
-  catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
-}
-
-function signal(child: ChildProcess, pid: number, name: NodeJS.Signals): void {
-  try { if (groups) process.kill(-pid, name); else child.kill(name); } catch { /* already gone */ }
-}
 
 /** Local MCP stdio transport with C-06 env filtering, POSIX process-group isolation, and Home ledger crash cleanup (C-09). */
 export class McpProcessGroupTransport implements Transport {
@@ -186,7 +177,7 @@ export class McpProcessGroupTransport implements Transport {
     if (declared) return Promise.reject(startupCodeVariableRefused(declared));
     return new Promise((resolve, reject) => {
       const child = spawn(this.parameters.command, this.parameters.args ?? [], { env: { ...inheritableEnvironment(getDefaultEnvironment(), LOCAL_SEARCH_PATH_SYNTAX), ...this.parameters.env },
-        cwd: this.parameters.cwd, stdio: ["pipe", "pipe", "pipe"], shell: false, detached: groups, windowsHide: true });
+        cwd: this.parameters.cwd, stdio: ["pipe", "pipe", "pipe"], ...OWN_PROCESS_GROUP });
       this.child = child;
       this.started = child;
       child.on("error", error => { reject(error); this.onerror?.(error); });
@@ -228,21 +219,16 @@ export class McpProcessGroupTransport implements Transport {
     this.buffer.clear();
     const pid = child?.pid;
     if (!child || pid === undefined) return;
-    try { await this.end(child, pid); }
+    try { await this.end(child); }
     finally { if (groups && this.home) { await this.recorded; await forgetMcpProcessGroup(this.home, pid); } }
   }
 
-  private async end(child: ChildProcess, pid: number): Promise<void> {
+  private async end(child: ChildProcess): Promise<void> {
     const gone = () => child.exitCode !== null || child.signalCode !== null;
     const exited = gone() ? Promise.resolve() : new Promise<void>(resolve => child.once("exit", () => resolve()));
-    const settle = () => Promise.race([exited, pause()]);
     try { child.stdin?.end(); } catch { /* already closed */ }
-    await settle();
-    if (!running(child, pid)) return;
-    const left = gone();
-    signal(child, pid, "SIGTERM");
-    await (left ? pause() : settle());
-    if (running(child, pid)) signal(child, pid, "SIGKILL");
+    await Promise.race([exited, pause()]);
+    await endProgram(child, STDIO_GRACE_MS);
   }
 }
 

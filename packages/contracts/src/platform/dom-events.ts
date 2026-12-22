@@ -549,8 +549,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:placement-request", kind: "request", owner: "placement", on: "window",
-    detail: "{ action: use-in-project | move | copy, object }",
-    summary: "Open the shared dialog that uses, moves or copies an object. From a plugin's side view it is dispatched in that view's own document and the side panel dispatches it again here, on the page's window, after the S-30 check (`SIDE_FORWARD_SCRIPT`).",
+    detail: "{ action: use-in-project | move | copy | publish, object, to_project_id?, note? }",
+    summary: "Open the shared dialog that uses, moves or copies an object, or the window that publishes an object of the personal space. A move with `to_project_id: personal` of an object the asking plugin owns goes there without the dialog, and `note` says what it was for. From a plugin's side view it is dispatched in that view's own document and the side panel dispatches it again here, on the page's window, after the S-30 check (`SIDE_FORWARD_SCRIPT`).",
   },
   {
     name: "molis:placement-result", kind: "request", owner: "placement", on: "window",

@@ -196,6 +196,10 @@
     "dataset.pager.range": "{from}–{to} / {count}",
     "dataset.total.label": "合计 · {count}",
     "dataset.total.label-all": "全表合计 · {count}",
-    "dataset.view.aria": "查看方式"
+    "dataset.view.aria": "查看方式",
+    "dataset.cap.content-append.title": "把行追加到已有数据表",
+    "dataset.cap.content-append.description": "把其他插件交来的行加到指定数据表末尾；同名的列会对上，缺的列会补上，同一条记录只加一次。",
+    "dataset.cap.content-summary.title": "把数据表的汇总交给其他插件",
+    "dataset.cap.content-summary.description": "按一列分组，数出行数、加总数字列；由代码精确计算，不调用模型。图表可以用它读数。"
   }
 }

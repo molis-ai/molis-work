@@ -2,7 +2,7 @@
   "name": "@molis-ai/molis-work-kernel",
   "version": "0.0.0",
   "private": true,
-  "description": "Capability registration, discovery, grants, ActionService dispatch and scene compatibility; also hosts the contextual-ranking platform product service (pure functions).",
+  "description": "Capability registration, discovery, grants, ActionService dispatch and scene compatibility.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
@@ -13,10 +13,6 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    },
-    "./contextual": {
-      "types": "./dist/contextual.d.ts",
-      "import": "./dist/contextual.js"
     }
   },
   "files": [

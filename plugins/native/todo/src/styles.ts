@@ -18,11 +18,16 @@ export const TODO_STYLES = `
   .todo-search { width: 200px; max-width: 100%; }
   [data-todo-scope].is-current { background: var(--nav-active); color: var(--ink); }
 
-  .todo-quick { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--r-card, 12px); box-shadow: var(--lift-1); }
-  .todo-quick-input { width: 100%; font-size: 13px; }
-  .todo-quick-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .todo-quick-parts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 12rem; min-width: 0; }
-  .todo-quick-meta .mw-btn--primary { flex: none; }
+  /* Jotting is quiet, as on the project home: one soft well, its edge only while writing; what was read from the words lands beneath. */
+  .todo-quick {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 4px;
+    padding: 4px; border-radius: var(--r-card, 12px); background: var(--control-fill);
+    transition: background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint);
+    &:has(> .todo-quick-input:focus) { background: var(--paper); box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent); }
+    > .todo-quick-input { &, &:hover, &:focus { padding-inline: 12px 4px; border-color: transparent; background: none; box-shadow: none; } }
+  }
+  .todo-quick-meta { display: contents; > .mw-btn { grid-area: 1 / 3; } > [data-todo-quick-draft] { grid-column: 2; } }
+  .todo-quick-parts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; padding: 4px 8px 6px; &:empty { display: none; } }
   /* A long project name ellipsizes; the short choices keep their words. */
   .todo-chip { display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 2px 0 8px; border-radius: var(--r-tag); font-size: 12px; color: var(--ink-soft); background: var(--nav-hover); }
   .todo-chip--due_date { color: var(--ink); }
@@ -355,7 +360,6 @@ export const TODO_STYLES = `
     .todo-search { width: auto; flex: 1; }
     body.immersive-workbench .plugin-stage-list .todo-row > .todo-entry.mw-stage-entry { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "meta" "trail"; }
     .todo-trail { justify-content: flex-start; }
-    .todo-quick-meta .mw-btn--primary { width: 100%; justify-content: center; }
   }
   /* A touch screen: the pick box always shows and the done button is a 44px target (DESIGN.md「Touch windows」). */
   @media (pointer: coarse) {

@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createMolisWorkNpmPackageDirectory } from "@molis-ai/molis-work-app-local-host";
+import { createMolisWorkNpmPackageDirectory } from "@molis-ai/molis-work-service-installer";
 
 const sourceDirectory = fileURLToPath(new URL("../../../", import.meta.url));
 const outputDirectory = path.resolve(process.argv[2] ?? path.join(sourceDirectory, "release", "npm"));

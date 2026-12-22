@@ -6,7 +6,7 @@ import {
   type PermissionCaller, type PermissionScope, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
-import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
+import type { RuntimeIntegrationService } from "@molis-ai/molis-work-service-installer";
 import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { clientSubjectKey, settingsPerson } from "./mcp-action-client.js";
 import { mcpErrors } from "./mcp-authority.js";

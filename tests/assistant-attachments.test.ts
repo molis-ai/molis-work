@@ -521,7 +521,7 @@ test("assistant attachments client factory advertises HEIC/HEIF in accept and cl
   assert.notEqual(result.reason, "workbench.assistant-attachments.only-text-documents-images-can-be-read");
 });
 
-test("L40: catalog-driven attachment factory preserves classification for dragged files without file.type across OOXML, legacy office, images, and code/text", async () => {
+test("L40: catalog-driven attachment factory preserves classification for dragged files without file.type across Office files old and new, images, and code/text", async () => {
   const uploaded: Array<{ name: string; data: string }> = [];
   let seq = 0;
   class StubFileReader {
@@ -567,8 +567,8 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
   await assert.rejects(client.upload(new File(["data"], "stopped.pdf"), stopped.signal), { name: "AbortError" });
   assert.equal(uploaded.length, 0, "a discarded attachment does not start a read");
 
-  // 1. Dragged OOXML & PDF without file.type post to /attachments as documents; >25 MB fails pre-upload.
-  for (const docName of ["spec.docx", "budget.xlsx", "review.pptx", "paper.pdf"]) {
+  // 1. Dragged Office files & PDF without file.type post to /attachments as documents; >25 MB fails pre-upload.
+  for (const docName of ["spec.docx", "budget.xlsx", "review.pptx", "paper.pdf", "old.doc", "old.xls", "old.ppt", "writer.odt", "table.ods", "slides.odp", "memo.rtf"]) {
     uploaded.length = 0;
     const res = await upload(new File([new Uint8Array([1, 2, 3, 4])], docName, { type: "" }));
     assert.equal(res.state, "attached", `${docName} with empty file.type attaches`);
@@ -581,15 +581,15 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
     reason: "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need",
   });
 
-  // 2. Legacy spreadsheets and legacy office documents/presentations without file.type keep exact guidance keys.
-  for (const sheetName of ["legacy.xls", "macro.xlsm", "table.ods", "apple.numbers"]) {
+  // 2. Office files no reader takes keep exact guidance keys.
+  for (const sheetName of ["macro.xlsm", "apple.numbers"]) {
     assert.deepEqual(
       structuredClone(await upload(new File([new Uint8Array(4)], sheetName, { type: "" }))),
       { state: "failed", reason: "workbench.assistant-attachments.sheet-save-as-csv-or-pdf" },
       sheetName,
     );
   }
-  for (const officeName of ["legacy.doc", "macro.docm", "deck.ppt", "slides.odp", "talk.key", "writer.odt", "memo.rtf", "essay.pages"]) {
+  for (const officeName of ["macro.docm", "talk.key", "essay.pages"]) {
     assert.deepEqual(
       structuredClone(await upload(new File([new Uint8Array(4)], officeName, { type: "" }))),
       { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" },

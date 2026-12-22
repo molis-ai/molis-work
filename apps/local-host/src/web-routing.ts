@@ -11,9 +11,7 @@ import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host
 import { sqliteErrorName } from "@molis-ai/molis-work-storage";
 import type { AccountHostOptions } from "./account-host.js";
 import { projectOrNull } from "./catalog-lookup.js";
-import { isOwnedInstaller } from "./installer/home-contract.js";
-import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
-import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
+import { isOwnedInstaller, type RuntimeIntegrationService, type MolisWorkWebServiceManager } from "@molis-ai/molis-work-service-installer";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import { isPersonalSpace } from "./personal-space.js";
 import type { DirectorySelection } from "./plugin-directory-service.js";

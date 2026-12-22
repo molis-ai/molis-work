@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { MolisWorkLocalHost, RuntimeIntegrationService, readRuntimeConfigBackup, type RuntimeIntegrationServiceOptions, type SupportedRuntimeId } from "@molis-ai/molis-work-app-local-host";
+import type { SupportedRuntimeId } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { readRuntimeConfigBackup, type RuntimeIntegrationService, type RuntimeIntegrationServiceOptions } from "@molis-ai/molis-work-service-installer";
+import { hostInstaller, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { validateMolisWorkMcpLauncher } from "@molis-ai/molis-work-app-mcp";
 import { RUNTIME_DISPLAY_NAMES, SUPPORTED_RUNTIME_IDS } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -74,7 +76,7 @@ function service(
   fixture: Fixture,
   options: Pick<RuntimeIntegrationServiceOptions, "validateConnection"> = {},
 ): RuntimeIntegrationService {
-  return new RuntimeIntegrationService({
+  return hostInstaller.runtimeIntegrations({
     homeDirectory: fixture.home,
     userHomeDirectory: fixture.userHome,
     runtimeExecutables: fixture.executables,
@@ -183,7 +185,7 @@ test("CI-MCP-PIPE-02 real default validation rolls a closed pipe back to exact c
     const available = `#!/bin/sh\nexec ${shellArgument(process.execPath)} ${shellArgument(server)}\n`;
     await writeFile(fixture.launcher, available, { mode: 0o755 });
     // The production default validator is essential; service() above normally injects a successful stand-in.
-    const integration = new RuntimeIntegrationService({ homeDirectory: fixture.home,
+    const integration = hostInstaller.runtimeIntegrations({ homeDirectory: fixture.home,
       userHomeDirectory: fixture.userHome, runtimeExecutables: fixture.executables });
     const initial = await integration.prepare("codex", "connect");
     assert.equal((await integration.confirm({ runtime_id: "codex", plan_id: initial.plan_id, decision: "confirmed" })).status, "connected");
@@ -214,7 +216,7 @@ test("default integration validation uses the real MCP launcher and rolls back a
   await withFixture(async (fixture) => {
     const serverPath = fileURLToPath(new URL("../dist/mcp/server.js", import.meta.url));
     await writeFile(fixture.launcher, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(serverPath)}\n`, { mode: 0o755 });
-    const integration = new RuntimeIntegrationService({ homeDirectory: fixture.home,
+    const integration = hostInstaller.runtimeIntegrations({ homeDirectory: fixture.home,
       userHomeDirectory: fixture.userHome, runtimeExecutables: fixture.executables });
     const plan = await integration.prepare("codex", "connect");
     const result = await integration.confirm({ runtime_id: "codex", plan_id: plan.plan_id, decision: "confirmed" });
@@ -275,8 +277,8 @@ test("runtime integration follows the registered Codex and OpenCode roots from d
     const configEnvironment = { CODEX_HOME: join(fixture.directory, "my codex"), XDG_CONFIG_HOME: join(fixture.directory, "xdg") };
     const options = { homeDirectory: fixture.home, userHomeDirectory: fixture.userHome,
       runtimeExecutables: { codex: null, opencode: null }, validateConnection: () => true };
-    const integration = new RuntimeIntegrationService({ ...options, configEnvironment });
-    const relative = new RuntimeIntegrationService({ ...options, configEnvironment: { CODEX_HOME: "./codex", XDG_CONFIG_HOME: "other" } });
+    const integration = hostInstaller.runtimeIntegrations({ ...options, configEnvironment });
+    const relative = hostInstaller.runtimeIntegrations({ ...options, configEnvironment: { CODEX_HOME: "./codex", XDG_CONFIG_HOME: "other" } });
     for (const [id, config, fallback, original] of [
       ["codex", join(configEnvironment.CODEX_HOME, "config.toml"), join(fixture.userHome, ".codex", "config.toml"), 'model = "keep"\n'],
       ["opencode", join(configEnvironment.XDG_CONFIG_HOME, "opencode", "opencode.json"), join(fixture.userHome, ".config", "opencode", "opencode.json"), '{"model":"keep"}\n'],
@@ -314,9 +316,9 @@ test("M14: a copied configuration needs confirmation at its new location, and th
   await withFixture(async fixture => {
     const first = join(fixture.directory, "first"), second = join(fixture.directory, "second");
     const options = { homeDirectory: fixture.home, userHomeDirectory: fixture.userHome, runtimeExecutables: { codex: null } };
-    const old = new RuntimeIntegrationService({ ...options, configEnvironment: { CODEX_HOME: first }, validateConnection: () => true });
+    const old = hostInstaller.runtimeIntegrations({ ...options, configEnvironment: { CODEX_HOME: first }, validateConnection: () => true });
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-    const moved = new RuntimeIntegrationService({ ...options, configEnvironment: { CODEX_HOME: second },
+    const moved = hostInstaller.runtimeIntegrations({ ...options, configEnvironment: { CODEX_HOME: second },
       validateConnection: async () => { entered.resolve(); await release.promise; return true; } });
     const confirm = (service: RuntimeIntegrationService, plan: { plan_id: string }) =>
       service.confirm({ runtime_id: "codex", plan_id: plan.plan_id, decision: "confirmed" });
@@ -358,7 +360,7 @@ test("M14: a copied configuration needs confirmation at its new location, and th
 test("Codex App user data is sufficient detection when no codex CLI is on PATH", async () => {
   await withFixture(async (fixture) => {
     await mkdir(join(fixture.userHome, ".codex"), { recursive: true });
-    const integration = new RuntimeIntegrationService({
+    const integration = hostInstaller.runtimeIntegrations({
       homeDirectory: fixture.home,
       userHomeDirectory: fixture.userHome,
       runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null },
@@ -375,7 +377,7 @@ test("Codex App user data is sufficient detection when no codex CLI is on PATH",
 
 test("C-06 a Runtime is found only in an absolute PATH entry: one in a relative entry, resolved against the Host's working directory, is not", async () => {
   await withFixture(async (fixture) => {
-    const detect = (pathEnvironment: string) => new RuntimeIntegrationService({ homeDirectory: fixture.home, userHomeDirectory: fixture.userHome,
+    const detect = (pathEnvironment: string) => hostInstaller.runtimeIntegrations({ homeDirectory: fixture.home, userHomeDirectory: fixture.userHome,
       pathEnvironment, validateConnection: () => true }).detect("claude-code");
     const previous = process.cwd();
     process.chdir(fixture.directory);
@@ -589,7 +591,7 @@ test("N34-MCP-01 default validation allows cold startup beyond ten seconds befor
   await withFixture(async (fixture) => {
     const builtServer = join(process.cwd(), "dist", "mcp", "server.js");
     await writeFile(fixture.launcher, `#!/bin/sh\nsleep 11.2\nexec node ${JSON.stringify(builtServer)}\n`, { mode: 0o755 });
-    const integration = new RuntimeIntegrationService({
+    const integration = hostInstaller.runtimeIntegrations({
       homeDirectory: fixture.home,
       userHomeDirectory: fixture.userHome,
       runtimeExecutables: fixture.executables,
@@ -815,13 +817,13 @@ test("RAC-1240 the installer shows each Runtime with RUNTIME_DISPLAY_NAMES, and 
       );
     }
     const source = await readFile(
-      new URL("../apps/local-host/src/installer/runtime-config-adapters.ts", import.meta.url),
+      new URL("../horizontal/installer/src/runtime-config-adapters.ts", import.meta.url),
       "utf8",
     );
     for (const name of Object.values(RUNTIME_DISPLAY_NAMES)) {
       assert.ok(
         !source.includes(`"${name}"`) && !source.includes(`'${name}'`),
-        `apps/local-host/src/installer/runtime-config-adapters.ts writes "${name}" itself instead of taking it from RUNTIME_DISPLAY_NAMES`,
+        `horizontal/installer/src/runtime-config-adapters.ts writes "${name}" itself instead of taking it from RUNTIME_DISPLAY_NAMES`,
       );
     }
   });

@@ -197,7 +197,7 @@ function sentenceIntake(manifest: DirectoryWordSource): string | undefined {
   for (const { action } of manifest.actions ?? []) {
     const intake = action.intake;
     if (intake && takesSelectedText(intake) && intake.prepare && (!intake.places || intake.places.includes("main"))
-      && intake.effect !== "proposes" && !intake.multiple && action.undo) return intake.intake_id;
+      && intake.effect !== "proposes" && action.undo) return intake.intake_id;
   }
   return undefined;
 }

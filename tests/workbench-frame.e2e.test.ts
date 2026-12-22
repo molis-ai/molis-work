@@ -228,7 +228,7 @@ test("a floating directory leaves just the close key, then gives back the tab an
   assert.deepEqual(await shown(), [true, true, true, false]);
 });
 
-test("the docked directory meets the home, a plugin list and both settings covers without a seam in either theme", sandboxTimeout, async t => {
+test("the directory and the page beside it stand on one ground with nothing drawn between, on the home, a plugin list and both settings covers", sandboxTimeout, async t => {
   const b = await open(t, 1440, 900, ["feed"]);
   if (!b) return;
   await b.click("[data-directory-toggle]");
@@ -240,12 +240,13 @@ test("the docked directory meets the home, a plugin list and both settings cover
       await b.waitFor(`document.documentElement.dataset.resolvedTheme === "${theme}"`);
       const { data, width } = await pixels(b);
       const box = await b.box(selector);
-      // Read across the empty margin, including the last pixel outside the page where a hairline can hide.
-      const start = 4 * (width * Math.floor(box.top + box.height * 0.6) + Math.floor(box.left));
-      for (let channel = 0; channel < 3; channel++) {
-        const strip = Array.from({ length: 29 }, (_, x) => data[start + 4 * (x - 24) + channel]!);
-        assert.ok(Math.max(...strip) - Math.min(...strip) <= 1, `${surface} ${theme} channel ${channel}: ${strip}`);
-      }
+      const at = (x: number, y: number) => [0, 1, 2].map(channel => data[4 * (width * Math.floor(y) + Math.floor(x)) + channel]!);
+      const y = box.top + box.height * 0.6;
+      // Decision 110: no tone, line, corner or shadow between the two, from the top of the page to the bar.
+      const ground = at(box.left - 20, y);
+      for (const height of [box.top + 1, y, box.top + box.height - 60])
+        for (let x = -20; x <= 4; x++) assert.deepEqual(at(box.left + x, height), ground, `one ground at ${x}, ${height}, ${surface} ${theme}`);
+      assert.deepEqual(at(width - 3, 3), ground, `the window's corner is the same ground, ${surface} ${theme}`);
     }
   };
   await check("home");
@@ -338,18 +339,22 @@ test("several blocks stand beside the work, the oldest folds for room, and the p
   await b.settle();
   const blocks = await state(), bar = await b.box("[data-work-state]");
   assert.deepEqual(blocks.map(block => block.key), open4, "in the order they were opened");
-  assert.deepEqual(blocks.map(block => block.folded), [true, true, false, false], "untouched longest first");
+  assert.deepEqual(blocks.map(block => block.folded), [true, false, false, false], "untouched longest first");
   for (const [at, block] of blocks.entries()) {
     assert.ok(block.bottom <= bar.top, `${block.key} ends above the bar`);
     if (at) assert.ok(block.top >= blocks[at - 1]!.bottom, `${block.key} stands under the one before`);
   }
   assert.ok((await b.box("[data-tab-pane-body]")).right < (await b.box("[data-side-panel]")).left, "the work gave way");
+  const column = await b.box("[data-side-panel]");
+  assert.ok(column.top === 8 && blocks[0]!.top === 8, "the cards float from the top of the window");
+  assert.ok((await b.box("[data-layout-open]")).right <= column.left, "the split key stands clear of them");
+  assert.ok(await b.evaluate(`(() => { const r = document.querySelector('[data-side-block="${open4[0]}"] [data-side-fold]').getBoundingClientRect(); return document.elementFromPoint(r.left + 4, r.top + r.height / 2)?.closest('[data-side-block]') !== null; })()`), "the top strip leaves the first card to the pointer");
   assert.deepEqual(await b.evaluate("window.motions.filter(id => id === 'mw-give-way').length"), 1, "the sheet glided aside once, as the column came");
 
   // A name opens its block again and the next oldest folds in its place.
   await b.click(`[data-side-block="${open4[0]}"] [data-side-fold]`);
   await b.settle();
-  assert.deepEqual((await state()).map(block => block.folded), [false, true, true, false]);
+  assert.deepEqual((await state()).map(block => block.folded), [false, true, false, false]);
 
   // Everything comes back as it was after a reload; the tool puts its own block away and the last one takes the column with it.
   await b.reloadPage();
@@ -472,7 +477,7 @@ test("a split stands in the top strip: each pane's tabs over its own sheet, clea
   assert.equal(left!.body, right!.body, "both sheets start on one line");
   assert.ok(left!.left >= keys.right, "the first pane's tabs start after the way back");
   assert.ok(left!.right <= right!.sheet, "and stay over their own sheet");
-  assert.ok(right!.left >= right!.sheet - 1 && right!.right <= layout.left, "the second pane's are over its sheet, before the layout key");
+  assert.ok(Math.abs(right!.left - right!.sheet - 12) <= 1 && right!.right <= layout.left, "the second pane's start 12px in, so its icon stands over the page's first words, before the layout key");
   // The keys under the strip still take a press.
   await b.click("[data-directory-toggle]");
   assert.equal(await b.evaluate("document.querySelector('[data-workspace]').dataset.directory"), "open");
@@ -510,33 +515,49 @@ test("a split stands in the top strip: each pane's tabs over its own sheet, clea
   await b.waitFor("document.querySelectorAll('[data-tab-pane][data-at-top]').length === 1");
 });
 
-test("a stacked sheet keeps the upper sheet's shadow on three sides and fades only at the bar", sandboxTimeout, async t => {
+test("pages side by side or stacked are parted by space and one short line, and all go out at the bar at one height", sandboxTimeout, async t => {
   const b = await open(t, 1440, 1000);
   if (!b) return;
-  await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] }, b.sessionId);
   await b.plugin(TODO);
   await b.plugin(PAGES);
   await b.click("[data-layout-open]");
-  await b.click("[data-layout-split=bottom]");
+  await b.click("[data-layout-split=right]");
+  await b.waitFor("document.querySelectorAll('[data-tab-pane]').length === 2");
+  await b.settle();
+  const bodies = async (): Promise<[Box, Box]> => {
+    const found = await b.evaluate<Box[]>("[...document.querySelectorAll('[data-tab-pane-body]')].map(node => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; }).sort((a, z) => a.left - z.left)");
+    return [found[0]!, found[1]!];
+  };
+  await b.click("[data-directory-toggle]");
+  const feet = await b.evaluate<{ bottom: number; mask: string }[]>(`['[data-tab-pane-body] > [data-work-surface]:not([hidden])', '[data-directory-pane] > :not([hidden])'].flatMap(find => [...document.querySelectorAll(find)])
+    .filter(node => node.checkVisibility()).map(node => ({ bottom: node.getBoundingClientRect().bottom, mask: getComputedStyle(node).maskImage }))`);
+  assert.equal(feet.length, 3, "both pages and the directory");
+  assert.ok(feet.every(foot => foot.bottom === feet[0]!.bottom && foot.mask === feet[0]!.mask && foot.mask.startsWith("linear-gradient")), `all go out alike: ${JSON.stringify(feet)}`);
+  await b.click("[data-directory-toggle]");
+  await b.settle();
+  for (const theme of ["light", "dark"]) {
+    await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, b.sessionId);
+    await b.waitFor(`document.documentElement.dataset.resolvedTheme === "${theme}"`);
+    const { data, width } = await pixels(b);
+    const pixel = (x: number, y: number) => data[4 * (Math.floor(y) * width + Math.floor(x))]!;
+    const [left, right] = await bodies();
+    const gap: number = (left.right + right.left) / 2, bar: number = (await b.box("[data-bar-you]")).top, ground = pixel(gap, left.top + 4);
+    assert.equal(right.left - left.right, 20, "20px of space between the two");
+    // The input's own shadow reaches a little above the bar.
+    const drawn: number[] = Array.from({ length: Math.floor(bar - 60 - left.top) }, (_, at) => left.top + at).filter(y => pixel(gap, y) !== ground);
+    assert.equal(drawn.length, 56, `${theme}: one short line, ${drawn.length}px`);
+    assert.equal(drawn.at(-1)! - drawn[0]!, 55, `${theme}: in one piece`);
+    assert.equal(pixel(gap - 4, drawn[0]! + 20), ground, `${theme}: one pixel wide, with nothing beside it`);
+  }
+  await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] }, b.sessionId);
+  await b.click("[data-layout-open]");
+  await b.click('[data-layout-action="turn"]');
   const upper = "[data-tab-pane][data-at-top]", lower = "[data-tab-pane]:not([data-at-top])";
   await b.waitFor(`document.querySelector('${lower} [data-tab-pane-body]')?.checkVisibility()`);
-  const { data, width } = await pixels(b);
-  // Measure the painted edge. A nonempty computed box-shadow can still be entirely lost to a mask.
-  const top = await b.box(upper + " [data-tab-pane-body]"), bottom = await b.box(lower + " [data-tab-pane-body]");
-  const page = await b.box(lower + " [data-work-surface]:not([hidden])");
-  // Red channel on the light skin. Sample away from the tabs and the controls on the bar.
-  const pixel = (x: number, y: number) => data[4 * (Math.floor(y) * width + Math.floor(x))]!;
-  const mid = top.left + top.width / 2;
-  const upperEdge = pixel(mid, top.top - 1), lowerEdge = pixel(mid, bottom.top - 1);
-  assert.ok(pixel(mid, top.top - 24) - upperEdge > 4 && Math.abs(upperEdge - lowerEdge) < 3, `top shadow: upper ${upperEdge}, lower ${lowerEdge}`);
-  for (const x of [top.left - 2, top.right + 1]) {
-    const reference = pixel(x, top.top + top.height / 2);
-    const edge = pixel(x, bottom.top + bottom.height / 2);
-    const ground = pixel(x, bottom.bottom - 4);
-    assert.ok(ground - reference > 4 && Math.abs(edge - reference) < 3, `side at ${x}: upper ${reference}, lower ${edge}, ground ${ground}`);
-    const fade = pixel(x, page.bottom - 4);
-    assert.ok(fade > edge && fade < ground, `the shadow fades gradually at ${x}: ${edge}, ${fade}, ${ground}`);
-  }
+  await b.settle();
+  const top = await b.box(upper + " [data-tab-pane-body]"), under = await b.box(lower), strip = await b.box(lower + " [data-tab-strip]");
+  assert.ok(Math.abs(under.top - top.bottom - 20) <= 1, `the same space stands between them: ${top.bottom} to ${under.top}`);
+  assert.ok(strip.top >= under.top && Math.abs(strip.left - under.left) <= 1, "the lower page starts with its own tabs");
   assert.ok(await b.evaluate("document.querySelector('[data-workspace]').scrollWidth <= innerWidth"), "the fade does not widen the workspace");
 
   // A formerly upper page now shares the bar's edge. Reopening the split returns the whole page to its own row.
@@ -558,6 +579,32 @@ test("a stacked sheet keeps the upper sheet's shadow on three sides and fades on
     const r = close.getBoundingClientRect();
     return r.height >= 44 && [r.top + 2, r.bottom - 2].every(y => close.contains(document.elementFromPoint(r.left + r.width / 2, y)));
   })()`), "the lower close button owns both touch edges");
+});
+
+test("beside an open block a split too narrow for its pages takes the directory's room, and gives it back", sandboxTimeout, async t => {
+  const b = await open(t, 1300, 900);
+  if (!b) return;
+  const directory = () => b.evaluate<string>("document.querySelector('[data-workspace]').dataset.directory");
+  await b.plugin(TODO);
+  await b.plugin(PAGES);
+  await b.click("[data-directory-toggle]");
+  await b.click('[data-side-tool="files"]');
+  await b.waitFor("document.querySelector('[data-side-body=files]')?.checkVisibility()");
+  assert.equal(await directory(), "open", "one page beside the block leaves room for the directory");
+  await b.click("[data-layout-open]");
+  await b.click('[data-layout-split="right"]');
+  await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
+  await b.click("[data-directory-toggle]");
+  assert.equal(await directory(), "over", "it still opens, over the pages");
+  await b.key("Escape");
+  await b.click("[data-layout-open]");
+  await b.click('[data-layout-action="turn"]');
+  await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'open'");
+  await b.click("[data-layout-open]");
+  await b.click('[data-layout-action="turn"]');
+  await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
+  await b.click('[data-side-tool="files"]');
+  await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'open'");
 });
 
 test("the project home opened beside the work comes back after a reload, with every tab and the split", sandboxTimeout, async t => {

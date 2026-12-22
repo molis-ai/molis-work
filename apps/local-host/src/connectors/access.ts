@@ -28,7 +28,7 @@ export {
 export {
   type ConnectorSourcePortOptions, accountSources, assertProviderEvents, connectorReadyChecker, connectorSourcePullErrors,
   listConnectorConnectionViews, readConnectorConnectionView, runWebSearch, setWebSearchDefault, sourceAccountClientFor,
-  supportsAccountSource, untilAborted, webSearchErrors, webSearchSettings,
+  supportsAccountSource, webSearchErrors, webSearchSettings,
 } from "./access-sources.js";
 
 /** The service, not the connection, said no for now: a check that ends this way is remembered with when to look again. */

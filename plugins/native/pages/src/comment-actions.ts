@@ -6,7 +6,7 @@ import type { ActionExecutionContext, ActionHandlerBinding, ActionSchema, InferA
 import type { AssistantThreadContext } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PagesCommentThread, PagesRecord } from "./contract.js";
 import type { PagesStores } from "./store.js";
-import { appendCommentInput, commentId, id, landingInput, quoteInput, text } from "./action-schema.js";
+import { appendCommentInput, appendInput, commentId, id, landingInput, quoteInput, text } from "./action-schema.js";
 import type { PagesLanding, PagesQuote } from "./action-schema.js";
 import { nodesToMarkdown } from "./markdown.js";
 import { nodeFromUnknown, pagesNodeJSON, pagesSchema } from "./schema.js";
@@ -115,12 +115,12 @@ export function landPagesText(body: unknown, write: PagesLanding): unknown {
  */
 type LandingOutput = { document: PagesRecord; change_id?: string };
 
-const defineLanding = <O>() => <const S extends ActionSchema>(document: ActionSchema, mode: PagesLanding["mode"], input: S, verb: string, verbKey: string, describe: string, positions: readonly ItemAttachPosition[]) =>
+const defineLanding = <O>() => <const S extends ActionSchema>(document: ActionSchema, mode: PagesLanding["mode"] | "append", input: S, verb: string, verbKey: string, describe: string, positions?: readonly ItemAttachPosition[]) =>
   createActionDefinition<InferActionInput<S>, O>(`pages.landing.${mode}`, "local_write", { title: verb, description: describe,
     audiences: ["user", "workflow", "agent", "mcp"], permissions: ["pages:write"], subject_kinds: ["pages_document"],
     input_schema: input, output_schema: object({ document, change_id: id }, ["document"]),
     invalidates: [], result_subject: { id: "document.id", revision: "document.version" },
-    attach: { attach_id: mode, item_kind: "pages_document", positions, title: "文档", verb, verb_text: { key: verbKey }, describe, material_field: "text" },
+    attach: { attach_id: mode, item_kind: "pages_document", ...(positions ? { positions } : { find: true as const }), title: "文档", verb, verb_text: { key: verbKey }, describe, material_field: "text" },
     undo: { capability_id: "pages.revert", input: { change_id: "change_id" } } });
 
 /** `document` is the schema of a Pages document, the same one every Pages action returns. */
@@ -128,6 +128,7 @@ export const definePagesLandingActions = (document: ActionSchema) => ({
   insert: defineLanding<LandingOutput>()(document, "insert", landingInput, "插入到光标处", "pages.attach.insert.verb", "Insert the text as written at the cursor in the open document or at the end if there is no cursor. Preserve existing text.", ["cursor", "end"]),
   replace: defineLanding<LandingOutput>()(document, "replace", landingInput, "替换选中的文字", "pages.attach.replace.verb", "Replace the selected passage in the open document with this text.", ["selection"]),
   quote: defineLanding<LandingOutput>()(document, "quote", quoteInput, "作为引用插入", "pages.attach.quote.verb", "Insert a quote block at the cursor or at the end of the open document, with attribution below it. Use for someone else's exact words.", ["cursor", "end"]),
+  append: defineLanding<LandingOutput>()(document, "append", appendInput, "追加到文档", "pages.attach.append.verb", "Add the text as written at the end of a document, with attribution below it when a source is given. Existing text stays."),
 });
 
 export function createPagesLandingHandlers(actions: ReturnType<typeof definePagesLandingActions>, stores: PagesStores): ActionHandlerBinding[] {
@@ -152,5 +153,13 @@ export function createPagesLandingHandlers(actions: ReturnType<typeof definePage
     bindActionHandler(actions.insert, (input, caller) => land({ ...input, mode: "insert" }, caller)),
     bindActionHandler(actions.replace, (input, caller) => land({ ...input, mode: "replace" }, caller)),
     bindActionHandler(actions.quote, (input, caller) => land({ ...input, mode: "quote" }, caller)),
+    bindActionHandler(actions.append, ({ id, text, source }, caller) => {
+      callerProject(caller);
+      return stores.write(caller, store => {
+        const before = store.get(id), end = documentEnd(before.body), at = { id, text, expected_version: before.version, anchor: end, head: end };
+        const document = store.update(id, { body: landPagesText(before.body, source ? { ...at, source, mode: "quote" } : { ...at, mode: "insert" }) as PagesRecord["body"] });
+        return { document, change_id: store.keepChange(before, document) };
+      });
+    }),
   ];
 }

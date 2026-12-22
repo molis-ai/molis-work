@@ -2158,6 +2158,8 @@
     "coding.action.plans-save.description": "从规划轮次生成计划，或保存修改后的计划",
     "coding.action.plans-confirm.title": "确认编码计划",
     "coding.action.plans-confirm.description": "把当前计划确认为固定版本，之后可按这份计划执行",
+    "coding.action.drafts-write.title": "起草 Coding 文字",
+    "coding.action.drafts-write.description": "根据给出的材料起草提交说明、前面几轮的摘要或会话标题",
     "coding.action.background-stop.title": "停止后台命令",
     "coding.action.background-stop.description": "停止会话中一条仍在运行的后台命令，与会话面板里的停止操作相同",
     "coding.action.presentation-values.title": "编码会话显示字段",

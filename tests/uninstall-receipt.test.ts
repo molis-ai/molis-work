@@ -6,7 +6,8 @@ import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
 import { withCallId } from "@molis-ai/molis-work-kernel";
-import { MolisWorkUninstallService, MolisWorkWebServiceManager, RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
+import type { MolisWorkUninstallService } from "@molis-ai/molis-work-service-installer";
+import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 
 async function fixture(t: TestContext) {
@@ -27,15 +28,15 @@ async function fixture(t: TestContext) {
   const state: { deniedWrite: "none" | "initial" | "failed"; removals: number; writes: string[]; beforeRefusal?: string } = {
     deniedWrite: "none", removals: 0, writes: [],
   };
-  const webServiceManager = new MolisWorkWebServiceManager({ homeDirectory: home, userHomeDirectory: directory, platform: "linux" });
+  const webServiceManager = hostInstaller.webService({ homeDirectory: home, userHomeDirectory: directory, platform: "linux" });
   t.mock.method(webServiceManager, "prepare", async () => ({ status: "ready", plan_id: "web-plan-1", detection: { plist_path: join(home, "web.plist"), running: false } }) as never);
   t.mock.method(webServiceManager, "confirm", async () => { state.removals++; throw primary; });
-  const service = new MolisWorkUninstallService({
+  const service = hostInstaller.uninstall({
     homeDirectory: home,
     projects: {
       inspect: async () => ({ projects, conflict: null }),
     },
-    runtimeIntegrationService: new RuntimeIntegrationService({
+    runtimeIntegrationService: hostInstaller.runtimeIntegrations({
       homeDirectory: home, userHomeDirectory: directory,
       runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null },
     }),

@@ -6,6 +6,7 @@ import { directoryReadOnly, projectDirectoryErrors, type AddProjectPluginInput, 
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { exists } from "@molis-ai/molis-work-host-base";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { createRuntimeContextModule, createRuntimeProjectBindingValidation } from "@molis-ai/molis-work-module-private-work-context";
 import { assertPartitionEnablementReady, normalizeProjectWorkspace, ProjectsModule } from "@molis-ai/molis-work-module-projects";
@@ -20,7 +21,6 @@ import { assertCurrentCatalog, assertOwnedCatalog, initializeCatalog, preflightP
 import { createModelSecretPort } from "./configured-models.js";
 import { storedDirectoryAccess } from "./directory-access.js";
 import { homeProjectPlugins, installedProjectPlugins, pluginChanged } from "./effective-plugin-manifests.js";
-import { exists } from "./directory-access.js";
 import { acquireHomeOwner } from "./home-storage-lifetime.js";
 import { ManagedProjectDeletion } from "./managed-project-deletion.js";
 import { ManagedProjectFiles } from "./managed-project-deletion.js";

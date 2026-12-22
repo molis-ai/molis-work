@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION, type SourceConfiguration, type SourceValues } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { ConnectorCallControl, ConnectorPollResult } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { checkedAddress, readSource, sourceUrl } from "@molis-ai/molis-work-host-base";
+import { checkedAddress, readSource, sourceUrl, untilAborted } from "@molis-ai/molis-work-host-base";
 import type { PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
 import { evidenceContentRef } from "@molis-ai/molis-work-storage";
-import { assertProviderEvents, untilAborted } from "./connectors/access.js";
+import { assertProviderEvents } from "./connectors/access.js";
 import type { IntegrationRegistry } from "./integration-registry.js";
 import { GIT, spawnVcsProcess, vcsEnvironment } from "./plugin-vcs-service.js";
 

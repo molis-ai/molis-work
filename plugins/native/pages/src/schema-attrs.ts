@@ -166,6 +166,16 @@ export function cardText(node: Node): string[] {
   return [];
 }
 
+/** The document's cards that have a date, as the calendar block lists them wherever it cannot draw itself. */
+export function datedCards(doc: Node): string[] {
+  const dated: string[] = [];
+  doc.descendants(node => {
+    const at = node.type.name === "task_card" ? node.attrs.due : node.type.name === "event_card" ? node.attrs.at : "";
+    if (at) dated.push(`${String(at)} · ${String(node.attrs.title || readPagesText("pages.editor.event", "日程"))}`);
+  });
+  return dated;
+}
+
 export function cardDom(node: Node, attrs: Record<string, string>): DOMOutputSpec {
   const [title, ...details] = cardText(node);
   return ["article", attrs, ["span", { class: "pages-card-mark", "aria-hidden": "true" }],

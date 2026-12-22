@@ -5,7 +5,7 @@ import { createPartitionStores, createPluginRouteBinder, modelAvailabilityOf } f
 import { ActionError, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginMaterialsClient, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pagesManifest, pagesSkills } from "./manifest.js";
+import { PAGES_DEFAULT_TEMPLATE, pagesManifest, pagesSkills } from "./manifest.js";
 import { PAGES_SUBJECT_KIND, createPagesActionHandlers, pagesActions } from "./actions.js";
 import type { PagesActionPorts } from "./actions.js";
 import { pagesCommentActions } from "./comment-actions.js";
@@ -17,7 +17,8 @@ import type { PreparedPagesImport } from "./import-content.js";
 import { PagesStore } from "./store.js";
 import type { PagesStores } from "./store.js";
 import { pagesUiContribution } from "./ui.js";
-import { promotePagesDocument, readPagesFixedVersion } from "./operations.js";
+import { promotePagesDocument, publishedPagesTemplates, readPagesFixedVersion } from "./operations.js";
+import type { PublishedPagesTemplate } from "./operations.js";
 import { promptBodies } from "./native-markdown.js";
 import { createPagesChanges } from "./store-support.js";
 
@@ -66,11 +67,17 @@ export function createPagesPlugin(): PluginDefinition {
         afterWrite: (caller, store) => pendingChanges.get(store)?.publish(context.services?.ui, caller),
       }),
     };
-    const model = context.services?.model;
+    const model = context.services?.model, settings = context.services?.personSettings;
+    const publishedTemplates = new Map<string, PublishedPagesTemplate | null>();
     const ports: PagesActionPorts = { ...stores,
       readFixedVersion: (id, versionUuid) => readPagesFixedVersion(fixed, id, versionUuid),
       versionChoices: id => fixed.list(PAGES_SUBJECT_KIND, id).filter(version => version.withdrawn_at === null)
         .map(({ version_uuid, ordinal }) => ({ version_uuid, ordinal })),
+      publishedTemplates: () => publishedPagesTemplates(fixed, publishedTemplates),
+      ...(settings ? { defaultTemplate: {
+        get: () => { const value = settings.get(PAGES_DEFAULT_TEMPLATE)?.value; return typeof value === "string" ? value : null; },
+        set: (key: string | null) => { if (key === null) settings.remove(PAGES_DEFAULT_TEMPLATE); else settings.set(PAGES_DEFAULT_TEMPLATE, key); },
+      } } : {}),
       kept: versionUuid => fixed.readJson(versionUuid, PAGES_ARTIFACT_TYPE_ID),
       async promote(id, goalId, caller) {
         const result = await promotePagesDocument(stores, fixed, id, caller, goalId);
@@ -134,6 +141,8 @@ function pagesRoutes(context: PluginStartContext) {
     route(pagesActions.folders, "pages.folders.list", page),
     route(pagesActions.folderSubject, "pages.folders.get", request => ({ subject_id: request.params.id })),
     route(pagesActions.templates, "pages.templates", page),
+    route(pagesActions.saveTemplate, "pages.templates.save", identified),
+    route(pagesActions.defaultTemplate, "pages.templates.default", fields),
     route(pagesActions.create, "pages.create", fields),
     route(pagesActions.previewImport, "pages.import.preview", fields),
     route(pagesActions.import, "pages.import", fields),
@@ -147,6 +156,8 @@ function pagesRoutes(context: PluginStartContext) {
     route(pagesActions.artifactDiff, "pages.versions.diff", request => ({
       id: request.params.id, before_version: versionFromQuery(request.query.before), after_version: versionFromQuery(request.query.after),
     })),
+    route(pagesActions.version, "pages.versions.get", request => ({ id: request.params.id, version_uuid: versionFromQuery(request.query.version) })),
+    route(pagesActions.docx, "pages.versions.docx", request => ({ id: request.params.id, version_uuid: versionFromQuery(request.query.version) })),
     route(pagesActions.get, "pages.get", id),
     route(pagesActions.update, "pages.update", identified),
     route(pagesActions.delete, "pages.delete", identified),

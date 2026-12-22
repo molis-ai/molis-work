@@ -1,8 +1,8 @@
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { ConnectionServiceCategory } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { DEFAULT_CONNECTION_SERVICE_CATEGORY } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { bindPresentationOverviewHandler, bindSearchEntriesHandler, actionErrorKind, workflowStartPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
-import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesAction, defineWorkEventsAction, assertWorkEventWindow, searchRevisionOf, searchText, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionCallContext,
+import { bindPresentationOverviewHandler, bindSearchEntriesHandler, actionErrorKind, workflowStartPage, subjectContextPage, passageDraft } from "@molis-ai/molis-work-plugin-sdk";
+import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesAction, defineWorkEventsAction, assertWorkEventWindow, searchRevisionOf, searchText, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, defineFragmentOffersAction, FRAGMENT_ANY_OBJECT, type ActionAvailability, type ActionCallContext, type FragmentActionOffer, type FragmentOffersInput,
   type ActionExecutionContext, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowItemRef, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -16,6 +16,30 @@ import { inboxPresentation } from "./ui.js";
 const workflowActions = defineWorkflowContentActions({ id: "inbox", title: "Inbox", icon: "inbox", subject_kind: "inbox_entry",
   read_permissions: ["inbox:read", "feed:read"], write_permissions: ["inbox:write", "feed:write", "feed:read"], receive_scheduling: "concurrent" });
 export const inboxContentActions = { ...workflowActions, receive: invalidateAfterCommit(workflowActions.receive) };
+
+/**
+ * 「放进 Inbox」 for what the person has in hand (119-2): the same delivery a workflow makes through `receive`, as an entry of its own, since
+ * what the platform delivers carries no words for a person. Leaving it in the list is not undone by dismissing it (Feed keeps the
+ * item), so no undo is declared and none is offered.
+ */
+const INBOX_CAPTURE_INTAKE = "inbox";
+const { workflow_content: _station, intake: _delivered, input_type: _input, output_type: _output, ...delivery } = workflowActions.receive.action;
+export const inboxCaptureActions = {
+  capture: invalidateAfterCommit({ ...workflowActions.receive, capability_id: "inbox.capture", action: { ...delivery, title: "放进 Inbox",
+    description: "Keep a passage or a matter in Inbox to look at later, before deciding what to do with it. Use a to-do for something already known to need doing. Reuse request_id when retrying.",
+    audiences: ["user", "agent", "mcp"], result_subject: { id: "subject.id" }, result_view: { summary: "已放进 Inbox", title_pointer: "/title" },
+    intake: { intake_id: INBOX_CAPTURE_INTAKE, item_kind: "inbox_entry", title: "Inbox", verb: "放进 Inbox", verb_text: { key: "inbox.intake.capture.verb" }, material_field: "body",
+      describe: "Material or a matter to look at later, before deciding what to do with it. Use other destinations for something already known to need doing, or for a passing idea.",
+      examples: ["Keep this for next week's review", "Deal with this customer's feedback later"], prepare: { capability_id: "inbox.intake.offers" } } } }),
+  /** The input of 「放进 Inbox」 for a passage from anywhere; no choices of its own, so it is only the `prepare` of `capture`. */
+  offers: defineFragmentOffersAction("inbox.intake.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以放进 Inbox", ["inbox:read"], []),
+};
+
+export function prepareInboxIntakeOffers(input: FragmentOffersInput): FragmentActionOffer[] {
+  const draft = passageDraft(input);
+  return draft ? [{ offer_id: INBOX_CAPTURE_INTAKE, title: uiText.text("inbox.intake.capture.verb"), action: { capability_id: "inbox.capture" },
+    input: { title: draft.title, body: draft.text, ...(draft.source ? { source: draft.source } : {}), request_id: input.request_id }, editable: ["title", "body"] }] : [];
+}
 
 export const inboxDirectoryListAction = defineDirectoryListAction("inbox.directory.list", ["inbox:read"]);
 export const inboxSubjectAction = defineSubjectContextAction("inbox.subject.read", "inbox_entry", "Inbox item", ["inbox:read"]);
@@ -60,6 +84,8 @@ export interface InboxContentPorts {
   readSubject?(subject: ActionSubject, caller: ActionCallContext, owner?: string): Promise<ActionSubjectContext>;
   readFeed(id: string, caller: ActionCallContext): Promise<WorkflowPayload>;
   receiveFeed(input: WorkflowReceiveInput, caller: ActionCallContext): Promise<WorkflowItemRef>;
+  /** Whether Feed is there to hold what is put in: without it 「放进 Inbox」 is not offered, instead of failing once it is chosen. */
+  receiveAvailability(): ActionAvailability;
   /** The item's entry, open and judged: Feed adds it, or reopens the one that was done or dismissed (`feed.items.admit`); who added it is Feed's reading of the caller. */
   admit(itemId: string, caller: ActionExecutionContext): Promise<{ owner_plugin_uuid: string; entry_id: string }>;
 }
@@ -115,7 +141,14 @@ function createInboxHomeEventsHandler(ports: InboxContentPorts) {
 }
 
 export function createInboxContentHandlers(ports: InboxContentPorts) {
-  return [createInboxHomeEventsHandler(ports), ...bindWorkflowContentHandlers(inboxContentActions, {
+  const receive = async (input: WorkflowReceiveInput, caller: ActionExecutionContext): Promise<WorkflowItemRef> => {
+    // A Feed item handed on is taken as itself; other content becomes a Feed item first, so an entry always stands for one.
+    const itemId = input.source_ref?.kind === "feed_item" ? input.source_ref.id : (await ports.receiveFeed(input, caller)).subject.id;
+    const entry = await ports.admit(itemId, caller);
+    return { subject: { kind: "inbox_entry", id: attentionEntryKey(entry) }, title: input.title };
+  };
+  return [createInboxHomeEventsHandler(ports), bindActionHandler(inboxCaptureActions.capture, receive, { availability: () => ports.receiveAvailability() }),
+    bindActionHandler(inboxCaptureActions.offers, input => ({ offers: prepareInboxIntakeOffers(input) })), ...bindWorkflowContentHandlers(inboxContentActions, {
     list: async (request, caller) => {
       const entries = openEntries(ports), { items, sources } = await briefsOf(ports, caller, entries);
       return workflowStartPage(entries.flatMap(entry => {
@@ -141,12 +174,7 @@ export function createInboxContentHandlers(ports: InboxContentPorts) {
       }
       throw new ActionError("actions.input_invalid", "Inbox entry has no body to hand off", { text_key: "inbox.error.no-handoff-content" });
     },
-    receive: async (input, caller) => {
-      // A Feed item handed on is taken as itself; other content becomes a Feed item first, so an entry always stands for one.
-      const itemId = input.source_ref?.kind === "feed_item" ? input.source_ref.id : (await ports.receiveFeed(input, caller)).subject.id;
-      const entry = await ports.admit(itemId, caller);
-      return { subject: { kind: "inbox_entry", id: attentionEntryKey(entry) }, title: input.title };
-    },
+    receive,
   }), bindSearchEntriesHandler(inboxSearchEntriesAction, async caller => {
     const entries = openEntries(ports), { items, sources } = await briefsOf(ports, caller, entries);
     return entries.map((entry): SearchEntry => {

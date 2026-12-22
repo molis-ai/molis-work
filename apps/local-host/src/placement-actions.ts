@@ -24,7 +24,7 @@ import {
 } from "@molis-ai/molis-work-service-placement";
 import {
   FIXED_VERSIONS_TABLE, fixedVersionRows, openAssetBlobStore, openHomeBlockDatabase, openHomeSqliteFile, registerHomeTables,
-  type FixedVersionsDatabase,
+  homeTransaction, type FixedVersionsDatabase,
 } from "@molis-ai/molis-work-storage";
 import { raisePublishedNotices } from "./assistant/assistant-connection-notices.js";
 import { ledgerDatabase } from "./context-onboarding-store.js";
@@ -192,20 +192,16 @@ function withFixedVersionLibrary<T>(home: string, partitionId: string, pluginId:
     return use({
       list: (objectKind, objectId) => rows.list(objectKind, objectId),
       putAndRenumber(objectKind, objectId, versions) {
-        db.exec("BEGIN IMMEDIATE");
-        try {
+        homeTransaction(db, () => {
           for (const version of versions) if (!rows.get(version.version_uuid)) rows.insert(version);
           rows.renumber(objectKind, objectId);
-          db.exec("COMMIT");
-        } catch (error) { db.exec("ROLLBACK"); throw error; }
+        }, "Kept versions");
       },
       remove(versionUuids) {
-        db.exec("BEGIN IMMEDIATE");
-        try {
+        homeTransaction(db, () => {
           const remove = db.prepare(`DELETE FROM ${FIXED_VERSIONS_TABLE} WHERE version_uuid = ?`);
           for (const versionUuid of versionUuids) remove.run(versionUuid);
-          db.exec("COMMIT");
-        } catch (error) { db.exec("ROLLBACK"); throw error; }
+        }, "Kept versions");
       },
     });
   } finally { db.close(); }

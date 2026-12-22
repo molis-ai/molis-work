@@ -20,8 +20,8 @@ import { projectOrNull } from "./catalog-lookup.js";
 import { assertCurrentHomeStorageOwner, closeHostResourceSteps, retainHomeStorageResources, retainInitializationCleanup } from "./home-storage-lifetime.js";
 import { onHostWake } from "./host-endpoint.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
-import { RuntimeIntegrationService } from "./installer/runtime-integration.js";
-import { MolisWorkWebServiceManager } from "./installer/web-service.js";
+import type { RuntimeIntegrationService, MolisWorkWebServiceManager } from "@molis-ai/molis-work-service-installer";
+import { hostInstaller } from "./host-installer.js";
 import { platformPartUrl } from "./platform-sync-catalog.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { handlePluginStudioSandboxPreviewHttp } from "./plugin-studio-sandbox-http.js";
@@ -255,8 +255,8 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
     const account = bindAccountHost(localHost, storageHome, serverOptions.account, serverOptions.assertAccountCurrent);
     releaseTransport = retainHomeStorageResources(localHost, () => shutdown ? shutdown() : cleanup());
     if (platform.openCatalog) catalogAccess = localHost.ensureWebCatalog(storageHome, platform.openCatalog);
-    const runtimeIntegrations = serverOptions.runtimeIntegrationService ?? new RuntimeIntegrationService({ homeDirectory: storageHome });
-    const webService = serverOptions.webServiceManager ?? new MolisWorkWebServiceManager({ homeDirectory: storageHome });
+    const runtimeIntegrations = serverOptions.runtimeIntegrationService ?? hostInstaller.runtimeIntegrations({ homeDirectory: storageHome });
+    const webService = serverOptions.webServiceManager ?? hostInstaller.webService({ homeDirectory: storageHome });
     const agents = ensureSystemAgentService(localHost, storageHome, withCatalog);
     const composition = createLocalWebComposition({ ...platform, withCatalog }, storageHome, serverOptions.accountRegistration ?? false,
       serverOptions.installationDiagnostics, createWorkbenchAppearancePorts(appearance));
@@ -343,8 +343,8 @@ export function createLocalWebServerFactory(platform: LocalWebPlatform) {
     const homeDirectory = resolveConfiguredHome(options.homeDirectory);
     const installation: WebServerOptions = {
       ...options,
-      runtimeIntegrationService: options.runtimeIntegrationService ?? new RuntimeIntegrationService({ homeDirectory }),
-      webServiceManager: options.webServiceManager ?? new MolisWorkWebServiceManager({ homeDirectory }),
+      runtimeIntegrationService: options.runtimeIntegrationService ?? hostInstaller.runtimeIntegrations({ homeDirectory }),
+      webServiceManager: options.webServiceManager ?? hostInstaller.webService({ homeDirectory }),
       installationDiagnostics: options.installationDiagnostics ?? (projectCount => installationDiagnostics(homeDirectory, projectCount)),
     };
     return createSpaceWebServer(installation, createMolisWorkWebServer, platform.withCatalog, {

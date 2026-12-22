@@ -1,6 +1,7 @@
 import { readPagesText as localized } from "./schema-attrs.js";
 import { TEMPLATE_CARDS } from "./template-cards.js";
 import type { PagesBody } from "./contract.js";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 
 interface PagesTemplate {
   readonly id: keyof typeof TEMPLATE_CARDS;
@@ -285,6 +286,28 @@ function localizedTemplate(item: PagesTemplate): PagesTemplate {
 export function pagesTemplateById(id: string): PagesTemplate | undefined {
   const found = PAGES_TEMPLATES.find((item) => item.id === id);
   return found ? localizedTemplate(found) : undefined;
+}
+
+/** Where a template comes from: Pages itself, this space's own documents, or a version the person published into this project. */
+export type PagesTemplateSource = "builtin" | "saved" | "published";
+
+/** A template to choose, as `pages.templates` lists it. `id` is what `pages.create` takes; `template_key` is what a default is remembered by. */
+export interface PagesTemplateChoice {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly source: PagesTemplateSource;
+  readonly template_key: string;
+  /** The fixed version's number: the newest one of a saved template, the one in use of a published one. 0 when there is none. */
+  readonly ordinal: number;
+  readonly is_default: boolean;
+}
+
+/** One page of them. `unreadable` counts published documents that could not be read now: any of them may be a template that is missing here. */
+export interface PagesTemplateChoices extends Page<PagesTemplateChoice> {
+  readonly unreadable: number;
+  /** The person's default is none of the templates that can be used here now. Always false for anyone but the person. */
+  readonly default_missing: boolean;
 }
 
 export function pagesTemplateSummaries(): readonly { id: string; title: string; summary: string }[] {

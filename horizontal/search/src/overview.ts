@@ -10,7 +10,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewIndexLibrary, OverviewIndexPort, OverviewIndexStage, OverviewIndexStoredRow, OverviewTableRow } from "@molis-ai/molis-work-contracts/services/search";
 import { checkOverviewRow } from "@molis-ai/molis-work-plugin-sdk";
-import { openHomeSqliteFile, openSearchStoreDatabase, readSqliteKeysetPage } from "@molis-ai/molis-work-storage";
+import { openHomeSqliteFile, openSearchStoreDatabase, readSqliteKeysetPage, homeTransaction } from "@molis-ai/molis-work-storage";
 
 // The Home's overview index (specs/unified-partition-plugins §6.1, batch 106): two rebuildable tables beside the search index in
 // `search/search.db`. Plugins' overview tables are read on SQLITE_OPEN_READONLY without waking any plugin or supervisor.
@@ -229,12 +229,7 @@ function isPartitionLibraryConfined(homeDirectory: string, partitionRoot: Partit
 }
 
 function inTransaction(db: DatabaseSync, run: () => void): void {
-  db.exec("BEGIN IMMEDIATE");
-  try { run(); db.exec("COMMIT"); }
-  catch (error) {
-    try { db.exec("ROLLBACK"); } catch { /* already rolled back */ }
-    throw error;
-  }
+  homeTransaction(db, run, "Overview index");
 }
 
 function initOverviewSchema(db: DatabaseSync): Buffer {

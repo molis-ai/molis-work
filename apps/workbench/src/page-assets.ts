@@ -280,6 +280,12 @@ export function renderMolisWorkPublishingClientScript(): string {
   return compiledPublishing ??= readFileSync(new URL("../dist/publishing.js", import.meta.url), "utf8");
 }
 
+let compiledMake: string | undefined;
+/** 「建」, the panel that shows what will be made from the words in hand (119-2). */
+export function renderMolisWorkMakeClientScript(): string {
+  return compiledMake ??= readFileSync(new URL("../dist/make.js", import.meta.url), "utf8");
+}
+
 /** Bind only the programs here. Their URLs and when to load them belong to the surface. */
 const platformSurfacePrograms: Readonly<Record<PlatformSurfaceClientPath, () => string>> = {
   [PLATFORM_SURFACE_CLIENT_PATHS.characters]: renderMolisWorkCharactersClientScript,

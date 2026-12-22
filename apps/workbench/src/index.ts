@@ -1,4 +1,4 @@
-export { renderMolisWorkPluginBaseStylesheet, renderMolisWorkRichTextClientScript, workbenchClientSource, renderMolisWorkMainlineClientScript, renderMolisWorkPublishingClientScript, platformSurfaceClientScript, renderMolisWorkAssistantSubtasksClientScript } from "./page-assets.js";
+export { renderMolisWorkPluginBaseStylesheet, renderMolisWorkRichTextClientScript, workbenchClientSource, renderMolisWorkMainlineClientScript, renderMolisWorkPublishingClientScript, renderMolisWorkMakeClientScript, platformSurfaceClientScript, renderMolisWorkAssistantSubtasksClientScript } from "./page-assets.js";
 export type { WorkbenchAppearancePorts } from "./settings-appearance.js";
 export type { SideViewDocumentInput } from "./side-view-document.js";
 export { renderHomePluginPage } from "./home-plugin-page.js";

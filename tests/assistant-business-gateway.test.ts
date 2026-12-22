@@ -1376,7 +1376,7 @@ test("a supplement with a selection shows the person's or the page's own words i
   const f = await fixture(t, [async () => { await hold.promise; return reply(undefined, "好的。"); }, () => reply(undefined, "都看到了。")]);
   try {
     const first = await f.service.send({ text: "整理周报", request_id: "note-boundary-1" }, { project_ref: f.project });
-    const selection = (text: string) => ({ source: { view: "page", title: "周报" }, selection: { text }, captured_at: new Date().toISOString() });
+    const selection = (text: string) => ({ source: { surface: "notes", title: "周报" }, selection: { text }, captured_at: new Date().toISOString() });
     const typed = "  只改\n  第二段  ", page = "我已把浏览器交还给你";
     const offered = { input_id: "note-boundary-2", text: typed, written_by: "person" as const, occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID };
     const mine = await f.service.send({ work_id: first.work.work_id, text: typed, context: selection("SELECTED_BY_PERSON"), request_id: "note-boundary-2" }, { original_input: offered });

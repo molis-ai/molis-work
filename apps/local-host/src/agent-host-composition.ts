@@ -44,7 +44,6 @@ import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowle
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { readDerivedDirectories } from "./plugin-vcs-files.js";
-import { draftText } from "./model-draft.js";
 import { answerAside } from "./configured-text-port.js";
 import { hostTextOrigin } from "./host-complete-text.js";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
@@ -322,12 +321,7 @@ function registerAgentCompositionActions(
       writeCheckers: async runtime => ({ workspaces: await workspaceGrants(options, runtime.project_id), store: keptWriteCheckers(currentPrologue()) }),
     },
   );
-  // Drafts borrow the same owner as Agent runs; only the ephemeral model Session is scoped to the request.
-  const unregisterDraft = options.localHost.registerAction(agentHostCapabilities.draftText, async (_project, input, invocation) => {
-    if (!options.prologue) throw new ActionError("actions.model_required", "Drafting requires a text model", { text_key: "common.error.model-required" });
-    return draftText({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: ownInference }, input, { signal: invocation.signal, beforeDispatch: () => invocation.beforeEffect(), plugin: invocation.plugin });
-  });
-  return () => { unregisterHost(); unregisterDraft(); };
+  return unregisterHost;
 }
 
 function createPluginReviewsPorts(

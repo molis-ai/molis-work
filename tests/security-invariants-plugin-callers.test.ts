@@ -725,15 +725,15 @@ test("113 P3 C-09 S-15 a plugin the person turned model use off for reaches no o
   // 统筹 12-05 security review (not the user's words): every platform service an action names is asked of the calling plugin, an ordinary
   // local write too, so what the person turned off for it is not spent through another provider's action (was: only held services asked).
   const plugin = consumer("callermodeloff", "required");
-  const { host, space, client, probe } = await homeSetup(t, [plugin], ["images"]);
+  const { host, space, client, probe } = await homeSetup(t, [plugin], ["coding"]);
   const issued = await issuedCaller(probe, plugin, space.project_id);
-  const draft = (await client.discover(callAs(issued, []))).find(row => row.capability_id === "agent.draft-text");
-  assert.ok(draft, "agent.draft-text is in the plugin's directory");
+  const draft = (await client.discover(callAs(issued, []))).find(row => row.capability_id === "coding.drafts.write");
+  assert.ok(draft, "Coding's draft is in the plugin's directory");
   const reference = { capability_id: draft.capability_id, provider_id: draft.provider.provider_id };
   await host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
     { scope: { kind: "partition", partitionId: space.project_id }, subjectKey: pluginSubjectKey(plugin.id), capability: capability.service("model:invoke"), enabled: false });
-  // Refused at the action layer: the Host's handler, which would answer `prompts.not_found` before any model, never runs.
-  await assert.rejects(client.invoke(callAs(issued, []), reference, { prompt: "summary", material: "m" }),
+  // Refused at the action layer: Coding's handler, which would answer `actions.model_required` in this Home, never runs.
+  await assert.rejects(client.invoke(callAs(issued, []), reference, { prompt: "coding.session-title", material: "m" }),
     (error: { code?: string }) => { assert.equal(error.code, "actions.plugin_permission", String(error.code)); return true; });
 });
 
@@ -996,7 +996,7 @@ test("113 P3 C-11 C-06 S-15 a plugin holding vcs:run does not lend it one call d
 
 test("113 P 0a P3 PW-6 a billed action is offered to a same-space plugin at the action layer, and the platform service in its handler asks nothing more of the caller", async t => {
   const plugin = consumer("callerbilled", "required");
-  const { space, client, probe } = await homeSetup(t, [plugin], ["images"]);
+  const { space, client, probe } = await homeSetup(t, [plugin], ["images", "coding"]);
   const issued = await issuedCaller(probe, plugin, space.project_id);
   const asPerson = person(OWNER, space.project_id);
   const views = await client.discover(callAs(issued, []));
@@ -1010,8 +1010,7 @@ test("113 P 0a P3 PW-6 a billed action is offered to a same-space plugin at the 
   await assert.rejects(client.invoke(callAs(issued, []), named("images.jobs.start"), { request_id: "r1", connection_id: "c1", prompt: "a cat" }),
     (error: { code?: string }) => { assert.equal(error.code, "actions.connection_required", String(error.code)); return true; });
   assert.deepEqual(await client.invoke(asPerson, named("images.jobs.list"), {}), { items: [], next_cursor: null }, "no job was started");
-  // The gateway lets it through to the Host's handler, which asks no `model:invoke` of its caller: it runs, and stops at the prompt id this test
-  // made up (no Agent definition serves it), before any model is called.
-  await assert.rejects(client.invoke(callAs(issued, []), named("agent.draft-text"), { prompt: "summary", material: "m" }),
-    (error: { code?: string }) => { assert.equal(error.code, "prompts.not_found", String(error.code)); return true; });
+  // The gateway lets it through to Coding's handler, which asks no `model:invoke` of its caller: it runs, and stops for want of a model.
+  await assert.rejects(client.invoke(callAs(issued, []), named("coding.drafts.write"), { prompt: "coding.session-title", material: "m" }),
+    (error: { code?: string }) => { assert.equal(error.code, "actions.model_required", String(error.code)); return true; });
 });

@@ -24,6 +24,31 @@ export const codingOnboardingTake = createActionDefinition<InferActionInput<type
   intake: { intake_id: "code_root", item_kind: "coding_session", accepts: [{ kind: "code_root" }] },
 });
 
+/** Coding's own drafts: the commit message, the digest of earlier rounds and the title of an untitled session (`drafts.ts`). */
+const DRAFT_INPUT = closed({ prompt: { type: "string", enum: ["coding.commit-draft", "coding.history-summary", "coding.session-title"] }, material: { type: "string", minLength: 1, pattern: "\\S" },
+  model_selection: closed({ provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 } }) } as const, ["prompt", "material"]);
+export type CodingDraftRequest = InferActionInput<typeof DRAFT_INPUT>;
+export interface CodingDraftResult {
+  text: string;
+  /** The model reached its output limit; what it wrote is kept. */
+  truncated: boolean;
+  /** For a draft with fields: the answer that fits them. One that does not is a paid answer all the same, kept in `text` (decision 70). */
+  value?: unknown;
+  json_invalid?: true;
+  /** Tokens the call used, when the provider reported them. */
+  usage: { input: number; output: number } | null;
+}
+export const codingWriteDraft = createActionDefinition<InferActionInput<typeof DRAFT_INPUT>, CodingDraftResult>("coding.drafts.write", "local_write", { owner_only: true,
+  title: "起草提交说明、历史摘要或会话标题", title_text: { key: "coding.action.drafts-write.title" },
+  description: "Draft a commit message, a digest of earlier rounds or a session title from the supplied material. No conversation or round is created.",
+  description_text: { key: "coding.action.drafts-write.description" },
+  // Asked for as the person whose page or call wants the draft, and as Coding itself from its background jobs.
+  audiences: ["user", "plugin"], permissions: ["model:invoke"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" },
+  input_schema: DRAFT_INPUT,
+  output_schema: { type: "object", required: ["text", "truncated", "usage"], properties: { text: { type: "string" }, truncated: { type: "boolean" }, value: {}, json_invalid: { const: true },
+    usage: { anyOf: [{ type: "null" }, closed({ input: { type: "integer", minimum: 0 }, output: { type: "integer", minimum: 0 } })] } } },
+});
+
 const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 const session = { session_id: id } as const;
 const versionUuid = ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid;

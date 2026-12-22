@@ -1,3 +1,4 @@
+import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageText } from "./fixtures/page-text.js";
 import { startService } from './fixtures/integration-plugins.js';
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
@@ -249,7 +250,9 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
     await host.withProject(ref, async () => {
       const scheduleStorage = openScheduleDatabase(home, DEMO_PROJECT_ID);
       try {
-        const dueEntries = () => runningPartitionPlatformServices(home)!.due.entries({ partition_id: DEMO_PROJECT_ID }).items;
+        const dueEntries = () => runningPartitionPlatformServices(home)!.due.entries({ partition_id: DEMO_PROJECT_ID }).items
+          // Schedule's own look back, should this time pass with nobody there; it is gone once nothing is waited for.
+          .filter(entry => entry.entry_key !== OVERVIEW_REFRESH_ENTRY_KEY);
         // Demo Feed sources are manual, so the one time waited for is this test's own (RAC-1170, RAC-1171): its operation's side effect
         // is the `read` answering 'scheduled' below, and nothing is waited for after it.
         assert.deepEqual(dueEntries().map(entry => [entry.plugin_id === FEED_PLUGIN_ID, entry.entry_key.replace(/:.*/u, ''), entry.due_at]), [[false, 'operation', new Date(at).toISOString()]]);

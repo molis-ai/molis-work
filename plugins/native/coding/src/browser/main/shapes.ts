@@ -92,6 +92,7 @@ export interface ActivityView {
   readonly activity_kind?: AgentActivityKind;
   readonly target: string;
   readonly state: string;
+  readonly ended_by?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentToolActivity["ended_by"];
   readonly sequence?: number;
   readonly output?: string;
   /** With `name: "compaction"`: structured facts the timeline words from `common.agent.compaction.*`. */

@@ -1,31 +1,27 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { WebSocket } from "ws";
 import { connectorAssistantModel } from "./fixtures/connector-assistant-model.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { plainShell } from "./fixtures/plain-shell.js";
 
 // S-assistant-terminal (decision 111, batch 117-10): one ordinary terminal per conversation, the person's own. The Assistant is given what is new in it
 // only with a message the person sends in that conversation, with known secrets out, and nothing while they keep it. No plugin page opens, ends or reads it.
 
+const PAGES = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
 const SECRET = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
 async function until<T>(read: () => T | Promise<T>, what: string): Promise<NonNullable<T>> {
   for (let i = 0; i < 500; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
   throw new Error(`Expected ${what} not reached`);
 }
 
-async function open(t: TestContext) {
-  // The shell is the machine's plainest, in a home folder of its own: nobody's start-up files run in a test.
-  const own = await realpath(await mkdtemp(join(tmpdir(), "assistant-terminal-"))), kept = { SHELL: process.env.SHELL, HOME: process.env.HOME };
-  Object.assign(process.env, { SHELL: "/bin/sh", HOME: own });
-  t.after(async () => { for (const [key, value] of Object.entries(kept)) if (value === undefined) delete process.env[key]; else process.env[key] = value; await rm(own, { recursive: true, force: true }); });
+async function open(t: TestContext, plugins: readonly string[] = []) {
+  await plainShell(t);
   const sockets: WebSocket[] = []; t.after(() => { for (const socket of sockets) socket.terminate(); });
-  const f = await serveHomeRuntime(t), project = await f.project("终端");
+  const f = await serveHomeRuntime(t), project = await f.project("终端", plugins);
   const model = await connectorAssistantModel(t, f.home, () => "好的。", f.host.configurePersonalPlanning(f.home, f.host.ensureWebCatalog(f.home, openMolisWorkProjectCatalog).withCatalog));
   const base = `/projects/${project.project_id}/api/assistant`;
   const post = (path: string, body: unknown, headers?: Record<string, string>) => f.request(base + path, { method: "POST", body, headers });
@@ -73,7 +69,8 @@ test("S-assistant-terminal ① ② · a message brings only what is new in its o
   assert.ok(asked.told.includes("first-line"), "the model is given what the terminal shows");
   assert.ok(!asked.told.includes(SECRET), "never the secret");
   assert.ok((given.terminal!.secrets ?? 0) >= 1 && given.terminal!.lines > 1, JSON.stringify(given));
-  assert.deepEqual([given.source, given.explicit], ["terminal", false], "outside material, not the person's words");
+  assert.equal(given.explicit, false);
+  assert.match(asked.told, /source[\\"]+:\s*[\\"]+terminal/u, "outside material, not the person's words");
   const shown = await f.ok<{ material: { text: string } }>(f.request(`${f.base}/works/${one.id}/materials/${given.material_id}?run=${asked.round.run_id}`));
   assert.ok(shown.material.text.includes("first-line") && !shown.material.text.includes(SECRET), "the person can see exactly what it got");
 
@@ -99,8 +96,8 @@ test("S-assistant-terminal ③ · kept from the Assistant, nothing the terminal 
 });
 
 test("S-assistant-terminal ④ · a plugin page neither opens, ends nor reads it, and no page can claim to carry one", { timeout: 60_000 }, async t => {
-  const f = await open(t), { id } = await f.say("你好");
-  const { page_id } = await f.ok<{ page_id: string }>(f.request(`/projects/${f.project.project_id}/api/host/plugin-pages`, { method: "POST", body: { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" } }));
+  const f = await open(t, [PAGES]), { id } = await f.say("你好");
+  const { page_id } = await f.ok<{ page_id: string }>(f.request(`/projects/${f.project.project_id}/api/host/plugin-pages`, { method: "POST", body: { plugin_id: PAGES } }));
   for (const header of ["x-molis-plugin-page", "x-molis-context-page"]) {
     assert.ok((await f.post(`/works/${id}/terminal`, { kind: "open" }, { [header]: page_id })).status >= 400, header);
     assert.equal((await f.read(id)).terminal, undefined);
@@ -119,7 +116,6 @@ test("S-assistant-terminal ④ · a plugin page neither opens, ends nor reads it
     const { work } = await forged.json() as AssistantSendResult;
     const view = await until(async () => { const now = await f.read(work.work_id); return now.work.state === "completed" ? now : undefined; }, "the forged round");
     assert.equal(view.rounds[0]!.materials[0]!.terminal, undefined);
-    assert.notEqual(view.rounds[0]!.materials[0]!.source, "terminal");
   } else assert.equal(forged.status, 400);
 });
 

@@ -1,18 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import { openWork, putInput, seedWork, sendBrowser, type SendBrowser } from "./fixtures/assistant-send-journey.js";
+import { plainShell } from "./fixtures/plain-shell.js";
 
 // Batch 117-10 (decision 111): the terminal a person calls up beside a conversation, on the real shell, in the real page.
 
-/** The machine's plainest shell in a home folder of its own, so nobody's start-up files decide what the test sees. */
-async function plainShell(t: TestContext) {
-  const own = await realpath(await mkdtemp(join(tmpdir(), "assistant-terminal-ui-"))), kept = { SHELL: process.env.SHELL, HOME: process.env.HOME };
-  process.env.SHELL = "/bin/sh";
-  t.after(async () => { if (kept.SHELL === undefined) delete process.env.SHELL; else process.env.SHELL = kept.SHELL; await rm(own, { recursive: true, force: true }); });
-}
 const screen = "(document.querySelector('.assistant-terminal-view .xterm-rows')?.innerText ?? '')";
 const KEY = "[data-assistant-terminal]", COLUMN = ".assistant-side";
 const visible = (selector: string) => `Boolean(document.querySelector(${JSON.stringify(selector)})?.checkVisibility())`;

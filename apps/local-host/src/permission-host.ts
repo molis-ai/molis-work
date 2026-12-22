@@ -31,7 +31,8 @@ import type { LocalProjectDatabase } from "./project-database-schema.js";
  * what its installation was granted.
  */
 export interface EnabledPlugins {
-  enabledPluginIds(): readonly string[];
+  /** With `only`, the caller looks for that one plugin: an implementation may leave out every other, and answers for it from the same memory. */
+  enabledPluginIds(only?: string): readonly string[];
   manifest(pluginId: string): Pick<PluginManifest, "permissions"> | undefined;
   /**
    * What its running installation was granted, or the installation the supervisor is starting now, from the supervisor's memory; nothing
@@ -71,7 +72,9 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
       const unmanaged = (pluginId: string) => !supervisors.some(supervisor => supervisor.state(pluginId) != null);
       const direct: EnabledPlugins = {
         // Only an unmanaged plugin's callers are asked whether they are still active: the supervisors' plugins are theirs to answer.
-        enabledPluginIds: () => activeIssuedPluginCallers(partitionId, unmanaged).map(item => item.plugin_id),
+        // Asked about one plugin, the supervisors are asked about that one, not about every plugin with a live caller.
+        enabledPluginIds: only => only !== undefined && !unmanaged(only) ? []
+          : activeIssuedPluginCallers(partitionId, only === undefined ? unmanaged : id => id === only).map(item => item.plugin_id),
         manifest: pluginId => unmanaged(pluginId) ? activeIssuedPluginCallers(partitionId, id => id === pluginId)[0]?.manifest : undefined,
         grantsOf: pluginId => unmanaged(pluginId) ? activeIssuedPluginCallers(partitionId, id => id === pluginId)[0]?.grants : undefined,
       };
@@ -136,7 +139,7 @@ export function hostPermissionAnswers(enabled: HostEnabledPlugins, options?: Hos
   // A plugin the supervisor is starting now (switching it on included) is served for its own start: `grantsOf` answers it until the start
   // ends or is revoked (batch 113 P3).
   const serving = (scope: PermissionScope, pluginUuid: string) => sets(scope).filter((set): set is EnabledPlugins =>
-    set !== undefined && (set.enabledPluginIds().includes(pluginUuid) || set.grantsOf(pluginUuid) !== undefined));
+    set !== undefined && (set.enabledPluginIds(pluginUuid).includes(pluginUuid) || set.grantsOf(pluginUuid) !== undefined));
   const authorizedRoots = options?.workspaceRoots ?? (() => []);
   return {
     ...(options?.publishing ? { publishing: options.publishing } : {}),

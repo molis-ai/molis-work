@@ -61,7 +61,7 @@ A.jmine = () => { F().jc = 3; draw(); toast(L("「重要来信」用你的了", 
 /* ③ 连一个新的：一个输入框。打名字就找；打网址就多出登录头和等待时间；先试再用 */
 const NEWC = () => {
   const q = F().mq || "", url = /^https?:|^npx /.test(q), m = F().mcp || "", bad = m === "bad";
-  const field = `<input class="tx cq" id="cq" value="${esc(q)}" placeholder="${L("连一个新的：打名字找服务，或者填 MCP 地址", "Connect another: type a name, or an MCP address", "新しく接続：サービス名か MCP アドレスを入力")}" aria-label="${L("连一个新的", "Connect another", "新しく接続")}">`;
+  const field = `<input class="tx soft cq" id="cq" value="${esc(q)}" placeholder="${L("连一个新的：打名字找服务，或者填 MCP 地址", "Connect another: type a name, or an MCP address", "新しく接続：サービス名か MCP アドレスを入力")}" aria-label="${L("连一个新的", "Connect another", "新しく接続")}">`;
   let under = "";
   if (!q) under = `<p class="low sm xnu">${L("常用的：", "Common: ", "よく使うもの：")}${["Notion", "Slack", "Linear"].map(n => `<button class="lk2" data-a="toast" data-v="${L("会打开它的登录页", "Opens its sign-in page", "ログインページを開きます")}">${n}</button>`).join("、")}</p>`;
   else if (!url) under = `<p class="xnu cs">${L(`${q}还没有现成的连接。有它的 MCP 地址就直接填在上面；也可以让${q}定时导出到一个文件夹，这里盯着它。`, `There's no ready-made connection for ${q}. If it has an MCP address, type it above; or have ${q} export to a folder and watch that folder here.`, `${q} 用の既製の接続はありません。MCP アドレスがあれば上に入力するか、${q} から定期的にフォルダへ書き出して、そのフォルダを見守ります。`)}<button class="lk2" data-a="toast" data-v="${none()}">${L("选文件夹", "Choose folder", "フォルダを選ぶ")}</button><button class="lk2" data-a="toast" data-v="${L("记下了，有了告诉你", "Noted. You'll hear when there is one", "記録しました。できたらお知らせします")}">${L("都不行，记下来", "Neither, note it", "どちらも無理なら記録")}</button></p>`;

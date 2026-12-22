@@ -40,8 +40,8 @@ const SESSIONS_BODY_STYLES = `
 .sessions-views button[role="tab"].is-current{color:var(--ink);border-color:currentColor;font-weight:var(--weight-title)}
 .sessions-views span{font-size:12px;margin-left:2px}
 .sessions-filter-row,.sessions-droid-bar{display:flex;align-items:center;min-width:0;gap:10px;color:var(--muted);padding-inline:12px;min-height:40px;font-size:13px}
-.sessions-filter-row{border-radius:var(--r-control);border:1px solid var(--line);box-shadow:var(--lift-1)}
-.sessions-filter-row:focus-within{border-color:var(--ink-soft)}
+.sessions-filter-row{border-radius:var(--r-control);border:1px solid transparent;background:var(--control-fill)}
+.sessions-filter-row:focus-within{border-color:var(--ink-soft);background:var(--paper)}
 .sessions-filter-row :is(input,select){font:inherit;color:var(--ink);min-width:0;border:0;background:none;padding:0;height:36px}
 .sessions-axis .sessions-filter-row input[type="search"]{flex:1;outline:none;border:0;box-shadow:none;appearance:none;border-radius:0}
 .sessions-filter-row select{max-width:38%;font-size:12px;color:var(--ink-soft);padding-left:10px;cursor:pointer;border-radius:0;border-inline-start:1px solid var(--line);height:20px}

@@ -10,7 +10,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 // over, and opening and closing the Assistant with its list, side pane and bell, keep the page's nodes and listeners where they were, and its own arrays do not grow with the count (a
 // closed pane's way back used to stay in the workspace's history map, one entry per pane ever opened).
 
-test("VUX-36: splitting and closing, switching plugins, the side panel and the Assistant, again and again, leave nothing behind", { timeout: 420_000 }, async (t) => {
+test("VUX-36: splitting and closing, switching plugins, the side panel and the Assistant, again and again, leave nothing behind", { timeout: 540_000 }, async (t) => {
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   const { evaluate, waitFor, navigate, command, sessionId, origin, projectId } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);

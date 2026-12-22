@@ -72,7 +72,7 @@ REG.rep = { meta: () => ({ t: L("重复", "Repeat", "繰り返し"), place: "sid
   const k = F().rfor || "t3", it = ITEM()[k], R = ruleOf(k), key = Object.keys(RULES).find(x => RULES[x] === R), t = +(F().rt || 0), e = +(F().re || 0), z = +(F().rz || 0), cnt = e === 2;
   const when = t === 2 ? "" : L("，", ", ", "、") + TIMES()[t];
   return `${hd(id)}<div class="sc"><div class="low sm">${it[0]} · ${it[1]}</div><div class="t5big" aria-live="polite">${R.t()}${when}</div>
-  <div class="t5say"><input class="tx" id="rsq" value="${esc(F().rq || "")}" placeholder="${L("比如：每季度第一个周一", "e.g. the first Monday of every quarter", "例：四半期ごとの最初の月曜日")}" aria-label="${L("用一句话说怎么重复", "Say how it repeats", "繰り返し方を一文で")}"></div>${RSAY()}
+  <div class="t5say"><input class="tx soft" id="rsq" value="${esc(F().rq || "")}" placeholder="${L("比如：每季度第一个周一", "e.g. the first Monday of every quarter", "例：四半期ごとの最初の月曜日")}" aria-label="${L("用一句话说怎么重复", "Say how it repeats", "繰り返し方を一文で")}"></div>${RSAY()}
   <div class="t5ctl"><span>${L("多久一次", "How often", "頻度")}</span><span>${seg("rr=" + KDEF[R.k], KDEF.map((x, i) => ["rr=" + x, KN()[i]]))}</span>
   ${DAYOPT[R.k] ? `<span>${L("哪天", "Which day", "日")}</span><span>${cyc("rr", DAYOPT[R.k].map(x => [x, RULES[x].t()]), DAYOPT[R.k].includes(key) ? key : RULES[key].edge)}</span>` : ""}
   ${R.edge ? `<span>${L("没有这天时", "When it doesn't exist", "その日がないとき")}</span><span>${cyc("rr", key === "m31" || key === "m31s" ? [["m31", L("放在当月最后一天", "Use the month's last day", "その月の末日にする")], ["m31s", L("跳过那个月", "Skip that month", "その月は飛ばす")]] : [["y29", L("放在 2 月 28 日", "Use February 28", "2 月 28 日にする")], ["y29s", L("只在闰年", "Leap years only", "うるう年だけ")]], key)}</span>` : ""}

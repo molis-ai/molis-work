@@ -436,8 +436,6 @@
     "shelf.items.default-paste-title": "粘贴文字",
     "shelf.settings.default-action-name": "动作",
     "shelf.jobs.isolation-agent": "仅发送所选材料，无终端或文件写入工具",
-    "shelf.jobs.isolation-local": "本机抽字，不调用模型",
-    "shelf.jobs.event-copied-input": "复制到只读 input/",
-    "shelf.jobs.event-wrote-output": "写入 output/"
+    "shelf.jobs.isolation-local": "本机抽字，不调用模型"
   }
 }

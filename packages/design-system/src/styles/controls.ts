@@ -476,7 +476,7 @@ const VOICE_STYLES = `
   .mw-voice__state[role=alert] { color: var(--ink); }
   .mw-voice__route { flex: none; font-size: 12px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .mw-voice__bars { display: flex; align-items: center; gap: 3px; flex: none; height: 24px; }
-  .mw-voice__bars > i { width: 3px; border-radius: 2px; background: var(--ink-soft); transition: height 90ms linear; }
+  .mw-voice__bars > i { width: 3px; border-radius: 2px; background: var(--ink-soft); }
   .mw-voice__note { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; text-align: end; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mw-voice__note[data-ending] { color: var(--tone-attention); }
   .mw-voice__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -485,7 +485,7 @@ const VOICE_STYLES = `
   .mw-voice--card { position: absolute; z-index: 6; right: 0; bottom: calc(100% + 6px); box-sizing: border-box; width: min(328px, 100%); padding: 12px; animation: craft-rise-from-bar var(--dur-move) var(--ease-quint); }
   .mw-voice--strip { position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: min(420px, calc(100vw - 16px)); padding: 8px 10px; border: 0; }
   .mw-voice--strip[data-voice=card] { width: min(328px, calc(100vw - 16px)); padding: 12px; }
-  .mw-voice__title { display: block; font-size: 14px; font-weight: 650; }
+  .mw-voice__title { display: block; font-size: 13px; font-weight: 650; }
   .mw-voice p { margin: 4px 0 12px; color: var(--ink-soft); text-wrap: pretty; overflow-wrap: anywhere; }
   .mw-voice .mw-menu { width: 100%; min-width: 0; margin-block-start: 6px; padding: 0; border: 0; box-shadow: none; background: transparent; animation: none; }
   /* While the person speaks there is one row, with the two things they can do next. */
@@ -503,7 +503,7 @@ const VOICE_STYLES = `
   }
   @media (max-width: 480px) { .mw-voice--strip .mw-voice__bars > i:nth-last-child(n + 7) { display: none; } }
   @media (pointer: coarse) { .mw-voice .mw-btn { min-height: 44px; } }
-  @media (prefers-reduced-motion: reduce) { .mw-voice--card, .mw-voice--line { animation: none; } .mw-voice__bars > i { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .mw-voice--card, .mw-voice--line { animation: none; } }
 `;
 
 /**

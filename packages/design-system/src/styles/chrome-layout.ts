@@ -256,7 +256,7 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${DOCK}:has(${BOX}[data-dropping]) { --capsule-shadow: 0 0 0 2px var(--accent), var(--lift-2); }
   ${DOCK}:has(${IN}[data-state="failed"]) { --capsule-shadow: 0 0 0 1.35px color-mix(in srgb, var(--red) 55%, transparent), var(--lift-2); }
   /* What stands above is outside the editor. Draw this capsule's paper and focus on the editor alone. */
-  ${ABOVE} { background: none; box-shadow: none; }
+  ${ABOVE} { background: none; box-shadow: none; --editor-corner: var(--capsule-corner); --editor-paper: var(--paper); --editor-shadow: var(--capsule-shadow); }
   ${IN} > .mw-composer__context {
     --context-h: 32px;
     display: flex; align-items: stretch; min-width: 0; gap: 8px;
@@ -278,11 +278,11 @@ export const CAPSULE_COMPOSER_STYLES = `
     .mw-tag { display: flex; align-self: stretch; align-items: stretch; position: relative; max-width: 100%; height: auto; padding: 0; gap: 0; border: none; outline: 1px dashed var(--line-strong); outline-offset: -1px; border-radius: 99px; background: var(--paper); color: var(--muted); }
     .mw-tag:is(:hover,:focus-within,:has([aria-expanded=true])) { color: var(--ink); outline-color: var(--muted); }
     .mw-tag > svg { position: absolute; align-self: center; left: 11px; display: block; color: inherit; pointer-events: none; }
-    [data-composer-receiver] { box-sizing: border-box; width: 100%; min-height: var(--context-h); padding: 0 30px 0 12px; background: none; font-size: 12px; font-weight: 500; }
+    [data-composer-receiver] { box-sizing: border-box; width: 100%; min-height: var(--context-h); padding: 0 var(--tag-end, 30px) 0 12px; background: none; font-size: 12px; font-weight: 500; }
     svg + [data-composer-receiver] { padding-left: 32px; }
-    .mw-tag > span { align-self: center; padding: 0 12px; font-size: 12px; font-weight: 500; }
+    .mw-tag > span { align-self: center; padding: 0 var(--tag-end, 12px) 0 12px; font-size: 12px; font-weight: 500; }
     svg + span { padding-left: 32px; }
-    .mw-tag:has([data-tag-remove]) > :is([data-composer-receiver], span) { padding-right: 34px; }
+    .mw-tag:has([data-tag-remove]) { --tag-end: 34px; }
     [data-tag-remove] { position: absolute; right: 4px; align-self: center; display: grid; place-items: center; width: 24px; height: 24px; margin: 0; padding: 0; border-radius: 50%; }
     .mw-tag:has([data-tag-remove])::after, .mw-tag:not(:has([data-composer-receiver]))::after { display: none; }
     .mw-tag::after { content: ""; position: absolute; align-self: center; right: 10px; width: 13px; height: 13px; background: currentColor; mask: ${iconMask("chevron-down")} center / contain no-repeat; pointer-events: none; }
@@ -306,8 +306,7 @@ export const CAPSULE_COMPOSER_STYLES = `
     box-sizing: border-box; min-height: calc(var(--capsule-h) + var(--capsule-pad) * 2); padding: var(--capsule-pad);
   }
   ${IN}:is(*, [data-notice][data-state]) > .mw-composer__box:is(*, :focus-within, [data-dropping]) {
-    border-radius: inherit; background: none; box-shadow: none;
-    ${ABOVE} & { border-radius: var(--capsule-corner); background: var(--paper); box-shadow: var(--capsule-shadow); }
+    border-radius: var(--editor-corner, inherit); background: var(--editor-paper, none); box-shadow: var(--editor-shadow, none);
   }
   ${BOX} :is(.mw-composer__foot, .mw-composer__start) { display: contents; }
   /* Rows, top to bottom: what the page adds, the words, the one status line, the foot. */

@@ -14,6 +14,8 @@
     "todo.item.artifact.continue.description": "Save an independent, editable copy here.",
     "todo.permission.artifact-write.reason": "Save a fixed version of the selected content for publishing",
     "todo.intake.todo.verb": "Save as a to-do",
+    "todo.intake.file.hint": "A to-do named after the file",
+    "todo.offer.from-file-reason": "Made from a file",
     "todo.intake.need.title": "What to do",
     "todo.intake.need.due": "Due date",
     "todo.intake.need.due-blank": "Blank means no due date",

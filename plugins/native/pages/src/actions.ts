@@ -31,7 +31,7 @@ import { pagesTemplateSummaries } from "./templates.js";
 import type { PagesTemplateChoice, PagesTemplateChoices } from "./templates.js";
 import { nodeFromUnknown, pagesNodeJSON, pagesSchema } from "./schema.js";
 import { PAGES_FRAGMENT_CHOICES, preparePagesFragmentOffers } from "./fragment-offers.js";
-import { PAGES_DOCUMENT_INTAKE, preparePagesIntakeOffers } from "./intake-offers.js";
+import { PAGES_DOCUMENT_INTAKE, preparePagesFromFile, preparePagesIntakeOffers } from "./intake-offers.js";
 import { bindPresentationValuesHandler } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -84,9 +84,10 @@ const searchRefresh = <I, O>(definition: ActionDefinition<I, O>): ActionDefiniti
  * `pages.discard` while no one has changed the document. The query below computes its whole input from the passage without a model;
  * it shows nothing on the bar by itself. Selecting inside Pages offers it too: pulling a passage out into a document of its own.
  */
-const PAGES_INTAKE = { intake_id: PAGES_DOCUMENT_INTAKE, item_kind: PAGES_SUBJECT_KIND, title: "文档", verb: "存为文档", verb_text: { key: "pages.intake.document.verb" }, material_field: "markdown",
+const PAGES_INTAKE = { intake_id: PAGES_DOCUMENT_INTAKE, item_kind: PAGES_SUBJECT_KIND, title: "文档", title_text: { key: "pages.intake.document.title" }, verb: "存为文档", verb_text: { key: "pages.intake.document.verb" }, material_field: "markdown",
   describe: "能独立成篇、以后还要改的内容：一段完整的说明、方案或纪要；一句话的事、要跟进的事、一闪而过的想法不放这里",
   examples: ["把这段整理成一篇文档", "把这份会议纪要存成文档", "这个方案单独写成一篇"], prepare: { capability_id: "pages.intake.offers" },
+  accepts: [{ kind: "text" }, { kind: "file", hint: "存成一篇文档，放进这里", hint_text: { key: "pages.intake.file.hint" }, prepare: { capability_id: "pages.file.offers" } }],
   // The project home's starting point (contract-design §2.4), on the same entry.
   start: { title: "写一份文档", hint: "把思路写下来，逐步整理成作品。", icon: "file", title_text: { key: "pages.directory.start-title" }, hint_text: { key: "pages.directory.start-hint" } } } as const;
 export const pagesActions = {
@@ -99,6 +100,8 @@ export const pagesActions = {
   fragmentOffers: defineFragmentOffersAction("pages.fragment.offers", [PAGES_SUBJECT_KIND], "文档片段可以做的事", read, PAGES_FRAGMENT_CHOICES),
   /** The input of 「存为文档」 for a passage from anywhere; no choices of its own, so it is only the `prepare` of `create`. */
   intakeOffers: defineFragmentOffersAction("pages.intake.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以存为文档", read, []),
+  // Apart from the passage's query: reading a file goes through the platform's document reader, which the caller must be allowed.
+  fileOffers: defineFragmentOffersAction("pages.file.offers", [FRAGMENT_ANY_OBJECT], "文件可以存为文档", [...read, MATERIALS_READ], []),
   /** System search: every document of the project by version; its text is read back through `subject`. */
   searchEntries: searchRefresh(defineSearchEntriesAction("pages.search.entries", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: PAGES_PLUGIN_ID, glyph: "note" }], "documents", read)),
   /** The workbench directory: loose documents, then each folder by name. */
@@ -318,6 +321,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       try { return String(actionFieldValue("body", store.get(id).body) ?? ""); } catch { return null; }
     })) })),
     bind(pagesActions.intakeOffers, input => ({ offers: preparePagesIntakeOffers(input) })),
+    bind(pagesActions.fileOffers, async (input, caller) => ({ offers: await preparePagesFromFile(input, file => prepareImport([file], caller)) })),
     bind(pagesActions.subject, (input, caller) => ports.read(store => {
       let document: PagesRecord;
       try { document = store.get(input.subject_id); }

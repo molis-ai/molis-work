@@ -274,7 +274,10 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
   // The person's attention rules are the Assistant's own actions: found like any capability, changed only on confirmation.
   const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id),
-    (project, id) => holdRoundFolder((partition, selected) => ports.localHost.assistantFolders(partition, selected), project, id));
+    project => {
+      const id = project === PERSONAL_SPACE_PROJECT_ID ? undefined : ports.localHost.assistantDefaultFolder(project);
+      return id === undefined ? undefined : holdRoundFolder((partition, selected) => ports.localHost.assistantFolders(partition, selected), project, id);
+    });
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), lineActions = assistantLineRegistration(() => assistantLineSource(store, taskTable, service, WEB_ACTOR,
     () => undefined, assistantLineAcceptance(ports)));
   try { registerAssistantRuleActions(ports.localHost.actionRegistry(), () => service, ports.homeDirectory,

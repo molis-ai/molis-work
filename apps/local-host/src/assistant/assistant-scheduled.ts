@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ActionError, bindActionHandler, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantContextSnapshot, AssistantSendResult, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -15,7 +16,8 @@ interface ScheduledPorts {
   reply(work: StoredWork): Promise<string | undefined>;
   start(work: StoredWork, text: string, context: AssistantContextSnapshot | null, intent: SendIntent, caller: { beforeStart(): Promise<void>; assertBeforeStart(): void }): Promise<AssistantSendResult>;
 }
-type HoldFolder = (project: string, id: string) => NonNullable<SendIntent["folder"]>;
+/** The project's default folder, held for the round; none when the project has none the Assistant may read. */
+type HoldFolder = (project: string) => SendIntent["folder"];
 
 /** What a conversation's state says of its one unattended round. One the Host cannot read now is not called over. */
 const STATE: Readonly<Record<AssistantWorkState, AssistantScheduledWork["state"]>> = {
@@ -37,11 +39,13 @@ export class AssistantScheduledWorks {
     const surface = caller.host_plugin?.plugin_id;
     if (!surface) throw new ActionError("actions.forbidden", "Only a plugin keeps a schedule", { text_key: "common.error.forbidden" });
     await caller.beforeEffect();
-    const claim = store.requests.claimRequest(actorId, `scheduled:${surface}:${input.request_id}`);
+    // The plugin's own words for this time, within its project, as an identifier the Assistant keeps.
+    const request = `scheduled-${createHash("sha256").update(JSON.stringify([surface, project.project_id, input.request_id])).digest("hex")}`;
+    const claim = store.requests.claimRequest(actorId, request);
     if (!claim.claimed) return { work_id: claim.result.work.work_id };
     let handed = false, opened: string | undefined;
     try {
-      const held = input.folder_id === undefined ? undefined : holdFolder(project.project_id, input.folder_id);
+      const held = holdFolder(project.project_id);
       const scopeTitle = await projectTitle(project.project_id).catch(() => null);
       const work = store.create({ actor_id: actorId, title: input.title.trim(), scope: project.project_id, origin: { surface, plugin_id: surface }, project_ref: project,
         ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
@@ -49,14 +53,14 @@ export class AssistantScheduledWorks {
       // What it is about goes as the object the conversation is on: only a pointer, read again from its owner for the round.
       const context = input.about ? { source: { surface, title: input.title.trim(), plugin_id: surface }, object: { ...input.about, title: input.title.trim() }, captured_at: new Date().toISOString() } : null;
       const result = await this.ports.start(work, input.text, context, { byHost: true, report_only: true, schedule_label: input.title.trim(), handed: () => { handed = true; },
-        ...(held ? { folder: { ...held, directory: { ...held.directory, read_only: true as const }, authority: { readFolder: { canonical_path: held.directory.canonical_path, workspace_id: input.folder_id! } } } } : {}) },
+        ...(held ? { folder: { ...held, directory: { ...held.directory, read_only: true as const }, authority: { readFolder: { canonical_path: held.directory.canonical_path, workspace_id: held.folder.workspace_id } } } } : {}) },
         { beforeStart: async () => { await caller.beforeEffect(); }, assertBeforeStart: () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); } });
-      store.requests.finishRequest(actorId, `scheduled:${surface}:${input.request_id}`, result);
+      store.requests.finishRequest(actorId, request, result);
       return { work_id: work.work_id };
     } catch (error) {
       // Nothing reached the model: the empty conversation goes, and the plugin may try this time again.
       if (!handed) {
-        store.requests.releaseRequest(actorId, `scheduled:${surface}:${input.request_id}`);
+        store.requests.releaseRequest(actorId, request);
         if (opened) store.discard(actorId, opened);
       }
       throw error;

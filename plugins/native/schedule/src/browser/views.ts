@@ -33,7 +33,7 @@ const RUN: Record<ScheduleRunView["state"], { ring: StateRingState | null; key: 
   unknown: { ring: "blocked", key: "schedule.run.unknown" }, skipped: { ring: null, key: "schedule.run.skipped" }, missed: { ring: null, key: "schedule.run.missed" }, gone: { ring: "done", key: "schedule.run.gone" },
 };
 const mark = (run: ScheduleRunView): string => { const { ring } = RUN[run.state]; return ring ? renderStateRing({ state: ring }) : icon("clock"); };
-const reason = (run: ScheduleRunView): string => !run.problem ? "" : uiText.text(run.problem.key as Parameters<typeof uiText.text>[0], run.problem.args);
+const reason = (run: ScheduleRunView): string => !run.problem ? "" : uiText.text(run.problem.text_key, run.problem.text_args);
 
 const needsModel = (item: ScheduleItem, state: ScheduleState): boolean => item.kind === "task" && !state.modelReady && item.state === "on";
 const lead = (item: ScheduleItem): string => icon(item.kind === "task" ? "sparkles" : "package");

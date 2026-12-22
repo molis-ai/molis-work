@@ -139,6 +139,8 @@
     "schedule.actions.tasks-delete.description": "スケジュールと実行の一覧を完全に削除します。開いた会話は残ります。元に戻せません。",
     "schedule.actions.operations-recover.title": "結果不明の回を処理",
     "schedule.actions.operations-recover.description": "プラグインの定時実行が完了したか分からないとき、再試行かスキップかを選びます。再試行はすでに行ったことを繰り返す可能性があります。",
+    "schedule.actions.times-wake.title": "予定の時刻に実行",
+    "schedule.actions.times-wake.description": "設定した時刻になると起動され、その時刻の予定を実行します。",
     "schedule.actions.search-entries.title": "検索用にスケジュールを一覧",
     "schedule.actions.search-entries.description": "検索の索引を更新するため、スケジュールを分割して一覧します。読み取りのみ。",
     "schedule.actions.subject-read.title": "スケジュールの内容を読み取る",

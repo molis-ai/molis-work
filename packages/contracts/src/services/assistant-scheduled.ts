@@ -5,7 +5,6 @@ const runInput = { type: "object", properties: {
   request_id: { type: "string", minLength: 1, maxLength: 200, description: "The same for the same due time: a repeated call answers the conversation already opened." },
   title: { ...text, description: "The conversation's name, as the person named the schedule." },
   text: { ...text, description: "What the person wrote to be done, unchanged." },
-  folder_id: { type: "string", minLength: 1, description: "A directory of this project to read files in. Omit to read none." },
   about: { type: "object", properties: { kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 } }, required: ["kind", "id"], additionalProperties: false,
     description: "The object the words are about. It is read from its owner as the conversation's own, and grants nothing." },
 }, required: ["request_id", "title", "text"], additionalProperties: false } as const;

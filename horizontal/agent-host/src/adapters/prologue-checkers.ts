@@ -470,7 +470,6 @@ export function createPrologueSchedule() {
   };
   /** The schedule port, once the runtime and the session index exist. */
   const port = (runtime: Runtime, index: SessionIndexStore, effects: PrologueEffects): NonNullable<PrologueRuntimePort["schedule"]> => ({
-    claim: () => { const claim = runtime.queue.claim(); return { survives_window_close: claim.survivesWindowClose, why: claim.why }; },
     enqueue: async (input, control) => {
       const session = await index.read(input.session_id);
       if (!session) throw agentErrors.session_unknown("Cannot schedule a missing session", { key: "workbench.prologue.error.session-missing" });

@@ -53,8 +53,10 @@ test("a standing request waits in the platform's registry: it runs once per due 
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-followups-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const store = new AssistantStore(new DatabaseSync(":memory:")), clock = dueClock({ live: true });
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai", due: clock.port }, "web-user");
+  // A rule keeps time by the minute: this clock stands two seconds before one, so that the first time comes while the test waits.
+  const ahead = 58_000 - Date.now() % 60_000;
+  const store = new AssistantStore(new DatabaseSync(":memory:")), now = () => new Date(Date.now() + ahead), clock = dueClock({ live: true, now });
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai", due: clock.port }, "web-user", now);
   try {
     assert.equal(await service.notices.attachSchedule(), true);
     const sent = await service.send({ text: "帮我跟进今天的工作", request_id: "req-followups-1" }, { project_ref: project });
@@ -62,7 +64,7 @@ test("a standing request waits in the platform's registry: it runs once per due 
     // Added the way the Assistant adds it: through its own action, attached to the work its round acts for.
     const actions = new ActionService();
     registerAssistantRuleActions(actions, () => service, home);
-    const due = new Date(Math.ceil((Date.now() + 700) / 1000) * 1000);
+    const due = new Date(Math.ceil(now().getTime() / 60_000) * 60_000);
     await actions.invoke({ actor_id: "web-user", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [], audit_actor_id: `assistant:${sent.work.work_id}` },
       ASSISTANT_FOLLOW_UP_ACTIONS.add, { text: "汇总今天的进展", at: due.toISOString(), repeat: { unit: "day", every: 1 }, label: "每天六点汇总" });
     const [followUp] = service.followUps.list(sent.work.work_id);
@@ -80,7 +82,7 @@ test("a standing request waits in the platform's registry: it runs once per due 
     await until(() => waiting()[0]?.[1] === after.next_at, "and that time is waited for");
 
     // The Host was not running at a due time: found hours late at the next start, it is reported, not replayed.
-    const late = new Date(Date.now() - 2 * 3600_000);
+    const late = new Date(now().getTime() - 2 * 3600_000);
     store.followUps.save("web-user", { ...after, next_at: late.toISOString() });
     const before = requests.length;
     await service.notices.attachSchedule();
@@ -88,11 +90,11 @@ test("a standing request waits in the platform's registry: it runs once per due 
     assert.equal(requests.length, before, "a missed time starts nothing late");
     assert.equal((await service.read(sent.work.work_id)).rounds.length, 2);
     assert.match(noticeText(service.notices.notices(null).find(notice => notice.work_id === sent.work.work_id && /错过/.test(noticeText(notice)))!), /错过了「每天六点汇总」/);
-    assert.ok(Date.parse(missed!.next_at!) > Date.now(), "the next time is in the future");
+    assert.ok(Date.parse(missed!.next_at!) > now().getTime(), "the next time is in the future");
     await assert.rejects(service.followUps.save({ work_id: sent.work.work_id, text: "x", at: "2026-09-01T00:00:00.000Z", label: "过去" }), { code: "assistant.invalid", text_key: "workbench.assistant.error.schedule-time" });
     // Decision 91: what the person asks a timed round to do, and what they call it, are kept as written, including when the request exceeds one inline context item.
     const long = `每天看一眼 🟢\n${"细节🟢\n".repeat(6_000)}到此为止`, longLabel = `每天看一眼 🟢${"说法".repeat(200)}`;
-    const kept = await service.followUps.save({ work_id: sent.work.work_id, text: `  ${long}  `, at: new Date(Date.now() + 3600_000).toISOString(), label: longLabel });
+    const kept = await service.followUps.save({ work_id: sent.work.work_id, text: `  ${long}  `, at: new Date(now().getTime() + 3600_000).toISOString(), label: longLabel });
     assert.deepEqual([kept.text, kept.label], [long, longLabel]);
     await service.followUps.remove(kept.followup_id);
 
@@ -110,7 +112,7 @@ test("a standing request waits in the platform's registry: it runs once per due 
     });
     try {
       // The clock saw an idle work. A human message wins the race before the due request reaches dispatch.
-      const racing = await service.followUps.save({ work_id: sent.work.work_id, text: "SCHEDULED_ONLY_17", at: new Date(Date.now() + 450).toISOString(), label: "待执行" });
+      const racing = await service.followUps.save({ work_id: sent.work.work_id, text: "SCHEDULED_ONLY_17", at: new Date(now().getTime() + 450).toISOString(), label: "待执行" });
       await checked.promise;
       await service.send({ work_id: sent.work.work_id, text: "再补一句", request_id: "req-followups-2" }, {});
       await until(async () => (await service.read(sent.work.work_id)).work.state === "running", "the person's round");
@@ -119,7 +121,7 @@ test("a standing request waits in the platform's registry: it runs once per due 
       assert.deepEqual([late.last!.outcome, late.last!.detail], ["skipped", { owner: "workbench", key: "workbench.assistant-followup.busy" }]);
       const active = await service.read(sent.work.work_id);
       assert.ok(!active.rounds.at(-1)!.turns.some(turn => turn.kind === "user" && turn.text.includes("SCHEDULED_ONLY_17")));
-      const soon = await service.followUps.save({ work_id: sent.work.work_id, text: "看一眼", at: new Date(Date.now() + 400).toISOString(), label: "一会儿看一眼" });
+      const soon = await service.followUps.save({ work_id: sent.work.work_id, text: "看一眼", at: new Date(now().getTime() + 400).toISOString(), label: "一会儿看一眼" });
       const skipped = await until(() => service.followUps.list(sent.work.work_id).find(item => item.followup_id === soon.followup_id && item.last), "skipped");
       const last = skipped.last!;
       assert.deepEqual([last.outcome, last.detail, skipped.enabled], ["skipped", { owner: "workbench", key: "workbench.assistant-followup.busy" }, false]);

@@ -35,6 +35,8 @@ export const recoverOperationInput = object({ operation_id: id, decision: { enum
   due_at: text }, ["operation_id", "decision"]);
 export type RecoverScheduledOperationInput = InferActionInput<typeof recoverOperationInput>;
 
+export const wakeInput = object({ entry_key: text, due_at: text });
+
 /** Put right what a stop left behind, once each time the plugin starts. */
 export const SCHEDULE_RECONCILE_JOB = "schedule-reconcile";
 

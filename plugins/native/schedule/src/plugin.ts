@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SCHEDULE_RECONCILE_JOB, scheduleRunsActions } from "./action-schema.js";
-import { createScheduleHandlers } from "./actions.js";
+import { createScheduleHandlers, scheduleWakeAction } from "./actions.js";
 import { scheduleManifest } from "./manifest.js";
 import { scheduleUiContribution } from "./manifest-metadata.js";
 import { scheduleCollection } from "./replication.js";
@@ -28,7 +28,8 @@ export function createSchedulePlugin(): PluginDefinition {
         views: [scheduleUiContribution],
         onDue: async (entry, delivery) => {
           if (entry.source === "plugin") {
-            await runtime.due(entry, { signal: delivery.signal, beforeEffect: async () => { delivery.beforeEffect(); }, assertCurrent: delivery.beforeEffect });
+            await services.actions!.invoke(scheduleWakeAction, { entry_key: entry.entry_key, due_at: entry.due_at },
+              { signal: delivery.signal, beforeEffect: async () => { delivery.beforeEffect(); }, assert_authority_current: delivery.beforeEffect });
           }
           return {};
         },

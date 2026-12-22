@@ -562,7 +562,6 @@
     "workbench.assistant.error.schedule-limit": "実行内容を {limit} 文字以内にしてから設定してください。",
     "workbench.assistant.error.schedule-repeat": "この繰り返し設定は使えません。別の設定を選んでください。",
     "workbench.assistant.error.schedule-time": "これからの日付と時刻を選んでください。",
-    "workbench.assistant.error.schedule-updated": "予定が変わりました。最新の予定を確認してください。",
     "workbench.assistant.error.schedule-work": "先にアシスタントで作業を開いてから予定を追加してください。",
     "workbench.assistant.error.scope-required": "選んだ許可方法に合わせて対象範囲をすべて指定してください。",
     "workbench.assistant.error.select-action": "元の操作を一つ以上選んでください。",

@@ -282,8 +282,6 @@ export interface AgentScheduledTask {
 
 /** The runtime's durable local queue (Prologue `LocalQueue`), not a timer of the Host's own. */
 export interface AgentScheduleCapability {
-  /** Whether queued work still runs with the window closed, and why — from the Host's own handshake. */
-  claim(): { survives_window_close: boolean; why: string };
   enqueue(input: { key: string; session_id: string; kind: string; payload: Record<string, unknown>; due_at: string; max_attempts?: number }, control?: { signal?: AbortSignal; beforeCommit?: () => Promise<void | (() => void)> }): Promise<AgentScheduledTask>;
   /** Cancels a task not yet started; null when there is none under that key. A running one cannot be cancelled. */
   cancel(key: string): Promise<AgentScheduledTask | null>;

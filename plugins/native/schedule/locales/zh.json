@@ -139,6 +139,8 @@
     "schedule.actions.tasks-delete.description": "永久删除一个定时和它每次的记录，找不回来。它开过的对话还在。",
     "schedule.actions.operations-recover.title": "处理结果不明的一次",
     "schedule.actions.operations-recover.description": "插件的一次定时不知道办成没有时，由你决定重试还是跳过。重试可能重复已经做过的。",
+    "schedule.actions.times-wake.title": "到点办事",
+    "schedule.actions.times-wake.description": "平台到点叫醒定时，把这时该办的办掉",
     "schedule.actions.search-entries.title": "列出可搜索的定时",
     "schedule.actions.search-entries.description": "分批列出项目里的定时，供搜索更新索引。只读。",
     "schedule.actions.subject-read.title": "读取一个定时的内容",

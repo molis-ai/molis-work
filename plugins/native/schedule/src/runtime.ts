@@ -1,5 +1,4 @@
 import { ActionError, pluginMayNameTextKey, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { OVERVIEW_TABLE, type OverviewScheduledRunRow, type PluginDatabaseTransaction, type PluginDueDelivery, type PluginHostServices, type PluginInstallationView, type PluginNotificationInput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
@@ -22,7 +21,7 @@ const keyOf = (kind: TimerKind, id: string): string => `${kind}:${id}`;
 export function problemOf(error: unknown): ScheduleProblem | undefined {
   if (!(error instanceof ActionError) || !error.text_key || !pluginMayNameTextKey(error.text_key, "schedule")) return undefined;
   const args = Object.entries(error.text_args ?? {}).filter((entry): entry is [string, string | number] => typeof entry[1] === "string" || typeof entry[1] === "number");
-  return { key: error.text_key, ...(args.length ? { args: Object.fromEntries(args) } : {}) };
+  return { text_key: error.text_key, ...(args.length ? { text_args: Object.fromEntries(args) } : {}) };
 }
 
 /** An operation's answer as the person reads it: its text, or the value as it came. */
@@ -102,7 +101,7 @@ export class ScheduleRuntime {
   }
 
   /** A time came. One for something since paused, removed or already carried out is let go. */
-  async due(entry: PluginDueDelivery, authority: ScheduleAuthority): Promise<void> {
+  async due(entry: Pick<PluginDueDelivery, "entry_key" | "due_at">, authority: ScheduleAuthority): Promise<void> {
     const [kind = "", id = "", ...rest] = entry.entry_key.split(":"), retried = rest.join(":");
     if (kind === "task") {
       const task = getTask(this.db, id);
@@ -113,7 +112,6 @@ export class ScheduleRuntime {
       if (operation && (kind === "retry" || (operation.enabled && !this.unknownIds().has(id)))) await this.#runOperation(operation, kind === "retry" ? retried : entry.due_at, authority);
       else this.services.due!.cancel(entry.entry_key);
     }
-    this.services.ui.invalidate({ topics: ["self", "overview"] });
   }
 
   // ---- Tasks -----------------------------------------------------------------------------------------------------------------
@@ -122,16 +120,9 @@ export class ScheduleRuntime {
   async runTask(task: ScheduleTask, dueAt: string, authority: ScheduleAuthority): Promise<void> {
     const stamp = () => new Date(this.now()).toISOString();
     if (!await this.write(authority, (tx, touched) => { touched("task", task.task_id); return beginRun(tx, task.task_id, dueAt, stamp()); })) return;
-    const execution = { signal: authority.signal, beforeEffect: () => authority.beforeEffect(), assert_authority_current: () => authority.assertCurrent() };
     let end: Parameters<typeof endRun>[3];
     try {
-      // It reads files in the project's default folder; a project without one, or a Host without folders, has it read none.
-      const folders = await this.services.actions!.invoke(projectDirectoryActions.get, {}, execution).catch(error => {
-        if (error instanceof ActionError && (error.code === "actions.dependency_missing" || error.code === "actions.missing")) return null;
-        throw error;
-      });
-      const folder = folders?.directories.find(item => item.default && item.realpath_verified)?.workspace_id;
-      const { work_id } = await this.assistant(assistantScheduledActions.run, { request_id: `${task.task_id}:${dueAt}`, title: task.title, text: task.instructions, ...(folder ? { folder_id: folder } : {}), ...(task.subject ? { about: task.subject } : {}) }, authority);
+      const { work_id } = await this.assistant(assistantScheduledActions.run, { request_id: `${task.task_id}:${dueAt}`, title: task.title, text: task.instructions, ...(task.subject ? { about: task.subject } : {}) }, authority);
       end = { state: "opened", work_id };
     } catch (error) {
       // Stopped or stripped of its authority: nothing is written, and the time is put right when Schedule starts again.
@@ -211,7 +202,7 @@ export class ScheduleRuntime {
   }
 
   #notice(operation: ScheduleOperation, dueAt: string, end: { state: string; result?: string; problem?: ScheduleProblem }): PluginNotificationInput {
-    const said = end.result ?? (end.problem ? tryUiText(end.problem.key, end.problem.args) ?? "" : "");
+    const said = end.result ?? (end.problem ? tryUiText(end.problem.text_key, end.problem.text_args) ?? "" : "");
     const title = t.text(end.state === "succeeded" ? "schedule.notification.operation-succeeded" : "schedule.notification.operation-failed", { plugin: operation.plugin_title, title: operation.title });
     const body = said.trim() || t.text("schedule.notification.operation-ended");
     // The notification service bounds a title; a longer one goes whole at the head of the body (decision 91).
@@ -253,7 +244,7 @@ export class ScheduleRuntime {
         if (this.#running.has(run.timer_id)) continue;
         // A conversation is opened at most once for a time, so asking again would be safe, but its time is over: it is said as it is.
         const task = getTask(tx, run.timer_id);
-        endRun(tx, run.timer_id, run.due_at, { state: task ? "failed" : "unknown", problem: { key: "schedule.run.interrupted" } }, at);
+        endRun(tx, run.timer_id, run.due_at, { state: task ? "failed" : "unknown", problem: { text_key: "schedule.run.interrupted" } }, at);
       }
       for (const task of listTasks(tx)) touched("task", task.task_id);
       for (const operation of listOperations(tx)) touched("operation", operation.operation_id);

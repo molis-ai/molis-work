@@ -18,7 +18,7 @@ test("125-4b a task opens one conversation at each of its times, with the person
   await bench.at("2026-12-21T01:01:30.000Z");
   const [work] = [...bench.works.values()];
   assert.equal(bench.works.size, 1, "one time is one conversation, however often the timer looks");
-  assert.deepEqual(work!.input, { request_id: `${task.id}:2026-12-21T01:00:00.000Z`, title: "周一简报", text: "把这周的进展写成三句话的简报。", folder_id: "folder-1" });
+  assert.deepEqual(work!.input, { request_id: `${task.id}:2026-12-21T01:00:00.000Z`, title: "周一简报", text: "把这周的进展写成三句话的简报。" });
   assert.deepEqual((await bench.item(task.id)).runs.map(run => [run.due_at, run.state, run.work_id]), [["2026-12-21T01:00:00.000Z", "running", "work-1"]]);
   Object.assign(work!, { state: "succeeded", reply: "本周三件事都办完了。" });
   const after = await bench.item(task.id);
@@ -89,7 +89,7 @@ test("125-4b a time that could not open its conversation says why, once, and the
   bench.world.open = async () => { throw new ActionError("other.private", "its own words", { text_key: "other.error.private" }); };
   await bench.at("2026-12-15T15:00:00.000Z");
   const item = await bench.item(task.id);
-  assert.deepEqual(item.runs.map(run => [run.due_at, run.state, run.problem]), [["2026-12-15T15:00:00.000Z", "failed", null], ["2026-12-14T15:00:00.000Z", "failed", { key: "common.error.model-required" }]],
+  assert.deepEqual(item.runs.map(run => [run.due_at, run.state, run.problem]), [["2026-12-15T15:00:00.000Z", "failed", null], ["2026-12-14T15:00:00.000Z", "failed", { text_key: "common.error.model-required" }]],
     "another owner's words are not Schedule's to say");
   assert.deepEqual([item.next_at, (await bench.list()).model_ready], ["2026-12-16T15:00:00.000Z", false]);
 });
@@ -166,7 +166,7 @@ test("125-4b starting again puts right what a stop left: runs that never ended, 
   bench.db.prepare("INSERT INTO schedule_pending_notifications (key, payload_json, created_at) VALUES ('kept', ?, '2026-12-13T15:00:02.000Z')").run(JSON.stringify({ key: "kept", title: "留着的", summary: "", body: "正文" }));
   for (const [key] of bench.due.entries({ partition_id: "bench-project" }).items.map(entry => [entry.entry_key])) bench.due.cancel({ install_id: "schedule-install", plugin_id: "4bf2ba62-9fbf-4992-afb8-a439d8224336", partition_id: "bench-project" }, key!);
   await bench.start();
-  assert.deepEqual((await bench.item(task.id)).runs[0]!, { due_at: "2026-12-13T15:00:00.000Z", state: "failed", work_id: null, result: null, problem: { key: "schedule.run.interrupted" }, reply: null });
+  assert.deepEqual((await bench.item(task.id)).runs[0]!, { due_at: "2026-12-13T15:00:00.000Z", state: "failed", work_id: null, result: null, problem: { text_key: "schedule.run.interrupted" }, reply: null });
   assert.equal((await bench.item(scheduleId)).state, "review", "an operation cut off may have taken effect: the person decides");
   assert.deepEqual([bench.inbox.map(sent => sent.key), bench.entries()], [["kept"], [["task", "2026-12-14T15:00:00.000Z"]]]);
 });

@@ -535,7 +535,7 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
     },
   };
 
-  interface StubTask { id: string; title: string; instructions: string; run_at: string | null; next_at: string | null; state: "on"; subject: { kind: string; id: string } | null; runs: [] }
+  interface StubTask { kind: "task"; repeat: null; updated_at: string; operation: null; id: string; title: string; instructions: string; run_at: string | null; next_at: string | null; state: "on"; subject: { kind: string; id: string } | null; runs: [] }
   const tasks = new Map<string, StubTask>();
   const deletedIds: string[] = [];
   let seq = 0;
@@ -587,7 +587,7 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
         view: scheduleView(scheduleActions.create),
         invoke: (raw) => {
           const input = raw as { title: string; instructions: string; at?: string; subject?: { kind: string; id: string } };
-          const item: StubTask = { id: `stub-task-${++seq}`, title: input.title, instructions: input.instructions, run_at: input.at ?? null, next_at: input.at ?? null, state: "on", subject: input.subject ?? null, runs: [] };
+          const item: StubTask = { kind: "task", repeat: null, updated_at: "2026-12-01T00:00:00.000Z", operation: null, id: `stub-task-${++seq}`, title: input.title, instructions: input.instructions, run_at: input.at ?? null, next_at: input.at ?? null, state: "on", subject: input.subject ?? null, runs: [] };
           tasks.set(item.id, item);
           return { item };
         },
@@ -1161,11 +1161,11 @@ test("Risk isolates linkSlots, searchTimer, searchSeq and drafts per mounted ins
   pageB.unmount();
 });
 
-test("91B-2 Risk UI: a review round that ends while its risk is open is marked once, as the person's turn only when it asks for their look", async () => {
+test("91B-2 Risk UI: a review round that ends while its risk is open is marked once, where its answer stands", async () => {
   const record = (risk_id: string) => ({ risk: { risk_id, title: risk_id, statement: "stmt", impact: "high", likelihood: "medium", treatment: "", owner_name: null,
     status: "mitigating", closed_at: null, revision: 1, created_by: "owner", created_at: "2026-10-16T00:00:00.000Z", updated_at: "2026-10-16T00:00:00.000Z" }, links: [], events: [] });
   const waiting: RiskReview = { task_id: "t1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "", last_run_at: null, result: null, failed: false, work_id: null };
-  const ended = (at: string, important: boolean): RiskReview => ({ ...waiting, state: "done", last_run_at: at, result: { text: "Nothing new", important, at } });
+  const ended = (at: string): RiskReview => ({ ...waiting, state: "done", last_run_at: at, result: { text: "Nothing new", at } });
   let review: RiskReview = waiting;
   class El {
     innerHTML = ""; outerHTML = ""; textContent = ""; className = ""; value = "";
@@ -1223,16 +1223,16 @@ test("91B-2 Risk UI: a review round that ends while its risk is open is marked o
 
   await openRisk("r1");
   assert.deepEqual(marks, [], "a review read for the first time is not news");
-  review = ended("2026-12-01T09:05:00.000Z", true);
+  review = ended("2026-12-01T09:05:00.000Z");
   await again();
-  assert.deepEqual(marks, ["ask:true"], "a conclusion that asks for the person's look rings once on the result");
+  assert.deepEqual(marks, ["land:true"], "the answer is seen arriving");
   assert.ok(section.outerHTML.includes("data-rk-result"), "the redrawn review section carries the result the ring is put on");
   await again();
-  assert.deepEqual(marks, ["ask:true"], "reading the same conclusion again marks nothing");
-  review = ended("2026-12-08T09:05:00.000Z", false);
+  assert.deepEqual(marks, ["land:true"], "reading the same answer again marks nothing");
+  review = ended("2026-12-08T09:05:00.000Z");
   await again();
-  assert.deepEqual(marks, ["ask:true", "land:true"], "a quiet conclusion only lands");
+  assert.deepEqual(marks, ["land:true", "land:true"], "the next round's answer is seen arriving too");
   await openRisk("r2");
-  assert.deepEqual(marks, ["ask:true", "land:true"], "another risk opened with its conclusion already there is not news");
+  assert.deepEqual(marks, ["land:true", "land:true"], "another risk opened with its conclusion already there is not news");
   controller.abort();
 });

@@ -103,7 +103,7 @@ test("125-4b with no model the page says what cannot run and where to go on, in 
   await child.waitFor("document.querySelector('.sch-side .sch-muted')");
   await fireScheduleDue(browser.homeDirectory, page.projectId, new Date(Date.parse(first.next_at!) + 1000));
   await child.waitFor("document.querySelector('.sch-runs li')", 20_000);
-  assert.match(await page.text(".sch-runs"), /没跑成.*模型/u, "the row that was open says it failed, and why");
+  assert.match(await page.text(".sch-runs"), /没办成.*模型/u, "the row that was open says it failed, and why");
   assert.equal(await child.evaluate("window.__stayed"), true, "the page was not loaded again");
   assert.doesNotMatch(await page.text("[data-schedule-page]"), /capability|object_ref|schedule\.|[0-9a-f]{8}-[0-9a-f]{4}/u);
   // A change made elsewhere shows without taking away what is open.

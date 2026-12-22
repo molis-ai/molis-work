@@ -19,7 +19,7 @@ export interface ScheduleOperation extends ScheduleTiming {
   readonly enabled: boolean; readonly created_at: string; readonly updated_at: string;
 }
 /** Why a time did not work out: Schedule's own words, or a refusal every plugin may name. Another owner's reason is not kept: its words are not Schedule's to say. */
-export interface ScheduleProblem { readonly key: string; readonly args?: Readonly<Record<string, string | number>> }
+export interface ScheduleProblem { readonly text_key: string; readonly text_args?: Readonly<Record<string, string | number>> }
 /**
  * What became of one time. `starting`: under way in this process. `opened`: a conversation of the Assistant's holds it, and how it stands is
  * asked there. `unknown`: an operation that may or may not have taken effect; the person decides.
@@ -98,8 +98,9 @@ export function getRun(db: ScheduleReader, timerId: string, dueAt: string): Sche
 export function latestRuns(db: ScheduleReader, timerIds: readonly string[], limit: number): Map<string, ScheduleRun[]> {
   const found = new Map<string, ScheduleRun[]>(timerIds.map(id => [id, []]));
   if (!timerIds.length) return found;
-  const rows = db.all(`SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY timer_id ORDER BY due_at DESC) AS place FROM schedule_runs WHERE timer_id IN (${sqlPlaceholders(timerIds.length)})) WHERE place <= ? ORDER BY due_at DESC`,
-    [...timerIds, limit]);
+  // From the due time of each timer's last one wanted on; a plugin's own database offers no window functions.
+  const rows = db.all(`SELECT * FROM schedule_runs AS run WHERE timer_id IN (${sqlPlaceholders(timerIds.length)})
+    AND due_at >= ifnull((SELECT due_at FROM schedule_runs WHERE timer_id = run.timer_id ORDER BY due_at DESC LIMIT 1 OFFSET ?), '') ORDER BY due_at DESC`, [...timerIds, limit - 1]);
   for (const row of rows) found.get(String(row.timer_id))!.push(runOf(row));
   return found;
 }

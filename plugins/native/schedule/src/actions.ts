@@ -1,12 +1,12 @@
 import {
-  bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText,
+  ActionError, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText,
   type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { bindSearchEntriesHandler, collectPagesSync, createActionDefinition, objectSchema as object, pageCaller, pageInOrder, subjectContextPage, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { recurrenceTimingText, t, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { cancelOperationInput, createTaskInput, id, listInput, operationInput, recoverOperationInput, text, timing, updateTaskInput, type ScheduleListRequest } from "./action-schema.js";
+import { cancelOperationInput, createTaskInput, id, listInput, operationInput, recoverOperationInput, text, timing, updateTaskInput, wakeInput, type ScheduleListRequest } from "./action-schema.js";
 import { assertProject, SCHEDULE_PLUGIN_ID, scheduleErrors, timingOf, type ScheduleTiming } from "./shared.js";
 import {
   deleteOperation, deleteTask, getOperation, insertOperation, insertTask, latestRuns, listOperations, listTasks, mustOperation, mustTask, saveTask, setOperationEnabled, unknownRuns,
@@ -71,7 +71,10 @@ export const scheduledOperationActions = {
     operationInput, object({ scheduleId: { type: "string" } })),
   cancel: pluginAction<{ cancelled: boolean }>()("schedules.cancel", "取消定时", "Cancel an operation the calling plugin scheduled. False when there is none under that ID or it belongs to another plugin.", cancelOperationInput, object({ cancelled: { type: "boolean" } })),
 };
-export const SCHEDULE_ACTIONS: readonly ActionDefinition[] = [...Object.values(scheduleActions), ...Object.values(scheduledOperationActions)];
+/** A time came: the platform wakes Schedule, and Schedule does what is due inside an action of its own, so that it is recorded and may call others. */
+export const scheduleWakeAction = createActionDefinition<InferActionInput<typeof wakeInput>, { taken: true }>("schedule.times.wake", "local_write", { title: "到点办事", description: "The platform woke Schedule for one of its times: carry out what is due then.",
+  audiences: ["plugin"], permissions: [...WRITE, "notifications:write"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" }, invalidates: ["self", "overview"], input_schema: wakeInput, output_schema: object({ taken: { const: true } }) });
+export const SCHEDULE_ACTIONS: readonly ActionDefinition[] = [...Object.values(scheduleActions), ...Object.values(scheduledOperationActions), scheduleWakeAction];
 
 /** "Every Monday, 09:00" or one time, in the reader's language: for search and for whoever asks when it runs. */
 export function whenText(timing: ScheduleTiming): string {
@@ -188,6 +191,11 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       const task = mustTask(runtime.db, input.subject_id);
       return subjectContextPage({ subject: { kind: "schedule_task", id: task.task_id }, revision: searchRevisionOf([task.updated_at]), title: task.title,
         content: [whenText(task), task.instructions].join("\n\n"), open: { surface: SCHEDULE_PLUGIN_ID, id: task.task_id } }, input, caller);
+    }),
+    bind(scheduleWakeAction, async (input, caller) => {
+      if (caller.principal?.kind !== "plugin" || caller.principal.plugin_uuid !== SCHEDULE_PLUGIN_ID) throw new ActionError("actions.forbidden", "Only Schedule takes its own times", { text_key: "common.error.forbidden" });
+      await runtime.due(input, authorityOf(caller));
+      return { taken: true as const };
     }),
     bind(scheduledOperationActions.add, async (input, caller) => {
       const installation = runtime.callingPlugin(caller), action = await runtime.action(installation, input.operation);

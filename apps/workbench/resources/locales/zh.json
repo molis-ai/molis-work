@@ -562,7 +562,6 @@
     "workbench.assistant.error.schedule-limit": "定时要做的事最多写 {limit} 个字，请缩短后再设置。",
     "workbench.assistant.error.schedule-repeat": "这个重复设置用不了，请换一个。",
     "workbench.assistant.error.schedule-time": "请选择将来的日期和时间。",
-    "workbench.assistant.error.schedule-updated": "定时已变化，请查看最新安排。",
     "workbench.assistant.error.schedule-work": "请先打开一项助理工作，再添加定时。",
     "workbench.assistant.error.scope-required": "请选择与授权方式对应的完整范围。",
     "workbench.assistant.error.select-action": "请至少选择一项原来的操作。",

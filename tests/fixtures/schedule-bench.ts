@@ -7,7 +7,6 @@ import { ActionError, type ActionDefinition, type ActionExecutionContext, type A
 import type { PluginInstanceContribution, PluginNotificationInput, PluginSqlValue, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { assistantScheduledActions, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
-import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { createSchedulePlugin, SCHEDULE_DATABASE, SCHEDULE_PLUGIN_ID, scheduleActions, scheduledOperationActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 
@@ -42,7 +41,6 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
   const target = { capability_id: `plugin.${OWNER}.summarize`, operation: "command", provider: { provider_id: OWNER, plugin_install_id: "owner-install" }, availability: { available: true },
     action: { title: "汇总", local_id: "summarize" } } as unknown as ActionView;
   const invoke = async (definition: ActionDefinition, input: Record<string, unknown>) => {
-    if (definition.capability_id === projectDirectoryActions.get.capability_id) return { directories: [{ default: true, realpath_verified: true, workspace_id: "folder-1" }] };
     if (definition.capability_id === assistantScheduledActions.read.capability_id) return { works: (input.work_ids as string[]).map(id => { const work = works.get(id); return work ? { work_id: id, state: work.state, reply: input.with_reply ? work.reply : null } : { work_id: id, state: "gone", reply: null }; }) };
     if (definition.capability_id === assistantScheduledActions.run.capability_id) {
       const kept = [...works.values()].find(work => work.input.request_id === input.request_id);
@@ -52,6 +50,7 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
       works.set(work_id, { work_id, state: "running", reply: null, input });
       return { work_id };
     }
+    if (definition.capability_id === "schedule.times.wake") return call(definition, input, { audience: "plugin", principal: { kind: "plugin", plugin_uuid: SCHEDULE_PLUGIN_ID } });
     throw new ActionError("actions.missing", `No stand-in for ${definition.capability_id}`);
   };
   const installations = () => [{ install_id: "owner-install", plugin_id: OWNER, name: "定时笔记", state: world.owner }];

@@ -145,6 +145,8 @@
     "schedule.actions.tasks-delete.description": "Permanently delete a scheduled item and its list of runs. The conversations it opened stay. This cannot be undone.",
     "schedule.actions.operations-recover.title": "Settle a run with an unknown result",
     "schedule.actions.operations-recover.description": "When it is not known whether a plugin's scheduled run worked, you choose to retry or skip it. A retry can repeat what it already did.",
+    "schedule.actions.times-wake.title": "Carry out what is due",
+    "schedule.actions.times-wake.description": "The platform woke Schedule at a set time to carry out what is due then.",
     "schedule.actions.search-entries.title": "List scheduled runs for search",
     "schedule.actions.search-entries.description": "List the project's scheduled runs in batches for the search index. Read-only.",
     "schedule.actions.subject-read.title": "Read a scheduled run's text",

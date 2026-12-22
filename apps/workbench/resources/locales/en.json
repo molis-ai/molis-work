@@ -580,7 +580,6 @@
     "workbench.assistant.error.schedule-limit": "Shorten the scheduled instructions to {limit} characters or fewer.",
     "workbench.assistant.error.schedule-repeat": "This repeat setting cannot be used. Choose another.",
     "workbench.assistant.error.schedule-time": "Choose a date and time in the future.",
-    "workbench.assistant.error.schedule-updated": "The schedule has changed. Check the new time.",
     "workbench.assistant.error.schedule-work": "Open a work item in the assistant before adding a schedule.",
     "workbench.assistant.error.scope-required": "Select the full scope for this permission option.",
     "workbench.assistant.error.select-action": "Select at least one of the original actions.",

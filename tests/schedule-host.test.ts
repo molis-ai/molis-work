@@ -56,17 +56,17 @@ test("125-4b a time opens an ordinary conversation that only reads, and the pers
   assert.deepEqual(await f.fire(task), { invoked: 1, failed: 0, skipped: 0 });
   const done = await until(async () => { const item = await f.item(task.id); return item.runs[0]?.state === "succeeded" && item; }, "the conversation answered");
   assert.deepEqual([done.state, done.runs[0]!.reply], ["ended", "本周三件事都办完了。"]);
-  const work_id = done.runs[0]!.work_id!, works = (await f.web.get<{ works: AssistantWork[] }>("/api/assistant/works")).works;
+  const work_id = done.runs[0]!.work_id!, works = (await f.web.get<{ items: AssistantWork[] }>(`/projects/${f.project.project_id}/api/assistant/works`)).items;
   const work = works.find(entry => entry.work_id === work_id)!;
   assert.equal(work.title, "周一简报", "it is in the conversation list under the name the person gave");
-  const view = await f.web.get<AssistantWorkView>(`/api/assistant/works/${work_id}`);
+  const view = await f.web.get<AssistantWorkView>(`/projects/${f.project.project_id}/api/assistant/works/${work_id}`);
   assert.ok(JSON.stringify(view).includes("把这周的进展写成三句话的简报。"), "it opens with the person's own words");
   const [first] = f.prompts;
   assert.match(first!.body, /场地方还没签字/u, "what it is about was read from its owner for the round");
   assert.match(first!.system + first!.body, /This turn only reads/u);
   assert.ok(!first!.tools.some(name => /change|write|edit|delegate|command/iu.test(name)), first!.tools.join(","));
   // The person says something there: a round like any other, no longer bound to reading.
-  await f.web.post("/api/assistant/send", { work_id, text: "接着把第二件展开说说", request_id: "follow-1" });
+  await f.web.post(`/projects/${f.project.project_id}/api/assistant/send`, { work_id, text: "接着把第二件展开说说", request_id: "follow-1" });
   const second = await until(async () => f.prompts[1], "the person's own round reached the model");
   assert.match(second.body, /接着把第二件展开说说/u);
   assert.doesNotMatch(second.system, /This turn only reads/u);
@@ -77,8 +77,8 @@ test("125-4b without a model the time says so, and the conversation nobody could
   const f = await scheduled(t, { model: false }), task = await f.create({ at: new Date(Date.now() + 3_600_000).toISOString() });
   await f.fire(task);
   const [run] = (await f.item(task.id)).runs;
-  assert.deepEqual([run!.state, run!.work_id, run!.problem], ["failed", null, { key: "common.error.model-required" }]);
-  assert.deepEqual((await f.web.get<{ works: AssistantWork[] }>("/api/assistant/works")).works, []);
+  assert.deepEqual([run!.state, run!.work_id, run!.problem], ["failed", null, { text_key: "common.error.model-required" }]);
+  assert.deepEqual((await f.web.get<{ items: AssistantWork[] }>(`/projects/${f.project.project_id}/api/assistant/works`)).items, []);
 });
 
 test("SYS-15-S7: settings stop Schedule here, keep what is set, and give it back its times", { timeout: 60_000 }, async t => {

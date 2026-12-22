@@ -341,10 +341,11 @@ export function planContextualLayout(input: PlanInput): ContextualLayoutPlan {
   const shown = input.previous?.context_id === input.focus.context_id ? input.previous.primary.slice(0, 3) : [];
   const staying = new Set(shown.filter(key => order.has(key) && (judged || pinned.has(key))));
   // A judgment may take seconds, and by then the person is reading the row (119-1): nothing on it moves. What the judgment picked is
-  // emphasised where it stands; when the rules had left it out, it takes the last slot that is not under the pointer. An action does not
-  // take the destination's slot, and another destination takes that one.
+  // emphasised where it stands; when the rules had left it out, it takes the last slot that is not under the pointer. An action takes
+  // an action's slot, a creation entry another entry's, an append another append's.
   if (judged && shown.length === 3 && !staying.has(ranked[0]!)) {
-    const free = shown.filter(key => !pinned.has(key)), alike = free.filter(key => byKey.has(key) && goes(key) === goes(ranked[0]!));
+    const kind = (key: string) => goes(key) ? byKey.get(key)!.origin : undefined;
+    const free = shown.filter(key => !pinned.has(key)), alike = free.filter(key => byKey.has(key) && kind(key) === kind(ranked[0]!));
     staying.delete((alike.at(-1) ?? free.at(-1))!);
   }
   shown.forEach((key, index) => {

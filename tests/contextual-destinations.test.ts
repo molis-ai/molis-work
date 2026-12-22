@@ -162,6 +162,13 @@ test("119-2: a judgment that comes for a row on screen swaps an action for an ac
   assert.deepEqual(plan(own[3]!, [own[1]!]).primary, [own[3], own[1], one], "what is under the pointer stays where it is");
 });
 
+test("119-2: a creation entry the judgment picks does not take the place of what goes into the document on the left", () => {
+  const focus = hand(), candidates = contextualCandidates([...ownFragments(4), view(pages, "pages.replace", { attach: attach("replace", { positions: ["selection"] }) }), plain("one")], focus, landing({ position: "selection" }));
+  const into = candidates.find(item => item.origin === "attach")!.key, own = candidates.filter(item => !item.origin).map(item => item.key), one = capabilityOf(candidates, "notes.one").key;
+  const plan = planContextualLayout({ focus, candidates, judgment: verdict({ [one]: 1 }), previous: { context_id: focus.context_id, primary: [into, own[0]!, own[1]!] } });
+  assert.deepEqual(plan.primary, [into, own[0], one]);
+});
+
 test("119-2: a run of several words in a script without spaces may be a sentence: a destination has its slot; one word keeps its own actions", () => {
   const wordChoice = (id: string): FragmentOfferChoice => ({ offer_id: id, title: id, intent: "understand", apply: "result", hint: id, action: { capability_id: "pages.ai" }, granularities: ["word"] });
   const offers = [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", ["shelf_item"], "t", [], ["w1", "w2", "w3"].map(wordChoice)).action }, "query"), view(pages, "pages.ai")];

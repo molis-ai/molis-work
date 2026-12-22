@@ -363,6 +363,10 @@ test("119-2: one passage becomes several: the model lists them, and without one 
   assert.deepEqual(Object.keys(shape.schema.properties.items.items.properties), ["title", "due_date"], "the model is asked only for what the page shows of each");
   assert.deepEqual(listed.map(item => item.input), [{ title: "领工作牌和手电筒", sources: [{ kind: "pages_document" }], request_id: "r:1" },
     { title: "去东门", due_date: "2026-10-16", sources: [{ kind: "pages_document" }], request_id: "r:2" }], "each keeps the source and its own request, and an empty one is left out");
+  // An entry that requires no words still gets each one's words, where a plain passage would go.
+  const loose = fake(() => ({ items: [{ notes: "领工作牌", due_date: "2026-10-16" }] }));
+  const [only] = await draftSeveral({ target: { ...at, input_schema: { ...SCHEMA, required: [] } }, material: material({ text }), request_id: "r" }, parts, ports(loose.generate), live);
+  assert.deepEqual([only!.input.notes, only!.input.due_date], ["领工作牌", "2026-10-16"]);
   const plain = await draftSeveral({ target: at, material: material({ text }), request_id: "r" }, parts, ports(), live);
   assert.deepEqual(plain.map(item => [item.input.title, item.input.notes, item.input.request_id, item.fallback?.reason]),
     [["领工作牌", undefined, "r:1", "unconfigured"], ["两位同事去东门", undefined, "r:2", "unconfigured"]], "the provider's reading names the request it was asked under; each of several still gets its own");

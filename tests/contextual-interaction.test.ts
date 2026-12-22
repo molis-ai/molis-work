@@ -117,7 +117,7 @@ function selectionPage(t: TestContext) {
     contentWindow: { postMessage(message: { op: string; view?: ToolbarView }) { view = message.op === "render" ? message.view : undefined; } },
   }));
   const requests: { path: string; body: { focus: SurfaceFocus; signal?: string; landing?: SurfaceLanding }; signal?: AbortSignal;
-    reply(title: string, origin?: string): void; fail(): void }[] = [];
+    reply(title: string, origin?: string, also?: readonly object[]): void; fail(): void }[] = [];
   const makeToolbar: MakeToolbar = callbacks => {
     controls = callbacks;
     return {
@@ -133,9 +133,9 @@ function selectionPage(t: TestContext) {
       getRangeAt: () => ({ startContainer: document, getBoundingClientRect: () => null }) } : null,
     molisWorkRequest(path: string, { body, signal }: { body: typeof requests[number]["body"]; signal?: AbortSignal }) {
       const pending = Promise.withResolvers<unknown>();
-      requests.push({ path, body, signal, fail: () => pending.reject(new Error("offline")), reply(title, origin) {
+      requests.push({ path, body, signal, fail: () => pending.reject(new Error("offline")), reply(title, origin, also = []) {
         const candidate = { key: "k", title, origin, available: true, apply: "record", source: { provider_id: PAGES_PLUGIN_ID }, action: {} };
-        pending.resolve({ plan: { context_id: body.focus.context_id, primary: ["k"], more: [], candidates: [candidate] }, receipt: {} });
+        pending.resolve({ plan: { context_id: body.focus.context_id, primary: ["k"], more: [], candidates: [candidate, ...also.map(over => ({ ...candidate, ...over }))] }, receipt: {} });
       } });
       return path.endsWith("/candidates") || path.endsWith("/judge") ? pending.promise : Promise.resolve({});
     },
@@ -177,6 +177,15 @@ test("DOM selection waits 120 + 350 ms, a late candidate response cannot replace
   await page.tick(0);
   assert.equal(page.shown?.actions[0].label, "Jev");
   assert.equal(page.requests.length, 2);
+});
+
+test("119-2: a creation entry only the row before held is not listed under 全部操作; a proposal waiting for its card is", async t => {
+  const page = selectionPage(t);
+  page.report("a");
+  await page.tick(350);
+  page.requests[1]!.reply("Jev", undefined, [{ key: "held", title: "记成待办", origin: "intake" }, { key: "asks", title: "拆成步骤", origin: "intake", always_card: true }, { key: "act", title: "解释" }]);
+  await page.tick(0);
+  assert.deepEqual(page.shown!.more.at(-1)!.items.map(item => item.label), ["Jev", "拆成步骤", "解释"]);
 });
 
 test("reselecting A after B, dismissal and leaving cancel outstanding reads even if replies still arrive", async t => {
@@ -477,6 +486,9 @@ test("judgment keeps selected offers and assistant choices, with one activity hi
     seen.add(next!.instructions);
   }
   assert.equal(seen.size, 5);
+  // A run of several words may be a sentence: the model is not told that it is one word.
+  const run = judgmentQuestions(candidates, focus({ granularity: "word", targets: [{ kind: "text_range", role: "paragraph", text: "周四前给王总回电话" }] }), shippedQuestions);
+  assert.equal(run.next.instructions, judgmentQuestions(candidates, focus(), shippedQuestions).next.instructions);
 });
 
 test("Decision 91: the model receives the person's prompt verbatim in each locale, with the hint in its own paragraph", () => {

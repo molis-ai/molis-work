@@ -332,9 +332,11 @@ export async function draftIntake(input: DraftInput, ports: DraftPorts, signal: 
  */
 export async function draftSeveral(input: DraftInput, parts: readonly Pick<DraftInput, "material" | "prepared">[], ports: DraftPorts, signal: AbortSignal): Promise<DraftOutcome[]> {
   const { target } = input, every = fillableFields(target.input_schema);
-  // The model fills only what the page shows of each one (what the entry requires and declares it needs): nothing is written unseen.
-  const seen = [...requiredFields(target.input_schema), ...(target.needs ?? []).map(need => need.field)];
-  const fields = every.names.some(name => seen.includes(name)) ? only(every, seen) : every;
+  // The model fills only what the page shows of each one: what the entry requires (or, when that is no words, where its words go) and
+  // what it declares it needs. Nothing is written unseen.
+  const words = requiredFields(target.input_schema).filter(name => every.names.includes(name));
+  const lead = words.length ? words : [target.material_field && every.names.includes(target.material_field) ? target.material_field : every.names[0] ?? ""];
+  const fields = only(every, [...lead, ...(target.needs ?? []).map(need => need.field)]);
   const named = (index: number) => ({ ...input, request_id: `${input.request_id}:${index + 1}`, prepared: unnamed(input.prepared) });
   const required = requiredFields(target.input_schema).filter(name => fields.names.includes(name));
   const request = { type: "object", required: ["items"], properties: { items: { type: "array",

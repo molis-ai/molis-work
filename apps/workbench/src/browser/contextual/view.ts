@@ -54,6 +54,8 @@ export function viewOf(out: ContextualJudgeResponse, stage: RankStage, mine: str
     key: item.key, label: item.title, disabled: !item.available,
     note: item.available ? other(item) : item.reason || text("workbench.context-bar.unavailable"),
   });
+  // A creation entry or an append is only ever recommended (context-program §3.3). One the row before held is in the plan for a press on that row, not to be listed.
+  const listed = plan.candidates.filter(item => item.origin !== "intake" && item.origin !== "attach" || item.always_card || plan.primary.includes(item.key));
   const groupTitle = (group: { intent: keyof typeof groupTitles; title?: string }) =>
     Object.hasOwn(groupTitles, group.intent) ? text(groupTitles[group.intent]) : group.title || group.intent || "";
   return {
@@ -64,7 +66,7 @@ export function viewOf(out: ContextualJudgeResponse, stage: RankStage, mine: str
     }),
     more: [
       ...plan.more.map(group => ({ title: groupTitle(group), items: group.keys.map(key => entry(byKey.get(key)!)) })),
-      { title: text("workbench.context-bar.all-actions-independent-suggestions"), items: plan.candidates.map(entry) },
+      { title: text("workbench.context-bar.all-actions-independent-suggestions"), items: listed.map(entry) },
     ],
   };
 }

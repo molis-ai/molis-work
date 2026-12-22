@@ -18,7 +18,7 @@ export const MAKE_STYLES = `
   .mw-make__item { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
   .mw-make__item > input[type="checkbox"] { margin: 0; accent-color: var(--action); }
   .mw-make__item > time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .mw-make__item > .mw-make__note { grid-column: 2 / -1; }
+  .mw-make__item > :is(.mw-make__note, .mw-make__need) { grid-column: 2 / -1; }
   .mw-make__note { display: flex; align-items: center; gap: 8px; margin: 0; padding-inline: 2px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
   .mw-make__note > span:not([class]) { flex: 1; min-inline-size: 0; }
   .mw-make__note[data-tone="error"] { color: var(--ink); }

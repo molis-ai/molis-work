@@ -70,6 +70,14 @@ test("selected words open what will be made, with what it needs; made on one pre
   assert.equal(todos().length, 0);
   await assertLayoutClean(evaluate, "the creation panel", TAB_KEY);
   await shot("one-zh");
+  // Another entry shows its own name for the same words, and what the person gave the first is there when they come back to it.
+  const to = (title: string) => evaluate(`[...${PANEL}.querySelectorAll('[data-make=to]')].find(item => item.title === ${JSON.stringify(title)}).click()`);
+  const due = `${PANEL}?.querySelector('[data-field=due_date]')`;
+  await evaluate(`(() => { const field = ${due}; field.value = "2026-12-25"; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await to("存为文档");
+  await waitFor(`${lead}?.dataset.field === 'title' && ${lead}.value === ${JSON.stringify(LINES[0])}`);
+  await to("记成待办");
+  await waitFor(`${due}?.value === '2026-12-25'`);
   // Escape puts it away and the words are still selected where they were.
   await press("Escape");
   await waitFor(`!${PANEL}`);

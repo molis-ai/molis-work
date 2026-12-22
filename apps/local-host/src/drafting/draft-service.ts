@@ -373,11 +373,13 @@ const isDate = (shape: Record<string, unknown>): boolean => innerText(shape).for
  * What the page shows of a draft: the words that name it first, then each declared need, then whatever else is missing. A field the
  * platform has no words for (a missing one its owner did not declare) shows the schema's own title.
  */
-function draftForm(target: DraftTarget, input: Readonly<Record<string, unknown>>, missing: readonly string[]): ContextualDraftField[] {
+function draftForm(target: DraftTarget, input: Readonly<Record<string, unknown>>, missing: readonly string[], editable: readonly string[]): ContextualDraftField[] {
   const properties = isRecord(target.input_schema.properties) ? target.input_schema.properties : {};
   const needs = new Map((target.needs ?? []).map(need => [need.field, need]));
   const plain = Object.keys(properties).filter(name => textual(properties[name]) && !CONTROL.has(name) && !REFERENCE.test(name));
-  const first = requiredFields(target.input_schema).find(name => plain.includes(name)) ?? (target.material_field && plain.includes(target.material_field) ? target.material_field : plain[0]);
+  // What a provider prepared holds the words where it put them (a title and a body): the field it fills comes before the one a plain passage goes to.
+  const first = requiredFields(target.input_schema).find(name => plain.includes(name)) ?? editable.find(name => plain.includes(name) && present(input[name]))
+    ?? (target.material_field && plain.includes(target.material_field) ? target.material_field : plain[0]);
   const required = new Set(requiredFields(target.input_schema));
   return [...new Set([...(first ? [first] : []), ...needs.keys(), ...missing])].filter(name => !CONTROL.has(name)).map((field): ContextualDraftField => {
     const need = needs.get(field), shape = isRecord(properties[field]) ? properties[field] : {}, value = input[field];
@@ -410,7 +412,7 @@ function finish(input: DraftInput, fields: Fillable, base: Readonly<Record<strin
   const modelWorked = Object.keys(values).length > 0 && !fallback;
   const basis: ContextualDraft["basis"] = modelWorked ? "model" : input.prepared ? "prepared" : "rules";
   const editable = [...new Set([...(input.prepared?.editable ?? []), ...fields.names])];
-  return { input: merged, basis, missing, editable, form: draftForm(target, merged, missing), kept: material.text, notes: filled?.notes ?? [],
+  return { input: merged, basis, missing, editable, form: draftForm(target, merged, missing, editable), kept: material.text, notes: filled?.notes ?? [],
     summary: modelWorked || !input.prepared?.summary ? summaryOf(input, merged, fields) : input.prepared.summary,
     ...(material.said ? { said: material.said } : {}), ...(fallback ? { fallback } : {}), ...(modelWorked && filled && "model" in filled && filled.model ? { model: filled.model } : {}) };
 }

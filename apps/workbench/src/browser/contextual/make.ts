@@ -33,6 +33,8 @@ function wroteIn(row: Row): Wrote {
   const lead = row.draft.form[0]?.field;
   return { fields: Object.fromEntries([...row.touched].map(name => [name, row.values[name] ?? ""])), ...(lead && row.touched.has(lead) ? { lead: row.values[lead] ?? "" } : {}) };
 }
+/** What was written before stays with what is written now, so going to another entry and back loses nothing. */
+const also = (before: Wrote | undefined, now: Wrote): Wrote => ({ ...before, ...now, fields: { ...before?.fields, ...now.fields } });
 function bringIn(wrote: Wrote, row: Row): void {
   const lead = row.draft.form[0]?.field, put = (name: string, value: string) => { row.values[name] = value; row.touched.add(name); };
   for (const { field, kind } of row.draft.form) if (kind !== "object" && wrote.fields[field] !== undefined) put(field, wrote.fields[field]);
@@ -132,7 +134,7 @@ function open(request: MakeRequest): void {
     } catch (error) { if (!turn.signal.aborted) say(error); }
     if (turn.signal.aborted) return;
     drafting = undefined;
-    draw();
+    drawLater();
   }
 
   /** Asks the model once more; everything on the page stays. */
@@ -144,7 +146,7 @@ function open(request: MakeRequest): void {
   }
 
   async function draft() {
-    if (rows.length === 1) wrote = wroteIn(rows[0]!);
+    if (rows.length === 1) wrote = also(wrote, wroteIn(rows[0]!));
     const turn = begin(), id = newRequestId();
     rows = []; draw();
     try {
@@ -242,9 +244,11 @@ function open(request: MakeRequest): void {
   }
 
   /** A field that takes another object: found by name, never typed as an id. */
-  function pick(row: Row, item: ContextualDraftField) {
+  function pick(at: number, item: ContextualDraftField) {
     look({ label: uiText.text("workbench.make.find-any"), hint: "", query: "", ask: (query, stop) => api.references([item.item_kind!], query, stop), take(target) {
-      row.values[item.field] = target.subject.id; row.names[item.field] = target.title; row.touched.add(item.field);
+      // The model may have answered meanwhile: the row that stands there now.
+      const row = rows[at];
+      if (row) { row.values[item.field] = target.subject.id; row.names[item.field] = target.title; row.touched.add(item.field); }
       seek = undefined; draw(); aim();
     } });
   }
@@ -295,7 +299,9 @@ function open(request: MakeRequest): void {
       const [lead, ...needs] = row.draft.form, date = needs.find(item => item.kind === "date" && row.values[item.field]);
       return `<div class="mw-make__item"><input type="checkbox" data-row="${at}" data-keep${row.keep ? " checked" : ""} aria-label="${uiText("workbench.make.include")}">${
         lead ? `<input class="mw-input" data-row="${at}" data-field="${escapeHtml(lead.field)}" aria-label="${escapeHtml(lead.label)}" value="${escapeHtml(row.values[lead.field] ?? "")}">` : ""}${
-        date ? `<time>${escapeHtml(globalThis.format.date(row.values[date.field]!, "date"))}</time>` : ""}${row.error ? note(escapeHtml(row.error), "error") : ""}</div>`;
+        date ? `<time>${escapeHtml(globalThis.format.date(row.values[date.field]!, "date"))}</time>` : ""}${
+        // What keeps this one from being made is shown with it.
+        needs.filter(item => lacking(row, item)).map(item => field(row, at, item, false)).join("")}${row.error ? note(escapeHtml(row.error), "error") : ""}</div>`;
     }).join("")}</div>`;
   }
 
@@ -357,6 +363,13 @@ function open(request: MakeRequest): void {
   /** Not under the person's hands: words being composed, or a press on its way to a button. */
   const settle = () => setTimeout(() => { if (owed && !signal.aborted) draw(); });
 
+  /** For news the person did not ask for just now: a date half typed has no value to keep, so it waits until they leave the field. */
+  function drawLater() {
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement && active.type === "date" && panel.contains(active)) owed = true;
+    else draw();
+  }
+
   /** Redrawn whole; the field in use keeps its caret and what was typed is in `rows` already. */
   function draw() {
     if (ime.active() || pressing) { owed = true; return; }
@@ -407,7 +420,7 @@ function open(request: MakeRequest): void {
     one: () => { several = false; void draft(); },
     attach: () => look({ label: uiText.text("workbench.make.find"), hint: uiText.text("workbench.make.find-hint"), query: "",
       ask: (query, stop) => api.find(focus!, query, stop).then(out => out.targets), take: target => void put(target) }),
-    pick: control => { const row = rows[Number(control.dataset.row)], item = row?.draft.form.find(entry => entry.field === control.dataset.field); if (row && item) pick(row, item); },
+    pick: control => { const at = Number(control.dataset.row), item = rows[at]?.draft.form.find(entry => entry.field === control.dataset.field); if (item) pick(at, item); },
     back: () => { seek = undefined; failure = ""; draw(); aim(); },
     to: control => go(control.dataset.key!),
     take: control => { const target = seek?.found?.[Number(control.dataset.at)]; if (target) seek!.take(target); },
@@ -442,7 +455,7 @@ function open(request: MakeRequest): void {
     if (control.matches("[data-make-say]")) {
       said = control.value; wrote = undefined;
       if (rows.length || drafting || failure) { drafting?.abort(); drafting = undefined; rows = []; failure = ""; fallback = undefined; draw(); }
-      else panel.querySelector<HTMLButtonElement>("[data-make=draft]")!.disabled = !said.trim();
+      else for (const start of panel.querySelectorAll<HTMLButtonElement>("[data-make=draft]")) start.disabled = !said.trim();
       return;
     }
     const row = rows[Number(control.dataset.row)];
@@ -456,9 +469,10 @@ function open(request: MakeRequest): void {
     if (saving || !control.matches("[data-make-rest]") || !control.value) return;
     if (!control.value.startsWith("off:")) { go(control.value); return; }
     chosenOff = off.find(item => "off:" + item.plugin === control.value);
-    if (rows.length === 1) wrote = wroteIn(rows[0]!);
+    if (rows.length === 1) wrote = also(wrote, wroteIn(rows[0]!));
     drafting?.abort(); drafting = undefined; rows = []; failure = ""; draw();
   }, { signal });
+  panel.addEventListener("focusout", settle, { signal });
   panel.addEventListener("compositionstart", () => ime.start(), { signal });
   panel.addEventListener("compositionend", event => { ime.ended(event.timeStamp); settle(); }, { signal });
   panel.addEventListener("keydown", event => {
@@ -491,7 +505,7 @@ function open(request: MakeRequest): void {
     if (!member) return;
     const on = new Set(member.plugins), names = readClientPluginTitles(document);
     off = readClientPluginDirectory(document).flatMap(({ id, sentence_intake: intake }) => intake && !on.has(id) ? [{ plugin: id, intake, name: names[id] ?? id }] : []);
-    if (off.length && !signal.aborted) draw();
+    if (off.length && !signal.aborted) drawLater();
   }).catch(() => undefined);
 }
 

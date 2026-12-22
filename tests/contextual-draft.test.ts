@@ -327,6 +327,15 @@ test("119-2: a draft lists the words first, then what the entry needs, with what
   assert.deepEqual(filled.form.map(item => [item.value, item.state]), [["发方案", "ready"], ["2026-10-16", "ready"]]);
 });
 
+test("119-2: with nothing required, the words shown first are the ones the provider's own reading filled, not the field a plain passage would go to", async () => {
+  const document = target({ material_field: "markdown", input_schema: { type: "object", properties: { title: { type: "string" }, markdown: { type: "string" }, body: { type: "object" } } } });
+  const prepared = { input: { title: "周会纪要", body: { type: "doc" } }, editable: ["title"] };
+  const out = await draftIntake({ target: document, material: material(), request_id: "r", prepared, as_written: true }, ports(), live);
+  assert.deepEqual(out.form.map(item => [item.field, item.value]), [["title", "周会纪要"]]);
+  const plain = await draftIntake({ target: document, material: material(), request_id: "r", as_written: true }, ports(), live);
+  assert.deepEqual(plain.form.map(item => [item.field, item.value]), [["markdown", PASSAGE]], "with no reading of its own, the passage is what there is to show");
+});
+
 test("119-2: as written asks no model and names it by its first line, however long the words are", async () => {
   const { generate, calls } = fake(() => ({ title: "别的" }));
   const words = "周五前把海报发给印刷厂\n顺便问一下工期";

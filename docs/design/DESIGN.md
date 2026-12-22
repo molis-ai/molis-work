@@ -88,7 +88,7 @@ Remove a line and look again. If the groups still read clearly and the action is
 
 | Level | What to draw |
 | --- | --- |
-| Sheet | The window is one ground (`--page`) and the work is one step lighter (`--paper`), in both themes ([decision 110](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-110)). That step is the whole edge: no line and no shadow around the text or a split. Only a block on the right adds `--sheet-shadow`, a 1px hairline with a faint drop. Where dense rows or settings need a divider, start a `--line` hairline on the text axis |
+| Sheet | The window is one ground and the work stands on it without an edge, in both themes ([decision 110](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-110)): no line, corner, shadow or second tone around the text or a split. Only a card on the right adds `--sheet-shadow`, a 1px hairline with a faint drop, and stands a tone up in the dark. Where dense rows or settings need a divider, start a `--line` hairline on the text axis |
 | Piece | Give a small thing on a sheet `--lift-1`: the current tab, a turn key, the chosen segment |
 | In hand | Give what is being written or decided `--lift-2`: the input, a decision with its own actions |
 | Well | Set a related group back with `--surface-soft` or `--rail`. A `.mw-well` needs no inner frame or shadow. Finding and jotting a line are wells too: `type="search"` draws one by itself and gains its edge with the caret. A field to fill in keeps its border |

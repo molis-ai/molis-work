@@ -662,7 +662,7 @@ function bindImmersiveListeners(
   if (column) new ResizeObserver(() => actions.place()).observe(column);
   // A split made, turned or closed: how many pages stand side by side changes with it.
   const panes = workspace.querySelector("[data-tab-panes]");
-  if (panes) new MutationObserver(() => actions.place()).observe(panes, { subtree: true, attributeFilter: ["data-at-top", "data-at-end", "data-focused-only"] });
+  if (panes) new MutationObserver(() => actions.place()).observe(panes, { subtree: true, attributeFilter: ["data-at-top", "data-at-foot", "data-at-start", "data-at-end", "data-focused-only"] });
   // A block that opens has what is under the floating list; the list steps back for it.
   document.addEventListener("molis:side-shown", (event) => {
     if ((event as CustomEvent<{ open: boolean }>).detail.open) actions.hideDirectory();
@@ -699,7 +699,7 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
         : 0;
     const width = parseFloat(workspace.style.getPropertyValue("--tree-width")) || 228;
     const columns = column && stage.hasAttribute("data-split") && !stage.querySelector("[data-focused-only]")
-      ? stage.querySelectorAll("[data-tab-pane][data-at-top]").length : 1;
+      ? Math.max(...["top", "foot"].map((edge) => stage.querySelectorAll(`[data-tab-pane][data-at-${edge}]`).length)) : 1;
     return innerWidth - (innerWidth > 760 ? column : 0) - width >= (columns > 1 ? columns * COLUMN_MIN : PAGE_MIN);
   };
   // The Assistant borrows the pane. Its switch never changes the page's saved directory or mobile view.

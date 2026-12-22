@@ -2003,7 +2003,7 @@
     "workbench.catalog.language.surface-desk-no-lift": "桌面色，不抬升",
     "workbench.catalog.language.surface-lifted-from-desk": "桌面上的抬升件，--lift-1 / --lift-2",
     "workbench.catalog.language.surface-paper-level-with-sheet": "工作面色，与工作面同级",
-    "workbench.catalog.language.surface-paper-sheet-shadow": "底色 --page 上的工作面色 --paper，右侧栏的块再加 --sheet-shadow",
+    "workbench.catalog.language.surface-paper-sheet-shadow": "整个窗口一片底 --paper，右侧栏的卡再加 --sheet-shadow",
     "workbench.catalog.language.surface-popover-lift-3": "--popover，--lift-3",
     "workbench.catalog.language.surface-soft": "Soft",
     "workbench.catalog.language.surface-surface": "Surface",

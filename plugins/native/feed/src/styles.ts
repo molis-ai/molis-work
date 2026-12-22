@@ -197,7 +197,7 @@ ${F}:is([data-feed-view="settings"], [data-feed-view="rules"], [data-feed-view="
 .feed-setup-panel .mw-form__header h2 { margin:0; font-weight: var(--weight-title, 600); font-size:17px; }
 .feed-setup-panel .mw-form__header p { margin:8px 0 0; font-size:12px; line-height:1.6; color:var(--muted); }
 .feed-setup-panel .mw-form__body { display:block; padding:12px var(--feed-form-inline) 48px; flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
-.feed-setup-panel .mw-form__footer { flex:none; display:flex; justify-content:flex-end; gap:8px; padding:12px var(--feed-form-inline); border:0; }
+.feed-setup-panel .mw-form__footer { flex:none; display:flex; justify-content:flex-end; gap:8px; padding:12px var(--feed-form-inline) 36px; border:0; }
 .feed-setup-panel label { display:flex; flex-direction:column; gap:8px; margin:16px 0; font-size:12px; color:var(--ink-soft); }
 .feed-setup-panel :is(input:not([type=checkbox]),textarea) { box-sizing:border-box; width:100%; min-height:36px; padding:8px 12px; background:var(--paper); border:1px solid var(--line-strong); border-radius:6px; color:var(--ink); font:inherit; font-size:13px; }
 .feed-setup-panel input[readonly] { background:var(--rail); color:var(--muted); }
@@ -374,7 +374,7 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
 .feed-connector-card :is(> p, details p) { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .feed-connector-card details { padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--line) 64%, transparent); display: grid; gap: 8px; }
 .feed-connector-card summary { color: var(--muted); font-size: 11px; cursor: pointer; }
-.feed-source-progress { position: sticky; bottom: 0; margin: 0; padding: 8px 12px; border-radius: 8px; font-size: 11px; color: var(--blue-dark); background: color-mix(in srgb, var(--blue) 10%, var(--paper)); }
+.feed-source-progress { position: sticky; bottom: 36px; margin: 0; padding: 8px 12px; border-radius: 8px; font-size: 11px; color: var(--blue-dark); background: color-mix(in srgb, var(--blue) 10%, var(--paper)); }
 .source-workbench { width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain; }
 .source-workbench:not([hidden]) { display: block; }
 /* A source's own page: one column on the form measure, the header and every settings section on the same axis. */

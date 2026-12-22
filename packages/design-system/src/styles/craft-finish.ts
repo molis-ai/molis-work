@@ -46,8 +46,6 @@ const CRAFT_BAR_STYLES = `
   :where(${PAGES}) ::placeholder { color: var(--faint); opacity: 1; }
   :where(${PAGES}) :is(input, textarea):-webkit-autofill { -webkit-text-fill-color: var(--ink); box-shadow: inset 0 0 0 40px var(--paper); }
 
-  /* Settings documents keep their grouped cards; the sheet under them is a half-step off paper. */
-  ${WORKBENCH} .tab-workspace-exclusive > .settings-stage { background: var(--surface-soft); }
   /* The sheet is the card; the home page lays itself out inside it (project-home.ts). */
   ${WORKBENCH} .tab-pane-body > .immersive-home,
   ${WORKBENCH} .immersive-workspace .immersive-plugin-stage > .immersive-home { padding: 0; }

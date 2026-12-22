@@ -1973,7 +1973,7 @@
     "workbench.catalog.language.surface-desk-no-lift": "デスク色、浮き上がりなし",
     "workbench.catalog.language.surface-lifted-from-desk": "デスクから浮く要素（--lift-1 / --lift-2）",
     "workbench.catalog.language.surface-paper-level-with-sheet": "作業面色（シートと同階層）",
-    "workbench.catalog.language.surface-paper-sheet-shadow": "地 --page の上に作業面色 --paper、右の区画だけ --sheet-shadow",
+    "workbench.catalog.language.surface-paper-sheet-shadow": "ウィンドウ全体が一枚の地 --paper、右のカードだけ --sheet-shadow",
     "workbench.catalog.language.surface-popover-lift-3": "--popover、--lift-3",
     "workbench.catalog.language.surface-soft": "Soft",
     "workbench.catalog.language.surface-surface": "Surface",

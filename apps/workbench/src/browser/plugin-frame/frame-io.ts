@@ -75,9 +75,8 @@ export function frameDocument(root: HTMLElement, pack: FramePack, challenge: str
     .join("");
   // The workbench already fits the frame to the input column. An independent settings window owns its own gutters.
   const settingsInset = settingsSlot && document.body?.classList.contains("immersive-workbench") ? "0" : "clamp(24px,4vw,56px)";
-  // A page stands on the sheet, embedded object or side block that holds its frame, so it paints no ground of its own:
-  // the sheet can then melt into the window at its foot under every page alike.
-  // Until a restored page receives its visibility message, leave the workbench loading ring visible through the frame.
+  // A page stands on the window's ground, or on the embedded object or side card that holds its frame, and paints none of its own.
+  // While it loads, the workbench's ring shows through it.
   const baseCss = settingsSlot
     ? `html{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;color:var(--ink)}body{margin:0;width:100%;height:100%;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:36px ${settingsInset} 48px;background:transparent;color:var(--ink);container:plugin-stage / inline-size}@media(max-width:480px){body{padding-top:24px}}body>:is([data-work-surface],[data-ui-client-root]){position:relative;width:100%;max-width:760px;height:auto;min-width:0;margin-inline:0}body[hidden],body>:is([data-work-surface],[data-ui-client-root])[hidden]{display:none}`
     : "html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;color:var(--ink)}body{container:plugin-stage / inline-size}body>:is([data-work-surface],[data-ui-client-root]){position:relative;width:100%;height:100%;min-width:0}body[hidden],body>:is([data-work-surface],[data-ui-client-root])[hidden]{display:none}";

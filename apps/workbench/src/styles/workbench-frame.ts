@@ -105,7 +105,7 @@ ${PANE}:is([data-at-top][data-at-start],${EXPANDED})>.tab-strip{padding-inline-s
 ${PANE}:is([data-at-top][data-at-end],${EXPANDED})>.tab-strip{padding-inline-end:var(--strip-layout,53px)}
 ${STAGE} .tab-workspace[data-split] .tab-sash::before{content:"";position:absolute;inset:calc(50% - 28px) calc(50% - .5px);width:auto;height:auto;border:0;border-radius:0;background:var(--line);opacity:1;transform:none}
 ${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash::before{inset:calc(50% - .5px) calc(50% - 28px)}
-${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-split[data-direction="row"]>.tab-sash{height:calc(100% - var(--foot))}
+${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-split[data-direction="row"][data-at-foot]>.tab-sash{height:calc(100% - var(--foot))}
 ${STAGE} .tab-workspace[data-split] .tab-sash-handle{width:3px;height:56px;border-radius:2px;background:var(--line-strong);box-shadow:none;opacity:0}
 ${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash>.tab-sash-handle{width:56px;height:3px}
 ${STAGE} .tab-workspace[data-split] .tab-sash-handle>svg{display:none}

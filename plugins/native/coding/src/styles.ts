@@ -531,7 +531,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 [data-coding-change-reader] [data-line]:hover { background:color-mix(in srgb,var(--blue) 14%,transparent); color:var(--blue); }
 [data-coding-change-reader] [data-line]:focus-visible { outline:var(--focus-stroke); outline-offset:-2px; color:var(--blue); }
 [data-coding-change-reader] li[data-coding-commented] { box-shadow:inset 3px 0 0 var(--blue); }
-.coding-change-feedback { position:sticky; bottom:0; z-index:1; display:grid; gap:8px; margin-top:auto; padding:12px 12px 16px 24px; border-top:1px solid var(--line); background:var(--paper); }
+.coding-change-feedback { position:sticky; bottom:0; z-index:1; display:grid; gap:8px; margin-top:auto; padding:12px 12px 36px 24px; border-top:1px solid var(--line); background:var(--paper); }
 .coding-change-feedback > header { display:flex; align-items:baseline; gap:8px; }
 .coding-change-feedback h4 { margin:0; font-size:13px; font-weight:600; }
 [data-coding-feedback-count] { font-size:11px; color:var(--muted); }

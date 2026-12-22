@@ -15,6 +15,7 @@ import ja from "../modules/shelf/locales/ja.json" with { type: "json" };
 import zh from "../modules/shelf/locales/zh.json" with { type: "json" };
 import { createShelfSearchHandlers } from "../modules/shelf/dist/surface/search.js";
 import { pdf as pdfPages } from "./fixtures/material-pdf.js";
+import { office97 } from "./fixtures/office-97.js";
 import { pptx, wordDocument, xlsx } from "./fixtures/office-files.js";
 
 // The catalog keeps a short display preview; an AI read of a text-shaped item gets the stored copy whole, in pages.
@@ -83,6 +84,8 @@ test("Shelf's Home action reads real Office and PDF copies through the material 
     const deck = await admit("plan.pptx", pptx("Quarterly Review"));
     assert.ok((await reader.invoke(shelfActions.readDocument, { subject_id: sheet.item_id })).content.includes("Alice"));
     assert.ok((await reader.invoke(shelfActions.readDocument, { subject_id: deck.item_id })).content.includes("Quarterly Review"));
+    const old = await admit("report.doc", office97("report.doc"));
+    assert.ok((await reader.invoke(shelfActions.readDocument, { subject_id: old.item_id })).content.includes("报价改为一万二元"));
 
     // Keep every glyph inside the page. A single long line extends beyond the PDF's visible area.
     const lines = Array.from({ length: 160 }, (_, i) => `Page ${i + 1} ${"ill".repeat(40)}`);

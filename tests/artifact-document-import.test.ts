@@ -17,6 +17,7 @@ import { ARTIFACT_PRODUCER, ArtifactsModule, artifactsActions, artifactAnalysisC
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { documentImportConnections, documentImportOffers, importLocalArtifactDocument } from "../apps/local-host/dist/artifact-document-import.js";
 import { pageText } from "./fixtures/page-text.js";
+import { office97 } from "./fixtures/office-97.js";
 import { blankPng, epub, odt, pptx, rtf, wordDocument, xlsx } from "./fixtures/office-files.js";
 import { GoalProjectApplication, boardSnapshot, seedBoard } from "./fixtures/goal-application.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -648,6 +649,12 @@ test("PMAT-47 Office, OpenDocument, EPUB and RTF files are read as Markdown; an 
   assert.match(text.content, /^# 值班制度\n\n夜班每两周轮换一次。$/u, "a heading stays a heading, with no front matter or HTML");
   assert.match((await imported("手册.epub", "application/epub+zip", epub("保修", "背包保修三年。"))).content, /# 保修\n\n背包保修三年。/u);
   assert.match((await imported("说明.rtf", "application/rtf", rtf("退款说明", "七天内原路退回。🙂"))).content, /退款说明\n\n七天内原路退回。🙂/u);
+  for (const [filename, mime, sample, words] of [["复盘.doc", "application/msword", "report.doc", /报价改为一万二元/u], ["台账.xls", "application/vnd.ms-excel", "ledger.xls", /上海分公司\t1234\.5/u],
+    ["评审.ppt", "application/vnd.ms-powerpoint", "deck.ppt", /讲稿：先说结论/u]] as const) {
+    const old = await imported(filename, mime, office97(sample));
+    assert.match(old.content, words);
+    assert.deepEqual(old.warnings, []);
+  }
   // A blank image has nothing to recognize; where the macOS helper is missing the import says that instead. Either way the
   // original is kept with no text and the warning says what agents can see.
   const image = await imported("空白.png", "image/png", blankPng());

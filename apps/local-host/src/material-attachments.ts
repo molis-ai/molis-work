@@ -78,7 +78,7 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
   const office = materialFormatOf(name)?.office;
   // [L5] OOM guard matching OFFICE_ARCHIVE_LIMITS.maxExpandedBytes instead of prematurely truncating at 200K chars before chunked expansion.
   const max = OFFICE_ARCHIVE_LIMITS.maxExpandedBytes;
-  if (office === "docx") {
+  if (office && office !== "xlsx" && office !== "pptx") {
     const { text: body } = await runMaterialWorker<{ text: string }>(
       "material-office-worker.js",
       { bytes: new Uint8Array(bytes), type: office },
@@ -98,7 +98,7 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
       },
     };
   }
-  if (office === "xlsx" || office === "pptx") {
+  if (office) {
     let body: string;
     try {
       body = extractOoxmlText(bytes, office, { ...(signal ? { signal } : {}) });

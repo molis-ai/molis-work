@@ -49,7 +49,7 @@ export function doesWords(does: ConnectorDoes | undefined): string {
     const watches = does.watches ?? uiText.text("workbench.connection-lines.updates");
     parts.push(parts.length ? uiText.text("workbench.connection-lines.watches", { watches }) : uiText.text("workbench.connection-lines.watches-first", { watches }));
   }
-  return parts.join(uiText.text("workbench.connection-lines.and-then"));
+  return parts.reduce((first, then) => uiText.text("workbench.connection-lines.and-then", { first, then }));
 }
 
 function abilityWords(connection: ConnectorSettingsConnection, card: ConnectorSettingsCardView | undefined): string {
@@ -154,7 +154,7 @@ const sourceName = (source: Pick<WebSearchSourceView, "title" | "account_label">
 export function renderWebSearchSentence(view: WebSearchSettingsView | undefined, cards: readonly ConnectorSettingsCardView[]): string {
   const engine = `<p class="connection-say">${withControls(uiText("workbench.connection-lines.browser-search", { engine: SLOTS[0] }), renderSelect({ className: "connection-say__pick", disabled: true, optionsHtml: `<option value="" disabled>${uiText("workbench.side-panel-browser.choose-engine")}</option>`, attrs: { "data-browser-search-engine": true, "aria-label": uiText.text("workbench.side-panel-browser.search-engine") } }))}<span role="alert" data-search-engine-error hidden></span></p>`;
   const words = (body: string, more = "") => `<div data-web-search-settings${more}>${body}<p class="connection-say__result" role="status" aria-live="polite" data-web-search-said hidden></p><p class="connection-say__result" role="alert" data-web-search-error hidden></p>${engine}</div>`;
-  if (!view) return words(`<p class="connection-say">${uiText("workbench.settings-web-search.unreadable")}</p>`);
+  if (!view) return words(`<p class="connection-say">${uiText("workbench.connection-lines.search-unread")}</p>`);
   const option = (source: WebSearchSourceView) => `<option value="${e(source.source_id)}" data-state="${source.state}"${source.service_id ? ` data-service="${e(source.service_id)}"` : ""}${source.is_default ? " selected" : ""}>${e(source.source_id === WEB_SEARCH_BUILTIN_SOURCE ? uiText.text("workbench.connection-lines.builtin-search") : sourceName(source))}</option>`;
   const gone = view.default_unusable && !view.sources.some(source => source.is_default) ? `<option value="" selected disabled>${uiText("workbench.connection-lines.source-gone")}</option>` : "";
   const pick = renderSelect({ className: "connection-say__pick", optionsHtml: gone + view.sources.map(option).join(""), attrs: { "data-web-search-pick": true, "aria-label": uiText.text("workbench.settings-web-search.default-source") } });

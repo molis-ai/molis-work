@@ -19,7 +19,7 @@ export const CONNECTION_PAGE_STYLES = `
   @media (hover: none), (max-width: 720px) { .connection-line__more { opacity: 1; } }
   .connection-line[aria-busy="true"] .connection-line__words { opacity: .6; }
 
-  .connection-more { width: min(300px, calc(100vw - 32px)); }
+  .connection-more { width: min(300px, calc(100vw - 32px)); white-space: normal; }
   .connection-more__facts { display: grid; gap: 6px; margin: 0 0 6px; padding: 8px 10px 10px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); font-size: 13px; line-height: 1.55; }
   .connection-more__facts > div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px; }
   .connection-more__facts dt { color: var(--muted); }
@@ -29,7 +29,8 @@ export const CONNECTION_PAGE_STYLES = `
   .connection-more__answers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
   .connection-more__answers > :first-child { margin-right: auto; }
 
-  .connection-says { display: grid; gap: 6px; margin: 26px 0; }
+  .connection-says, .connection-says > [data-web-search-settings] { display: grid; gap: 8px; }
+  .connection-says { margin: 26px 0; }
   .connection-say { margin: 0; font-size: 14.5px; line-height: 1.9; text-wrap: pretty; }
   .connection-say--quiet, .connection-foot { color: var(--muted); font-size: 13px; }
   .connection-say.is-needed { display: flex; align-items: baseline; gap: 8px; }
@@ -37,7 +38,7 @@ export const CONNECTION_PAGE_STYLES = `
   .connection-say__link:hover { text-decoration: underline; }
   .connection-say__link:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; border-radius: 4px; }
   .connection-say .mw-select-picker { display: inline-block; width: auto; margin: 0 2px; vertical-align: baseline; }
-  .connection-page .connection-say .mw-select-picker .mw-select-picker__trigger { width: auto; min-height: 28px; height: 28px; padding-block: 0; padding-inline: 10px 26px; font-size: inherit; line-height: 1; }
+  .connection-page .connection-say .mw-select-picker .mw-select-picker__trigger { width: auto; min-height: 28px; height: 28px; padding-block: 0; padding-inline: 10px 26px; font-size: inherit; line-height: 1.5; }
   .connection-say select.mw-select:not([hidden]) { display: inline-block; width: auto; height: 28px; min-height: 28px; margin: 0 2px; padding-block: 0; font-size: inherit; }
   .connection-say__key { display: flex; gap: 6px; max-width: 360px; margin: 6px 0 4px; }
   .connection-say__key[hidden] { display: none; }

@@ -9,9 +9,9 @@ import test from "node:test";
 import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, type ActionReference, type ActionView, type FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualDraft, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { contextualCandidates } from "@molis-ai/molis-work-kernel/contextual";
+import { contextualCandidates } from "../apps/local-host/dist/contextual/ranking.js";
 import { screenModelMaterial, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
-import { draftIntake, draftRequest, handleContextualHttp, hostTextGeneration, type DraftModel, type DraftPorts, type DraftTarget } from "@molis-ai/molis-work-app-local-host";
+import { draftIntake, draftRequest, draftSeveral, handleContextualHttp, hostTextGeneration, type DraftModel, type DraftPorts, type DraftTarget } from "@molis-ai/molis-work-app-local-host";
 /** Drafting sets no clock of its own (SUP-06): every draft is given the signal that ends it; nothing here cancels it. */
 const live = new AbortController().signal;
 
@@ -313,6 +313,46 @@ test("Q03: a sentence written on the plugin's own page is drafted for the entry 
   assert.deepEqual([draft.key, draft.basis, draft.input, draft.kept, draft.said], [undefined, "model", { title: "把方案发给 Lee", due_date: "2026-10-16", request_id: "r4" }, "周五前把方案发给 Lee", undefined]);
   assert.equal(draft.action.provider_id, "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
   assert.deepEqual(invoked, [], "a sentence has no passage to prepare from, and nothing is created");
+});
+
+// ---- what the page shows before anything is made (119-2) ---------------------------------------------------------
+const NEEDS = [{ field: "title", title: "要做的事" }, { field: "due_date", title: "截止日期", blank: "空着就是没有期限" }];
+
+test("119-2: a draft lists the words first, then what the entry needs, with what is ready, blank or missing", async () => {
+  const at = target({ material_field: "notes", needs: NEEDS });
+  const bare = await draftIntake({ target: at, material: material(), request_id: "r" }, ports(), live);
+  assert.deepEqual(bare.form.map(item => [item.field, item.label, item.kind, item.state, item.required ?? false, item.blank]), [
+    ["title", "要做的事", "line", "missing", true, undefined], ["due_date", "截止日期", "date", "blank", false, "空着就是没有期限"]]);
+  const filled = await draftIntake({ target: at, material: material(), request_id: "r" }, ports(fake(() => ({ title: "发方案", due_date: "2026-10-16" })).generate), live);
+  assert.deepEqual(filled.form.map(item => [item.value, item.state]), [["发方案", "ready"], ["2026-10-16", "ready"]]);
+});
+
+test("119-2: as written asks no model and names it by its first line, however long the words are", async () => {
+  const { generate, calls } = fake(() => ({ title: "别的" }));
+  const words = "周五前把海报发给印刷厂\n顺便问一下工期";
+  const out = await draftIntake({ target: target({ material_field: "notes" }), material: { text: words }, request_id: "r", as_written: true }, ports(generate), live);
+  assert.deepEqual([out.input, out.basis, out.missing, out.fallback, calls.length], [{ notes: words, title: "周五前把海报发给印刷厂", request_id: "r" }, "rules", [], undefined, 0]);
+});
+
+test("119-2: completing a provider's own reading asks only for what the entry needs, and keeps the rest as the provider gave it", async () => {
+  const { generate, calls } = fake(() => ({ title: "把方案发给 Lee", due_date: "2026-10-16", notes: "改写过的" }));
+  const prepared = { input: { title: PASSAGE, notes: "原文", sources: [{ kind: "pages_document" }] } };
+  const out = await draftIntake({ target: target({ needs: NEEDS }), material: material(), request_id: "r", prepared, complete: true }, ports(generate), live);
+  const asked = JSON.parse(JSON.stringify(calls[0]!.options.structured)) as { schema: { properties: object } };
+  assert.deepEqual(Object.keys(asked.schema.properties), ["title", "due_date"]);
+  assert.deepEqual(out.input, { title: "把方案发给 Lee", due_date: "2026-10-16", notes: "原文", sources: [{ kind: "pages_document" }], request_id: "r" });
+});
+
+test("119-2: one passage becomes several: the model lists them, and without one each line is its own", async () => {
+  const at = target({ material_field: "notes", needs: NEEDS }), text = "领工作牌\n两位同事去东门";
+  const parts = text.split("\n").map(line => ({ material: material({ text: line }) }));
+  const listed = await draftSeveral({ target: at, material: material({ text }), request_id: "r", prepared: { input: { title: text, sources: [{ kind: "pages_document" }] } } }, parts,
+    ports(fake(() => ({ items: [{ title: "领工作牌和手电筒" }, { title: "去东门", due_date: "2026-10-16" }, {}] })).generate), live);
+  assert.deepEqual(listed.map(item => item.input), [{ title: "领工作牌和手电筒", sources: [{ kind: "pages_document" }], request_id: "r:1" },
+    { title: "去东门", due_date: "2026-10-16", sources: [{ kind: "pages_document" }], request_id: "r:2" }], "each keeps the source and its own request, and an empty one is left out");
+  const plain = await draftSeveral({ target: at, material: material({ text }), request_id: "r" }, parts, ports(), live);
+  assert.deepEqual(plain.map(item => [item.input.title, item.input.notes, item.input.request_id, item.fallback?.reason]),
+    [["领工作牌", "领工作牌", "r:1", "unconfigured"], ["两位同事去东门", "两位同事去东门", "r:2", "unconfigured"]]);
 });
 
 // ---- the route ---------------------------------------------------------------------------------------------------

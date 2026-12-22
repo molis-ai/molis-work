@@ -25,7 +25,7 @@ import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-con
 // The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
 // Host's text context installed, as a running Host has it.
 installHostUiText();
-import { judgmentQuestions, judgmentState, planContextualLayout, readContextualJudgment } from "@molis-ai/molis-work-kernel/contextual";
+import { judgmentQuestions, judgmentState, planContextualLayout, readContextualJudgment } from "../apps/local-host/dist/contextual/ranking.js";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { MemoryService, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWorkLocalHost, molisWorkHostProjectReference, assistantRoundActions, ensureSystemAgentService, memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
@@ -231,12 +231,12 @@ test("S-13 the contextual judgment reads the selection as declared one-line mate
     next: { choice: "frag.invented", probabilities: { "frag.invented": 0.9, "frag.off": 0.8, "frag.a": 0.1 }, confidence: 0.9 },
     intent: { probabilities: { "run-everything": 1, understand: 0.4 } },
     surface: { choice: "export_everything", probabilities: { export_everything: 1 } },
-  } }, [...candidates, unavailable], "jev", 12);
+  } }, [...candidates, unavailable], 12)!;
   assert.deepEqual(Object.keys(judgment.next), ["frag.a"], "only an available candidate keeps its probability");
   assert.deepEqual(Object.keys(judgment.intent), ["understand"]);
   assert.equal(judgment.surface, "none");
-  const inventedOnly = readContextualJudgment({ answers: { next: { choice: "frag.invented", probabilities: { "frag.invented": 1 } } } }, candidates, "jev", 5);
-  assert.deepEqual(inventedOnly.next, {}, "a judgment that picks nothing offered picks nothing");
+  const inventedOnly = readContextualJudgment({ answers: { next: { choice: "frag.invented", probabilities: { "frag.invented": 1 } } } }, candidates, 5);
+  assert.equal(inventedOnly, null, "a judgment that picks nothing offered is no judgment");
   const plan = planContextualLayout({ focus, candidates: [...candidates, unavailable], judgment });
   assert.ok([...plan.primary, ...plan.more.flatMap(group => group.keys)].every(key => candidates.some(candidate => candidate.key === key)), "the layout shows only available candidates");
   assert.equal(plan.candidates.length, 3, "ordering never removes a candidate from the full list");

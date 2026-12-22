@@ -1,4 +1,5 @@
 export * from "./realtime-room.js";
+export { passageDraft, type PassageDraft } from "./passage-draft.js";
 export { rollbackPreservingError } from "./errors.js";
 export { isAssetUuid, isPluginUuid, mintAssetUuid, mintPluginUuid } from "./declaration-problems.js";
 export { fillPromptCommand, mergePromptCommands, promptCommandName, readPromptCommand } from "./prompt-commands.js";
@@ -97,7 +98,7 @@ export type {
 } from "@molis-ai/molis-work-contracts/platform/kit-report";
 export type { SubjectOffersInput, SubjectActionOffer, SubjectOfferChoice } from "@molis-ai/molis-work-contracts/platform/actions";
 /** Putting what the person has in hand somewhere: declare `intake` (this command creates an Item) or `attach` (it adds to one) on the command itself. */
-export type { ActionIntake, PersonIntake, DeliveredIntake, IntakeStart, ItemMaterial, PersonMaterial, DeliveredMaterial, ActionAttach, ItemAttachPosition } from "@molis-ai/molis-work-contracts/platform/actions";
+export type { ActionIntake, PersonIntake, DeliveredIntake, IntakeNeed, IntakeStart, ItemMaterial, PersonMaterial, DeliveredMaterial, ActionAttach, ItemAttachPosition } from "@molis-ai/molis-work-contracts/platform/actions";
 export { defineWorkEventsAction, withinWorkEventWindow, assertWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 /** A project's background tasks: a read-only project query its panel and line ask; the Home reads `background_task` overview rows instead (V17). */
 export { defineBackgroundTasksAction, defineTaskServesAction, TASK_SERVES_RELATION } from "@molis-ai/molis-work-contracts/platform/actions";

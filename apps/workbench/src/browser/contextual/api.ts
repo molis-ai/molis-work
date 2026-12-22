@@ -69,6 +69,14 @@ export type Prepared = Awaited<ReturnType<ContextActionChosen["prepare"]>> & Pic
 type Control = Parameters<ContextActionChosen["prepare"]>[0];
 type Choice = { pane_id: string; focus: SurfaceFocus; key: string; request_id: string; landing?: SurfaceLanding };
 type Creation = { focus: SurfaceFocus; request_id: string; landing?: SurfaceLanding } & ({ key: string } | { intake_id: string; plugin_id?: string });
+/** Which creation entry: a choice of the bar, or one named by its owner's id. */
+type EntryName = { key: string } | { intake_id: string; plugin_id?: string };
+export type DraftAsk = { request_id: string; as_written?: boolean; complete?: boolean; several?: boolean } & EntryName
+  & ({ focus: SurfaceFocus; landing?: SurfaceLanding } | { said: string });
+export interface Destination { key: string; title: string; plugin_title: string; plugin_id?: string; multiple?: true }
+export type Drafted = ContextualDraft & { items?: ContextualDraft[]; destinations?: Destination[] };
+export interface MadeOne { subject?: ActionSubject; undo_token?: string; error?: string }
+export interface Target { subject: ActionSubject; title: string; plugin_title: string; verb: string; action: { capability_id: string; provider_id: string } }
 type Created = { created: boolean; draft: ContextualDraft; subject?: ActionSubject; undo_token?: string };
 
 export function newRequestId() {
@@ -94,6 +102,11 @@ export function createContextApi(route: (path: string) => string) {
     attach: (body: Choice & { landing: SurfaceLanding }, control?: Control) =>
       post("/api/contextual/attach", body, control?.signal, control?.page_id),
     create: (body: Creation) => post<Created>("/api/contextual/create", body),
+    draft: (body: DraftAsk, signal: AbortSignal) => post<Drafted>("/api/contextual/draft", body, signal),
+    make: (draft: Pick<ContextualDraft, "action" | "intake_id">, inputs: readonly object[]) =>
+      post<{ made: MadeOne[] }>("/api/contextual/make", { action: draft.action, intake_id: draft.intake_id, inputs }),
+    find: (focus: SurfaceFocus, query: string, signal: AbortSignal) => post<{ targets: Target[] }>("/api/contextual/find", { focus, query }, signal),
+    put: (focus: SurfaceFocus, target: Target) => post<MadeOne>("/api/contextual/put", { focus, target: target.subject, action: target.action }),
     undo: (undo_token: string) => post("/api/contextual/undo", { undo_token }),
     dismissUndo: (undo_token: string) => molisWorkRequest(route("/api/contextual/undo"), {
       method: "DELETE", body: { undo_token }, keepalive: true,

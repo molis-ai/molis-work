@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionSchema, IntakeNeed } from "@molis-ai/molis-work-contracts/platform/actions";
 import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { ContextualDraft } from "@molis-ai/molis-work-contracts/services/contextual";
+import type { ContextualDraft, ContextualDraftField } from "@molis-ai/molis-work-contracts/services/contextual";
 import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -35,6 +35,8 @@ export interface DraftTarget {
   readonly examples: readonly string[];
   /** The top-level field of the input that takes the person's words, when there is one. */
   readonly material_field?: string;
+  /** What the entry declares it needs first, in the page's language. */
+  readonly needs?: readonly IntakeNeed[];
   readonly input_schema: ActionSchema;
 }
 
@@ -90,6 +92,10 @@ export interface DraftInput {
   readonly request_id: string;
   /** What the provider computed from the passage without a model (its `prepare`): used as it is unless the person added a sentence. */
   readonly prepared?: { readonly input: Readonly<Record<string, unknown>>; readonly summary?: string; readonly editable?: readonly string[] };
+  /** The person asked for their own words as they are: no model is asked. */
+  readonly as_written?: boolean;
+  /** The provider's own reading is on the page already: a model now reads the passage for what the entry declares it needs. */
+  readonly complete?: boolean;
 }
 
 /**
@@ -205,7 +211,7 @@ export function draftData(target: DraftTarget, fields: Readonly<Record<string, u
   return { data: fencedMaterials(data, boundary), notes: [...notes], onContextOverflow };
 }
 
-type DraftOutcome = Pick<ContextualDraft, "input" | "basis" | "missing" | "editable" | "kept" | "notes"> & Partial<Pick<ContextualDraft, "summary" | "said" | "fallback" | "model">>;
+type DraftOutcome = Pick<ContextualDraft, "input" | "basis" | "missing" | "editable" | "form" | "kept" | "notes"> & Partial<Pick<ContextualDraft, "summary" | "said" | "fallback" | "model">>;
 
 /** Whether the destination's own schema takes this one field's value as it is. */
 const fitsField = (shape: unknown, name: string, value: unknown): boolean => compileActionSchema({ type: "object", properties: { [name]: shape } })({ [name]: value });
@@ -261,23 +267,30 @@ function keptAnswer(result: { readonly structured?: unknown; readonly value?: st
 
 type Filled = { readonly values: Record<string, unknown>; readonly unfit: readonly string[]; readonly notes: string[]; readonly model?: string } | { readonly failed: NonNullable<ContextualDraft["fallback"]>["reason"]; readonly notes: string[] };
 
-async function fillByModel(input: DraftInput, fields: Fillable, ports: DraftPorts, signal: AbortSignal): Promise<Filled> {
+type Asked = { readonly returned: { readonly structured?: unknown; readonly value?: string }; readonly notes: string[]; readonly model?: string } | { readonly failed: NonNullable<ContextualDraft["fallback"]>["reason"]; readonly notes: string[] };
+
+/** One structured request about the material, answered in the shape `request` describes. */
+async function askModel(input: DraftInput, request: Record<string, unknown>, ports: DraftPorts, signal: AbortSignal): Promise<Asked> {
   if (!ports.generate) return { failed: "unconfigured", notes: [] };
-  const { data, notes, onContextOverflow } = draftData(input.target, fields.request, input.material, ports.today(), ports.screen);
-  let returned: { readonly structured?: unknown; readonly value?: string } | undefined, model: string | undefined;
+  const { data, notes, onContextOverflow } = draftData(input.target, request, input.material, ports.today(), ports.screen);
   try {
     // No drafting clock and no drafting number on the reply (SUP-06): the wait ends when the model answers or the person moves on
     // (the signal), and the reply may be as long as the selected model's window allows.
     const result = await ports.generate(data, { ...ports.instruction(data, signal), timeoutMs: "until-cancelled", maxOutputTokens: "model-window",
-      structured: { name: "intake_draft", schema: fields.request as never }, onContextOverflow, signal });
-    returned = result; model = result.configuredModel;
+      structured: { name: "intake_draft", schema: request as never }, onContextOverflow, signal });
+    return { returned: result, notes, ...(result.configuredModel ? { model: result.configuredModel } : {}) };
   } catch (error) {
     // The person moved on: nobody waits for this draft, and nothing is returned for it.
     if (signal.aborted) throw error;
     return { failed: "failed", notes };
   }
-  const { values, unfit } = keptAnswer(returned ?? {}, fields, baseInput(input));
-  return Object.keys(values).length ? { values, unfit, notes, ...(model ? { model } : {}) } : { failed: "invalid", notes };
+}
+
+async function fillByModel(input: DraftInput, fields: Fillable, ports: DraftPorts, signal: AbortSignal): Promise<Filled> {
+  const asked = await askModel(input, fields.request, ports, signal);
+  if ("failed" in asked) return asked;
+  const { values, unfit } = keptAnswer(asked.returned, fields, baseInput(input));
+  return Object.keys(values).length ? { values, unfit, notes: asked.notes, ...(asked.model ? { model: asked.model } : {}) } : { failed: "invalid", notes: asked.notes };
 }
 
 /** What the card says when a model was wanted and not used: the passage is kept either way, and so is a provider's own result. */
@@ -303,10 +316,82 @@ function summaryOf(input: DraftInput, values: Record<string, unknown>, fields: F
  */
 export async function draftIntake(input: DraftInput, ports: DraftPorts, signal: AbortSignal): Promise<DraftOutcome> {
   const { target, material } = input;
-  const fields = fillableFields(target.input_schema, target.material_field ? [target.material_field] : []);
+  const every = fillableFields(target.input_schema, target.material_field ? [target.material_field] : []);
+  const needs = input.complete && input.prepared && !material.said ? target.needs?.map(need => need.field) : undefined;
+  const fields = needs ? only(every, needs) : every;
   const base = baseInput(input);
-  const asked = (!input.prepared || Boolean(material.said)) && fields.names.length > 0;
+  if (input.as_written) nameByFirstLine(input, base);
+  const asked = !input.as_written && (!input.prepared || input.complete || Boolean(material.said)) && fields.names.length > 0;
   const filled = asked ? await fillByModel(input, fields, ports, signal) : undefined;
+  return finish(input, fields, base, filled);
+}
+
+/**
+ * Several Items from one passage (`multiple`): a model lists them, each in the entry's own fields. Without a model, or when the person
+ * wants their words as they are, each `part` (a selected block, a line) becomes one, prepared by the provider where it can be.
+ */
+export async function draftSeveral(input: DraftInput, parts: readonly Pick<DraftInput, "material" | "prepared">[], ports: DraftPorts, signal: AbortSignal): Promise<DraftOutcome[]> {
+  const { target } = input, fields = fillableFields(target.input_schema);
+  const named = (index: number) => ({ ...input, request_id: `${input.request_id}:${index + 1}` });
+  const required = requiredFields(target.input_schema).filter(name => fields.names.includes(name));
+  const request = { type: "object", required: ["items"], properties: { items: { type: "array",
+    description: "One entry per separate thing in the material, in its order. Do not merge or repeat them.", items: { ...fields.request, ...(required.length ? { required } : {}) } } } };
+  const asked = input.as_written ? undefined : await askModel(input, request, ports, signal);
+  const items = asked && "returned" in asked && isRecord(asked.returned.structured) && Array.isArray(asked.returned.structured.items) ? asked.returned.structured.items.filter(isRecord) : [];
+  if (asked && items.length) {
+    const model = "model" in asked ? asked.model : undefined;
+    return items.flatMap(item => { const filled = returnedFields(item, fields); return Object.keys(filled.values).length ? [filled] : []; }).map((filled, index) => {
+      // What belongs to the whole passage (its source) stays on each; the words are the model's own for that one thing.
+      const base = Object.fromEntries(Object.entries(baseInput(named(index))).filter(([name]) => !fields.names.includes(name)));
+      return finish({ ...named(index), prepared: undefined }, fields, base, { ...filled, notes: asked.notes, ...(model ? { model } : {}) });
+    });
+  }
+  const reason = asked && ("failed" in asked ? asked.failed : "invalid"), notes = asked?.notes ?? [];
+  return Promise.all(parts.map(async (part, index) => {
+    const outcome = await draftIntake({ ...named(index), prepared: undefined, ...part, as_written: true }, ports, signal);
+    return reason ? { ...outcome, notes, fallback: fallbackOf(reason, Boolean(part.prepared)) } : outcome;
+  }));
+}
+
+function only(fields: Fillable, names: readonly string[]): Fillable {
+  const kept = fields.names.filter(name => names.includes(name));
+  const pick = <T>(from: Readonly<Record<string, T>>) => Object.fromEntries(kept.map(name => [name, from[name]!]));
+  return { names: kept, shapes: pick(fields.shapes), request: { ...fields.request, properties: pick(fields.request.properties as Record<string, unknown>) } };
+}
+
+/** Made from the person's own words with no model: the first line names it when the entry requires one text field nothing filled. */
+function nameByFirstLine(input: DraftInput, base: Record<string, unknown>): void {
+  const properties = isRecord(input.target.input_schema.properties) ? input.target.input_schema.properties : {};
+  const open = requiredFields(input.target.input_schema).filter(name => !present(base[name]) && !CONTROL.has(name) && !REFERENCE.test(name) && textual(properties[name]));
+  const line = input.material.text.split("\n").map(part => part.trim()).find(Boolean);
+  if (open.length === 1 && line) base[open[0]!] = line;
+}
+
+const isDate = (shape: Record<string, unknown>): boolean => innerText(shape).format === "date";
+
+/**
+ * What the page shows of a draft: the words that name it first, then each declared need, then whatever else is missing. A field the
+ * platform has no words for (a missing one its owner did not declare) shows the schema's own title.
+ */
+function draftForm(target: DraftTarget, input: Readonly<Record<string, unknown>>, missing: readonly string[]): ContextualDraftField[] {
+  const properties = isRecord(target.input_schema.properties) ? target.input_schema.properties : {};
+  const needs = new Map((target.needs ?? []).map(need => [need.field, need]));
+  const plain = Object.keys(properties).filter(name => textual(properties[name]) && !CONTROL.has(name) && !REFERENCE.test(name));
+  const first = requiredFields(target.input_schema).find(name => plain.includes(name)) ?? (target.material_field && plain.includes(target.material_field) ? target.material_field : plain[0]);
+  const required = new Set(requiredFields(target.input_schema));
+  return [...new Set([...(first ? [first] : []), ...needs.keys(), ...missing])].filter(name => !CONTROL.has(name)).map((field): ContextualDraftField => {
+    const need = needs.get(field), shape = isRecord(properties[field]) ? properties[field] : {}, value = input[field];
+    return { field, label: need?.title ?? (typeof shape.title === "string" ? shape.title : field),
+      kind: need?.item_kind ? "object" : textual(shape) && isDate(shape) ? "date" : field === target.material_field ? "text" : "line",
+      value: typeof value === "string" ? value : "", state: missing.includes(field) ? "missing" : present(value) ? "ready" : "blank",
+      ...(required.has(field) ? { required: true as const } : {}),
+      ...(need?.blank ? { blank: need.blank } : {}), ...(need?.item_kind ? { item_kind: need.item_kind } : {}) };
+  });
+}
+
+/** The draft of what the provider, the Host and the model filled, with what is still to be given or fixed named. */
+function finish(input: DraftInput, fields: Fillable, base: Readonly<Record<string, unknown>>, filled: Filled | undefined): DraftOutcome {
+  const { target, material } = input;
   const values = filled && "values" in filled ? filled.values : {};
   const merged: Record<string, unknown> = { ...base, ...values };
   const fallback = filled && "failed" in filled ? fallbackOf(filled.failed, Boolean(input.prepared)) : undefined;
@@ -325,7 +410,7 @@ export async function draftIntake(input: DraftInput, ports: DraftPorts, signal: 
   const modelWorked = Object.keys(values).length > 0 && !fallback;
   const basis: ContextualDraft["basis"] = modelWorked ? "model" : input.prepared ? "prepared" : "rules";
   const editable = [...new Set([...(input.prepared?.editable ?? []), ...fields.names])];
-  return { input: merged, basis, missing, editable, kept: material.text, notes: filled?.notes ?? [],
+  return { input: merged, basis, missing, editable, form: draftForm(target, merged, missing), kept: material.text, notes: filled?.notes ?? [],
     summary: modelWorked || !input.prepared?.summary ? summaryOf(input, merged, fields) : input.prepared.summary,
     ...(material.said ? { said: material.said } : {}), ...(fallback ? { fallback } : {}), ...(modelWorked && filled && "model" in filled && filled.model ? { model: filled.model } : {}) };
 }

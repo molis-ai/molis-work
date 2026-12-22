@@ -1,7 +1,7 @@
 import { HOME_DOCK_INSTRUCTIONS } from "@molis-ai/molis-work-module-judgment-rules";
 import { ASSISTANT_ROUND_PROMPTS } from "../assistant/assistant-agent.js";
 import { CONVERSATION_ASIDE, DRAFT_RESULT } from "../prologue-inference-host.js";
-import { CONTEXTUAL_RULES } from "@molis-ai/molis-work-kernel/contextual";
+import { CONTEXTUAL_RULES } from "../contextual/ranking.js";
 import { PROJECT_GUIDANCE, REPLY_LANGUAGE } from "@molis-ai/molis-work-service-prompts";
 import { MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { TEAM_AI_REPLY, ASSISTANT_WORK_TITLE, AUTOMATION_FIT, COMPUTER_ACTION_RISK, EVALUATION_JUDGE, CONTEXTUAL_DRAFT, CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE, KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE, MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY, ONBOARDING_NOTES, ONBOARDING_PROPOSAL, SESSIONS_SUGGEST, SKILL_DRAFT, SKILL_REVISE, TRIAL_ASSISTANT, SKILL_TRIAL, SKILL_TRIAL_JUDGE } from "./system-prompts.js";

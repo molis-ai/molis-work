@@ -2,7 +2,7 @@ import { toastFailure } from "../browser-utils.js";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { createContextApi, type ContextHost, type InHand, type SelectionOnly, type ShowError, type SideFrame } from "./api.js";
 import { createBar, createBus, createLanding, type Bar, type Bus } from "./bus.js";
-import { createCards, createChoices, listenToIntake, listenToStarters, type Choices } from "./choices.js";
+import { createCards, createChoices, listenToIntake, listenToNew, listenToStarters, type Choices } from "./choices.js";
 import { listenToSelection, observeObjects, type MakeToolbar } from "./view.js";
 
 type FromPane =
@@ -51,6 +51,7 @@ export function mount(host: ContextHost | SelectionOnly, makeToolbar: MakeToolba
   const cards = createCards(api, landing, error);
   const choices = createChoices(host, api, bus, bar, landing, cards, error);
   listenToIntake(known, cards, error);
+  listenToNew(api, cards, error);
   listenToStarters(host.records, api, bus, bar, choices, error);
   listenToSideViews(sideFrame, bus, bar, choices);
   return { current: () => bus.current()?.focus ?? null, plan: () => bar.plan };

@@ -206,7 +206,7 @@ export function createLanding(api: ContextApi, error: ShowError) {
 
 export type Landing = ReturnType<typeof createLanding>;
 
-/** Read the current pins, previous row and landing at request time, including the later Jev call. */
+/** Read the current pins, previous row and landing at request time, including the later judgment. */
 export function createCandidates(api: ContextApi, bar: Bar, landing: Landing) {
   let recent: string[] = [];
   const dismissed = new Map<string, Set<string>>();

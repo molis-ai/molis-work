@@ -6,12 +6,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, createChosen, draftIntake, handleContextualHttp, intakeKey, molisWorkHostProjectReference, undoCreated, type DraftPorts } from "@molis-ai/molis-work-app-local-host";
-import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, takesSelectedText, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MolisWorkLocalHost, createChosen, draftIntake, findTargets, makeConfirmed, putInto, handleContextualHttp, intakeKey, molisWorkHostProjectReference, undoCreated, type DraftPorts } from "@molis-ai/molis-work-app-local-host";
+import { ActionError, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, takesSelectedText, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
-import { contextualCandidates, fragmentCandidates } from "@molis-ai/molis-work-kernel/contextual";
+import { contextualCandidates, fragmentCandidates } from "../apps/local-host/dist/contextual/ranking.js";
 /** Drafting sets no clock of its own (SUP-06): every draft is given the signal that ends it; nothing here cancels it. */
 const live = new AbortController().signal;
 
@@ -115,7 +115,6 @@ const undo = { capability_id: "notes.remove", input: { id: "note.id" } };
 for (const [name, entry, prepared] of [
   ["no undo declared", view("notes.create", { intake: intake() }), { title: "一条" }],
   ["a proposal", view("notes.create", { intake: intake({ effect: "proposes" }), undo }), { title: "一条" }],
-  ["several Items", view("notes.create", { intake: intake({ multiple: true }), undo }), { title: "一条" }],
   ["a required field left to fill", view("notes.create", { intake: intake(), undo }), {}],
 ] as const) {
   test(`W4-1 Q08: ${name} comes back as a draft for a card, and nothing is called but the provider's prepare`, async () => {
@@ -131,6 +130,61 @@ for (const [name, entry, prepared] of [
     assert.deepEqual([out.created, out.undo_token, called], [false, undefined, ["notes.offers"]]);
   });
 }
+
+/** Notes that can be made several at a time and taken back, and a document that takes text at its end. */
+function notebook() {
+  const made: Record<string, unknown>[] = [], added: Record<string, unknown>[] = [];
+  const directory = [view("notes.create", { intake: intake({ multiple: true }), undo, result_subject: { id: "note.id" } }), offers, view("notes.remove"),
+    view("notes.append", { subject_kinds: ["note_doc"], input_schema: { type: "object", required: ["id", "text"], properties: { id: { type: "string" }, text: { type: "string" }, source: { type: "object" } } },
+      attach: { attach_id: "append", item_kind: "note_doc", title: "文档", verb: "追加到文档", describe: "At the end.", material_field: "text", find: true } }),
+    view("search.references", {}, "query")];
+  const actions = { discover: async () => directory, invoke: async ({ capability_id }: ActionReference, input: unknown) => {
+    const value = input as Record<string, unknown>;
+    if (capability_id === "search.references") return { status: "complete", candidates: [["note_doc", "d1"], ["note_doc", "doc-1"], ["note", "n1"]].map(([kind, id]) => ({ kind, id, label: `${id} 周报`, revision: "1", plugin_title: "Notes", snippet: "" })) };
+    if (capability_id === "notes.append") { added.push(value); return {}; }
+    if (value.title === "坏的") throw new ActionError("actions.input_invalid", "refused", { text_key: "common.error.invalid" });
+    made.push(value);
+    return { note: { id: `n${made.length}` } };
+  } };
+  return { directory, actions, made, added };
+}
+const NOTE = { action: { capability_id: "notes.create" }, intake_id: "note" };
+
+test("119-2: what the person confirmed is made as it stands on the page, each with its own undo; one that is refused is named and the others stay", async () => {
+  const { directory, actions, made } = notebook(), context = { actions, signal: live };
+  const out = await makeConfirmed(OWNER, { ...NOTE, inputs: [{ title: "领工作牌", request_id: "r:1" }, { title: "坏的", request_id: "r:2" }, { title: "去东门", request_id: "r:3" }] }, directory, context);
+  assert.deepEqual(made.map(item => [item.title, item.request_id]), [["领工作牌", "r:1"], ["去东门", "r:3"]], "the inputs are the person's, unchanged");
+  assert.ok(out.made[1] && "error" in out.made[1] && out.made[1].error, "the refusal is said in words");
+  const tokens = out.made.flatMap(one => "undo_token" in one && one.undo_token ? [one.undo_token] : []);
+  assert.equal(new Set(tokens).size, 2);
+  assert.deepEqual(await undoCreated(OWNER, tokens[0]!, actions), { undone: true });
+  await assert.rejects(undoCreated({ ...OWNER, actor: "someone-else" }, tokens[1]!, actions), { code: "contextual.stale" }, "S-40: another person's token takes nothing back");
+});
+
+test("119-2: only an entry that takes words is made from the page; a proposal, a gone entry, a disabled one and malformed inputs write nothing", async () => {
+  const { directory, actions, made } = notebook(), context = { actions, signal: live };
+  const ask = (views: readonly ActionView[], body: Record<string, unknown> = {}) => makeConfirmed(OWNER, { ...NOTE, inputs: [{ title: "一条" }], ...body }, views, context);
+  await assert.rejects(ask([view("notes.create", { intake: intake({ effect: "proposes" }) })]), { code: "contextual.not_drafted" });
+  await assert.rejects(ask([]), { code: "contextual.stale" });
+  await assert.rejects(ask([view("notes.create")]), { code: "contextual.stale" }, "an action that declares no entry cannot be named");
+  await assert.rejects(ask([{ ...directory[0]!, availability: { available: false, code: "actions.disabled", reason: "off", text_key: "common.error.unavailable" } }]), { code: "contextual.unavailable" });
+  await assert.rejects(ask([view("notes.create", { intake: intake() })], { inputs: [{ title: "一" }, { title: "二" }] }), { code: "contextual.input_invalid" }, "several only where the owner says so");
+  for (const inputs of [undefined, [], ["一条"], {}]) await assert.rejects(ask(directory, { inputs }), { code: "contextual.input_invalid" });
+  assert.deepEqual(made, []);
+});
+
+test("119-2: words in hand are added to an object found by name, at its end; one the person may not use now is refused before anything runs", async () => {
+  const { directory, actions, added } = notebook(), at = focus("p1"), context = { actions, signal: live };
+  const { targets } = await findTargets({ focus: at, query: "周报" }, directory, actions);
+  assert.deepEqual(targets.map(item => [item.subject.id, item.verb]), [["d1", "追加到文档"]], "only kinds an action takes, and never the page the words are on");
+  const body = { focus: at, target: targets[0]!.subject, action: targets[0]!.action };
+  await assert.rejects(putInto(OWNER, body, directory, async () => [false], context), { code: "contextual.reference_unavailable" });
+  await assert.rejects(putInto(OWNER, body, directory, undefined, context), { code: "contextual.reference_unavailable" }, "without the check nothing runs");
+  await assert.rejects(putInto(OWNER, { ...body, action: { capability_id: "notes.create", provider_id: provider.provider_id } }, directory, async () => [true], context), { code: "contextual.not_offered" });
+  assert.deepEqual(added, []);
+  await putInto(OWNER, body, directory, async () => [true], context);
+  assert.deepEqual(added, [{ id: "d1", text: PASSAGE, source: { title: "留存计划" } }]);
+});
 
 test("RAC-137 R11: a page names a creation entry by the id its owner declared; one match is its key, none or two is refused unless the plugin is named too", () => {
   const entry = view("notes.create", { intake: intake() }), tasks = { ...provider, provider_id: "0b0f7c55-3b1a-4d53-9f0e-6a3c1f9d2e10", plugin_id: "0b0f7c55-3b1a-4d53-9f0e-6a3c1f9d2e10" } as ActionView["provider"],

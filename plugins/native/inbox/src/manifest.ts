@@ -3,7 +3,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { INBOX_PLUGIN_ID, INBOX_TEXT_PREFIX } from "./identity.js";
 import { INBOX_UI_CONTRIBUTION_ID, inboxPresentation } from "./ui.js";
 import { INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, inboxActions } from "./actions.js";
-import { inboxContentActions, inboxDirectoryListAction, inboxPresentationActions, inboxSearchEntriesAction, inboxSubjectAction, inboxWorkEventsAction } from "./content-actions.js";
+import { inboxCaptureActions, inboxContentActions, inboxDirectoryListAction, inboxPresentationActions, inboxSearchEntriesAction, inboxSubjectAction, inboxWorkEventsAction } from "./content-actions.js";
 import { INBOX_DATABASE, inboxNextScene } from "./scenes.js";
 export { INBOX_PLUGIN_ID } from "./identity.js";
 
@@ -23,6 +23,8 @@ const ACTION_TEXT = {
   "inbox.content.list": ["inbox.actions.content-list.title", "inbox.actions.content-list.description"],
   "inbox.content.read": ["inbox.actions.content-read.title", "inbox.actions.content-read.description"],
   "inbox.content.receive": ["inbox.actions.content-receive.title", "inbox.actions.content-receive.description"],
+  "inbox.capture": ["inbox.actions.capture.title", "inbox.actions.capture.description"],
+  "inbox.intake.offers": ["inbox.actions.intake-offers.title", "inbox.actions.intake-offers.description"],
   "inbox.subject.read": ["inbox.actions.subject-read.title", "inbox.actions.subject-read.description"],
   "inbox.search.entries": ["inbox.actions.search-entries.title", "inbox.actions.search-entries.description"],
   "inbox.events": ["inbox.actions.events.title", "inbox.actions.events.description"],
@@ -65,7 +67,7 @@ export const inboxManifest: PluginManifest = {
   presentation: inboxPresentation,
   home: { refresh: { revalidate_on_visible: true } },
   mainline: { refresh: { revalidate_on_visible: true } },
-  actions: localizeManifestActions([...INBOX_ACTIONS, ...inboxPresentationActions, ...Object.values(inboxContentActions), inboxSubjectAction, inboxSearchEntriesAction, inboxDirectoryListAction, inboxWorkEventsAction], ACTION_TEXT),
+  actions: localizeManifestActions([...INBOX_ACTIONS, ...inboxPresentationActions, ...Object.values(inboxContentActions), ...Object.values(inboxCaptureActions), inboxSubjectAction, inboxSearchEntriesAction, inboxDirectoryListAction, inboxWorkEventsAction], ACTION_TEXT),
   action_scenes: [inboxNextScene],
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   read_groups: [{ group_id: "inbox", title: "来信", title_text: { key: "inbox.read-group.inbox.title" },

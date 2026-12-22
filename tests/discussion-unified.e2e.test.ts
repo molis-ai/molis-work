@@ -659,6 +659,12 @@ test("IM-03 IM-12 answers that arrive late or for another project neither bring 
   assert.equal(await page.evaluate("molisWorkDiscussion.unread()['']"), 0);
   assert.ok(await page.evaluate(`molisWorkDiscussion.unread()['${thread}']`), "the older answer does not say the topic has nothing new");
 
+  await page.click(fold);
+  await page.wait(`!document.querySelector('${side}').checkVisibility()`);
+  kim.say(numbered("news", 20));
+  await page.click(fold);
+  await page.wait(`document.querySelector('${side} > [data-discussion-unread]')?.checkVisibility()`);
+
   // Access withdrawn: what it let the person read leaves the page, their own words stay, and a retry connects again.
   await page.fill(railInput, "still mine");
   await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
@@ -667,11 +673,12 @@ test("IM-03 IM-12 answers that arrive late or for another project neither bring 
   }, imRequest);
   molisWorkDiscussion.openInSide()`);
   assert.equal(await page.evaluate(`document.querySelectorAll('${side} > [data-message]').length`), 0);
+  assert.equal(await page.evaluate(`document.querySelectorAll('${side} > [data-discussion-unread]').length`), 0);
   assert.ok(await page.evaluate("document.querySelector('[data-discussion-dock-empty]').hidden"), "a refusal is not an empty conversation");
   assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "still mine");
   await page.evaluate("globalThis.molisWorkRequest = imRequest");
   await page.click("[data-discussion-dock-status] button");
-  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 2`);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 22 && document.querySelector('${side} > [data-discussion-unread]')`);
 
   const other = await homes.get(page)!.project("Other");
   await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
@@ -683,6 +690,7 @@ test("IM-03 IM-12 answers that arrive late or for another project neither bring 
   await page.wait("!!globalThis.old");
   await page.evaluate(`document.body.dataset.projectId = '${other.project_id}'; void molisWorkDiscussion.openInSide()`);
   assert.equal(await page.evaluate(`document.querySelectorAll('${side} > [data-message]').length`), 0, "the project just left goes off the page at once");
+  assert.equal(await page.evaluate(`document.querySelectorAll('${side} > [data-discussion-unread]').length`), 0);
   await page.evaluate("old.resolve()");
   await page.wait("globalThis.oldReturned");
   await page.wait("document.querySelector('[data-discussion-dock-empty]').checkVisibility()");
@@ -745,10 +753,28 @@ test("IM-03 the line being read stays put while the page is redrawn around it, a
   await page.wait(`document.querySelector('${side} > [data-highlight=true]')?.dataset.message === '${said[49]}'`);
   await page.evaluate("new Promise(resolve => setTimeout(resolve, 200))");
   assert.equal(kim.position(), reached, "a search hit does not skip over unread messages");
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.fill("[data-discussion-dock-search]", "line 59");
+  await page.wait("document.querySelectorAll('[data-discussion-dock-search-results] button').length === 1");
+  await page.click("[data-discussion-dock-search-results] button");
+  await page.wait(`document.querySelector('${side} > [data-highlight=true]')?.dataset.message === '${said[58]}'`);
+  assert.equal((await view(page, side)).last, "line 60");
+  await wheel(page, side, -4);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.evaluate("new Promise(resolve => setTimeout(resolve, 200))");
+  assert.equal(kim.position(), reached, "nor does looking around the hit with the last message in view");
 
   // Behind another browser tab nothing is read; coming back starts where the person stopped.
   await page.click("[data-discussion-dock-latest]");
   await readsTo(kim, said.at(-1)!, "at the end");
+  // Opening a card in the last message keeps what was opened in view instead of running on to its end.
+  const opened = await page.evaluate<number>(`(() => { const row = document.querySelector('${side}').lastElementChild; row.querySelector('button').focus({ preventScroll: true });
+    const top = row.getBoundingClientRect().top; row.style.minHeight = '900px'; return top; })()`);
+  await page.evaluate("new Promise(resolve => setTimeout(resolve, 200))");
+  near(await page.evaluate<number>(`document.querySelector('${side}').lastElementChild.getBoundingClientRect().top`), opened, "the opened card starts where it was");
+  await page.evaluate(`document.activeElement.blur(); document.querySelector('${side}').lastElementChild.style.minHeight = ''`);
+  await page.click("[data-discussion-dock-latest]");
+  await page.wait(`document.querySelector('${side}').dataset.follow === 'following'`);
   await page.evaluate("Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange'))");
   const away = kim.say(numbered("away", 20));
   await page.evaluate("molisWorkDiscussion.openInSide()");

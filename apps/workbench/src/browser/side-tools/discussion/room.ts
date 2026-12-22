@@ -487,7 +487,14 @@ export function createRoom(
     await refreshMessages();
   };
   /** After a write that landed: its own failure is a failed read, not a failed write. */
-  const reread = () => refreshRoom().catch(readFailed);
+  const reread = async () => {
+    const room = state.room?.id;
+    try {
+      await refreshRoom();
+    } catch (error) {
+      if (room === state.room?.id) readFailed(error);
+    }
+  };
   const scheduleRefresh = () => {
     if (refreshTimer || !state.room) return;
     refreshTimer = setTimeout(() => {
@@ -502,11 +509,8 @@ export function createRoom(
       return;
     }
     refreshInFlight = true;
-    const room = state.room.id;
     try {
-      await refreshRoom();
-    } catch (error) {
-      if (room === state.room?.id) readFailed(error);
+      await reread();
     } finally {
       refreshInFlight = false;
       if (refreshPending && state.room) {

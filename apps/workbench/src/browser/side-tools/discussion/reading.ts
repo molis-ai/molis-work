@@ -209,9 +209,12 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
   /** Keep the line being read where it is while the rows around it change. Call the result once they have. */
   const hold = (stream: HTMLElement) => {
     if (stream !== shown || owner(stream)?.state !== "detached") return () => {};
-    // With nothing left below, the person is at the end however they got there, unless they are selecting words.
-    if (!found && atLatest() && toBottom(stream) <= 1 && getSelection()?.isCollapsed !== false) {
+    // With nothing left below and all of it read, the person is at the end however they got there, unless they are selecting words.
+    const last = rowsOf(stream).at(-1)?.dataset.message,
+      done = state.messages.some((message) => message.id === last && message.sequence <= positions.position());
+    if (done && !found && atLatest() && toBottom(stream) <= 1 && getSelection()?.isCollapsed !== false) {
       owner(stream)?.resume();
+      here = null;
       return () => {};
     }
     const place = measure(stream);
@@ -329,9 +332,11 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     }
     const message = state.messages[last],
       atEnd = !found && atLatest() && last === rows.length - 1;
+    // Going to the end reads everything. Merely having the last message in view, after a search hit, does not.
+    const went = atEnd && (toEnd || owner(stream)?.state === "following");
     if (atEnd) toEnd = false;
     if (!message || message.sequence <= read) return;
-    if (!atEnd) {
+    if (!went) {
       const missed = state.messages.findIndex((item) => item.sequence > read && others(item));
       if ((missed >= 0 && missed < first) || (state.older && state.messages[0]!.sequence > read)) return;
     }
@@ -351,12 +356,16 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
   const settle = () => {
     const stream = state.loaded ? visible() : null,
       now = conversationKey(state);
+    // The line belongs to the messages it stood between, and leaves the page with them.
+    if (!state.loaded)
+      for (const each of streams.keys()) each.querySelector(":scope > [data-discussion-unread]")?.remove();
     for (const row of stream ? rowsOf(stream) : [])
       if (!measured.has(row)) {
         measured.add(row);
         sizes.observe(row);
       }
     if (!stream) {
+      if (state.loaded) toEnd = false;
       shown = null;
       mark = null;
       finished = true;
@@ -412,11 +421,21 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
   // A card, an image or a translation changes a row's height after it was drawn. The browser's own anchoring is off here
   // (this module owns every shift, see `micro-rules.ts`), so the line being read is put back before the frame is shown.
   const measured = new WeakSet<HTMLElement>();
-  const sizes = new ResizeObserver(() => {
+  const sizes = new ResizeObserver((entries) => {
     if (!shown || key !== conversationKey(state)) return;
-    if (owner(shown)?.state === "following") owner(shown)?.pin();
-    // While a row has the focus, the card that grows keeps that row in place itself (`project-position.ts`).
-    else if (here && !shown.contains(document.activeElement)) put(shown, here);
+    const view = shown.getBoundingClientRect(),
+      row = document.activeElement?.closest<HTMLElement>("[data-message]"),
+      box = row && shown.contains(row) ? row.getBoundingClientRect() : null,
+      focused = box && box.bottom > view.top && box.top < view.bottom;
+    if (owner(shown)?.state === "following") {
+      // Opening a card at the end is reading that card, not waiting for what comes after it.
+      if (focused && entries.some((entry) => entry.target === row)) {
+        owner(shown)?.release();
+        here = measure(shown);
+      } else if (document.visibilityState !== "hidden") owner(shown)?.pin();
+    }
+    // While a row in view has the focus, the card that grows keeps that row in place itself (`project-position.ts`).
+    else if (here && !focused) put(shown, here);
     paintLatest();
   });
   const watch = (stream: HTMLElement | null, latest: HTMLElement | null) => {
@@ -440,7 +459,11 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     });
   };
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") return;
+    if (document.visibilityState === "hidden") {
+      // What comes from here on was not there when they asked for the newest.
+      toEnd = false;
+      return;
+    }
     // Back at the page: messages that came meanwhile start where the person stopped, not at their end.
     if (shown && !here && unread().length) shown = null;
     settle();

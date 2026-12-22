@@ -39,12 +39,12 @@ const SHELF_FOLDER_MAX_ENTRIES = 10_000;
 export const CLIPBOARD_LIMIT = 10;
 const SAMPLE_NAME = "试用示例.pdf";
 
-/** Writes the copy (or stores a reference-only row for oversized files, D12) and puts its row first in the catalog. */
+/** Writes the copy (or stores a reference-only row for an oversized file or folder, D12) and puts its row first in the catalog. */
 function shelveItem(writer: PluginOwnerFilesWriter, catalog: CatalogFile, input: ShelfAdmitInput, filename: string, bytes: Buffer, preparedPreview?: string | null): StoredItem {
-  const kind = classify(filename, input.mime ?? "");
+  const referenceOnly = input.reference_only === true;
+  const kind = referenceOnly && input.mime === "inode/directory" ? "folder" : classify(filename, input.mime ?? "");
   const itemId = newId("item");
   const sensitive = input.sensitive === true || isCredentialPath(filename);
-  const referenceOnly = input.reference_only === true;
   const source = input.artifact_source;
   const relative = referenceOnly ? "" : `files/${itemId}/${diskName(filename)}`;
   if (!referenceOnly) writer.writeFile(relative, bytes, "create");

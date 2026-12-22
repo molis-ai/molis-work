@@ -75,6 +75,7 @@
     "shelf.panes.back-to-materials-then-retry": "資料に戻って再試行",
     "shelf.panes.choose-a-material": "資料を選ぶ",
     "shelf.panes.choose-my-file": "ファイルを選ぶ",
+    "shelf.panes.folder-name-only": "ここには名前だけが記録され、中のファイルはコピーされていません。元のフォルダーは元の場所にあります。",
     "shelf.panes.count-expand-on-the-left": "{count} 件のファイルがあります。左側から展開して内容を確認できます。",
     "shelf.panes.editing-a-copy-the-original": "コピーを編集中です。元のファイルは変更されません。",
     "shelf.panes.material-coverage": "資料の適用範囲 · {items}",

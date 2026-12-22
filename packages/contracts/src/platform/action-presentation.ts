@@ -257,7 +257,10 @@ export interface FragmentTarget {
   readonly text: string;
 }
 
-/** A file handed over whole. Its name is the object's title; the words of a text file are the target's text, all of them. */
+/**
+ * A file handed over whole. Its name is the object's title; the words of a text file are the target's text, all of them. An entry that takes
+ * the name alone (`name_only`) gets neither words nor bytes, and may get a folder, whose type is `inode/directory`.
+ */
 export interface FragmentFile {
   readonly media_type: string;
   /** The bytes of a file that is not text; its target's text is then empty. */

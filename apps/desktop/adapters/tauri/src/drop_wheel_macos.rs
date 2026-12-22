@@ -643,7 +643,8 @@ fn deliver(
         }
     }
     let (ids, problem) = if dropped {
-        let (ids, feedback) = admit_cargo(cargo);
+        let by_name = matches!(&destination, Destination::Plugin(place) if place.name_only);
+        let (ids, feedback) = admit_cargo(cargo, by_name);
         let mut problem = None;
         feedback.notify(|message, _, _, _| problem = Some(message.to_string()));
         (ids, problem)
@@ -865,12 +866,16 @@ fn refresh_shelf(app: &AppHandle, ids: &[String], flight: Option<(Point, String)
     ));
 }
 
-/// Returns the shelf item ids the drop produced, in drop order, and what to say about the rest.
-fn admit_cargo(cargo: &Cargo) -> (Vec<String>, shelf_http::AdmissionFeedback) {
+/// Returns the shelf item ids the drop produced, in drop order, and what to say about the rest. `by_name`: it goes on to a place that needs
+/// only the name, so a folder too large to copy is kept by its name instead of refused.
+fn admit_cargo(cargo: &Cargo, by_name: bool) -> (Vec<String>, shelf_http::AdmissionFeedback) {
     if !cargo.files.is_empty() {
-        return shelf_http::collect_admissions(
-            cargo.files.iter().map(|path| shelf_http::admit_file(path)),
-        );
+        let admit = if by_name {
+            shelf_http::admit_by_name
+        } else {
+            shelf_http::admit_file
+        };
+        return shelf_http::collect_admissions(cargo.files.iter().map(|path| admit(path)));
     }
     if let Some((bytes, extension)) = &cargo.image {
         let name = format!("image.{extension}");

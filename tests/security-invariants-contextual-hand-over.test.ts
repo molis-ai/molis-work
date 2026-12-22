@@ -68,6 +68,17 @@ test("119-3 a file dropped on 待办 or 文档 is made there at once, and undo t
   await assert.rejects(space.file(pages, heavy), /海报\.png 放不进文档/u);
   assert.equal((await documents()).length, before);
 
+  // 待办 needs only the name: a file the Shelf holds no copy of and a folder go there too, and still not into a document.
+  const film = await space.shelve({ filename: "现场录像.mov", reference_only: true, size_bytes: 4_000_000_000, mime: "video/quicktime" });
+  const props = await space.shelve({ filename: "布展素材", reference_only: true, size_bytes: 0, mime: "inode/directory" });
+  for (const [id, name] of [[film, "现场录像.mov"], [props, "布展素材"]] as const) {
+    const made = await space.file(todo, id);
+    assert.deepEqual((await todos()).map(item => [item.title, item.sources[0]!.subject]), [[name, { kind: "shelf_item", id }]]);
+    await space.undo(made.undo_token!);
+    await assert.rejects(space.file(pages, id), /只保存了本机原件的位置|是文件夹/u);
+  }
+  assert.equal((await documents()).length, before);
+
   // Words from another app go as they are, with no Shelf in between and nothing claimed as their source.
   assert.ok((await space.say(todo, "请自备延长线\n插座离水边三米以上")).undo_token);
   const [errand] = await todos();
@@ -77,7 +88,9 @@ test("119-3 a file dropped on 待办 or 文档 is made there at once, and undo t
 test("C-03 119-3 a file the Shelf keeps from plugins is not handed to one, by its path or by its name", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t, { host: { completeText: null, functions: { env: {} } } });
   const space = spaceOf(home, await home.createProject("映会", [builtinPluginUuid("todo")])), [todo] = await space.places();
-  for (const file of [{ filename: "application_default_credentials.json", bytes_base64: b64("{\"private\":1}"), sensitive: true }, { filename: ".env", bytes_base64: b64("TOKEN=1") }]) {
+  // 待办 takes the name alone, and a sensitive file is kept from it all the same, copied or not.
+  for (const file of [{ filename: "application_default_credentials.json", bytes_base64: b64("{\"private\":1}"), sensitive: true }, { filename: ".env", bytes_base64: b64("TOKEN=1") },
+    { filename: "密钥备份", reference_only: true, size_bytes: 0, mime: "inode/directory", sensitive: true }]) {
     await assert.rejects(space.file(todo!, await space.shelve(file)), new RegExp(`「${file.filename.replaceAll(".", "\\.")}」像是密钥一类的敏感文件，不会交给插件。`, "u"));
   }
 });
@@ -126,4 +139,20 @@ test("C-03 119-3 a file is handed on only when its owner says it may be, and onl
   assert.deepEqual(asked, [], "the plugin is not asked about a file it may not have");
   assert.deepEqual(await give({ sensitive: false }), { input: { title: "报价" }, notice: "少了一张图" });
   assert.deepEqual((asked[0] as { fragment: { targets: unknown } }).fragment.targets, [{ kind: "object", text: "三万" }]);
+});
+
+test("C-03 119-3 an entry that needs only the name is told nothing else, even when the owner answers with the content", async () => {
+  const views = [view("takes", {}, intakeOf("takes", { accepts: [{ ...file, name_only: true }] })), undo, offers, source], subject = { kind: "x_file", id: "1" };
+  assert.equal(handOverPlaces(views, () => undefined)[0]!.name_only, true);
+  const content = { subject, revision: "1", title: "报价.txt", media_type: "text/plain", encoding: "utf8", data: "三万" };
+  const asked: { subject?: unknown; name_only?: boolean; fragment?: unknown }[] = [];
+  const give = (answer: Record<string, unknown>) => giving(views, async (reference, input) => {
+    asked.push(input as typeof asked[number]);
+    return reference.capability_id === "x.content" ? { ...content, ...answer } : { offers: [{ offer_id: "takes", title: "收下", action: { capability_id: "takes" }, input: { title: "报价" } }] };
+  })("takes", { subject });
+  await assert.rejects(give({ truncated: false }), { code: "contextual.forbidden" }, "an owner that does not say whether it is sensitive keeps it");
+  await assert.rejects(give({ truncated: false, sensitive: true }), { code: "contextual.forbidden" });
+  assert.deepEqual(asked.splice(0), [{ subject, name_only: true }, { subject, name_only: true }], "the plugin is not asked");
+  await give({ truncated: true, sensitive: false });
+  assert.deepEqual(asked[1]!.fragment, { object: { ...subject, version: "1", title: "报价.txt" }, granularity: "object", targets: [{ kind: "object", text: "" }], file: { media_type: "text/plain" } });
 });

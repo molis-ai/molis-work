@@ -1,9 +1,13 @@
 import { isSkippedFolder, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { pageCaller, pageCursor, fileEntriesPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes, randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
+import nodePath from "node:path";
 import { ActionError, bindActionHandler, fileContentOf, retainActionAuthority, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
   type FileEntry, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ArtifactJsonValue, ArtifactReference, ArtifactsApplicationApi, FixedVersionRecord, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { ArtifactJsonValue, ArtifactMetadata, ArtifactReference, ArtifactsApplicationApi, FixedVersionRecord, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE,
   fileSnapshotFitsInline, parseFilePath, parseFileSnapshot, parseFileTextSelection, parseTextSelectionRange, resolveWorkspaceFileSubject, resolveWorkspaceId, workspaceFileSubjectId,
@@ -119,6 +123,30 @@ function wholeLines(text: string, line: number, length: number): { text: string;
   return { text: text.slice(start, end), selection: { start, end } };
 }
 
+const c03MaterialForbidden = () => new ActionError("actions.forbidden", "Workspace path failed C-03", {
+  text_key: "common.error.forbidden",
+  details: { floor: "C-03" },
+});
+
+/**
+ * Evaluates capture-time `C-03` sensitivity on the linked root and resolved real path without storing any local path
+ * in SQLite (G5 `S-sync-outbound-no-secrets`), so unlinking a credential root after capture still fails closed for AI.
+ */
+function isWorkspaceCaptureC03Sensitive(canonicalRoot: string, segments: readonly string[]): boolean {
+  const lexical = nodePath.join(canonicalRoot, ...segments);
+  if (isCredentialPath(canonicalRoot) || isCredentialPath(lexical)) return true;
+  try {
+    const realRoot = realpathSync(canonicalRoot);
+    if (isCredentialPath(realRoot)) return true;
+    const realLeaf = realpathSync(lexical);
+    if (isCredentialPath(realLeaf)) return true;
+    if (realLeaf !== realRoot && !realLeaf.startsWith(realRoot + nodePath.sep)) return true;
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /** What every step of the service shares: its stored values, its cursors, the caller's reads and the one write window. */
 function materialsCore(projectId: string, ports: SystemMaterialsPorts) {
   const values = ports.privateValues.forSystem(MATERIALS_PROVIDER_ID), cursors = windowCursors(projectId);
@@ -136,11 +164,11 @@ function materialsCore(projectId: string, ports: SystemMaterialsPorts) {
     ports.client.invoke(caller, workspaceReadActions.file, { workspace_id: workspaceId, path, kind, ...(maxBytes === undefined ? {} : { max_bytes: maxBytes }) }) as Promise<WorkspaceFileResult>;
 
   /** Records the next version of one port's line and hands it on; inside the caller's transaction. */
-  function handOn(graph: PluginInputGraph, port: string, type: { artifact_type_id: string; schema_version: number }, payload: ArtifactJsonValue, actorId: string) {
+  function handOn(graph: PluginInputGraph, port: string, type: { artifact_type_id: string; schema_version: number }, payload: ArtifactJsonValue, actorId: string, metadata?: ArtifactMetadata) {
     const artifact_id = `${MATERIALS_PROVIDER_ID}:${port}`;
     const previous = ports.processItems.query.latestArtifactVersion(projectId, artifact_id)?.version ?? 0;
     const saved = ports.processItems.commands.registerVersion({ project_id: projectId, actor_id: actorId, artifact_id, version: previous + 1, ...type,
-      content: { kind: "inline", payload }, supersedes_version: previous === 0 ? null : previous, producer, scope: "personal" });
+      content: { kind: "inline", payload }, ...(metadata ? { metadata } : {}), supersedes_version: previous === 0 ? null : previous, producer, scope: "personal" });
     graph.publish({ plugin_id: MATERIALS_PROVIDER_ID, port, reference: { version_uuid: saved.artifact.version_uuid }, scope_key: projectId });
     return saved.artifact;
   }
@@ -196,15 +224,16 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
     const graph = port ? await ports.wiring() : null;
     if (port && !graph) throw new ActionError("actions.service_unavailable", "Project plugins not running for snapshot", { text_key: "workbench.materials-stage.error.project-not-ready" });
     const payload = JSON.parse(JSON.stringify(content)) as ArtifactJsonValue;
+    const captureMetadata: ArtifactMetadata = { c03_sensitive: isWorkspaceCaptureC03Sensitive(folder.canonical_path, path) };
     await caller.beforeEffect();
     const saved = commit(caller, () => {
       if (!graph || !port) {
         const artifact_id = `${MATERIALS_PROVIDER_ID}:capture:${randomUUID()}`;
         return ports.processItems.commands.registerVersion({ project_id: projectId, actor_id: caller.actor_id, artifact_id, version: 1, ...type,
-          content: { kind: "inline", payload }, supersedes_version: null, producer, scope: "personal" }).artifact;
+          content: { kind: "inline", payload }, metadata: captureMetadata, supersedes_version: null, producer, scope: "personal" }).artifact;
       }
       switchFolder(graph, folder.workspace_id, caller.locale);
-      return handOn(graph, port, type, payload, caller.actor_id);
+      return handOn(graph, port, type, payload, caller.actor_id, captureMetadata);
     });
     graph?.evaluateAll();
     const ref: MaterialRef = { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(folder.workspace_id, path) },
@@ -263,6 +292,20 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
     if (ref.pin.mode === "snapshot" || ref.pin.mode === "fixed") {
       const system = ref.pin.mode === "snapshot", store = system ? ports.processItems : ports.artifacts;
       const { record, content, selection } = pinnedFile(caller, store.query.getArtifactVersion(projectId, ref.pin.version), ref.subject.id, system);
+      if (!isDirectHuman(caller)) {
+        if (record.metadata.c03_sensitive === true || (content && isCredentialPath(content.path.join("/")))) {
+          throw c03MaterialForbidden();
+        }
+        if (content && record.metadata.c03_sensitive !== false) {
+          // Capture always persists boolean `c03_sensitive`; an unmarked workspace snapshot fails closed once its root is unlinked.
+          const currentFolders = await folders(caller);
+          const resolved = resolveWorkspaceFileSubject(ref.subject, currentFolders);
+          const linked = resolved ? currentFolders.directories.find(item => item.workspace_id === resolved.workspace_id) : undefined;
+          if (!linked || isWorkspaceCaptureC03Sensitive(linked.canonical_path, resolved!.path)) {
+            throw c03MaterialForbidden();
+          }
+        }
+      }
       if (!content && withText) throw new ActionError("actions.subject_incompatible", "Artifact is not a text material", { text_key: "workbench.materials-stage.error.open-artifact" });
       const owned: MaterialRef = { subject: ref.subject, pin: ref.pin, ...(ref.range ? { range: ref.range } : {}) };
       const named = content ? title(content.path, caller.locale) : typeof record.metadata.title === "string" && record.metadata.title ? record.metadata.title : readWorkbenchText("workbench.materials-stage.default-artifact-title", caller.locale);
@@ -316,6 +359,7 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
       try {
         const { record, content } = pinnedFile(caller, ports.processItems.query.getArtifactVersion(projectId, version), null, true);
         if (!content) throw new ActionError("actions.subject_unavailable", "Snapshot missing or inactive", { text_key: "workbench.materials-stage.error.snapshot-missing" });
+        if (!isDirectHuman(caller) && record.metadata.c03_sensitive === true) throw c03MaterialForbidden();
         const subject = { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(content.workspace.workspace_id, content.path) };
         return { version, ref: { subject, pin: { mode: "snapshot" as const, version } }, title: content.path.at(-1) ?? readWorkbenchText("workbench.materials-stage.default-material-title", caller.locale), read_revision: record.content_digest };
       } catch (error) {

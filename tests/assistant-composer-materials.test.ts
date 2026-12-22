@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -17,7 +17,7 @@ import { personalPartition, personalSpace } from "./fixtures/assistant-partition
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { pageText } from "./fixtures/page-text.js";
-import { addProjectFolder, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
+import { addProjectFolder, changeProjectDirectories, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { assertPinnedMaterialNotCredential, checkMaterialEdition, composerPickFailure, readComposerMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
 
 installHostUiText();
@@ -226,6 +226,36 @@ test("readComposerMaterials and checkMaterialEdition refuse snapshot/fixed crede
     assert.equal(resolved!.text, "safe content");
   }
   assert.equal(readCalled, 3);
+
+  // Re-reading a stored project-knowledge `workspace_folder` material probes `readMaterial` with a valid folder revision and propagates C-03 refusal.
+  const folderProbes: MaterialRef[] = [];
+  await assert.rejects(
+    checkMaterialEdition(work, {
+      material_id: "stored-gcloud-folder",
+      kind: "object",
+      title: "gcloud",
+      explicit: true,
+      object: { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: "ws:gcloud", version: "rev-1" },
+      reference: { subject: { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: "ws:gcloud" } },
+      text: "adc.json",
+      reading: { source: "project-knowledge", subject: { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: "ws:gcloud" }, remaining: 0, excerpt: false },
+    }, {
+      ...unusedPorts,
+      scopeActions: async () => ({
+        discover: async () => [],
+        invoke: async () => { throw new Error("knowledge.read must not run after C-03 refusal"); },
+      }) as never,
+      async readMaterial(_project, ref) {
+        folderProbes.push(ref);
+        throw new ActionError("actions.forbidden", "Workspace path failed C-03", { text_key: "common.error.forbidden", details: { floor: "C-03" } });
+      },
+    }),
+    isC03Forbidden,
+  );
+  assert.deepEqual(folderProbes, [{
+    subject: { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: "ws:gcloud" },
+    pin: { mode: "current", read_revision: "0".repeat(64) },
+  }]);
 });
 
 test("Assistant @ workspace material reads enforce C-03 on live, snapshot, and fixed refs while normal picks and direct human materials-http previews succeed", { timeout: 60_000 }, async t => {
@@ -517,4 +547,180 @@ test("Assistant @ workspace material reads enforce C-03 on live, snapshot, and f
   // Direct human non-AI `materials-http.ts` preview of `.env` remains unaffected afterwards.
   const humanPreviewAfter = await f.web.get<{ data?: string }>(`${prefix}/api/materials/content?id=${encodeURIComponent(envLiveRef.subject.id)}`);
   assert.equal(humanPreviewAfter.data, envSecret);
+});
+
+test("Assistant @ C-03 closes workspace_folder knowledge picks, symlinked/escaping/dangling snapshots, and unlinked credential-root snapshots", { timeout: 60_000 }, async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("Assistant C-03 Bypasses");
+  const prefix = `/projects/${project.project_id}`;
+
+  const scratch = await realpath(await mkdtemp(join(tmpdir(), "molis-assistant-c03-bypasses-")));
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+  const workspaceDir = join(scratch, "repo");
+  const configRootDir = join(scratch, ".config");
+  const sshRootDir = join(scratch, ".ssh");
+  const outsideFile = join(scratch, "outside-secret.txt");
+
+  await mkdir(join(workspaceDir, "src"), { recursive: true });
+  await mkdir(join(configRootDir, "gcloud"), { recursive: true });
+  await mkdir(join(sshRootDir, "sub"), { recursive: true });
+
+  const gcloudSecret = "{\"client_secret\":\"NEVER_LEAK_GCLOUD_FOLDER\"}\n";
+  const sshPrivSecret = "NEVER_LEAK_UNLINKED_SSH_PRIV\n";
+  const sshIdRsaSecret = "NEVER_LEAK_SYMLINK_ID_RSA\n";
+  const outsideSecret = "NEVER_LEAK_ESCAPING_OUTSIDE\n";
+  const notesBody = "Initial safe notes content\n";
+  const readmeBody = "Safe README after unlink\n";
+
+  await writeFile(join(configRootDir, "gcloud", "adc.json"), gcloudSecret);
+  await writeFile(join(sshRootDir, "my_priv"), sshPrivSecret);
+  await writeFile(join(sshRootDir, "id_rsa"), sshIdRsaSecret);
+  await writeFile(join(sshRootDir, "sub", "nested"), "NEVER_LEAK_SSH_SUB\n");
+  await writeFile(outsideFile, outsideSecret);
+  await writeFile(join(workspaceDir, "notes.txt"), notesBody);
+  await writeFile(join(workspaceDir, "README.md"), readmeBody);
+  await writeFile(join(workspaceDir, "src", "index.ts"), "export const v = 1;\n");
+  await symlink(sshRootDir, join(workspaceDir, "link-ssh-dir"));
+  await symlink(join(sshRootDir, "id_rsa"), join(workspaceDir, "link-id-rsa.txt"));
+
+  const repoFolder = await setProjectDefaultFolder(f.web, project.project_id, workspaceDir);
+  const configFolder = await addProjectFolder(f.web, project.project_id, configRootDir);
+  const sshRootFolder = await addProjectFolder(f.web, project.project_id, sshRootDir);
+
+  const model = await connectorAssistantModel(
+    t,
+    f.home,
+    () => "Done.",
+    f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog),
+  );
+
+  const permissions = f.host.permissions!.service;
+  const seenChecks: PermissionCheckRequest[] = [];
+  const originalCheck = permissions.check.bind(permissions);
+  t.mock.method(permissions, "check", (request: PermissionCheckRequest) => {
+    seenChecks.push(request);
+    return originalCheck(request);
+  });
+
+  const openAndCapture = async (workspaceId: string, segments: readonly string[]) => {
+    const opened = await f.web.post<MaterialsOpenResult>(`${prefix}/api/materials/open`, { workspace_id: workspaceId, path: [...segments] });
+    assert.equal(opened.result.outcome, "text");
+    const captured = await f.web.post<MaterialsCaptureResult>(`${prefix}/api/materials/capture`, {
+      workspace_id: workspaceId,
+      path: [...segments],
+      fingerprint: opened.result.fingerprint,
+    });
+    return captured.ref;
+  };
+  const sendMaterials = async (materials: unknown[]) => {
+    const response = await f.request(`${prefix}/api/assistant/send`, {
+      method: "POST",
+      headers: { "accept-language": "en" },
+      body: { request_id: randomUUID(), text: "Inspect attached material", materials },
+    });
+    return { status: response.status, body: await response.json() as Record<string, unknown> };
+  };
+  const pickMaterial = (material_id: string, title: string, ref: MaterialRef) => ({
+    material_id,
+    kind: "object" as const,
+    title,
+    explicit: true,
+    object: { kind: ref.subject.kind, id: ref.subject.id },
+    reference: { material: ref },
+  });
+  const pickKnowledge = (material_id: string, title: string, kind: string, id: string) => ({
+    material_id,
+    kind: "object" as const,
+    title,
+    explicit: true,
+    object: { kind, id },
+    reference: { subject: { kind, id } },
+  });
+
+  // (a) Knowledge picks (`reference: { subject }`) for BOTH `workspace_folder` and `workspace_file` check linked folder canonical_path + symlinks.
+  const refusedKnowledgePicks: readonly [string, string, string, boolean][] = [
+    ["knowledge workspace_folder .config/gcloud", WORKSPACE_FOLDER_SUBJECT_KIND, workspaceFileSubjectId(configFolder.workspace_id, ["gcloud"]), true],
+    ["knowledge workspace_folder .ssh/sub", WORKSPACE_FOLDER_SUBJECT_KIND, workspaceFileSubjectId(sshRootFolder.workspace_id, ["sub"]), true],
+    ["knowledge workspace_folder linked .ssh root", WORKSPACE_FOLDER_SUBJECT_KIND, sshRootFolder.workspace_id, true],
+    ["knowledge workspace_folder symlink to .ssh", WORKSPACE_FOLDER_SUBJECT_KIND, workspaceFileSubjectId(repoFolder.workspace_id, ["link-ssh-dir"]), false],
+    ["knowledge workspace_file symlink to .ssh/id_rsa", WORKSPACE_FILE_SUBJECT_KIND, workspaceFileSubjectId(repoFolder.workspace_id, ["link-id-rsa.txt"]), false],
+  ];
+  for (const [label, kind, subjectId, expectCommonForbidden] of refusedKnowledgePicks) {
+    const materialId = `refused-${label.replace(/[^a-z0-9]+/gi, "-")}`;
+    const reply = await sendMaterials([pickKnowledge(materialId, label, kind, subjectId)]);
+    assert.equal(reply.status, 400, `${label} must be refused: ${JSON.stringify(reply.body)}`);
+    assert.equal(reply.body.code, "assistant.invalid", label);
+    const unreadable = (reply.body.details as { unreadable?: Array<{ material_id: string; code: string; reason: string }> })?.unreadable;
+    assert.equal(unreadable?.length, 1, label);
+    assert.equal(unreadable![0]!.material_id, materialId, label);
+    assert.equal(unreadable![0]!.code, "actions.forbidden", label);
+    if (expectCommonForbidden) {
+      assert.equal(unreadable![0]!.reason, pageText("en")("common.error.forbidden"), label);
+    }
+  }
+  assert.ok(
+    seenChecks.some(req => req.subject.kind === "assistant" && req.resourcePath === join(configRootDir, "gcloud")),
+    "workspace_folder knowledge pick checked UPS as principal.kind === assistant with resolved .config/gcloud path",
+  );
+
+  // (b) Pinned workspace snapshot whose on-disk path becomes a credential, escaping, or dangling symlink is refused via realpathSync.
+  const notesSnapshotRef = await openAndCapture(repoFolder.workspace_id, ["notes.txt"]);
+  for (const [label, target] of [
+    ["symlink to .ssh/id_rsa", join(sshRootDir, "id_rsa")],
+    ["escaping symlink outside root", outsideFile],
+    ["dangling symlink", join(scratch, "missing-target-never-created")],
+  ] as const) {
+    await unlink(join(workspaceDir, "notes.txt"));
+    await symlink(target, join(workspaceDir, "notes.txt"));
+    const materialId = `symlink-snapshot-${label.replace(/[^a-z0-9]+/gi, "-")}`;
+    const reply = await sendMaterials([pickMaterial(materialId, "notes.txt", notesSnapshotRef)]);
+    assert.equal(reply.status, 400, `${label} must be refused: ${JSON.stringify(reply.body)}`);
+    assert.deepEqual(
+      (reply.body.details as { unreadable?: unknown })?.unreadable,
+      [{ material_id: materialId, code: "actions.forbidden", reason: pageText("en")("common.error.forbidden") }],
+      `${label} must report C-03 actions.forbidden`,
+    );
+  }
+  await unlink(join(workspaceDir, "notes.txt"));
+
+  // (c) Capture-time c03_sensitive safeguard persists in SQLite so unlinking a credential root still refuses AI while human reads still work.
+  const sshPrivSnapshotRef = await openAndCapture(sshRootFolder.workspace_id, ["my_priv"]);
+  const readmeSnapshotRef = await openAndCapture(repoFolder.workspace_id, ["README.md"]);
+
+  // Unlink `.ssh` root from the project.
+  await changeProjectDirectories(f.web, project.project_id, "remove", { workspace_id: sshRootFolder.workspace_id });
+
+  // Direct human read of the captured `.ssh/my_priv` snapshot remains unaffected after unlinking.
+  const humanReadAfterUnlink = await f.web.post<MaterialsReadResult>(`${prefix}/api/materials/read`, { ref: sshPrivSnapshotRef, mode: "text" });
+  assert.equal(humanReadAfterUnlink.text, sshPrivSecret, "direct human read of credential snapshot still succeeds after unlinking");
+
+  // Assistant send with the unlinked `.ssh/my_priv` snapshot MUST still fail closed with C-03 actions.forbidden.
+  const unlinkedCredentialReply = await sendMaterials([pickMaterial("unlinked-ssh-priv", "my_priv", sshPrivSnapshotRef)]);
+  assert.equal(unlinkedCredentialReply.status, 400, JSON.stringify(unlinkedCredentialReply.body));
+  assert.deepEqual(
+    (unlinkedCredentialReply.body.details as { unreadable?: unknown })?.unreadable,
+    [{ material_id: "unlinked-ssh-priv", code: "actions.forbidden", reason: pageText("en")("common.error.forbidden") }],
+    "unlinking credential root must never fail open for captured snapshots",
+  );
+  assert.equal(model.requests.length, 0, "no model request ran for any refused bypass case");
+
+  // Normal snapshot whose original regular file was deleted (notes.txt) and normal snapshot (README.md) continue to work cleanly.
+  const normalReply = await sendMaterials([
+    pickMaterial("deleted-regular-notes-snapshot", "notes.txt", notesSnapshotRef),
+    pickMaterial("normal-readme-snapshot", "README.md", readmeSnapshotRef),
+  ]);
+  assert.equal(normalReply.status, 200, JSON.stringify(normalReply.body));
+  const sent = normalReply.body as unknown as AssistantSendResult;
+  const completed = await untilSetup(async () => {
+    const view = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${sent.work.work_id}`);
+    return view.work.state === "completed" ? view : undefined;
+  }, "assistant round completes with safe snapshots");
+  assert.equal(completed.work.state, "completed");
+  assert.equal(model.requests.length, 1);
+  const serializedPrompt = JSON.stringify(model.requests[0]);
+  assert.ok(serializedPrompt.includes("Initial safe notes content"));
+  assert.ok(serializedPrompt.includes("Safe README after unlink"));
+  for (const secret of ["NEVER_LEAK_GCLOUD_FOLDER", "NEVER_LEAK_UNLINKED_SSH_PRIV", "NEVER_LEAK_SYMLINK_ID_RSA", "NEVER_LEAK_ESCAPING_OUTSIDE", "NEVER_LEAK_SSH_SUB"]) {
+    assert.ok(!serializedPrompt.includes(secret), `${secret} must never enter model prompt`);
+  }
 });

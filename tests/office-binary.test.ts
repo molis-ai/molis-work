@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { createMaterialExtractor } from "../apps/local-host/src/material-extraction.js";
 import { extractBinaryOffice } from "../apps/local-host/src/office-binary/index.js";
 import { biff, biffText, bytesOf, compoundFile, deck, office97, pptAtom, pptContainer, sprm, wordPieces, workbook, type Office97Sample } from "./fixtures/office-97.js";
@@ -246,7 +247,7 @@ test("a damaged file is read or refused, never an unknown failure", () => {
 
 test("the extractor reads old Office files in its worker, by what they hold and not by their suffix", async () => {
   const extract = createMaterialExtractor();
-  const read = async (file_name: string, bytes: Uint8Array) => extract({ file_name, bytes });
+  const read = async (file_name: string, bytes: Uint8Array) => extract({ file_name, blob: blobFromBytes(bytes) });
   const [word, sheet, slides] = await Promise.all([read("复盘.DOC", office97("report.doc")), read("台账.xls", office97("ledger.xls")), read("评审.ppt", office97("deck.ppt"))]);
   assert.match(word.text, /报价改为一万二元。/u);
   assert.match(sheet.text, /上海分公司\t1234\.5/u);
@@ -262,7 +263,7 @@ test("the extractor reads old Office files in its worker, by what they hold and 
 
   await assert.rejects(read("加密.docx", compoundFile({ EncryptedPackage: Buffer.alloc(64) })), { code: "material.locked_office", text_key: LOCKED });
   await assert.rejects(read("网页.xls", Buffer.from("<html><table><tr><td>1</td></tr></table></html>")), { text_key: BAD });
-  const stopped = new AbortController(), reading = extract({ file_name: "停.doc", bytes: office97("long.doc") }, { signal: stopped.signal });
+  const stopped = new AbortController(), reading = extract({ file_name: "停.doc", blob: blobFromBytes(office97("long.doc")) }, { signal: stopped.signal });
   stopped.abort();
   await assert.rejects(reading, { name: "AbortError" });
 });

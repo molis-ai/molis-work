@@ -3,11 +3,12 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AssetRef, type AssetUuid, type BlobHandle, isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDatabase, PluginDatabaseDeclaration, PluginInstanceRecord, PluginManifest, PluginSqlRow, PluginSqlValue, PluginStartContext, PluginSyncBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginFixedVersion, PluginFixedVersionsClient, PluginFixVersionInput } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import type { PluginFixedVersion, PluginFixedVersionCopyReceipt, PluginFixedVersionsClient, PluginFixVersionInput } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { assertOwnerVersionListable, canonicalArtifactJson, normalizeArtifactPayload } from "@molis-ai/molis-work-module-artifacts";
 import { blobReference } from "@molis-ai/molis-work-module-sync-replication";
-import { ensureStorageSpace, FIXED_VERSIONS_TABLE, fixedVersionRows, type FixedVersionsDatabase, openAssetBlobStore, type PluginSqlExecution, readDatabaseSpace } from "@molis-ai/molis-work-storage";
+import { pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
+import { ensureStorageSpace, FIXED_VERSIONS_TABLE, fixedVersionCopyReceiptRows, fixedVersionRows, type FixedVersionsDatabase, openAssetBlobStore, type PluginSqlExecution, readDatabaseSpace } from "@molis-ai/molis-work-storage";
 import { createSqliteReplica, hasUnsentReplicaChange, queueReplicaChange, type ReplicaDatabase, retainLocalReplicaSnapshot, syncError } from "@molis-ai/molis-work-sync-journal";
 import { openAssetBlob } from "./version-bodies.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
@@ -75,6 +76,7 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
   const owner = ports.manifest.plugin_uuid, partition = ports.partitionId;
   const gate = gateFor(ports.context, partition, ports.assertActive, ports.record);
   const reader = fixedVersionRows(ports.connections.reader), writer = fixedVersionRows(ports.connections.writer);
+  const receiptReader = fixedVersionCopyReceiptRows(ports.connections.reader), receiptWriter = fixedVersionCopyReceiptRows(ports.connections.writer);
   const blobs = openAssetBlobStore(ports.homeDirectory);
   // Listing what is recorded needs the instance to be live and to hold its own storage; reading the bytes needs a call to read them for.
   const readRecords = () => { gate.read("storage:private"); };
@@ -169,6 +171,44 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
       const type = local?.artifact_type_id ?? recordedPublishing(ports.homeDirectory, partition, versionUuid)?.publication.version.snapshot.type;
       if (type !== artifactTypeId) throw new ActionError("actions.input_invalid", "Fixed version has the wrong content type", { text_key: "common.error.invalid" });
       return JSON.parse(new TextDecoder().decode(await handle.bytes()));
+    },
+    getCopyReceipt(requestId) {
+      readRecords();
+      if (!requestId) return null;
+      return receiptReader.get(partition, requestId);
+    },
+    async recordCopyReceipt(input) {
+      const scope = readScope();
+      if (pluginInvocationReadOnly(scope)) {
+        throw new ActionError("actions.forbidden", "Recording a copy receipt requires a writable plugin call", { text_key: "common.error.forbidden" });
+      }
+      if (!input.request_id || !isAssetUuid(input.version_uuid) || !input.copy_id) {
+        throw new ActionError("actions.input_invalid", "Copy receipt requires request_id, version_uuid and copy_id", { text_key: "common.error.invalid" });
+      }
+      const caller = scope.caller;
+      const beforeEffect = () => "beforeEffect" in caller && typeof caller.beforeEffect === "function" ? caller.beforeEffect() : Promise.resolve();
+      return ports.database.transaction(beforeEffect, tx => joinPluginTransaction(ports.database, tx, (_afterCommit, check) => {
+        check();
+        const live = readScope();
+        if (pluginInvocationReadOnly(live)) {
+          throw new ActionError("actions.forbidden", "Recording a copy receipt requires a writable plugin call", { text_key: "common.error.forbidden" });
+        }
+        const existing = receiptWriter.get(partition, input.request_id);
+        if (existing) {
+          if (existing.version_uuid !== input.version_uuid) {
+            throw new ActionError("actions.conflict", "The copy request was already used for a different version", { text_key: "common.error.conflict" });
+          }
+          return existing;
+        }
+        const saved: PluginFixedVersionCopyReceipt = {
+          request_id: input.request_id,
+          version_uuid: input.version_uuid,
+          copy_id: input.copy_id,
+          created_at: new Date().toISOString(),
+        };
+        receiptWriter.insert(partition, saved);
+        return saved;
+      }));
     },
   });
 }

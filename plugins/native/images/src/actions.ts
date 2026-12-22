@@ -42,7 +42,7 @@ import {
   createActionDefinition,
   definePublishedKind,
   objectSchema as object,
-  publishedCopyId,
+  runPublishedCopy,
   subjectContextPage,
   type ActionShape,
   type InferActionInput,
@@ -146,31 +146,6 @@ export function bindImagePublications(
     // The extension process receives binary values as typed arrays, including Buffers sent by the Host.
     return checkedImage(Buffer.from(value.bytes.buffer, value.bytes.byteOffset, value.bytes.byteLength), value.mime);
   };
-  // Shared across both `images.recipe.continue` and `images.picture.continue` so reusing `(projectId, requestId)`
-  // for a different version UUID (within or across kinds) fails with 409 instead of returning another artifact's job.
-  const requests = new Map<string, { readonly versionUuid: string; active: number; settled: boolean }>();
-  const runClaimed = async <T>(versionUuid: string, requestId: string | undefined, run: () => Promise<T>): Promise<T> => {
-    if (!requestId) return run();
-    const key = JSON.stringify([projectId, requestId]);
-    let claim = requests.get(key);
-    if (claim) {
-      if (claim.versionUuid !== versionUuid) {
-        throw new ActionError("actions.conflict", "The copy request was already used for a different version", { text_key: "common.error.conflict" });
-      }
-      claim.active += 1;
-    } else {
-      claim = { versionUuid, active: 1, settled: false };
-      requests.set(key, claim);
-    }
-    try {
-      const result = await run();
-      claim.settled = true;
-      return result;
-    } finally {
-      claim.active -= 1;
-      if (!claim.settled && claim.active === 0 && requests.get(key) === claim) requests.delete(key);
-    }
-  };
   const recipeResume = defineArtifactContinueAction(recipe.push.continue_action, recipe.produces.title, [...pubRead, ...pubWrite],
     { item_kind: recipe.push.kind, artifact_types: [{ artifact_type_id: recipe.produces.artifact_type_id, schema_version: recipe.produces.schema_version }] });
   const recipeBindings = recipe.bind(fixed, {
@@ -189,8 +164,8 @@ export function bindImagePublications(
     ...recipeBindings,
     bindArtifactContinue(recipeResume, [recipe.produces.artifact_type_id], async (artifact, caller, value, requestId) => {
       if (!isFixedArtifact(artifact)) throw new ActionError("actions.input_invalid", "Expected a fixed version", { text_key: "common.error.invalid" });
-      const copyId = publishedCopyId(caller.project_id, artifact.version_uuid, requestId);
-      return runClaimed(artifact.version_uuid, requestId, async () => openJob(await service.saveRecipe(copyId, checkedRecipe(value as Recipe), caller)));
+      return runPublishedCopy(fixed, { projectId, versionUuid: artifact.version_uuid, requestId },
+        async copyId => openJob(await service.saveRecipe(copyId, checkedRecipe(value as Recipe), caller)));
     }, uuid => fixed.readJson(uuid, recipe.produces.artifact_type_id)),
     bindActionHandler(pin, async ({ subject_id }) => {
       const { bytes, mime } = service.picture(projectId, subject_id);
@@ -208,8 +183,8 @@ export function bindImagePublications(
       (value, current) => asPicture(value).bytes.equals(asPicture(current).bytes), undefined, readPicture),
     bindArtifactContinue(resume, [pictureType], async (artifact, caller, value, requestId) => {
       if (!isFixedArtifact(artifact)) throw new ActionError("actions.input_invalid", "Continuing an image requires a fixed version", { text_key: "images.error.fixed-version-required" });
-      const copyId = publishedCopyId(projectId, artifact.version_uuid, requestId);
-      return runClaimed(artifact.version_uuid, requestId, async () => openJob(await service.savePicture(copyId, asPicture(value), caller)));
+      return runPublishedCopy(fixed, { projectId, versionUuid: artifact.version_uuid, requestId },
+        async copyId => openJob(await service.savePicture(copyId, asPicture(value), caller)));
     }, readPicture),
   ];
 }

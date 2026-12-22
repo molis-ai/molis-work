@@ -1,10 +1,10 @@
-import { collectPages } from "@molis-ai/molis-work-plugin-sdk";
+import { actionHttpStatus, collectPages } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bindActionClient, type ActionAudience, type ActionCallContext, type SearchEntriesPage, type WorkflowContentActions, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, type ActionAudience, type ActionCallContext, type ArtifactContinueResult, type ArtifactPinResult, type SearchEntriesPage, type WorkflowContentActions, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { datasetContentActions } from "@molis-ai/molis-work-plugin-dataset";
@@ -140,4 +140,56 @@ test("W4-6-05 the two hand-in sources are not offered to system search", async t
   const titles = sourceEntries.map(entry => entry.title);
   assert.ok(!titles.includes("Workflows") && !titles.includes("Added items"), JSON.stringify(titles));
   assert.ok(page.entries.some(entry => entry.title === "人放进来的"), "the delivered material itself is searchable");
+});
+
+test("P1-7 published kind continuation receipts survive host restart and reject conflicting version_uuid with 409", async t => {
+  const home = await mkdtemp(join(tmpdir(), "published-kind-receipt-restart-"));
+  t.after(async () => { await rm(home, { recursive: true, force: true }); });
+  const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
+  const caller: ActionCallContext = {
+    actor_id: "owner", project_id: "a", audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    permissions: ["lingguang:read", "lingguang:write", "artifact:write"],
+  };
+  const openHost = () => new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
+
+  // 1. Pin two distinct fixed versions and continue version 1 with a request_id, then shut the Host down completely.
+  let version1: string, version2: string, copy1: ArtifactContinueResult;
+  const firstHost = openHost();
+  try {
+    await initializeBoard(firstHost, ref, { actor_id: "owner", idempotency_key: "init" });
+    const client = firstHost.actionClient(ref);
+    const bound = bindActionClient(client, () => caller);
+    const spark1 = await bound.invoke(lingguangContentActions.receive, { title: "第一版灵感", body: "版本一正文", request_id: "spark-1" });
+    const spark2 = await bound.invoke(lingguangContentActions.receive, { title: "第二版灵感", body: "版本二正文", request_id: "spark-2" });
+    const pinned1 = await client.invoke(caller, { capability_id: "lingguang.spark.pin" }, { subject_id: spark1.subject.id }) as ArtifactPinResult;
+    const pinned2 = await client.invoke(caller, { capability_id: "lingguang.spark.pin" }, { subject_id: spark2.subject.id }) as ArtifactPinResult;
+    version1 = pinned1.artifact.version_uuid;
+    version2 = pinned2.artifact.version_uuid;
+    assert.notEqual(version1, version2);
+    const fixed = (version_uuid: string) => ({ version_uuid, artifact_type_id: "lingguang.spark", content_kind: "reference", content_ref: version_uuid, availability: "available" });
+    copy1 = await client.invoke(caller, { capability_id: "lingguang.spark.continue" }, { artifact: fixed(version1), request_id: "restart-req-1" }) as ArtifactContinueResult;
+    assert.ok(copy1.open.id);
+  } finally {
+    await firstHost.close();
+  }
+
+  // 2. Reopen a brand-new Host on the same SQLite home (empty process memory): retry replays copy1, conflicting version rejects with 409.
+  const secondHost = openHost();
+  t.after(() => secondHost.close());
+  const client2 = secondHost.actionClient(ref);
+  const fixed = (version_uuid: string) => ({ version_uuid, artifact_type_id: "lingguang.spark", content_kind: "reference", content_ref: version_uuid, availability: "available" });
+  const replayed = await client2.invoke(caller, { capability_id: "lingguang.spark.continue" }, { artifact: fixed(version1), request_id: "restart-req-1" }) as ArtifactContinueResult;
+  assert.deepEqual(replayed, copy1);
+  await assert.rejects(
+    client2.invoke(caller, { capability_id: "lingguang.spark.continue" }, { artifact: fixed(version2), request_id: "restart-req-1" }),
+    (error: unknown) => {
+      assert.equal((error as { code?: string }).code, "actions.conflict");
+      assert.equal((error as { text_key?: string }).text_key, "common.error.conflict");
+      assert.equal(actionHttpStatus(error), 409);
+      return true;
+    },
+  );
+  const copy2 = await client2.invoke(caller, { capability_id: "lingguang.spark.continue" }, { artifact: fixed(version2), request_id: "restart-req-2" }) as ArtifactContinueResult;
+  assert.notEqual(copy2.open.id, copy1.open.id);
 });

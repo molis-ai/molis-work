@@ -15,6 +15,61 @@ export function publishedCopyId(projectId: string | null, _versionUuid: string, 
     .update(JSON.stringify([projectId, requestId])).digest("hex")) : randomUUID();
 }
 
+// Active in-flight claims only (deleted unconditionally in `finally` when active reaches 0), scoped per receipts client.
+const activeCopyClaims = new WeakMap<object, Map<string, { readonly versionUuid: string; active: number }>>();
+
+function claimBucket(receipts: object): Map<string, { readonly versionUuid: string; active: number }> {
+  let bucket = activeCopyClaims.get(receipts);
+  if (!bucket) activeCopyClaims.set(receipts, bucket = new Map());
+  return bucket;
+}
+
+/**
+ * Executes a continuation copy for `(projectId, requestId) -> versionUuid` backed by the persistent SQLite receipt store on `fixed`.
+ * Reusing a `requestId` for a different `versionUuid` fails with 409 `actions.conflict` both concurrently and across restarts, while
+ * keeping zero settled entries in memory.
+ */
+export async function runPublishedCopy<T>(
+  receipts: Pick<PluginFixedVersionsClient, "getCopyReceipt" | "recordCopyReceipt">,
+  input: { readonly projectId: string | null; readonly versionUuid: string; readonly requestId: string | undefined },
+  save: (copyId: string) => Promise<T>,
+): Promise<T> {
+  const copyId = publishedCopyId(input.projectId, input.versionUuid, input.requestId);
+  if (!input.requestId) return save(copyId);
+  const prior = receipts.getCopyReceipt(input.requestId, input.projectId);
+  if (prior) {
+    if (prior.version_uuid !== input.versionUuid) {
+      throw new ActionError("actions.conflict", "The copy request was already used for a different version", { text_key: "common.error.conflict" });
+    }
+    return save(prior.copy_id);
+  }
+  const bucket = claimBucket(receipts);
+  const key = JSON.stringify([input.projectId ?? null, input.requestId]);
+  let claim = bucket.get(key);
+  if (claim) {
+    if (claim.versionUuid !== input.versionUuid) {
+      throw new ActionError("actions.conflict", "The copy request was already used for a different version", { text_key: "common.error.conflict" });
+    }
+    claim.active += 1;
+  } else {
+    claim = { versionUuid: input.versionUuid, active: 1 };
+    bucket.set(key, claim);
+  }
+  try {
+    const opened = await save(copyId);
+    await receipts.recordCopyReceipt({
+      request_id: input.requestId,
+      version_uuid: input.versionUuid,
+      copy_id: copyId,
+      project_id: input.projectId,
+    });
+    return opened;
+  } finally {
+    claim.active -= 1;
+    if (claim.active === 0 && bucket.get(key) === claim) bucket.delete(key);
+  }
+}
+
 /** One JSON snapshot, shared by the pin and the comparison. Only the owner knows what belongs in it. */
 export function definePublishedKind<T extends { title: string }>(spec: {
   kind: string;
@@ -40,15 +95,13 @@ export function definePublishedKind<T extends { title: string }>(spec: {
     produces: { ...schema, title, title_text, pin: { capability_id: pin.capability_id },
       preview: { capability_id: preview.capability_id }, compare: { capability_id: compare.capability_id } },
     push: { kind, pin_action: pin.capability_id, preview_action: preview.capability_id, continue_action: resume.capability_id },
-    bind(fixed: Pick<PluginFixedVersionsClient, "fix" | "readJson" | "matchesJson">, owner: {
+    bind(fixed: Pick<PluginFixedVersionsClient, "fix" | "readJson" | "matchesJson" | "getCopyReceipt" | "recordCopyReceipt">, owner: {
       snapshot(id: string, caller: ActionExecutionContext): T | null | Promise<T | null>;
       sourceRevision?(snapshot: T): string;
       preview(snapshot: T): ReturnType<Parameters<typeof bindArtifactPreview>[2]>;
       save(snapshot: T, caller: ActionExecutionContext, copyId: string): Promise<ArtifactContinueResult["open"]>;
     }): ActionHandlerBinding[] {
       const readJson = (uuid: string) => fixed.readJson(uuid, type);
-      // Track request_id -> version_uuid per bind instance so reusing a request_id for another version fails with 409 (matching dataset/form).
-      const requests = new Map<string, { readonly versionUuid: string; active: number; settled: boolean }>();
       return [
         bindActionHandler(pin, async ({ subject_id }, caller) => {
           const json = await owner.snapshot(subject_id, caller);
@@ -73,27 +126,8 @@ export function definePublishedKind<T extends { title: string }>(spec: {
         }),
         bindArtifactContinue(resume, [type], async (artifact, caller, value, requestId) => {
           if (!isFixedArtifact(artifact)) throw new ActionError("actions.input_invalid", "Expected a fixed version", { text_key: "common.error.invalid" });
-          const copyId = publishedCopyId(caller.project_id, artifact.version_uuid, requestId);
-          if (!requestId) return owner.save(value as T, caller, copyId);
-          const key = JSON.stringify([caller.project_id ?? null, requestId]);
-          let claim = requests.get(key);
-          if (claim) {
-            if (claim.versionUuid !== artifact.version_uuid) {
-              throw new ActionError("actions.conflict", "The copy request was already used for a different version", { text_key: "common.error.conflict" });
-            }
-            claim.active += 1;
-          } else {
-            claim = { versionUuid: artifact.version_uuid, active: 1, settled: false };
-            requests.set(key, claim);
-          }
-          try {
-            const opened = await owner.save(value as T, caller, copyId);
-            claim.settled = true;
-            return opened;
-          } finally {
-            claim.active -= 1;
-            if (!claim.settled && claim.active === 0 && requests.get(key) === claim) requests.delete(key);
-          }
+          return runPublishedCopy(fixed, { projectId: caller.project_id, versionUuid: artifact.version_uuid, requestId },
+            copyId => owner.save(value as T, caller, copyId));
         }, readJson),
       ];
     },

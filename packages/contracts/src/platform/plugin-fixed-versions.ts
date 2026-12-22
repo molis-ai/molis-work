@@ -49,6 +49,22 @@ export interface PluginFixVersionResult {
   readonly created: boolean;
 }
 
+/** A persisted idempotency receipt recording which fixed version a `request_id` continued into a project copy. */
+export interface PluginFixedVersionCopyReceipt {
+  readonly request_id: string;
+  readonly version_uuid: AssetUuid;
+  readonly copy_id: string;
+  readonly created_at: string;
+}
+
+/** Input to persist a continuation copy receipt for `(request_id -> version_uuid, copy_id)`. */
+export interface PluginFixedVersionCopyReceiptInput {
+  readonly request_id: string;
+  readonly version_uuid: AssetUuid;
+  readonly copy_id: string;
+  readonly project_id?: string | null;
+}
+
 /**
  * `services.fixedVersions`, for a plugin running in a partition whose Manifest declares `artifacts.produces`. Fixing needs `artifact:write`
  * and runs outside the plugin's own transactions (the bytes are written first, the record second, each once). `get`, `list` and `latest` answer
@@ -67,4 +83,11 @@ export interface PluginFixedVersionsClient {
   matchesJson(versionUuid: AssetUuid, artifactTypeId: string, current: unknown): boolean;
   /** Read a JSON version of the named type. A UUID for another type owned by this plugin is not interchangeable. */
   readJson(versionUuid: AssetUuid, artifactTypeId: string): Promise<unknown>;
+  /** Read a persisted continuation copy receipt for `requestId` in this partition, or `null` if none exists. */
+  getCopyReceipt(requestId: string, projectId?: string | null): PluginFixedVersionCopyReceipt | null;
+  /**
+   * Persist a continuation copy receipt `(request_id -> version_uuid, copy_id)` in this partition's SQLite store.
+   * Throws `actions.conflict` (409) when `request_id` was already recorded for a different `version_uuid`.
+   */
+  recordCopyReceipt(input: PluginFixedVersionCopyReceiptInput): Promise<PluginFixedVersionCopyReceipt>;
 }

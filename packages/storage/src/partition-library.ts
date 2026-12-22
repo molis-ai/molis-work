@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import type { PluginFixedVersion, PluginFixedVersionCopyReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { isPluginUuid, pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { canonicalHomePath, isPathInsideRoot } from "./path-containment.js";
@@ -372,6 +372,7 @@ export function runLibraryTransaction<T>(connection: LibraryCommitConnection, bo
  * the plugin through `services.fixedVersions`. The object's own row is never touched by a pin.
  */
 export const FIXED_VERSIONS_TABLE = "molis_fixed_versions";
+export const FIXED_VERSION_COPY_RECEIPTS_TABLE = "molis_fixed_version_copy_receipts";
 
 export const FIXED_VERSIONS_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS ${FIXED_VERSIONS_TABLE} (
@@ -392,6 +393,14 @@ CREATE TABLE IF NOT EXISTS ${FIXED_VERSIONS_TABLE} (
   local_refs_json TEXT
 );
 CREATE INDEX IF NOT EXISTS ${FIXED_VERSIONS_TABLE}_object ON ${FIXED_VERSIONS_TABLE}(object_kind, object_id, ordinal DESC, version_uuid);
+CREATE TABLE IF NOT EXISTS ${FIXED_VERSION_COPY_RECEIPTS_TABLE} (
+  project_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  version_uuid TEXT NOT NULL,
+  copy_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, request_id)
+);
 `;
 
 /** What the record needs of a connection: the plugin library's own, never handed to the plugin. */
@@ -455,6 +464,26 @@ export function fixedVersionRows(db: FixedVersionsDatabase) {
     page(after: string | null, limit: number): PluginFixedVersion[] {
       return db.prepare(`SELECT ${FIXED_VERSION_COLUMNS} FROM ${FIXED_VERSIONS_TABLE} WHERE version_uuid > ? ORDER BY version_uuid LIMIT ?`)
         .all(after ?? "", limit).map(fixedVersionOf);
+    },
+  };
+}
+
+/** Platform-owned SQLite continuation copy receipts `(project_id, request_id) -> (version_uuid, copy_id)` in a partition library. */
+export function fixedVersionCopyReceiptRows(db: FixedVersionsDatabase) {
+  return {
+    get(projectId: string | null, requestId: string): PluginFixedVersionCopyReceipt | null {
+      const row = db.prepare(`SELECT request_id, version_uuid, copy_id, created_at FROM ${FIXED_VERSION_COPY_RECEIPTS_TABLE} WHERE project_id = ? AND request_id = ?`)
+        .get(projectId ?? "", requestId);
+      return row ? {
+        request_id: String(row.request_id),
+        version_uuid: String(row.version_uuid),
+        copy_id: String(row.copy_id),
+        created_at: String(row.created_at),
+      } : null;
+    },
+    insert(projectId: string | null, receipt: PluginFixedVersionCopyReceipt): void {
+      db.prepare(`INSERT INTO ${FIXED_VERSION_COPY_RECEIPTS_TABLE} (project_id, request_id, version_uuid, copy_id, created_at) VALUES (?, ?, ?, ?, ?)`)
+        .run(projectId ?? "", receipt.request_id, receipt.version_uuid, receipt.copy_id, receipt.created_at);
     },
   };
 }

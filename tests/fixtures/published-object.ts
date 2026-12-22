@@ -13,6 +13,7 @@ import { openTestHome } from "./test-home.js";
 const unexpected = (): never => assert.fail("this action must not pin or load a fixed version");
 export const emptyFixedVersions: PluginFixedVersionsClient = {
   fix: unexpected, open: unexpected, readJson: unexpected, matchesJson: unexpected, get: () => null, list: () => [], latest: () => new Map(),
+  getCopyReceipt: () => null, recordCopyReceipt: unexpected,
 };
 
 /** Integration across the personal and project ExtensionHost instances, real version store and publishing permissions. */

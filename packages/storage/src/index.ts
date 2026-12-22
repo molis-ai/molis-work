@@ -122,7 +122,9 @@ export {
 export {
   FIXED_VERSIONS_SCHEMA_SQL,
   FIXED_VERSIONS_TABLE,
+  FIXED_VERSION_COPY_RECEIPTS_TABLE,
   createLibraryPool,
+  fixedVersionCopyReceiptRows,
   fixedVersionOf,
   fixedVersionRows,
   openLibraryFile,

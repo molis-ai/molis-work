@@ -23,15 +23,15 @@ const EXPANDED = ".tab-workspace-panes[data-focused-only]>.is-focused";
 /** What carries a page: a pane's body, or the cover over the panes. */
 const SHEET_BODY = ":is(.tab-pane-body,.tab-workspace-exclusive)";
 const FOOT = ":is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)";
-/** What meets the bar goes out over its last 40px, the same everywhere: a page's words, the directory's, and a side block's. */
-const FADE = "linear-gradient(#000 calc(100% - 40px),rgb(0 0 0/.95) calc(100% - 32px),rgb(0 0 0/.8) calc(100% - 24px),rgb(0 0 0/.5) calc(100% - 16px),rgb(0 0 0/.18) calc(100% - 8px),transparent)";
+/** What meets the bar goes out over its last stretch, the same everywhere: a page's words and the directory's. A phone, short of height, keeps it to 12px. */
+const FADE = "linear-gradient(#000 calc(100% - var(--out)),rgb(0 0 0/.95) calc(100% - var(--out)*.8),rgb(0 0 0/.8) calc(100% - var(--out)*.6),rgb(0 0 0/.5) calc(100% - var(--out)*.4),rgb(0 0 0/.18) calc(100% - var(--out)*.2),transparent)";
 const HOVER = "var(--dur-hover) var(--ease-quint)";
 const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const PHONE = "(max-width:760px)";
 
 const SHEET_0 = /* @__PURE__ */ (() => `
-${PAGE}{--frame-gap:8px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:var(--frame-gap);--strip-safe:14px;--strip-keys:105px;--stage-start:0px;--stage-end:0px;--side-bottom:var(--bar-h);--tab-strip-h:0px;--page:var(--paper);background:var(--page)}
-@media ${PHONE}{${PAGE}{--desktop-titlebar-height:48px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
+${PAGE}{--frame-gap:8px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:var(--frame-gap);--strip-safe:14px;--strip-keys:105px;--stage-start:0px;--stage-end:0px;--side-bottom:var(--bar-h);--tab-strip-h:0px;--out:40px;--page:var(--paper);background:var(--page)}
+@media ${PHONE}{${PAGE}{--out:12px;--desktop-titlebar-height:48px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
 
 ${NATIVE_PAGE}{--strip-safe:var(--desktop-window-safe-inline-start,88px)}
 html body[data-side-open=true].immersive-workbench:not(.arrival-page){--stage-end:calc(var(--side-panel-width,320px) + var(--frame-gap)*2)}

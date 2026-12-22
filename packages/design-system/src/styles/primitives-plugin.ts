@@ -129,7 +129,7 @@ export const ON_DEMAND_HELP_PLUGIN_STYLES = `
   .mw-help-tip__actions { gap: 8px; flex: none; }
   .mw-btn.mw-help-auto-trigger { position: fixed; bottom: 36px; right: 14px; z-index: 20; background: color-mix(in srgb, var(--paper) 88%, transparent); backdrop-filter: blur(6px); }
   .mw-btn.mw-help-auto-trigger--top { bottom: auto; top: 10px; right: 14px; }
-  @media (max-width: 760px) { .mw-btn.mw-help-auto-trigger { top: auto; bottom: 36px; right: 10px; } }
+  @media (max-width: 760px) { .mw-btn.mw-help-auto-trigger { top: auto; bottom: 10px; right: 10px; } }
 `;
 
 export const ON_DEMAND_HELP_SHELL_STYLES = `

@@ -339,7 +339,7 @@ test("several blocks stand beside the work, the oldest folds for room, and the p
   await b.settle();
   const blocks = await state(), bar = await b.box("[data-work-state]");
   assert.deepEqual(blocks.map(block => block.key), open4, "in the order they were opened");
-  assert.deepEqual(blocks.map(block => block.folded), [true, true, false, false], "untouched longest first");
+  assert.deepEqual(blocks.map(block => block.folded), [true, false, false, false], "untouched longest first");
   for (const [at, block] of blocks.entries()) {
     assert.ok(block.bottom <= bar.top, `${block.key} ends above the bar`);
     if (at) assert.ok(block.top >= blocks[at - 1]!.bottom, `${block.key} stands under the one before`);
@@ -354,7 +354,7 @@ test("several blocks stand beside the work, the oldest folds for room, and the p
   // A name opens its block again and the next oldest folds in its place.
   await b.click(`[data-side-block="${open4[0]}"] [data-side-fold]`);
   await b.settle();
-  assert.deepEqual((await state()).map(block => block.folded), [false, true, true, false]);
+  assert.deepEqual((await state()).map(block => block.folded), [false, true, false, false]);
 
   // Everything comes back as it was after a reload; the tool puts its own block away and the last one takes the column with it.
   await b.reloadPage();

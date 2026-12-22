@@ -203,7 +203,8 @@ export class BrowserHost {
       this.problem = this.closed ? null : { code: "browser.crashed" };
       for (const page of this.pages.values()) page.hostChanged();
     });
-    cdp.onClose(() => { if (this.current === running) child.kill("SIGTERM"); });
+    // Until the process is gone it holds the profile, and no other browser can take its place: one that is busy is not waited for long.
+    cdp.onClose(() => { if (this.current === running) void terminate(child); });
     await cdp.send("Target.setDiscoverTargets", { discover: true });
     // A popup is held at start until its page has adopted it (`Target.attachedToTarget` below). Only when the browser cannot
     // auto-attach does `Target.targetCreated` adopt it instead; doing both races, and the held popup is then never resumed.

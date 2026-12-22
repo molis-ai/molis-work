@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { HelperConnection } from "@molis-ai/molis-work-service-computer";
 import { BrowserHost } from "@molis-ai/molis-work-service-browser";
+import { CdpConnection } from "../../horizontal/browser/dist/cdp.js";
 
 const latch = () => { let release!: () => void; const promise = new Promise<void>(resolve => { release = resolve; }); return { promise, release }; };
 
@@ -61,7 +62,7 @@ export async function helperTransport(t: TestContext) {
   };
 }
 
-interface CdpFrame { id: number; method: string; params: Record<string, unknown>; sessionId?: string }
+interface CdpFrame { id?: number; method: string; params: Record<string, unknown>; sessionId?: string }
 
 /** The focus read: a field (default), an ordinary element that takes no typing (`editable: false`), or the page itself (`page`). */
 export function focusResponse({ node = 7, label = "Original field", sensitive = false, objectId = "original-field", hidden = false, editable = true, page = false } = {}) {
@@ -89,7 +90,7 @@ fs.createReadStream(null, { fd: 3 }).pipe(peer).pipe(fs.createWriteStream(null, 
     peer = socket;
     let buffer = Buffer.alloc(0);
     const hear = (text: string) => {
-      const frame = JSON.parse(text) as CdpFrame; frames.push(frame);
+      const frame = JSON.parse(text) as CdpFrame;
       const respond = (override?: Record<string, unknown>) => {
         let result: Record<string, unknown> = {};
         if (frame.method === "Target.createTarget") result = { targetId: `target-${++nextTarget}` };
@@ -103,6 +104,15 @@ fs.createReadStream(null, { fd: 3 }).pipe(peer).pipe(fs.createWriteStream(null, 
     socket.on("data", bytes => {
       buffer = Buffer.concat([buffer, bytes]);
       for (let at = buffer.indexOf(0); at >= 0; at = buffer.indexOf(0)) { const text = buffer.subarray(0, at).toString(); buffer = buffer.subarray(at + 1); hear(text); }
+    });
+  });
+  // Recorded as the Host writes them, after its own last check: the peer hears them a process later, too late for "nothing was sent".
+  const send = CdpConnection.prototype.send;
+  t.mock.method(CdpConnection.prototype, "send", function (this: CdpConnection, ...[method, params = {}, sessionId, timeoutMs, beforeSend]: Parameters<typeof send>) {
+    return send.call(this, method, params, sessionId, timeoutMs, () => {
+      const checked: unknown = beforeSend?.();
+      if (checked === undefined) frames.push({ method, params: JSON.parse(JSON.stringify(params)) as Record<string, unknown>, ...(sessionId ? { sessionId } : {}) });
+      return checked as void;
     });
   });
   const host = new BrowserHost({ homeDirectory: home, locate: () => ({ path: executable, name: "Protocol fixture" }) });
@@ -122,6 +132,11 @@ fs.createReadStream(null, { fd: 3 }).pipe(peer).pipe(fs.createWriteStream(null, 
       return { reached: captured.reached.promise, release(result?: Record<string, unknown>) { if (!captured.respond) throw new Error("barrier not reached"); captured.respond(result); } };
     },
     chooser(): Promise<void> { return this.event("Page.fileChooserOpened", { backendNodeId: 9, mode: "selectSingle" }); },
-    async until(ready: () => boolean) { for (const deadline = Date.now() + 10_000; !ready() && Date.now() < deadline;) await new Promise(resolve => setTimeout(resolve, 5)); },
+    async until(ready: () => boolean) {
+      for (const deadline = Date.now() + 10_000; !ready();) {
+        if (Date.now() > deadline) throw new Error("what the test waits for never came");
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+    },
   };
 }

@@ -1,4 +1,4 @@
-// S-browser-connection (115-2): only the Host drives the side panel's browser. A command the AI runs may use this Mac's ports, and a DevTools port asks for no password.
+// S-command-sandbox (115-2): only the Host drives the side panel's browser. A command the AI runs may use this Mac's ports, and a DevTools port asks for no password.
 import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -11,6 +11,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { BrowserHost } from "@molis-ai/molis-work-service-browser";
 import { locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
+import { CdpConnection, CdpError, LONGEST_MESSAGE } from "../horizontal/browser/dist/cdp.js";
 
 const chrome = locateTestChrome(), locate = () => chrome ? { path: chrome, name: "Chrome" } : null;
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -67,8 +68,22 @@ test("a browser whose Host was killed quits by itself, and the next one on its p
   } finally { await next.close(); }
 });
 
-test("a page that logs an endless message ends its browser, never the Host", async () => {
-  const { CdpConnection, CdpError, LONGEST_MESSAGE } = await import("../horizontal/browser/dist/cdp.js");
+test("a page that logs an endless message ends its browser, never the Host", { timeout: 90_000 }, async t => {
+  const home = mkdtempSync(join(tmpdir(), "browser-flood-")), host = new BrowserHost({ homeDirectory: home, locate });
+  const site = createServer((_request, response) => { response.setHeader("content-type", "text/html"); response.end(`<script>console.log("x".repeat(${LONGEST_MESSAGE + 1024 * 1024}))</script>`); });
+  await new Promise<void>(resolve => site.listen(0, "127.0.0.1", resolve));
+  t.after(async () => { await host.close(); site.close(); rmSync(home, { recursive: true, force: true }); });
+  const page = host.page("project"); await page.ensure();
+  const { cdp, child } = await host.browser(), ended = new Promise<string>(resolve => cdp.onClose(resolve)), gone = new Promise(resolve => child.once("exit", resolve));
+  await Promise.allSettled([page.navigate(`http://127.0.0.1:${(site.address() as AddressInfo).port}/`), ended]);
+  assert.equal(await ended, "Browser message too long");
+  await gone;
+  const next = await host.browser();
+  assert.notEqual(next.child.pid, child.pid);
+  assert.match(String((await next.cdp.send("Browser.getVersion")).product), /Chrome/u, "the next browser works");
+});
+
+test("messages from the browser arrive whole however they are cut, and the connection ends at one that is too long", async () => {
   const connect = () => { const input = new PassThrough(), output = new PassThrough({ highWaterMark: 1 }); return { input, output, cdp: new CdpConnection(input, output) }; };
   // Messages split and joined anywhere arrive whole, in order.
   const whole = connect(), heard: unknown[] = [];

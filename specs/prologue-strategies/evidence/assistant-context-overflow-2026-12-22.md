@@ -34,34 +34,29 @@ Everything the round had looked up was held as "must stay". Compaction ran, and 
    fixed action tools and the text reader did not declare `idempotent`, on the belief that identical calls would then be answered from an
    earlier result. In the SDK a `read` never reaches the replay table; for a `read` the word only says whether an older result may be compacted.
    Until 2026-12-04 these reads were compacted and a test said so; the SDK swap of #2536 turned that around for fear of replay.
-2. **One refused call holds its whole step (SDK, open).** `compactionProjection` keeps every result of a step in which any call failed, a
-   failed read included. The baseline had many refused arguments. With one refused read beside each directory page, the fixed build still
-   peaks at 117,441 tokens.
-3. **A finished round's working snapshot never reaches the next round (SDK and Work, open).** The SDK binds the saved snapshot to the
+2. **One refused call holds its whole step (SDK, fixed in Prologue #268).** `compactionProjection` keeps every result of a step in which any call failed, a
+   failed read included. The baseline had many refused arguments. With one refused read beside each directory page, the Work fix alone
+   still peaked at 117,441 tokens.
+3. **A finished round's working snapshot never reaches the next round (consequence fixed in Prologue #268).** The SDK binds the saved snapshot to the
    round's character and mounted materials. Work registers both anew each round, so the snapshot never matches, the next round replays every
-   lookup whole, and the SDK does not compact before a round starts. After a round with heavy lookups the next message cannot start.
+   lookup whole, and the SDK did not compact before a round started. After a round with heavy lookups the next message could not
+   start. It now starts and compacts first. The binding is an authority boundary and is unchanged, so a long conversation pays for a
+   compaction each round.
 
 The directory is long (about 13,000 tokens a page), but that alone does not end a round once its pages can leave. How far the conservative
 count is above the provider's own was not measured.
 
 ## Before and after, scripted model
 
-| Case | Before | After | After, with cause 2 also changed (in memory only) |
+| Case | Before | Work fix only | With the SDK of Prologue #268 |
 | --- | --- | --- | --- |
-| Directory, then reads | fails at 120,529 | finishes, peak about 47,000 | — |
+| Directory, then reads | fails at 120,529 | finishes, peak about 47,000 | finishes |
 | A refused read beside every second page | not run | finishes, peak 87,456 | finishes, peak 47,050 |
-| A refused read beside every page | not run | first round finishes, peak 117,441 | first round finishes, peak 46,967 |
-| The next message of such a conversation | not reached | refused, now said as too long | refused |
+| A refused read beside every page | not run | first round finishes, peak 117,441 | finishes, peak 54,111 |
+| The next message of such a conversation | not reached | refused | sent after a compaction |
 
-`tests/assistant-context-lookups.test.ts` holds the first and last rows.
-
-## Proposed SDK changes
-
-- In `compactionProjection`, let a failed result hold its step only when the call was not a repeatable read:
-  `record.failed && record.rereadable !== true`. Record `rereadable` on failed reads too, and use the same rule in `historyWithCheckpoint`.
-- Before a round starts, compact a conversation that does not fit instead of refusing the start; or bind the saved snapshot to what decides
-  the authority rather than to identifiers that are new each round.
-- Say in `ToolRegistration.idempotent` that a `read` is never replayed, or give "may be read again" a field of its own.
+`tests/assistant-context-lookups.test.ts` holds the first and last rows; `packages/sdk/test/compaction-lookups.live.test.ts` in Prologue
+holds the refused reads.
 
 ## Live comparison
 

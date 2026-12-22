@@ -54,13 +54,31 @@ test("a round that reads far more than the model's window compacts its older loo
   } finally { await f.close(); }
 });
 
-test("a message whose conversation does not fit the window is refused as too long, never as possibly delivered, and stays as the draft", { timeout: 90_000 }, async t => {
-  // The runtime replays a finished round's lookups whole and does not compact them before a round starts. When it does, this needs
-  // another conversation that cannot fit; what the person is told stays the same.
-  const f = await reading(t, [...Array.from({ length: 16 }, (_, page) => () => reply(read(page))), () => reply(undefined, "All pages are read.")]);
+test("the next message of a conversation larger than the window is sent after its history is compacted", { timeout: 90_000 }, async t => {
+  const f = await reading(t, [...Array.from({ length: 16 }, (_, page) => () => reply(read(page))), () => reply(undefined, "All pages are read."),
+    () => reply(undefined, "Written up.")]);
   try {
-    const first = await f.service.send({ text: "Read the whole archive.", request_id: "too-long-0001" }, { project_ref: f.project });
+    const first = await f.service.send({ text: "Read the whole archive.", request_id: "next-0001" }, { project_ref: f.project });
     await until(async () => over((await f.service.read(first.work.work_id)).work.state), "the first round's end");
+    const text = "Now write it up.\n\n  Keep my spacing.";
+    await f.service.send({ text, work_id: first.work.work_id, request_id: "next-0002" }, { project_ref: f.project });
+    const view = await until(async () => { const value = await f.service.read(first.work.work_id); return over(value.work.state) ? value : undefined; }, "the second round's end");
+    assert.match(JSON.stringify(view.rounds.at(-1)?.turns), /Written up\./u);
+    const last = f.requests.at(-1)!;
+    assert.ok(userBlocks(last).some(block => block.text?.includes(text)), "the person's words go out as written");
+    assert.ok(JSON.stringify(last).length < 16 * PAGE_BYTES / 2, "the first round's pages were summarized");
+  } finally { await f.close(); }
+});
+
+// Both are too small for the round's own instructions, so compacting the history cannot help: the smaller is refused while the Host lays
+// the instructions out, the larger when the runtime packs the round.
+for (const window of [2_000, 3_200]) test(`a message that cannot fit a window of ${window} tokens is refused as too long, never as possibly delivered, and stays as the draft`, { timeout: 90_000 }, async t => {
+  const f = await reading(t, [() => reply(undefined, "Hello.")]);
+  const adapter = f.adapter as { start: (typeof f.adapter)["start"] }, start = adapter.start.bind(f.adapter);
+  try {
+    const first = await f.service.send({ text: "Hello", request_id: "too-long-0001" }, { project_ref: f.project });
+    await until(async () => over((await f.service.read(first.work.work_id)).work.state), "the first reply");
+    adapter.start = request => start({ ...request, budget: { ...request.budget, context_window_tokens: window } });
     const sent = f.requests.length, text = "Now write it up.\n\n  Keep my spacing.";
     const again = () => f.service.send({ text, work_id: first.work.work_id, request_id: "too-long-0002" }, { project_ref: f.project });
     const tooLong = { code: "model_provider.context_overflow", text_key: MODEL_FAILURE_TEXT_KEYS.context_overflow, recovery: "adjust_materials" };
@@ -69,5 +87,5 @@ test("a message whose conversation does not fit the window is refused as too lon
     assert.equal((await f.service.read(first.work.work_id)).work.draft, text);
     // Known not to have been sent, so the request is free: the same one is tried again and gets the same answer, not "already handled".
     await assert.rejects(again(), tooLong);
-  } finally { await f.close(); }
+  } finally { adapter.start = start; await f.close(); }
 });

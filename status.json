@@ -1,11 +1,11 @@
 {
   "revision": "611a3dc516071c085d355f6d1003d206e51110e8",
-  "generatedAt": "2026-12-22T03:38:36Z",
+  "generatedAt": "2026-12-22T03:43:28Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 6,
-    "next": 2,
-    "ready": 12,
+    "active": 7,
+    "next": 3,
+    "ready": 11,
     "design": 1,
     "check": 0,
     "paused": 1
@@ -13,6 +13,7 @@
   "groups": {
     "active": [
       "115-2",
+      "118-2",
       "119-2",
       "123-2",
       "123-3",
@@ -21,6 +22,7 @@
     ],
     "next": [
       "115-2A",
+      "118-3",
       "119-4"
     ],
     "ready": [
@@ -28,7 +30,6 @@
       "115-6",
       "116-2",
       "117-3",
-      "118-2",
       "119-3",
       "120-2",
       "124-3",
@@ -6663,15 +6664,19 @@
       "batch": "118",
       "title": "个人空间、项目和首次引导，允许随时跳过",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3669"
+      ],
+      "openPrs": [
+        "3669"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3669 lane/118-2-onboarding-base",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7786,7 +7791,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 118-2",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

@@ -90,10 +90,10 @@
   const ordered = () => items().sort((a,b) => a.group-b.group || +!!state().pin[b.k] - +!!state().pin[a.k]);
   const row = r => {
     const s = state(), [mark, status] = progress(r), local = project() === r.p, key = r.k;
-    const title = r.target && local ? bt(r.title, "ws",r.target,"s q",'style="max-width:100%;white-space:normal;height:auto;min-height:32px;text-align:left;padding:3px 6px;overflow-wrap:anywhere"') : r.title;
+    const title = r.target && local ? bt(r.title, "ws",r.target,"s q",'style="max-width:100%;white-space:normal;height:auto;min-height:32px;text-align:left;padding:3px 6px;margin-left:-6px;overflow-wrap:anywhere"') : r.title;
     const type = r.type || kinds()[s.types[key] || 0], menu = local && (!r.type || canMove()) ? bt(type + I("down"),"lineMenu",key,"s q",`id="ml-${key}" aria-label="${r.title} · ${type}"`) : type;
     const first = `<td style="overflow-wrap:anywhere;width:42%">${s.pin[key] ? I("pin") : ""}${title}</td>`;
-    if (s.timeline) return `<tr>${first}<td colspan="4"><div style="display:grid;grid-template-columns:repeat(4,1fr)"><span class="el" style="grid-column:${r.start+1}/span ${r.span};border-radius:8px;background:var(--hov2);padding:5px">${mark?st(mark):""} ${r.step || status}</span></div></td></tr>`;
+    if (s.timeline) return `<tr>${first}<td colspan="4"><div style="display:grid;grid-template-columns:repeat(4,1fr)"><span class="lnbar" style="grid-column:${r.start+1}/span ${r.span}">${mark?st(mark):""}<span class="el">${r.step || status}</span></span></div></td></tr>`;
     return `<tr data-ml="${key}" ${canMove()?'draggable="true"':""}>${first}<td><span class="fx sm">${mark?st(mark):""}${status}</span></td><td class="hidn">${r.who===null ? L("我","Me","自分") : who(r.who)}</td><td class="hidn low sm">${r.step}</td><td>${menu}</td></tr>`;
   };
   const addForm = () => {
@@ -105,7 +105,7 @@
     const s = state(), rows = ordered(), tabs = [L("按组","By group","グループ"), L("按经手人","By person","担当者"), L("按状态","By status","状態")];
     const head = `${hd(id)}<div class="sc"><div class="fx wrap"><h1 class="pg">${meta(id).t}</h1><span class="sp"></span>${seg(s.timeline?"time":"table",[["table",L("表格","Table","表")],["time",L("时间线","Timeline","時間軸")]],"lineView")}</div>${showScope()}`;
     const msg = {load:L("正在读取事项…","Loading matters…","読み込み中…"),off:L("已无权查看这个项目。","Access to this project ended.","このプロジェクトは閲覧できません。"),error:L("没读到事项。","Couldn’t load matters.","読み込めませんでした。")}[s.status];
-    if (msg) return head + `<div role="status" class="box fx wrap">${msg}${s.status==="off"?bt(L("返回个人空间","Back to Personal","個人スペースに戻る"),"ws","p:me"):bt(s.status==="load"?L("模拟读完","Simulate completion","読み込みを再現"):L("重试","Retry","再試行"),"lineRead")}</div></div>`;
+    if (msg) return head + `<div role="status" class="box fx wrap">${msg}${s.status==="off"?bt(L("返回个人空间","Back to Personal","個人スペースに戻る"),"ws","p:me"):bt(s.status==="load"?L("模拟读完","Simulate completion","読み込みを再現"):L("重试","Retry","再試行"),"lineRead","","",s.status==="load"?"data-demo":"")}</div></div>`;
     const cols = s.timeline ? [L("周四","Thu","木"),L("周五","Fri","金"),L("周六","Sat","土"),L("周日","Sun","日")] : [L("状态","Status","状態"),L("经手","Owner","担当"),L("停在","Last step","前回"),L("类型","Type","種類")];
     const sections = new Map();
     for (const item of rows) {
@@ -114,11 +114,11 @@
       sections.get(key).push(item);
     }
     const body = [...sections.values()].map(list => `<tr><td colspan="5" class="low sm" style="padding:14px 0 4px">${groupName(list[0])}</td></tr>`+list.map(row).join("")).join("");
-    return head + (s.across ? "" : bt(tabs[s.by]+I("redo"),"lineBy","","q s")) + renderOffers() +
+    return head + (s.across ? "" : `<div class="lnby">${seg(String(s.by), tabs.map((t,i)=>[String(i),t]), "lineBy")}</div>`) + renderOffers() +
       (rows.length ? `<table class="tb"><thead><tr><th>${L("事项","Matter","事項")}</th>${cols.map((c,i)=>`<th class="${!s.timeline && (i===1||i===2)?"hidn":""}">${c}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>` : `<p class="low">${L("还没有事项，先记个名字。","Start with a name.","名前を付けて始めましょう。")}</p>`) + `<div class="fx wrap" style="margin:16px 0">${addForm()}</div></div>`;
   };
   A.lineRead = () => { state().status = ""; draw(); };
-  A.lineBy = () => { const s = state(); s.by = (s.by + 1) % 3; draw(); $("[data-a=lineBy]").focus(); };
+  A.lineBy = v => { state().by = +v; draw(); $(`[data-a=lineBy][data-v="${v}"]`).focus(); };
   A.lineView = v => { state().timeline = v === "time"; draw(); $(`[data-a=lineView][data-v="${v}"]`).focus(); };
   A.lineEdit = v => { const s = state(); s.editing = v; s.draft = ""; draw(); $(v?"#ml-title":"[data-a=lineEdit]")?.focus(); };
   A.lineSave = () => {

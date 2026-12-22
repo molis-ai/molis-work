@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh" class="dark" data-edge="a">
+<head>
+<meta charset="utf-8">
+<title>主界面 · 边界与浮卡</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="style.css">
+<style>
+/* 照用户 2026-12-21 的截图摆：左上项目主页、左下成果、右边 Pages、最右项目资料，目录开着。只比外壳，内容是静态的。 */
+body{background:var(--ground)}
+.sh{flex:1;min-height:0;display:grid;grid-template:52px minmax(0,1fr) 88px/var(--dir,232px) minmax(0,1fr) var(--sd,0px);position:relative;overflow:hidden;background:var(--ground);transition:grid-template-columns .24s var(--ease)}
+.sh.nodir{--dir:8px}.sh.rs{--sd:300px}
+.top{grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:center}.wc{display:flex;align-items:center;gap:8px;padding-left:16px;white-space:nowrap}.wc>i{width:12px;height:12px;border-radius:50%;background:#ff5f57}.wc>i+i{background:#febc2e}.wc>i+i+i{background:#28c840}.wc .ib{margin-left:4px}.wc>*{flex:none}.nodir .wc{width:0;overflow:visible;z-index:2}.sh.one .in>*{max-width:680px;margin-inline:auto}
+.tp{display:flex;min-width:0}.tp>div{flex:1 1 0;display:flex;align-items:center;gap:2px;min-width:0;padding-left:6px}.nodir .tp>div:first-child{padding-left:200px}
+.dir{padding:8px 12px 0 26px;font-size:13px;overflow:hidden;white-space:nowrap}.nodir .dir{visibility:hidden}.dir p{display:flex;align-items:center;gap:7px;min-height:28px;color:var(--soft)}.dir p.g{margin-top:18px;font-weight:560;color:var(--ink)}.dir p.s{padding-left:21px;color:var(--low);min-height:26px}.dir svg.i{width:14px;height:14px}
+.wk{display:flex;gap:var(--gap);min-width:0;min-height:0;padding-right:var(--gap)}.col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:var(--gap)}
+.cd{flex:1 1 0;min-height:0;min-width:0;display:flex;flex-direction:column;background:var(--paper);border-radius:var(--rad);box-shadow:0 0 0 1px var(--hair),var(--fall);overflow:hidden;transition:box-shadow .16s}.cd.on{box-shadow:0 0 0 1px var(--hair2),var(--fall)}
+.cd>.tabs2{flex:none;height:44px;display:flex;align-items:center;gap:2px;padding:0 8px;box-shadow:inset 0 -1px var(--hair)}.cd>.tabs2 .tab.cur{background:var(--hov);box-shadow:none}
+.cd>.in{flex:1;min-height:0;overflow:auto;padding:26px clamp(20px,6%,40px) 34px;mask-image:linear-gradient(#000 calc(100% - 22px),transparent);scrollbar-width:none}
+.sdc{padding-right:var(--gap);min-width:0;min-height:0;display:flex;clip-path:inset(-40px 0 -40px -1px)}.sdc .cd{flex:none;width:calc(300px - var(--gap))}.sdc .hd{height:46px}
+.sh:not(.rs) .sdc{visibility:hidden}.sh.one .cd.p2,.sh.one .t2{display:none}.sh.lr .cd.low2,.sh.one .cd.low2{display:none}
+.bt2{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) min(680px,calc(100% - 432px)) minmax(0,1fr);align-items:end;padding:12px 0 20px}.bt2 .cap{grid-template-columns:38px minmax(0,1fr) auto auto}.bt2 .snd{height:38px;border-radius:19px;padding:0 16px;background:var(--ink);color:var(--paper);font-weight:600;font-size:13.5px}
+.ttl{font-size:23px;font-weight:650;letter-spacing:-.02em;line-height:1.35}.row{display:flex;align-items:center;gap:8px}.btw{display:grid;gap:8px;margin-top:16px}.btw .bt{width:100%}.fld{height:42px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);display:flex;align-items:center;gap:10px;padding:0 14px;color:var(--low)}
+.icard{border-radius:12px;box-shadow:0 0 0 1px var(--hair);padding:18px 20px}
+/* 备选：一整张大卡，里面用细线分格 */
+[data-edge=b] .wk,[data-edge=b] .col{gap:0}[data-edge=b] .cd{background:none;border-radius:0;box-shadow:none}[data-edge=b] .wk{padding:0}[data-edge=b] .sdc{padding:0;margin:0}[data-edge=b] .sdc .cd{width:300px;box-shadow:inset 1px 0 var(--hair)}
+[data-edge=b] .sh::before{content:"";grid-column:2/-1;grid-row:2;background:var(--paper);border-radius:var(--rad);box-shadow:0 0 0 1px var(--hair),var(--fall);margin-right:var(--gap)}[data-edge=b] .wk{grid-column:2;grid-row:2;z-index:1}[data-edge=b] .sdc{grid-column:3;grid-row:2;z-index:1;margin-right:var(--gap)}[data-edge=b] .dir{grid-column:1;grid-row:2}[data-edge=b] .bt2{grid-row:3}[data-edge=b] .top{grid-row:1}
+[data-edge=b] .col+.cd.p2{box-shadow:inset 1px 0 var(--hair)}[data-edge=b] .cd.low2{box-shadow:inset 0 1px var(--hair)}
+/* 改之前：影子各画各的，目录那侧没有边，底部一块一块淡掉 */
+[data-edge=old] .sh{--sh0:inset 0 1px 0 rgb(255 255 255/.045),0 0 0 .5px rgb(255 255 255/.05),0 4px 10px -2px rgb(0 0 0/.3),0 24px 48px -12px rgb(0 0 0/.5);background:var(--paper)}html:not(.dark)[data-edge=old] .sh{--sh0:0 0 0 .5px rgb(var(--shade)/.055),0 3px 6px -2px rgb(var(--shade)/.035),0 10px 22px -6px rgb(var(--shade)/.05),0 26px 52px -14px rgb(var(--shade)/.085)}
+[data-edge=old] .cd{box-shadow:var(--sh0)!important;border-radius:18px}[data-edge=old] .col{gap:0}[data-edge=old] .cd.p1{border-radius:0 18px 18px 0;clip-path:inset(-60px -60px -60px 0)}[data-edge=old] .cd.low2{background:none;box-shadow:none!important;overflow:visible}[data-edge=old] .cd.low2>.tabs2{height:56px;box-shadow:none}[data-edge=old] .cd.low2 .tab.cur{background:none}[data-edge=old] .cd.low2>.in{border-radius:0 18px 0 0;box-shadow:var(--sh0);clip-path:inset(-60px 0 0 0)}[data-edge=old] .cd.p2{border-radius:18px 18px 0 0;clip-path:inset(-60px -5px 0 -5px)}
+[data-edge=old] .wk{gap:10px}[data-edge=old] .cd>.in{mask-image:none}[data-edge=old] .cd.p2>.in,[data-edge=old] .cd.low2>.in{mask-image:linear-gradient(#000 calc(100% - 14px),transparent)}
+.why{flex:none;display:flex;gap:18px;padding:7px 14px;background:var(--hov);font-size:12.5px;color:var(--soft);z-index:5}
+@media (max-width:900px){.sh{--dir:8px}.dir{display:none}.sh .wk{grid-column:2}.sh.rs{--sd:0px}.sdc{display:none}.why{display:none}.sh .cd.p2{display:none}}
+</style>
+</head>
+<body>
+<div class="proto" id="bar"></div>
+<div class="why" id="why"></div>
+<div class="sh rs tri" id="sh"></div>
+<script src="cover.js"></script><script src="core.js"></script>
+<script>
+{ const bar = document.getElementById("bar"), why = document.getElementById("why"), sh = document.getElementById("sh");
+const st = { e: "a", lay: "tri", dir: 1, side: 1, on: 0 }, ic = (n, l) => `<button class="ib" aria-label="${l}">${I(n)}</button>`, tb = (i, t, c, x) => `<div class="tab ${c ? "cur" : ""}">${I(i)}<span class="el">${t}</span>${x ? `<button class="tx" style="display:grid" aria-label="关掉 ${t}">${I("x")}</button>` : ""}</div>`;
+const NOTE = { old: "改之前（照截图重画）：目录那一侧没有边。底部只有下面两块淡掉，右边那块却是硬边。影子落在同色的底上，缝里一片脏。", a: "推荐 · 细线浮卡：每一块四边都有细线，圆角和影子相同，间距都是 8px。底边在一条线上。上下分屏时，页签收进自己的卡里。正在用的那块线深一点，点一块试试。", b: "备选 · 一整张大卡：外面只有一圈边和影子，里面用细线分格。更安静、更省地方，但单独一块没有浮起来的感觉。" };
+function paint() {
+  document.documentElement.dataset.edge = st.e; const sg = (k, o) => `<span class="pseg">${o.map(([v, t]) => `<button class="pb" data-k="${k}" data-v="${v}" aria-pressed="${st[k] == v}">${t}</button>`).join("")}</span>`;
+  bar.innerHTML = `<b>主界面 · 边界与浮卡</b>${sg("e", [["old", "改之前"], ["a", "推荐：细线浮卡"], ["b", "备选：一整张大卡"]])}${sg("lay", [["one", "一页"], ["lr", "左右"], ["tri", "三块"]])}${sg("dir", [[1, "目录开"], [0, "目录收"]])}${sg("side", [[1, "右边开"], [0, "右边收"]])}<button class="pb" data-k="mode">${document.documentElement.classList.contains("dark") ? "看浅色" : "看深色"}</button><span class="sp"></span><a class="pb" href="index.html">看各批的屏</a>`;
+  why.innerHTML = `<span>${NOTE[st.e]}</span>`; sh.className = `sh ${st.lay} ${st.dir ? "" : "nodir"} ${st.side ? "rs" : ""}`; document.querySelectorAll(".cd[data-n]").forEach(c => c.classList.toggle("on", st.lay !== "one" && st.e === "a" && +c.dataset.n === st.on));
+}
+sh.innerHTML = `<div class="top"><div class="wc"><i></i><i></i><i></i>${ic("list", "目录")}${ic("back", "后退")}${ic("chev", "前进")}</div><div class="tp"><div>${tb("home", "项目主页", 1)}${ic("plus", "打开")}</div><div class="t2">${tb("doc", "Pages", 1, 1)}${ic("plus", "打开")}</div></div><div style="text-align:right;padding-right:12px;display:grid;justify-items:end">${ic("split", "分屏")}</div></div>
+<nav class="dir"><p>${I("home")}项目主页</p><p class="g">${I("pack")}成果</p><p class="s">还没有内容</p><p class="g">${I("doc")}Pages</p><p class="s">无标题</p></nav>
+<div class="wk"><div class="col"><section class="cd p1" data-n="0"><div class="in"><div class="row"><div style="flex:1"><div class="low sm">项目主页</div><div class="ttl">个人空间</div></div><button class="bt s">${I("gear")}调整</button>${ic("redo", "刷新")}<button class="bt s">帮助</button></div><div class="icard" style="margin-top:22px"><div class="b" style="font-size:16px">从哪件事开始？</div><p class="low sm" style="margin-top:4px">把手边的资料带进来，几步整理成一个项目。</p><div class="btw"><button class="bt p">开始</button><button class="bt">自己建个项目</button><button class="bt">以后再说</button></div></div><div class="icard row" style="margin-top:14px;min-height:50px;padding:0 10px 0 18px"><span class="low" style="flex:1">记一句，回车就存</span><span class="sm">Pages</span>${ic("folder", "文件")}</div></div></section>
+<section class="cd low2" data-n="1"><div class="tabs2">${tb("pack", "成果", 1, 1)}${ic("plus", "打开")}</div><div class="in" style="display:grid;place-content:center;justify-items:center;text-align:center;gap:8px"><span class="pki" style="width:44px;height:44px;margin:0 0 6px">${I("pack")}</span><div class="b">还没有成果</div><p class="low sm" style="max-width:260px">在插件里「存为固定版本」，或在侧栏「资料」里导入文件，固定下来的版本都在这里。</p></div></section></div>
+<section class="cd p2" data-n="2"><div class="in"><div class="ttl">Pages</div><p class="low sm">写文档，可导出 Markdown / PDF。</p><div class="row" style="margin:16px 0 14px"><button class="bt p">${I("plus")}新建文档</button><span class="sp"></span>${ic("up", "导入")}</div><div class="fld">${I("search")}搜索文档</div><p class="low xs" style="margin:18px 0 6px">新建内容存到 个人空间</p><button class="rw cur">${I("doc")}<span style="flex:1"><span class="b" style="display:block">无标题</span><span class="low xs">12 月 21 日</span></span></button></div></section></div>
+<aside class="sdc"><section class="cd"><header class="hd"><span class="tt">项目资料</span><span class="sp"></span>${ic("x", "收起")}</header><div class="in" style="padding:4px 18px 20px"><div class="fld" style="height:34px;font-size:13px">${I("search")}查找资料</div><div class="gh">Pages 文档</div><div class="rw">${I("doc")}<span class="nm">无标题</span><span class="r">等待整理</span></div><div class="gh">Shelf</div><div class="rw">${I("doc")}<span class="nm">试用示例.pdf</span><span class="r">646 B</span></div></div></section></aside>
+<footer class="bt2"><div class="rings">${[["me", "你"], ["home", "项目"], ["grid", "插件"]].map(([i, t]) => `<button class="ring" aria-label="${t}">${I(i)}</button>`).join("")}</div><div class="cap"><span class="ib" style="border-radius:50%;width:38px;height:38px;background:var(--mist)">${I("clock")}</span><span style="padding-left:4px">你好</span>${ic("plus", "带上")}<button class="snd">发送</button></div><div class="rail">${[["shelf", "置物架"], ["bulb", "灵光"], ["folder", "资料", 1], ["globe", "浏览器"], ["slides", "电脑"], ["chat", "讨论"]].map(([i, t, o]) => `<button class="gl ${o ? "on" : ""}" aria-label="${t}">${I(i)}</button>`).join("")}</div></footer>`;
+const q = new URLSearchParams(location.search); for (const k of ["e", "lay"]) if (q.get(k)) st[k] = q.get(k); for (const k of ["dir", "side"]) if (q.has(k)) st[k] = +q.get(k); if (q.get("mode") === "light") document.documentElement.classList.remove("dark"); if (q.has("bare")) { document.head.insertAdjacentHTML("beforeend", "<style>#bar,#why{display:none!important}</style>"); }
+document.addEventListener("click", e => { const b = e.target.closest("[data-k]"), c = e.target.closest(".cd[data-n]"); if (c) { st.on = +c.dataset.n; return paint(); } if (!b) return; if (b.dataset.k === "mode") document.documentElement.classList.toggle("dark"); else st[b.dataset.k] = isNaN(b.dataset.v) ? b.dataset.v : +b.dataset.v; paint(); });
+paint(); }
+</script>
+</body>
+</html>

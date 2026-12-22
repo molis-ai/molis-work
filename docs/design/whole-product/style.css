@@ -307,3 +307,70 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 .dark .app.bare .main .pn .paper>.ct::before{background-image:radial-gradient(95% 85% at 0% 0%,color-mix(in srgb,#8a5646 34%,transparent),transparent 68%)}
 .ob .oba>h1{font-size:clamp(26px,2.6vw,32px)}.ob .obplan{font-size:15px;line-height:1.95;padding:16px 20px}
 .app.phone .obtop .obl{display:none}.app.phone .obtop .obs1{display:inline}.app.phone .obr2{width:100%}.app.phone .obl2{width:100%}
+
+/* ==== 第五版外壳 · 细线浮卡（2026-12-21） ====
+   每一块都是完整的一张：四边一圈 1px 细线、同一个圆角、同一道往下落的浅影，块与块之间统一 8px。
+   目录直接写在底上，不再和正文连成一片；挨着底栏的那张也收住底边，和右边的块停在同一条线上，底部不再渐隐。
+   data-edge=one 是备选（一整张大卡，里面用细线分格）；data-edge=old 是改之前，只留作对照。 */
+:root{--rad:14px;--gap:8px;--hair:rgb(var(--shade)/.1);--hair2:rgb(var(--shade)/.2);--ground:color-mix(in srgb,var(--ink) 2.2%,var(--paper));--fall:0 1px 2px rgb(var(--shade)/.03),0 12px 24px -16px rgb(var(--shade)/.18)}
+:root.dark{--hair:rgb(255 255 255/.09);--hair2:rgb(255 255 255/.18);--ground:color-mix(in srgb,#000 38%,var(--paper));--fall:0 14px 26px -18px rgb(0 0 0/.85)}
+:root:not([data-edge=old]){
+  --bg:var(--ground);--sheet:0 0 0 1px var(--hair),var(--fall);--card:var(--sheet);--cap:0 0 0 1px var(--hair),var(--fall);--chip:0 0 0 1px var(--hair);--raised:0 0 0 1px var(--hair);
+  & .app,& .app.dside{--bg:var(--ground);--fd:0px}
+  & .app .main .pn .paper{z-index:auto;clip-path:none}
+  & .app .main .pn .paper>.ct,& .app .main .pn .paper.dside>.ct{position:relative;background:var(--paper);border-radius:var(--rad);box-shadow:var(--sheet);overflow:hidden;clip-path:none}
+  & .app .main .pn .paper>.ct::before{content:none}
+  & .app .main:not(.v) .pn .paper,& .app .main.v .pn:last-child .paper{padding-bottom:var(--ftb)}
+  & .app .main .pn .paper>.ct>.sc{padding-bottom:40px;mask-image:linear-gradient(#000 calc(100% - 22px),transparent)}
+  & .app .main .pn .li,& .app .main.v .pn:last-child .li{padding-bottom:0}
+  & .side{gap:var(--gap)}
+  & .fc{border-radius:var(--rad)}
+  /* 分屏时，正在用的那块线深一点 */
+  & .app .main:is(.h,.v) .pn.foc .paper>.ct{box-shadow:0 0 0 1px var(--hair2),var(--fall)}
+  /* 上下分屏：下面那块的页签收进自己的卡里，两块之间也是 8px */
+  & .main.v .pn+.dv+.pn{position:relative}
+  & .main.v .pn+.dv+.pn::before{content:"";position:absolute;inset:var(--gap) var(--gap) var(--ftb);border-radius:var(--rad);background:var(--paper);box-shadow:var(--sheet)}
+  & .main.v .pn.foc.pn:last-child::before{box-shadow:0 0 0 1px var(--hair2),var(--fall)}
+  & .main.v .pn+.dv+.pn .strip{position:relative;height:44px;margin:var(--gap) var(--gap) 0;padding:0 8px;box-shadow:inset 0 -1px var(--hair)}
+  & .main.v .pn+.dv+.pn .strip .tab.cur{background:var(--hov);box-shadow:none}
+  & .app .main.v .pn:last-child .paper>.ct{background:none;box-shadow:none}
+  /* 页签上的叉不带输入框那圈边 */
+  & .tab .tx{background:none;box-shadow:none;padding:0}
+}
+
+/* ==== 共用控件 · 各批定样一起升级（2026-12-21） ==== */
+/* 选中：浅底加一圈细线，不再用一圈白框 */
+.bt[aria-pressed=true],.bt[aria-checked=true],.t5ch[aria-pressed=true],.pk.on{background:var(--hov2);box-shadow:inset 0 0 0 1px var(--hair2);font-weight:600}.bt[aria-pressed=true]:hover{background:color-mix(in srgb,var(--ink) 15%,var(--paper))}
+/* 一列里挑几样：整行能点，勾在右边 */
+.c115stack>.bt[aria-pressed]{box-shadow:none;border-radius:9px;margin:0 -10px;width:calc(100% + 20px)!important;padding-inline:10px;font-weight:500}.c115stack>.bt[aria-pressed]+.bt[aria-pressed]{margin-top:-10px}.c115stack>.bt[aria-pressed]::after{content:"";margin-left:auto;width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--edge);flex:none}.c115stack>.bt[aria-pressed=true]{background:none}.c115stack>.bt[aria-pressed]:hover{background:var(--mist)}.c115stack>.bt[aria-pressed=true]::after{box-shadow:none;background:var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.500 8.300l2.300 2.300 4.700-5'/%3E%3C/svg%3E")}.dark .c115stack>.bt[aria-pressed=true]::after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%231a1b20' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.500 8.300l2.300 2.300 4.700-5'/%3E%3C/svg%3E")}
+/* 下拉、日期、勾选、展开：不用浏览器原来的样子 */
+.app select,.d123 select{appearance:none;-webkit-appearance:none;height:32px;padding:0 28px 0 11px!important;border:0!important;border-radius:9px!important;background:var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23808590' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.500 6.500L8 10l3.500-3.500'/%3E%3C/svg%3E") no-repeat right 8px center/14px!important;box-shadow:0 0 0 1px var(--line);font-size:13px;font-weight:500;color:var(--ink)}.app select:hover{background-color:var(--mist)!important}
+.app :is(select,.tx,.d123 input,.d123 textarea):focus-visible{outline:none;box-shadow:0 0 0 1.5px color-mix(in srgb,var(--accent) 70%,transparent)}
+.app input[type=date]::-webkit-calendar-picker-indicator{opacity:0;width:16px;margin-left:2px;cursor:pointer}.app input[type=date]:is(:hover,:focus)::-webkit-calendar-picker-indicator{opacity:.5}.dark .app input[type=date]{color-scheme:dark}
+.app input[type=checkbox]{appearance:none;-webkit-appearance:none;width:17px;height:17px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--edge);cursor:pointer;margin:0;display:inline-grid;place-items:center}.app input[type=checkbox]:checked{background:var(--ink);box-shadow:none}.app input[type=checkbox]:checked::after{content:"";width:8px;height:4px;border:solid var(--paper);border-width:0 0 1.8px 1.8px;transform:translateY(-1px) rotate(-45deg)}
+.app summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;min-height:30px;font-size:13px;color:var(--soft)}.app summary::-webkit-details-marker{display:none}.app summary::before{content:"";width:5px;height:5px;margin:0 3px 0 2px;border:solid var(--low);border-width:1.5px 1.5px 0 0;transform:rotate(45deg);transition:transform .15s}.app details[open]>summary::before{transform:rotate(135deg)}.app summary:hover{color:var(--ink)}
+/* 菜单打开时停在第一行：浅底加一圈细蓝线，不再套一圈粗蓝框 */
+.menu .rw:focus-visible,.menu .t5main:focus-visible,.wt .rw:focus-visible{outline:none;background:var(--hov2);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 62%,transparent)}
+/* 助理的话下面带的按钮和卡，一律从正文那一列起 */
+.an>:not(.who):not(.b){grid-column:2;justify-self:start;max-width:100%}.an>:is(.card,.bd,.ans,.box,.df,.tps){justify-self:stretch}
+/* 演示用的控件：只在原型里有，做进产品时不带过去 */
+.app [data-demo]{box-shadow:none;outline:1px dashed var(--edge);outline-offset:-1px;background:none;color:var(--low);font-size:12px;font-weight:450;border-radius:8px}.app label[data-demo]{padding:0 0 0 9px}.app [data-demo] select{box-shadow:none;background-color:transparent!important;color:var(--low);font-size:12px;font-weight:450;height:28px;min-height:28px}
+/* 主线 */
+.lnby{margin:12px 0 4px}.lnbar{display:flex;align-items:center;gap:8px;min-width:0;height:32px;padding:0 11px;border-radius:9px;background:var(--mist);box-shadow:inset 0 0 0 1px var(--hair);font-size:13px}
+/* 讨论 */
+.im-pane article{display:grid;grid-template-columns:24px minmax(0,1fr);column-gap:10px}.im-pane article>*{grid-column:2;min-width:0}.im-pane article>.fx:first-child{grid-column:1/-1;column-gap:10px;min-height:26px}.im-pane .im-av{flex:none}
+/* 引导：一张铺满窗口的纸，四边同样有细线，上面不再空一条深色；暖色微光照旧画在 ::before 上 */
+:root:not([data-edge=old]){
+  & .app.bare{--ftb:var(--gap)}
+  & .app.bare .strip{height:var(--gap)}
+  & .app.bare .main .pn .paper>.ct{z-index:0}
+  & .app.bare .main .pn .paper>.ct::before{content:"";position:absolute;inset:0;z-index:-1;mask-image:none;box-shadow:none;border-radius:inherit}
+  /* 手机上主卡和下面那块对齐，两边都留 8px */
+  & .app.phone .main{margin:0 var(--gap)}
+  & .app.phone .strip{margin-inline:calc(0px - var(--gap))}
+  & .app.phone .side{margin-top:var(--gap)}
+}
+/* 主线表格下面的「添加事项」和表里的字对齐；弹窗标题和下面第一段之间留出空 */
+.lnby~.fx:last-child>.bt.q:first-child{margin-left:-10px}
+.dlg h2+.d123block{margin-top:14px}
+.app summary:has(svg.i)::before{content:none}.app summary>svg.i{width:13px;height:13px;transition:transform .15s}.app details[open]>summary>svg.i:first-child{transform:rotate(90deg)}

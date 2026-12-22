@@ -50,6 +50,7 @@ Declare `intake` on your create command and the workbench offers it for selected
 - `prepare` works out the input without a model wherever it can. Use `passageDraft(input)` to keep a passage as it is.
 - `needs` lists what to have ready first: an input `field`, a `title`, and `blank` for what leaving out an optional one means. Required fields come from the input schema. Point `title_text` and `blank_text` at your own keys in every language.
 - `multiple: true` is set only if each item stands alone. Every item is created by its own call.
+- `accepts` lists `{ kind: "file", hint, hint_text }` beside the text when a dropped file makes sense. `prepare` then answers for `fragment.file` too, or throws a reason the person can read, and the action has an `undo`.
 - `undo` is declared on the action when it really restores the state before. Without one, none is offered.
 - Your page has a button with `data-context-new="<intake_id>"` beside its own "New". It works with the directory closed. Clear words you passed in `data-context-text` when the button receives `molis:context-made`.
 

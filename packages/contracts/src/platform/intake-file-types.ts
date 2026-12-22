@@ -323,6 +323,8 @@ export interface FileContent {
   data: string;
   /** The preview is the start of a longer file. */
   truncated: boolean;
+  /** Its owner keeps it from plugins and AI (C-03): shown to the person, never handed on. */
+  sensitive?: boolean;
 }
 
 /** Side panel sources are for the person unless the owner widens them; a source never reaches beyond the owner's reads. */
@@ -344,7 +346,7 @@ export const FILE_ENTRIES_OUTPUT_SCHEMA = { type: "object", properties: { entrie
 export const FILE_CONTENT_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } as const;
 export const FILE_CONTENT_OUTPUT_SCHEMA = { type: "object", properties: {
   subject: ACTION_SUBJECT_SCHEMA, revision: { ...fileSourceId }, title: { type: "string", minLength: 1 }, media_type: mediaType,
-  encoding: { enum: ["utf8", "base64"] }, data: { type: "string" }, truncated: { type: "boolean" },
+  encoding: { enum: ["utf8", "base64"] }, data: { type: "string" }, truncated: { type: "boolean" }, sensitive: { type: "boolean" },
 }, required: ["subject", "revision", "title", "media_type", "encoding", "data", "truncated"] };
 
 const metadata = (kinds: readonly FileSourceKind[], title: string, permissions: readonly string[], scope: "home" | "project", audiences: readonly ActionAudience[], role: FileSourceDeclaration["role"]) => ({
@@ -544,9 +546,15 @@ export interface DeliveredIntake {
 
 export type ActionIntake = PersonIntake | DeliveredIntake;
 
-/** What a person hands over: the selected text, or a 成果 version (「从这一版继续」). */
+/**
+ * What a person hands over: the selected text, a file, or a 成果 version (「从这一版继续」).
+ *
+ * `file` (119-3): dropped on the desktop's edge wheel, one Item for each. The entry's `prepare` computes the whole input from it, as it
+ * does from a passage (`FragmentOffersInput.fragment.file`), and the Item is made at once, so the action needs an `undo`.
+ */
 export type PersonMaterial =
   | { readonly kind: "text" }
+  | { readonly kind: "file"; /** What letting go here does, in a few words: 「建一条待办，标题用文件名」. */ readonly hint: string; readonly hint_text?: TextRef }
   | { readonly kind: "artifact"; readonly artifact_types: readonly { readonly artifact_type_id: string; readonly schema_version: number }[]; readonly file?: ArtifactFileDeclaration };
 
 /**

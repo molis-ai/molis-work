@@ -253,13 +253,10 @@ export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promis
       assertSensitiveReadable(item, caller);
       if (item.reference_only) throw shelfErrors.missing_output("Reference-only item has no local copy", { key: "workbench.shelf.error.reference-only" });
       const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]);
-      const { bytes } = readFile(item.item_id);
-      if (item.kind === "url" || item.kind === "website") {
-        return fileContentOf({ subject, revision, title: item.name, media_type: media.startsWith("text/") ? media : "text/plain", text: bytes.toString("utf8") });
-      }
-      return media.startsWith("text/")
-        ? fileContentOf({ subject, revision, title: item.name, media_type: media, text: bytes.toString("utf8") })
-        : fileContentOf({ subject, revision, title: item.name, media_type: media, bytes: new Uint8Array(bytes) });
+      const { bytes } = readFile(item.item_id), page = item.kind === "url" || item.kind === "website";
+      const file = { subject, revision, title: item.name, media_type: page && !media.startsWith("text/") ? "text/plain" : media };
+      return { ...fileContentOf(page || media.startsWith("text/") ? { ...file, text: bytes.toString("utf8") } : { ...file, bytes: new Uint8Array(bytes) }),
+        ...(item.sensitive ? { sensitive: true } : {}) };
     }),
   ];
 }

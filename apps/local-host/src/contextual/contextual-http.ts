@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { FUNCTIONS_DEFAULT_MODEL } from "@molis-ai/molis-work-contracts/modules/functions";
 import {
-  ActionError, actionResultSubject, declaredUndo, FRAGMENT_OFFERS_INPUT_TYPE, isDeliveredIntake, takesSelectedText,
+  ActionError, actionResultSubject, declaredUndo, isDeliveredIntake, takesSelectedText,
   type ActionReference, type ActionSubject, type ActionView, type FragmentActionOffer, type PersonIntake,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -31,10 +31,11 @@ import { modelRoundLocale } from "../product-home.js";
 import { resolvePrologueInference } from "../prologue-inference-host.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "../web-http.js";
 import {
-  chosenCandidate, contextualErrors, draftReferenceActions, fragmentOffersInput, intakeKey, invalid,
+  chosenCandidate, contextualErrors, draftReferenceActions, fragmentOffersInput, intakeKey, invalid, offerFor,
   prepareAttach, prepareSubjectOffer, readEntry, readJudgeRequest, readString, runAttach, sameReference, unavailableChoice,
   type ConfirmReferences, type ContextualDirectory,
 } from "./contextual-service.js";
+import { handOver, handOverPlaces } from "./hand-over.js";
 import { createContextualJudgmentService, type ContextualEvaluate, type ContextualJudgmentService } from "./judgment-service.js";
 
 // --- Drafting for creation entries ---
@@ -74,17 +75,9 @@ function sourceOf(focus: SurfaceFocus): NonNullable<DraftMaterial["source"]> {
     ...(around?.after ? { after: around.after } : {}), ...(focus.belongs_to ? { belongs_to: focus.belongs_to.title } : {}) };
 }
 
-/** What the entry's provider computes from the passage without a model: the offer of its own `prepare` query that is named like the entry. */
+/** What the entry's provider computes from the passage in hand, as the start of a draft. */
 async function preparedBy(view: ActionView & { action: { intake: PersonIntake } }, views: readonly ActionView[], actions: ContextualDirectory, focus: SurfaceFocus, requestId: string): Promise<DraftInput["prepared"]> {
-  const { intake } = view.action;
-  const reference = intake.prepare;
-  const query = reference && views.find(item => item.provider.provider_id === view.provider.provider_id && item.capability_id === reference.capability_id
-    && item.operation === "query" && item.action.input_type === FRAGMENT_OFFERS_INPUT_TYPE && item.availability.available);
-  if (!query) return undefined;
-  const { offers } = await actions.invoke({ capability_id: query.capability_id, provider_id: query.provider.provider_id },
-    fragmentOffersInput(focus, requestId, focus.granularity === "object")) as { offers: readonly FragmentActionOffer[] };
-  const offer = offers.find(item => item.offer_id === intake.intake_id && item.action.capability_id === view.capability_id
-    && (!item.action.provider_id || item.action.provider_id === view.provider.provider_id));
+  const offer = await offerFor(view, views, actions, fragmentOffersInput(focus, requestId, focus.granularity === "object"));
   return offer && isRecord(offer.input) ? { input: offer.input, ...(offer.summary ? { summary: offer.summary } : {}), ...(offer.editable?.length ? { editable: offer.editable } : {}) } : undefined;
 }
 
@@ -367,6 +360,8 @@ export interface ContextualHttpPorts {
 interface Directory {
   views: readonly ActionView[];
   hints: ReadonlyMap<string, string>;
+  /** What a person calls an entry's destination. The entry itself keeps its original `title`, which a drafting model reads. */
+  names: ReadonlyMap<string, string>;
   fragments: ReturnType<typeof resolveActionLibraryWords>["fragments"];
 }
 type Caller = { readonly directory: string; readonly actions: ContextualActions; catalog(): Promise<Directory> };
@@ -425,14 +420,16 @@ function wordedActions(ports: ContextualHttpPorts): ContextualActions & { catalo
     const words = resolveActionLibraryWords(views, { projectReaders: await readers });
     const hints = new Map<string, string>();
     for (const [view, hint] of words.descriptions) hints.set(actionKey(view.provider.provider_id, view.capability_id), hint);
-    if (words.verbs.size === 0 && words.providers.size === 0) return { views, hints, fragments: words.fragments };
-    return { hints, fragments: words.fragments, views: views.map(view => {
+    const names = new Map([...words.verbs].flatMap(([view, { title }]) => title === undefined ? [] : [[actionKey(view.provider.provider_id, view.capability_id), title] as const]));
+    if (words.verbs.size === 0 && words.providers.size === 0) return { views, hints, names, fragments: words.fragments };
+    return { hints, names, fragments: words.fragments, views: views.map(view => {
       const verb = words.verbs.get(view), provider = words.providers.get(view);
       if (verb === undefined && provider === undefined) return view;
       const { intake, attach } = view.action;
       return { ...view, ...(provider === undefined ? {} : { provider: { ...view.provider, title: provider } }),
         ...(verb === undefined ? {} : { action: { ...view.action,
-          ...((verb.intake !== undefined || verb.needs) && intake ? { intake: { ...intake, ...(verb.intake === undefined ? {} : { verb: verb.intake }), ...(verb.needs ? { needs: verb.needs } : {}) } } : {}),
+          ...(intake ? { intake: { ...intake, ...(verb.intake === undefined ? {} : { verb: verb.intake }), ...(verb.needs ? { needs: verb.needs } : {}),
+            ...(verb.file === undefined ? {} : { accepts: intake.accepts!.map(material => material.kind === "file" ? { ...material, hint: verb.file! } : material) }) } as PersonIntake } : {}),
           ...(verb.attach !== undefined && attach ? { attach: { ...attach, verb: verb.attach } } : {}) } }) };
     }) };
   };
@@ -601,7 +598,17 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     } catch (error) { sendLocalWebRefusal(response, error); }
     return true;
   }
-  const match = /^\/api\/contextual\/(candidates|judge|cancel|prepare|signal|draft|attach|create|make|find|put|undo)$/u.exec(url.pathname);
+  // Where something from outside the window can go in this space (the desktop's edge wheel).
+  if (url.pathname === "/api/contextual/places") {
+    if (request.method !== "GET") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
+    try {
+      const { views, names } = await wordedActions(ports).catalog();
+      sendJson(response, 200, { places: handOverPlaces(views, view => names.get(actionKey(view.provider.provider_id, view.capability_id))) });
+    }
+    catch (error) { sendLocalWebRefusal(response, error); }
+    return true;
+  }
+  const match = /^\/api\/contextual\/(candidates|judge|cancel|prepare|signal|draft|attach|create|make|find|put|hand-over|undo)$/u.exec(url.pathname);
   if (!match) return false;
   const route = match[1]!;
   const dismissUndo = route === "undo" && request.method === "DELETE";
@@ -619,10 +626,12 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
       return true;
     }
     // What the person confirmed on the page, or picked to add their words to: neither is about a pane.
-    if (route === "make" || route === "find" || route === "put") {
+    if (route === "make" || route === "find" || route === "put" || route === "hand-over") {
       const actions = wordedActions(ports), owner = { project: ports.scope, actor: ports.actor_id };
       sendJson(response, 200, await whileWaited<object>(response, async signal => {
         const views = await actions.discover();
+        if (route === "hand-over") return handOver(ports.scope, body, views, { actions, signal },
+          (view, input) => runMade(owner, view, views, input, actions, signal, ports.undoLifetime ?? signal));
         return route === "find" ? findTargets(body, views, actions) : route === "put" ? putInto(owner, body, views, ports.confirmReferences, { actions, signal }, ports.undoLifetime)
           : makeConfirmed(owner, body, views, { actions, signal }, ports.undoLifetime);
       }));

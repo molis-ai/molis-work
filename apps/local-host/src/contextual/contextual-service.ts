@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   ActionError, actionErrorFromAvailability, bindActionHandler, defineErrorCodes,
-  FRAGMENT_GRANULARITIES, FRAGMENT_ROLES, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE,
+  FRAGMENT_GRANULARITIES, FRAGMENT_OFFERS_INPUT_TYPE, FRAGMENT_ROLES, isDeliveredIntake, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE,
   type ActionAvailability, type ActionCallContext, type ActionClient, type ActionReference,
-  type ActionSchema, type ActionSubject, type ActionView, type FragmentOffersInput,
+  type ActionSchema, type ActionSubject, type ActionView, type FragmentActionOffer, type FragmentOffersInput,
   type InferActionInput, type SubjectActionOffer, type SubjectOffersInput,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -179,7 +179,7 @@ export class DraftReferences {
 /** Why a context request is refused: a claim of the page that does not hold (`invalid`), or one the directory has moved past (`conflict`). */
 export const contextualErrors = defineErrorCodes("contextual", {
   input_invalid: "invalid", stale: "conflict", unavailable: "conflict", not_offered: "conflict", not_drafted: "conflict", empty: "conflict",
-  reference_unavailable: "conflict",
+  reference_unavailable: "conflict", forbidden: "forbidden",
 });
 
 export const invalid = (field: string) => contextualErrors.input_invalid(`Invalid context request field: ${field}`, { key: "common.error.invalid" });
@@ -298,6 +298,18 @@ export function readEntry(body: Record<string, unknown>): { readonly capability_
   return { capability_id: readString(reference.capability_id, "action.capability_id"),
     ...(reference.provider_id !== undefined ? { provider_id: readString(reference.provider_id, "action.provider_id") } : {}),
     intake_id: readString(body.intake_id, "intake_id") };
+}
+
+/** What the entry's provider computes without a model: the offer of its own `prepare` query that is named like the entry. */
+export async function offerFor(view: ActionView, views: readonly ActionView[], actions: ContextualDirectory, input: FragmentOffersInput): Promise<FragmentActionOffer | undefined> {
+  const { intake } = view.action;
+  const reference = intake && !isDeliveredIntake(intake) ? intake.prepare : undefined;
+  const query = reference && views.find(item => item.provider.provider_id === view.provider.provider_id && item.capability_id === reference.capability_id
+    && item.operation === "query" && item.action.input_type === FRAGMENT_OFFERS_INPUT_TYPE && item.availability.available);
+  if (!query) return undefined;
+  const { offers } = await actions.invoke({ capability_id: query.capability_id, provider_id: query.provider.provider_id }, input) as { offers: readonly FragmentActionOffer[] };
+  return offers.find(item => item.offer_id === intake!.intake_id && item.action.capability_id === view.capability_id
+    && (!item.action.provider_id || item.action.provider_id === view.provider.provider_id));
 }
 
 /** Preserve a model refusal and its settings action. Other disabled offers keep the contextual conflict code. */

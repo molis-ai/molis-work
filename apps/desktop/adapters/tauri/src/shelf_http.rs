@@ -1,5 +1,5 @@
 use crate::loopback_http;
-use crate::native_language::{text, text_with, texts, words, ShelfNoticeCode, Word};
+use crate::native_language::{active_tag, text, text_with, texts, words, ShelfNoticeCode, Word};
 use crate::sensitive_path::{is_credential_path, sensitive_path_reason, SensitivePathReason};
 use crate::web_identity::control_token;
 use serde::Deserialize;
@@ -583,12 +583,58 @@ pub(crate) fn post_json_with(
     body: &serde_json::Value,
     headers: &[(&str, &str)],
 ) -> Result<String, String> {
+    post_json_whole(path, body, headers, Duration::from_secs(30))
+}
+
+/// For an answer that may take the Host longer than the usual wait.
+pub(crate) fn post_json_within(
+    path: &str,
+    body: &serde_json::Value,
+    total: Duration,
+) -> Result<String, String> {
+    post_json_whole(path, body, &[], total)
+}
+
+pub(crate) fn get_json(path: &str) -> Result<String, String> {
     let token = control_token()?;
+    let language = active_tag();
+    let (host, origin) = (crate::host_port::host(), crate::host_port::origin());
+    let head = loopback_http::Head {
+        method: "GET",
+        target: path,
+        host: &host,
+        origin: &origin,
+        content_type: None,
+        content_length: None,
+        headers: &[
+            ("x-molis-work-control-token", token.as_str()),
+            ("accept-language", language.as_str()),
+        ],
+    };
+    exchange_http(
+        &token,
+        &head,
+        b"",
+        Duration::from_millis(400),
+        Duration::from_secs(10),
+    )
+}
+
+fn post_json_whole(
+    path: &str,
+    body: &serde_json::Value,
+    headers: &[(&str, &str)],
+    total: Duration,
+) -> Result<String, String> {
+    let token = control_token()?;
+    let language = active_tag();
     let encoded = body.to_string();
     let key = idempotency_key();
     let mut all = vec![
         ("x-molis-work-control-token", token.as_str()),
         ("x-molis-work-idempotency-key", key.as_str()),
+        // What the Host refuses with is read by the person here.
+        ("accept-language", language.as_str()),
     ];
     all.extend_from_slice(headers);
     let (host, origin) = (crate::host_port::host(), crate::host_port::origin());
@@ -606,7 +652,7 @@ pub(crate) fn post_json_with(
         &head,
         encoded.as_bytes(),
         Duration::from_millis(800),
-        Duration::from_secs(30),
+        total,
     )
 }
 
@@ -627,7 +673,7 @@ fn unreachable_message() -> String {
     text(words::SHELF_CANT_REACH_SHELF_RIGHT_NOW).to_string()
 }
 
-fn bad_response_message() -> String {
+pub(crate) fn bad_response_message() -> String {
     text(words::SHELF_SHELF_RETURNED_INCOMPLETE_RESPONSE_PLEASE).to_string()
 }
 
@@ -669,7 +715,7 @@ fn http_payload(response: loopback_http::Response) -> Result<String, String> {
     Ok(payload)
 }
 
-fn idempotency_key() -> String {
+pub(crate) fn idempotency_key() -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|value| value.as_nanos())

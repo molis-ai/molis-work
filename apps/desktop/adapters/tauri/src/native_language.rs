@@ -56,16 +56,17 @@ impl WheelWords {
         ]
         .into_iter()
         .all(|destination| {
-            let (name, hint) = self.of(destination);
+            let (name, hint) = self.of(&destination);
             valid_word(name, 32) && valid_word(hint, 120)
         })
     }
 
     /// A place's name and what letting go there does.
-    fn of(&self, destination: Destination) -> (&str, &str) {
+    fn of<'a>(&'a self, destination: &'a Destination) -> (&'a str, &'a str) {
         match destination {
             Destination::Shelf => (&self.shelf, &self.shelf_hint),
             Destination::Assistant => (&self.assistant, &self.assistant_hint),
+            Destination::Plugin(place) => (&place.title, &place.hint),
             Destination::More => (&self.more, &self.more_hint),
         }
     }
@@ -321,7 +322,7 @@ impl NativeLanguage {
         )
     }
 
-    fn wheel_words(&self, destination: Destination) -> (String, String) {
+    fn wheel_words(&self, destination: &Destination) -> (String, String) {
         let (name, hint) = self
             .wheel
             .as_ref()
@@ -432,7 +433,17 @@ impl ActiveLocale {
         self.home_fallback
     }
 
-    fn wheel_words(&self, destination: Destination) -> (String, String) {
+    fn tag(&self) -> String {
+        match self.projected_matches_surface() {
+            Some(projected) => projected.language.tag.clone(),
+            None => builtin_for_locale(self.effective_builtin())
+                .language
+                .tag
+                .clone(),
+        }
+    }
+
+    fn wheel_words(&self, destination: &Destination) -> (String, String) {
         if let Some(projected) = self.projected_matches_surface() {
             return projected.wheel_words(destination);
         }
@@ -506,6 +517,19 @@ pub(crate) fn note_surface_language(tag: &str) {
     }
 }
 
+/// The language the app shows, for what the Host answers the shell with.
+pub(crate) fn active_tag() -> String {
+    active_store()
+        .read()
+        .map(|active| active.tag())
+        .unwrap_or_else(|_| {
+            builtin_for_locale(BuiltinLocale::default())
+                .language
+                .tag
+                .clone()
+        })
+}
+
 pub(crate) fn active_builtin() -> BuiltinLocale {
     active_store()
         .read()
@@ -577,7 +601,7 @@ pub(crate) fn tones(dark: bool) -> &'static Tones {
 
 /// A place's name on the edge wheel, and what letting go there does.
 #[cfg(target_os = "macos")]
-pub(crate) fn wheel_words(destination: Destination) -> (String, String) {
+pub(crate) fn wheel_words(destination: &Destination) -> (String, String) {
     active_store()
         .read()
         .map(|active| active.wheel_words(destination))
@@ -882,9 +906,9 @@ mod tests {
     #[test]
     fn drop_wheel_and_folder_dialog_support_trilingual_defaults_and_projected_n_languages() {
         let zh = builtin_language("zh").unwrap();
-        assert_eq!(zh.wheel_words(Destination::Shelf).0, "置物架");
+        assert_eq!(zh.wheel_words(&Destination::Shelf).0, "置物架");
         assert_eq!(
-            zh.wheel_words(Destination::Assistant).1,
+            zh.wheel_words(&Destination::Assistant).1,
             "放进输入框，你说了要做什么才动手"
         );
         assert_eq!(zh.folder_name("downloads"), "下载");
@@ -893,14 +917,14 @@ mod tests {
         assert!(!zh_msg.contains('“') && !zh_msg.contains('”'));
 
         let en = builtin_language("en").unwrap();
-        assert_eq!(en.wheel_words(Destination::Shelf).0, "Shelf");
+        assert_eq!(en.wheel_words(&Destination::Shelf).0, "Shelf");
         assert_eq!(en.folder_name("downloads"), "Downloads");
         assert!(en
             .choose_folder_message("downloads")
             .contains("“Downloads”"));
 
         let ja = builtin_language("ja").unwrap();
-        assert_eq!(ja.wheel_words(Destination::Shelf).0, "シェルフ");
+        assert_eq!(ja.wheel_words(&Destination::Shelf).0, "シェルフ");
         assert_eq!(ja.folder_name("documents"), "書類");
         assert!(ja.choose_folder_message("documents").contains("「書類」"));
         assert_eq!(ja.status(TrayStatusKind::Loading).0, "読み込み中");
@@ -912,7 +936,8 @@ mod tests {
             surface_hint: Some("ja".into()),
             home_fallback: BuiltinLocale::default(),
         };
-        assert_eq!(switched.wheel_words(Destination::Shelf).0, "シェルフ");
+        assert_eq!(switched.wheel_words(&Destination::Shelf).0, "シェルフ");
+        assert_eq!(switched.tag(), "ja", "and the Host is asked in it");
         assert_eq!(switched.folder_name("documents"), "書類");
         assert_eq!(switched.choose_folder_prompt(), "アクセスを許可");
         assert!(switched
@@ -942,8 +967,8 @@ mod tests {
             surface_hint: None,
             home_fallback: BuiltinLocale::default(),
         };
-        assert_eq!(active.wheel_words(Destination::Shelf).0, "Étagère");
-        assert_eq!(active.wheel_words(Destination::More).1, "Ouvrir Molis");
+        assert_eq!(active.wheel_words(&Destination::Shelf).0, "Étagère");
+        assert_eq!(active.wheel_words(&Destination::More).1, "Ouvrir Molis");
         assert_eq!(active.choose_folder_prompt(), "Autoriser");
         assert_eq!(
             active.choose_folder_message("downloads"),

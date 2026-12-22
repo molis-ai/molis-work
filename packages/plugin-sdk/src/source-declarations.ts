@@ -86,6 +86,11 @@ const isArtifactMaterial = (material: unknown) => isRecord(material) && material
   && (material.file === undefined || (isRecord(material.file) && Array.isArray(material.file.extensions) && material.file.extensions.every(extension => typeof extension === "string" && /^\.[a-z0-9]{1,16}$/u.test(extension))
     && (material.file.stored_text === undefined || typeof material.file.stored_text === "boolean") && Object.keys(material.file).every(field => field === "extensions" || field === "stored_text")));
 
+/** A file: what letting go here does, in words the wheel shows. */
+const isFileMaterial = (material: unknown) => isRecord(material) && material.kind === "file" && nonEmptyText(material.hint)
+  && (material.hint_text === undefined || (isRecord(material.hint_text) && words(material.hint_text.key, 200)))
+  && Object.keys(material).every(field => ["kind", "hint", "hint_text"].includes(field));
+
 const isDraftsMaterial = (material: Record<string, unknown>) => Object.keys(material).every(field => ["kind", "get", "keep"].includes(field)) && reference(material.get) && reference(material.keep);
 
 /** `start`, when declared: a name and a hint (each with an optional language key), an icon and a form to open. */
@@ -142,7 +147,7 @@ function intakeProblems(key: string, operation: unknown, action: Record<string, 
 function personIntakeProblems(key: string, operation: unknown, action: Record<string, unknown>, value: Record<string, unknown>, kinds: readonly string[]): string[] {
   const examples = Array.isArray(value.examples) ? value.examples : [];
   const accepts = Array.isArray(value.accepts) ? value.accepts : [{ kind: "text" }];
-  const text = kinds.includes("text");
+  const text = kinds.includes("text"), file = kinds.includes("file");
   const valid = destinationValid(value) && ownId(value.intake_id) && words(value.item_kind, 80) && Array.isArray(value.examples)
     && examples.length >= (text ? 1 : 0) && examples.every(example => nonEmptyText(example))
     && (value.effect === undefined || value.effect === "creates" || value.effect === "proposes")
@@ -151,15 +156,19 @@ function personIntakeProblems(key: string, operation: unknown, action: Record<st
   if (!writes(operation, action)) problems.push(`Action ${key} intake must be declared on a reversible command (not query or destructive)`);
   if (typeof value.material_field === "string" && !(value.material_field in inputFields(action))) problems.push(`Action ${key} intake.material_field must be a top-level field of input_schema`);
   problems.push(...needProblems(key, action, value.needs));
-  if (new Set(kinds).size !== kinds.length || accepts.some(material => !(isText(material) || isArtifactMaterial(material)))) {
-    problems.push(`Action ${key} intake may only accept selected text or artifacts (omit accepts, [], [{ kind: "text" }], or [{ kind: "artifact", artifact_types, file? }]); use placement_relation to attach objects`);
+  if (new Set(kinds).size !== kinds.length || accepts.some(material => !(isText(material) || isFileMaterial(material) || isArtifactMaterial(material)))) {
+    problems.push(`Action ${key} intake may only accept selected text, files or artifacts (omit accepts, [], [{ kind: "text" }, { kind: "file", hint, hint_text? }] or either alone, or [{ kind: "artifact", artifact_types, file? }]); use placement_relation to attach objects`);
+  }
+  // A dropped file is made into an Item at once: `prepare` computes its whole input, and the person can take it back.
+  if (file && (value.prepare === undefined || action.undo === undefined || value.effect === "proposes")) {
+    problems.push(`Action ${key} intake accepting files requires prepare and an undo on the action, and must not be effect "proposes"`);
   }
   if (kinds.includes("artifact")) {
     if (kinds.length !== 1) problems.push(`Action ${key} artifact-continue intake may only accept artifacts`);
     if (value.material_field !== undefined || value.prepare !== undefined) problems.push(`Action ${key} artifact-continue intake must not declare material_field or prepare`);
     if (!isArtifactContinueAction(action as { input_type?: string; output_type?: string })) problems.push(`Action ${key} accepts artifacts but does not match defineArtifactContinueAction`);
   }
-  if (!text && (value.material_field !== undefined || value.prepare !== undefined || value.places !== undefined)) problems.push(`Action ${key} intake does not accept text and must not declare material_field, prepare, or places`);
+  if (!text && (value.material_field !== undefined || value.places !== undefined || (value.prepare !== undefined && !file))) problems.push(`Action ${key} intake does not accept text and must not declare material_field or places, nor prepare unless it accepts files`);
   return problems;
 }
 

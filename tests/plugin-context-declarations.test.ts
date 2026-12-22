@@ -56,6 +56,20 @@ test("W1-04 P1-10: a creation entry validates structure without arbitrary 40/240
   ]) assert.deepEqual(problems(writing({ intake: intake(longOk) })), [], JSON.stringify(longOk));
 });
 
+test("119-3: an entry may take files beside words or alone; it says what dropping one does, computes the input itself and can be taken back", () => {
+  const FILE = { kind: "file", hint: "建一条，标题用文件名" }, undo = { capability_id: "example.undo", input: { id: "id" } }, prepare = { capability_id: "example.prepare" };
+  const taking = (over: Part, action: Part = { undo }) => problems(writing({ intake: intake({ prepare, ...over }), ...action })).filter(problem => problem.includes("intake"));
+  assert.deepEqual(taking({ accepts: [{ kind: "text" }, { ...FILE, hint_text: { key: "example.file.hint" } }] }), []);
+  assert.deepEqual(taking({ accepts: [FILE], material_field: undefined, examples: [] }), [], "files alone need no words for a model");
+  const needs = `Action ${KEY} intake accepting files requires prepare and an undo on the action, and must not be effect "proposes"`;
+  assert.deepEqual(taking({ accepts: [{ kind: "text" }, FILE], prepare: undefined }), [needs]);
+  assert.deepEqual(taking({ accepts: [{ kind: "text" }, FILE] }, {}), [needs]);
+  assert.deepEqual(taking({ accepts: [{ kind: "text" }, FILE], effect: "proposes" }), [needs]);
+  const shape = `Action ${KEY} intake may only accept selected text, files or artifacts (omit accepts, [], [{ kind: "text" }, { kind: "file", hint, hint_text? }] or either alone, or [{ kind: "artifact", artifact_types, file? }]); use placement_relation to attach objects`;
+  for (const file of [{ kind: "file" }, { ...FILE, hint: " " }, { ...FILE, hint_text: "key" }, { ...FILE, extensions: [".png"] }]) assert.deepEqual(taking({ accepts: [{ kind: "text" }, file] }), [shape], JSON.stringify(file));
+  assert.deepEqual(taking({ accepts: [{ kind: "text" }, FILE, FILE] }), [shape], "once");
+});
+
 test("119-2: an entry says what it needs first; each names an input field once, and an optional one says what leaving it out means", () => {
   const schema = { type: "object", required: ["title"], properties: { title: { type: "string" }, due: { type: "string" }, sheet_id: { type: "string" }, text: { type: "string" } } };
   const needing = (needs: unknown) => problems(writing({ input_schema: schema, intake: intake({ needs }) }));

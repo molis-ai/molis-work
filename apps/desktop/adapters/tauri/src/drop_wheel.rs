@@ -3,6 +3,7 @@
 //! While something is dragged, resting at the right edge of the screen opens half a ring there. Each sector is a place the
 //! thing can go. Coordinates match AppKit: origin bottom-left, y grows up; angles are degrees, counterclockwise from the right.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub const INNER_RADIUS: f64 = 84.0;
@@ -46,22 +47,43 @@ pub struct Area {
     pub top: f64,
 }
 
+/// A plugin's entry that takes a file, in the space it was offered for (`hand_over`).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Place {
+    /// The route prefix of that space.
+    pub space: String,
+    pub capability_id: String,
+    pub provider_id: String,
+    pub intake_id: String,
+    /// The plugin's words, in the language the app shows.
+    pub title: String,
+    pub hint: String,
+}
+
 /// Where a drop on the wheel can go. The wheel only places things: what to do with them is chosen there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Destination {
     /// Kept until it is needed.
     Shelf,
     /// Into the Assistant's message box; nothing starts until the person says what to do.
     Assistant,
+    /// Made into what this plugin's entry makes, at once; it can be taken back.
+    Plugin(Arc<Place>),
     /// Kept on the Shelf, with Molis opened on it to pick another place.
     More,
 }
 
-pub const DESTINATIONS: [Destination; 3] = [
-    Destination::Shelf,
-    Destination::Assistant,
-    Destination::More,
-];
+/// More sectors than this are too narrow to read and to hit; the other places are under 更多….
+const MOST_PLACES: usize = 4;
+
+pub fn destinations(places: &[Arc<Place>]) -> Vec<Destination> {
+    let offered = places.iter().take(MOST_PLACES).cloned();
+    [Destination::Shelf, Destination::Assistant]
+        .into_iter()
+        .chain(offered.map(Destination::Plugin))
+        .chain([Destination::More])
+        .collect()
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum WheelFrame {
@@ -74,7 +96,7 @@ pub enum WheelFrame {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MouseUpOutcome {
     Ignore,
     Hide,
@@ -240,6 +262,7 @@ pub fn over_reported_panel(mouse: Point, panel: PanelBox, content: (Point, f64, 
 #[derive(Debug)]
 pub struct DropWheelSession {
     pub show_wheel: bool,
+    destinations: Vec<Destination>,
     dragging: bool,
     // A drag that starts at the edge (an icon in the desktop's last column) is not on its way to the wheel yet.
     away_from_edge: bool,
@@ -252,6 +275,7 @@ impl Default for DropWheelSession {
     fn default() -> Self {
         Self {
             show_wheel: true,
+            destinations: destinations(&[]),
             dragging: false,
             away_from_edge: false,
             resting_since: None,
@@ -262,6 +286,17 @@ impl Default for DropWheelSession {
 }
 
 impl DropWheelSession {
+    /// What the wheel offers when it next opens. An open one keeps its sectors: they do not move under the pointer.
+    pub fn offer(&mut self, places: &[Arc<Place>]) {
+        if self.center.is_none() {
+            self.destinations = destinations(places);
+        }
+    }
+
+    pub fn destinations(&self) -> &[Destination] {
+        &self.destinations
+    }
+
     pub fn wheel_owns(&self, mouse: Point) -> bool {
         self.center.is_some_and(|center| !left_range(mouse, center))
     }
@@ -284,7 +319,7 @@ impl DropWheelSession {
             if self.show_wheel && (resting || !left_range(mouse, center)) {
                 return WheelFrame::Visible {
                     center,
-                    hot: sector_at(mouse, center, DESTINATIONS.len()),
+                    hot: sector_at(mouse, center, self.destinations.len()),
                 };
             }
             self.center = None;
@@ -308,7 +343,7 @@ impl DropWheelSession {
         self.center = Some(center);
         WheelFrame::Visible {
             center,
-            hot: sector_at(mouse, center, DESTINATIONS.len()),
+            hot: sector_at(mouse, center, self.destinations.len()),
         }
     }
 
@@ -317,8 +352,8 @@ impl DropWheelSession {
             Some(Destination::Shelf)
         } else {
             self.center
-                .and_then(|center| sector_at(mouse, center, DESTINATIONS.len()))
-                .map(|index| DESTINATIONS[index])
+                .and_then(|center| sector_at(mouse, center, self.destinations.len()))
+                .map(|index| self.destinations[index].clone())
         };
         let outcome = match destination {
             _ if !self.dragging => MouseUpOutcome::Ignore,
@@ -344,6 +379,7 @@ impl DropWheelSession {
     pub fn reset(&mut self) {
         *self = Self {
             show_wheel: self.show_wheel,
+            destinations: std::mem::take(&mut self.destinations),
             ..Self::default()
         };
     }
@@ -369,6 +405,7 @@ mod tests {
     /// A session whose wheel has opened level with `y`, and when.
     fn opened(y: f64) -> (DropWheelSession, Point, Instant) {
         let mut session = DropWheelSession::default();
+        session.offer(&[place("待办"), place("文档")]);
         let start = Instant::now();
         let edge = Point::new(1430.0, y);
         session.on_drag(Point::new(700.0, y), start, true, false, SCREEN);
@@ -384,8 +421,19 @@ mod tests {
         (session, center, later)
     }
 
-    fn middle_of(index: usize, center: Point) -> Point {
-        let (start, end) = sector_angles(index, DESTINATIONS.len());
+    fn place(title: &str) -> Arc<Place> {
+        Arc::new(Place {
+            space: "/projects/prj_1".into(),
+            capability_id: format!("{title}.create"),
+            provider_id: title.into(),
+            intake_id: title.into(),
+            title: title.into(),
+            hint: String::new(),
+        })
+    }
+
+    fn middle_of(index: usize, count: usize, center: Point) -> Point {
+        let (start, end) = sector_angles(index, count);
         let angle = ((start + end) / 2.0).to_radians();
         let radius = (INNER_RADIUS + OUTER_RADIUS) / 2.0;
         Point::new(
@@ -495,14 +543,19 @@ mod tests {
 
     #[test]
     fn the_wheel_offers_places_from_the_top_of_the_edge_down_and_never_a_recipe() {
+        let (todo, pages) = (place("待办"), place("文档"));
         assert_eq!(
-            DESTINATIONS,
+            destinations(&[todo.clone(), pages.clone()]),
             [
                 Destination::Shelf,
                 Destination::Assistant,
+                Destination::Plugin(todo.clone()),
+                Destination::Plugin(pages),
                 Destination::More
             ]
         );
+        let many = vec![todo; 9];
+        assert_eq!(destinations(&many).len(), MOST_PLACES + 3);
         for count in 1..=7 {
             let center = Point::new(1440.0, 450.0);
             let mut last = f64::INFINITY;
@@ -618,9 +671,10 @@ mod tests {
 
     #[test]
     fn each_sector_admits_to_its_own_place_once() {
-        for (index, destination) in DESTINATIONS.into_iter().enumerate() {
+        let all = destinations(&[place("待办"), place("文档")]);
+        for (index, destination) in all.iter().cloned().enumerate() {
             let (mut session, center, later) = opened(450.0);
-            let point = middle_of(index, center);
+            let point = middle_of(index, all.len(), center);
             assert_eq!(
                 session.on_drag(point, later, true, false, SCREEN),
                 WheelFrame::Visible {
@@ -638,11 +692,21 @@ mod tests {
             let (mut session, center, _) = opened(450.0);
             session.mark_admitted();
             assert_eq!(
-                session.on_up(middle_of(index, center), false),
+                session.on_up(middle_of(index, all.len(), center), false),
                 MouseUpOutcome::Hide,
                 "the drop AppKit already delivered is not taken twice"
             );
         }
+    }
+
+    #[test]
+    fn a_list_that_arrives_late_waits_for_the_next_time_the_wheel_opens() {
+        let (mut session, center, _) = opened(450.0);
+        session.offer(&[]);
+        assert_eq!(session.destinations().len(), 5, "an open wheel stays");
+        session.on_up(center, false);
+        session.offer(&[]);
+        assert_eq!(session.destinations().len(), 3);
     }
 
     #[test]
@@ -663,7 +727,7 @@ mod tests {
             WheelFrame::Hidden
         );
         assert_eq!(
-            session.on_drag(middle_of(0, center), later, true, false, SCREEN),
+            session.on_drag(middle_of(2, 5, center), later, true, false, SCREEN),
             WheelFrame::Hidden,
             "a closed wheel has no places"
         );

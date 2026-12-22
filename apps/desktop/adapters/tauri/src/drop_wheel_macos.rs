@@ -3,10 +3,11 @@
 
 use crate::drop_wheel::{
     self, sector_at, window_origin, window_size, Area, Destination, DropWheelSession,
-    MouseUpOutcome, PanelBox, Point, WheelFrame, CONCEAL_DURATION, DESTINATIONS, REVEAL_DELAY,
+    MouseUpOutcome, PanelBox, Place, Point, WheelFrame, CONCEAL_DURATION, REVEAL_DELAY,
     REVEAL_FADE,
 };
 use crate::drop_wheel_drawing_macos;
+use crate::hand_over::{self, Handed, Made};
 use crate::native_card_macos::{self, Button, Card};
 use crate::native_language::{text, text_with, wheel_words, words};
 use crate::shelf_http;
@@ -30,7 +31,7 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Position, Rect, Size};
@@ -128,6 +129,7 @@ impl Cargo {
 }
 
 struct WheelIvars {
+    destinations: RefCell<Vec<Destination>>,
     hot: Cell<Option<usize>>,
 }
 
@@ -154,7 +156,13 @@ define_class!(
 
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _dirty: NSRect) {
-            drop_wheel_drawing_macos::draw(self.center(), self.ivars().hot.get(), is_dark());
+            let WheelIvars { destinations, hot } = self.ivars();
+            drop_wheel_drawing_macos::draw(
+                &destinations.borrow(),
+                self.center(),
+                hot.get(),
+                is_dark(),
+            );
         }
 
         #[unsafe(method(draggingEntered:))]
@@ -180,7 +188,9 @@ define_class!(
         #[unsafe(method(performDragOperation:))]
         fn perform_drag(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> Bool {
             let sector = self.sector(drop_point(self, sender));
-            Bool::from(sector.is_some_and(|index| admit_now(DESTINATIONS[index])))
+            let destination =
+                sector.and_then(|index| self.ivars().destinations.borrow().get(index).cloned());
+            Bool::from(destination.is_some_and(admit_now))
         }
 
         #[unsafe(method(draggingEnded:))]
@@ -193,6 +203,7 @@ define_class!(
 impl DropWheelView {
     fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(WheelIvars {
+            destinations: RefCell::new(Vec::new()),
             hot: Cell::new(None),
         });
         let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
@@ -219,7 +230,19 @@ impl DropWheelView {
     }
 
     fn sector(&self, point: Point) -> Option<usize> {
-        sector_at(point, self.center(), DESTINATIONS.len())
+        sector_at(
+            point,
+            self.center(),
+            self.ivars().destinations.borrow().len(),
+        )
+    }
+
+    fn show_destinations(&self, destinations: &[Destination]) {
+        let mut shown = self.ivars().destinations.borrow_mut();
+        if *shown != destinations {
+            *shown = destinations.to_vec();
+            self.setNeedsDisplay(true);
+        }
     }
 
     fn set_hot(&self, hot: Option<usize>) {
@@ -236,6 +259,10 @@ pub fn set_shelf_surface(panel: Option<PanelBox>, language: Option<&str>, theme:
     if let Some(language) = language {
         crate::native_language::note_surface_language(language);
         refresh_labels();
+    }
+    // Have the places of the space it shows at hand before the next drag.
+    if let Some(space) = host().and_then(|host| main_space(&host.app)) {
+        hand_over::prepare(space);
     }
     if let Some(theme) = theme {
         THEME.store(if theme == "dark" { 2 } else { 1 }, Ordering::SeqCst);
@@ -411,7 +438,8 @@ fn on_drag() {
         Err(_) => return,
     };
     session.show_wheel = show_wheel;
-    if !session.is_dragging() && !has_payload {
+    let starting = !session.is_dragging();
+    if starting && !has_payload {
         drop(session);
         if CATCHER.load(Ordering::SeqCst) {
             disarm(host);
@@ -426,8 +454,17 @@ fn on_drag() {
     let Some(area) = area_under(mouse) else {
         return;
     };
+    if let Some(space) = main_space(&host.app) {
+        session.offer(&hand_over::places(&space));
+        if starting {
+            hand_over::refresh(space);
+        }
+    }
     let over_panel = over_shelf_panel(&host.app, mouse);
     let frame = session.on_drag(mouse, now, has_payload, over_panel, area);
+    if matches!(frame, WheelFrame::Visible { .. }) {
+        host.view.show_destinations(session.destinations());
+    }
     drop(session);
     if frame == WheelFrame::Arming {
         schedule_reveal(host.app.clone());
@@ -538,9 +575,18 @@ fn deliver(
     let dropped = staged.is_empty();
     // Without the workbench on screen (it is still starting, or could not) there is no message box: keep the drop.
     let destination = match destination {
-        Destination::Assistant if !workbench_open(app) => Destination::Shelf,
+        Destination::Assistant if main_space(app).is_none() => Destination::Shelf,
         destination => destination,
     };
+    if let (Destination::Plugin(place), true, Some(words)) =
+        (&destination, dropped && !cargo.has_file(), cargo.words())
+    {
+        let made = hand_over::hand_over(place, &Handed::Words(words));
+        let place = place.clone();
+        return on_main(app, move |app| {
+            show_made(app, &place, made, &[], false, None)
+        });
+    }
     if destination == Destination::Assistant && dropped && !cargo.has_file() {
         if let Some(words) = cargo.words() {
             // Words need no copy: they go straight into the message box.
@@ -560,11 +606,19 @@ fn deliver(
         let problem = problem.unwrap_or_default();
         return on_main(app, move |_| show_failure(problem));
     }
-    let flight = from.filter(|_| dropped && destination != Destination::Assistant);
+    let to_shelf = matches!(destination, Destination::Shelf | Destination::More);
+    let flight = from.filter(|_| dropped && to_shelf);
     refresh_shelf(app, &ids, flight.map(|from| (from, cargo.name())));
     match destination {
         Destination::Shelf if !dropped => {}
         Destination::Shelf => on_main(app, move |app| show_kept(app, ids, problem)),
+        Destination::Plugin(place) => {
+            // The file stays on the Shelf, where what was made of it finds it again.
+            let made = hand_over::hand_over(&place, &Handed::Files(&ids));
+            on_main(app, move |app| {
+                show_made(app, &place, made, &ids, dropped, problem)
+            });
+        }
         Destination::Assistant => {
             // The Shelf is how the shell hands a file's bytes to the page. A copy made only for that leaves it again, except a
             // picture dragged as bytes: the Shelf then has the only one there is.
@@ -599,25 +653,95 @@ fn on_main(app: &AppHandle, work: impl FnOnce(&AppHandle) + Send + 'static) {
 /// 「放进了「置物架」」, where the person still is: the main window stays as it was.
 fn show_kept(app: &AppHandle, ids: Vec<String>, problem: Option<String>) {
     let app = app.clone();
+    let undo: Work = Box::new(move || take_back(&app, &ids));
+    show_done(&wheel_words(&Destination::Shelf).0, problem, Some(undo));
+}
+
+type Work = Box<dyn FnOnce() + Send>;
+
+/// 「放进了「…」」 with what did not make it, and 撤销, which runs on a worker.
+fn show_done(place: &str, problem: Option<String>, undo: Option<Work>) {
+    let undo = undo.map(|undo| Button {
+        title: text(words::SHELF_DROP_UNDO).to_string(),
+        press: Box::new(move || {
+            thread::spawn(undo);
+        }),
+    });
     native_card_macos::show(Card {
-        title: text_with(
-            words::SHELF_DROPPED_INTO,
-            &[("place", &wheel_words(Destination::Shelf).0)],
-        ),
+        title: text_with(words::SHELF_DROPPED_INTO, &[("place", place)]),
         body: problem.unwrap_or_default(),
-        buttons: vec![Button {
-            title: text(words::SHELF_DROP_UNDO).to_string(),
-            press: Box::new(move || {
-                thread::spawn(move || take_back(&app, &ids));
-            }),
-        }],
+        buttons: undo.into_iter().collect(),
         passing: true,
     });
 }
 
+/// What became of a drop on a plugin's place. `ids` are the files on the Shelf, `dropped` when this drop put them there. What was not
+/// made says why, and its file is on the Shelf.
+fn show_made(
+    app: &AppHandle,
+    place: &Arc<Place>,
+    made: Result<Vec<Made>, String>,
+    ids: &[String],
+    dropped: bool,
+    problem: Option<String>,
+) {
+    let mut problems: Vec<String> = problem.into_iter().collect();
+    let (mut done, mut undoable) = (0, Vec::new());
+    match made {
+        Err(error) => problems.push(error),
+        Ok(made) => {
+            for (index, one) in made.into_iter().enumerate() {
+                match one {
+                    Made::Done(token) => {
+                        done += 1;
+                        let copy = ids.get(index).filter(|_| dropped).cloned();
+                        undoable.extend(token.map(|token| (token, copy)));
+                    }
+                    Made::Refused(reason) => problems.push(reason),
+                }
+            }
+        }
+    }
+    problems.dedup();
+    let problem = (!problems.is_empty()).then(|| problems.join("\n"));
+    if done == 0 {
+        let title = if ids.is_empty() {
+            text(words::SHELF_DROP_FAILED).to_string()
+        } else {
+            text_with(words::SHELF_DROP_LEFT_ON_SHELF, &[("place", &place.title)])
+        };
+        return show_problem(title, problem.unwrap_or_default());
+    }
+    let (app, title) = (app.clone(), place.title.clone());
+    let place = place.clone();
+    let undo =
+        (!undoable.is_empty()).then(|| Box::new(move || undo_made(&app, &place, undoable)) as Work);
+    show_done(&title, problem, undo);
+}
+
+/// Takes back what was made, and then the copy of its file this drop put on the Shelf. What cannot be taken back keeps its file.
+fn undo_made(app: &AppHandle, place: &Place, made: Vec<(String, Option<String>)>) {
+    let mut failed = None;
+    for (token, copy) in made {
+        let undone = hand_over::take_back(place, &token)
+            .and_then(|()| copy.map_or(Ok(()), |id| shelf_http::delete_item(&id)));
+        if let Err(problem) = undone {
+            failed = Some(problem);
+        }
+    }
+    refresh_shelf(app, &[], None);
+    if let Some(problem) = failed {
+        on_main(app, move |_| show_failure(problem));
+    }
+}
+
 fn show_failure(problem: String) {
+    show_problem(text(words::SHELF_DROP_FAILED).to_string(), problem);
+}
+
+fn show_problem(title: String, problem: String) {
     native_card_macos::show(Card {
-        title: text(words::SHELF_DROP_FAILED).to_string(),
+        title,
         body: problem,
         buttons: Vec::new(),
         passing: true,
@@ -638,10 +762,10 @@ fn take_back(app: &AppHandle, ids: &[String]) {
     }
 }
 
-fn workbench_open(app: &AppHandle) -> bool {
-    app.get_webview_window("main")
-        .and_then(|window| window.url().ok())
-        .is_some_and(|url| crate::host_port::is_host_url(&url))
+/// The space the main window shows; none while it is not the workbench.
+fn main_space(app: &AppHandle) -> Option<String> {
+    let url = app.get_webview_window("main")?.url().ok()?;
+    crate::host_port::is_host_url(&url).then(|| hand_over::space_of(&url))
 }
 
 /// Opens Molis with the drop in the message box. Nothing is sent: the person says what to do with it.

@@ -2,8 +2,7 @@
 //! there does. The colours are the default skin's.
 
 use crate::drop_wheel::{
-    sector_angles, Destination, Point, CAPTION_GAP, CAPTION_WIDTH, DESTINATIONS, INNER_RADIUS,
-    OUTER_RADIUS,
+    sector_angles, Destination, Point, CAPTION_GAP, CAPTION_WIDTH, INNER_RADIUS, OUTER_RADIUS,
 };
 use crate::native_language::{tones, wheel_words, Tones};
 use objc2::rc::Retained;
@@ -17,13 +16,15 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSAttributedString, NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
+const TWO_LINES: f64 = 34.0;
+
 fn color(hex: u32) -> Retained<NSColor> {
     let channel = |shift: u32| f64::from((hex >> shift) & 0xff) / 255.0;
     NSColor::colorWithSRGBRed_green_blue_alpha(channel(16), channel(8), channel(0), 1.0)
 }
 
-fn sector_path(index: usize, center: Point) -> Retained<NSBezierPath> {
-    let (start, end) = sector_angles(index, DESTINATIONS.len());
+fn sector_path(index: usize, count: usize, center: Point) -> Retained<NSBezierPath> {
+    let (start, end) = sector_angles(index, count);
     let center = NSPoint::new(center.x, center.y);
     let path = NSBezierPath::bezierPath();
     for (radius, from, to, clockwise) in [
@@ -39,18 +40,19 @@ fn sector_path(index: usize, center: Point) -> Retained<NSBezierPath> {
 }
 
 /// Draws the ring into the current graphics context, and beside it what the pointed-at place would do.
-pub(crate) fn draw(center: Point, hot: Option<usize>, dark: bool) {
+pub(crate) fn draw(destinations: &[Destination], center: Point, hot: Option<usize>, dark: bool) {
+    let count = destinations.len();
     let tones = tones(dark);
     let (paper, ink) = (color(tones.paper), color(tones.ink));
-    for (index, destination) in DESTINATIONS.into_iter().enumerate() {
+    for (index, destination) in destinations.iter().enumerate() {
         let (fill, words) = if hot == Some(index) {
             (&ink, &paper)
         } else {
             (&paper, &ink)
         };
         fill.setFill();
-        sector_path(index, center).fill();
-        let (start, end) = sector_angles(index, DESTINATIONS.len());
+        sector_path(index, count, center).fill();
+        let (start, end) = sector_angles(index, count);
         let angle = ((start + end) / 2.0).to_radians();
         let middle = (INNER_RADIUS + OUTER_RADIUS) / 2.0;
         let label = styled(
@@ -60,22 +62,29 @@ pub(crate) fn draw(center: Point, hot: Option<usize>, dark: bool) {
             NSTextAlignment::Center,
         );
         let width = OUTER_RADIUS - INNER_RADIUS - 14.0;
-        let height = height_within(&label, width);
-        label.drawInRect(NSRect::new(
+        // A plugin's name is its own: two lines of it fit a sector, and the caption has it whole.
+        let height = height_within(&label, width).min(TWO_LINES);
+        let place = NSRect::new(
             NSPoint::new(
                 center.x + middle * angle.cos() - width / 2.0,
                 center.y + middle * angle.sin() - height / 2.0,
             ),
             NSSize::new(width, height),
-        ));
+        );
+        label.drawWithRect_options_context(
+            place,
+            NSStringDrawingOptions::UsesLineFragmentOrigin
+                | NSStringDrawingOptions::TruncatesLastVisibleLine,
+            None,
+        );
     }
-    if let Some(index) = hot {
-        draw_caption(DESTINATIONS[index], center, tones);
+    if let Some(destination) = hot.and_then(|index| destinations.get(index)) {
+        draw_caption(destination, center, tones);
     }
 }
 
 /// What letting go would do, beside the ring: the place, then one sentence.
-fn draw_caption(destination: Destination, center: Point, tones: &Tones) {
+fn draw_caption(destination: &Destination, center: Point, tones: &Tones) {
     const PAD: f64 = 12.0;
     let (name, hint) = wheel_words(destination);
     let name = styled(

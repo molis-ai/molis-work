@@ -12,6 +12,8 @@ mod drop_wheel_drawing_macos;
 #[cfg(target_os = "macos")]
 mod drop_wheel_macos;
 mod external_links;
+#[cfg(target_os = "macos")]
+mod hand_over;
 mod host_log;
 mod host_port;
 mod loopback_http;

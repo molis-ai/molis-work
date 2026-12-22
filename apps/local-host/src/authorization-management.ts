@@ -395,7 +395,8 @@ function commandAuthorization(grant: PermissionGrantRecord, uses?: ReadonlyMap<s
   const cmd = typeof grant.coverage?.command === "string" ? grant.coverage.command : undefined;
   const args = Array.isArray(grant.coverage?.args) ? grant.coverage.args.map(String) : [];
   const cwd = typeof grant.coverage?.cwd === "string" ? grant.coverage.cwd : ".";
-  const title = cmd ? [cmd, ...args].join(" ")
+  // A rule that lets its file change is named by what it covers (`node --test tests/*.test.js`), not by the file it was made from.
+  const title = cmd && !grant.coverage?.file ? [cmd, ...args].join(" ")
     : grant.subjectLabel && "literal" in grant.subjectLabel && typeof grant.subjectLabel.literal === "string" ? grant.subjectLabel.literal
       : grant.capability;
   return {

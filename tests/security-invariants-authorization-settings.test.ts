@@ -337,7 +337,14 @@ test("105-1: only the person switches a space's command tier; the read shows the
   t.after(service.onRevoked(event => { if (event.capability === permissionCapability.workspaceAuto) revoked.push(event); }));
 
   for (const space of [project.project_id, PERSONAL_SPACE_PROJECT_ID]) {
-    assert.deepEqual(await read(space), { partition_id: space, exists: true, tier: "cautious", set_at: null, sandbox: reported, unsandboxed: { allowed: false, set_at: null, offered: !reported && process.platform !== "win32" } });
+    const shown = { partition_id: space, exists: true, set_at: null, sandbox: reported, unsandboxed: { allowed: false, set_at: null, offered: !reported && process.platform !== "win32" } };
+    // Efficient until the person chooses (user 2026-12-21), with nothing stored for it.
+    assert.deepEqual(await read(space), { ...shown, tier: "workspace-auto" });
+    const byDefault = service.check(command(space));
+    assert.ok(byDefault.verdict === "allow" && byDefault.via === "tier_default" && byDefault.grantId === undefined, JSON.stringify(byDefault));
+    await change(space, "cautious");
+    revoked.length = 0;
+    assert.deepEqual(await read(space), { ...shown, tier: "cautious" });
     assert.equal(service.check(command(space)).verdict, "prompt", "a cautious space asks before a command");
 
     // No one but the person: not an Agent, an outside client, a plugin or a call that did not come through the page's door, and not

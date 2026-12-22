@@ -116,7 +116,7 @@ function fixture() {
     createMany,
     async withControl(control, work) { await control.beforeEffect(); control.assertCurrent(); return work(); },
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["project"] }), decisions: store });
   let answers = 0;
   const admit = (review: AgentReviewRequest, available?: () => Promise<() => boolean>, assertApprovalCurrent?: () => void) => {
     queue.request(review);
@@ -162,7 +162,7 @@ test("one guarded SDK transaction releases independent answers and never repeats
   const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node")) as { createNodeHost(options: { storageRoot: string }): NodeHost };
   const host = createNodeHost({ storageRoot: join(root, "sdk") }), effects = prologueEffects(host);
   const store = createPrologueReviewDecisions(effects, "molis.review.decisions");
-  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["project"] }), decisions: store });
   const transactions: string[][] = [], answers: string[] = [];
   const guarded = effects.host.storage.commitGuarded!.bind(effects.host.storage);
   effects.host.storage.commitGuarded = async (entries, check) => {
@@ -228,7 +228,7 @@ test("a stale selection returns only that row and does not strand the other owne
 });
 
 test("a single decision racing a batch claims once and only the other keys retry after a CAS conflict", async t => {
-  const f = fixture(), other = new AgentReviewQueue({ permissions: testPermissionService(), decisions: f.store });
+  const f = fixture(), other = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["project"] }), decisions: f.store });
   const a = request("A", "pwd", "round"), b = request("B", "pwd", "round"), c = request("C", "pwd", "round"), entered = gate(), resume = gate();
   t.after(() => { resume.release(); f.queue.close(); other.close(); });
   for (const review of [a, b, c]) f.admit(review);
@@ -252,7 +252,7 @@ test("two queues submitting identical choices with the same key and clock cannot
   const f = fixture(), a = request("A", "pwd", "round"), b = request("B", "pwd", "round"), recorded = gate(), release = gate();
   let deliveries = 0;
   const open = () => {
-    const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: f.store, now: () => new Date(0) });
+    const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["project"] }), decisions: f.store, now: () => new Date(0) });
     for (const review of [a, b]) {
       queue.request(review);
       queue.registerDecisionHandler(review.review_id, async (_input, commit) => { const receipt = await commit(); deliveries++; return receipt; });
@@ -337,7 +337,7 @@ test("APR-07: a stale displayed version cannot write a decision or answer an own
 });
 
 test("APR-14/16: the owner projects the committed decision and its original version, even after restoration", async t => {
-  const f = fixture(), reopened = new AgentReviewQueue({ permissions: testPermissionService(), decisions: f.store });
+  const f = fixture(), reopened = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["project"] }), decisions: f.store });
   t.after(() => { f.queue.close(); reopened.close(); });
   const r = request("fixed-review"); f.admit(r);
   assert.equal((await f.queue.readMany([r.review_id]))[0]?.decision, undefined);
@@ -401,7 +401,7 @@ test("APR-07/12: uncertain save blocks both choices; later read restores only th
 });
 
 test("APR-07/12: two queues racing the same CAS produce one source and one answer", async t => {
-  const f = fixture(), other = new AgentReviewQueue({ permissions: testPermissionService(), decisions: f.store }); t.after(() => { f.queue.close(); other.close(); });
+  const f = fixture(), other = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["project"] }), decisions: f.store }); t.after(() => { f.queue.close(); other.close(); });
   const r = request("r"); f.admit(r); other.request(r); let otherAnswers = 0;
   other.registerDecisionHandler(r.review_id, async (_decision, commit) => { await commit(); otherAnswers++; return other.receipt(r.review_id)!; });
   const results = await Promise.allSettled([f.queue.respond(input(r, "first")), other.respond(input(r, "second"))]);

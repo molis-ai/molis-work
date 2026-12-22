@@ -58,7 +58,7 @@ test("APR-08: fixed SDK action reviews follow the action's current allow and ign
     return response(tool.name, { text: "fixed proposal" });
   });
   const prompts = homePrompts(home);
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts, reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board", "p", "project"] }) }), host = new AgentHost({ prompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.review.action-generation", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -137,7 +137,7 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
       assert.equal(tool.input_schema.type, "object"); assert.equal(tool.input_schema.properties.input.type, "array"); return response(tool.name, { input: [] }); }
     return response();
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board", "p", "project"] }) }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "0c2219f9-e946-44cc-b2bf-6b2810f4e6d0", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await make(); host.register(adapter);
@@ -256,9 +256,9 @@ test("C-09 real SDK keeps callers separate and stops a read round while its orig
     if (nextCall) { const key = nextCall; nextCall = null; return response(body.tools.find((tool: any) => tool.description.includes("Read using the original caller")).name, { key }); }
     return response();
   });
-  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "50355048-2099-4074-ae27-5a8f3c6d539c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService({ cautious: ["board", "p", "project"] }), boardPermission: sameProjectBoards, app: { appId: "50355048-2099-4074-ae27-5a8f3c6d539c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
-  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: ["board", "p", "project"] }) }); host.register(adapter);
   const owner = { project_id: "p", plugin_id: "caller", install_id: "i", actor_id: "user" }, directory = { canonical_path: home, realpath_verified: true };
   const authority = async (actor: string): Promise<AgentStartAuthority> => {
     const caller = { actor_id: actor, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: "p", permissions: [] };
@@ -295,7 +295,7 @@ test("C-09 real SDK keeps callers separate and stops a read round while its orig
 });
 
 test("APR-08/C-08 a stopped fixed write keeps its original SDK receipt unknown after an unverified late failure", async t => {
-  const root = await mkdtemp(join(tmpdir(), "fixed-action-receipt-")), queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const root = await mkdtemp(join(tmpdir(), "fixed-action-receipt-")), queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board", "p", "project"] }) });
   const view: ActionView = { capability_id: "notes.save", operation: "command",
     provider: { kind: "plugin", provider_id: "notes", title: "Notes" }, availability: { available: true },
     action: { kind: "operation", title: "Write one note", description: "Write one reviewed note", effect: "local_write",
@@ -548,7 +548,7 @@ test("SKL-11: a real SDK run and its reopened session keep both skill identities
     if (sent.length === 1) return response(payload.tools.find((item: { description: string }) => item.description.includes(tool.capability_id)).name, { refs });
     return response();
   });
-  const permissions = testPermissionService();
+  const permissions = testPermissionService({ cautious: ["board", "p", "project"] });
   const make = () => createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards, storageRoot: join(home, "runtime"),
     app: { appId: "io.molis.catalog.pages", appVersion: "1.0.0" }, budgets: { ...DEFAULT_ASSISTANT_BUDGETS, observationBytes: 400 },
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),

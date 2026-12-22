@@ -25,7 +25,7 @@ test("a round the runtime refuses while packing its context leaves the session u
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
   let window: number | undefined = 64;
-  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.refusal-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService({ cautious: ["parked", "project", "test"] }), boardPermission: sameProjectBoards, app: { appId: "io.molis.refusal-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", ...(window ? { context_tokens: window } : {}) }),
     resolveCredential: () => "test-only" });
   let adapter = await make();
@@ -81,7 +81,7 @@ test("BL-1002: existing history can require paging a second instruction before t
     }
     return cogniaModelResponse("Done.");
   });
-  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService({ cautious: ["parked", "project", "test"] }), boardPermission: sameProjectBoards,
     app: { appId: "io.molis.role-repack", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture", context_tokens: 16_384 }),
     resolveCredential: () => "test-only" });
@@ -124,7 +124,7 @@ test("AC-07 AC-11 a round parked on its question at shutdown comes back with tha
   const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => (bodies.push(await new Request(input, init).text()), ++requests === 1)
     ? cogniaScriptedResponse({ name: "ask-user", input: { why: "确认安排", questions: [{ id: "when", prompt: "什么时候开会", options: [{ label: "今天" }, { label: "明天" }] }] } })
     : cogniaModelResponse("好的。"));
-  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.parked-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), questionTypes: ["choice"], reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
+  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService({ cautious: ["parked", "project", "test"] }), boardPermission: sameProjectBoards, app: { appId: "io.molis.parked-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), questionTypes: ["choice"], reviewQueue: new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["parked", "project", "test"] }) }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   let adapter = await make();
@@ -179,7 +179,7 @@ test("RCPT-363, 3e-0: the same session gets file and command tools only in the r
     offered.push(body.tools.map((tool: { name: string }) => tool.name));
     return cogniaModelResponse("Done.");
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["parked", "project", "test"] }) });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "io.molis.round-tools-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),

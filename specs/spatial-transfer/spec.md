@@ -103,7 +103,7 @@
 | **T-28** | **`⌘/Ctrl`+点击或中键后台新开标签（`openBehind`）** | 列表中被点击的条目行 / 卡片 | 顶栏页签条新生成的标签耳标（超宽折叠时飞入 `全部标签 N`） | 平台自动 | `host.openBehind`（用户 D-4 拍板默认纳入） |
 | **T-29** | **在旁边分屏打开（`openBeside`）**（`character-run-open` 已随决定 84 R-10 退役） | 源条目卡片 | 新展开的相邻分屏纸页顶区 | 平台自动（`openBeside` 留在 `128-2`；旧角色直启事件已退役） | `host.openBeside` |
 | **T-30** | **从市场 / 创作台安装或启用插件** | 市场卡片 / 安装单卡片 | 顶栏 `＋` 起始页（仅声明 `side` 视图的插件指向侧栏开关） | 平台自动 | `host.packageInstall` / `molis-work:plugins-changed` |
-| **T-31** | **上下文带入个人助理工作终端 / 插件内自定义跨区收纳**（如看板跨列、插件内收藏夹） | 源对象卡片 / 选区 | 助理工作终端面板顶区（对齐[决定 77](../post-anticorruption-roadmap/reference/decisions.md#decision-77) [`117-10`](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-10)）/ 插件通过 `registerAnchor` 注册的自定义落点 | SDK 显式（`registerAnchor` 留在 `128-2`；统一终端落点归 [`117-10`](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-10)，决定 84 R-10） | `117-10` 统一终端 / `host.transfer` |
+| **T-31** | ~~上下文带入个人助理工作终端~~ / **插件内自定义跨区收纳**（如看板跨列、插件内收藏夹） | 源对象卡片 / 选区 | 插件通过 `registerAnchor` 注册的自定义落点 | SDK 显式（`registerAnchor` 留在 `128-2`；终端部分不做，[决定 111](../post-anticorruption-roadmap/reference/decisions.md#decision-111)） | `host.transfer` |
 
 ### 明确「不触发」的 4 条克制边界
 

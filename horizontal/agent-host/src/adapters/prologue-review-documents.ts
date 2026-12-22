@@ -20,6 +20,7 @@ import { writeCheckKey } from "./prologue-write-checks.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
 import { reviewNotice } from "../review-helpers.js";
+import { commandFile } from "../command-rules.js";
 import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-refusals.js";
 import { commandPermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
 import { reversibleAppAction } from "./prologue-surfaces.js";
@@ -131,11 +132,16 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
     const work = run?.work, directories = attempt?.frozen.directories, directory = attempt?.frozen.directory?.canonical_path;
     const ordinary = typeof review.operationKey === "string" && /^(?:run|start)-command:[1-9][0-9]*$/.test(review.operationKey);
     // What a decision on this command allows comes from the plan the runtime published, as published (105-1a).
-    if (permit && index) permit(commandPermission(index.owner, { executable: review.executable, argv: review.argv, cwd: review.cwd,
-      envAllowlist: review.envAllowlist, timeoutMs: review.timeoutMs, escalate: review.escalate, ...(review.grants !== undefined ? { grants: review.grants } : {}),
-      background: review.background === true, outlivesRun: review.outlivesRun === true, workspacePath: directory },
+    const plan = { executable: review.executable, argv: review.argv, cwd: review.cwd, envAllowlist: review.envAllowlist,
+      background: review.background === true, outlivesRun: review.outlivesRun === true, ...(directory ? { workspacePath: directory } : {}) };
+    // A person's own checker names the file it checks each time; nothing about it is offered as a rule for other files.
+    const permission = permit && index ? commandPermission(index.owner, { ...plan, timeoutMs: review.timeoutMs, escalate: review.escalate,
+      ...(review.grants !== undefined ? { grants: review.grants } : {}) },
     // No lasting allow is offered for a command that runs without a working sandbox: none would ever answer it (D-28).
-    Boolean(directory && attempt?.frozen.directory?.realpath_verified && run?.stop && run.usePolicy && !run.workSelection && deps.runtime.capabilities.sandbox === "present")));
+    Boolean(directory && attempt?.frozen.directory?.realpath_verified && run?.stop && run.usePolicy && !run.workSelection && deps.runtime.capabilities.sandbox === "present"),
+    check ? undefined : await commandFile(plan)) : undefined;
+    if (permission) permit!(permission);
+    const sameFiles = permission?.files?.[0]?.slot;
     // An exact command kept for this Work answers later ones by itself, so it is offered only inside a working sandbox (D-28).
     if (hold && index && !index.parent_run && work && run?.useExact && directories && directory && !grants && review.escalate === false
       && !check && ordinary && deps.runtime.capabilities.sandbox === "present") {
@@ -152,6 +158,7 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
     return { kind: "command", ...(directory ? { workspace_path: directory } : {}), command: review.executable, args: review.argv, cwd: review.cwd,
       timeout_ms: review.timeoutMs, env_allowlist: review.envAllowlist, escalate: review.escalate, ...(grants ? { grants } : {}),
       ...(review.background === true ? { background: true, outlives_run: review.outlivesRun === true } : {}),
+      ...(sameFiles ? { same_files: sameFiles } : {}),
       ...(check ? { after_write_check: { checker_id: check.checker_id, display_name: check.display_name, version: check.version } } : {}) };
   }
   if (review.kind !== "workspace-patch" || review.version !== 1 || typeof review.path !== "string"
@@ -170,10 +177,10 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
         ? "workbench.assistant-review.overlap-running" : "workbench.assistant-review.overlap-waiting", { title: conversation.title })]);
     } catch { /* the card still shows the change itself */ }
   }
-  // A write into the round's own folder (a conversation's main round; a subtask writes into its own workspace and is asked) carries that
-  // folder as its permission: a folder that was read-write when the round started answers the write while it stays so (spec §5.9 item 38).
+  // A write into the round's own folder, or a sub-task's into the workspace it was given (user 2026-12-21), carries that folder as its
+  // permission: a folder that was read-write when the round started answers the write while it stays so (spec §5.9 item 38).
   const run = pending.origin?.run ? deps.state.activeRuns.get(pending.origin.run) : undefined, directories = attempt?.frozen.directories;
-  if (permit && index && !index.parent_run && directories) {
+  if (permit && index && directories) {
     // A worktree is a checkout of the default working directory, which is always read-write. A project instruction file keeps its card
     // (user 2026-12-15): later rounds read it as instructions, so what goes into it is the person's to see first. One-way tightening on the
     // runtime's own list of those names (decision 90).
@@ -250,7 +257,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       // A command's one automatic answer: the person's lasting allow of this exact plan, or the efficient workspace tier while the
       // Host reports a working system sandbox (`runtime.capabilities`), which bounds what the command can write and reach. A write into the
       // round's own folder is answered by that folder's 「可读写」 switch (spec §5.9 item 38).
-      const rule = permission?.lasting || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
+      const rule = permission?.lasting || permission?.download || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
       const automatic = !facts && action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent }
         || rule && { ...rule, activate: rule.assertCurrent }
         // Never an exact command without a working sandbox, even one kept for this Work before the sandbox went (D-28).

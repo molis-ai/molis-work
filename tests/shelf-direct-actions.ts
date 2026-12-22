@@ -2,6 +2,7 @@ import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync
 import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
+import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionDefinition, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesClient, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SHELF_PREFERENCE_FIELDS, type ShelfAiPorts, type ShelfDeviceSettings, type ShelfMaterialPorts, type ShelfSettingsPatch } from "@molis-ai/molis-work-module-shelf/contract";
@@ -38,6 +39,7 @@ export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
         return stat.isFile() ? { kind: "file", byte_length: stat.size } : { kind: "directory" };
       },
       read(relative) { const file = at(relative, "file"); return existsSync(file) ? readFileSync(file) : null; },
+      open(relative) { const file = at(relative, "file"); return existsSync(file) ? blobFromBytes(readFileSync(file)) : null; },
       list(relative) {
         const directory = at(relative, "directory");
         return existsSync(directory) ? readdirSync(directory).sort()
@@ -70,7 +72,7 @@ export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
   };
   const reader = files(() => true);
   return Object.freeze<PluginOwnerFilesClient>({
-    rootPath: () => root, stat: reader.stat, read: reader.read, list: reader.list,
+    rootPath: () => root, stat: reader.stat, read: reader.read, open: reader.open, list: reader.list,
     // As the Runtime client's: the callback may be async, and its writer ends when it settles.
     async write<Result>(run: (files: PluginOwnerFilesWriter) => Result | PromiseLike<Result>): Promise<Result> {
       let open = true;

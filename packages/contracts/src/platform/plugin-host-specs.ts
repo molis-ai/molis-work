@@ -363,7 +363,10 @@ export interface PluginOriginalRangeContent {
 export interface PluginMaterialsClient {
   /** Passive P7 discovery in this activation's partition, under the same grant as the other reader queries. */
   extractors?(file?: MaterialExtractorQuery): readonly MaterialExtractorEntry[];
-  /** Present for materials:read. Reads already-authorized bytes, never an arbitrary filesystem path. */
+  /**
+   * Present for materials:read. Reads the text of one file through a handle the caller may already read (`MaterialSource`): a fixed version's
+   * `BlobHandle` or an own file's `ownerFiles.open` as they are, never a filesystem path.
+   */
   extract?(source: MaterialSource, request?: PluginMaterialRequest): Promise<MaterialExtraction>;
   /**
    * Present for materials:read. Reads a batch of documents (Markdown, HTML, text, CSV, DOCX, or a ZIP of those) in their transport form;

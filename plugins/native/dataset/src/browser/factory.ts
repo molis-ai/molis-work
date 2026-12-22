@@ -4,6 +4,7 @@ import { installEditor } from "./editor.js";
 import { installEvents } from "./events.js";
 import { installList } from "./list.js";
 import { createPage, installStatus, uiText } from "./page.js";
+import { installRows } from "./rows.js";
 import { installTable } from "./table.js";
 import type { DatasetHost } from "./types.js";
 
@@ -53,7 +54,13 @@ function mountDatasetWorkbench(root: HTMLElement): void {
           <textarea class="mw-input dataset-description" rows="1" data-fit data-dataset-description autocomplete="off" aria-label="${uiText("dataset.field.description")}" placeholder="${uiText("dataset.field.description-placeholder")}"></textarea>
         </div>
         <div class="dataset-toolbar" data-dataset-toolbar hidden>
+          <div class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("dataset.view.aria")}" data-dataset-views>
+            <button class="mw-toggle" type="button" aria-pressed="false" data-dataset-view="groups">${uiText("dataset.group.view")}</button>
+            <button class="mw-toggle" type="button" aria-pressed="true" data-dataset-view="rows">${uiText("dataset.row.view")}</button>
+          </div>
+          <select class="mw-select dataset-group-by" data-dataset-group-by aria-label="${uiText("dataset.group.choose")}" hidden></select>
           <label class="mw-input-group dataset-filter">${icon("search")}<input class="mw-input" type="search" data-dataset-filter autocomplete="off" placeholder="${uiText("dataset.filter.placeholder")}" aria-label="${uiText("dataset.filter.placeholder")}"></label>
+          <button class="mw-btn mw-btn--secondary dataset-append" type="button" data-dataset-add-row>${icon("plus")}<span>${uiText("dataset.row.append")}</span></button>
         </div>
         <div class="dataset-table-wrap" data-dataset-kept data-draft-kept>
           <div class="dataset-starter" data-dataset-table-empty hidden>
@@ -71,7 +78,17 @@ function mountDatasetWorkbench(root: HTMLElement): void {
           </div>
           <p class="dataset-table-empty" data-dataset-filter-empty hidden>${uiText("dataset.filter.empty")}</p>
           <table class="mw-table" data-dataset-table hidden></table>
+          <div class="dataset-rows-empty" data-dataset-rows-empty hidden>
+            <p>${uiText("dataset.row.none")}</p>
+            <button class="mw-btn mw-btn--secondary" type="button" data-dataset-add-row>${icon("plus")}<span>${uiText("dataset.row.first")}</span></button>
+          </div>
+          <table class="mw-table dataset-groups" data-dataset-groups hidden></table>
         </div>
+        <nav class="dataset-pager" data-dataset-pager aria-label="${uiText("dataset.pager.aria")}" hidden>
+          <span data-dataset-range></span>
+          <button class="mw-btn mw-btn--secondary" type="button" data-dataset-previous>${uiText("dataset.pager.previous")}</button>
+          <button class="mw-btn mw-btn--secondary" type="button" data-dataset-next>${uiText("dataset.pager.next")}</button>
+        </nav>
         <div class="dataset-tools">
           <details class="dataset-assist">
             <summary>${icon("chevron-down")}<span>${uiText("dataset.ai.summary")}</span></summary>
@@ -123,6 +140,7 @@ export default function mountDataset(host: DatasetHost): void {
   const page = createPage(host, scope, bench);
   installStatus(page);
   installTable(page);
+  installRows(page);
   installList(page);
   installEditor(page);
   installCommands(page);

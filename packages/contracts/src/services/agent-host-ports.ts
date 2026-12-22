@@ -156,6 +156,10 @@ export interface AgentSubagentBudgetView {
 }
 
 export interface AgentSubagentView {
+  /** The real child exists, but no execution slot has been granted yet. */
+  queued?: true;
+  /** Recovery could not admit this exact unopened reservation. The person can still cancel it. */
+  queue_unconfirmed?: true;
   child_run?: AgentRunRef;
   activity?: AgentToolActivity[];
   usage?: AgentRunUsage;
@@ -215,6 +219,8 @@ export type AgentSubagentRequestResult =
   | { state: "unknown" };
 
 export interface AgentSubagentControl {
+  /** Verified live origin for a factual answer. Never taken from a command body. */
+  fromParent?: import("./agent-host-runtime.js").AgentParentAnswer;
   actor_id: string;
   /** Verified by the protected user entry, never inferred from a model-supplied DTO. */
   original_text?: string;
@@ -227,11 +233,21 @@ export interface AgentSubagentsCapability {
   list(run: AgentRunRef): Promise<AgentSubagentView[]>;
   /** Children in the supplied parent order. Only parents with children need a full Run read. */
   listForRuns?(parents: readonly AgentRunRef[]): Promise<AgentSubagentView[]>;
+  /** Host-only witness, scoped to the original parent and child. */
+  admission?(parent: AgentRunRef, child: AgentRunRef): Promise<string | undefined>;
+  /** Live or parked children under one session. The owner checks the original question and its scope. */
+  questionCandidates?(parent: string): readonly { parent_run: AgentRunRef; subagent_id: string }[];
+  /** Only registrations that demonstrably never crossed the SDK start barrier, scoped to the supplied parents. */
+  queuedParents?(owner: import("./agent-host-start.js").AgentSessionOwner): Promise<ReadonlySet<string>>;
+  queueCandidates?(parents: ReadonlySet<string>): readonly { parent_run: AgentRunRef; child_run: AgentRunRef; subagent_id: string; accepted_at: number; reservation: string }[];
+  /** A rejected recovery changes only the projection of that exact unopened attempt. */
+  queueUnconfirmed?(parent: AgentRunRef, id: string, attempt: AgentRunRef): void;
+  resumeQueued?(parent: AgentRunRef, id: string, attempt: AgentRunRef, control: AgentSubagentControl): Promise<AgentRunRef>;
   /** Trusted Host lookup of settled attempt candidates for the caller's parent Sessions. Confirm each with the original Run view. */
   resultCandidates?(parentSessionIds: ReadonlySet<string>): readonly { parent_run: AgentRunRef; subagent_id: string; attempt_run_id: string }[];
   conversation?(run: AgentRunRef, subagentId: string): Promise<AgentSubagentConversation>;
   /** Trusted synchronous effect fence against the original child attempt and retained ancestor authority. */
-  assertCurrent?(run: AgentRunRef, subagentId: string, childRun: AgentRunRef): void;
+  assertCurrent?(run: AgentRunRef, subagentId: string, childRun: AgentRunRef, answered?: { pending_id: string; revision: number; by: string }): void;
   /** Ephemeral invalidation only; subscribe before reading original facts.
    * A delta only changes the open child's content, not the list of children. */
   subscribe?(run: AgentRunRef, changed: (kind?: "delta") => void): Promise<() => void>;

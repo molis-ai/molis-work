@@ -29,7 +29,7 @@ import {
 } from "./marshal.js";
 import { Peer } from "./peer.js";
 
-/** Maps frozen worker-side transaction / row handle objects back to their opaque Host-issued tokens without adding enumerable keys. */
+/** Maps frozen worker-side transaction, route control and file handle objects back to their opaque Host-issued tokens without adding enumerable keys. */
 const handleTokens = new WeakMap<object, string>();
 sendHandlesAs(value => handleTokens.get(value));
 
@@ -99,16 +99,17 @@ function adaptDatabase(bridge: ExtensionHostDatabaseBridge) {
   });
 }
 
-function adaptRouteControl(bridged: Record<string, unknown>) {
+/** An object the plugin uses by its members and hands back to the Host as itself (a route's control, a file's handle). */
+function adaptHandle(bridged: Record<string, unknown>) {
   const { token, ...members } = bridged;
-  const control = Object.freeze(members);
-  if (typeof token === "string") handleTokens.set(control, token);
-  return control;
+  const handle = Object.freeze(members);
+  if (typeof token === "string") handleTokens.set(handle, token);
+  return handle;
 }
 
 function adaptFromHost(tag: string, bridged: Record<string, unknown>): unknown {
   if (tag === "database") return adaptDatabase(bridged as ExtensionHostDatabaseBridge);
-  if (tag === "route_control") return adaptRouteControl(bridged);
+  if (tag === "route_control" || tag === "blob") return adaptHandle(bridged);
   throw new Error(`The ExtensionHost does not know the bridged service ${tag}`);
 }
 

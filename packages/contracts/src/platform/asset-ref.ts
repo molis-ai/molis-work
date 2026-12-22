@@ -53,12 +53,20 @@ export interface AssetBlobInfo {
 }
 
 /**
+ * Bytes read on demand: how many there are, and the bytes in order each time they are asked for. What reads one takes any of them alike:
+ * an asset's `BlobHandle`, a plugin's own file (`services.ownerFiles.open`), or bytes already in memory (the SDK's `blobFromBytes`).
+ */
+export interface BlobSource {
+  readonly info: { readonly size: number };
+  stream(): AsyncIterable<Uint8Array>;
+}
+
+/**
  * An asset's bytes as the platform hands them out after checking who reads: for one call, and never the file's path. `stream` gives them in
  * order and fails at the end when they are not the bytes that were kept (`sha256`); `bytes` is the same read gathered, for content that is
  * small by nature. Either stops when the call is cancelled or the right to read is taken back (C-09).
  */
-export interface BlobHandle {
+export interface BlobHandle extends BlobSource {
   readonly info: AssetBlobInfo;
-  stream(): AsyncIterable<Uint8Array>;
   bytes(): Promise<Uint8Array>;
 }

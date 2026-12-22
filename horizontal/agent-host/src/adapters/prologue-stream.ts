@@ -1,3 +1,4 @@
+import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { answeredWords } from "./prologue-questions.js";
 import { roundMaterialReads, applyMemoryContext, applyMemoryRecalled, askedOf, closeAwaitingApproval, closeInterruptedPrologueStream, closeReasoning, closeSleep, closeStreaming, closeStreamingText, failureOf, noteSkill, rememberOffer, replaceActivity, runtimeStopCategory, updateUsage, USAGE_HANDLERS, type ApprovalCallReader } from "./prologue-stream-helpers.js";
 import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -38,7 +39,7 @@ export type PrologueControlState = AgentControlState;
 /** The event shapes this projection reads. Anything else is left alone. */
 export type PrologueEvent =
   | Extract<ModelEvent, { type: "skill-invoked" }>
-  | { type: "prompt"; role: "system" | "user"; text: string; steerId?: string; key?: string; source?: "person" | "app" | "peer"; acceptedAtMs?: number; injection?: import("@prologue/sdk").ExactRef<"envelope">; carried?: Extract<ModelEvent, { type: "prompt" }>["carried"]; notice?: AgentTurnView["notice"]; reportedChild?: string; selfUpdate?: true;
+  | { type: "prompt"; role: "system" | "user"; text: string; steerId?: string; key?: string; source?: "person" | "app" | "peer"; acceptedAtMs?: number; injection?: import("@prologue/sdk").ExactRef<"envelope">; carried?: Extract<ModelEvent, { type: "prompt" }>["carried"]; notice?: AgentTurnView["notice"]; reportedChild?: string; reportedRun?: string; selfUpdate?: true;
       /** Set by the Host's own projection of a platform reminder (prologue-execution-reminders.ts), never by the runtime. */
       reminder?: AgentTurnView["reminder"] }
   | Extract<ModelEvent, { type: "repeat-noticed" }>
@@ -309,7 +310,8 @@ function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, 
   const capability = skillReadCapability(call.name, call.input);
   if (capability) state.skill_read_calls.set(sequence, { capability, handles: skillReadHandles(call.name, call.input) });
   // The one place a step's kind is written: the catalog's, for a tool it lists.
-  const kind = agentToolActivityKind(call.name);
+  const nested = call.name === DELEGATION_TOOLS.start && call.input && Object.hasOwn(call.input, "subagent");
+  const kind = agentToolActivityKind(nested ? "dispatch-subagent" : call.name);
   state.activity.push({
     call_id: call.id,
     name: call.name,
@@ -351,11 +353,13 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   }
   const materialId = sequence === undefined ? undefined : state.material_reads?.finish(sequence, event.text, event.outcome === "returned" && !event.errorCode);
   const failure = event.outcome === "failed" || event.errorCode ? failureOf(event) : {};
+  const read = event.outcome === "returned" && !event.errorCode ? delegatedRuns(event.name, event.text) : undefined;
   const answers = event.name === "ask-user" && event.outcome === "returned" && !event.errorCode ? answeredWords(event.text) : undefined;
   const output = event.text.slice(0, ACTIVITY_PREVIEW_CHARS);
   state.activity[index] = {
     ...prior,
     ...(materialId ? { read_material_id: materialId } : {}),
+    ...(read?.length ? { read_delegated_runs: read } : {}),
     ...failure,
     state: event.errorCode === "EFFECT_RECONCILE_REQUIRED"
       ? "unknown"
@@ -365,7 +369,7 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
           ? "completed"
           : "unknown",
     summary: event.errorCode ? `${event.name} · ${event.errorCode}` : event.name,
-    ...(answers ? { answers } : {}),
+    ...answers,
     output,
     output_truncated: output.length < event.text.length,
     at,
@@ -539,6 +543,16 @@ function applyTextDelta(state: PrologueStreamState, event: PrologueEvent, at: st
   }
   state.streaming += delta.text;
   return true;
+}
+
+/** Only a successful, structured tool receipt proves which results the model was given. */
+function delegatedRuns(name: string, text: string): string[] | undefined {
+  if (name !== DELEGATION_TOOLS.check && name !== DELEGATION_TOOLS.start && name !== DELEGATION_TOOLS.follow) return;
+  try {
+    const payload = JSON.parse(text);
+    const works = name === DELEGATION_TOOLS.check ? payload?.works : [payload?.delegated ?? payload?.work];
+    if (Array.isArray(works)) return works.flatMap(item => typeof item?.result_run_id === "string" ? [item.result_run_id] : []);
+  } catch { /* A truncated receipt cannot confirm delivery. */ }
 }
 
 function applyCommandReceipt(state: PrologueStreamState, event: PrologueEvent): boolean {

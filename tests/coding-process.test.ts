@@ -5,7 +5,7 @@ import { roundPrepLine } from "../plugins/native/coding/src/browser/main/prep-fo
 import { groupEntries, replyInHand } from "../plugins/native/coding/src/browser/main/run-entries.js";
 import { turnHtml } from "../plugins/native/coding/src/browser/rich-text.js";
 import type { RunView } from "../plugins/native/coding/src/browser/main/shapes.js";
-import { shownActivity } from "../plugins/native/coding/src/shown-round.js";
+import { shownActivity, shownChildStep } from "../plugins/native/coding/src/shown-round.js";
 import { createCodingTimeline } from "../plugins/native/coding/src/page/timeline.js";
 import { codingTimelineWords } from "../plugins/native/coding/src/page/timeline-words.js";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
@@ -43,6 +43,26 @@ test("28 steps are one line of what was done and what went wrong, and the live l
   const ended = line(round([...LONG.slice(0, -1), step("test", "run-command", "pnpm test", "completed", { command_end: 0 })], { phase: "completed" }));
   assert.deepEqual(ended.text.match(/\d+/g), ["12", "4", "3", "3"], "12 files read, 4 written however often, 3 commands, 3 searches");
   assert.deepEqual([ended.mark, ended.failed, ended.unknown], ["failed", 1, 1]);
+});
+
+test("a finished reply can still have a queued or live child, but only its original attempt can settle the step", () => {
+  const child_run = { session_id: "worker", run_id: "original" };
+  const open = { ...step("s", "subagent", "Review", "started"), child_run };
+  const queued = { child_run, state: "running", queued: true as const };
+  const show = (child?: Parameters<typeof shownChildStep>[1]) => ({ ...open, ...shownChildStep(open, child) });
+  const summary = (item: Step) => line(round([item], { phase: "completed" }));
+  assert.equal(show(queued).state, "queued");
+  assert.equal(summary(show(queued)).unknown, 0);
+  assert.equal(show({ child_run, state: "running" }).state, "running");
+  assert.equal(summary(show({ child_run, state: "running" })).unknown, 0);
+  assert.equal(show({ child_run, state: "completed" }).state, "completed");
+  assert.equal(summary(show({ child_run, state: "failed" })).failed, 1);
+  assert.equal(show({ child_run, state: "cancelled" }).error_code, "CANCELLED");
+  assert.equal(summary(show()).unknown, 1);
+  assert.equal(summary(show({ ...queued, queue_unconfirmed: true })).unknown, 1);
+  assert.equal(summary(show({ ...queued, child_run: { ...child_run, session_id: "another" } })).unknown, 1);
+  assert.equal(summary(show({ state: "completed", child_run: { ...child_run, run_id: "retry" } })).unknown, 1);
+  assert.equal(shownChildStep({ ...open, state: "failed" }, queued), undefined, "never replace a terminal receipt");
 });
 
 test("a step done again with success is said as that; a step left without a result when the round ended is in doubt", () => {

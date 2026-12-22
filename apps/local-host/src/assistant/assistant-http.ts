@@ -98,6 +98,8 @@ function pageRoundLanguage(ports: Pick<AssistantHttpPorts, "homeDirectory">): { 
   return { reply_locale };
 }
 
+const isSubagentRun = (store: AssistantStore, workId: string, runId: unknown) =>
+  store.get(WEB_ACTOR, workId).executor.kind === "assistant" && !store.rounds(workId).some(one => one.run_id === runId);
 /**
  * Tasks no conversation started report to the Assistant once they end (`reports_to: "assistant"`), read where something changed.
  * Only a project open now is read (the Home never opens one to read it), kept open while it is, in the language last used.
@@ -405,10 +407,16 @@ export const assistantPanelActions = {
     const original = command.kind === "send" || command.kind === "continue" ? {
       input_id: command.request_id, text: command.text, written_by: "person" as const, occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID,
     } : undefined;
-    const source = of(entry).service.sdkSubtasks;
+    const { service: { sdkSubtasks: source }, store } = of(entry);
+    const control = assistantPermissionCaller(caller, entry.page);
+    const draft = command.kind === "answer" ? questionDrafts(store).read(input.work_id)[command.pending_id] : undefined;
     const result = await source.command(input.work_id, input.parent_run_id, input.child_id, command, {
-      original, ...assistantPermissionCaller(caller, entry.page), beforeEffect: async () => { await assistantPermissionCaller(caller, entry.page).beforeEffect(); },
+      original, ...control, beforeEffect: async () => { await control.beforeEffect(); },
     });
+    if (command.kind === "answer" && result.state === "applied" && draft && matchesDraft(draft, command)) {
+      await control.beforeEffect(); control.assertCurrent();
+      questionDrafts(store).drop(input.work_id, command.pending_id, draft);
+    }
     if (result.state !== "not-applied" || !result.problems || command.kind !== "answer") return result;
     const asked = await source.read(input.work_id, input.parent_run_id, input.child_id).then(value => value.conversation.questions.find(question => question.pending_id === command.pending_id)?.questions).catch(() => undefined);
     return { ...result, details: { errors: questionErrors(result.problems, readText, asked) } };
@@ -503,6 +511,13 @@ export const assistantPanelActions = {
     await control.beforeEffect();
     if (body.draft_revision !== undefined) throw assistantErrors.invalid("Question drafts cannot consume a message draft", { key: "common.error.invalid" });
     const round = await service.reads.questionRun(work_id);
+    if (round?.ref.run_id !== body.run_id && isSubagentRun(store, work_id, body.run_id)) {
+      const question = await service.sdkSubtasks.questionForDraft(work_id, String(body.run_id), String(body.pending_id), Number(body.pending_revision));
+      control.assertCurrent();
+      question.check();
+      questionDrafts(store).save(work_id, question.pending.pending_id, body.values);
+      return { ok: true };
+    }
     control.assertCurrent();
     // An answered question leaves the pending list. Its receipt can still
     // be on the way while the other window saves newer words (D91).
@@ -583,6 +598,10 @@ export async function handleAssistantHttp(request: IncomingMessage, response: Se
     }, accountCurrent);
 }
 
+function matchesDraft(draft: Parameters<typeof questionAnswer>[0], input: { text?: string; answers?: unknown }) {
+  return isDeepStrictEqual(questionAnswer(draft), { ...(input.text === undefined ? {} : { text: input.text }), ...(input.answers === undefined ? {} : { answers: input.answers }) });
+}
+
 /** An answer as the question card's fields hold it (specs/ai-interaction-experience A1): it becomes the Runtime's answer, and its draft goes once the answer is taken. */
 async function answerQuestion(entry: AssistantPageEntry, workId: string, body: Readonly<Record<string, unknown>>, control: ReturnType<typeof assistantPermissionCaller>) {
   const { service, store } = assistantServiceFor(entry.ports);
@@ -596,8 +615,10 @@ async function answerQuestion(entry: AssistantPageEntry, workId: string, body: R
   const draft = questionDrafts(store).read(workId)[input.pending_id];
   const authority = { ...entry.language(), project_ref: await service.partitionOf(entry.ports.projectRef),
     beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent, ...folderAccess(entry), allowConnectionChoice: !entry.page };
-  const submittedDraft = draft && isDeepStrictEqual(questionAnswer(draft), { ...(input.text === undefined ? {} : { text: input.text }), ...(input.answers === undefined ? {} : { answers: input.answers }) }) ? draft : undefined;
-  const view = await (body.subtask === undefined ? service.outcomes.answer(workId, input, authority) : service.workSubtasks.answer(workId, {
+  const submittedDraft = draft && matchesDraft(draft, input) ? draft : undefined;
+  const native = body.subtask === undefined && body.workspace_id === undefined && isSubagentRun(store, workId, input.run_id);
+  const view = await (native ? service.sdkSubtasks.answerFromChat(workId, input, { beforeEffect: authority.beforeStart, assertCurrent: control.assertCurrent })
+    .then(() => service.read(workId)) : body.subtask === undefined ? service.outcomes.answer(workId, input, authority) : service.workSubtasks.answer(workId, {
     ...input, pending_revision: Number(body.pending_revision), request_id: String(body.request_id ?? ""),
     subtask: pageBody<import("@molis-ai/molis-work-contracts/services/assistant").AssistantSubtaskAnswer>(body).subtask,
   }, authority)).catch(async (error: { code?: string; problems?: unknown }) => {
@@ -611,7 +632,7 @@ async function answerQuestion(entry: AssistantPageEntry, workId: string, body: R
     throw assistantErrors.invalid("Questionnaire answers failed validation", { key: "workbench.assistant.error.answer-invalid" }, Array.isArray(error.problems) ? { errors: questionErrors(error.problems, readText, asked) } : undefined);
   });
   await control.beforeEffect(); control.assertCurrent();
-  const answeredDraft = body.subtask === undefined ? draft : submittedDraft;
+  const answeredDraft = body.subtask === undefined && !native ? draft : submittedDraft;
   if (answeredDraft) questionDrafts(store).drop(workId, input.pending_id, answeredDraft);
   return view;
 }

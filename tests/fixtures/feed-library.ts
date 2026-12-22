@@ -11,8 +11,8 @@ import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { driverConnector } from "./connector-control.js";
 import { LocalSqliteJournal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import {
-  FEED_PLUGIN_ID, FeedConnectorSync, FeedSourceScheduler, createFeedSourceSyncLease, connectorSlotOf, integrationKeyOf, providerItemOf,
-  type FeedApplication, type FeedSourceRecord, type FeedSourceSchedulerDispatch, type FeedSourceService, type FeedSourceSyncLease,
+  FEED_PLUGIN_ID, FeedConnectorSync, pullDueSource, createFeedSourceSyncLease, connectorSlotOf, integrationKeyOf, providerItemOf,
+  type FeedApplication, type FeedSourceRecord, type FeedDuePullDispatch, type FeedDuePullOutcome, type FeedSourceSyncAuthority, type FeedSourceService, type FeedSourceSyncLease,
 } from "@molis-ai/molis-work-plugin-feed";
 import { rssIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { ListenerHost, SignalsModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
@@ -41,9 +41,10 @@ export function createLocalFeedSourceService(db: SqliteDatabase, projectId: stri
   return createDemoFeedSourceService(db, projectId, sourcePullFactory, now, { ...feedOptions, acquireSync: feedSourceSyncLease(db) });
 }
 
-export function createLocalFeedSourceScheduler(db: SqliteDatabase, projectId: string, dispatch: FeedSourceSchedulerDispatch, now: () => Date = () => new Date(),
-  feedOptions?: LocalFeedApplicationOptions): FeedSourceScheduler {
-  return new FeedSourceScheduler(projectId, () => createLocalFeedSourceService(db, projectId, undefined, now, feedOptions), dispatch, now);
+/** One source's pull at the time it is due, over `dispatch`, as Feed runs it when the platform wakes it. */
+export function pullLocalDueSource(db: SqliteDatabase, projectId: string, sourceId: string, dispatch: FeedDuePullDispatch, now: () => Date = () => new Date(),
+  feedOptions?: LocalFeedApplicationOptions, authority: FeedSourceSyncAuthority = {}): Promise<FeedDuePullOutcome> {
+  return pullDueSource(createLocalFeedSourceService(db, projectId, undefined, now, feedOptions), dispatch, sourceId, now().toISOString(), authority, now());
 }
 
 // This fixture runs without a Plugin Runtime installation, but uses the same record key and connector owner's store as one.

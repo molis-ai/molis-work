@@ -603,7 +603,7 @@ type WorkViewLinks = {
   continuations: Pick<AssistantContinuations, "state">;
   delegations: Pick<AssistantDelegations, "parts">;
   sdkSubtasks: Pick<AssistantSdkSubtasks, "list">;
-  followUps: Pick<AssistantFollowUps<StoredWork>, "list" | "claim">;
+  followUps: Pick<AssistantFollowUps<StoredWork>, "list">;
   jobs: Pick<AssistantJobs, "views">;
   memory: Pick<AssistantMemoryBridge, "memoryCandidates" | "memoryTrail">;
   usage: Pick<AssistantUsageStats, "forWork">;

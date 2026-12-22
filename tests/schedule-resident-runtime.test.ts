@@ -11,18 +11,18 @@ import {
   DEMO_PROJECT_ID, LocalActionGatewayClient, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, runningPartitionPlatformServices, seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host";
 import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
-import { createOwnScheduleJobs, reminderActions, scheduledOperationActions, getScheduledOperation } from "@molis-ai/molis-work-plugin-schedule";
+import { scheduledOperationActions } from "@molis-ai/molis-work-plugin-schedule";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { openScheduleDatabase, scheduledOwnerPlugin } from "./fixtures/schedule-runtime.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 
-const automaticSchedule: ActionDefinition<{ text: string; at: string }, { reminderId: string }> = {
+const automaticSchedule: ActionDefinition<{ text: string; at: string }, { scheduleId: string }> = {
   capability_id: "fixture.periodic.register", operation: "command", action: {
-    title: "Register reminder", description: "The plugin consumes the public Schedule action", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
+    title: "Register a run", description: "The plugin consumes the public Schedule action", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
     audiences: ["mcp"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string" }, at: { type: "string" } }, required: ["text", "at"] },
-    output_schema: { type: "object", properties: { reminderId: { type: "string" } }, required: ["reminderId"] },
+    output_schema: { type: "object", properties: { scheduleId: { type: "string" } }, required: ["scheduleId"] },
   },
 };
 function residentOwner() {
@@ -31,7 +31,7 @@ function residentOwner() {
   owner.definition.start = async context => {
     const contribution = await start(context);
     return { ...contribution, actions: [...contribution.actions!, { ...automaticSchedule, handle: async (_caller, raw) =>
-      context.services!.actions!.invoke(reminderActions.add, raw as { at: string; text: string }) }] };
+      context.services!.actions!.invoke(scheduledOperationActions.add, { at: (raw as { at: string }).at, operation: "summarize", input: { text: (raw as { text: string }).text }, inbox: true }) }] };
   };
   return owner;
 }
@@ -48,14 +48,14 @@ test("W2-18-SCHEDULE-01: persistent and gateway-created public jobs execute with
   const owner = residentOwner(), options = { homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, completeText: null, pluginFixtures: { project: [owner.definition] } };
   let host = new MolisWorkLocalHost(options), served = await serveTestHost(null, { home, host });
   try {
-    // A reminder reaches the person through Feed, the receiver of the platform's notifications (FI-6 step 4a), so the project runs Feed and Inbox.
+    // A result reaches the person through Feed, the receiver of the platform's notifications (FI-6 step 4a), so the project runs Feed and Inbox.
     const project = await served.createProject("Resident public jobs", ["feed", "inbox"].map(builtinPluginUuid)), actor = "runtime:periodic";
     await served.grant(actor, project.project_id, [automaticSchedule]);
     const caller = { actor_id: actor, project_id: project.project_id, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: actor }, permissions: [] };
     const gateway = () => new LocalActionGatewayClient({ url: served.origin, homeDirectory: home, clientId: actor, projectId: project.project_id, controlToken: served.controlToken });
     let client = gateway(); await client.discover(caller);
     const at = new Date(Date.now() + 300).toISOString();
-    await client.invoke(caller, automaticSchedule, { text: "Persisted automatic reminder", at });
+    await client.invoke(caller, automaticSchedule, { text: "Persisted automatic run", at });
     await served.close(); await host.close();
     host = new MolisWorkLocalHost(options); served = await serveTestHost(null, { home, host });
     assert.equal(host.status().projects.length, 0, "launch leaves projects unopened until the first round");
@@ -63,27 +63,16 @@ test("W2-18-SCHEDULE-01: persistent and gateway-created public jobs execute with
     t.mock.timers.tick(30000);
     await waitAutomatic(() => host.status().projects.some(row => row.project_id === project.project_id && row.state === "ready"));
     const items = () => host.withProject(project.reference, runtime => createLocalFeedApplication(runtime.store.db).snapshot(project.project_id).feed_items);
-    await waitAutomatic(async () => (await items()).some(item => item.summary === "Persisted automatic reminder"));
+    await waitAutomatic(async () => (await items()).some(item => item.summary === "Persisted automatic run"));
     client = gateway(); await client.discover(caller);
     const freshAt = new Date(Date.now() + 100).toISOString();
-    await client.invoke(caller, automaticSchedule, { text: "Gateway automatic reminder", at: freshAt });
+    await client.invoke(caller, automaticSchedule, { text: "Gateway automatic run", at: freshAt });
     await new Promise(resolve => setTimeout(resolve, 120)); t.mock.timers.tick(30000);
-    await waitAutomatic(async () => (await items()).some(item => item.summary === "Gateway automatic reminder"));
+    await waitAutomatic(async () => (await items()).some(item => item.summary === "Gateway automatic run"));
     t.mock.timers.tick(30000); await new Promise(resolve => setTimeout(resolve, 30));
-    assert.deepEqual((await items()).map(item => item.summary).sort(), ["Gateway automatic reminder", "Persisted automatic reminder"]);
-    const scheduleStorage = openScheduleDatabase(home, project.project_id);
-    try {
-      await waitAutomatic(() => {
-        const reminders = createOwnScheduleJobs(scheduleStorage.db).list();
-        return reminders.length === 2 && reminders.every(job => !job.enabled)
-          && runningPartitionPlatformServices(home)!.due.entries({ partition_id: project.project_id }).items.length === 0;
-      });
-      const reminders = createOwnScheduleJobs(scheduleStorage.db).list();
-      assert.equal(reminders.length, 2);
-      assert.ok(reminders.every(job => !job.enabled));
-      // With no auto-pull Feed sources and both one-shot reminders finished, no due entry remains so the project can idle-sleep.
-      assert.deepEqual(runningPartitionPlatformServices(home)!.due.entries({ partition_id: project.project_id }).items, []);
-    } finally { scheduleStorage.close(); }
+    assert.deepEqual((await items()).map(item => item.summary).sort(), ["Gateway automatic run", "Persisted automatic run"]);
+    // With no auto-pull Feed sources and both single runs over, no due entry remains so the project can idle-sleep.
+    await waitAutomatic(() => runningPartitionPlatformServices(home)!.due.entries({ partition_id: project.project_id }).items.length === 0);
   } finally {
     await served.close(); await host.close();
     if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous;
@@ -126,18 +115,13 @@ for (const disposition of ["service", "project", "delete"] as const) test(`W2-18
       await host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, project.reference);
       await waitAutomatic(async () => {
         const storage = openScheduleDatabase(home, project.project_id);
-        try { return getScheduledOperation(storage.db, created.scheduleId)?.state === "needs_review"; }
+        try { return storage.db.prepare("SELECT state FROM schedule_runs WHERE timer_id = ?").get(created.scheduleId)?.state === "unknown"; }
         finally { storage.close(); }
       });
       await host.withProject(project.reference, runtime => {
         assert.equal(createLocalFeedApplication(runtime.store.db, undefined, project.project_id).snapshot(project.project_id).feed_items.length, 0);
       });
-      const storage = openScheduleDatabase(home, project.project_id);
-      try {
-        const jobs = createOwnScheduleJobs(storage.db).list();
-        assert.equal(jobs.length, 1);
-        assert.equal(jobs[0]!.enabled, false, "interrupted operation is disabled until reviewed");
-      } finally { storage.close(); }
+      assert.deepEqual(runningPartitionPlatformServices(home)!.due.entries({ partition_id: project.project_id }).items, [], "a run cut off waits for the person, not for its next time");
       t.mock.timers.tick(30000); await new Promise(resolve => setTimeout(resolve, 50));
       assert.equal(owner.calls(), 1, "prepared operation is never dispatched again after cancellation");
     } else assert.equal(host.status().projects.some(row => row.project_id === project.project_id), false);
@@ -170,7 +154,7 @@ test("W2-18-SCHEDULE-02: a Feed wakeup waiting on its source cannot reopen a pro
   try {
     await host.actionClient(reference).discover(caller);
     const services = runningPartitionPlatformServices(home)!;
-    await waitAutomatic(() => services.due.entries({ partition_id: DEMO_PROJECT_ID }).items.some(entry => entry.plugin_id === FEED_PLUGIN_ID && entry.entry_key === "sources"));
+    await waitAutomatic(() => services.due.entries({ partition_id: DEMO_PROJECT_ID }).items.some(entry => entry.plugin_id === FEED_PLUGIN_ID && entry.entry_key === "source:" + source.source_id));
     const waking = services.timer.fire(new Date(Date.now() + 120_000));
     await Promise.race([entered.promise, waking.then(() => { throw new Error("the wakeup returned before its source answered"); })]);
     const before = sources.feed.snapshot(DEMO_PROJECT_ID);

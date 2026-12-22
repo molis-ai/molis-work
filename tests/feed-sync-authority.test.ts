@@ -29,6 +29,8 @@ import { bindLocalFeedSourceAccount, createLocalFeedSourceService, createLocalFe
 import { withIntegrationHome } from "./fixtures/integration-home.js";
 
 const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS] };
+/** The same call as Feed makes when the platform wakes it: only Feed itself pulls a source on its plan. */
+const asFeed = (context: ActionCallContext): ActionCallContext => ({ ...context, audience: "plugin", principal: { kind: "plugin", plugin_uuid: "04e96c4f-993a-405f-8b01-d65d1b47ef51" } });
 const code = (expected: string) => (error: unknown) => !!error && typeof error === "object" && "code" in error && error.code === expected;
 const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>Product Signals</title><link>https://example.com/</link>
 <item><guid>https://example.com/posts/one</guid><title>One useful update</title><link>https://example.com/posts/one</link>
@@ -272,13 +274,13 @@ for (const mode of ["disabled", "paused", "reconfigured"] as const) {
     scriptRssNetwork(t, new Map([[listTestFeedSourceCatalog()[0]!.feed_url, rss]]), [], async () => { requests++; entered.resolve(); await release.promise; return { status: 200, body: rss }; });
     try {
       const client = typedActionClient(host.actionClient(reference));
-      // Boot Feed before arming a past-due schedule so `services.due` does not race this test's explicit `tick` invocation.
+      // Boot Feed before arming a past-due schedule so the platform's timer does not race this test's own wake.
       await client.discover(caller);
       const original = sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
-      const pending = client.invoke(caller, feedSourceActions.tick, {});
+      const wake = () => client.invoke(asFeed(caller), feedSourceActions.wake, { source_id: source.source_id, due_at: new Date().toISOString() });
+      const pending = wake();
       const rejected = assert.rejects(pending, code(mode === "disabled" ? "actions.plugin_disabled" : mode === "paused" ? "feed.source_paused" : "feed.source_configuration_changed"));
       await enteredOrFailure(entered.promise, pending);
-      assert.equal((await client.invoke(caller, feedSourceActions.tick, {})).skipped, 1, "overlapping timer ticks share the original source guard");
       if (mode === "disabled") enabled = false;
       if (mode === "paused") await client.invoke(caller, feedSourceActions.enabled, { source_id: source.source_id, enabled: false });
       if (mode === "reconfigured") await client.invoke(caller, feedSourceActions.update, { source_id: source.source_id, scope: "Changed scheduled source" });
@@ -287,12 +289,12 @@ for (const mode of ["disabled", "paused", "reconfigured"] as const) {
       assert.deepEqual(sources.feed.snapshot(DEMO_PROJECT_ID), before, "a refused scheduled pull cannot advance next_pull_at or create an actionable failure");
       enabled = true;
       if (mode === "paused") sources.setEnabled(source.source_id, true);
-      assert.equal((await client.invoke(caller, feedSourceActions.tick, {})).completed, 1);
+      assert.equal((await wake()).outcome, "completed");
       assert.notDeepEqual(sources.feed.sources.get(DEMO_PROJECT_ID, source.source_id).schedule, original.schedule);
       assert.equal(sources.feed.snapshot(DEMO_PROJECT_ID).feed_items.filter(item => item.source_id === source.source_id).length, 1);
       const calls = requests;
-      assert.equal((await client.invoke(caller, feedSourceActions.tick, {})).due, 0);
-      assert.equal(requests, calls, "the next timer tick cannot pull an already advanced slot again");
+      assert.equal((await wake()).outcome, "skipped");
+      assert.equal(requests, calls, "a second wake cannot pull an already advanced slot again");
     } finally { release.resolve(); await host.close(); store.close(); await rm(home, { recursive: true, force: true }); }
   });
 }
@@ -354,8 +356,8 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       events: feedDb.prepare("SELECT * FROM events WHERE project_id = ? AND object_id = ? ORDER BY event_id").all(DEMO_PROJECT_ID, source.source_id) });
     t.signal.addEventListener("abort", () => { controller.abort(); release.resolve(); }, { once: true });
     try {
-      const input = { source_id: source.source_id };
-      const pending = mode === "scheduled-revoked" ? actions.invoke(context, feedSourceActions.tick, {}) : actions.invoke({ ...context, signal: controller.signal }, feedSourceActions.sync, input);
+      const input = { source_id: source.source_id }, wake = () => actions.invoke(asFeed(context), feedSourceActions.wake, { ...input, due_at: new Date().toISOString() });
+      const pending = mode === "scheduled-revoked" ? wake() : actions.invoke({ ...context, signal: controller.signal }, feedSourceActions.sync, input);
       const changesConnection = mode === "disconnected" || mode === "rebound";
       const rejected = assert.rejects(pending, mode === "cancelled" ? { name: "AbortError" } : code(mode === "paused" ? "feed.source_paused" : changesConnection ? "feed.source_connection_changed" : "actions.revoked"));
       await enteredOrFailure(entered.promise, pending);
@@ -381,7 +383,7 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       if (mode === "paused") sources.setEnabled(source.source_id, true);
       if (mode === "disconnected") recoveryAccount = selectReplacement();
       if (mode === "scheduled-revoked") {
-        assert.equal((await actions.invoke(context, feedSourceActions.tick, {})).completed, 1, "the scheduler accepts the account metadata written by its own authorized sync");
+        assert.equal((await wake()).outcome, "completed", "the timed pull accepts the account metadata written by its own authorized sync");
       } else assert.equal((await actions.invoke(context, feedSourceActions.sync, input)).run.outcome, "completed");
       assert.deepEqual(bind.mock.calls.at(-1)!.arguments[2], {
         source_id: source.source_id, connection_id: recoveryAccount.connection_id, credential_ref: recoveryAccount.credential_ref, config: {},
@@ -395,7 +397,7 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       assert.equal(JSON.stringify(recovered.config).includes(recoveryAccount.connection_id), false);
       const calls = requests;
       if (mode === "scheduled-revoked") {
-        assert.equal((await actions.invoke(context, feedSourceActions.tick, {})).due, 0);
+        assert.equal((await wake()).outcome, "skipped");
         assert.equal(requests, calls);
       }
     } finally { release.resolve(); dispose(); store.close(); await rm(home, { recursive: true, force: true }); }

@@ -1,4 +1,5 @@
-import type { RecurrenceRule } from "@molis-ai/molis-work-contracts/platform/recurrence";
+import { RECURRENCE_VALUE, type RecurrenceRule, type RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
+import { recurrenceProblem } from "../recurrence.js";
 import { activeUiIntlLocale, t } from "./text.js";
 import { dateArg, listArg } from "./text-lookup.js";
 
@@ -50,6 +51,26 @@ export function recurrenceText(rule: RecurrenceRule): string {
 export function recurrenceEndText(rule: RecurrenceRule): string {
   if (rule.until !== undefined) return t.text("common.recurrence.until", { date: dateArg(rule.until, "date") });
   return rule.count === undefined ? "" : t.text("common.recurrence.count", { count: rule.count });
+}
+
+/** A rule with its clock time, in one line: "Every Monday, 09:00, until June 30, 2027". */
+export const recurrenceTimingText = ({ rule, time }: Pick<RecurrenceTiming, "rule" | "time">): string =>
+  [recurrenceText(rule), time, recurrenceEndText(rule)].filter(Boolean).join(t.text("common.punctuation.clause-separator"));
+
+/** An action's input as a confirmation shows it, when its schema says it is a repeat rule: in words. Null for any other value, and for a rule that cannot be used. */
+export function recurrenceValueText(declared: unknown, value: unknown): string | null {
+  const schema = declared as { $comment?: unknown; anyOf?: unknown[]; oneOf?: unknown[] } | null | undefined;
+  if (!schema || !value || typeof value !== "object") return null;
+  const wrapped = schema.anyOf ?? schema.oneOf;
+  if (wrapped) return wrapped.map(option => recurrenceValueText(option, value)).find(Boolean) ?? null;
+  const timing = schema.$comment === RECURRENCE_VALUE.timing;
+  if (!timing && schema.$comment !== RECURRENCE_VALUE.rule) return null;
+  try {
+    const rule = timing ? (value as RecurrenceTiming).rule : value as RecurrenceRule;
+    // From its own start when it has one; otherwise any day will do to tell whether the rule reads.
+    if (recurrenceProblem(rule, timing ? (value as RecurrenceTiming).start : "2024-01-01")) return null;
+    return timing ? recurrenceTimingText(value as RecurrenceTiming) : [recurrenceText(rule), recurrenceEndText(rule)].filter(Boolean).join(t.text("common.punctuation.clause-separator"));
+  } catch { return null; }
 }
 
 /** The shared repeat editor's rules (`mountRecurrenceEditor`), for a page to put before its own. */

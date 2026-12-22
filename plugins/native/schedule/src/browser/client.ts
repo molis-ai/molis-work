@@ -1,6 +1,6 @@
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { recurrenceReadAction, type RecurrenceReading } from "@molis-ai/molis-work-contracts/platform/recurrence";
-import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageData, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createFailureToast, createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { mountRecurrenceEditor, type RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
@@ -11,8 +11,9 @@ import { renderDetail, renderForm, renderList, type Draft, type ScheduleState } 
 const uiText = globalThis.t;
 const PAGE = 100;
 
-type ScheduleHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginId" | "invokeAction" | "actionAvailability" | "showToast" | "readRefusal" | "onRefresh" | "confirm" | "returns">;
-type ScheduleAction = "schedule.tasks.list" | "schedule.tasks.get" | "schedule.tasks.create" | "schedule.tasks.update" | "schedule.tasks.enabled" | "schedule.tasks.run" | "schedule.tasks.delete" | "schedule.operations.recover";
+type ScheduleHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginId" | "invokeAction" | "actionAvailability" | "showToast" | "readRefusal" | "onRefresh" | "confirm" | "returns" | "view">;
+type ListPage = Page<ScheduleItem> & { readonly model_ready: boolean };
+type ScheduleAction = "schedule.tasks.get" | "schedule.tasks.create" | "schedule.tasks.update" | "schedule.tasks.enabled" | "schedule.tasks.run" | "schedule.tasks.delete" | "schedule.operations.recover";
 type Failure = Error & { status?: number; code?: string };
 
 /** What the person can write in the form, as one text to compare. */
@@ -114,6 +115,7 @@ export function scheduleClient(host: ScheduleHost): void {
 
   // ---- Reading ---------------------------------------------------------------------------------------------------------------
 
+  const pageOf = (answer: UiPageData): ListPage | undefined => answer.data as unknown as ListPage | undefined;
   /** Reads the table again, as far as it is shown, and the open row. A later read's answer is not drawn over by an earlier one's. */
   async function load(more = false, signal: AbortSignal = scope.signal): Promise<void> {
     const turn = ++reads, want = state.items.length + (more ? PAGE : 0), open = state.open;
@@ -121,7 +123,8 @@ export function scheduleClient(host: ScheduleHost): void {
       const items: ScheduleItem[] = [];
       let next: string | null = null, ready = state.modelReady;
       do {
-        const answer: Page<ScheduleItem> & { model_ready: boolean } = await call("schedule.tasks.list", { cursor: next });
+        const answer = pageOf(await host.view.readData({ ...(next ? { input: { cursor: next } } : {}), signal }));
+        if (!answer) throw new Error(uiText.text("schedule.error.load"));
         items.push(...answer.items); next = answer.next_cursor; ready = answer.model_ready;
         if (turn !== reads || signal.aborted) return;
       } while (next && items.length < want);
@@ -278,6 +281,9 @@ export function scheduleClient(host: ScheduleHost): void {
 
   scope.own(host.onRefresh((event: RefreshEvent) => load(false, event.signal)));
   scope.own(() => editorLife?.abort());
+  // The first page came with the frame; one that could not be read then is read now.
+  const first = pageOf(host.view.initial);
+  if (first) Object.assign(state, { load: "ready", items: first.items, next: first.next_cursor, modelReady: first.model_ready });
   paint();
-  void load();
+  if (!first) void load();
 }

@@ -3174,7 +3174,13 @@
     "common.recurrence.skip-months": "{rule}, skipping months without it",
     "common.recurrence.skip-years": "{rule}, skipping years without it",
     "common.recurrence.until": "Until {date}",
-    "common.recurrence.count": "{count} {count|time|times} in all",
+    "common.recurrence.count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} time in all",
+        "other": "{count} times in all"
+      }
+    },
     "common.recurrence.ordinal-one": "{value}st",
     "common.recurrence.ordinal-two": "{value}nd",
     "common.recurrence.ordinal-few": "{value}rd",
@@ -3229,11 +3235,41 @@
     "common.recurrence.unit-month": "Month",
     "common.recurrence.unit-quarter": "Quarter",
     "common.recurrence.unit-year": "Year",
-    "common.recurrence.every-days": "Every {count} {count|day|days}",
-    "common.recurrence.every-weeks": "Every {count} {count|week|weeks}",
-    "common.recurrence.every-months": "Every {count} {count|month|months}",
-    "common.recurrence.every-quarters": "Every {count} {count|quarter|quarters}",
-    "common.recurrence.every-years": "Every {count} {count|year|years}",
+    "common.recurrence.every-days": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Every {count} day",
+        "other": "Every {count} days"
+      }
+    },
+    "common.recurrence.every-weeks": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Every {count} week",
+        "other": "Every {count} weeks"
+      }
+    },
+    "common.recurrence.every-months": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Every {count} month",
+        "other": "Every {count} months"
+      }
+    },
+    "common.recurrence.every-quarters": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Every {count} quarter",
+        "other": "Every {count} quarters"
+      }
+    },
+    "common.recurrence.every-years": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Every {count} year",
+        "other": "Every {count} years"
+      }
+    },
     "common.recurrence.day-date": "A set date",
     "common.recurrence.day-last": "The last day",
     "common.recurrence.day-weekday": "A weekday",

@@ -1,3 +1,4 @@
+import { dueClock } from "./fixtures/due-clock.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -37,10 +38,10 @@ function reply(): Response {
 
 async function until(read: () => boolean | Promise<boolean>): Promise<void> {
   for (let count = 0; count < 400; count++) { if (await read()) return; await new Promise(resolve => setTimeout(resolve, 20)); }
-  throw new Error("The expected production queue state was not reached");
+  throw new Error("The expected state was not reached");
 }
 
-for (const stage of ["state", "materials", "runtime", "enqueue"] as const) {
+for (const stage of ["state", "materials", "runtime", "started"] as const) {
   test(`W2-18-FOLLOWUP-DELETE-01 deletion during ${stage} stops future dispatch and cannot resurrect the row`, { timeout: 60_000 }, async t => {
     const directory = await mkdtemp(join(tmpdir(), "molis-followup-delete-"));
     const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
@@ -54,53 +55,48 @@ for (const stage of ["state", "materials", "runtime", "enqueue"] as const) {
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
     host.register(adapter);
-    const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), schedule = adapter.schedule!;
+    const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), clock = dueClock({ live: true });
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-    let barrierUsed = false, key = "";
-    const barrier = async () => { if (barrierUsed || !key || schedule.find(key)?.state !== "running") return;
+    let barrierUsed = false, dueAt = Infinity;
+    const barrier = async () => { if (barrierUsed || Date.now() < dueAt) return;
       barrierUsed = true; entered.resolve(); await release.promise; };
     const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
       authority: async work => ({ ...assistantRoundActions(local, work, () => new Set()), ...(stage === "runtime" ? { beforeStart: barrier } : {}) }),
-      projectTitle: async () => { if (stage === "materials") await barrier(); return "Project"; }, timeZone: "UTC" }, "web-user");
-    t.after(async () => { release.resolve(); service.continuations.close(); await adapter.close(); await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
+      projectTitle: async () => { if (stage === "materials") await barrier(); return "Project"; }, timeZone: "UTC", due: clock.port }, "web-user");
+    t.after(async () => { release.resolve(); service.continuations.close(); await clock.close(); await adapter.close(); await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
     await service.notices.attachSchedule();
     const sent = await service.send({ text: "Begin this work", request_id: "followup-start-0001" }, { project_ref: project });
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed");
     assert.equal(requests, 1);
-    const due = new Date(Date.now() + 1200);
-    const standing = await service.followUps.save({ work_id: sent.work.work_id, text: "The scheduled round", at: due.toISOString(),
-      repeat: "daily", label: "Daily round", time_zone: "UTC" });
-    key = `fu-${standing.followup_id}-${due.getTime()}`;
+    const due = new Date(Math.ceil((Date.now() + 1200) / 1000) * 1000);
     if (stage === "state") {
       const original = adapter.readSessionStatus!.bind(adapter);
       t.mock.method(adapter, "readSessionStatus", async (ref: Parameters<typeof original>[0]) => { await barrier(); return original(ref); });
     }
-    if (stage === "enqueue") {
-      const original = schedule.enqueue.bind(schedule);
-      t.mock.method(schedule, "enqueue", async (task: Parameters<typeof original>[0]) => {
-        if (task.payload.followup_id === standing.followup_id && task.key !== key) await barrier();
-        return original(task);
-      });
+    if (stage === "started") {
+      const original = service.send.bind(service);
+      t.mock.method(service, "send", async (...args: Parameters<typeof original>) => { const result = await original(...args); await barrier(); return result; });
     }
+    const standing = await service.followUps.save({ work_id: sent.work.work_id, text: "The scheduled round", at: due.toISOString(),
+      repeat: { unit: "day", every: 1 }, label: "Daily round", time_zone: "UTC" });
+    dueAt = due.getTime();
     await entered.promise;
     assert.equal(await service.followUps.remove(standing.followup_id), true);
-    assert.deepEqual(service.followUps.list(sent.work.work_id), []);
+    assert.deepEqual([service.followUps.list(sent.work.work_id), clock.entries()], [[], []]);
     release.resolve();
-    await until(() => schedule.find(key)?.state !== "running");
-    if (stage === "enqueue") await until(() => requests === 2);
-    assert.equal(requests, stage === "enqueue" ? 2 : 1, "only a round dispatched before deletion may finish");
-    assert.deepEqual(service.followUps.list(sent.work.work_id), [], "no UPDATE may insert the removed standing request");
-    const next = schedule.find(`fu-${standing.followup_id}-${due.getTime() + 86_400_000}`);
-    assert.ok(!next || next.state === "cancelled", "a next task enqueued concurrently with deletion is withdrawn");
-    assert.equal(store.rounds(sent.work.work_id).length, stage === "enqueue" ? 2 : 1);
+    await clock.timer.drain();
+    if (stage === "started") await until(() => requests === 2);
+    assert.equal(requests, stage === "started" ? 2 : 1, "only a round dispatched before deletion may finish");
+    assert.deepEqual([service.followUps.list(sent.work.work_id), clock.entries()], [[], []], "neither the removed standing request nor its next time comes back");
+    assert.equal(store.rounds(sent.work.work_id).length, stage === "started" ? 2 : 1);
   });
 }
 
 test("W2-18-FOLLOWUP-DELETE-02 the store refuses a stale callback after deletion or a newer edit", () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   try {
-    const original = { followup_id: "followup", work_id: "work", label: "daily", text: "do it", repeat: "daily" as const,
-      first_at: "2026-10-13T12:00:00Z", next_at: "2026-10-13T12:00:00Z", time_zone: "UTC", enabled: true, created_at: "2026-10-12T12:00:00Z" };
+    const original = { followup_id: "followup", work_id: "work", label: "daily", text: "do it", repeat: null,
+      next_at: "2026-10-13T12:00:00Z", time_zone: "UTC", enabled: true, created_at: "2026-10-12T12:00:00Z" };
     store.followUps.save("web-user", original);
     const edited = { ...original, text: "new instructions" };
     store.followUps.save("web-user", edited);
@@ -126,13 +122,13 @@ for (const stage of ["session.read", "run.start"] as const) {
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
     host.register(adapter);
-    const schedule = adapter.schedule!, entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-    let key = "", held = false;
+    const clock = dueClock({ live: true }), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    let dueAt = Infinity, held = false;
     const definitions = roleDefinitions(PREFIX, "fixture_session");
     local.actionRegistry(project).registerProvider({ provider: { provider_id: PREFIX, kind: "plugin", title: "Agent fixture", plugin_id: PLUGIN }, definitions,
       handlers: definitions.map(definition => ({ ...definition, async handle(context, raw) {
         const name = roleOfCapability(PREFIX, definition.capability_id), input = raw as Record<string, unknown>;
-        if (!held && key && name === stage && schedule.find(key)?.state === "running") { held = true; entered.resolve(); await release.promise; }
+        if (!held && name === stage && Date.now() >= dueAt) { held = true; entered.resolve(); await release.promise; }
         if (definition.operation === "command") await context.beforeEffect();
         if (name === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false };
         if (name === "session.open") { executor.prepare("INSERT INTO sessions VALUES (?)").run("executor-session"); return { session_id: "executor-session" }; }
@@ -141,22 +137,22 @@ for (const stage of ["session.read", "run.start"] as const) {
         return { accepted: true };
       } })) });
     const client = local.actionClient(project), store = new AssistantStore(db);
-    const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, projectTitle: async () => "Project", timeZone: "UTC",
+    const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, projectTitle: async () => "Project", timeZone: "UTC", due: clock.port,
       // The person's client bound as the Host binds it: the follow-up's control joins its checks at each call (bindActionClient).
       authority: async work => assistantRoundActions(local, work, () => new Set()), personActions: async () => bindActionClient(client,
         () => ({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] })) }, "web-user");
-    t.after(async () => { release.resolve(); service.continuations.close(); await adapter.close(); await local.close(); db.close(); executor.close(); await rm(directory, { recursive: true, force: true }); });
+    t.after(async () => { release.resolve(); service.continuations.close(); await clock.close(); await adapter.close(); await local.close(); db.close(); executor.close(); await rm(directory, { recursive: true, force: true }); });
     await service.notices.attachSchedule();
     const sent = await service.send({ text: "Start as Assistant", request_id: "executor-followup-0001" }, { project_ref: project });
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed");
     await service.dispatcher.handover(sent.work.work_id, { to: { kind: "plugin", plugin_id: PLUGIN } });
     assert.ok(store.get("web-user", sent.work.work_id).session_id, "the original Assistant session survives the handover");
-    const standing = await service.followUps.save({ work_id: sent.work.work_id, text: "Timed executor round", at: new Date(Date.now() + 1200).toISOString(),
-      repeat: "daily", label: "Executor daily", time_zone: "UTC" });
-    key = `fu-${standing.followup_id}-${Date.parse(standing.next_at!)}`;
+    const standing = await service.followUps.save({ work_id: sent.work.work_id, text: "Timed executor round", at: new Date(Math.ceil((Date.now() + 1200) / 1000) * 1000).toISOString(),
+      repeat: { unit: "day", every: 1 }, label: "Executor daily", time_zone: "UTC" });
+    dueAt = Date.parse(standing.next_at!);
     await entered.promise;
     await service.followUps.remove(standing.followup_id); release.resolve();
-    await until(() => schedule.find(key)?.state !== "running");
+    await clock.timer.drain();
     assert.equal(executor.prepare("SELECT COUNT(*) AS count FROM runs").get()!.count, 0, "the executor plugin started no new round");
     assert.deepEqual(service.followUps.list(sent.work.work_id), []);
     assert.equal(store.rounds(sent.work.work_id).length, 1, "the already completed Assistant round remains");

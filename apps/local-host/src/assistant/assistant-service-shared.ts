@@ -1,4 +1,3 @@
-import type { AssistantFollowUpPorts } from "./assistant-followups.js";
 import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { AgentSubjectReader, AgentHost, AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";

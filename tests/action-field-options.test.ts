@@ -5,7 +5,7 @@ import {
   actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, COMMON_ACTION_FIELD_KEYS,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionCardView, type ActionCard } from "@molis-ai/molis-work-plugin-sdk";
-import { formatMessage, installTextForTest, listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { formatMessage, installTextForTest, listArg, recurrenceValueText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 test("a field's declared choices read by their labels: oneOf titles keep punctuation, descriptions never define labels", () => {
   const titled = { oneOf: [{ const: "personal", title: "个人空间" }, { const: "project", title: "当前项目" }] };
@@ -139,26 +139,30 @@ test("Assistant rule and repeat choices compile under strict validation and show
   const checkRule = compileActionSchema(rule);
   const checkFollow = compileActionSchema(follow);
   const quiet = { kind: "quiet", surfaces: ["system.shelf"], except: ["failed"], label: "later" };
-  const reminder = { text: "review", at: "2026-10-01T09:05:00Z", repeat: "weekly", label: "review" };
+  const reminder = { text: "review", at: "2026-10-01T09:05:00Z", repeat: { unit: "week", every: 1, weekdays: [4] }, label: "review" };
   assert.ok(checkRule(quiet));
   assert.equal(checkRule({ ...quiet, except: ["unknown"] }), false);
   assert.ok(checkFollow(reminder));
-  assert.equal(checkFollow({ ...reminder, repeat: "sometimes" }), false);
+  assert.equal(checkFollow({ ...reminder, repeat: { unit: "sometimes", every: 1 } }), false);
   const { kind, except } = rule.properties as Record<string, unknown>;
   const { repeat } = follow.properties as Record<string, unknown>;
-  for (const [locale, weekly, pause, failed, once] of [
-    ["zh", "每周", "暂停提醒", "一轮失败", "一次"],
-    ["en", "Weekly", "Pause notifications", "A turn failed", "Once"],
-    ["ja", "毎週", "通知を一時停止", "実行が失敗したとき", "1 回のみ"],
+  for (const [locale, weekly, pause, failed] of [
+    ["zh", "每周四", "暂停提醒", "一轮失败"],
+    ["en", "Every Thursday", "Pause notifications", "A turn failed"],
+    ["ja", "毎週木曜日", "通知を一時停止", "実行が失敗したとき"],
   ] as const) {
     const read = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
-    assert.equal(actionFieldValue("repeat", "weekly", repeat, read), weekly);
-    assert.equal(actionFieldValue("repeat", "none", repeat, read), once);
+    const restore = installTextForTest({ locale, packs: [shippedPagePack("workbench", locale)] });
+    try {
+      assert.equal(recurrenceValueText(repeat, reminder.repeat), weekly, "a repeat rule is said in words, not field by field");
+      const shown = actionCardView({ card_id: "c", revision: 1, title: "t", summary: "s", provider: "Assistant", capability_title: "Schedule", effect: "local_write", reference: { capability_id: "assistant.followups.add", provider_id: "system.assistant" },
+        input: reminder, input_schema: follow, editable: ["repeat"], missing: [], status: "ready", created_at: "", updated_at: "" } as never).fields.filter(field => field.key.startsWith("repeat"));
+      assert.deepEqual(shown.map(field => [field.key, field.value, field.editable]), [["repeat", weekly, false]]);
+    } finally { restore(); }
+    assert.equal(recurrenceValueText(repeat, { unit: "week", every: 1, weekdays: [9] }), null, "one that cannot be used is shown as it came");
     assert.equal(actionFieldValue("kind", "pause", kind, read), pause);
     assert.equal(actionFieldValue("except", ["failed"], except, read), failed);
-    assert.deepEqual(actionFieldOptions(repeat, read)?.at(-1), { value: "weekly", label: weekly });
   }
-  assert.equal(actionFieldValue("repeat", "weekly", repeat), "Weekly");
   const other = { oneOf: [{ const: "one", title: "First", $comment: "implementation note" }] };
   assert.deepEqual(actionFieldOptions(other, () => assert.fail("ordinary comments are not translation keys")), [{ value: "one", label: "First" }]);
 });

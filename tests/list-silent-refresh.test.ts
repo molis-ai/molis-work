@@ -1,4 +1,3 @@
-import { SCHEDULE_NATIVE_PLUGIN_ROUTES } from "./schedule-direct-actions.js";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -67,7 +66,6 @@ test("Inbox and Schedule isolated view refresh retain their presentation boundar
   assert.ok(!(inboxManifest.routes ?? []).some((route) => route.route_id === "inbox.workbench"));
   assert.ok((inboxManifest.routes ?? []).every((route) => route.path.startsWith("/")));
   assert.ok(inboxWorkbench.contributions.some(({ descriptor }) => descriptor.surfaces?.some(item => item.target_slot_id === "workbench.main")));
-  assert.ok(!SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.workbench"));
-  assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.delete"));
+  assert.equal(scheduleManifest.routes, undefined, "Schedule's page calls its actions; it has no HTTP of its own");
   assert.equal(stageDataAction(scheduleManifest)?.capability_id, scheduleActions.list.capability_id);
 });

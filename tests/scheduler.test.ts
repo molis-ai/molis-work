@@ -157,3 +157,44 @@ test("a rule changed while its wake runs is kept as changed, and a wake that fai
   assert.equal(kept.get("changed"), "2026-12-17T12:00:00.000Z");
   assert.equal(kept.get("failed"), "2026-12-17T01:00:00.000Z");
 });
+
+test("a plain interval goes on by itself past the times the Host was off for, which are one gap; the same interval again changes nothing", async t => {
+  const home = mkdtempSync(join(tmpdir(), "due-registry-interval-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  let now = new Date("2026-12-14T00:00:00.000Z");
+  const due = openDueRegistry(home, { now: () => now }), owner = { install_id: "i", plugin_id: "p", partition_id: "x" }, woken: string[] = [];
+  t.after(() => due.close());
+  const timer = new DueTimer(due, { now: () => now, wake: async entry => { woken.push(entry.due_at); } });
+  t.after(() => timer.close());
+  const interval = { every_minutes: 30, from: "2026-12-14T00:10:00.000Z" }, at = async (time: string) => { now = new Date(time); await timer.fire(now); };
+  assert.equal(due.repeat(owner, "source", interval)?.due_at, "2026-12-14T00:10:00.000Z");
+  await at("2026-12-14T00:10:00.000Z");
+  assert.deepEqual([woken, due.next()], [["2026-12-14T00:10:00.000Z"], "2026-12-14T00:40:00.000Z"]);
+  // Asleep for a day: one missed time stands for the gap, and it goes on in step with where it was.
+  await at("2026-12-15T06:25:00.000Z");
+  assert.deepEqual([woken.length, due.next(), due.expired({ entry_key: "source" }).items.map(entry => entry.due_at)], [1, "2026-12-15T06:40:00.000Z", ["2026-12-14T00:40:00.000Z"]]);
+  assert.equal(due.repeat(owner, "source", { ...interval })?.due_at, "2026-12-15T06:40:00.000Z", "said again at a start, it is not moved back");
+  await at("2026-12-15T06:45:00.000Z");
+  assert.deepEqual([woken.at(-1), due.next()], ["2026-12-15T06:40:00.000Z", "2026-12-15T07:10:00.000Z"], "within the grace it runs");
+  for (const every_minutes of [0, 1.5, -5]) assert.throws(() => due.repeat(owner, "bad", { every_minutes, from: interval.from }), { code: "actions.input_invalid" });
+});
+
+test("a slow wake holds up only its own owner's next entry", async t => {
+  const home = mkdtempSync(join(tmpdir(), "due-registry-side-by-side-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const due = openDueRegistry(home), slow = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>(), woken: string[] = [], past = new Date(Date.now() - 1000).toISOString();
+  t.after(() => due.close());
+  for (const [install_id, entry_key] of [["feed", "slow"], ["feed", "after"], ["todo", "reminder"]] as const) due.register({ install_id, plugin_id: install_id, partition_id: "x" }, { entry_key, due_at: past });
+  const timer = new DueTimer(due, { wake: async entry => {
+    woken.push(entry.entry_key);
+    if (entry.entry_key === "reminder") reached.resolve();
+    if (entry.entry_key === "slow") await slow.promise;
+  } });
+  t.after(() => timer.close());
+  const round = timer.fire();
+  await reached.promise;
+  assert.ok(woken.includes("reminder") && woken.length === 2, woken.join());
+  slow.resolve();
+  await round;
+  assert.deepEqual([woken.length, due.next()], [3, null]);
+});

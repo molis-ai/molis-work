@@ -1,7 +1,7 @@
-import { ActionError, bindActionHandler, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantContextSnapshot, AssistantSendResult, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
-import { assistantScheduledActions, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
+import { assistantScheduledActions, type AssistantScheduledRunInput, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import type { SendIntent } from "./assistant-inputs.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -16,7 +16,6 @@ interface ScheduledPorts {
   start(work: StoredWork, text: string, context: AssistantContextSnapshot | null, intent: SendIntent, caller: { beforeStart(): Promise<void>; assertBeforeStart(): void }): Promise<AssistantSendResult>;
 }
 type HoldFolder = (project: string, id: string) => NonNullable<SendIntent["folder"]>;
-type RunInput = InferActionInput<typeof assistantScheduledActions.run.action.input_schema>;
 
 /** What a conversation's state says of its one unattended round. One the Host cannot read now is not called over. */
 const STATE: Readonly<Record<AssistantWorkState, AssistantScheduledWork["state"]>> = {
@@ -33,7 +32,7 @@ const STATE: Readonly<Record<AssistantWorkState, AssistantScheduledWork["state"]
 export class AssistantScheduledWorks {
   constructor(private readonly ports: ScheduledPorts) {}
 
-  async run(input: RunInput, project: LocalHostProjectReference, caller: ActionExecutionContext, holdFolder: HoldFolder): Promise<{ work_id: string }> {
+  async run(input: AssistantScheduledRunInput, project: LocalHostProjectReference, caller: ActionExecutionContext, holdFolder: HoldFolder): Promise<{ work_id: string }> {
     const { store, actorId, projectTitle } = this.ports;
     const surface = caller.host_plugin?.plugin_id;
     if (!surface) throw new ActionError("actions.forbidden", "Only a plugin keeps a schedule", { text_key: "common.error.forbidden" });

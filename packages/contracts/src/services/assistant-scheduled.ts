@@ -13,6 +13,8 @@ const readInput = { type: "object", properties: {
   work_ids: { type: "array", items: { type: "string", minLength: 1 }, uniqueItems: true }, with_reply: { type: "boolean", description: "Also answer the last reply of each, whole." },
 }, required: ["work_ids"], additionalProperties: false } as const;
 
+export type AssistantScheduledRunInput = InferActionInput<typeof runInput>;
+
 /** One conversation a schedule opened. `waiting`: it stopped for the person. `gone`: deleted, or not this project's. */
 export interface AssistantScheduledWork { work_id: string; state: "running" | "waiting" | "succeeded" | "failed" | "gone"; reply: string | null }
 
@@ -27,7 +29,7 @@ export const assistantScheduledActions = {
     title: "Open a scheduled conversation", description: "Open one conversation with the Assistant in this project and have it carry out the person's standing words once. That unattended round only reads. Answers as soon as it has started.",
     title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-scheduled-run.title" }, description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-scheduled-run.description" },
     kind: "operation", effect: "local_write", permissions: ["agent:run"], execution: { cost: "metered" }, input_schema: runInput,
-    output_schema: { type: "object", properties: { work_id: { type: "string" } }, required: ["work_id"] } } } as ActionDefinition<InferActionInput<typeof runInput>, { work_id: string }>,
+    output_schema: { type: "object", properties: { work_id: { type: "string" } }, required: ["work_id"] } } } as ActionDefinition<AssistantScheduledRunInput, { work_id: string }>,
   read: { capability_id: "assistant.scheduled.read", provider_id: "system.assistant.rules", operation: "query", action: { ...shared,
     title: "Read scheduled conversations", description: "Read how conversations opened by assistant.scheduled.run stand, and their last reply when asked for.",
     title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-scheduled-read.title" }, description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-scheduled-read.description" },

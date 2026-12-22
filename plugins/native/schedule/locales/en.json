@@ -32,7 +32,13 @@
     "schedule.run.open": "Open",
     "schedule.run.started": "Started. Follow it in Conversations",
     "schedule.run.interrupted": "It was closed midway, so this run did not finish",
-    "schedule.no-model.title": "{count} scheduled {count|item|items} can't run without a model",
+    "schedule.no-model.title": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} scheduled item can't run without a model",
+        "other": "{count} scheduled items can't run without a model"
+      }
+    },
     "schedule.no-model.next": "The next is {title}, {time}.",
     "schedule.no-model.choose": "Choose a model",
     "schedule.no-model.ready": "Model chosen. They will run on time",

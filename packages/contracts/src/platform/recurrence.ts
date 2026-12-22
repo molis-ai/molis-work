@@ -15,7 +15,9 @@ const recurrenceDaySchema = { anyOf: [
   { type: "object", properties: { on: { const: "weekday" }, nth: { enum: [1, 2, 3, 4, 5, -1] }, weekday }, required: ["on", "nth", "weekday"], additionalProperties: false },
 ] } as const;
 
-export const recurrenceRuleSchema = { type: "object", properties: {
+/** Marks the two schemas below, so that a confirmation shows such a value in words and not field by field (`recurrenceValueText`). */
+export const RECURRENCE_VALUE = { rule: "value:recurrence-rule", timing: "value:recurrence-timing" } as const;
+export const recurrenceRuleSchema = { type: "object", $comment: RECURRENCE_VALUE.rule, properties: {
   unit: { enum: ["day", "week", "month", "quarter", "year"] },
   every: { type: "integer", minimum: 1, description: "Repeat every this many units. 1 is every one." },
   weekdays: { type: "array", items: weekday, uniqueItems: true, minItems: 1, description: "For week only. 1 is Monday and 7 is Sunday." },
@@ -29,7 +31,7 @@ export type RecurrenceRule = InferActionInput<typeof recurrenceRuleSchema>;
 export type RecurrenceDay = NonNullable<RecurrenceRule["day"]>;
 
 /** A rule with the first date it may fall on, its clock time, and the zone that clock is read in: `null` follows this computer. */
-export const recurrenceTimingSchema = { type: "object", properties: {
+export const recurrenceTimingSchema = { type: "object", $comment: RECURRENCE_VALUE.timing, properties: {
   rule: recurrenceRuleSchema,
   start: { ...civilDate, description: "The first date it may fall on." },
   time: { type: "string", pattern: "^([01]\\d|2[0-3]):[0-5]\\d$", description: "Local clock time in HH:MM." },

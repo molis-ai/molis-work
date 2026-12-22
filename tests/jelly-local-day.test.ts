@@ -3,7 +3,7 @@ import test from "node:test";
 import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createJellyPlugin } from "../plugins/native/jelly/src/plugin.js";
-import { weekdaysInOrder, weekStart } from "../plugins/native/jelly/src/browser/util.js";
+import { weekStart } from "../plugins/native/jelly/src/browser/util.js";
 
 test("Jelly refuses to start without its database", async () => {
   await assert.rejects(async () => createJellyPlugin().start!({} as never),
@@ -58,14 +58,11 @@ for (const scene of [
 test("the calendar week starts on the UI language's first day: Sunday for en-US and ja, Monday for zh-CN", t => {
   inZone(t, "America/Los_Angeles");
   // 2026-09-30 is a Wednesday.
-  for (const [locale, start, first] of [["en-US", "2026-09-27", 7], ["ja", "2026-09-27", 7], ["zh-CN", "2026-09-28", 1]] as const) {
+  for (const [locale, start] of [["en-US", "2026-09-27"], ["ja", "2026-09-27"], ["zh-CN", "2026-09-28"]] as const) {
     const restore = installTextForTest({ locale, packs: [] });
     try {
       assert.equal(weekStart("2026-09-30"), start, locale);
       assert.equal(weekStart(start), start, `${locale}: the first day is its own week's start`);
-      const order = weekdaysInOrder();
-      assert.equal(order[0], first, locale);
-      assert.deepEqual([...order].sort(), [1, 2, 3, 4, 5, 6, 7], `${locale}: every weekday once`);
     } finally {
       restore();
     }

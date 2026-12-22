@@ -269,15 +269,39 @@
     "jelly.scope.delete-rest": "This and all later ones",
     "jelly.scope.delete-none": "Keep it",
     "jelly.batch.label": "For the selected events",
-    "jelly.batch.count": "{count} {count|event|events}",
+    "jelly.batch.count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} event",
+        "other": "{count} events"
+      }
+    },
     "jelly.batch.pick": "Select “{title}”",
     "jelly.batch.complete": "Mark done",
     "jelly.batch.delete": "Delete",
     "jelly.batch.move": "Move to a day",
     "jelly.batch.clear": "Clear the selection",
-    "jelly.batch.completed": "{count} {count|event|events} marked done",
-    "jelly.batch.deleted": "Deleted {count} {count|event|events}",
-    "jelly.batch.moved": "Moved {count} {count|event|events} to {date}",
+    "jelly.batch.completed": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} event marked done",
+        "other": "{count} events marked done"
+      }
+    },
+    "jelly.batch.deleted": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Deleted {count} event",
+        "other": "Deleted {count} events"
+      }
+    },
+    "jelly.batch.moved": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Moved {count} event to {date}",
+        "other": "Moved {count} events to {date}"
+      }
+    },
     "jelly.batch.ask-title": "Some of the {count} you picked repeat",
     "jelly.batch.ask-note": "{titles}. Which ones go? You can undo it.",
     "jelly.batch.ask-one": "Only the ones selected",

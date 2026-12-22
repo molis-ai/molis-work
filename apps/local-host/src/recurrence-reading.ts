@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { bindActionHandler, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { recurrenceReadAction, type RecurrenceReading } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { assertJsonMatches, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
@@ -11,7 +12,7 @@ const UNREAD: RecurrenceReading = { rule: null, time: null, unclear: null };
 
 /** The answer as the editor may use it: a rule of the wrong shape, or one no date meets, is a sentence that was not understood. */
 function readingOf(value: unknown, start: string): RecurrenceReading {
-  try { assertJsonMatches(recurrenceReadAction.action.output_schema!, value, (_kind, reason) => { throw new TypeError(reason); }); } catch { return UNREAD; }
+  try { assertJsonMatches(recurrenceReadAction.action.output_schema as unknown as JsonSchema, value, (_kind, reason) => { throw new TypeError(reason); }); } catch { return UNREAD; }
   const reading = value as RecurrenceReading;
   return reading.rule && recurrenceProblem(reading.rule, start) ? { ...UNREAD, unclear: reading.unclear } : reading;
 }

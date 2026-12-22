@@ -5,7 +5,7 @@ import {
 import type { PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { bindSearchEntriesHandler, collectPagesSync, createActionDefinition, objectSchema as object, pageCaller, pageInOrder, subjectContextPage, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
-import { recurrenceEndText, recurrenceText, t, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { recurrenceTimingText, t, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cancelOperationInput, createTaskInput, id, listInput, operationInput, recoverOperationInput, text, timing, updateTaskInput, type ScheduleListRequest } from "./action-schema.js";
 import { assertProject, SCHEDULE_PLUGIN_ID, scheduleErrors, timingOf, type ScheduleTiming } from "./shared.js";
 import {
@@ -76,7 +76,7 @@ export const SCHEDULE_ACTIONS: readonly ActionDefinition[] = [...Object.values(s
 /** "Every Monday, 09:00" or one time, in the reader's language: for search and for whoever asks when it runs. */
 export function whenText(timing: ScheduleTiming): string {
   if (!timing.repeat) return t.text("common.generated.formatted", { value: dateArg(timing.run_at!, "datetime") });
-  return [recurrenceText(timing.repeat.rule), timing.repeat.time, recurrenceEndText(timing.repeat.rule)].filter(Boolean).join(t.text("common.punctuation.clause-separator"));
+  return recurrenceTimingText(timing.repeat);
 }
 
 const RECENT = 20;

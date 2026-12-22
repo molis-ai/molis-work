@@ -16,7 +16,7 @@ export function createScheduleRunsHandlers(runtime: ScheduleRuntime, actions: ty
       .filter((entry): entry is typeof entry & { next: string } => entry.next !== null).sort((a, b) => a.next.localeCompare(b.next));
   };
   return [
-    bindDirectoryListHandler(actions.directoryList, caller => { assertProject(caller, projectId); return [{ rows: coming().map(({ id, title }) => ({ id, title })) }]; }),
+    bindDirectoryListHandler(actions.directoryList, caller => { assertProject(caller, projectId); return [{ rows: coming().map(({ id, title }) => ({ id, title, ...(runtime.isRunning(id) ? { state: "running" as const } : {}) })) }]; }),
     bindActionHandler(actions.overview, (input, caller) => {
       assertProject(caller, projectId);
       assertRunsWindow(input);

@@ -229,7 +229,7 @@ export function createSidePath(options: SidePathOptions) {
     const objects = work && session.view!.objects ? session.view!.objects : [], children = work && session.view!.delegated ? session.view!.delegated.filter(child => !represented(session, child.work_id)) : [];
     const sdk = work && session.view!.sdk_subtasks, separate = sdk?.children?.filter(child => !represented(session, work!.work_id, child.parent_run.run_id, child.subagent_id)), scheduled = work && session.view!.scheduled ? session.view!.scheduled : [];
     const steps = kit.latestSteps(work);
-    const signature = JSON.stringify([work?.work_id, work?.executor, work?.origin, work?.delegated_by ?? null, children, sdk?.error, separate, objects.filter((o) => o.relation === "origin" || o.relation === "session").map((o) => [o.relation, o.subject.id, o.state, o.title, o.current_revision]), scheduled.map((f) => [f.followup_id, f.next_at, f.enabled, f.last]), work && session.view!.schedule_survives_close, steps, stripPanel.waitsOn(work), work?.ask_each_step]);
+    const signature = JSON.stringify([work?.work_id, work?.executor, work?.origin, work?.delegated_by ?? null, children, sdk?.error, separate, objects.filter((o) => o.relation === "origin" || o.relation === "session").map((o) => [o.relation, o.subject.id, o.state, o.title, o.current_revision]), scheduled.map((f) => [f.followup_id, f.next_at, f.enabled, f.last]), steps, stripPanel.waitsOn(work), work?.ask_each_step]);
     if (node.dataset.signature === signature) return;
     node.dataset.signature = signature;
     kit.keepFocus(node, () => {

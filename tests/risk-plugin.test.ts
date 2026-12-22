@@ -419,7 +419,7 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
 
   assert.equal((await as<{ review: RiskReview }>(riskReviewActions.enabled, { risk_id: risk.risk_id, enabled: false })).review.state, "paused");
   assert.equal((await as<{ review: RiskReview }>(riskReviewActions.enabled, { risk_id: risk.risk_id, enabled: true })).review.state, "scheduled");
-  assert.equal(await code(as(riskReviewActions.schedule, { risk_id: risk.risk_id, at: new Date(Date.now() - 60_000).toISOString() })), "schedule.task_invalid");
+  assert.equal(await code(as(riskReviewActions.schedule, { risk_id: risk.risk_id, at: new Date(Date.now() - 60_000).toISOString() })), "schedule.invalid");
   // Without Schedule's own permissions the caller cannot reach the review through the risk either: the directory does not show it
   // Schedule at all, so the risk says the review is unavailable rather than reaching around the caller.
   assert.equal(await code(call(riskReviewActions.schedule, { risk_id: risk.risk_id, at })), "risk.review_unavailable");
@@ -427,7 +427,7 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   assert.equal(riskReviewActions.cancel.action.effect, "destructive", "cancelling a review permanently deletes the Schedule task (C-08)");
   assert.deepEqual(await as(riskReviewActions.cancel, { risk_id: risk.risk_id }), { risk_id: risk.risk_id, cancelled: true });
   assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: null });
-  assert.equal(await code(as(scheduleActions.subject, { subject_id: review.task_id })), "schedule.task_not_found", "cancelling a review deletes the Schedule task");
+  assert.equal(await code(as(scheduleActions.subject, { subject_id: review.task_id })), "schedule.not_found", "cancelling a review deletes the Schedule task");
   assert.deepEqual(await as(riskReviewActions.cancel, { risk_id: risk.risk_id }), { risk_id: risk.risk_id, cancelled: false });
 
   const rescheduled = await as<{ review: RiskReview }>(riskReviewActions.schedule, { risk_id: risk.risk_id, at });
@@ -436,7 +436,7 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   assert.equal(closed.risk.status, "closed");
   assert.equal(closed.review_left, undefined);
   assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: null }, "closing a risk deletes its review");
-  assert.equal(await code(as(scheduleActions.subject, { subject_id: rescheduled.review.task_id })), "schedule.task_not_found", "closing a risk permanently deletes the Schedule task");
+  assert.equal(await code(as(scheduleActions.subject, { subject_id: rescheduled.review.task_id })), "schedule.not_found", "closing a risk permanently deletes the Schedule task");
   assert.equal(await code(as(riskReviewActions.schedule, { risk_id: risk.risk_id, at })), "risk.closed");
 
   // Risk write access alone cannot see or delete a Schedule task. Check both callers after the close.
@@ -459,7 +459,7 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   await call(riskActions.setStatus, { ...target, status: "closed" });
   assert.deepEqual(await as(riskReviewActions.get, target), { state: "ok", review: retry.review });
   await as(riskActions.setStatus, { ...target, status: "closed" });
-  assert.equal(await code(as(scheduleActions.subject, { subject_id: retry.review.task_id })), "schedule.task_not_found",
+  assert.equal(await code(as(scheduleActions.subject, { subject_id: retry.review.task_id })), "schedule.not_found",
     "the authorized repeat cleans up the review left by the earlier caller");
 });
 
@@ -474,36 +474,26 @@ test("RISK-07 two concurrent schedule calls keep one task for the risk", { timeo
     as<{ review: RiskReview }>(riskReviewActions.schedule, { risk_id: risk.risk_id, at }),
   ]);
   assert.equal(first.review.task_id, second.review.task_id, "the second call updates the first task instead of creating one");
-  const listed = await as<{ tasks: Array<{ task_id: string }> }>(scheduleActions.list, { subject: { kind: "risk", id: risk.risk_id } });
-  assert.deepEqual(listed.tasks.map(task => task.task_id), [first.review.task_id]);
+  const listed = await as<{ items: Array<{ id: string }> }>(scheduleActions.list, { subject: { kind: "risk", id: risk.risk_id } });
+  assert.deepEqual(listed.items.map(item => item.id), [first.review.task_id]);
 });
 
-test("RISK-08 a review that found nothing new, one that failed, and one paused before its time read as three different states", () => {
-  const base = { task_id: "t", title: "供应商延期", instructions: "看", run_at: "2026-11-01T01:00:00.000Z", last_error: null };
-  const now = Date.parse("2026-11-02T00:00:00.000Z");
-  const request = { kind: "user", text: base.instructions, important: false, created_at: base.run_at };
-  const answer = { kind: "assistant", text: "没有变化。", important: false, created_at: "2026-11-01T01:00:05.000Z" };
-  const quiet = toRiskReview({ ...base, enabled: false, last_run_at: answer.created_at, turns: [request, answer] }, now);
-  assert.equal(quiet.state, "done");
-  assert.deepEqual(quiet.result, { text: answer.text, important: false, at: answer.created_at });
-  assert.equal(quiet.failure, null);
-  const error = { kind: "system", text: "模型没接上", important: false, created_at: "2026-11-01T01:00:06.000Z" };
-  const failedTask = { ...base, enabled: false, last_run_at: null, last_error: error.text, turns: [request, error] };
-  const failed = toRiskReview(failedTask, now);
-  assert.equal(failed.state, "done");
-  assert.equal(failed.result, null);
-  assert.equal(failed.failure, error.text);
-  const pausedAfterFailure = toRiskReview({ ...failedTask, run_at: "2026-11-01T02:00:00.000Z" }, now);
-  assert.equal(pausedAfterFailure.state, "paused", "an earlier failure cannot count as a run of the rescheduled review");
-  assert.equal(pausedAfterFailure.failure, failed.failure);
-  const paused = toRiskReview({ ...base, run_at: "2026-11-03T01:00:00.000Z", enabled: false, last_run_at: null, turns: [] }, now);
-  assert.equal(paused.state, "paused");
-  const pausedPast = toRiskReview({ ...base, run_at: "2026-11-01T01:00:00.000Z", enabled: false, last_run_at: null, turns: [] }, now);
-  assert.equal(pausedPast.state, "paused", "switched off and left past its time without a round is paused, not reviewed");
-  // Ran once, rescheduled a week out, then paused: still paused (it can resume and be cancelled), not done.
-  const pausedAfterRun = toRiskReview({ ...base, run_at: "2026-11-08T01:00:00.000Z", enabled: false, last_run_at: answer.created_at, turns: [request, answer] }, now);
-  assert.equal(pausedAfterRun.state, "paused");
-  assert.deepEqual(pausedAfterRun.result, { text: answer.text, important: false, at: answer.created_at }, "the earlier round's result stays shown");
+test("RISK-08 a review that found nothing new, one that failed, one at work and one paused before its time read as different states", () => {
+  const at = "2026-11-01T01:00:00.000Z", base = { id: "t", instructions: "看", run_at: at, next_at: null, state: "ended" as const, runs: [] };
+  const run = (state: string, reply: string | null = null, due_at = at) => ({ due_at, state, work_id: "w1", reply });
+  const quiet = toRiskReview({ ...base, runs: [run("succeeded", "没有变化。")] });
+  assert.deepEqual([quiet.state, quiet.result, quiet.failed, quiet.work_id], ["done", { text: "没有变化。", at }, false, "w1"]);
+  const failed = toRiskReview({ ...base, runs: [run("failed")] });
+  assert.deepEqual([failed.state, failed.result, failed.failed], ["done", null, true]);
+  assert.equal(toRiskReview({ ...base, runs: [run("running")] }).state, "running");
+  const later = "2026-11-08T01:00:00.000Z";
+  assert.equal(toRiskReview({ ...base, run_at: later, next_at: later, state: "on", runs: [run("failed")] }).state, "scheduled");
+  assert.equal(toRiskReview({ ...base, run_at: later, state: "paused", runs: [run("failed")] }).state, "paused", "an earlier failure cannot count as a run of the rescheduled review");
+  assert.equal(toRiskReview({ ...base, state: "paused" }).state, "paused", "switched off and left past its time without a round is paused, not reviewed");
+  assert.equal(toRiskReview({ ...base, runs: [{ ...run("missed"), work_id: null as unknown as string }] }).state, "paused", "a time nothing was running for was never looked at");
+  const kept = toRiskReview({ ...base, run_at: later, state: "paused", runs: [run("succeeded", "没有变化。")] });
+  assert.deepEqual([kept.state, kept.result], ["paused", { text: "没有变化。", at }], "the earlier round's result stays shown");
+  assert.equal(toRiskReview({ ...base, runs: [run("gone")] }).work_id, null, "a deleted conversation is not offered to open");
 });
 
 test("RISK-07 isolated harness: cancel (destructive) and close both delegate irreversible schedule.tasks.delete@1", async t => {
@@ -545,32 +535,12 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
     },
   };
 
-  interface StubTask {
-    task_id: string;
-    title: string;
-    instructions: string;
-    hour: number;
-    minute: number;
-    notify_important: boolean;
-    enabled: boolean;
-    unread: boolean;
-    job_id: string | null;
-    repeat: "daily" | "none";
-    run_at: string | null;
-    last_run_at: string | null;
-    last_error: string | null;
-    created_at: string;
-    updated_at: string;
-    clock_label: string;
-    next_due_at: string | null;
-    subject: { kind: string; id: string } | null;
-    turns: [];
-  }
+  interface StubTask { id: string; title: string; instructions: string; run_at: string | null; next_at: string | null; state: "on"; subject: { kind: string; id: string } | null; runs: [] }
   const tasks = new Map<string, StubTask>();
   const deletedIds: string[] = [];
   let seq = 0;
 
-  const scheduleView = (def: typeof scheduleActions.list | typeof scheduleActions.createTask | typeof scheduleActions.deleteTask): ActionView => ({
+  const scheduleView = (def: typeof scheduleActions.list | typeof scheduleActions.create | typeof scheduleActions.remove): ActionView => ({
     capability_id: def.capability_id,
     provider_id: "schedule-stub",
     operation: def.operation,
@@ -599,8 +569,8 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
         ...RISK_READ,
         ...RISK_WRITE,
         ...scheduleActions.list.action.permissions,
-        ...scheduleActions.createTask.action.permissions,
-        ...scheduleActions.deleteTask.action.permissions,
+        ...scheduleActions.create.action.permissions,
+        ...scheduleActions.remove.action.permissions,
       ])],
     },
     stubs: [
@@ -610,46 +580,24 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
           const input = raw as { subject?: { kind: string; id: string } };
           const matched = [...tasks.values()].filter(item =>
             !input.subject || (item.subject?.kind === input.subject.kind && item.subject?.id === input.subject.id));
-          return { jobs: [], tasks: matched, operations: [], next_cursor: null, alarm_total: 0 };
+          return { items: matched, next_cursor: null, model_ready: true };
         },
       },
       {
-        view: scheduleView(scheduleActions.createTask),
+        view: scheduleView(scheduleActions.create),
         invoke: (raw) => {
           const input = raw as { title: string; instructions: string; at?: string; subject?: { kind: string; id: string } };
-          const task_id = `stub-task-${++seq}`;
-          const now = new Date().toISOString();
-          const created: StubTask = {
-            task_id,
-            title: input.title,
-            instructions: input.instructions,
-            hour: 9,
-            minute: 0,
-            notify_important: false,
-            enabled: true,
-            unread: false,
-            job_id: null,
-            repeat: "none",
-            run_at: input.at ?? null,
-            last_run_at: null,
-            last_error: null,
-            created_at: now,
-            updated_at: now,
-            clock_label: "09:00",
-            next_due_at: input.at ?? null,
-            subject: input.subject ?? null,
-            turns: [],
-          };
-          tasks.set(task_id, created);
-          return { task: created };
+          const item: StubTask = { id: `stub-task-${++seq}`, title: input.title, instructions: input.instructions, run_at: input.at ?? null, next_at: input.at ?? null, state: "on", subject: input.subject ?? null, runs: [] };
+          tasks.set(item.id, item);
+          return { item };
         },
       },
       {
-        view: scheduleView(scheduleActions.deleteTask),
+        view: scheduleView(scheduleActions.remove),
         invoke: (raw) => {
-          const { task_id } = raw as { task_id: string };
-          assert.ok(tasks.delete(task_id), `expected task ${task_id} to exist when deleted`);
-          deletedIds.push(task_id);
+          const { id } = raw as { id: string };
+          assert.ok(tasks.delete(id), `expected task ${id} to exist when deleted`);
+          deletedIds.push(id);
           return { deleted: true as const };
         },
       },
@@ -796,7 +744,7 @@ test("RISK-07 C-08 risk.status.set declares destructive so non-human callers can
   const closed = await as<{ risk: RiskRecord; review_left?: unknown }>(riskActions.setStatus, { risk_id: risk.risk_id, status: "closed" });
   assert.equal(closed.risk.status, "closed");
   assert.equal(closed.review_left, undefined);
-  assert.equal(await code(as(scheduleActions.subject, { subject_id: scheduled.review.task_id })), "schedule.task_not_found");
+  assert.equal(await code(as(scheduleActions.subject, { subject_id: scheduled.review.task_id })), "schedule.not_found");
 });
 
 test("a published risk resolves only still-published peers in this project and copies its progress once", async t => {
@@ -841,9 +789,9 @@ test("risk honors reader permissions and compares only the portable content of l
 
   // Schedule allows this lookup, but its tasks have no publication of their own.
   const review = async (title: string) => {
-    const { task } = await personal.invoke(scheduleActions.createTask,
-      { title, instructions: "Review capacity", repeat: "none", at: new Date(Date.now() + 86_400_000).toISOString() });
-    return { kind: "schedule_task", id: task.task_id };
+    const { item } = await personal.invoke(scheduleActions.create,
+      { title, instructions: "Review capacity", at: new Date(Date.now() + 86_400_000).toISOString() });
+    return { kind: "schedule_task", id: item.id };
   };
   const a = await review("First review"), b = await review("Second review");
   const changed = async () => (await me.invoke(publishingActions.targets, { subject: { kind: "risk", id: risk_id } })).changed;
@@ -934,7 +882,7 @@ test("Wave 2C Risk UI (C-08): closing a risk with a scheduled review prompts dan
   };
   let reviewAnswer: { state: "ok" | "unavailable"; review: RiskReview | null } = {
     state: "ok",
-    review: { task_id: "t1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "复查进展", last_run_at: null, result: null, failure: null },
+    review: { task_id: "t1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "复查进展", last_run_at: null, result: null, failed: false, work_id: null },
   };
   let confirmResult = false;
   const confirmCalls: Array<{ title: string; body: string; confirmLabel: string; cancelLabel: string; tone?: string }> = [];
@@ -1216,7 +1164,7 @@ test("Risk isolates linkSlots, searchTimer, searchSeq and drafts per mounted ins
 test("91B-2 Risk UI: a review round that ends while its risk is open is marked once, as the person's turn only when it asks for their look", async () => {
   const record = (risk_id: string) => ({ risk: { risk_id, title: risk_id, statement: "stmt", impact: "high", likelihood: "medium", treatment: "", owner_name: null,
     status: "mitigating", closed_at: null, revision: 1, created_by: "owner", created_at: "2026-10-16T00:00:00.000Z", updated_at: "2026-10-16T00:00:00.000Z" }, links: [], events: [] });
-  const waiting: RiskReview = { task_id: "t1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "", last_run_at: null, result: null, failure: null };
+  const waiting: RiskReview = { task_id: "t1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "", last_run_at: null, result: null, failed: false, work_id: null };
   const ended = (at: string, important: boolean): RiskReview => ({ ...waiting, state: "done", last_run_at: at, result: { text: "Nothing new", important, at } });
   let review: RiskReview = waiting;
   class El {

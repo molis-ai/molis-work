@@ -71,7 +71,6 @@ interface FollowUpWork {
   scope: { readonly kind: "project"; readonly project_id: string };
 }
 
-/** The person's own actions in their Home, each call already bounded in time by the caller. */
 /** Everything the follow-ups need from the Assistant, for one person. Nothing else of the service. */
 export interface AssistantFollowUpPorts<W extends FollowUpWork> {
   readonly actorId: string;
@@ -258,7 +257,8 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     try { work = whenThere(() => ports.work(followUp.work_id)) ?? undefined; this.#unreadableWorks.worked(followUp.followup_id); }
     catch (error) { this.#unreadableWorks.failed(followUp.followup_id, error, { followup_id: followUp.followup_id }); throw error; }
     const held = work && !work.archived ? await ports.holdWork?.(work).catch(() => undefined) : undefined;
-    if (work && !work.archived && ports.holdWork && !held) return;
+    // The Host is letting go of its works (it is stopping): the registry keeps this time for the next start.
+    if (work && !work.archived && ports.holdWork && !held) throw assistantErrors.state("Work cannot be held now", { key: "common.error.unavailable" });
     const current = () => {
       try { held?.assertCurrent(); return this.#isCurrent(followUp); }
       catch { return false; }

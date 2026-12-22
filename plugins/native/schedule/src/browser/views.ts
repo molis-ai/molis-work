@@ -1,4 +1,4 @@
-import { dateArg, escapeHtml as esc, icon, localDate, recurrenceEndText, recurrenceText, renderAlert, renderButton, renderEmpty, renderInput, renderSkeleton, renderStateRing, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, escapeHtml as esc, icon, localDate, recurrenceTimingText, renderAlert, renderButton, renderEmpty, renderInput, renderSkeleton, renderStateRing, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RecurrenceDraft } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import type { ScheduleItem, ScheduleRunView } from "../actions.js";
 
@@ -25,7 +25,7 @@ export function whenLabel(at: string): string {
 /** Its rule or its one time, in words. */
 export function timingLabel(item: Pick<ScheduleItem, "run_at" | "repeat">): string {
   if (!item.repeat) return uiText.text("schedule.when.once", { time: date(item.run_at!, "month-day-time") });
-  return [recurrenceText(item.repeat.rule), item.repeat.time, recurrenceEndText(item.repeat.rule)].filter(Boolean).join(uiText.text("common.punctuation.clause-separator"));
+  return recurrenceTimingText(item.repeat);
 }
 
 const RUN: Record<ScheduleRunView["state"], { ring: StateRingState | null; key: `schedule.run.${"running" | "waiting" | "succeeded" | "failed" | "unknown" | "skipped" | "missed" | "gone"}` }> = {

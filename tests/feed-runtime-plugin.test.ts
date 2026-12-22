@@ -25,7 +25,6 @@ import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretSt
 import { goalEntryActions, goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { createConnectionWatch, createFeedContentHandlers, createFeedInboxHandlers, createFeedItemHandlers, createFeedPlugin, createFeedRuleHandlers, createFeedRuntimePorts, createFeedSourceSyncLease, createFeedWriter, FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, assembleFeedApplication, feedCaptureScene, feedContentActions, feedInboxActions, feedItemActions, feedNotificationActions, feedQueryActions, feedRuleActions, feedManifest, feedSceneBindingId, feedSourceActions, feedSubjectAction, keepFeedReconcile, type FeedApplication, type FeedDirectorySnapshot } from "@molis-ai/molis-work-plugin-feed";
-const FEED_WAKE_OBJECT = "sources";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { artifactsActions, ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
@@ -674,24 +673,11 @@ test("F-pm3-07 writing() rejects AsyncFunction command handlers and rolls back s
   assert.deepEqual(log, ["before", "begin", "actor:audited", "write:ensure", "rollback"]);
 });
 
-/** Makes a source's next pull due: the tick reads the clock itself, so the plan is moved back instead. */
+/** Makes a source's next pull due: its plan is moved back. */
 const dueNow = (feedDb: SqliteDatabase, sourceId: string) =>
   feedDb.prepare("UPDATE feed_sources SET schedule_json = json_set(schedule_json, '$.next_pull_at', ?) WHERE source_id = ?").run(new Date(Date.now() - 60_000).toISOString(), sourceId);
-
-// RAC-518 (4e-2c)
-test("RAC-518 a tick pulls the sources that are due, moves their next pull on, and leaves the rest", async t => {
-  const f = await syncing(t);
-  await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, { source_id: f.sourceId, mode: "interval", enabled: true, interval_minutes: 30 });
-  const tick = () => f.client.invoke(caller(SYNC).context, feedSourceActions.tick, {}) as Promise<{ due: number; completed: number; failed: number; skipped: number }>;
-  assert.deepEqual(await tick(), { due: 0, completed: 0, failed: 0, skipped: 0 }, "a source planned for later is not pulled");
-  dueNow(f.feedDb, f.sourceId);
-  assert.deepEqual(await tick(), { due: 1, completed: 1, failed: 0, skipped: 0 });
-  assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), 2);
-  assert.equal(f.holds().length, 2, "the bodies it pulled are held in the Home's ledger like any other pull");
-  assert.deepEqual(await tick(), { due: 0, completed: 0, failed: 0, skipped: 0 }, "the next pull moved on, so it is not due again");
-  const next = (f.feedDb.prepare("SELECT schedule_json FROM feed_sources WHERE source_id = ?").get(f.sourceId) as { schedule_json: string }).schedule_json;
-  assert.ok(Date.parse((JSON.parse(next) as { next_pull_at: string }).next_pull_at) > Date.now(), "the plan is in the future");
-});
+/** The same call as Feed makes when the platform wakes it: only Feed itself pulls a source on its plan. */
+const asFeed = (context: ActionCallContext): ActionCallContext => ({ ...context, audience: "plugin", principal: { kind: "plugin", plugin_uuid: FEED_PLUGIN_ID } });
 
 test("RAC-518 a research library is read through the platform: one item per published package, and the same package again is not new", async t => {
   const files = new Map<string, string>(), calls: Array<readonly string[]> = [];
@@ -741,9 +727,9 @@ test("FI-C-04 an item synced from a research library is read by every read actio
   await assert.rejects(f.client.invoke(caller(BODIES, 1).context, feedQueryActions.item, { item_id: itemId }), { code: "actions.forbidden" });
 });
 
-test("RAC-518 the platform's clock wakes Feed on the exact earliest source due time, stays idle without auto-pull sources, and pulls what is due", async t => {
+test("RAC-518 the platform's clock wakes Feed at each source's own time, stays idle without auto-pull sources, and pulls what is due", async t => {
   const f = await syncing(t, { clock: true });
-  const wakeEntries = () => f.due!.entries({ partition_id: DEMO_PROJECT_ID }).items.filter(entry => entry.plugin_id === FEED_PLUGIN_ID && entry.entry_key === FEED_WAKE_OBJECT);
+  const wakeEntries = () => f.due!.entries({ partition_id: DEMO_PROJECT_ID }).items.filter(entry => entry.plugin_id === FEED_PLUGIN_ID);
   // With only manual sources, Feed registers no wakeup entry so the project can idle-sleep.
   await new Promise(resolve => setTimeout(resolve, 60));
   assert.deepEqual(wakeEntries(), [], "Feed leaves no wake entry when no source needs auto-pull");
@@ -761,6 +747,7 @@ test("RAC-518 the platform's clock wakes Feed on the exact earliest source due t
   const woke = await f.fireDue(new Date(Date.parse(firstDue) + 1));
   assert.deepEqual([woke.invoked, woke.failed], [1, 0]);
   assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), 2, "the wakeup pulled the due source as the plugin");
+  assert.equal(f.holds().length, 2, "the bodies it pulled are held in the Home's ledger like any other pull");
   const nextSchedule = JSON.parse((f.feedDb.prepare("SELECT schedule_json FROM feed_sources WHERE source_id = ?").get(f.sourceId) as { schedule_json: string }).schedule_json) as { next_pull_at: string };
   assert.ok(Date.parse(nextSchedule.next_pull_at) > Date.parse(firstDue), "the source's next pull advanced");
   assert.equal(wakeEntries().length, 1, "one next wake entry is armed immediately after the pull");
@@ -771,7 +758,7 @@ test("RAC-518 only the platform's clock or Feed itself wakes Feed's sources: ano
   const f = await syncing(t, { clock: true });
   const wake = feedManifest.actions!.find(action => action.capability_id === "feed.sources.wake")!;
   const scheduled = await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, { source_id: f.sourceId, mode: "interval", enabled: true, interval_minutes: 30 }) as { source: { schedule: { next_pull_at: string } } };
-  const input = { job_id: "feed-wakeup", plugin_id: FEED_PLUGIN_ID, capability_id: wake.capability_id, object_ref: "sources", due_at: scheduled.source.schedule.next_pull_at };
+  const input = { source_id: f.sourceId, due_at: scheduled.source.schedule.next_pull_at };
   const before = f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId);
   const other = { ...caller(CONFIGURE).context, audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: "5f0c1c55-0000-4000-8000-000000000001" } };
   await assert.rejects(f.client.invoke(other, wake, input), { code: "actions.forbidden" }, "another plugin cannot wake Feed");
@@ -780,10 +767,10 @@ test("RAC-518 only the platform's clock or Feed itself wakes Feed's sources: ano
   assert.equal(wake.action.execution?.timeout_ms, undefined, "P1-92: feed.sources.wake has no wall-clock timeout_ms kill");
 });
 
-test("BL-feed-precise-wakeup recomputes the exact earliest wake job across source create, schedule, update, pause, resume, disable, delete, and manual mode", async t => {
+test("BL-feed-precise-wakeup keeps one entry for each source that is pulled on its own across source create, schedule, update, pause, resume, disable, delete, and manual mode", async t => {
   const f = await syncing(t, { clock: true });
   const second = await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.register, { kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/second-feed.xml" }, name: "Second Feed" }) as { source: { source_id: string } };
-  const enabledWake = () => f.due!.entries({ partition_id: DEMO_PROJECT_ID }).items.filter(entry => entry.plugin_id === FEED_PLUGIN_ID && entry.entry_key === FEED_WAKE_OBJECT);
+  const enabledWake = () => f.due!.entries({ partition_id: DEMO_PROJECT_ID }).items.filter(entry => entry.plugin_id === FEED_PLUGIN_ID);
   assert.equal(f.due!.next(), null);
 
   const far = await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, {
@@ -799,7 +786,7 @@ test("BL-feed-precise-wakeup recomputes the exact earliest wake job across sourc
   const nearDue = nearer.source.schedule.next_pull_at;
   assert.ok(Date.parse(nearDue) < Date.parse(farDue));
   assert.equal(f.due!.next(), nearDue, "adding an earlier source moves the wake time earlier");
-  assert.equal(enabledWake().length, 1);
+  assert.deepEqual(enabledWake().map(entry => entry.due_at), [nearDue, farDue], "each source waits for its own time");
 
   await f.client.invoke(caller(DESCRIBE).context, feedSourceActions.update, { source_id: second.source.source_id, name: "Second Feed Renamed" });
   assert.equal(f.due!.next(), nearDue, "updating metadata preserves the exact earliest wake time");
@@ -840,18 +827,15 @@ test("BL-feed-precise-wakeup updates the exact wake time on pull failure, connec
   assert.ok(Date.parse(afterFailure.next_pull_at) > Date.parse(firstDue));
   assert.equal(f.due!.next(), afterFailure.next_pull_at, "pull failure advances the wake entry to the next scheduled interval");
 
-  // 2) User 12-06 §5.3 ("错过的定时任务不补"): overdue due entries expire without pulling, and ticking advances straight to the next future interval.
-  f.feeds.set(f.entry.feed_url, feedXml([{ id: "missed-recovered", title: "Not pulled on missed tick" }]));
-  const overdueDue = new Date(Date.now() - 30 * 60_000).toISOString();
-  f.feedDb.prepare("UPDATE feed_sources SET schedule_json = json_set(schedule_json, '$.next_pull_at', ?) WHERE source_id = ?").run(overdueDue, f.sourceId);
-  f.due!.register({ install_id: f.installId(), plugin_id: FEED_PLUGIN_ID, partition_id: DEMO_PROJECT_ID }, { entry_key: FEED_WAKE_OBJECT, due_at: overdueDue });
-  const missedFire = await f.fireDue(new Date());
-  assert.deepEqual([missedFire.invoked, missedFire.failed], [0, 0], "overdue due entry expires without waking");
-  assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), 0, "overdue slot is skipped, not pulled immediately");
-  await f.client.invoke(caller(SYNC).context, feedSourceActions.tick, {});
-  assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), 0, "tick also skips overdue slot without backfilling");
-  const afterMissed = JSON.parse((f.feedDb.prepare("SELECT schedule_json FROM feed_sources WHERE source_id = ?").get(f.sourceId) as { schedule_json: string }).schedule_json) as { next_pull_at: string };
-  assert.equal(f.due!.next(), afterMissed.next_pull_at, "missed slot advances the wake entry to the future interval");
+  // 2) User 12-06 §5.3 ("错过的定时任务不补"): a time nothing was running for is passed over, and the source goes on from the next of its interval
+  // by itself (it used to stop until someone touched it).
+  f.feeds.set(f.entry.feed_url, feedXml([{ id: "missed-recovered", title: "Pulled at the next interval" }]));
+  const missed = Date.parse(afterFailure.next_pull_at), next = new Date(missed + 60 * 60_000).toISOString();
+  await f.fireDue(new Date(missed + 55 * 60_000));
+  assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), 0, "the times that passed are settled without a pull");
+  assert.equal(f.due!.next(), next, "the next of the interval is waited for");
+  await f.fireDue(new Date(Date.parse(next) + 1000));
+  assert.equal(f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId), 1);
 });
 
 test("BL-feed-precise-wakeup honors connector rate-limit retry_after_at backoff and account disconnect on the wake clock", async t => {
@@ -897,7 +881,7 @@ test("BL-feed-precise-wakeup reconciles a stale due entry on plugin startup/reco
     const staleDue = new Date(Date.now() + 5 * 60_000).toISOString();
     const now = new Date().toISOString();
     const due = openDueRegistry(home);
-    due.register({ install_id: installId, plugin_id: FEED_PLUGIN_ID, partition_id: DEMO_PROJECT_ID }, { entry_key: FEED_WAKE_OBJECT, due_at: staleDue });
+    due.register({ install_id: installId, plugin_id: FEED_PLUGIN_ID, partition_id: DEMO_PROJECT_ID }, { entry_key: "source:gone", due_at: staleDue });
     // C-09: Feed opens its library only in a partition that exists, with or without a source in it; this bare Home has no catalog to have made it.
     mkdirSync(scope.root, { recursive: true });
     if (mode === "scheduled-source") {
@@ -930,7 +914,7 @@ test("BL-feed-precise-wakeup reconciles a stale due entry on plugin startup/reco
       if (mode === "scheduled-source") {
         const active = due.entries({ partition_id: DEMO_PROJECT_ID }).items;
         assert.equal(active.length, 1);
-        assert.equal(active[0]!.entry_key, FEED_WAKE_OBJECT);
+        assert.equal(active[0]!.entry_key, "source:scheduled");
       }
     } finally {
       await running.closeCoordination();
@@ -1197,7 +1181,7 @@ test("RAC-1038 Feed's Manifest declares what its actions, jobs and services use,
   assert.deepEqual(Object.keys(feedManifest.databases ?? {}).sort(), ["partition"]);
   // Deleting local history releases its bodies, and the next pull reclaims bodies this instance left in an interrupted pull.
   assert.deepEqual(feedManifest.actions!.filter(action => action.action.permissions.includes("evidence:collect")).map(action => action.capability_id).sort(), [
-    feedSourceActions.delete.capability_id, feedSourceActions.sync.capability_id, feedSourceActions.tick.capability_id, "feed.sources.wake",
+    feedSourceActions.delete.capability_id, feedSourceActions.sync.capability_id, feedSourceActions.wake.capability_id,
   ]);
 });
 
@@ -1209,13 +1193,13 @@ test("RAC-1025 each Runtime Feed action that uses an account declares what it ne
   assert.ok(declared(feedInboxActions.material).includes("connections:use"));
   // 4e-2f: the actions that give an item's retained text, and those that judge a new item by it, declare evidence:read; the status of accounts does not.
   for (const definition of [feedQueryActions.snapshot, feedQueryActions.item, feedInboxActions.material, feedInboxActions.content, feedContentActions.read, feedRuleActions.previewJudgment,
-    feedSourceActions.sync, feedSourceActions.tick, feedContentActions.receive, feedRuleActions.evaluate, feedNotificationActions.receive,
+    feedSourceActions.sync, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate, feedNotificationActions.receive,
     // FI-C-03: a promotion takes the item's text as the Goal's input, the Goal's linked material is that text, and a recommendation holds only for the text judged.
     feedItemActions.promote, feedQueryActions.linkedContext, feedRuleActions.recommendations]) assert.ok(declared(definition).includes("evidence:read"), definition.capability_id);
   assert.ok(!declared(feedQueryActions.connections).includes("evidence:read"));
   // The actions that wait for a scene's judgment are concurrent, and the scene is declared with what its callbacks write.
   const scheduling = (definition: ActionDefinition) => feedManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.scheduling;
-  for (const definition of [feedSourceActions.sync, feedSourceActions.tick, feedContentActions.receive, feedRuleActions.evaluate, feedNotificationActions.receive]) assert.equal(scheduling(definition), "concurrent", definition.capability_id);
+  for (const definition of [feedSourceActions.sync, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate, feedNotificationActions.receive]) assert.equal(scheduling(definition), "concurrent", definition.capability_id);
   assert.deepEqual(feedManifest.action_scenes!.map(scene => `${scene.scene_id}@${scene.version}`), ["feed.capture@1"]);
   assert.ok(feedManifest.action_scenes![0]!.permissions.includes("attention:write"), "the scene's callbacks write Inbox entries");
   for (const permission of ["scenes:use", "judgments:read", "judgments:write", "actions:delegate"]) assert.ok(feedManifest.permissions.some(declared => declared.permission === permission), permission);
@@ -1655,7 +1639,7 @@ test("RAC-510 a hand-in a capture rule matches is kept as a version of the messa
   const written = await f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, { request_id: "pin-1", title: "Please pin me", body: "b" }).then(itemOf);
   assert.deepEqual(pinned(written.item_id), [{ plugin: feedManifest.plugin_uuid, signature: feedManifest.plugin_uuid, author: OWNER }]);
   assert.equal(f.count(`SELECT count(*) AS n FROM ${ATTENTION_ENTRIES_TABLE} WHERE subject_id = ? AND reason = 'artifact_out_failed'`, written.item_id), 0, "the capture did not fail");
-  for (const definition of [feedContentActions.receive, feedNotificationActions.receive, feedRuleActions.evaluate, feedSourceActions.sync, feedSourceActions.tick]) {
+  for (const definition of [feedContentActions.receive, feedNotificationActions.receive, feedRuleActions.evaluate, feedSourceActions.sync, feedSourceActions.wake]) {
     const declared = feedManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.permissions;
     assert.ok(declared.includes("artifact:write"), `${definition.capability_id}: ${JSON.stringify(declared)}`);
   }
@@ -1924,16 +1908,17 @@ test("FI-C-05 an account source paused, edited or deleted while its Listener pul
   });
 });
 
-test("FI-C-05 a source paused, edited or deleted while a tick's pull or its schedule waits to commit keeps the schedule the person gave it", async t => {
+test("FI-C-05 a source paused, edited or deleted while a timed pull or its schedule waits to commit keeps the schedule the person gave it", async t => {
   const f = await syncing(t);
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.schedule, { source_id: f.sourceId, mode: "interval", enabled: true, interval_minutes: 30 });
   dueNow(f.feedDb, f.sourceId);
   const probe = caller(SYNC);
-  assert.equal((await f.client.invoke(probe.context, feedSourceActions.tick, {}) as { completed: number }).completed, 1);
+  const wake = (who: ActionCallContext) => f.client.invoke(asFeed(who), feedSourceActions.wake, { source_id: f.sourceId, due_at: new Date().toISOString() });
+  assert.deepEqual(await wake(probe.context), { outcome: "completed" });
   await sweepSourceChanges(f.store, f.feedDb, probe.checks(), k => {
     dueNow(f.feedDb, f.sourceId);
     f.feeds.set(f.entry.feed_url, feedXml([{ id: `fi-c-05-tick-${k}`, title: `Tick ${k}` }]));
-    return { sourceId: f.sourceId, call: who => f.client.invoke(who, feedSourceActions.tick, {}) };
+    return { sourceId: f.sourceId, call: wake };
   });
 });
 

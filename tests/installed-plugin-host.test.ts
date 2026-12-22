@@ -31,7 +31,6 @@ import { existingPartitionPluginHost, PARTITION_PLUGIN_IDLE_MS, partitionPluginS
 import { createPackageProject, openTestHome } from './fixtures/test-home.js';
 import { ref as actionRef } from './fixtures/home-sandbox.js';
 import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
-import { createOwnScheduleJobs, SCHEDULE_OPERATION_WAKEUP } from '@molis-ai/molis-work-plugin-schedule';
 import { fireScheduleDue, openScheduleDatabase } from './fixtures/schedule-runtime.js';
 import { pluginBindingScope } from '@molis-ai/molis-work-app-local-host';
 import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins } from './fixtures/plugin-callers.js';
@@ -250,24 +249,12 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
     await host.withProject(ref, async () => {
       const scheduleStorage = openScheduleDatabase(home, DEMO_PROJECT_ID);
       try {
-        const jobs = createOwnScheduleJobs(scheduleStorage.db);
-        const dueEntries = runningPartitionPlatformServices(home)!.due.entries({ partition_id: DEMO_PROJECT_ID }).items;
-        // Demo Feed sources are manual: without an enabled auto-pull source, Feed leaves no enabled due entry on the clock.
-        const feedEntries = dueEntries.filter(entry => entry.plugin_id === FEED_PLUGIN_ID);
-        const own = jobs.list().filter(job => job.capability_id === SCHEDULE_OPERATION_WAKEUP);
-        assert.equal(own.length, 1, JSON.stringify(jobs.list()));
-        assert.equal(feedEntries.length, 0, JSON.stringify(dueEntries));
-        const tickAt = new Date(at + 1000);
-        // RAC-1170: the tick reaches this test's own one-shot task, which is due and enabled at that moment; its operation's side
-        // effect is the `read` answering 'scheduled' below, and the tick disables the completed one-off job.
-        assert.equal(own[0]!.enabled, true, JSON.stringify(jobs.list()));
-        assert.ok(Date.parse(own[0]!.next_due_at) <= tickAt.getTime(), JSON.stringify(jobs.list()));
-        // RAC-1171: the receipt counts every due Schedule entry of the project clock (here only this one-shot operation).
-        const due = jobs.list().filter(job => job.enabled && Date.parse(job.next_due_at) <= tickAt.getTime());
-        assert.deepEqual(due.map(job => job.job_id), [own[0]!.job_id], JSON.stringify(jobs.list()));
-        assert.deepEqual(await fireScheduleDue(home, DEMO_PROJECT_ID, tickAt), { invoked: 1, failed: 0, skipped: 0 }, JSON.stringify(jobs.list()));
-        assert.equal(jobs.get(own[0]!.job_id)?.enabled, false);
-        assert.deepEqual(jobs.list().filter(job => job.enabled).map(job => [job.plugin_id, job.capability_id]), []);
+        const dueEntries = () => runningPartitionPlatformServices(home)!.due.entries({ partition_id: DEMO_PROJECT_ID }).items;
+        // Demo Feed sources are manual, so the one time waited for is this test's own (RAC-1170, RAC-1171): its operation's side effect
+        // is the `read` answering 'scheduled' below, and nothing is waited for after it.
+        assert.deepEqual(dueEntries().map(entry => [entry.plugin_id === FEED_PLUGIN_ID, entry.entry_key.replace(/:.*/u, ''), entry.due_at]), [[false, 'operation', new Date(at).toISOString()]]);
+        assert.deepEqual(await fireScheduleDue(home, DEMO_PROJECT_ID, new Date(at + 1000)), { invoked: 1, failed: 0, skipped: 0 });
+        assert.deepEqual([dueEntries(), scheduleStorage.db.prepare('SELECT state FROM schedule_runs').all().map(row => row.state)], [[], ['succeeded']]);
         assert.equal(withInstalls(home, rows => rows.get(fixture.install.install_id)?.manifest_digest), fixture.install.manifest_digest, 'no same-version manifest rewrite');
       } finally { scheduleStorage.close(); }
     });

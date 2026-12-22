@@ -67,6 +67,8 @@ export type Api = <T = View>(path: string, method?: "GET" | "POST" | "PATCH" | "
 export interface Store { get(key: string): string | null; set(key: string, value: string | null): void }
 export interface Problem extends Error {
   action?: string; recovery?: string; code?: string; status?: number;
+  /** The message never left: its words are still in the input. */
+  unsent?: boolean;
   body?: { recovery?: string; details?: { errors?: Record<string, string>; action?: string; work?: AssistantWork; unreadable?: { material_id: string; reason: string }[] } };
 }
 export interface Session {
@@ -107,6 +109,8 @@ export interface StepRowHandle {
 }
 export interface PresentationHandle {
   set(next: boolean): void;
+  paint(): void;
+  problem(next: Problem | null): boolean;
   showDirectory(): void;
   closeDrawer(): void;
   restore(): void;

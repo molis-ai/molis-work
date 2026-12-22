@@ -4801,6 +4801,8 @@
     "workbench.assistant-tabs.new-work": "新しいワーク",
     "workbench.assistant-tabs.start-page": "このページから始める",
     "workbench.assistant-tabs.type-bring-project-content-use-capability-method-drop": "@でプロジェクト内容を参照、/で機能やスキルを呼べます。ファイルや画像はドロップできます。",
+    "workbench.assistant-talk.greeting": "{name}さん、{greeting}",
+    "workbench.assistant-talk.show-diagnostics": "診断 ID を表示",
     "workbench.assistant-view-html.check": "確認する",
     "workbench.assistant-view-html.count-more": "ほか{count}件",
     "workbench.assistant-view-html.next": "次へ",

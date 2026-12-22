@@ -6,6 +6,8 @@ import { clip } from "./stage.js";
 import type { Display, ReadText, Session } from "./types.js";
 
 interface LayoutOptions {
+  /** The conversation in front, "" for a new one. `begun`: the first message has just made it out of that new one. `tasks` stays undefined until its board has been read. */
+  conversation: () => { id: string; begun: boolean; tasks: boolean | undefined };
   signal: AbortSignal;
   changed: () => void;
   paintStrip: () => void;
@@ -24,11 +26,21 @@ const GAP = 10, SIDE_MAX = 304, SIDE_MIN = 240;
  * The conversation stands on the input, as wide as it, and what is known about it beside it where there is room: never over the
  * right column's blocks, which keep their place. Elsewhere the information lies over the conversation when asked for.
  */
-export function createLayout({ signal, changed, paintStrip, syncComposer, side, sideToggle, display, island, panel }: LayoutOptions) {
+export function createLayout({ conversation, signal, changed, paintStrip, syncComposer, side, sideToggle, display, island, panel }: LayoutOptions) {
   const expandMenu = island.querySelector<HTMLElement>("[data-assistant-expand-menu]");
-  let beside = false, fullWidth = false, folded = false, maximized = false, previousDrawer = false;
+  let beside = false, fullWidth = false, maximized = false, previousDrawer = false;
   const spacious = () => beside;
-  const sideOpen = () => beside ? !maximized || !folded : display.drawerOpen;
+  // Maximized, the column opens by itself only where the conversation came with tasks. What arrives while the person reads
+  // moves nothing, and their own choice for this conversation wins until the page goes.
+  const sides = new Map<string, boolean>();
+  const besideWords = () => {
+    const { id, begun, tasks } = conversation();
+    if (begun && !sides.has(id) && sides.has("")) { sides.set(id, sides.get("")!); sides.delete(""); }
+    const known = sides.get(id);
+    if (known === undefined && tasks !== undefined && id) sides.set(id, tasks);
+    return known ?? tasks ?? false;
+  };
+  const sideOpen = () => beside ? !maximized || besideWords() : display.drawerOpen;
   const lift = () => {
     const both = !maximized && window.innerWidth <= 760 && !panel.hidden && document.body.dataset.sideOpen === "true";
     document.body.toggleAttribute("data-side-lifted", both);
@@ -56,6 +68,8 @@ export function createLayout({ signal, changed, paintStrip, syncComposer, side, 
     sideToggle?.setAttribute("aria-expanded", String(sideOpen()));
     if (maximized) document.querySelector("[data-assistant-info-toggle]")?.setAttribute("aria-expanded", String(sideOpen()));
     island.toggleAttribute("data-side-shown", !panel.hidden && sideOpen());
+    // The input stands beside the column too, outside this panel.
+    if (maximized) document.body.style.setProperty("--talk-side", beside && sideOpen() ? `${room}px` : "0px"); else document.body.style.removeProperty("--talk-side");
     lift();
     paintStrip(); syncComposer();
     if (was !== beside || wasFull !== fullWidth || wasMax !== maximized) changed();
@@ -63,7 +77,7 @@ export function createLayout({ signal, changed, paintStrip, syncComposer, side, 
   const liftObserver = new ResizeObserver(lift);
   if (panel) liftObserver.observe(panel);
   const setSide = (open: boolean) => {
-    if (maximized && beside) folded = !open;
+    if (maximized && beside) sides.set(conversation().id, open);
     else display.drawerOpen = open;
     paintLayout();
   };
@@ -82,8 +96,9 @@ export function createLayout({ signal, changed, paintStrip, syncComposer, side, 
     liftObserver.disconnect();
     sizeObserver.disconnect();
   }, { once: true });
-  island.querySelector<HTMLElement>(".assistant-main")?.addEventListener("click", (event) => {
-    if (beside || !display.drawerOpen || sideToggle?.contains(event.target as Node)) return;
+  island.addEventListener("click", (event) => {
+    const target = event.target as Element;
+    if (beside || !display.drawerOpen || sideToggle?.contains(target) || (maximized ? side.contains(target) : !target.closest(".assistant-main"))) return;
     display.drawerOpen = false;
     paintLayout();
   }, { capture: true, signal });

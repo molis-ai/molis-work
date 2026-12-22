@@ -280,6 +280,8 @@ interface Options {
   heading: ReturnType<typeof createHead>;
   reading: { show(): boolean | undefined };
   setPanel: (open: boolean) => void;
+  /** The maximized conversation says why a message was not sent next to its words, not in the thread. */
+  besideInput: (shown: Problem | null) => boolean;
 }
 
 function buildRecoveryList(rounds: AssistantRecovery["rounds"], readText: ReadText) {
@@ -295,11 +297,11 @@ function buildRecoveryList(rounds: AssistantRecovery["rounds"], readText: ReadTe
   return list;
 }
 
-function renderProblemBox(opts: Pick<Options, "thread" | "session" | "kit" | "readText" | "setPanel" | "api" | "conversation" | "adoptView" | "showWorkError">, work: AssistantWork | null) {
-  const { thread, session, kit, readText, setPanel, api, conversation, adoptView, showWorkError } = opts;
+function renderProblemBox(opts: Pick<Options, "thread" | "session" | "kit" | "readText" | "setPanel" | "api" | "conversation" | "adoptView" | "showWorkError" | "besideInput">, work: AssistantWork | null) {
+  const { thread, session, kit, readText, setPanel, api, conversation, adoptView, showWorkError, besideInput } = opts;
   thread.querySelector<HTMLElement>(":scope > .assistant-problem")?.remove();
   const shown = session.problem || (work && session.view!.problem ? viewProblem(session.view!.problem) : null);
-  if (!shown) return;
+  if (besideInput(shown) || !shown) return;
   const box = el("div", "assistant-problem"); box.setAttribute("role", "alert");
   const kicker = el("span", "assistant-card-kicker is-blocked"); kicker.append(kit.spinner("failed"), document.createTextNode(readText("workbench.assistant-island.something-went-wrong")));
   const message = el("p", "");

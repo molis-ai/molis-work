@@ -8,6 +8,8 @@ import type { createChoosers } from "./choosers.js";
 import { workLink, type createHead, type createInfo } from "./head.js";
 import { el, isMacPlatform, keyed, moveFocusByArrow, placer, readCursorPages, setText, workApiPath } from "./stage.js";
 import type { createLayout } from "./strip.js";
+import type { createStarters } from "./catalog.js";
+import { createTalk } from "./talk.js";
 import type { Api, Display, Editor, Host, Problem, ReadText, Selection, Session, Store } from "./types.js";
 import { workUrl, type readingPlaces } from "./work-stream.js";
 
@@ -355,6 +357,7 @@ interface PresentationOptions {
   island: HTMLElement; panel: HTMLElement; signal: AbortSignal; layout: ReturnType<typeof createLayout>;
   reading: ReturnType<typeof readingPlaces>; directory: ReturnType<typeof conversationDirectory>;
   say: ReadText; glyph(name: string): HTMLElement; refresh(): void; placeReferences(before: HTMLElement | null): void;
+  session: Session; display: Display; starters: ReturnType<typeof createStarters>; input: HTMLTextAreaElement; render(): void;
 }
 
 const focusStops = (root: HTMLElement) =>
@@ -393,7 +396,7 @@ function bindPresentationKeys(
   }, { signal });
 }
 
-export function createPresentation({ island, panel, signal, layout, reading, directory, say, glyph, refresh, placeReferences }: PresentationOptions) {
+export function createPresentation({ island, panel, signal, layout, reading, directory, say, glyph, refresh, placeReferences, session, display, starters, input, render }: PresentationOptions) {
   const expand = island.querySelector<HTMLElement>("[data-assistant-expand]")!, retract = island.querySelector<HTMLElement>("[data-assistant-retract]")!;
   const workspace = island.closest<HTMLElement>("[data-workspace]") ?? document.body;
   const header = workspace.querySelector<HTMLElement>(".immersive-titlebar, .arrival-titlebar"), pane = workspace.querySelector<HTMLElement>("[data-directory-pane]");
@@ -414,6 +417,7 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
   const tasks = fold(".assistant-board", say("workbench.assistant-workspace.board"), "list"), context = fold("[data-info-context]", say("workbench.assistant-dock.context-title"), "panel");
   const small = matchMedia("(max-width: 719px)"), side = panel.querySelector<HTMLElement>("[data-assistant-side]")!;
   let on = false, docked = true, drawer = false;
+  const talk = createTalk({ island, panel, workspace, session, display, signal, starters, input, say, glyph, restore: () => set(false) });
   const place = () => {
     const position = small.matches ? (drawer ? "over" : "closed") : (docked ? "open" : "closed");
     if (on) workspace.dataset.assistantDirectory = position;
@@ -422,23 +426,28 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
     if (left === fallback) paintDirectorySwitch(workspace, left, position,
       drawer ? say("workbench.shell-page-renderer.collapse-directory") : say("workbench.assistant-workspace.sidebar"));
   };
-  const toggle = (open: boolean) => { reading.reopen(); if (small.matches) { drawer = open; if (open && layout.sideOpen()) layout.setSide(false); } else docked = open; place(); reading.show(); };
+  const toggle = (open: boolean) => { reading.reopen(); if (small.matches) { drawer = open; if (open && layout.sideOpen()) layout.setSide(false); } else docked = open; talk.move(place); reading.show(); };
   const closeDrawer = () => { if (drawer) toggle(false); }, front = () => drawer ? directory.nav : !layout.spacious() && layout.sideOpen() ? side : undefined;
   const set = (next: boolean) => {
-    if (on === next) return; reading.reopen(); on = next; drawer = false;
+    if (on === next) return;
+    talk.move(() => change(next));
+    if (session.problem && !signal.aborted) render();
+  };
+  const change = (next: boolean) => {
+    reading.reopen(); on = next; drawer = false;
     panel.toggleAttribute("data-max", on); document.body.toggleAttribute("data-assistant-max", on); expand.hidden = on; retract.hidden = !on; tasks(on); context(on);
     if (on) { (pane ?? workspace).append(directory.nav); if (left === fallback) header?.prepend(fallback, ...chooserHistory); if (dismiss === shade) workspace.append(shade); header?.insertBefore(tab, header.querySelector(".desktop-titlebar-drag, .arrival-spacer")); header?.append(right); }
     else { directory.reset(); directory.nav.remove(); tab.remove(); right.remove(); fallback.remove(); shade.remove(); chooserHistory.forEach(button => button.remove()); }
-    place(); if (signal.aborted) return; layout.paintLayout(); placeReferences(on ? panel.querySelector("[data-info-context]") : null); reading.show(); if (on) { directory.paint(); refresh(); }
+    place(); talk.set(on); if (signal.aborted) return; layout.paintLayout(); placeReferences(on ? panel.querySelector("[data-info-context]") : null); reading.show(); if (on) { directory.paint(); refresh(); }
   };
   const restore = () => { set(false); (layout.spacious() ? expand : island.querySelector<HTMLElement>("[data-assistant-more]"))?.focus({ preventScroll: true }); };
-  const maximize = () => { set(true); retract.focus({ preventScroll: true }); };
+  const maximize = () => { set(true); (talk.start ? input : retract).focus({ preventScroll: true }); };
   expand.addEventListener("click", maximize, { signal }); island.querySelector("[data-assistant-expand-menu]")?.addEventListener("click", maximize, { signal }); retract.addEventListener("click", restore, { signal }); tab.onclick = restore;
   left.addEventListener("click", () => { if (!on) return; toggle(workspace.dataset.assistantDirectory === "closed"); if (drawer) directory.focus(); }, { signal });
   dismiss.addEventListener("click", () => { if (!drawer) return; closeDrawer(); left.focus({ preventScroll: true }); }, { signal }); small.addEventListener("change", () => { if (on) { drawer = false; place(); } }, { signal });
-  right.onclick = () => { closeDrawer(); const back = workspace.querySelector<HTMLButtonElement>("[data-side-files-preview][data-returnable] [data-side-files-action=back]"); if (back) { back.click(); return; } reading.reopen(); layout.setSide(!layout.sideOpen()); reading.show(); if (front() === side) focusStops(side)[0]?.focus(); };
+  right.onclick = () => { closeDrawer(); const back = workspace.querySelector<HTMLButtonElement>("[data-side-files-preview][data-returnable] [data-side-files-action=back]"); if (back) { back.click(); return; } reading.reopen(); talk.move(() => layout.setSide(!layout.sideOpen())); reading.show(); if (front() === side) focusStops(side)[0]?.focus(); };
   document.addEventListener("molis:side-shown", event => { if (!on) return; const { tab: sideTab, open, target } = (event as SideShown<FilesTarget>).detail; if (!open || sideTab === "files" && (target?.preview?.origin || target?.origin)) return; if (target || !document.body.hasAttribute("data-side-reading")) set(false); }, { signal });
   bindPresentationKeys({ signal, island, directoryNav: directory.nav, header, side, left, right, layout, directory, isOn: () => on, isDrawer: () => drawer, closeDrawer, restore, front });
   signal.addEventListener("abort", () => set(false), { once: true });
-  return { set, showDirectory: () => { toggle(true); directory.focus(); refresh(); }, closeDrawer, restore, get on() { return on; } };
+  return { set, paint: talk.paint, problem: talk.problem, showDirectory: () => { toggle(true); directory.focus(); refresh(); }, closeDrawer, restore, get on() { return on; } };
 }

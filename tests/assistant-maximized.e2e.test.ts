@@ -40,7 +40,9 @@ test("maximizing borrows the project directory and the same editor across conver
   const directory = await evaluate("one('[data-workspace]').dataset.directory");
   await click("[data-assistant-expand]");
   await shot(page, "project");
-  await waitFor(`shown('[data-directory-pane] [data-work-id="${other}"]') && shown('[data-assistant-info-toggle]')`);
+  assert.equal(await evaluate("shown('.assistant-side')"), false, "an ordinary conversation keeps the column away until it is asked for");
+  await click("[data-assistant-info-toggle]");
+  await waitFor(`shown('.assistant-side') && shown('[data-directory-pane] [data-work-id="${other}"]') && shown('[data-assistant-info-toggle]')`);
   assert.equal(await evaluate(`bounds(".assistant-main").left >= bounds("[data-directory-pane]").right - 1
     && bounds(".assistant-main").right < bounds(".assistant-side").left
     && bounds(".assistant-main").top >= bounds(".immersive-titlebar").bottom - 1
@@ -189,6 +191,7 @@ test("references open in the real file reader and return to the same maximized c
   await click("[data-assistant-composer] [data-composer-send]");
   await waitFor("one('[data-assistant-thread]').innerText.includes('先核对接入步骤')", 25000);
   await click("[data-assistant-expand]");
+  await click("[data-assistant-info-toggle]");
   const reference = "[data-assistant-block=references] button.assistant-item-title";
   await waitFor(`shown('${reference}')`);
   await shot(page, "references");
@@ -229,7 +232,9 @@ test("the smaller floating menu opens the project workspace and Escape unwinds o
   await waitFor("shown('[data-assistant-side-toggle]') && !shown('[data-assistant-expand]')");
   await click("[data-assistant-more]");
   await click("[data-assistant-expand-menu]");
-  await waitFor("shown('.assistant-directory') && shown('[data-info-context]')");
+  await waitFor("shown('.assistant-directory') && !shown('.assistant-side')");
+  await click("[data-assistant-info-toggle]");
+  await waitFor("shown('[data-info-context]')");
   const text = "访谈记录已核对完，最影响首次使用的是两件事。\n\n1. **模型接入**\n首次配置时，用户不知道从哪里获取密钥。\n2. **草稿恢复**\n切换对话后，用户会担心未发送的内容丢失。\n\n建议周三验收接入流程，周五验收草稿恢复。这个排期合适吗？";
   const html = assistantTextHtml(text, [], pageText("zh"));
   await evaluate(`(() => {

@@ -1,0 +1,142 @@
+import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { createStarters } from "./catalog.js";
+import { problemAction } from "./render.js";
+import { el } from "./stage.js";
+import type { Display, Problem, ReadText, Session } from "./types.js";
+
+interface Options {
+  island: HTMLElement; panel: HTMLElement; workspace: HTMLElement; session: Session; display: Display; signal: AbortSignal;
+  starters: Pick<ReturnType<typeof createStarters>, "startersFor" | "useStarter">; input: HTMLTextAreaElement;
+  say: ReadText; glyph(name: string): HTMLElement; restore(): void;
+}
+
+/** The plane of the approved specimen, folded from the skin's own accent. */
+const PLANE = `<svg viewBox="0 0 240 96" aria-hidden="true"><path class="talk-trail" d="M4 67C30 80 70 80 77 62C83 45 53 51 64 70C74 88 104 79 120 57"/>
+<path data-fold="light" d="M86 37 167 10 111 48Z"/><path data-fold="deep" d="M111 48 167 10 114 71Z"/><path data-fold="light" d="M114 71 123 52 167 10Z"/><path d="M119 51 167 10 145 67Z"/>
+<path d="M179 39c.9 7.8 2.1 9 9.5 10-7.4.9-8.6 2.1-9.5 10-.9-7.9-2.1-9.1-9.5-10 7.4-1 8.6-2.2 9.5-10Z"/><path data-fold="light" d="M94 10c.6 5.8 1.6 6.6 7 7.4-5.4.8-6.4 1.7-7 7.4-.7-5.7-1.6-6.6-7-7.4 5.4-.8 6.3-1.6 7-7.4Z"/></svg>`;
+
+function greeting(say: ReadText) {
+  const hour = new Date().getHours();
+  const words = hour < 5 ? say("workbench.chooser.working-late") : hour < 11 ? say("workbench.chooser.good-morning") : hour < 13 ? say("workbench.chooser.good-midday")
+    : hour < 18 ? say("workbench.chooser.good-afternoon") : say("workbench.chooser.good-evening");
+  // The account names the person in the shell. An address stands in until they give a name, and is no way to greet anyone.
+  const name = document.querySelector<HTMLElement>('[data-personal-name][translate="no"]')?.textContent?.trim();
+  return name && !name.includes("@") ? say("workbench.assistant-talk.greeting", { greeting: words, name }) : words;
+}
+
+/**
+ * The maximized conversation: the input stands in the reading column, in the middle while nothing has been said and at the
+ * foot from the first accepted message on. It is the floating sheet's own editor; only its place changes here.
+ */
+export function createTalk({ island, panel, workspace, session, display, signal, starters, input, say, glyph, restore }: Options) {
+  const slot = island.closest<HTMLElement>("[data-work-line-slot]") ?? island;
+  const bar = island.closest<HTMLElement>(".workbench-bar"), main = panel.querySelector<HTMLElement>(".assistant-main")!;
+  const hello = el("div", "talk-hello"), title = el("h2", "talk-greeting"), offers = el("div", "talk-offers"), unsent = el("div", "talk-unsent");
+  hello.innerHTML = PLANE; hello.append(title);
+  offers.setAttribute("role", "group"); offers.setAttribute("aria-label", say("workbench.assistant-tabs.start-page"));
+  let on = false, start = false, shownOffers = "", shownProblem: Problem | null = null, moving: Animation[] = [], changing = false;
+
+  /** Nothing has been said here yet. A work whose first message never started counts: its text is still in the input. */
+  const starting = () => {
+    if (!on || session.curEvent || display.discussionMode || island.dataset.receiver === "page") return false;
+    if (!session.curId) return true;
+    if (session.justSent?.work === session.curId) return false;
+    const view = session.view?.work.work_id === session.curId ? session.view : null;
+    if (view) return view.work.state === "idle" && !view.rounds.length && !view.cards.length;
+    return session.works.find(work => work.work_id === session.curId)?.state === "idle";
+  };
+  const clear = (box: DOMRect, other: Element | null) => {
+    const at = other?.getBoundingClientRect();
+    return !at?.width || at.right + 8 <= box.left || at.left - 8 >= box.right || at.bottom <= box.top || at.top >= box.bottom;
+  };
+  const fit = () => {
+    if (!on || changing || moving.length) return;
+    workspace.style.setProperty("--talk-h", `${island.offsetHeight}px`);
+    workspace.style.setProperty("--talk-note", `${unsent.hidden ? 0 : unsent.offsetHeight + 8}px`);
+    // The bar's own keys step back where the input needs their place. They return with the space or the floating sheet.
+    const box = slot.getBoundingClientRect();
+    bar?.toggleAttribute("data-talk-crowded", !start && bar.checkVisibility()
+      && [...bar.querySelectorAll(".mw-bar-circles, .mw-bar-tools, :scope > .bar-start, :scope > .bar-end")].some(part => !clear(box, part)));
+  };
+  /** Runs a change of place, then carries the input and the words from where they were seen. The layout itself is already final. */
+  const column = () => main.getBoundingClientRect().left + parseFloat(getComputedStyle(main).paddingLeft);
+  const move = (change: () => void) => {
+    if (changing) return change();
+    const seen = slot.getBoundingClientRect(), words = on ? column() : null;
+    for (const animation of moving) animation.cancel();
+    moving = []; changing = true;
+    try { change(); } finally { changing = false; }
+    fit();
+    if (!on || !slot.animate || document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const next = slot.getBoundingClientRect(), timing = { duration: motionDuration(), easing: motionCurve() };
+    if (Math.abs(seen.left - next.left) < 1 && Math.abs(seen.width - next.width) < 1 && Math.abs(seen.bottom - next.bottom) < 1) return;
+    // A transform would take the fixed panel inside with it, so the input moves by its own offsets.
+    const vertical = start ? [{ top: `${seen.top}px` }, { top: `${next.top}px` }]
+      : [{ bottom: `${innerHeight - seen.bottom}px` }, { bottom: `${innerHeight - next.bottom}px` }];
+    moving.push(slot.animate([{ left: `${seen.left}px`, width: `${seen.width}px`, ...vertical[0] }, { left: `${next.left}px`, width: `${next.width}px`, ...vertical[1] }], timing));
+    const shift = words === null ? 0 : words - column();
+    if (Math.abs(shift) >= 1) moving.push(main.animate([{ translate: `${shift}px` }, { translate: "0px" }], timing));
+    const mine = moving;
+    void Promise.allSettled(mine.map(animation => animation.finished)).then(() => { if (moving === mine) { moving = []; fit(); } });
+  };
+  const paintOffers = () => {
+    const rows = start && !shownProblem && !input.value && !island.querySelector(".mw-composer__files, .assistant-context-strip:not([hidden])") ? starters.startersFor().slice(0, 3) : [];
+    const signature = JSON.stringify(rows);
+    offers.hidden = !rows.length;
+    if (signature === shownOffers) return;
+    shownOffers = signature;
+    offers.replaceChildren(...rows.map(row => {
+      const button = el("button", "mw-btn mw-btn--ghost mw-btn--sm"); button.type = "button";
+      button.append(glyph("sparkles"), el("span", "", row.label));
+      if (row.hint) button.title = row.hint;
+      button.onclick = () => { if (starters.useStarter(row)) input.focus(); };
+      return button;
+    }));
+  };
+  const paint = () => {
+    if (!on) return;
+    const next = starting();
+    if (next !== start) move(() => { start = next; document.body.toggleAttribute("data-assistant-start", start); hello.hidden = !start; });
+    if (start) { const words = greeting(say); if (title.textContent !== words) title.textContent = words; }
+    paintOffers();
+  };
+  /** The reason beside the unsent text. True when it is shown here, so the thread need not repeat it. */
+  const problem = (next: Problem | null) => {
+    const here = on && next && (next.unsent || starting()) ? next : null;
+    if (here !== shownProblem) {
+      shownProblem = here;
+      unsent.hidden = !here; unsent.replaceChildren();
+      if (here) {
+        const key = el("button", "talk-unsent__key"), words = el("p", ""), label = say("workbench.assistant-talk.show-diagnostics");
+        molisWorkRequest.show(words, here, say("common.request-client.can-t-do-that-right-now-try-again"));
+        key.type = "button"; key.title = label; key.setAttribute("aria-label", label); key.setAttribute("aria-expanded", "false"); key.append(glyph("circle-alert"));
+        key.disabled = !words.querySelector("[data-molis-call-id]");
+        key.onclick = () => { key.setAttribute("aria-expanded", String(unsent.toggleAttribute("data-diagnostics"))); fit(); };
+        words.addEventListener("click", event => { if ((event.target as Element).closest("a[href]") && !event.metaKey && !event.ctrlKey) restore(); });
+        unsent.removeAttribute("data-diagnostics"); unsent.append(key, words); problemAction(unsent, here);
+      }
+      paintOffers(); fit();
+    }
+    return Boolean(here);
+  };
+  const watcher = new ResizeObserver(fit);
+  const set = (next: boolean) => {
+    if (next === on) return;
+    on = next;
+    if (on) {
+      unsent.hidden = !shownProblem; unsent.setAttribute("role", "alert");
+      island.append(hello, offers, unsent); for (const node of [island, unsent, main]) watcher.observe(node);
+      start = !starting(); paint(); fit();
+    } else {
+      for (const animation of moving) animation.cancel();
+      moving = []; start = false; shownProblem = null; watcher.disconnect();
+      for (const node of [hello, offers, unsent]) node.remove();
+      document.body.removeAttribute("data-assistant-start"); bar?.removeAttribute("data-talk-crowded");
+      for (const name of ["--talk-h", "--talk-note"]) workspace.style.removeProperty(name);
+    }
+  };
+  input.addEventListener("input", () => { if (start) paintOffers(); }, { signal });
+  window.addEventListener("resize", fit, { passive: true, signal });
+  signal.addEventListener("abort", () => watcher.disconnect(), { once: true });
+  return { set, paint, move, problem, fit, get start() { return start; } };
+}

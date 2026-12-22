@@ -47,7 +47,7 @@ import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml, icon, listArg, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantExecutorOffer, AssistantSendInput, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { announceSessionWrite, formatActivityTime } from "./changes.js";
-import { sessionMark } from "./list-view.js";
+import { sessionMark, sessionName } from "./list-view.js";
 
 export { formatActivityTime };
 
@@ -316,7 +316,7 @@ function renderUnfiledCard(row: ExternalSessionRow, input: UnfiledRenderInput): 
   const uiText = globalThis.t;
   const suggestion = suggestionFor(row, input.liveSuggestions);
   const selectedProject = chosenProjectId(row, input.projects, input.dirtyChoices, suggestion);
-  const title = row.title?.trim() || row.tool.display_name;
+  const title = sessionName(row);
   const evidence = suggestion?.status === "ready" && suggestion.evidence.length > 0
     ? `<div class="sessions-unfiled-evidence"><span>${uiText("workbench.sessions.ai-suggestion-evidence")}</span><ul>${suggestion.evidence.map(item => `<li>${escapeHtml(item.text)}</li>`).join("")}</ul></div>`
     : "";
@@ -483,7 +483,7 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
   }
   container.hidden = false;
   const { row } = state;
-  const title = row.title?.trim() || row.tool.display_name;
+  const title = sessionName(row);
   container.setAttribute("data-assistant-context", JSON.stringify({
     surface: SESSIONS_SURFACE,
     object: { kind: "external_session", id: row.session_key, title },
@@ -567,7 +567,7 @@ export function populateAttributionDialog(dialog: HTMLDialogElement, row: Extern
   const info = dialog.querySelector<HTMLElement>("[data-sessions-attr-session]");
   const select = dialog.querySelector<HTMLSelectElement>("[data-sessions-attr-select]");
   const err = dialog.querySelector<HTMLElement>("[data-sessions-attr-error]");
-  if (info) info.textContent = row.title?.trim() || row.tool.display_name;
+  if (info) info.textContent = sessionName(row);
   if (err) { err.hidden = true; err.textContent = ""; }
   if (!select) return;
   const currentId = row.attribution.state === "unfiled" ? "__unfiled__" : row.attribution.project.project_id;

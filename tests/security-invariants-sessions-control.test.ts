@@ -86,7 +86,7 @@ for (const [entry, resting] of [["claude-code", "idle"], ["codex", "unknown"]] a
   test(`SRB-18 ${entry}: a stop is over only when the command it was running is gone too`, async t => {
     const { s, control, send, until, at, alive } = await setup(t, entry);
     await send("slow");
-    await until(view => view.working_on !== null);
+    assert.equal((await until(view => view.working_on !== null)).working_on, entry === "codex" ? "Shell" : "Bash", "a name a person reads, not the protocol's");
     assert.equal(await alive(), 1);
     assert.equal((await control().stop({ session_key: s.key }, PERSON)).state, "stopping");
     const stopped = await at(resting);

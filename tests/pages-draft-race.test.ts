@@ -797,6 +797,7 @@ async function openStage(t: TestContext, documents: Map<string, Stored>, options
     fetch: async (url: string, init?: RequestInit) => {
       const path = new URL(url, "http://pages.test").pathname, method = init?.method ?? "GET", id = decodeURIComponent(path.split("/pages/")[1] ?? "");
       if (path.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
+      if (path.endsWith("/pages/templates")) return json({ items: [], next_cursor: null, unreadable: 0, default_missing: false });
       if (path === "/api/board") return json({ goals: [] });
       const refused = options.refuse?.(id, method);
       if (refused) return refused;

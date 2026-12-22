@@ -10,7 +10,7 @@ import type { SideDraw } from "./side.js";
 
 export type { Translate };
 export type TodoClientHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "route" | "pluginRoute" | "pluginId" | "projectId" | "projectTitle" | "readRefusal" | "confirmBox" | "surfaceFor" | "invokeAction" | "actionAvailability" | "returns" | "copyText" | "scope" | "onRefresh" | "onOpenRecord">;
+  "root" | "route" | "pluginRoute" | "pluginId" | "projectId" | "projectTitle" | "readRefusal" | "confirmBox" | "surfaceFor" | "invokeAction" | "actionAvailability" | "returns" | "letter" | "scope" | "onRefresh" | "onOpenRecord">;
 export type TodoRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 export type TodoFlag = "overdue" | "due_today" | "planned_past" | "planned_today" | "stale";
 export interface TodoRow extends TodoItem { readonly flags: readonly TodoFlag[]; readonly person: string | null }

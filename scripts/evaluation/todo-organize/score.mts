@@ -49,7 +49,7 @@ export function scoreSample(sample: OrganizeSample, candidates: readonly TodoCan
     if (!candidate) { mistakes.push({ what: "missed", gold: gold.passage }); continue; }
     if (kindOf(gold) !== candidateKind(candidate)) mistakes.push({ what: "kind", gold: gold.passage, want: gold.kind, got: candidate.kind });
     if (gold.due && candidate.due_date !== gold.due) mistakes.push({ what: "due", gold: gold.passage, want: gold.due, got: candidate.due_date });
-    if (!gold.due && candidate.due_date) mistakes.push({ what: "due_invented", gold: gold.passage, got: candidate.due_date });
+    if (!gold.due && candidate.due_date && candidate.due_date !== gold.by) mistakes.push({ what: "due_invented", gold: gold.passage, got: candidate.due_date });
     if (gold.who && candidate.kind === "waiting" && !shared(candidate.waiting?.who ?? "", gold.who)) mistakes.push({ what: "who", gold: gold.passage, want: gold.who, got: candidate.waiting?.who ?? null });
     const want = gold.dup ? existing.get(gold.dup) ?? null : null, got = candidate.existing?.item_id ?? null;
     if (want !== got) mistakes.push({ what: "duplicate", gold: gold.passage, want: gold.dup ?? null, got: candidate.existing?.title ?? null });

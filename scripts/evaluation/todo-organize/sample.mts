@@ -12,10 +12,11 @@ import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
  *   {{w|…}}  the person waits for someone else         {{x|…}}  must not become a to-do of theirs
  *   {{o|…}}  fair either way: neither a miss nor a false alarm
  *
- * Attributes follow the letter: `due=2026-12-18`, `who=小李` (whom a wait is on), `dup=key` (already on the list, under `existing`).
+ * Attributes follow the letter: `due=2026-12-18`, `by=2026-12-17` (the day the other side named for a wait: right when taken as its date, and right
+ * when left out), `who=小李` (whom a wait is on), `dup=key` (already on the list, under `existing`).
  */
 export type Expected = "q" | "c" | "w";
-export interface Gold { readonly kind: Expected; readonly passage: string; readonly due?: string; readonly who?: string; readonly dup?: string }
+export interface Gold { readonly kind: Expected; readonly passage: string; readonly due?: string; readonly by?: string; readonly who?: string; readonly dup?: string }
 export interface Existing { readonly title: string; readonly due_date?: string; readonly status?: "open" | "waiting" | "done" }
 export type SampleKind = "minutes" | "mail" | "retro";
 export interface OrganizeSample {

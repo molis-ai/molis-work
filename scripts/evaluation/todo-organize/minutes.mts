@@ -7,18 +7,18 @@ export const minutes = [
 12 月 15 日 产品例会　参加：林晓、陈默、周宁、王总
 1. 内测名单：{{q due=2026-12-18|林晓周五前把内测名单定下来}}，先 30 人。
 2. 登录页：{{x|陈默这周改完登录页的两处文案}}，周宁验收。
-3. 预算：{{w who=王总|王总说年底预算他周四给答复}}，拿到之前内测礼品先不下单。
+3. 预算：{{w who=王总 by=2026-12-17|王总说年底预算他周四给答复}}，拿到之前内测礼品先不下单。
 4. 下次例会 12 月 22 日，同一时间。{{x|会议室已经由行政订好。}}`),
   m("tuning", "02", "2026-12-15T16:05:00+08:00", "林晓", "放映会筹备会记录", `
 到场：林晓、许知、阿青
-许知：露台那边我去谈。林晓：好，{{w who=许知|露台能不能用到十点，等许知问回来}}，时间表再定。
+许知：露台那边我去谈。林晓：好，{{w who=许知|露台能不能用到十点，等许知问回来}}，{{o|时间表再定}}。
 阿青：海报要不要换？林晓：{{c due=2026-12-17|我后天之前给你新的文案}}。
 阿青：{{x|海报纸我已经订了}}，周五到。
 许知提了一句，去年椅子不够。大家觉得今年应该够。`),
   m("tuning", "03", "2026-12-16T10:00:00+08:00", "林晓/晓晓", "和印刷厂的电话", `
 对方：老方（印刷厂）
 - 新版手册 500 本，铜版纸。{{q due=2026-12-21|老方要我们下周一前把终稿 PDF 发过去}}。
-- {{w who=老方|报价单他今天下班前发我}}。
+- {{w who=老方 by=2026-12-16|报价单他今天下班前发我}}。
 - {{x|他们 12 月 31 日到 1 月 3 日放假}}，不收件。
 - 我问了能不能加急，他说{{x|加急费 20%，这次不需要}}。`),
   m("tuning", "04", "2026-12-16T18:30:00+08:00", "林晓", "招聘碰头会", `
@@ -67,7 +67,7 @@ Attendees: Dana, Luis, Priya, Tom
 Reviewed the onboarding screens with Mei and Tom.
 Mei: {{q|Dana, could you check that the three error messages match the glossary?}}
 Tom liked version B. {{x|We are not doing version A.}}
-{{w who=Mei|Mei is redrawing the empty state; Dana needs it before she can write the copy}}.
+{{w who=Mei|Mei is redrawing the empty state}}; {{o|Dana needs it before she can write the copy}}.
 {{x|Tom will present to the board on Jan 11}}, no slides needed from us.`),
   m("validation", "12", "2026-12-22T09:15:00+08:00", "林晓", "财务月结沟通", `
 财务孙姐：十二月的报销截止到 28 号，{{q dup=bx due=2026-12-28|林晓你还有两张出租车票没交}}。
@@ -109,7 +109,7 @@ Kevin: {{x|I'll be on leave from the 28th}}.
   m("holdout_ood", "19", "2026-12-21T19:30:00+08:00", "林晓", "装修沟通记录", `
 工长老吴：水电做完了，{{x|墙面明天开始刮}}。
 我：好的。瓷砖{{q due=2026-12-23|老吴说最晚周三要定，不然耽误工期}}。
-我：橱柜的尺寸图呢？老吴：{{w who=老吴|晚上回去量完发你}}。
+我：橱柜的尺寸图呢？老吴：{{w who=老吴 by=2026-12-21|晚上回去量完发你}}。
 {{x|物业那边押金已经交了}}。`),
   m("holdout_ood", "20", "2026-12-22T17:30:00+08:00", "Dana", "All-hands transcript excerpt", `
 CEO: Great year, everyone. {{x|We should all be proud.}} In January {{x|we'll announce the new office}}.

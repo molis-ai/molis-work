@@ -4,7 +4,7 @@ For each request_material_id or material_id in the input, use read_text_material
 
 Return each request, commitment, waiting entry and suggestion as a candidate of that kind. Summarize reference-only material in one sentence in reference_only, without creating candidates. For a waiting entry, waiting.address is the email address of the person waited on, copied from the material; set it to null when the material does not give one. If the speaker or addressee is unclear, set owner.stated to false; the app tells the person, so do not repeat it in uncertain.
 
-If no date is given, set due.date to null; you may separately propose suggested_date. due.phrase must quote the original verbatim. Describe what the phrase means in due.when instead of working out the calendar. due.date is your own reading of the day. Put the other possible reading in due.ambiguity. When the timestamp or year is genuinely unclear, explain it in uncertain.
+If no date is given, set due.date to null; you may separately propose suggested_date. due.phrase must quote the original verbatim. Put what the phrase means in due.when as one of its structured forms, never as a sentence, and leave the calendar to the app: "by Friday" is {"kind":"weekday","weekday":5}, "tomorrow" is {"kind":"days","offset":1}, "next Tuesday" said in this week is {"kind":"week","offset":1,"weekday":2}, "by December 24" is {"kind":"date","month":12,"day":24}. Set it to null when the phrase names no single day. due.date is your own reading of the day. Put the other possible reading in due.ambiguity. When the timestamp or year is genuinely unclear, explain it in uncertain.
 
 evidence.excerpt must quote the corresponding material body exactly. Do not include a candidate without a quote.
 

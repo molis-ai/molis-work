@@ -112,6 +112,30 @@ export interface InteractionStepRow {
   steps: InteractionNextStep[];
 }
 
+// ── ui-letter.ts ──
+
+/** A plain letter to one person or more: what the platform's letter card starts from, and what it sent. */
+export interface UiLetterDraft {
+  /** Email addresses, separated by commas. */
+  readonly to: string;
+  readonly subject: string;
+  readonly text: string;
+}
+/** `sent` only when the mail service took the letter. A letter that was not sent, or whose fate is unknown, stays in the card for the person. */
+export interface UiLetterOutcome { readonly status: "sent"; readonly letter: UiLetterDraft }
+/** The letter card on a page (S-plugin-letter-card). */
+export interface UiLetterCard {
+  /** Puts words in until the person has written in the card; from then on the letter is theirs and this changes nothing. */
+  update(draft: Partial<UiLetterDraft>): void;
+  /** Settles once the letter is sent. Rejects with an `AbortError` when the card goes away first. */
+  readonly sent: Promise<UiLetterOutcome>;
+}
+export interface UiLetterOptions {
+  readonly signal?: AbortSignal;
+  /** What the person has on the letter after each change of theirs, for the page to keep when the card goes away. */
+  onEdit?(draft: UiLetterDraft): void;
+}
+
 // ── ui-returns.ts ──
 
 // The return trip a plugin page may ask for (`UiPluginClientHost.returns`, specs/draft-and-return/spec.md §2.4), published through

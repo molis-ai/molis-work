@@ -11,6 +11,7 @@ import { mountSettingsForm } from "../settings/editor.js";
 import { frameAppearance, frameLanguage, type FrameStageWords } from "./appearance.js";
 import { childComposer } from "./composer-child.js";
 import { childConnectionNeed, childConnectionSlot } from "./connection-need.js";
+import { childLetter } from "./letter.js";
 import { pageConfirmBox, pageDialogs } from "./dialogs.js";
 import { childFrameAssets, childFrameAssetsConsumer } from "./frame-assets.js";
 import { childDrafts, createFrameFetch } from "./frame-io.js";
@@ -247,7 +248,7 @@ function createChildHost(ctx: {
     runs: frameRunFollower(route("/api/host/plugin-run-stream"), fetchThroughPort, scope.signal),
     boards: frameBoardFollower(route("/api/host/plugin-board-stream"), fetchThroughPort, scope.signal),
     get placeKey() { return ctx.getPlaceKey(); },
-    mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), packageInstall: childPackageInstall(port, scope),
+    mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), letter: childLetter(port, scope), packageInstall: childPackageInstall(port, scope),
     openView: (selection: UiViewSelection) => send({ type: "view-open", selection }),
     ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope),
     drafts: childDrafts(port, scope, config.teamDrafts, config.realtime),

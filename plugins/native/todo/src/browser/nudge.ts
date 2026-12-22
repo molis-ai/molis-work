@@ -1,5 +1,5 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { dateArg, escapeHtml, icon, renderButton, renderInput, renderSelect, renderSkeleton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, escapeHtml, icon, renderButton, renderSelect } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoWaitingPerson } from "../contract.js";
 import type { TodoNudgeDraft } from "../nudge.js";
 import { isoDay, readTodoPages, type TodoPage, type TodoRow } from "./page.js";
@@ -26,38 +26,26 @@ export function installNudge(page: TodoPage): void {
       const follows: [string, string][] = [[inDays(today, 1), "todo.nudge.follow-tomorrow"], [inDays(today, 2), "todo.nudge.follow-two-days"], [inDays(today, 7), "todo.nudge.follow-week"], ["", "todo.nudge.follow-never"]];
       const follow = renderSelect({ size: "sm", attrs: { "data-nudge-follow": true }, optionsHtml: follows.map(([day, key]) =>
         `<option value="${day}"${day === letter.follow ? " selected" : ""}>${escapeHtml(day ? uiText.text(key, { date: dateArg(day, "month-day") }) : uiText.text(key))}</option>`).join("") });
-      body.innerHTML = `<div class="todo-nudge-to"><span data-nudge-who></span><span data-nudge-known>${escapeHtml(letter.address)}</span>${
-          renderButton({ label: uiText.text("todo.nudge.change-address"), variant: "link", size: "sm", attrs: { "data-nudge-change": true } })}${renderInput({ type: "email", size: "sm", value: letter.address, attrs: { "data-nudge-address": true, spellcheck: "false",
-          autocomplete: "off", "aria-label": uiText.text("todo.field.address"), placeholder: uiText.text("todo.nudge.address-placeholder") } })}</div>
-        ${items.length > 1 ? `<div class="todo-nudge-items" role="group" aria-label="${escapeHtml(uiText.text("todo.nudge.items-label"))}">${items.map(item =>
+      body.innerHTML = `${items.length > 1 ? `<div class="todo-nudge-items" role="group" aria-label="${escapeHtml(uiText.text("todo.nudge.items-label"))}">${items.map(item =>
           `<button type="button" class="todo-nudge-item" data-nudge-item="${escapeHtml(item.id)}">${icon("check")}<span>${escapeHtml(item.title)}</span></button>`).join("")}</div>` : ""}
         <div data-nudge-note aria-live="polite"></div>
-        <div class="todo-nudge-letter" data-nudge-box>
-          <input class="todo-nudge-subject" data-nudge-subject aria-label="${escapeHtml(uiText.text("todo.nudge.subject"))}" placeholder="${escapeHtml(uiText.text("todo.nudge.subject"))}">
-          <textarea class="todo-nudge-text" data-nudge-text data-fit rows="7" aria-label="${escapeHtml(uiText.text("todo.nudge.letter"))}"></textarea>
-          <div class="todo-nudge-wait" data-nudge-wait hidden>${renderSkeleton()}${renderSkeleton()}${renderSkeleton()}</div>
-        </div>
+        <div class="todo-nudge-letter" data-nudge-letter></div>
+        <label class="todo-nudge-after"><span>${escapeHtml(uiText.text("todo.nudge.follow-label"))}</span>${follow}</label>
         <p class="mw-action-status" role="alert" data-nudge-error hidden></p>
-        <div class="todo-side-acts">${renderButton({ label: uiText.text("todo.nudge.copy"), attrs: { "data-nudge-copy": true } })}${
-          renderButton({ label: uiText.text("todo.nudge.sent"), variant: "secondary", attrs: { "data-nudge-sent": true } })}${
-          renderButton({ label: uiText.text("todo.nudge.later"), variant: "ghost", attrs: { "data-nudge-later": true } })}</div>
-        <label class="todo-nudge-after"><span>${escapeHtml(uiText.text("todo.nudge.follow-label"))}</span>${follow}</label>`;
+        <div class="todo-side-acts">${renderButton({ label: uiText.text("todo.nudge.sent"), variant: "secondary", attrs: { "data-nudge-sent": true } })}${
+          renderButton({ label: uiText.text("todo.nudge.later"), variant: "ghost", attrs: { "data-nudge-later": true } })}</div>`;
       const $ = <T extends HTMLElement = HTMLElement>(selector: string) => body.querySelector<T>(selector)!;
-      const subject = $<HTMLInputElement>("[data-nudge-subject]"), area = $<HTMLTextAreaElement>("[data-nudge-text]"), address = $<HTMLInputElement>("[data-nudge-address]");
-      const copy = $<HTMLButtonElement>("[data-nudge-copy]"), sent = $<HTMLButtonElement>("[data-nudge-sent]"), note = $("[data-nudge-note]"), error = $("[data-nudge-error]");
+      const sent = $<HTMLButtonElement>("[data-nudge-sent]"), note = $("[data-nudge-note]"), error = $("[data-nudge-error]");
       let drafting: AbortController | null = null, stage: Drafting = "ready", raw = "", busy = false;
+      // Typing is the person's letter: whatever was being drafted stops and never writes over it.
+      const card = host.letter($("[data-nudge-letter]"), { to: letter.address, subject: letter.subject, text: letter.text }, { signal, onEdit: ({ to, subject, text }) => {
+        Object.assign(letter, { address: to, subject, text, typed: Boolean(subject || text) });
+        if (letter.typed && drafting) { drafting.abort(); drafting = null; stage = "ready"; paint(); }
+      } });
       const asked = () => items.filter(item => !letter.left.has(item.id));
-      $("[data-nudge-who]").textContent = uiText.text("todo.nudge.to", { who: person.who || uiText.text("todo.review.someone") });
-
-      // Known, the address is read; unknown or being changed, it is a field.
-      const addressing = (editing: boolean) => { address.hidden = !editing; $("[data-nudge-known]").hidden = $("[data-nudge-change]").hidden = editing; };
-      addressing(!letter.address);
       const paint = () => {
         const none = asked().length === 0, waiting = stage === "drafting";
         for (const chip of body.querySelectorAll<HTMLElement>("[data-nudge-item]")) chip.setAttribute("aria-pressed", String(!letter.left.has(chip.dataset.nudgeItem!)));
-        $("[data-nudge-wait]").hidden = !waiting;
-        area.placeholder = waiting ? "" : uiText.text("todo.nudge.letter-placeholder");
-        copy.disabled = busy || none || !area.value.trim();
         sent.disabled = busy || none;
         const say = (text: string, action?: { name: string; label: string }) => {
           note.innerHTML = `<p class="mw-note">${icon("sparkles")}<span>${escapeHtml(text)}${action ? ` <button type="button" class="mw-btn mw-btn--link" data-nudge-act="${action.name}">${escapeHtml(action.label)}</button>` : ""}</span></p>`;
@@ -76,7 +64,6 @@ export function installNudge(page: TodoPage): void {
           note.append(kept);
         } else note.replaceChildren();
       };
-      const show = () => { subject.value = letter.subject; area.value = letter.text; window.molisFit?.(area); };
       const draft = async () => {
         drafting?.abort();
         const ids = asked().map(item => item.id);
@@ -84,13 +71,13 @@ export function installNudge(page: TodoPage): void {
         const run = drafting = new AbortController();
         stage = "drafting";
         Object.assign(letter, { subject: "", text: "" });
-        show();
+        card.update({ subject: "", text: "" });
         paint();
         try {
           const answer = await page.request<TodoNudgeDraft>("POST", "/nudge/draft", { ids }, AbortSignal.any([signal, run.signal]));
           if (run !== drafting || signal.aborted) return;
           if (answer.raw_reply !== undefined) { raw = answer.raw_reply; stage = "unread"; }
-          else { Object.assign(letter, { subject: answer.subject, text: answer.letter }); stage = "ready"; show(); }
+          else { Object.assign(letter, { subject: answer.subject, text: answer.letter }); stage = "ready"; card.update({ subject: letter.subject, text: letter.text }); }
         } catch (failure) {
           if (isAbort(failure) || run !== drafting || signal.aborted) return;
           stage = (failure as { code?: string }).code === "actions.model_required" ? "no-model" : "failed";
@@ -104,13 +91,6 @@ export function installNudge(page: TodoPage): void {
         if (answer && !answer.available) { stage = "no-model"; paint(); return; }
         await draft();
       };
-      // Typing is the person's letter: whatever was being drafted stops and never writes over it.
-      const typed = () => {
-        letter.typed = Boolean(subject.value || area.value);
-        Object.assign(letter, { subject: subject.value, text: area.value });
-        if (drafting) { drafting.abort(); drafting = null; stage = "ready"; }
-        paint();
-      };
       const chooseModel = async () => {
         const outcome = await host.returns.go({ kind: "model" }, {}, { signal }).catch(failure => { if (!isAbort(failure)) page.showFailure(failure); return null; });
         if (outcome?.status === "ready" && !signal.aborted && !letter.typed) await draft();
@@ -121,8 +101,8 @@ export function installNudge(page: TodoPage): void {
         error.hidden = true;
         paint();
         try {
-          const to = address.value.trim();
-          const payload = await page.request<{ batch_id: string }>("POST", "/nudge", { ids, follow_up_on: letter.follow || null, ...(to ? { address: to } : {}) });
+          const to = letter.address.trim();
+          const payload = await page.request<{ batch_id: string }>("POST", "/nudge", { ids, follow_up_on: letter.follow || null, ...(to && !to.includes(",") ? { address: to } : {}) });
           letters.delete(person.key);
           if (!signal.aborted) page.closeSide(true);
           await page.load();
@@ -137,12 +117,7 @@ export function installNudge(page: TodoPage): void {
           molisWorkRequest.show(error, failure, uiText.text("todo.error.request"));
         }
       };
-      area.addEventListener("input", () => { window.molisFit?.(area); typed(); }, { signal });
-      subject.addEventListener("input", typed, { signal });
-      $("[data-nudge-change]").addEventListener("click", () => { addressing(true); address.focus(); }, { signal });
-      address.addEventListener("input", () => { letter.address = address.value; }, { signal });
       $<HTMLSelectElement>("[data-nudge-follow]").addEventListener("change", event => { letter.follow = (event.target as HTMLSelectElement).value; }, { signal });
-      copy.addEventListener("click", () => void host.copyText(area.value).then(() => page.showNote(uiText.text("todo.nudge.copied")), failure => page.showFailure(failure)), { signal });
       sent.addEventListener("click", () => void record(), { signal });
       $("[data-nudge-later]").addEventListener("click", () => page.closeSide(true), { signal });
       body.addEventListener("click", event => {
@@ -155,10 +130,10 @@ export function installNudge(page: TodoPage): void {
         } else if (act === "model") void chooseModel();
         else if (act === "again") void draft();
       }, { signal });
-      show();
       paint();
       if (!letter.typed && !letter.text) void start();
-      area.focus({ preventScroll: true });
+      // Sent from the card: the page only writes down that it was, to whom.
+      card.sent.then(({ letter: { to } }) => { letter.address = to; return record(); }, () => undefined);
       return () => drafting?.abort();
     });
   };

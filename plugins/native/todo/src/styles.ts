@@ -102,8 +102,6 @@ export const TODO_STYLES = `
   .todo-side-body > [data-nudge-note]:empty { display: none; }
   .todo-side-of { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
   .todo-side-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .todo-nudge-to { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--ink-soft); }
-  .todo-nudge-to > .mw-input { flex: 1 1 180px; min-width: 0; }
   /* What the letter asks about: a ticked thing is in it. */
   .todo-nudge-items { display: flex; flex-wrap: wrap; gap: 6px; }
   .todo-nudge-item { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; max-width: 100%; padding: 0 11px 0 8px; border: 0; border-radius: 15px; background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
@@ -114,22 +112,8 @@ export const TODO_STYLES = `
   .todo-nudge-item[aria-pressed="false"] > svg { visibility: hidden; }
   .todo-nudge-item:hover { background: var(--nav-hover); }
   .todo-nudge-item:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
-  .todo-nudge-to > [hidden] { display: none; }
-  .todo-nudge-to > [data-nudge-known]:not([hidden]) { margin-left: -4px; overflow-wrap: anywhere; }
-  .todo-nudge-to > [data-nudge-known]::before { content: "·"; margin-right: 6px; }
-  .todo-nudge-to > .mw-btn { min-height: 24px; padding: 0; }
-  /* The letter is one soft well: its subject, then its words. The well shows the focus for both. */
-  .todo-nudge-letter { position: relative; display: grid; gap: 2px; padding: 10px 14px 12px; border-radius: var(--r-card); background: var(--control-fill); }
-  .todo-nudge-letter:focus-within { outline: var(--focus-stroke); outline-offset: -1px; }
-  body.immersive-workbench .todo-side .todo-nudge-letter :is(input, textarea):is(*, :focus, :focus-visible) { box-sizing: border-box; display: block; width: 100%; margin: 0; padding: 0; border: 0; outline: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--ink); font: inherit; font-size: 14px; }
-  .todo-side .todo-nudge-letter > input { min-height: 28px; font-weight: 500; }
-  .todo-side .todo-nudge-letter > textarea { min-height: 112px; line-height: 1.8; resize: none; }
-  .todo-nudge-letter ::placeholder { color: var(--muted); font-weight: 400; }
-  .todo-nudge-wait { position: absolute; inset: 50px 14px auto; display: grid; gap: 12px; pointer-events: none; }
-  .todo-nudge-wait[hidden] { display: none; }
-  .todo-nudge-wait > .mw-skeleton { height: 11px; }
-  .todo-nudge-wait > :nth-child(2) { width: 86%; }
-  .todo-nudge-wait > :nth-child(3) { width: 58%; }
+  /* The platform draws the letter over this place and sets its height (the page host's letter card). */
+  .todo-nudge-letter { min-height: 1px; }
   .todo-nudge-after { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; line-height: 1.65; color: var(--muted); }
   .todo-side .todo-nudge-after > :is(.mw-select, .mw-select-picker) { flex: none; width: auto; min-width: 0; max-width: 100%; }
   @container plugin-stage (max-width: 860px) {

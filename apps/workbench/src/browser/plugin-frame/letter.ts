@@ -1,0 +1,160 @@
+import type { UiLetterCard, UiLetterDraft, UiLetterOptions, UiLetterOutcome } from "@molis-ai/molis-work-contracts/platform/ui";
+import { LETTER_CARD_HEIGHTS, letterCardFoot, letterCardHtml, type LetterStage } from "../../letter-card.js";
+import { childFramedAreaRequest, FRAMED_AREA_STEADY_MS, gateFramedAreaPress, type FramedArea, type PageFramedAreas } from "./framed-area.js";
+import { isSafePositiveId } from "./port-rpc.js";
+import type { FrameScope, LetterDown, LetterUp, Translate } from "./types.js";
+
+const UNAVAILABLE = "Unavailable";
+const FIELDS = ["to", "subject", "text"] as const;
+interface Mailbox { readonly capability_id: string; readonly provider_id: string; readonly account: string; readonly label: string }
+
+/** Only the three words of a letter, as text; anything else in the message makes it no letter. */
+function letterWords(value: unknown, whole: boolean): Partial<UiLetterDraft> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const words = value as Record<string, unknown>, names = Object.keys(words);
+  return names.every(name => (FIELDS as readonly string[]).includes(name) && typeof words[name] === "string") && (!whole || names.length === FIELDS.length) ? words as Partial<UiLetterDraft> : null;
+}
+
+interface Entry {
+  readonly id: number; readonly area: FramedArea; readonly heights: { narrow: number; wide: number };
+  draft: UiLetterDraft; stage: LetterStage; note: string; failure?: unknown; accounts: readonly Mailbox[]; chosen: number;
+  services: readonly { service_id: string; title: string }[]; written: boolean; changedAt: number;
+}
+
+/**
+ * The shell's half: one letter at a time on a page. The page's words count only until the person writes; a change of them holds Send for the
+ * steady time, so nobody presses it on words that were not there a moment ago.
+ */
+export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFramedAreas, pageId: string, route: (path: string) => string, t: Translate, owner: string,
+  trip: (service_id: string, slot: null, back: () => void) => void) {
+  let entry: Entry | null = null;
+  const send = (kind: string, id: number, more: object = {}) => { if (scope.alive) port.postMessage({ type: "letter-" + kind, id, ...more } as LetterDown); };
+  const ask = <T>(body: Record<string, unknown>) => molisWorkRequest<T>(route("/api/host/plugin-page-letter"), { body, headers: { "x-molis-context-page": pageId }, scope });
+  const field = (own: Entry, name: string) => own.area.surface?.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-letter="${name}"]`) ?? null;
+  const fill = (own: Entry) => { for (const name of FIELDS) { const input = field(own, name); if (input && input.value !== own.draft[name]) input.value = own.draft[name]; } };
+  const foot = (own: Entry) => {
+    const part = own.area.surface?.querySelector<HTMLElement>("[data-letter-foot]");
+    if (!part) return;
+    const held = part.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.framedControl : undefined;
+    part.innerHTML = letterCardFoot(t, own);
+    if (own.failure) { const note = part.querySelector("[data-letter-note]"); if (note) molisWorkRequest.show(note, own.failure, own.note); }
+    if (held) part.querySelector<HTMLElement>(`[data-framed-control="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
+    for (const name of FIELDS) { const input = field(own, name); if (input) input.readOnly = own.stage === "sending"; }
+  };
+  const say = (own: Entry, stage: LetterStage, note = "", failure?: unknown) => { Object.assign(own, { stage, note, failure }); if (entry === own) foot(own); };
+  const close = (error?: string) => {
+    if (!entry) return;
+    const own = entry;
+    entry = null;
+    own.area.close();
+    if (error) send("done", own.id, { error });
+  };
+  scope.own(() => close());
+
+  const read = async (own: Entry) => {
+    say(own, "asking");
+    try {
+      const { accounts, services } = await ask<{ accounts: Mailbox[]; services: Entry["services"] }>({ operation: "read" });
+      if (entry !== own) return;
+      Object.assign(own, { accounts, services, chosen: Math.min(own.chosen, Math.max(0, accounts.length - 1)) });
+      say(own, accounts.length ? "ready" : "none");
+    } catch (error) { if (entry === own && (error as { name?: string }).name !== "AbortError") say(own, "failed", t("workbench.letter-card.mailboxes-unread"), error); }
+  };
+  const deliver = async (own: Entry) => {
+    const mailbox = own.accounts[own.chosen], to = field(own, "to") as HTMLInputElement | null;
+    if (!mailbox) { await read(own); return; }
+    if (!own.draft.to.trim() || !to?.validity.valid) { say(own, own.stage, t("workbench.letter-card.check-address")); to?.focus(); return; }
+    if (!own.draft.text.trim()) { say(own, own.stage, t("workbench.letter-card.nothing-written")); field(own, "text")?.focus(); return; }
+    const letter = { ...own.draft };
+    say(own, "sending");
+    try {
+      await ask({ operation: "send", capability_id: mailbox.capability_id, provider_id: mailbox.provider_id, account: mailbox.account, ...letter });
+      if (entry !== own) return;
+      own.heights.narrow = own.heights.wide = LETTER_CARD_HEIGHTS.line;
+      Object.assign(own, { stage: "sent", note: t("workbench.letter-card.sent", { to: letter.to.trim() }) });
+      own.area.redraw(letterCardHtml(t, own));
+      send("done", own.id, { outcome: { status: "sent", letter } satisfies UiLetterOutcome });
+    } catch (error) {
+      if (entry !== own) return;
+      // No answer after the letter left is not a failure: sending again could send it twice, so the person looks first.
+      const unsure = (error as { code?: string }).code === "actions.outcome_unknown" || (error as { status?: number }).status === undefined;
+      say(own, unsure ? "unsure" : "failed", t(unsure ? "workbench.letter-card.outcome-unknown" : "workbench.letter-card.not-sent"), unsure ? undefined : error);
+    }
+  };
+  const press = (own: Entry, event: MouseEvent) => {
+    const control = (event.target as Element).closest("[data-framed-control]");
+    const name = gateFramedAreaPress(event, own.area, () => entry === own && own.stage !== "sending" && !control?.hasAttribute("disabled"), () => send("reveal", own.id), reason => {
+      say(own, own.stage, t(reason === "moved" ? "common.connection-need.just-moved-press-again" : "common.connection-need.show-whole-area-first"));
+    });
+    if (!name) return;
+    if (name === "copy") void navigator.clipboard.writeText(own.draft.text).then(() => say(own, own.stage, t("workbench.letter-card.copied")), () => say(own, own.stage, t("workbench.letter-card.not-copied")));
+    else if (name.startsWith("connect:")) trip(name.slice("connect:".length), null, () => { if (entry === own) void read(own); });
+    else if (name === "send") {
+      if (performance.now() - own.changedAt < FRAMED_AREA_STEADY_MS) { say(own, own.stage, t("workbench.letter-card.just-changed")); return; }
+      void deliver(own);
+    }
+  };
+
+  const open = (message: Extract<LetterUp, { type: "letter-open" }>) => {
+    const draft = letterWords(message.draft, true) as UiLetterDraft | null;
+    if (!draft || !scope.visible) { send("done", message.id, { error: UNAVAILABLE }); return; }
+    close("AbortError");
+    const heights = { narrow: LETTER_CARD_HEIGHTS.narrow, wide: LETTER_CARD_HEIGHTS.wide } as { narrow: number; wide: number };
+    const area = areas.open({ heights, onHeight: height => send("size", message.id, { height }), mount(surface) {
+      surface.className = "mw-platform-area letter-area";
+      surface.dataset.letterArea = "";
+      surface.setAttribute("aria-label", t("workbench.letter-card.label", { owner }));
+      surface.addEventListener("click", event => press(own, event));
+      surface.addEventListener("change", event => { const picked = (event.target as Element).closest<HTMLSelectElement>("[data-letter-account]"); if (picked) own.chosen = Number(picked.value); });
+      surface.addEventListener("input", event => {
+        const name = (event.target as HTMLElement).dataset.letter as (typeof FIELDS)[number] | undefined;
+        if (!name) return;
+        own.draft = { ...own.draft, [name]: (event.target as HTMLInputElement).value };
+        // An address the person corrects is not yet a letter of theirs: the draft may still come.
+        if (name !== "to") own.written = Boolean(own.draft.subject || own.draft.text);
+        if (own.note && own.stage !== "failed" && own.stage !== "unsure") say(own, own.stage);
+        send("edit", own.id, { draft: own.draft });
+      });
+      surface.innerHTML = letterCardHtml(t, own);
+      fill(own);
+      foot(own);
+    } });
+    const own: Entry = entry = { id: message.id, area, heights, draft, stage: "asking", note: "", accounts: [], chosen: 0, services: [], written: false, changedAt: performance.now() };
+    send("shown", own.id);
+    void read(own);
+  };
+  return (message: LetterUp) => {
+    if (!message || !isSafePositiveId(message.id)) return;
+    if (message.type === "letter-open") { open(message); return; }
+    if (!entry || entry.id !== message.id) return;
+    if (message.type === "letter-close") close();
+    else if (message.type === "letter-layout") entry.area.layout(message.box);
+    else if (message.type === "letter-update") {
+      const words = letterWords(message.draft, false);
+      if (!words || entry.written || entry.stage === "sending" || entry.stage === "sent") return;
+      entry.draft = { ...entry.draft, ...words };
+      entry.changedAt = performance.now();
+      fill(entry);
+    }
+  };
+}
+
+/** The page's half: a place, words to begin with, and what became of the letter. */
+export function childLetter(port: MessagePort, scope: FrameScope): (place: Element, draft: UiLetterDraft, options?: UiLetterOptions) => UiLetterCard {
+  const editing = new Map<number, (draft: UiLetterDraft) => void>();
+  let opened = 0;
+  port.addEventListener("message", (event: MessageEvent<LetterDown>) => { if (event.data.type === "letter-edit") editing.get(event.data.id)?.(event.data.draft); });
+  const ask = childFramedAreaRequest<UiLetterDraft, UiLetterOutcome, LetterUp, LetterDown>(port, scope, {
+    prefix: "letter-", unavailable: UNAVAILABLE, closedMessage: "Card closed", replaceAll: true, restoreLabel: true,
+    makeOpen: (id, draft) => { opened = id; return { type: "letter-open", id, draft: { to: draft.to, subject: draft.subject, text: draft.text } }; },
+    makeLayout: (id, box) => ({ type: "letter-layout", id, box }),
+    makeClose: id => { editing.delete(id); return { type: "letter-close", id }; },
+    onShown: element => { element.setAttribute("role", "note"); element.setAttribute("aria-label", globalThis.t.text("workbench.letter-card.place")); },
+    normalizeOutcome: ({ letter }) => ({ status: "sent", letter: { to: String(letter.to), subject: String(letter.subject), text: String(letter.text) } }),
+  });
+  return (place, draft, options = {}) => {
+    const sent = ask(place, draft, options.signal ? { signal: options.signal } : {}), id = opened;
+    if (options.onEdit) editing.set(id, options.onEdit);
+    return { sent, update: words => { if (scope.alive) port.postMessage({ type: "letter-update", id, draft: words } satisfies LetterUp); } };
+  };
+}

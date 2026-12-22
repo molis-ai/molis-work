@@ -128,6 +128,12 @@ export function createDictation(port: VoicePort, target: VoiceTarget): Dictation
   return { get view() { return view; }, press, act, close: () => { turn++; hangUp(); view = null; } };
 }
 
+/** The keyboard on what comes next: the card's main answer, a recording's Done and never its Cancel while there is one. */
+export function focusVoiceAct(root: HTMLElement): void {
+  const next = ["[data-voice-act=finish]", ".mw-btn--primary", "[role^=menuitem]", "button"].map(one => root.querySelector<HTMLElement>(one)).find(Boolean);
+  next?.focus({ preventScroll: true });
+}
+
 /** The dictation's own controls inside `root`; only a real press counts (S-voice-input). */
 export function bindVoiceActs(root: HTMLElement, dictation: Dictation, signal: AbortSignal): void {
   root.addEventListener("click", event => {

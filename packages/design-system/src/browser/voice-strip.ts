@@ -1,7 +1,7 @@
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { paintVoiceLevel, renderVoiceCard, renderVoiceLine, renderVoiceRow, type VoiceView } from "../voice-parts.js";
 import type { VoiceStrip, VoiceStripField } from "../voice-port.js";
-import { bindVoiceActs, createDictation, voicePort } from "./voice.js";
+import { bindVoiceActs, createDictation, focusVoiceAct, voicePort } from "./voice.js";
 
 const GAP = 8;
 
@@ -33,7 +33,7 @@ export function voiceStrip(field: VoiceStripField): VoiceStrip | null {
     strip.innerHTML = view.kind === "card" ? renderVoiceCard(view.card) : row ? renderVoiceRow(view) : renderVoiceLine(view);
     if (!strip.isConnected) { document.body.append(strip); strip.showPopover(); }
     settle();
-    strip.querySelector<HTMLElement>(".mw-btn--primary, [data-voice-act=finish], [role^=menuitem], button")?.focus({ preventScroll: true });
+    focusVoiceAct(strip);
   }
   /** Above the field where there is room, else under it, always inside the window: while there is a recording, it can be seen and ended. */
   function settle() {

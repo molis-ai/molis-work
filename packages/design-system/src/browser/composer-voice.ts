@@ -1,7 +1,7 @@
 import { paintVoiceLevel, renderVoiceCard, renderVoiceLine, renderVoiceRow, type VoiceView } from "../voice-parts.js";
 import { voiceField, type VoiceField } from "../voice-field.js";
 import type { Composer } from "./composer-state.js";
-import { bindVoiceActs, createDictation, voicePort } from "./voice.js";
+import { bindVoiceActs, createDictation, focusVoiceAct, voicePort } from "./voice.js";
 
 /**
  * Dictation in the shared input (120-2): the row that stands in for the words while the person speaks, the line above them afterwards,
@@ -47,8 +47,7 @@ export function composerVoice(c: Composer): { press(): void; escape(): boolean }
     box.toggleAttribute("data-dictating", kind === "row");
     c.paint();
     // The keyboard follows: the card's or the row's main control, then the words again.
-    if (kind === "card" || kind === "row" && before !== element) element!.querySelector<HTMLElement>(".mw-btn--primary, [data-voice-act=finish], [role^=menuitem], button")?.focus({ preventScroll: true });
-    else if (kind === "row") { if (held) element!.querySelector<HTMLElement>("[data-voice-act=finish], button")?.focus({ preventScroll: true }); }
+    if (kind === "card" || kind === "row") { if (held || kind === "card" || before !== element) focusVoiceAct(element!); }
     else if (held || document.activeElement === document.body) field.focus({ preventScroll: true });
   }
 

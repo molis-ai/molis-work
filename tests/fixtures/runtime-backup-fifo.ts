@@ -35,7 +35,7 @@ export interface FifoChildren {
 // The child loads the public Host package before it says ready, so loading never counts against the budget. "owner" reads through
 // the public owner and reports only the error code; "block" reads the FIFO the way a careless owner would, and never returns.
 const CHILD = [
-  "import { readRuntimeConfigBackup } from '@molis-ai/molis-work-app-local-host';",
+  "import { readRuntimeConfigBackup } from '@molis-ai/molis-work-service-installer';",
   "import { readFileSync } from 'node:fs';",
   "const [mode, home, plan, fifo] = process.argv.slice(1);",
   "process.once('message', () => process.send({ type: 'entered' }, async () => {",

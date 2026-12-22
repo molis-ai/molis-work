@@ -72,10 +72,10 @@ try {
   await run(process.execPath, ["--input-type=module", "-e", `
     import assert from 'node:assert/strict';
     import { readFile } from 'node:fs/promises';
-    import { installMolisWorkHome } from '@molis-ai/molis-work-app-local-host';
+    import { hostInstaller } from '@molis-ai/molis-work-app-local-host';
     const launcher = ${JSON.stringify(installed.launchers.cli)};
     const before = await readFile(launcher);
-    await assert.rejects(installMolisWorkHome({ sourceDirectory: process.cwd(), homeDirectory: ${JSON.stringify(home)},
+    await assert.rejects(hostInstaller.installHome({ sourceDirectory: process.cwd(), homeDirectory: ${JSON.stringify(home)},
       version: 'npm-smoke-failure', beforeStep(step) { if (step === 'before_write_install_manifest') throw new Error('release-test-failure'); }
     }), /release-test-failure/);
     assert.deepEqual(await readFile(launcher), before);

@@ -618,6 +618,8 @@
     "pages.cap.content-list.description": "List documents available to select and pass along in a workflow. Read-only.",
     "pages.cap.content-list.title": "List handoff documents",
     "pages.cap.content-read.description": "Read the content of a selected document to pass to the next workflow step. Read-only.",
+    "pages.cap.content-pictures.title": "Read the pictures in a document",
+    "pages.cap.content-pictures.description": "Hands the pictures kept in a document, with their captions, to another plugin, such as one that puts them on a slide. Web pictures are only counted, not downloaded.",
     "pages.cap.content-read.title": "Read handoff document",
     "pages.cap.content-receive.description": "Write content handed off from an earlier workflow step into a document.",
     "pages.cap.content-receive.title": "Receive document content",

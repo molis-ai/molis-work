@@ -44,7 +44,6 @@ import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowle
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { readDerivedDirectories } from "./plugin-vcs-files.js";
-import { draftText } from "./model-draft.js";
 import { answerAside } from "./configured-text-port.js";
 import { hostTextOrigin } from "./host-complete-text.js";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
@@ -322,12 +321,7 @@ function registerAgentCompositionActions(
       writeCheckers: async runtime => ({ workspaces: await workspaceGrants(options, runtime.project_id), store: keptWriteCheckers(currentPrologue()) }),
     },
   );
-  // Drafts borrow the same owner as Agent runs; only the ephemeral model Session is scoped to the request.
-  const unregisterDraft = options.localHost.registerAction(agentHostCapabilities.draftText, async (_project, input, invocation) => {
-    if (!options.prologue) throw new ActionError("actions.model_required", "Drafting requires a text model", { text_key: "common.error.model-required" });
-    return draftText({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: ownInference }, input, { signal: invocation.signal, beforeDispatch: () => invocation.beforeEffect(), plugin: invocation.plugin });
-  });
-  return () => { unregisterHost(); unregisterDraft(); };
+  return unregisterHost;
 }
 
 function createPluginReviewsPorts(
@@ -747,34 +741,27 @@ async function holdCommandWorkspace(host: HostAuthorizationAccess & HostPluginRe
   if (!original?.folder || !original.folder.realpath_verified) return undefined;
   const output = original.folder.canonical_path, projectCurrent = host.holdAuthorizationProject(original.reference);
   if (!worktree && directory !== output) return undefined;
-  const allowed = host.permissions?.service.check({
+  const changed = () => new ActionError("actions.conflict", "Command directory, worktree or access changed", { text_key: "workbench.agent-review.error.command-location-changed" });
+  // Asked of the folder the person allowed: a worktree lies beside it and is no folder of the project, so its own path is always refused.
+  // That it is still this folder's worktree is `beforeEffect`'s to prove.
+  const allowed = () => host.permissions?.service.check({
     scope: { kind: "partition", partitionId: project },
     subject: { kind: "assistant" },
     caller: { principal: { kind: "assistant" }, project_id: project },
     capability: capability.dirRead(id),
     effect: "read",
-    resourcePath: directory,
-  });
-  if (allowed?.verdict !== "allow") return undefined;
-  const verifyDirectory = () => {
-    if (realpathSync.native(directory) !== directory) throw new ActionError("actions.conflict", "Command directory, worktree or access changed", { text_key: "workbench.agent-review.error.command-location-changed" });
-    const state = statSync(directory);
-    if (!state.isDirectory()) throw new ActionError("actions.conflict", "Command directory, worktree or access changed", { text_key: "workbench.agent-review.error.command-location-changed" });
-  };
-  verifyDirectory();
+    resourcePath: output,
+  }).verdict === "allow";
+  if (!allowed()) return undefined;
   const assertCurrent = () => {
     projectCurrent();
     const current = host.readAuthorizationFolder(project, id)?.folder;
-    if (current?.workspace_id !== id || current.canonical_path !== output || !current.realpath_verified) {
-      throw new ActionError("actions.conflict", "Command directory, worktree or access changed", { text_key: "workbench.agent-review.error.command-location-changed" });
-    }
-    verifyDirectory();
+    if (current?.workspace_id !== id || current.canonical_path !== output || !current.realpath_verified || !allowed()) throw changed();
+    for (const folder of new Set([output, directory])) if (realpathSync.native(folder) !== folder || !statSync(folder).isDirectory()) throw changed();
   };
   const beforeEffect = async () => {
     assertCurrent();
-    if (worktree && !derivedWorktrees(host, project, output).some(row => row.worktree_id === worktree && row.canonical_path === directory)) {
-      throw new ActionError("actions.conflict", "Command directory, worktree or access changed", { text_key: "workbench.agent-review.error.command-location-changed" });
-    }
+    if (worktree && !derivedWorktrees(host, project, output).some(row => row.worktree_id === worktree && row.canonical_path === directory)) throw changed();
     assertCurrent();
   };
   await beforeEffect();

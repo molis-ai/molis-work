@@ -576,6 +576,8 @@
     "pages.cap.content-list.description": "列出工作流中可供选择并传递的文档；不修改内容。",
     "pages.cap.content-list.title": "列出可传递的文档",
     "pages.cap.content-read.description": "读取工作流中选定文档的内容，用于传递给下一步；不修改内容。",
+    "pages.cap.content-pictures.title": "读取文稿里的图片",
+    "pages.cap.content-pictures.description": "把存在文稿里的图片连同说明交给其他插件，例如放进幻灯片；网页图片只计数，不下载。",
     "pages.cap.content-read.title": "读取传递的文档",
     "pages.cap.content-receive.description": "把工作流上一步传来的内容写入指定文档。",
     "pages.cap.content-receive.title": "接收并写入文档",

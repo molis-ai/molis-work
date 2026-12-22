@@ -596,6 +596,8 @@
     "pages.cap.content-list.description": "ワークフローで選択して引き継げるドキュメントを一覧取得します。データは変更しません。",
     "pages.cap.content-list.title": "引き継ぎ可能なドキュメント一覧",
     "pages.cap.content-read.description": "ワークフローで選んだドキュメントの内容を読み取り、次のステップへ引き継ぎます。データは変更しません。",
+    "pages.cap.content-pictures.title": "文書内の画像を読み取る",
+    "pages.cap.content-pictures.description": "文書に保存されている画像と説明をほかのプラグインに渡します。スライドに入れるときなどに使います。Web 上の画像は数えるだけで、ダウンロードしません。",
     "pages.cap.content-read.title": "引き継ぎドキュメントを読み取る",
     "pages.cap.content-receive.description": "ワークフローの前のステップから渡された内容をドキュメントに書き込みます。",
     "pages.cap.content-receive.title": "ドキュメント内容を受け取る",

@@ -1,6 +1,6 @@
 import {accountPeer} from './fixtures/account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
-import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller, changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtempSync, rmSync, readFileSync, cpSync, copyFileSync, mkdirSync, readdirSync, statSync, writeFileSync, existsSync } from 'node:fs';
@@ -14,7 +14,7 @@ import {
   ensureStorageSpace, personalStorageSpace, teamStorageSpace, bindDatabaseSpace, readDatabaseSpace, spaceAssetRef,
   openHomeSqliteDatabase, homeSqlitePath, openBaselineHomeSqlite, openExistingBaselineHomeSqlite,
 } from '@molis-ai/molis-work-storage';
-import { LocalProjectDatabase, RuntimeIntegrationService, MolisWorkWebServiceManager } from '@molis-ai/molis-work-app-local-host';
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { createMolisWorkWebServer } from '../apps/desktop/launchers/web/server.js';
 import { LocalActionGatewayClient } from '@molis-ai/molis-work-app-local-host';
@@ -124,8 +124,8 @@ test('ASR-02/03 real Web routing isolates A/B, retains root data behind login, r
   mkdirSync(join(home,'config'),{recursive:true});
   writeFileSync(join(home,'config','installation.json'),JSON.stringify({installer:'molis-work-home-install-v1',version:'account-owner-test',release_path:'releases/account-owner-test'}));
   const userHome=join(home,'synthetic-user');
-  const runtimeIntegrationService=new RuntimeIntegrationService({homeDirectory:home,userHomeDirectory:userHome,pathEnvironment:''});
-  const webServiceManager=new MolisWorkWebServiceManager({homeDirectory:home,userHomeDirectory:userHome,platform:'linux'});
+  const runtimeIntegrationService=hostInstaller.runtimeIntegrations({homeDirectory:home,userHomeDirectory:userHome,pathEnvironment:''});
+  const webServiceManager=hostInstaller.webService({homeDirectory:home,userHomeDirectory:userHome,platform:'linux'});
   const server=createMolisWorkWebServer({homeDirectory:home,controlToken:rootToken,runtimeIntegrationService,webServiceManager});
   const origin=await listen(server);let cookie='',token=rootToken,sequence=0;
   process.env.MOLIS_WORK_ACCOUNT_CONFIG=peer.configure(origin);

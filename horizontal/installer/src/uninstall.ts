@@ -2,15 +2,13 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { SUPPORTED_RUNTIME_IDS } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { HomeStoreRegistry, StorageOwner } from "@molis-ai/molis-work-storage";
 import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
-import { homeStores } from "../home-stores.js";
-import { resolveConfiguredHome } from "../product-home.js";
 import { digest, installerErrors, installerFailure } from "./errors.js";
+import type { InstallerHost } from "./installer-host.js";
 import { RuntimeIntegrationService } from "./runtime-integration.js";
-import { SUPPORTED_RUNTIME_IDS } from "./runtime-integration-contract.js";
 import {
   assertPurgeComplete,
   assetKind,
@@ -40,11 +38,11 @@ export class MolisWorkUninstallService {
   private readonly webService: MolisWorkWebServiceManager;
   private readonly plans = new Map<string, PreparedUninstallPlan>();
 
-  constructor(private readonly options: MolisWorkUninstallServiceOptions) {
-    this.homeDirectory = resolveConfiguredHome(options.homeDirectory);
+  constructor(private readonly host: InstallerHost, private readonly options: MolisWorkUninstallServiceOptions) {
+    this.homeDirectory = host.resolveHome(options.homeDirectory);
     this.receiptPath = path.join(this.homeDirectory, "config", "uninstall.json");
-    this.runtimeIntegrations = options.runtimeIntegrationService ?? new RuntimeIntegrationService({ homeDirectory: this.homeDirectory });
-    this.webService = options.webServiceManager ?? new MolisWorkWebServiceManager({ homeDirectory: this.homeDirectory });
+    this.runtimeIntegrations = options.runtimeIntegrationService ?? new RuntimeIntegrationService(host, { homeDirectory: this.homeDirectory });
+    this.webService = options.webServiceManager ?? new MolisWorkWebServiceManager(host, { homeDirectory: this.homeDirectory });
   }
 
   async prepare(options: { purge_user_data?: boolean } = {}): Promise<MolisWorkUninstallPlan> {
@@ -52,8 +50,8 @@ export class MolisWorkUninstallService {
     const catalog = await this.options.projects.inspect();
     const runtimePlans = await Promise.all(SUPPORTED_RUNTIME_IDS.map((runtimeId) => this.runtimeIntegrations.prepare(runtimeId, "remove")));
     const webPlan = await this.webService.prepare("remove");
-    const assets = await inspectOwnedHomeAssets(this.homeDirectory);
-    const purgeRegistry = purgeUserData ? homeStores(this.homeDirectory) : undefined;
+    const assets = await inspectOwnedHomeAssets(this.host, this.homeDirectory);
+    const purgeRegistry = purgeUserData ? this.host.stores(this.homeDirectory) : undefined;
     const conflicts = [
       ...(catalog.conflict ? [catalog.conflict] : []),
       ...assets.conflicts,
@@ -63,7 +61,7 @@ export class MolisWorkUninstallService {
     const userProjects = catalog.projects.filter((project) => project.project_id !== PERSONAL_SPACE_PROJECT_ID);
     const purgeDataPaths = purgeRegistry ? await existingPaths(purgeRegistry.paths(this.homeDirectory)) : [];
     if (purgeUserData) {
-      conflicts.push(...await inspectPurgeInventory(this.homeDirectory,
+      conflicts.push(...await inspectPurgeInventory(this.host, this.homeDirectory,
         [...purgeDataPaths, ...assets.ownedPaths, ...(webPlan.status === "ready" ? [this.webService.receiptPath] : [])], this.receiptPath));
     }
     const changes: MolisWorkUninstallChange[] = [
@@ -79,12 +77,12 @@ export class MolisWorkUninstallService {
         kind: "user_data" as const, target: dataPath,
         description: dataPath === path.join(this.homeDirectory, "projects")
           ? readWorkbenchText("workbench.installer.uninstall.change-projects", undefined, textArgs({ count: String(userProjects.length) }))
-          : dataPath === agentRuntimeDirectory(this.homeDirectory) ? readWorkbenchText("workbench.installer.uninstall.change-agent-runtime")
+          : dataPath === this.host.agentRuntimeDirectory(this.homeDirectory) ? readWorkbenchText("workbench.installer.uninstall.change-agent-runtime")
             : readWorkbenchText("workbench.installer.uninstall.change-data", undefined, textArgs({ name: path.basename(dataPath) })),
       })),
     ];
     const preservedPaths = purgeUserData
-      ? [agentRuntimeDirectory(this.homeDirectory)]
+      ? [this.host.agentRuntimeDirectory(this.homeDirectory)]
       : [path.join(this.homeDirectory, "projects"), path.join(this.homeDirectory, "backups"), path.join(this.homeDirectory, "logs")];
     const status = conflicts.length > 0 ? "conflict" : changes.length > 0 ? "ready" : "no_change";
     const plan: MolisWorkUninstallPlan = {
@@ -112,10 +110,10 @@ export class MolisWorkUninstallService {
   }): Promise<MolisWorkUninstallResult> {
     const prepared = this.plans.get(input.plan_id);
     if (input.decision === "declined" || prepared?.publicPlan.status !== "ready") return this.confirmPrepared(input);
-    if (!prepared.publicPlan.purge_user_data && this.options.localHost && prepared.webPlan.detection.running) {
+    if (!prepared.publicPlan.purge_user_data && this.options.runningHost && prepared.webPlan.detection.running) {
       throw installerErrors["installer.uninstall.conflict"]("Cannot uninstall from the running web service", { key: "workbench.installer.error.stop-before-uninstall" });
     }
-    return withUninstallOwner(this.homeDirectory, this.options.localHost, owner => this.confirmPrepared(input, owner), prepared.publicPlan.purge_user_data);
+    return withUninstallOwner(this.host, this.homeDirectory, this.options.runningHost, owner => this.confirmPrepared(input, owner), prepared.publicPlan.purge_user_data);
   }
 
   private async confirmPrepared(input: Parameters<MolisWorkUninstallService["confirm"]>[0], owner?: StorageOwner): Promise<MolisWorkUninstallResult> {
@@ -136,7 +134,7 @@ export class MolisWorkUninstallService {
     }
     if (plan.purge_user_data) {
       if (!owner) throw installerErrors["installer.uninstall.conflict"]("Purge requires exclusive storage ownership", { key: "common.error.invalid" });
-      const conflicts = await inspectPurgeInventory(this.homeDirectory,
+      const conflicts = await inspectPurgeInventory(this.host, this.homeDirectory,
         [...prepared.purgeDataPaths, ...prepared.ownedPaths, ...(prepared.webPlan.status === "ready" ? [this.webService.receiptPath] : [])], this.receiptPath);
       if (conflicts.length) throw installerErrors["installer.uninstall.plan_stale"]("Purge inventory changed after preview", { key: "workbench.installer.error.purge-plan-stale", args: { conflicts: listArg(conflicts) } });
     }
@@ -171,7 +169,7 @@ export class MolisWorkUninstallService {
       receipt.completed_steps.push("owned-program-files");
       if (plan.purge_user_data) {
         for (const dataPath of prepared.purgeDataPaths) {
-          receipt.removed_paths.push(...await purgeRegisteredPath(this.homeDirectory, dataPath, owner!));
+          receipt.removed_paths.push(...await purgeRegisteredPath(this.host, this.homeDirectory, dataPath, owner!));
         }
         receipt.completed_steps.push("user-data-purged");
       }
@@ -183,7 +181,7 @@ export class MolisWorkUninstallService {
         for (const directory of [path.join(this.homeDirectory, "config"), path.join(this.homeDirectory, "bin"), path.join(this.homeDirectory, "releases")]) {
           if (await removeEmptyDirectory(directory)) receipt.removed_paths.push(directory);
         }
-        await assertPurgeComplete(this.homeDirectory, owner!);
+        await assertPurgeComplete(this.host, this.homeDirectory, owner!);
       }
       return {
         status: plan.purge_user_data ? "purged" : "uninstalled", home_directory: this.homeDirectory,
@@ -207,7 +205,7 @@ export class MolisWorkUninstallService {
   }
 
   private requirePurgeConfirmation(plan: MolisWorkUninstallPlan, confirmation: { home_directory: string; user_project_count: number } | undefined): void {
-    if (confirmation && resolveConfiguredHome(confirmation.home_directory) === this.homeDirectory && confirmation.user_project_count === plan.user_project_count) return;
+    if (confirmation && this.host.resolveHome(confirmation.home_directory) === this.homeDirectory && confirmation.user_project_count === plan.user_project_count) return;
     throw installerErrors["installer.uninstall.purge_confirmation_required"]("Purge confirmation does not match the directory and project count", {
       key: "workbench.installer.error.purge-confirmation", args: { path: this.homeDirectory, count: plan.user_project_count },
     });
@@ -227,7 +225,7 @@ export class MolisWorkUninstallService {
 
   private async snapshotHash(paths: string[], registry?: HomeStoreRegistry): Promise<string> {
     const values = await Promise.all([...new Set(paths)].sort().map(async (target) => ({ target,
-      value: await (registry ? purgePathFingerprint(this.homeDirectory, target, registry) : pathFingerprint(target)) })));
+      value: await (registry ? purgePathFingerprint(this.host, this.homeDirectory, target, registry) : pathFingerprint(target)) })));
     return digest(JSON.stringify(values));
   }
 }

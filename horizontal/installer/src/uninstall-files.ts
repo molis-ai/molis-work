@@ -5,14 +5,10 @@ import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/proje
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { acquireStorageOwner, assertStorageOwner, hasOnlyStorageOwnerFiles, type HomeStoreRegistry, type StorageOwner } from "@molis-ai/molis-work-storage";
-import { hostErrors, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
-import { exists, readTextOrNull } from "../directory-access.js";
-import { acquireHomeOwner, ensureHomeStorageOwner, retainHomeStorageResources } from "../home-storage-lifetime.js";
-import type { HostProjects } from "../project-host-ports.js";
-import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "../web-control-token.js";
+import { hostErrors, readWorkbenchText, exists, readTextOrNull } from "@molis-ai/molis-work-host-base";
 import { digest, installerErrors, type InstallerFailure } from "./errors.js";
 import { CURRENT_LAUNCHER_NAMES, isCurrentInstallManifest, isCurrentReleaseManifest, isOwnedLauncherText } from "./home-contract.js";
+import type { InstallerHost, RunningHost } from "./installer-host.js";
 import type { RuntimeIntegrationService } from "./runtime-integration.js";
 import type { RuntimeIntegrationPlan } from "./runtime-integration-contract.js";
 import type { MolisWorkWebServiceManager } from "./web-service.js";
@@ -52,7 +48,8 @@ export interface MolisWorkUninstallResult {
 
 export interface MolisWorkUninstallServiceOptions {
   homeDirectory?: string;
-  localHost?: HostProjects;
+  /** The Host the person uninstalls from, when one is running in this process. */
+  runningHost?: RunningHost;
   projects: UninstallProjectAccess;
   runtimeIntegrationService?: RuntimeIntegrationService;
   webServiceManager?: MolisWorkWebServiceManager;
@@ -94,14 +91,14 @@ export interface UninstallProjectAccess {
 
 // ── Owned asset inspection & path fingerprinting (S-12) ──────────────────────
 
-export async function inspectOwnedHomeAssets(homeDirectory: string): Promise<{
+export async function inspectOwnedHomeAssets(host: InstallerHost, homeDirectory: string): Promise<{
   ownedPaths: string[];
   snapshotPaths: string[];
   conflicts: string[];
 }> {
   const ownedPaths: string[] = [], snapshotPaths: string[] = [], conflicts: string[] = [];
   const manifestPath = path.join(homeDirectory, "config", "installation.json");
-  const controlTokenPath = path.join(homeDirectory, WEB_CONTROL_TOKEN_RELATIVE_PATH);
+  const controlTokenPath = host.controlTokenPath(homeDirectory);
   const manifestText = await readTextOrNull(manifestPath);
   snapshotPaths.push(manifestPath, controlTokenPath);
   if (manifestText != null) {
@@ -201,10 +198,10 @@ function parseOwnedJson(text: string): unknown {
 // ── Storage ownership & purge safety guards (S-07, S-12) ─────────────────────
 
 /** Admission and retention are synchronous; the existing Host close waits for the operation's final settlement. */
-export async function withUninstallOwner<T>(home: string, host: HostProjects | undefined, operation: (owner: StorageOwner) => Promise<T>, purge = false): Promise<T> {
-  if (!host || purge) {
+export async function withUninstallOwner<T>(host: InstallerHost, home: string, running: RunningHost | undefined, operation: (owner: StorageOwner) => Promise<T>, purge = false): Promise<T> {
+  if (!running || purge) {
     let owner: StorageOwner;
-    try { owner = purge ? acquireStorageOwner(agentRuntimeDirectory(home)) : acquireHomeOwner(home); }
+    try { owner = purge ? acquireStorageOwner(host.agentRuntimeDirectory(home)) : host.acquireHome(home); }
     catch (error) {
       if (purge && error instanceof ActionError && error.code === "storage.owner.busy") {
         throw new ActionError(error.code, "Storage owner busy before purge", { kind: error.kind, cause: error, text_key: "workbench.installer.error.purge-busy" });
@@ -214,11 +211,11 @@ export async function withUninstallOwner<T>(home: string, host: HostProjects | u
     try { return await operation(owner); }
     finally { owner.release(); }
   }
-  if (host.lifecycle() !== "running") throw hostErrors.closed("Host closed before uninstall", { key: "workbench.installer.error.uninstall-closed" });
-  const owner = ensureHomeStorageOwner(host, home);
+  if (!running.running()) throw hostErrors.closed("Host closed before uninstall", { key: "workbench.installer.error.uninstall-closed" });
+  const owner = running.ownHome(home);
   let settled!: () => void;
   const pending = new Promise<void>(resolve => { settled = resolve; });
-  const forget = retainHomeStorageResources(host, () => pending);
+  const forget = running.retain(() => pending);
   try { return await operation(owner); }
   finally { settled(); forget(); }
 }
@@ -227,12 +224,12 @@ const ownerFiles = new Set([
   ".molis-runtime-owner.db", ".molis-runtime-owner.db-journal", ".molis-runtime-owner.db-wal", ".molis-runtime-owner.db-shm",
 ]);
 
-export function purgePathFingerprint(home: string, target: string, registry: HomeStoreRegistry): Promise<string | null> {
+export function purgePathFingerprint(host: InstallerHost, home: string, target: string, registry: HomeStoreRegistry): Promise<string | null> {
   const store = registry.get(path.relative(home, target).split(path.sep).join("/"));
   if (!store) return pathFingerprint(target);
   return pathFingerprint(target, (name, info) => {
     if (!info.isFile() || info.nlink !== 1) return false;
-    if (target === agentRuntimeDirectory(home) && ownerFiles.has(name)) return true;
+    if (target === host.agentRuntimeDirectory(home) && ownerFiles.has(name)) return true;
     const sidecar = /^(.*)-(shm|wal)$/u.exec(name);
     if (!sidecar || (sidecar[2] === "wal" && info.size !== 0)) return false;
     const file = sidecar[1]!;
@@ -240,8 +237,8 @@ export function purgePathFingerprint(home: string, target: string, registry: Hom
   });
 }
 
-export async function inspectPurgeInventory(home: string, planned: readonly string[], receipt: string): Promise<string[]> {
-  const runtime = agentRuntimeDirectory(home), roots = new Set(["config", "bin", "releases"]), conflicts: string[] = [];
+export async function inspectPurgeInventory(host: InstallerHost, home: string, planned: readonly string[], receipt: string): Promise<string[]> {
+  const runtime = host.agentRuntimeDirectory(home), roots = new Set(["config", "bin", "releases"]), conflicts: string[] = [];
   const covered = [...planned, receipt];
   const visit = async (target: string): Promise<void> => {
     const info = await fs.lstat(target);
@@ -270,8 +267,8 @@ export async function inspectPurgeInventory(home: string, planned: readonly stri
   return conflicts;
 }
 
-export async function purgeRegisteredPath(home: string, target: string, owner: StorageOwner): Promise<string[]> {
-  if (target !== agentRuntimeDirectory(home)) {
+export async function purgeRegisteredPath(host: InstallerHost, home: string, target: string, owner: StorageOwner): Promise<string[]> {
+  if (target !== host.agentRuntimeDirectory(home)) {
     await fs.rm(target, { recursive: true, force: true });
     return [target];
   }
@@ -288,8 +285,8 @@ export async function purgeRegisteredPath(home: string, target: string, owner: S
   return removed;
 }
 
-export async function assertPurgeComplete(home: string, owner: StorageOwner): Promise<void> {
-  const runtime = agentRuntimeDirectory(home);
+export async function assertPurgeComplete(host: InstallerHost, home: string, owner: StorageOwner): Promise<void> {
+  const runtime = host.agentRuntimeDirectory(home);
   assertStorageOwner(runtime, owner);
   if ((await fs.readdir(home)).some(name => name !== "agent-runtime")
     || (await fs.readdir(runtime)).some(name => !ownerFiles.has(name)) || !hasOnlyStorageOwnerFiles(runtime, owner)) {

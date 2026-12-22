@@ -11440,6 +11440,7 @@
     "workbench.sessions.organize-changed": "Access or project assignment changed. Select the sessions again.",
     "workbench.sessions.organize-check": "Check status",
     "workbench.sessions.organize-check-save": "Check save status",
+    "workbench.sessions.organize-close-unsaved": "Close without saving",
     "workbench.sessions.organize-decisions": "Decisions",
     "workbench.sessions.organize-discard": "Discard draft",
     "workbench.sessions.organize-discard-note": "This draft and your edits cannot be recovered once discarded.",

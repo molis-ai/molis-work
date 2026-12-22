@@ -10719,6 +10719,7 @@
     "workbench.sessions.organize-changed": "可读范围或会话归属已更改，请重新选择。",
     "workbench.sessions.organize-check": "核对进度",
     "workbench.sessions.organize-check-save": "核对保存结果",
+    "workbench.sessions.organize-close-unsaved": "不保存直接关闭",
     "workbench.sessions.organize-decisions": "已定事项",
     "workbench.sessions.organize-discard": "放弃整理稿",
     "workbench.sessions.organize-discard-note": "放弃后，这份整理稿和你的改动都无法恢复。",

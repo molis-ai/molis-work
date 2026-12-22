@@ -72,9 +72,9 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
     const returned = bound && holder?.kind === "session" && holder.relation === "self" && bound;
     const queued = bound && bound.queued && bound;
     // A stopped sub-task gives its step back as "running" to the conversation; until that takes it up, nobody is doing it. Neither is
-    // anybody doing a step a work's own round reported running once that round is over.
-    const stopped = node.state === "running" && !latest && (returned ? returned.state === "cancelled"
-      : idle && node.parent === root!.id && holder?.kind === "session" && holder.relation === "self");
+    // anybody doing a step of the work's own, planned or given back, that is still running once the work's round is over.
+    const stopped = node.state === "running" && !latest && (returned && returned.state === "cancelled"
+      || idle && node.parent === root!.id && holder?.kind === "session" && holder.relation === "self");
     return {
       id: node.id, generation: node.generation, title: node.title, title_from: node.addedIn?.modelCall ? "ai" : "host",
       state: followedOf(node) ? followedState(node)! : queued ? (unconfirmed?.has(queued) ? "checking" : "queued") : stopped ? "held" : stateOf(node),

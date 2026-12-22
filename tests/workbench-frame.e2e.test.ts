@@ -734,16 +734,16 @@ test("the input is one row while the words fit, and the last line of a page is r
   assert.equal((await b.box(".mw-capsule")).height, rest.height, "a short sentence stays on the row");
   assert.ok(await b.evaluate(`(() => {
     const at = selector => document.querySelector('.work-line-slot ' + selector);
-    const [clock, field, expand, add, send] = ['[data-work-state]', 'textarea', '.work-expand', '[data-composer-add]', '[data-composer-send]'].map(at);
+    const [clock, field, add, voice, send] = ['[data-work-state]', 'textarea', '[data-composer-add]', '[data-composer-voice]', '[data-composer-send]'].map(at);
     const menu = document.querySelector('.mw-bar-circle:not([hidden])');
     const rect = el => el.getBoundingClientRect(), center = el => rect(el).top + rect(el).height / 2;
     return !at('[data-composer-more], .mw-composer__to') && rect(clock).width === rect(menu).width
       && getComputedStyle(clock).boxShadow === getComputedStyle(menu).boxShadow
-      && Math.abs(rect(field).left - rect(clock).right - 12) < 1
-      && [field, expand, add, send].every(el => Math.abs(center(el) - center(menu)) < 1)
-      && [expand, add].every(el => rect(el).width === rect(menu).width && getComputedStyle(el).boxShadow === 'none')
+      && [clock, add, field, voice, send].every((el, at, all) => !at || rect(all[at - 1]).right <= rect(el).left + 1)
+      && [field, add, voice, send].every(el => Math.abs(center(el) - center(menu)) < 1)
+      && [add, voice].every(el => rect(el).width === rect(menu).width && getComputedStyle(el).boxShadow === 'none')
       && send.innerText.trim() === '发送' && rect(send).height === rect(menu).height;
-  })()`), "clock, draft and actions share the menu buttons' center line, with only send emphasized");
+  })()`), "clock, ＋, draft, voice and send share the menu buttons' center line, with only send emphasized");
   // A sentence that fitted the desktop has to wrap when the same window becomes narrow.
   await b.setViewport(320, 800);
   await b.settle();
@@ -764,10 +764,10 @@ test("the input is one row while the words fit, and the last line of a page is r
   assert.equal(await b.evaluate(`document.activeElement === document.querySelector(${JSON.stringify(input)})`), true);
 
   // Reading the line again is said by the circle, not by something put between the words and the keys.
-  const keys = await b.box("[data-work-keys]");
+  const circle = await b.box("[data-work-state]");
   await b.evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-unreachable', { detail: {} }))");
   await b.waitFor("document.querySelector('[data-work-line]').hasAttribute('data-checking')");
-  assert.equal((await b.box("[data-work-keys]")).width, keys.width);
+  assert.equal((await b.box("[data-work-state]")).width, circle.width);
   assert.match(await b.evaluate<string>("document.querySelector('[data-work-state]').ariaLabel"), /正在核对/u);
   await b.click("[data-work-state]");
   await b.waitFor("document.querySelector('[data-work-pop] [data-work-line-checking]')?.checkVisibility()");

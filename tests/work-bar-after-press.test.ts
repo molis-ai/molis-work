@@ -185,6 +185,7 @@ test("installStack passes a stable callback to afterPress so queued updates coal
         settled: trackedSettled,
         waiting: () => cards,
         counted: () => {},
+        named: state => state,
         checking: () => "",
         running: () => 0,
         groups: () => [],

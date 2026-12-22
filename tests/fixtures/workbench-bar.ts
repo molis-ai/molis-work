@@ -44,9 +44,15 @@ type Workbench = Pick<NonNullable<Awaited<ReturnType<typeof import("./goal-brows
 /** The open conversation hides both the project circle and the tool strip. */
 export async function foldConversation(browser: Workbench) {
   if (await browser.evaluate("document.querySelector('button[data-dialog-open]').ariaExpanded === 'true'")) {
-    await browser.click("button[data-dialog-open]");
+    await browser.click("[data-assistant-panel-close]");
     await browser.waitFor("document.querySelector('[data-assistant-panel]').hidden");
   }
+}
+
+/** The project's matters over the input (⌥L), every one of them. */
+export async function openWorkOverview(browser: Pick<Workbench, "click" | "evaluate">) {
+  await browser.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'KeyL', key: 'l', altKey: true }))");
+  if (await browser.evaluate("document.querySelector('[data-work-overview-open]')?.checkVisibility()")) await browser.click("[data-work-overview-open]");
 }
 
 export async function selectMatter(browser: Workbench, id: string, name: string) {

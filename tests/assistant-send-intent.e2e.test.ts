@@ -1,4 +1,4 @@
-import { selectMatter } from "./fixtures/workbench-bar.js";
+import { openWorkOverview, selectMatter } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -769,10 +769,7 @@ test("PWA-130: viewing a background task's progress does not change where the co
   const viewTask = async () => {
     if (await browser.evaluate(`${CARD}?.dataset.taskCard === ${JSON.stringify(taskRow.id)} && ${CARD}.checkVisibility()`)) return;
     if (await browser.evaluate("!document.querySelector('[data-assistant-panel]').hidden")) await browser.click("[data-assistant-panel-close]");
-    await browser.click("[data-work-state]");
-    if (await browser.evaluate("document.querySelector('[data-work-overview-open]')?.checkVisibility()")) {
-      await browser.click("[data-work-overview-open]");
-    }
+    await openWorkOverview(browser);
     const row = `[data-work-overview] [data-task-open=${JSON.stringify(taskRow.id)}]`;
     await browser.waitFor(`document.querySelector(${JSON.stringify(row)})?.checkVisibility()`, 20_000);
     await browser.click(row);

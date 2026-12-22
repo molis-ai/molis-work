@@ -31,6 +31,7 @@ type LineFit = { overflow: number; left: number; right: number; vw: number; tool
 const KINDS: Record<string, string> = {
   "[data-assistant-composer] .mw-composer__input": "assistant input",
   "[data-assistant-composer] [data-composer-add]": "assistant attach",
+  "[data-assistant-composer] [data-composer-voice]": "voice input",
   "[data-assistant-composer] [data-composer-send]": "assistant send",
   "[data-assistant-composer] [data-composer-receiver]": "assistant receiver",
   "[data-bar-menu=plugins]": "plugin switcher",
@@ -54,7 +55,6 @@ const KINDS: Record<string, string> = {
   "[data-assistant-composer] [data-composer-stop]": "stop",
   "[data-bar-you]": "account",
   "[data-work-state]": "work state",
-  "button[data-dialog-open]": "open conversation",
 };
 /** The parts of the Assistant's composer that exist only in some states; the base screens do not show them. The receiver is one
  * of them: a new conversation has none on its line and names one through 更多 (work-line spec §4). */
@@ -143,7 +143,6 @@ const POPOVER_CONTENTS: Array<[string, string, string, string[]]> = [
   ["the plugin switcher", "[data-bar-menu=plugins]", "[data-plugin-panel]", ["[data-plugin-toggle]", "[data-plugin-find]"]],
   ["the project menu", "[data-bar-menu=projects]", "[data-project-panel]", ["[data-project-home]", "[data-directory-open=project-settings]"]],
   ["the account menu", "[data-bar-you]", "#mw-account-menu", ["[data-personal-action]", "[data-unified-account-link]", "[data-bar-notices]"]],
-  ["work overview", "[data-work-state]", "[data-work-pop]", []],
   ["a suggestion", "", "[data-assistant-next-row]", ["[data-step-offer]"]],
 ];
 /** Search exposes the tile's membership and open-beside actions on both pointer types. */

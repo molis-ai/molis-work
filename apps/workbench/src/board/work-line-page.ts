@@ -462,9 +462,9 @@ function line(kind: "ok" | "wait" | "empty", page?: string): string {
   const e = events(), now = workState(kind === "wait" ? 3 : 0, kind === "empty" ? 0 : 2);
   const pop = `wl-pop-${page ? "page" : kind}`;
   const foot = `<div class="workbench-bar" data-work-bar${kind === "wait" ? " data-open" : ""}>${renderWorkLine({ slot: page ?? input() })}</div>`.replace('aria-controls="assistant-panel"', 'aria-controls="wl-dialog-0"')
-    .replace('id="work-pop"', `id="${pop}"`).replace('aria-controls="work-pop"', `aria-controls="${pop}"`)
+    .replace('id="work-pop"', `id="${pop}"`)
     .replace('data-state="idle"', `data-state="${now.state}"`).replace(icon("clock"), icon(now.glyph))
-    .replaceAll(`"${escapeHtml(workState(0, 0).label)}"`, `"${escapeHtml(now.label)}"`);
+    .replaceAll(` · ${escapeHtml(workState(0, 0).label)}"`, ` · ${escapeHtml(now.label)}"`);
   if (kind !== "wait") return foot;
   return foot.replace(/(data-work-pop[^>]*) hidden>/, "$1>").replace('aria-live="polite"></div>',
     `aria-live="polite">${renderStackCard({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, more: 2, ask: e.talk.note || e.talk.stateLabel })}</div>`);

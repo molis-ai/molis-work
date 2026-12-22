@@ -28,6 +28,8 @@ mod shelf_hotkeys;
 #[cfg(target_os = "macos")]
 mod shelf_hotkeys_macos;
 mod shelf_http;
+#[cfg(target_os = "macos")]
+mod shelf_permission_card_macos;
 mod single_instance;
 mod traffic_lights;
 mod web_identity;

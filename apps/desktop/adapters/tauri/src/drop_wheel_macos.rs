@@ -1028,7 +1028,7 @@ fn bounce_layer(layer: &CALayer, scale: f64) {
     CATransaction::commit();
 }
 
-fn skip_wheel_motion() -> bool {
+pub(crate) fn skip_wheel_motion() -> bool {
     NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
 
@@ -1343,7 +1343,7 @@ fn drag_operation(
     }
 }
 
-fn is_dark() -> bool {
+pub(crate) fn is_dark() -> bool {
     match THEME.load(Ordering::SeqCst) {
         1 => return false,
         2 => return true,

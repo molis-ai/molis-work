@@ -3,12 +3,12 @@
 use crate::drop_wheel_macos;
 use crate::native_language::{text, words, ShelfNoticeCode};
 use crate::shelf_hotkeys::{
-    self, capture_decision, capture_failure, capture_hotkey_notice, classify_front, decide_front,
-    no_browser_hotkey_notice, paths_from_text, BrowserKind, CaptureDecision, FrontFileFailure,
+    self, capture_failure, classify_front, decide_front, files_permission,
+    no_browser_hotkey_notice, paths_from_text, BrowserKind, FilesPermission, FrontFileFailure,
     FrontFileKind, HotKeyAvailability, HotKeyChord, ToggleAction, FINDER_BUNDLE, HOTKEY_CAPTURE,
     HOTKEY_FILES, HOTKEY_TOGGLE,
 };
-use crate::{shelf_clipboard_macos, shelf_http};
+use crate::{desktop_config, shelf_clipboard_macos, shelf_http, shelf_permission_card_macos};
 use objc2::msg_send;
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::MainThreadMarker;
@@ -353,40 +353,48 @@ fn start_io(
 }
 
 fn on_capture() {
-    let front = front_app();
-    let kind = front
-        .as_ref()
-        .and_then(|(bundle, _)| BrowserKind::from_bundle(bundle));
-    let ax = ax_trusted();
-    match capture_decision(kind, ax, kind.is_some_and(BrowserKind::uses_apple_script)) {
-        CaptureDecision::Stop { message, code, .. } => {
-            let (text, coded) = capture_hotkey_notice(&message, code);
-            notice_coded(&text, Some(&coded));
-            return;
-        }
-        CaptureDecision::Proceed => {}
-    }
-    let (Some(kind), Some((bundle, _))) = (kind, front) else {
+    let front =
+        front_app().and_then(|(bundle, _)| Some((BrowserKind::from_bundle(&bundle)?, bundle)));
+    let Some((kind, bundle)) = front else {
         let (text, coded) = no_browser_hotkey_notice(&shelf_hotkeys::current_capture().label());
         notice_coded(&text, Some(&coded));
         return;
     };
     if !kind.uses_apple_script() {
-        let (message, _, code) = capture_failure(Some(kind), ax, true);
+        let (message, code) = capture_failure(kind, true);
         notice_coded(&message, Some(&code));
         return;
     }
     // Browser kind was selected before yielding; never re-read the new front app on the worker.
     start_io(move |_| {
         let (url, _title) = browser_page(kind, &bundle).map_err(|denied| {
-            let (message, _, code) = capture_failure(Some(kind), ax, !denied);
-            let (text, coded) = capture_hotkey_notice(&message, code);
-            (text, Some(coded))
+            let (message, code) = capture_failure(kind, !denied);
+            (message, Some(code))
         })?;
         admit_page(&url)
             .map(|_| None)
             .map_err(|error| (error, None))
     });
+}
+
+/// Whether the files shortcut may go on. Without Accessibility it says so once, on a card of its own: the main window stays
+/// where it is and the other shortcuts are untouched. Once allowed, a later loss (macOS drops it when the app is replaced) is
+/// told again, because by then a silent shortcut would look broken.
+fn files_allowed(kind: FrontFileKind) -> bool {
+    let home = crate::web_service::molis_work_home();
+    let trusted = ax_trusted();
+    let told = desktop_config::files_permission_told(&home);
+    let next = files_permission(kind, trusted, told);
+    let telling = next == FilesPermission::Tell;
+    if telling || (told && trusted) {
+        if let Err(error) = desktop_config::set_files_permission_told(&home, telling) {
+            eprintln!("files shortcut permission notice: {error}");
+        }
+    }
+    if telling {
+        shelf_permission_card_macos::show();
+    }
+    next == FilesPermission::Go
 }
 
 fn on_files() {
@@ -398,9 +406,12 @@ fn on_files() {
     };
     let kind = classify_front(bundle, &app.config().identifier);
     let capture_label = shelf_hotkeys::current_capture().label();
-    if let Err(fail) = decide_front(kind, ax_trusted(), true) {
+    if let Err(fail) = decide_front(kind, true) {
         let code = fail.notice_code(&capture_label);
         notice_coded(&fail.message(&capture_label), Some(&code));
+        return;
+    }
+    if !files_allowed(kind) {
         return;
     }
     start_io(move |app| {

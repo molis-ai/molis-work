@@ -124,9 +124,9 @@ export interface ConnectorHost {
   /** The Home's running observation layer, if any. */
   observation(home: string): Pick<ObservationLayer, "sink"> | undefined;
   /** Tells the running plugins that a connection changed. */
-  connectionChanged(home: string, connectionId: string): void;
+  tellPlugins(home: string, connectionId: string): void;
   /** Tells the open pages that a Home's connections changed. */
-  connectionsChanged(home: string): void;
+  tellPages(home: string): void;
   /** The plugin whose page set off a person's call, if one did. */
   setOffByPluginPage(caller: Pick<ActionCallContext, "user_action">): string | undefined;
 }

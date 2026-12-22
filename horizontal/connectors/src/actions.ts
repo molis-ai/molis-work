@@ -55,7 +55,7 @@ export function controlConnectorConnection(home: string, id: string, action: "en
     return store.view(action === "disconnect" ? store.disconnect(id) : store.setEnabled(id, action === "enable"));
   });
   if (action === "remove") withConnectorProtocols(home, store => store.remove(id));
-  connectorHost().connectionChanged(home, id);
+  connectorHost().tellPlugins(home, id);
   return { connection_id: id, connection, removed: action === "remove", service_authorization_revoked: false };
 }
 

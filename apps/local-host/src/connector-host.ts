@@ -38,7 +38,7 @@ provideConnectorHost({
   signInReturns: { begin: beginOAuthReturn, assertPending: assertOAuthReturnPending, finish: finishOAuthReturn, expired: expiredOAuthReturn },
   onPermissionRevoked: onHomePermissionRevoked,
   observation: liveObservation,
-  connectionChanged,
-  connectionsChanged: home => platformChanged(home, "connections"),
+  tellPlugins: connectionChanged,
+  tellPages: home => platformChanged(home, "connections"),
   setOffByPluginPage,
 });

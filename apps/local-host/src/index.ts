@@ -300,7 +300,6 @@ export { observeReviewSettlements, reviewSettlementForwarder, type AgentWritePla
 export { agentContinuationStarts, continuationForwarder, type AgentContinuationStarts, type ContinuationStartHost, type ObserveContinuations } from "./agent-continuation-starts.js";
 export { pluginReviewsFor, pluginSourceRunResolver, type PluginReviewVcsExecution, type PluginReviewsHostPorts, type PluginReviewsServiceOptions } from "./plugin-reviews-service.js";
 export { folderBusyNotice, holdFolders, FOLDER_BUSY_TEXT } from "./directory-access.js";
-export { draftText } from "./model-draft.js";
 
 export { ensureSystemAgentService } from "./system-agent-service.js";
 export { ACTION_GATEWAY_PATH, LocalActionGatewayClient } from "./action-gateway.js";

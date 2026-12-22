@@ -1,4 +1,4 @@
-import { definePlatformPrompt, internalPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { definePlatformPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { PrologueInferenceError, type PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
 import { homeBinding } from "@molis-ai/molis-work-host-base";
 import { resolveConfiguredHome } from "./product-home.js";
@@ -17,9 +17,6 @@ export async function resolvePrologueInference(homeDirectory = resolveConfigured
   if (!client) throw new PrologueInferenceError("agent.inference.unbound", "Inference service not bound to this Home");
   return client;
 }
-
-export const DRAFT_RESULT = internalPrompt("system:agent-host", "draft-result",
-  "Draft what the instructions ask for from the supplied material. Return only the requested result without commentary.");
 
 const asideLabel = { literal: "conversation.aside" };
 export const CONVERSATION_ASIDE = definePlatformPrompt({

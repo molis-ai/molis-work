@@ -51,7 +51,7 @@ export interface ConnectorSetupInitiator {
 export const AUTHORIZATION_TTL_MS = 10 * 60_000;
 const ACTIVE_AUTH_SQL = "(status IN ('prepared','pending') OR (status='failed' AND json_extract(setup_json,'$.method')='cli'))";
 const hash = (state: string) => createHash("sha256").update(state).digest("hex");
-const told = (home: string, changed: number | bigint) => { if (Number(changed) > 0) connectorHost().connectionsChanged(home); };
+const told = (home: string, changed: number | bigint) => { if (Number(changed) > 0) connectorHost().tellPages(home); };
 
 /** Builds the initiator record stored with prepared connector setup requests. */
 export function setupInitiatorOf(caller: Pick<ActionCallContext, "actor_id" | "project_id" | "runtime_session_id">): ConnectorSetupInitiator {
@@ -482,7 +482,7 @@ export function activateConnectorConnection(home: string, completion: ConnectorA
     const config = { connectionId: row.connection_id, serviceId: row.service_id, protocol: "cli" as const, binary: completion.binary, fingerprint: completion.fingerprint };
     withConnectorProtocols(home, store => store.save(config));
   }
-  connectorHost().connectionChanged(home, row.connection_id);
+  connectorHost().tellPlugins(home, row.connection_id);
   return withConnectorConnections(home, store => store.view(row));
 }
 

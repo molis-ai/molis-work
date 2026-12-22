@@ -342,6 +342,6 @@ export class HomeServices {
       invalidateConnectorRequests(this.home, id);
       clearConnectorAuthorizationPresentation(this.home, id);
     }
-    if (cancelled.length > 0) connectorHost().connectionsChanged(this.home);
+    if (cancelled.length > 0) connectorHost().tellPages(this.home);
   }
 }

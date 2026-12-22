@@ -30,6 +30,8 @@ import { bindLocalFeedSourceAccount, createLocalFeedSourceService, createLocalFe
 import { withIntegrationHome } from "./fixtures/integration-home.js";
 
 const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS] };
+/** The same call as Feed makes when the platform wakes it: only Feed itself pulls a source on its plan. */
+const asFeed = (context: ActionCallContext): ActionCallContext => ({ ...context, audience: "plugin", principal: { kind: "plugin", plugin_uuid: FEED_PLUGIN_ID } });
 const code = (expected: string) => (error: unknown) => !!error && typeof error === "object" && "code" in error && error.code === expected;
 const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>Product Signals</title><link>https://example.com/</link>
 <item><guid>https://example.com/posts/one</guid><title>One useful update</title><link>https://example.com/posts/one</link>
@@ -53,7 +55,7 @@ async function feedDue(home: string, host: MolisWorkLocalHost, reference: Return
   await host.actionClient(reference).discover(caller);
   const services = runningPartitionPlatformServices(home);
   assert.ok(services, "the Host runs PartitionPlatformServices for this Home");
-  const hasEntry = () => services.due.entries({ partition_id: DEMO_PROJECT_ID }).items.some(entry => entry.plugin_id === FEED_PLUGIN_ID && entry.entry_key === "sources");
+  const hasEntry = () => services.due.entries({ partition_id: DEMO_PROJECT_ID }).items.some(entry => entry.plugin_id === FEED_PLUGIN_ID && entry.entry_key.startsWith("source:"));
   for (let waited = 0; !hasEntry() && waited < 5_000; waited += 25) await new Promise(resolve => setTimeout(resolve, 25));
   assert.ok(hasEntry(), "Feed registered its wakeup entry on services.due");
   return services;
@@ -257,13 +259,13 @@ for (const mode of ["grant-revoked", "disabled", "paused", "reconfigured", "dele
 }
 
 for (const mode of ["disabled", "paused", "reconfigured"] as const) {
-  test(`scheduled RSS ${mode}: the registered tick action preserves the old schedule and all downstream state after refusal`, { timeout: 15_000 }, async t => {
+  test(`scheduled RSS ${mode}: a refused pull at its time leaves the plan and everything downstream as it was, and the next one goes on`, { timeout: 60_000 }, async t => {
     const home = await mkdtemp(join(tmpdir(), "feed-schedule-authority-")), database = join(home, "project.sqlite");
     await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
     seedDemoBoard(database);
-    const store = new LocalProjectDatabase(database), then = new Date(Date.now() - 360_000);
-    const sources = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => then);
+    const store = new LocalProjectDatabase(database), sources = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => new Date(Date.now() - 240_000));
     const source = (await sources.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
+    const original = sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let enabled = true, requests = 0;
     const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actionAvailability: () => enabled ? { available: true }
@@ -272,28 +274,28 @@ for (const mode of ["disabled", "paused", "reconfigured"] as const) {
     const reference = molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID });
     scriptRssNetwork(t, new Map([[listTestFeedSourceCatalog()[0]!.feed_url, rss]]), [], async () => { requests++; entered.resolve(); await release.promise; return { status: 200, body: rss }; });
     try {
-      const client = typedActionClient(host.actionClient(reference));
-      // Boot Feed before arming a past-due schedule so `services.due` does not race this test's explicit `tick` invocation.
-      await client.discover(caller);
-      const original = sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
-      const pending = client.invoke(caller, feedSourceActions.tick, {});
-      const rejected = assert.rejects(pending, code(mode === "disabled" ? "actions.plugin_disabled" : mode === "paused" ? "feed.source_paused" : "feed.source_configuration_changed"));
+      const services = await feedDue(home, host, reference), client = typedActionClient(host.actionClient(reference));
+      const planned = () => Date.parse(services.due.entries({ partition_id: DEMO_PROJECT_ID }).items.find(entry => entry.plugin_id === FEED_PLUGIN_ID)!.due_at);
+      const first = planned(), pending = services.timer.fire(new Date(first + 1_000));
       await enteredOrFailure(entered.promise, pending);
-      assert.equal((await client.invoke(caller, feedSourceActions.tick, {})).skipped, 1, "overlapping timer ticks share the original source guard");
       if (mode === "disabled") enabled = false;
       if (mode === "paused") await client.invoke(caller, feedSourceActions.enabled, { source_id: source.source_id, enabled: false });
       if (mode === "reconfigured") await client.invoke(caller, feedSourceActions.update, { source_id: source.source_id, scope: "Changed scheduled source" });
       const before = sources.feed.snapshot(DEMO_PROJECT_ID);
-      release.resolve(); await rejected;
+      release.resolve(); await pending;
+      const refused = host.callLog!.list(DEMO_PROJECT_ID).find(row => row.capability_id === "feed.sources.wake");
+      assert.deepEqual([refused?.ok, refused?.code], [false, mode === "disabled" ? "actions.plugin_disabled" : mode === "paused" ? "feed.source_paused" : "feed.source_configuration_changed"]);
       assert.deepEqual(sources.feed.snapshot(DEMO_PROJECT_ID), before, "a refused scheduled pull cannot advance next_pull_at or create an actionable failure");
       enabled = true;
-      if (mode === "paused") sources.setEnabled(source.source_id, true);
-      assert.equal((await client.invoke(caller, feedSourceActions.tick, {})).completed, 1);
+      if (mode === "paused") await client.invoke(caller, feedSourceActions.enabled, { source_id: source.source_id, enabled: true });
+      // Past the minute a refused wake is put off.
+      const again = new Date(Math.max(planned(), first) + 120_000);
+      await services.timer.fire(again);
       assert.notDeepEqual(sources.feed.sources.get(DEMO_PROJECT_ID, source.source_id).schedule, original.schedule);
       assert.equal(sources.feed.snapshot(DEMO_PROJECT_ID).feed_items.filter(item => item.source_id === source.source_id).length, 1);
       const calls = requests;
-      assert.equal((await client.invoke(caller, feedSourceActions.tick, {})).due, 0);
-      assert.equal(requests, calls, "the next timer tick cannot pull an already advanced slot again");
+      await services.timer.fire(again);
+      assert.equal(requests, calls, "a second round at the same time pulls nothing again");
     } finally { release.resolve(); await host.close(); store.close(); await rm(home, { recursive: true, force: true }); }
   });
 }
@@ -345,7 +347,7 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
     };
     if (mode === "scheduled-revoked") sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
     const feedDb = feedDatabaseOf(store.db, DEMO_PROJECT_ID);
-    const signals = new SignalsModule(fromProjectConnection(feedDb)), actions = typedActionClient(new ActionService());
+    const signals = new SignalsModule(fromProjectConnection(feedDb)), actions = typedActionClient(new ActionService(undefined, { pluginPermits: () => true }));
     const dispose = actions.registerProvider({ provider: { provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID }, definitions: FEED_SOURCE_ACTIONS,
       handlers: createFeedSourceHandlers(DEMO_PROJECT_ID, { feed: () => feed, sources: () => sources, connectorSync: () => connectorSync }) });
     const context: ActionCallContext = { ...caller, validate_authority: () => { if (!allowed) throw new ActionError("actions.revoked", "Revoked", { text_key: "common.error.forbidden" }); } };
@@ -355,8 +357,8 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       events: feedDb.prepare("SELECT * FROM events WHERE project_id = ? AND object_id = ? ORDER BY event_id").all(DEMO_PROJECT_ID, source.source_id) });
     t.signal.addEventListener("abort", () => { controller.abort(); release.resolve(); }, { once: true });
     try {
-      const input = { source_id: source.source_id };
-      const pending = mode === "scheduled-revoked" ? actions.invoke(context, feedSourceActions.tick, {}) : actions.invoke({ ...context, signal: controller.signal }, feedSourceActions.sync, input);
+      const input = { source_id: source.source_id }, wake = () => actions.invoke(asFeed(context), feedSourceActions.wake, { ...input, due_at: new Date().toISOString() });
+      const pending = mode === "scheduled-revoked" ? wake() : actions.invoke({ ...context, signal: controller.signal }, feedSourceActions.sync, input);
       const changesConnection = mode === "disconnected" || mode === "rebound";
       const rejected = assert.rejects(pending, mode === "cancelled" ? { name: "AbortError" } : code(mode === "paused" ? "feed.source_paused" : changesConnection ? "feed.source_connection_changed" : "actions.revoked"));
       await enteredOrFailure(entered.promise, pending);
@@ -382,7 +384,7 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       if (mode === "paused") sources.setEnabled(source.source_id, true);
       if (mode === "disconnected") recoveryAccount = selectReplacement();
       if (mode === "scheduled-revoked") {
-        assert.equal((await actions.invoke(context, feedSourceActions.tick, {})).completed, 1, "the scheduler accepts the account metadata written by its own authorized sync");
+        assert.equal((await wake()).outcome, "completed", "the timed pull accepts the account metadata written by its own authorized sync");
       } else assert.equal((await actions.invoke(context, feedSourceActions.sync, input)).run.outcome, "completed");
       assert.deepEqual(bind.mock.calls.at(-1)!.arguments[2], {
         source_id: source.source_id, connection_id: recoveryAccount.connection_id, credential_ref: recoveryAccount.credential_ref, config: {},
@@ -396,7 +398,7 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       assert.equal(JSON.stringify(recovered.config).includes(recoveryAccount.connection_id), false);
       const calls = requests;
       if (mode === "scheduled-revoked") {
-        assert.equal((await actions.invoke(context, feedSourceActions.tick, {})).due, 0);
+        assert.equal((await wake()).outcome, "skipped");
         assert.equal(requests, calls);
       }
     } finally { release.resolve(); dispose(); store.close(); await rm(home, { recursive: true, force: true }); }

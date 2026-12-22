@@ -6,6 +6,9 @@ import { hostWorkTitler, AssistantService, type AssistantServicePorts } from "./
 import { ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden } from "./assistant-attachments.js";
 import type { AgentStartAuthority, AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { ASSISTANT_DUE_OWNER } from "./assistant-followups.js";
+import { attachPlatformDue, platformDueEntries } from "../partition-platform-services.js";
+import { assistantScheduledRegistration } from "./assistant-scheduled.js";
 import { holdRoundFolder, RUNTIME, workReference, saveRuleInput, assistantResolveRole, assistantRoleCatalog } from "./assistant-service-shared.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import { pluginInstallRecords } from "../plugin-install-records.js";
@@ -169,6 +172,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   };
   let threads: AssistantThreads;
   const servicePorts: AssistantServicePorts = {
+    due: { ...platformDueEntries(ports.homeDirectory, ASSISTANT_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, ASSISTANT_DUE_OWNER, owner) },
     onProgress: notifyAssistantChanged,
     reminderSourceName: (pluginId, installId) => existingPartitionPluginHost(ports.homeDirectory)?.installationName(pluginId, installId),
     lastLocale: () => lastUsedLocale(ports.homeDirectory), attachments: assistantAttachments(ports.homeDirectory), workTitle: hostWorkTitler(ports.homeDirectory),
@@ -271,10 +275,16 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
   // The person's attention rules are the Assistant's own actions: found like any capability, changed only on confirmation.
+  const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id),
+    project => {
+      const id = project === PERSONAL_SPACE_PROJECT_ID ? undefined : ports.localHost.assistantDefaultFolder(project);
+      return id === undefined ? undefined : holdRoundFolder((partition, selected) => ports.localHost.assistantFolders(partition, selected), project, id);
+    });
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), lineActions = assistantLineRegistration(() => assistantLineSource(store, taskTable, service, WEB_ACTOR,
     () => undefined, assistantLineAcceptance(ports)));
   try { registerAssistantRuleActions(ports.localHost.actionRegistry(), () => service, ports.homeDirectory,
-    { definitions: [...threadActions.definitions, ...relatedActions.definitions, ...lineActions.definitions], handlers: [...threadActions.handlers, ...relatedActions.handlers, ...lineActions.handlers] }); }
+    { definitions: [...threadActions.definitions, ...relatedActions.definitions, ...lineActions.definitions, ...scheduledActions.definitions],
+      handlers: [...threadActions.handlers, ...relatedActions.handlers, ...lineActions.handlers, ...scheduledActions.handlers] }); }
   catch (error) { hostLog.warn("assistant", "rule_actions_registration_failed", error); }
   return entry;
 }

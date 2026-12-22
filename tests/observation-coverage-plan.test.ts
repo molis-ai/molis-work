@@ -98,7 +98,6 @@ test("OCL-09 OCL-16: every fact said to be complete is written by the code, and 
   assert.equal(writeSourceFiles.some(file => file.rel.startsWith("horizontal/evaluation/src/")), false);
   assert.equal(writeSourceFiles.some(file => /^plugins\/native\/[^/]+\/src\/registration\.ts$/u.test(file.rel)), false);
   assert.equal(writeSourceFiles.some(file => /^plugins\/native\/[^/]+\/src\/manifest\.ts$/u.test(file.rel)), false);
-  assert.ok(ALL_COVERAGE_ENTRIES.some(entry => entry.fact.endsWith(".task_turn") && entry.state === "complete"), "Schedule coverage comes from manifest.observation.coverage");
   assert.ok(ALL_COVERAGE_ENTRIES.some(entry => entry.fact.endsWith(".step") && entry.record_kind === "flow"), "Workflows flow coverage comes from manifest.observation.coverage");
 
   for (const entry of ALL_COVERAGE_ENTRIES.filter(item => item.state === "complete")) {

@@ -83,11 +83,11 @@ test("a malformed Manifest is refused as a Manifest, never by a TypeError from t
 });
 
 // PWA-148 (moved here from the Schedule task grant tests): the read groups the five plugins declare, as the batch decided them (§3.2,
-// 2026-11-05): 日程 is Jelly's calendar and Schedule's reminders, not notes. Each Manifest is accepted as it is read.
+// 2026-11-05): 日程 is Jelly's calendar, not notes. Each Manifest is accepted as it is read.
 const MANIFESTS: Record<string, PluginManifest> = { todo: todoManifest, inbox: inboxManifest, goals: goalsManifest, jelly: jellyManifest, schedule: scheduleManifest };
 const EXPECTED: Record<string, Record<string, string>> = {
   todo: { todo: "待办" }, inbox: { inbox: "来信" }, goals: { goals: "目标" },
-  jelly: { calendar: "日历", notes: "随手记" }, schedule: { reminders: "提醒", operations: "定时操作" },
+  jelly: { calendar: "日历", notes: "随手记" }, schedule: { tasks: "定时" },
 };
 
 test("PWA-148 the five plugins declare their read groups, and each Manifest is accepted as it is read", () => {
@@ -107,25 +107,14 @@ test("PWA-148 the five plugins declare their read groups, and each Manifest is a
   }
 });
 
-test("PWA-148 日程 is Jelly's calendar and Schedule's reminders: notes, and other plugins' scheduled operations, are groups of their own", () => {
+test("PWA-148 日程 is Jelly's calendar: notes, and what is set to run on time, are groups of their own", () => {
   const jelly = new Map(jellyManifest.read_groups!.map(entry => [entry.group_id, entry.actions]));
   assert.deepEqual([...jelly.get("calendar")!].sort(), ["jelly.calendar.list", "jelly.item.get", "jelly.item.subject.read"]);
   for (const id of ["jelly.note.days", "jelly.note.list", "jelly.note.get", "jelly.note.subject.read", "jelly.content.read"]) {
     assert.ok(jelly.get("notes")!.includes(id), `${id} is a note read`);
     assert.ok(!jelly.get("calendar")!.includes(id), `and not in the calendar`);
   }
-  // `schedule.tasks.list` carries other plugins' scheduled operations with their original input: it is not part of 日程.
-  const schedule = new Map(scheduleManifest.read_groups!.map(entry => [entry.group_id, entry.actions]));
-  assert.ok(schedule.get("operations")!.includes(scheduleActions.list.capability_id));
-  assert.deepEqual(schedule.get("reminders"), [scheduleActions.reminders.capability_id]);
-  for (const id of [scheduleActions.list.capability_id, scheduleActions.searchEntries.capability_id, scheduleActions.subject.capability_id]) {
-    assert.ok(!schedule.get("reminders")!.includes(id), `${id} is not read through 提醒`);
-  }
-  const reminders = scheduleManifest.actions!.find(declared => declared.capability_id === scheduleActions.reminders.capability_id)!;
-  assert.equal(reminders.operation, "query");
-  assert.ok(reminders.action.audiences.includes("agent"));
-  assert.deepEqual(reminders.action.audiences, scheduleActions.list.action.audiences, "offered to the same callers as the task list");
-  assert.equal(reminders.action.effect, "read");
+  assert.deepEqual([...scheduleManifest.read_groups![0]!.actions].sort(), [scheduleActions.list, scheduleActions.get, scheduleActions.entries, scheduleActions.subject].map(action => action.capability_id).sort());
 });
 
 test("PWA-148 every group's words have their English in the plugin's own translations", () => {

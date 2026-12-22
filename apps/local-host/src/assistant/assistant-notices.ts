@@ -1,15 +1,14 @@
 import { readWorkbenchRef, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
-import type { AgentScheduleCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assistantAsksPerson, assistantRoundOpen, assistantStateUnknown, type AssistantNotice, type AssistantNoticeKind, type AssistantRule, type AssistantWorkState, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredNotice, StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
-import { assistantErrors, whenThere, assistantWords, savedFailure, type SavedFailure } from "./assistant-errors.js";
+import { whenThere, assistantWords, savedFailure, type SavedFailure } from "./assistant-errors.js";
 import { identity, type WorkIdentity } from "./assistant-relations.js";
 import { memoryLearningSources } from "./assistant-inputs.js";
-import { RUNTIME, type AssistantServicePorts } from "./assistant-service-shared.js";
+import type { AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import { LOOKBACK_DEFAULT, lookbackHours } from "./assistant-setting-records.js";
 import { findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionSubjectContext, type ActionView, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -157,22 +156,13 @@ export class AssistantNotices {
     const signal = server ? AbortSignal.any([server, this.lifetime]) : this.lifetime;
     if (signal.aborted) return false;
     this.link.continuations.attach();
-    const schedule = await this.schedule().catch(() => null);
-    if (!schedule || signal.aborted) return false;
     // Jobs that ended while the Host was away are told now; the runtime looks again at those still followed.
     await this.link.jobs.attach(signal).catch(() => undefined);
     if (signal.aborted) return false;
-    await this.link.followUps.attach(schedule);
-    if (signal.aborted) return false;
+    signal.addEventListener("abort", this.link.followUps.attach(), { once: true });
     // Works whose sub-tasks all came back while the Host was away go on now.
     await this.link.delegations.attach(signal).catch(() => undefined);
     return !signal.aborted;
-  }
-
-  async schedule(): Promise<AgentScheduleCapability> {
-    const schedule = (await this.ports.host()).adapter(RUNTIME).schedule;
-    if (!schedule) throw assistantErrors.unsupported("Follow-up scheduler missing", { key: "common.error.invalid" });
-    return schedule;
   }
 
   /**

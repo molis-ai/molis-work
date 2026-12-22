@@ -7,7 +7,6 @@ import {
   type WebViewOptions,
 } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
-import { createOwnScheduleJobs, createScheduleActionPorts, SCHEDULE_DATABASE } from "@molis-ai/molis-work-plugin-schedule";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { buildGoalsDocumentCollection, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { GoalProjectApplication, boardSnapshot } from "./goal-application.js";
@@ -38,10 +37,6 @@ function ownedInboxEntries(store: LocalProjectDatabase, projectId: string, app?:
 export function buildMolisWorkWebView(store: LocalProjectDatabase, app: GoalProjectApplication,
   options: Omit<WebViewOptions, "databasePath"> & { databasePath?: string }) {
   const snapshot = createLocalFeedApplication(store.db, undefined, options.projectId).snapshot(options.projectId);
-  if (!store.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schedule_jobs'").get()) {
-    store.db.exec(SCHEDULE_DATABASE.schema.replace(/CREATE (TABLE|INDEX) (?!IF NOT EXISTS)/g, "CREATE $1 IF NOT EXISTS "));
-  }
-  const schedule = createScheduleActionPorts({ db: store.db, schedule: createOwnScheduleJobs(store.db) });
   const goals = readTestGoalCollection(store, app, options.projectId);
   const feed = { ...snapshot, attention_entries: ownedInboxEntries(store, options.projectId, app) as never, feed_items: snapshot.feed_items.map(item => ({ ...item, body: null, materials: item.materials.map(material => ({ ...material, content: undefined })) })) };
   const feed_source_catalog = rssIntegrationManifest.integrations.filter(entry => entry.kind === "source").map(({ integration_id, title, setup, ...rest }) => ({
@@ -53,7 +48,7 @@ export function buildMolisWorkWebView(store: LocalProjectDatabase, app: GoalProj
     ...composeWebView({ databasePath: ":memory:", ...options }, {
       stage_data: {
         [builtinPluginUuid("goals")]: { selection: "current", collection: goals, selected: null, presentation_states: [] },
-        [builtinPluginUuid("schedule")]: { jobs: schedule.listJobs(), tasks: schedule.listTasks(), operations: [] },
+        [builtinPluginUuid("schedule")]: { items: [], next_cursor: null, model_ready: true },
       },
     }),
     ...goals,

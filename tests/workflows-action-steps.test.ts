@@ -11,7 +11,7 @@ import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
-import { SCHEDULE_ACTION_PERMISSIONS, scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
+import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { defineAction, definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -94,12 +94,12 @@ test("a workflow step runs any registered action — even one the Host never hea
   await runtime.start(installed.install_id);
 
   const caller = { actor_id: "web-user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
-    permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...(await host.localPersonContext(reference)).permissions, ...SCHEDULE_ACTION_PERMISSIONS, "tickets:write"] };
+    permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...(await host.localPersonContext(reference)).permissions, "schedule:read", "schedule:write", "tickets:write"] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   try {
     const offered = await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }));
     const ticketStep = offered.find(row => row.ref.capability_id === "fixture.tickets.create")!;
-    const scheduleStep = offered.find(row => row.ref.capability_id === scheduleActions.createTask.capability_id)!;
+    const scheduleStep = offered.find(row => row.ref.capability_id === scheduleActions.create.capability_id)!;
     assert.ok(ticketStep && scheduleStep, "the directory decides which steps exist");
     assert.equal(ticketStep.group, "工单");
     assert.deepEqual(ticketStep.fields.map(field => [field.name, field.required]), [["title", true], ["detail", false], ["priority", true]]);
@@ -109,7 +109,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     const template = { kind: "function", title_template: "工单：{title}", body_template: "{body}", instructions: "" };
     const pass = { kind: "function", title_template: "", body_template: "{body}", instructions: "" };
     const chain = (ticketMapping: Record<string, unknown>) => ({ stations: [{ plugin: "feed" }, station(ticketStep, ticketMapping),
-      station(scheduleStep, { title: { from: "title" }, instructions: { from: "body" }, time: { value: "09:00" } })], links: [template, pass] });
+      station(scheduleStep, { title: { from: "title" }, instructions: { from: "body" }, at: { value: "2031-01-06T09:00:00+08:00" } })], links: [template, pass] });
     const priority = { action: ticketStep.title, field: "priority" };
     await assert.rejects(actions.invoke(w.create, { title: "缺字段", chain: chain({ title: { from: "title" } }) }),
       { code: "workflows.not_ready", text_key: "workflows.error.action-field-required", text_args: priority });
@@ -137,8 +137,8 @@ test("a workflow step runs any registered action — even one the Host never hea
     } finally { reopened.close(); }
     const done = (await actions.invoke(w.continue, { id: run.instance_id })).instance;
     assert.equal(done.status, "done");
-    const tasks = (await actions.invoke(scheduleActions.list, {})).tasks;
-    assert.deepEqual(tasks.map(task => [task.title, task.instructions, task.clock_label]), [["工单：导出失败", "客户的周报导出一直失败。", "09:00"]]);
+    const tasks = (await actions.invoke(scheduleActions.list, {})).items;
+    assert.deepEqual(tasks.map(task => [task.title, task.instructions, task.next_at]), [["工单：导出失败", "客户的周报导出一直失败。", "2031-01-06T01:00:00.000Z"]]);
 
     // The ticket step keeps its owner's undo, read from what it returned; the schedule step declares none and keeps none.
     assert.equal(done.steps[1]!.undo?.reference.capability_id, "fixture.tickets.discard");

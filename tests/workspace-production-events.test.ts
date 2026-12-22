@@ -8,20 +8,21 @@ import { AgentReviewQueue, createPrologueNodeAdapter, reviewProposalVersion } fr
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, pluginPagesFor, observeReviewSettlements, openProjectVersionStores, type ReviewSettlement } from "@molis-ai/molis-work-app-local-host";
 import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
 import { projectPluginPlatform } from "../apps/local-host/dist/project-plugin-state.js";
-import { pluginActions, projectDirectories, withFakeAgentHost } from "./fixtures/plugin-actions.js";
+import { pluginActions, projectDirectories } from "./fixtures/plugin-actions.js";
 import { projectDirectoryActions, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
+import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
+import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { gitAuthority, gitIntent } from "./fixtures/plugin-operation-intents.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69", EVENT = `${GIT}.operation-updated`;
-// Another installation on the same project platform: Schedule, whose readiness read asks the Host for the project's folders. (Coding, which
-// played this part, keeps a library in each partition and runs on its own per-partition platform.)
+// Another installation in the same project: Schedule, whose run asks the Assistant for a conversation.
 const OTHER = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
 
 /**
  * The project's folders as the Host's own action answers them (`projects.directories.get@1`; Git asks it through `services.actions`
- * whenever the workspace changes, Schedule when its page reads its readiness); `answer` stands in for the project's output, by default none.
+ * whenever the workspace changes); `answer` stands in for the project's output, by default none.
  */
 function projectOutput(actions: ReturnType<typeof pluginActions>, answer: () => ProjectWorkspaceRef | null = () => null) {
   actions.registry.registerProvider({ provider: { provider_id: "project-settings-fixture", title: "项目设置", kind: "system" },
@@ -118,33 +119,30 @@ test("a settled operation reaches Git even when another installation's action se
   const settle = (event: ReviewSettlement) => { for (const hear of listeners) hear(event); };
   let armed = false, gitInstall = "";
   const failures: unknown[] = [], update = { workspace_id: "inside", operation_id: "inside-other", outcome: "succeeded" } as const;
-  // The agent Host's actions and the project's folders, answered by one table (Schedule's readiness reads the project's folders); the
-  // folder read is the Host work another installation's action sets off.
-  const agentHost = { async invoke(definition: { capability_id: string }): Promise<unknown> {
-    if (definition.capability_id === projectDirectoryActions.get.capability_id) {
-      // Host work another installation's action set off settles a Git operation while that action is still running.
-      if (armed) {
+  // Host work another installation's action set off (the Assistant opening Schedule's conversation) settles a Git operation while that
+  // action is still running.
+  const project = projectOutput(pluginActions(store, DEMO_PROJECT_ID));
+  project.registry.registerProvider({ provider: { provider_id: assistantScheduledActions.run.provider_id!, title: "Assistant", kind: "system" },
+    definitions: [assistantScheduledActions.run, assistantScheduledActions.read], handlers: [
+      { ...assistantScheduledActions.run, handle: () => {
         armed = false;
         try { settle({ recipient: { plugin_id: GIT, install_id: gitInstall }, payload: { review_id: "review-inside", kind: "git-operation", ...update }, changed: { workspace_id: update.workspace_id, cause: "plugin-operation" } }); } catch (error) { failures.push(error); }
-      }
-      return [{ workspace_id: "one", display_name: "One", canonical_path: "/one", realpath_verified: true, access: "read_write", default: true }];
-    }
-    return [];
-  } };
-  const ports = { ...withFakeAgentHost({ homeDirectory: root, membersWithoutCatalog: "every shipped plugin" as const, store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID), actorId: "web-user", agentHost }),
+        return { work_id: "work-inside" };
+      } },
+      { ...assistantScheduledActions.read, handle: () => ({ works: [] }) },
+    ] });
+  const ports = { homeDirectory: root, membersWithoutCatalog: "every shipped plugin" as const, store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actions: project, actorId: "web-user",
     observeReviewSettlements: (listener: (settlement: ReviewSettlement) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } };
   try {
     const state = await ensureProjectPlugins(ports);
-    const platform = projectPluginPlatform(state, GIT)!, otherPlatform = projectPluginPlatform(state, OTHER)!;
+    const platform = projectPluginPlatform(state, GIT)!;
     await platform.wiring.drain();
     gitInstall = platform.supervisor.state(GIT)!.install_id!;
+    const person = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["schedule:read", "schedule:write"] } as const;
+    const { item } = await project.client.invoke(person, scheduleActions.create, { title: "周报", instructions: "写三句话的周报。", at: new Date(Date.now() + 86_400_000).toISOString() });
     armed = true;
-    // The Host hands the router what the installation holds now (`plugin-route-operations.ts`); Schedule's readiness route asks for `schedule:read`.
-    const otherInstall = otherPlatform.supervisor.state(OTHER)!.install_id!;
-    const read = await otherPlatform.router().dispatch({ method: "GET", pathname: `/api/plugins/${OTHER}/readiness`, actor_id: "web-user", query: {},
-      holds: permission => otherPlatform.runtime.holds(otherInstall, permission) });
-    assert.equal(read?.status, 200, JSON.stringify(read?.body));
-    assert.equal(armed, false, "the other installation's action asked the Host for its workspace");
+    await project.client.invoke(person, scheduleActions.run, { id: item.id });
+    assert.equal(armed, false, "the other installation's action asked the Host for its conversation");
     await platform.hostEvents.drain(); await platform.events.drain();
     assert.deepEqual(failures, [], "Git's publication answers to Git's installation, not to the other installation's action it landed in");
     assert.deepEqual(platform.events.log(DEMO_PROJECT_ID).filter(event => event.event_type_id === EVENT).map(event => event.payload), [update]);

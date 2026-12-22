@@ -131,3 +131,13 @@ test("118-2 a round reads only the materials the person chose, whole or from an 
   await assert.rejects(call(round, tools.material, { label: "S2" }), code("arrangement.material_missing"));
   await assert.rejects(call(round, tools.material, { label: "S1", offset: long.length + 1 }), code("actions.input_invalid"));
 });
+
+test("118-2 an external session the project's AI may not read is neither listed nor read, though its text was read before", async t => {
+  const all = await served(t), round = await roundOf(all, all.work);
+  await selectMaterials(all.home, all.id, [{ label: "S1", title: "说明", text: "公开" }, { label: "S2", title: "昨晚的会话", text: "只在会话里", session_key: "xs_" + "a".repeat(32) }]);
+  const state = await call(round, tools.state, {});
+  assert.deepEqual(state.materials.map(one => one.label), ["S1"]);
+  assert.ok(!JSON.stringify(state).includes("昨晚的会话"));
+  await assert.rejects(call(round, tools.material, { label: "S2" }), code("arrangement.material_missing"));
+  assert.equal((await call(round, tools.material, { label: "S1" })).text, "公开", "the rest stays readable");
+});

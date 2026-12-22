@@ -32,6 +32,8 @@ export interface ArrangementHostPorts {
   readonly plugins: () => readonly ArrangementPlugin[];
   readonly space: (caller: ActionExecutionContext, record: ArrangementRecord) => Promise<ArrangementState["space"]>;
   readonly packs: (caller: ActionExecutionContext) => readonly SceneSnapshot[];
+  /** Of the record's materials, those this space's AI may read now: an external session only while its project still lets its AI read it. */
+  readonly readable: (record: ArrangementRecord) => Promise<readonly ArrangementMaterial[]>;
   readonly material: (record: ArrangementRecord, label: string) => Promise<string | null>;
   readonly keepProposal: (record: ArrangementRecord, proposal: ArrangementProposal | null, replaced?: ReplacedProposal) => void;
   /** The open arrangement whose latest proposal is this change; null when it was replaced, taken back or adopted. */
@@ -78,17 +80,18 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
   const store = new AdoptionStore(host.home);
   const handlers = [
     bindActionHandler(a.state, async (_input, caller) => {
-      const record = host.current(caller), space = await host.space(caller, record);
+      const record = host.current(caller), [space, materials] = await Promise.all([host.space(caller, record), host.readable(record)]);
       assertCurrent(caller);
-      return { target: record.target, space, available_plugins: [...host.plugins()], materials: [...record.materials], proposal: record.proposal };
+      return { target: record.target, space, available_plugins: [...host.plugins()], materials: [...materials], proposal: record.proposal };
     }),
     bindActionHandler(a.scenes, (_input, caller) => {
       host.current(caller); assertCurrent(caller);
       return { scenes: host.packs(caller).map(sceneRow) };
     }),
     bindActionHandler(a.material, async (input, caller) => {
-      const record = host.current(caller), material = record.materials.find(one => one.label === input.label);
-      const text = material ? await host.material(record, material.label) : null;
+      const record = host.current(caller), text = await host.material(record, input.label);
+      // Asked after the text is in hand: what may be read is what it is when the round gets it.
+      const material = (await host.readable(record)).find(one => one.label === input.label);
       if (!material || text === null) throw arrangementErrors.material_missing("No chosen material has this label", { key: "common.error.not-found" });
       // A file the person took out while it was being read is not handed over.
       if (!host.current(caller).materials.some(one => one.label === input.label)) throw arrangementErrors.material_missing("The material is no longer chosen", { key: "common.error.not-found" });

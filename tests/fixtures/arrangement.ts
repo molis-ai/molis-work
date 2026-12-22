@@ -9,10 +9,10 @@ import { plugin, scene } from "./scene-adoption.js";
 import { testProjectReference } from "./test-home.js";
 
 /** Materials an arrangement has read, staged as reading leaves them. */
-export async function selectMaterials(home: string, journeyId: string, materials: readonly { label: string; title: string; text: string; selected?: false }[]) {
-  const sources = await Promise.all(materials.map(async ({ label, title, text, selected }) => {
+export async function selectMaterials(home: string, journeyId: string, materials: readonly { label: string; title: string; text: string; selected?: false; session_key?: string }[]) {
+  const sources = await Promise.all(materials.map(async ({ label, title, text, selected, session_key }) => {
     const staged = await stageContextText(home, journeyId, text);
-    return { kind: "files" as const, selected: selected ?? true, references: [{ source_id: label, version: 1 as const, label, title, path: `${title}.md`, text: staged,
+    return { kind: "files" as const, selected: selected ?? true, references: [{ source_id: label, version: 1 as const, label, title, path: `${title}.md`, text: staged, ...(session_key ? { session_key } : {}),
       original: { filename: `${title}.md`, mime: "text/markdown", sha256: staged.sha256, size_bytes: staged.bytes } }] };
   }));
   withContextJourneys(home, store => { const journey = store.get(journeyId); journey.sources = sources; store.save(journey); });

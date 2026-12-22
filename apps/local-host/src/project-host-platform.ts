@@ -1,4 +1,5 @@
-import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
+import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
+import { bindLocalWebProjectAiActions, LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { projectGuidanceEntries } from "./project-guidance-actions.js";
 import { hostArrangement } from "./arrangement-host.js";
 import { assistantPersonActions } from "./assistant/assistant-action-policy.js";
@@ -218,6 +219,7 @@ export function buildHostPlatformProviders(parts: {
           return { reference, title: project.display_name };
         },
         guidance: reference => projectGuidanceEntries(localHost, reference), packs: locale => scenePacks(home, locale),
+        sessions: reference => bindLocalWebProjectAiActions(localHost, reference, [SESSIONS_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION]),
       }),
       hostBlueprints(home, localHost, catalogRunner, callerClient, async () => (await readyAgentHost(plugins))?.descriptors() ?? []),
     );

@@ -1,4 +1,5 @@
-import type { ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sessionsActions } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ProjectGuidanceEntryRecord } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { arrangementErrors, type ArrangementMaterial, type ArrangementPlugin, type ArrangementState } from "@molis-ai/molis-work-contracts/services/arrangement";
@@ -23,6 +24,8 @@ export interface ArrangementHost {
   readonly project: (projectId: string) => Promise<{ reference: LocalHostProjectReference; title: string }>;
   readonly guidance: (reference: LocalHostProjectReference) => Promise<readonly Pick<ProjectGuidanceEntryRecord, "active" | "content">[]>;
   readonly packs: (locale: string) => readonly SceneSnapshot[];
+  /** The project's own AI over its external sessions, which the person's read permit decides. */
+  readonly sessions: (reference: LocalHostProjectReference) => BoundActionClient;
 }
 
 /** The plugins on this computer a space can open, in the page's language. Content packages and personal Skill packs are not opened by a space. */
@@ -66,6 +69,17 @@ export function hostArrangement(home: string, host: ArrangementHost): ActionProv
         plugins: reach && !reach.recycled ? openablePlugins(home).filter(({ plugin_uuid, manifest }) => partitionReachesPlugin(plugin_uuid, manifest, reach.reachable, reach.disabled))
           .map(({ manifest: _manifest, ...plugin }) => plugin) : [],
         roles: (roles.in_project ? roles.members : roles.originals).map(role => role.title), guidance: guidance.flatMap(entry => entry.active ? [entry.content] : []) };
+    },
+    readable: async record => {
+      const keyed = new Map(adoptedReferences(withContextJourneys(home, store => store.get(record.id))).flatMap(ref => ref.session_key ? [[ref.label, ref.session_key] as const] : []));
+      if (!keyed.size) return record.materials;
+      const client = record.project_id ? host.sessions((await host.project(record.project_id)).reference) : null, allowed = new Set<string>();
+      for (const [label, key] of keyed) {
+        // One at a time: a session filed elsewhere or closed to the AI takes only itself out.
+        try { if (client) { await client.invoke(sessionsActions.historyAuthorize, { session_keys: [key] }); allowed.add(label); } }
+        catch (error) { if (!(error instanceof ActionError)) throw error; }
+      }
+      return record.materials.filter(({ label }) => !keyed.has(label) || allowed.has(label));
     },
     material: async (record, label) => {
       const reference = adoptedReferences(withContextJourneys(home, store => store.get(record.id))).find(one => one.label === label);

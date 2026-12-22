@@ -1,4 +1,3 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";

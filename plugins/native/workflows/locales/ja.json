@@ -214,7 +214,6 @@
     "workflows.say.ability-with": "{thing}：{can}（{blanks}）。",
     "workflows.say.ai": "{who}が{value}をもとに{how}、{out}を渡す。",
     "workflows.say.ai-work": "{who}が{value}をもとに{how}、結果を渡す。",
-    "workflows.say.and": "と",
     "workflows.say.blank": "{field}は{value}",
     "workflows.say.choose": "選ぶ",
     "workflows.say.judge-rule": "{value}を{rule}で判断し、{pass}なら進む。それ以外はここで終わる。",

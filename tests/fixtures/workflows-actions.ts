@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
-import { ActionError, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionReference, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type BoundActionClient, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { createWorkflowsActionHandlers, workflowsManifest, WorkflowsStore, WORKFLOWS_DATABASE, type WorkflowRun, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 
@@ -46,10 +46,10 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
     } },
     reach: control => ({
       discover: async () => service.discover(nested(control)),
-      find: async reference => service.discover(nested(control)).find(row => row.capability_id === reference.capability_id && (!reference.provider_id || row.provider.provider_id === reference.provider_id)),
+      find: async reference => (await service.discover(nested(control))).find(row => row.capability_id === reference.capability_id && (!reference.provider_id || row.provider.provider_id === reference.provider_id)),
       invoke: (reference, input) => service.invoke(nested(control), reference, input),
       check: async (reference: ActionReference, input: unknown) => {
-        const view = service.discover(nested(control)).find(row => row.capability_id === reference.capability_id);
+        const view = (await service.discover(nested(control))).find(row => row.capability_id === reference.capability_id);
         if (!view) throw new ActionError("actions.dependency_missing", "这项动作不可用", { text_key: "" });
         assertActionInput(view.action.input_schema, input);
       },
@@ -84,6 +84,6 @@ export async function workflowChoices<T>(get: (cursor: string | null) => Promise
 export async function deliverTo(actions: BoundActionClient, station: string, payload: { title: string; body: string; url?: string | null; source?: string | null }, request_id: string): Promise<{ readonly item_id: string; readonly title: string }> {
   const receive = (await actions.discover()).find(view => view.action.workflow_content?.id === station && view.action.workflow_content.role === "receive" && view.availability.available);
   if (!receive) throw new Error(`No station receives as ${station}`);
-  const { subject, title } = await actions.invoke({ capability_id: receive.capability_id, provider_id: receive.provider.provider_id }, { ...payload, request_id }) as { subject: { id: string }; title: string };
+  const { subject, title } = await actions.invoke({ capability_id: receive.capability_id, provider_id: receive.provider.provider_id } as ActionDefinition<WorkflowPayload & { request_id: string }, { subject: { id: string }; title: string }>, { ...payload, request_id });
   return { item_id: subject.id, title };
 }

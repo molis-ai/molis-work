@@ -78,7 +78,7 @@ test("a workflow started by a Runtime without a stable Session is held at the st
   const f = await fixture(t), mcp = f.server();
   try {
     const run = await started(f, mcp);
-    assert.deepEqual([run.state, run.steps.map(step => step.state), run.steps[0]!.problem?.key], ["held", ["failed", "queued"], "workbench.kernel.error.session-required"]);
+    assert.deepEqual([run.state, run.steps.map(step => step.state), run.steps[0]!.problem], ["held", ["failed", "queued"], { owner: "workbench", key: "workbench.kernel.error.session-required" }]);
     assert.deepEqual(f.authors, [], "the step's create never ran");
   } finally { await mcp.close(); }
 });

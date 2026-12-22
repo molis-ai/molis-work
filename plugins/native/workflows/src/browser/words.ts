@@ -1,4 +1,4 @@
-import { escapeHtml as esc, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, format, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { HandedValue } from "../catalog.js";
 import { isStepValue, OWN_VALUES, type AbilityStep, type JudgeStep, type StepValue, type ValueSource, type WorkflowStep } from "../shape.js";
 import { abilityFor, type Ui } from "./page.js";
@@ -10,6 +10,9 @@ export function sentence(words: (slots: Record<string, string>) => string, piece
   const names = Object.keys(pieces);
   return esc(words(Object.fromEntries(names.map((name, index) => [name, `\uE000${index}\uE001`])))).replace(/\uE000(\d+)\uE001/gu, (_, index: string) => pieces[names[Number(index)]!]!);
 }
+
+/** Several pieces of markup as the language lists things. */
+const listed = (pieces: readonly string[]) => sentence(slots => format.list.text(Object.values(slots)), Object.fromEntries(pieces.map((piece, index) => [index, piece])));
 
 /** What each step hands on, as a later blank can take it. */
 export function handedBy(ui: Ui, step: WorkflowStep): readonly HandedValue[] {
@@ -45,7 +48,7 @@ const word = (step: string, about: string, inner: string, from?: string) => `<bu
 const valueWord = (ui: Ui, steps: readonly WorkflowStep[], step: WorkflowStep, field: string, source: ValueSource | undefined) =>
   word(step.step_id, `value:${field}`, sourceWord(ui, steps, source), source && isStepValue(source) ? source.step : undefined);
 const usesWord = (ui: Ui, steps: readonly WorkflowStep[], step: Exclude<WorkflowStep, AbilityStep>) =>
-  word(step.step_id, "value:uses", step.uses.map(use => sourceWord(ui, steps, use)).join(t("workflows.say.and")), step.uses[0]?.step);
+  word(step.step_id, "value:uses", listed(step.uses.map(use => sourceWord(ui, steps, use))), step.uses[0]?.step);
 
 /** The condition of a judge step as its word reads, for the plain ones. */
 export function testWords(test: NonNullable<JudgeStep["test"]>): string {
@@ -65,11 +68,11 @@ export function stepSentence(ui: Ui, steps: readonly WorkflowStep[], step: Workf
       how: word(id, "doing", step.how === "work" ? t("workflows.ai.with-tools") : t("workflows.ai.straight")) };
     // Work answers with one text; only writing can be asked for in pieces.
     return step.how === "work" ? sentence(slots => t.text("workflows.say.ai-work", slots), pieces)
-      : sentence(slots => t.text("workflows.say.ai", slots), { ...pieces, out: word(id, "out", handedBy(ui, step).map(one => esc(one.title)).join(t("workflows.say.and"))) });
+      : sentence(slots => t.text("workflows.say.ai", slots), { ...pieces, out: word(id, "out", listed(handedBy(ui, step).map(one => esc(one.title)))) });
   }
   if (step.type === "judge") {
     const value = usesWord(ui, steps, step);
-    if (step.rule) return sentence(slots => t.text("workflows.say.judge-rule", slots), { value, rule: word(id, "how", esc(step.rule.title)), pass: word(id, "pass", (step.pass ?? []).map(esc).join(t("workflows.say.and"))) });
+    if (step.rule) return sentence(slots => t.text("workflows.say.judge-rule", slots), { value, rule: word(id, "how", esc(step.rule.title)), pass: word(id, "pass", listed((step.pass ?? []).map(esc))) });
     return sentence(slots => t.text("workflows.say.judge-test", slots), { value, test: word(id, "how", step.test ? esc(testWords(step.test)) : "") });
   }
   const ability = abilityFor(ui, step), subject = ability?.fields.find(field => field.subject)?.name;

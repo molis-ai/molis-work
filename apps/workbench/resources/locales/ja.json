@@ -3134,7 +3134,6 @@
     "common.punctuation.label-value": "{label}：{value}",
     "common.punctuation.label-separator": "：",
     "common.punctuation.quoted": "「{value}」",
-    "common.punctuation.semicolon": "、",
     "common.recovery.retry": "もう一度試す",
     "common.recovery.retry-save": "もう一度保存",
     "common.recovery.check-result": "先に結果を確認",

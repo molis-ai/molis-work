@@ -3139,7 +3139,6 @@
     "common.punctuation.label-value": "{label}：{value}",
     "common.punctuation.label-separator": "：",
     "common.punctuation.quoted": "「{value}」",
-    "common.punctuation.semicolon": "；",
     "common.recovery.retry": "再试一次",
     "common.recovery.retry-save": "重新保存",
     "common.recovery.check-result": "先核对结果",

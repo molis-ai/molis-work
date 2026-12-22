@@ -83,14 +83,14 @@ async function fixture(run: (f: {
 }
 
 /** A blank draft of the unknown plugin, then a delivery that takes it, then one more that takes what the delivery answered. */
-const step = (role: "create" | "receive", step_id: string, input: Record<string, unknown>, action: { capability_id: string } = declarations[role]) => ({ step_id, type: "ability", title: role, group: "未知草稿",
+const step = (role: "create" | "receive", step_id: string, input: Record<string, unknown>, action: { capability_id: string } = declarations[role]!) => ({ step_id, type: "ability", title: role, group: "未知草稿",
   action: { capability_id: action.capability_id, provider_id: PLUGIN }, input });
 const steps = () => [step("create", "step-create", { title: { value: "原始草稿" } }), step("receive", "step-take1", { title: { text: ["交接：", { step: "step-create", path: "title" }] }, body: { value: "本地实际内容" } })];
 
 test("a plugin Workflows has never heard of is offered, run with its real data, and read back through MCP; each delivery carries its own request", async () => {
   await fixture(async ({ actions, db, store, home, service, settled }) => {
     const { items } = await actions.invoke(w.abilities, {}), offered = items.filter(row => row.action.provider_id === PLUGIN);
-    assert.deepEqual(offered.map(row => [row.action.capability_id, row.group]).sort(), [declarations.create, declarations.read, declarations.receive].map(row => [row.capability_id, "未知草稿"]).sort(), "its list is where the person picks a thing by name, not a step");
+    assert.deepEqual(offered.map(row => [row.action.capability_id, row.group]).sort(), [declarations.create!, declarations.read!, declarations.receive!].map(row => [row.capability_id, "未知草稿"]).sort(), "its list is where the person picks a thing by name, not a step");
     assert.equal(offered.find(row => row.action.capability_id === declarations.receive.capability_id)!.fields.some(field => field.name === "request_id"), false, "the run gives the delivery its identity");
     const { workflow } = await actions.invoke(w.create, { title: "未知能力", steps: steps() }), { run } = await actions.invoke(w.start, { id: workflow.workflow_id });
     await settled();
@@ -116,7 +116,7 @@ test("a step stays with the action it was saved with: a plugin that is off or dr
     await register("next");
     await assert.rejects(actions.invoke(w.start, { id: workflow.workflow_id }), gone);
     assert.deepEqual([drafts(), store.get(workflow.workflow_id).steps], [0, workflow.steps]);
-    const next = (role: "create" | "receive") => ({ capability_id: `${declarations[role].capability_id}.next` }), [first, second] = steps();
+    const next = (role: "create" | "receive") => ({ capability_id: `${declarations[role]!.capability_id}.next` }), [first, second] = steps();
     await actions.invoke(w.update, { id: workflow.workflow_id, steps: [{ ...first, action: { ...first!.action, ...next("create") } }, { ...second, action: { ...second!.action, ...next("receive") } }] });
     assert.deepEqual((await actions.invoke(w.get, { id: workflow.workflow_id })).gaps, {}, "the person picks the current ones, and it is whole again");
   });

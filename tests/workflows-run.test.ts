@@ -37,7 +37,7 @@ function world(options: { complete?: WorkflowsActionPorts["complete"]; send?: (l
   const press = (input: InferActionInput<(typeof w.send)["action"]["input_schema"] & never> | Record<string, unknown>) => {
     const entry = { source: "web" as const, message_ref: "press" }, caller = { ...person, user_action: entry };
     return withTrustedDecision({ actor_id: "person", project_id: PROJECT, entry, action: { capability_id: w.send.capability_id, provider_id: "738c293f-f4f6-4752-9526-2580d65c2ae4" }, input,
-      attachExecution: () => undefined, assertCurrent: () => undefined, beforeEffect: async () => undefined } as never, () => service.invoke(caller, w.send, input)) as Promise<RunView>;
+      attachExecution: () => undefined, assertCurrent: () => undefined, beforeEffect: async () => undefined } as never, () => service.invoke(caller as never, w.send, input)) as Promise<RunView>;
   };
   return { store, service, settled, call, press, sent, filed, setRows: (next: typeof rows) => { rows = next; } };
 }
@@ -69,8 +69,8 @@ test("S-irreversible-callers a workflow sends only what the person has just agre
   const { run } = await s.call(w.start, { id: workflow.workflow_id });
   await s.settled();
   const send = (await s.call(w.run, { id: run.run_id })).run.steps[3]!.send!, agreed = { id: run.run_id, step: SEND, version: send.version, action: send.action, input: { ...send.input, text: "我改过的话" } };
-  await assert.rejects(s.call(w.send, agreed as never), "a call without the platform's proof of the person's decision is refused");
-  await assert.rejects(s.service.invoke({ ...person, audience: "agent", principal: { kind: "assistant" } }, w.send, agreed), "an Agent cannot send it");
+  await assert.rejects(s.call(w.send, agreed as never), { code: "actions.forbidden" }, "a call without the platform's proof of the person's decision is refused");
+  await assert.rejects(s.service.invoke({ ...person, audience: "agent", principal: { kind: "assistant" } }, w.send, agreed), { code: "actions.forbidden" }, "an Agent cannot send it");
   await assert.rejects(s.service.invoke({ ...person, audience: "workflow" }, { capability_id: "letters.send", provider_id: POST }, send.input), { code: "actions.person_required" });
   assert.deepEqual(s.sent, []);
   await s.press(agreed);
@@ -272,7 +272,7 @@ test("undoing a step takes back once what it did; two presses send one, and an a
 
   const second = await ran();
   fail = true;
-  await assert.rejects(s.call(w.undoStep, { id: second, step: "step-put1" }));
+  await assert.rejects(s.call(w.undoStep, { id: second, step: "step-put1" }), /no answer/u);
   fail = false;
   await assert.rejects(s.call(w.undoStep, { id: second, step: "step-put1" }), { code: "workflows.uncertain" });
   assert.equal(taken.length, 1, "it is not sent again by itself");
@@ -286,7 +286,7 @@ test("a review waits for the person, and what they changed is what goes on", asy
   const { run } = await s.call(w.start, { id: workflow.workflow_id });
   await s.settled();
   assert.deepEqual([(await s.call(w.run, { id: run.run_id })).run.state, s.filed], ["waiting", []]);
-  await assert.rejects(s.service.invoke({ ...person, audience: "agent", principal: { kind: "assistant" } }, w.answer, { id: run.run_id, step: look, answer: "read" }), "an Agent does not answer for the person");
+  await assert.rejects(s.service.invoke({ ...person, audience: "agent", principal: { kind: "assistant" } }, w.answer, { id: run.run_id, step: look, answer: "read" }), { code: "actions.forbidden" }, "an Agent does not answer for the person");
   await s.call(w.answer, { id: run.run_id, step: look, answer: "read", text: "我改好的" });
   await s.settled();
   assert.deepEqual(s.filed, ["我改好的"]);

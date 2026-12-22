@@ -214,7 +214,6 @@
     "workflows.say.ability-with": "In {thing}: {can}, with {blanks}.",
     "workflows.say.ai": "Have {who} take {value}, {how}, and hand back {out}.",
     "workflows.say.ai-work": "Have {who} take {value}, {how}, and hand back the result.",
-    "workflows.say.and": " and ",
     "workflows.say.blank": "{field} {value}",
     "workflows.say.choose": "choose",
     "workflows.say.judge-rule": "Judge {value} with {rule}. Go on only if it says {pass}; otherwise end here.",

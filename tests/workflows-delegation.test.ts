@@ -83,7 +83,7 @@ test("W5-01-WORKFLOWS-03 from the page a step is reached as the person: what the
   const lacking = await s.save("没有权限的一步", [deskStep(NOTE), deskStep(ADMIN)]), refused = await s.call("POST", `/workflows/${lacking.workflow_id}/runs`);
   assert.notEqual(refused.status, 200);
   assert.equal(refused.body.text_key, "workflows.error.action-gone");
-  assert.deepEqual(s.reached, []);
+  assert.equal(s.reached.length, 0);
 
   const first = deskStep(SETTINGS, "导出失败");
   const flow = await s.save("两步", [first, deskStep(NOTE, { step: first.step_id, path: "note" })]), run = await s.start(flow.workflow_id);
@@ -121,7 +121,7 @@ test("W5-01-WORKFLOWS-05 an Agent whose action list leaves the step out is refus
   const s = await openWorkflowsHome(t, { targets: TARGETS }), client = typedActionClient(s.client);
   const flow = await s.save("一步", [deskStep(NOTE)]);
   await assert.rejects(client.invoke(agent(s, [own(w.start)]), w.start, { id: flow.workflow_id }), { text_key: "workflows.error.action-gone" });
-  assert.deepEqual(s.reached, []);
+  assert.equal(s.reached.length, 0);
   const { run } = await client.invoke(agent(s, [own(w.start), deskRef(NOTE)]), w.start, { id: flow.workflow_id });
   assert.equal((await s.settled(run.run_id)).run.state, "done");
   assert.deepEqual(s.reached.map(row => [row.capability_id, row.actor_id, row.audience, row.delegated_by]), [[NOTE.capability_id, "agent:wf-test", "workflow", WORKFLOWS_PLUGIN_ID]]);
@@ -160,7 +160,7 @@ test("S-irreversible-callers a send waits at its step whoever started the run; w
     const { run } = await s.settled(id), send = run.steps[0]!.send!;
     assert.deepEqual([run.state, send.input], ["waiting", { title: "周六见" }]);
     const agreed = { id, step: step.step_id, version: send.version, action: send.action, input: send.input };
-    for (const caller of [s.person(), agent(s)]) await assert.rejects(s.client.invoke(caller, w.send, agreed), `${caller.audience} cannot send it by calling the action`);
+    for (const caller of [s.person(), agent(s)]) await assert.rejects(s.client.invoke(caller, w.send, agreed), { code: "actions.forbidden" }, `${caller.audience} cannot send it by calling the action`);
   }
   assert.deepEqual([s.reached.length, s.log(letter.capability_id).filter(row => row.ok).length], [0, 0], "nothing went out");
 
@@ -168,14 +168,14 @@ test("S-irreversible-callers a send waits at its step whoever started the run; w
   const approvals = `/projects/${s.projectId}/api/project-approvals`, [id] = runs, read = (title: string) => s.web.post<ReviewRequest>(approvals + "/request", {
     action: own(w.send), request_id: `${id}:${step.step_id}`, draft: { input: { title } } });
   const review = await read("周日见"), press = { reference: review.reference, choice_id: "send", request_key: "press-1" };
-  assert.deepEqual(s.reached, [], "reading the card sends nothing");
+  assert.equal(s.reached.length, 0, "reading the card sends nothing");
   await s.web.post(approvals + "/decide", press);
   { const now = await s.settled(id!); assert.equal(now.run.state, "done", JSON.stringify(now.run.steps)); }
   // What the send came to is written after its decision was, and the run goes on from there by itself.
   assert.deepEqual(s.reached.map(row => [row.title, row.audience, row.delegated_by]), [["周日见", "workflow", WORKFLOWS_PLUGIN_ID], ["发完记一笔", "workflow", WORKFLOWS_PLUGIN_ID]]);
   // The same press again, or a new card for a step that is over, sends no second one.
   await s.web.post(approvals + "/decide", press).catch(() => undefined);
-  await assert.rejects(read("再来一封"));
+  await assert.rejects(read("再来一封"), { code: "workflows.invalid" });
   assert.equal(s.reached.length, 2);
   assert.equal((await s.view(runs[1]!)).run.state, "waiting", "the other run still waits for its own nod");
 });

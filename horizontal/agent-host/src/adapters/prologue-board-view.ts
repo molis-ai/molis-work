@@ -129,7 +129,7 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
       const next = () => { reading = reading.then(async () => {
         if (stopped) return;
         const view = await read(session);
-        const key = JSON.stringify([view.version, view.tasks.map(task => task.state)]);
+        const key = JSON.stringify([view.version, view.tasks.map(task => [task.state, !!task.job])]);
         if (!stopped && key !== sent) { sent = key; listener(view); }
       }).catch(error => { sent = undefined; if (!stopped) failed(error); }); };
       const stop = boards.watch(target => { if (target.kind === "conversation" && target.id === session) next(); });
@@ -137,9 +137,15 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
       const off = runtime.subagents.subscribe(event => {
         if (event.type === "admission") changed(event.handle.parentSession.id);
       });
+      // A line is known to follow a background job once its wait is armed, which comes after the line itself and changes nothing on the board.
+      const offWaits = runtime.waits.subscribe(event => {
+        if (event.type !== "armed" || event.wait.scope.kind !== "board-step") return;
+        const owner = boards.owner(event.wait.scope.board);
+        if (owner?.kind === "conversation" && owner.session === session) next();
+      });
       state?.queueChanges.add(changed);
       next();
-      return () => { stopped = true; state?.queueChanges.delete(changed); off(); stop(); };
+      return () => { stopped = true; state?.queueChanges.delete(changed); offWaits(); off(); stop(); };
     },
   };
 }

@@ -214,7 +214,6 @@
     "workflows.say.ability-with": "在{thing}里{can}，{blanks}。",
     "workflows.say.ai": "让{who}照着{value}{how}，交出{out}。",
     "workflows.say.ai-work": "让{who}照着{value}{how}，交出办好的结果。",
-    "workflows.say.and": "、",
     "workflows.say.blank": "{field}用{value}",
     "workflows.say.choose": "选一个",
     "workflows.say.judge-rule": "用{rule}看{value}，结果是{pass}才往下走，不然就到这里结束。",

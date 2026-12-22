@@ -33,6 +33,16 @@ A workflow is an ordered list of steps. The person starts it once and it goes on
 - Each step is reported to the work records (`<plugin_uuid>.step`); a report that fails changes nothing.
 - A published version holds the title and steps only. Opening it again gives the steps new ids and starts nothing.
 
-Contract: `@molis-ai/molis-work-contracts/platform/plugin`. This package depends on the contracts and the plugin SDK only.
+## Development requirements
 
-Check: `node --import tsx --test tests/workflows-*.test.ts` after a build.
+- Owns: workflows, their steps and runs, and carrying a run on.
+- Does not own: what an ability does, the model, roles and conversations, or the protected decision a send needs.
+- Public entry: `@molis-ai/molis-work-plugin-workflows` (`src/index.ts` via `dist`, no deep imports into `src/`; `createWorkflowsPlugin` is the Runtime entry). Contract: `@molis-ai/molis-work-contracts/platform/plugin`.
+- Depends on: `@molis-ai/molis-work-contracts` and `@molis-ai/molis-work-plugin-sdk`. Do not import other plugins' implementations ([package boundary rules](../../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Invariants:
+  - A run sends nothing without the person's protected decision and never deletes ([S-irreversible-callers](../../../docs/system/security-invariants/S-irreversible-callers.md)).
+  - Every step reaches its target as whoever started the run, asked again before each one ([S-43](../../../docs/system/security-invariants/S-43.md)), and is never the person's own act ([S-99](../../../docs/system/security-invariants/S-99.md)).
+  - Canceled or revoked work writes nothing further (`C-09`); what may have happened is checked by the person, not repeated.
+  - A step that stands still keeps the platform's or this plugin's words (`errors.ts`), never another plugin's.
+- Run after a change: `tests/workflows-run.test.ts`, `tests/workflows-delegation.test.ts`, `tests/workflows-plugin.test.ts`, `tests/workflows-assistant-board.test.ts`; for the page, `tests/workflows-ai.e2e.test.ts`.
+- Related handbooks: [plugin development](../../../docs/platform/PLUGIN-DEVELOPMENT.md), [models and Agents](../../../docs/platform/PROLOGUE-AI.md), [call chains](../../../docs/system/CALL-CHAINS.md).

@@ -3194,7 +3194,6 @@
     "common.punctuation.label-value": "{label}: {value}",
     "common.punctuation.label-separator": ": ",
     "common.punctuation.quoted": "“{value}”",
-    "common.punctuation.semicolon": "; ",
     "common.recovery.retry": "Try again",
     "common.recovery.retry-save": "Save again",
     "common.recovery.check-result": "Check the result first",

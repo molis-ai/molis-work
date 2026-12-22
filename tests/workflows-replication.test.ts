@@ -10,7 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { type AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-replication";
 import type { SyncEvent, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { parseSteps, workflowsActions, WORKFLOWS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-workflows";
+import { parseSteps, workflowsActions, WORKFLOWS_PLUGIN_ID, type RunView } from "@molis-ai/molis-work-plugin-workflows";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
@@ -123,7 +123,7 @@ test("a run synced from another computer can be read here, but nothing here carr
   f.deliver(f.take());
   const person = { actor_id: "alice", project_id: "project", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["workflows:read", "workflows:write", "model:invoke"] };
   const { service } = workflowsTestService(b, "project", () => person);
-  const shown = await service.invoke(person, workflowsActions.run, { id: run.run_id });
+  const shown = await service.invoke(person, workflowsActions.run, { id: run.run_id }) as RunView;
   assert.deepEqual([shown.imported, shown.run.state], [true, "running"], "it is shown as the other computer has it, not as cut off here");
   await assert.rejects(service.invoke(person, workflowsActions.answer, { id: run.run_id, step: "step-write", answer: "again" }), importedRun);
   await assert.rejects(service.invoke(person, workflowsActions.stop, { id: run.run_id }), importedRun);

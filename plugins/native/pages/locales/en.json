@@ -349,7 +349,7 @@
     "pages.export.word": "Export Word",
     "pages.export.web": "Web page",
     "pages.folder.delete": "Delete folder",
-    "pages.folder.delete-confirm": "Delete this folder? Pages inside move to Unfiled.",
+    "pages.folder.deleted": "Deleted the folder “{title}”; its documents are in Unfiled",
     "pages.folder.move": "Move to folder",
     "pages.folder.name": "Folder name",
     "pages.folder.new": "New folder",

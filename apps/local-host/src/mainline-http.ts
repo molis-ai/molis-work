@@ -255,6 +255,7 @@ const ROUTES = new Map<string, ActionDefinition>([
   ["items/move", mainlineItemActions.move as ActionDefinition],
   ["items/complete", mainlineItemActions.complete as ActionDefinition],
   ["items/remove", mainlineItemActions.remove as ActionDefinition],
+  ["items/restore", mainlineItemActions.restore as ActionDefinition],
   ["groups/edit", mainlineItemActions.groups as ActionDefinition],
   ["switch", mainlineItemActions.switch as ActionDefinition],
   ["items/contents", mainlineItemActions.contents as ActionDefinition],

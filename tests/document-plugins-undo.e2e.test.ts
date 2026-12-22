@@ -5,16 +5,18 @@ import { DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import type { DatasetRecord } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import type { PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { selectMatter } from "./fixtures/workbench-bar.js";
 
 // What a person took out, or what another place put in, goes back in one press on the workbench's toast (item 5 and 7 of the 2026-12-21 audit).
 
-test("a removed slide, a removed question, a removed column or row and a merged Cognia edit are undone from the workbench's toast", { timeout: 240_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["ppt", "form", "dataset", "cognia"], requireChrome: true });
+test("a removed slide, a removed question, a removed column or row, a merged Cognia edit, a deleted Pages folder and a removed work item are undone from the workbench's toast", { timeout: 240_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["ppt", "form", "dataset", "cognia", "pages"], requireChrome: true });
   assert.ok(browser);
   const { origin, projectId, web, command, sessionId, navigate } = browser;
   const api = (plugin: string, path: string) => `/projects/${projectId}/api/plugins/${plugin}/${path}`;
@@ -156,5 +158,35 @@ test("a removed slide, a removed question, a removed column or row and a merged 
     await eventually(body, "mine one\ntwo\n", "only the person's own is left");
     await waitFor("!document.querySelector('[data-cognia-reading]').innerText.includes('from the assistant')");
     assert.ok((await evaluate<string>("document.querySelector('[data-cognia-reading]').innerText")).includes("mine one"));
+  });
+
+  await t.test("Pages", async t => {
+    const pages = api(PAGES_PLUGIN_ID, "pages");
+    const { folder } = await web.post<{ folder: { id: string; title: string } }>(pages + "/folders", { title: "Trip" });
+    const { document } = await web.post<{ document: { id: string } }>(pages, { title: "Packing", folder_id: folder.id });
+    const filed = async () => (await web.get<{ document: { folder_id: string } }>(`${pages}/${document.id}`)).document.folder_id;
+    assert.equal(await filed(), folder.id);
+    const { click, waitFor } = await pluginFrameBrowser(t, browser, PAGES_PLUGIN_ID);
+    await open(PAGES_PLUGIN_ID);
+    await click(`[data-pages-folder-delete="${folder.id}"]`);
+    await eventually(filed, "", "the folder is gone at once, without a question, and its document is unfiled");
+    await waitFor(`!document.querySelector('[data-pages-folder-delete="${folder.id}"]')`);
+    await undo("Deleted the folder “Trip”");
+    await eventually(filed, folder.id, "the folder is back with its document in it");
+    await waitFor(`!!document.querySelector('[data-pages-folder-delete="${folder.id}"]')`);
+  });
+
+  await t.test("Work item", async () => {
+    const mainline = `/projects/${projectId}/api/mainline/`;
+    const { item } = await web.post<{ item: { item_id: string } }>(mainline + "items/create", { name: "Autumn fair" });
+    const items = async () => (await web.post<{ mainline: { items: { item_id: string; name: string }[] } }>(mainline + "items/view", {})).mainline.items.map(({ item_id, name }) => [item_id, name]);
+    await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${projectId}/`)}` }, sessionId));
+    await browser.waitFor("!!document.querySelector('[data-tab-panes]') && !!globalThis.molisWorkMainline");
+    await selectMatter(browser, item.item_id, "Autumn fair");
+    await browser.click(`[data-item-page-remove="${item.item_id}"]`);
+    await eventually(items, [], "the item is off the mainline at once, without a question");
+    await browser.waitFor("document.querySelector('.placement-toast')?.textContent.includes('Removed from mainline')");
+    await browser.click(".placement-toast .mw-toast__action");
+    await eventually(items, [[item.item_id, "Autumn fair"]], "the same item is back");
   });
 });

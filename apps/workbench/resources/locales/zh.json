@@ -12142,8 +12142,6 @@
     "workbench.mainline.pick-object-empty": "项目里还没有可放进来的东西。",
     "workbench.mainline.put-in": "放进去",
     "workbench.mainline.put-in-toast": "已放进这件事项",
-    "workbench.mainline.remove-confirm-title": "从主线移出「{name}」？",
-    "workbench.mainline.remove-confirm-body": "只会从主线列表移出，不会删除放进去的资料或原对象。",
     "workbench.mainline.waiting-badge": "{n} 件等你",
     "workbench.mainline.running-badge": "{n} 件在办",
     "workbench.mainline.no-match": "没有匹配的事项",

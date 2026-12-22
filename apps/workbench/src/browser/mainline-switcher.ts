@@ -5,7 +5,7 @@ import { runBusy } from "./browser-utils.js";
 import { createMainlineOrganizeDialog } from "./mainline-organize.js";
 import {
   buildWorkItemSummaries, escapeHtml as e, groupDisplayName, icon, itemDisplayTitle, otherItemsWaitingCount,
-  renderButton, t as uiText, type MainlineResolvedItem, type MainlineViewResponse, type WorkItemChangedDetail,
+  renderButton, t as uiText, type MainlineResolvedItem, type MainlineViewResponse, type WorkItemChangedDetail, showUndoOrToast,
 } from "./mainline-ui.js";
 
 const EMPTY_VIEW: MainlineViewResponse = {
@@ -42,9 +42,6 @@ interface CraftGlobals {
   molisCraft?: {
     carry?(from: Element, change: () => unknown): unknown;
     turn?(target: Element | null, back?: boolean): void;
-  };
-  molisPlacement?: {
-    card?(title: string, detail: string, actions: Array<{ label: string; primary?: boolean; run(): void }>, tone?: string): void;
   };
 }
 
@@ -223,9 +220,9 @@ function handleSwitcherClick(
   event: MouseEvent, view: MainlineViewResponse, slot: HTMLElement, groupsKey: string, collapsedGroups: Set<string>,
   toggleCompleted: () => void, toggleKind: (kind: string) => void,
   switchTo: (id: string | null, origin?: Element | null, openHome?: boolean) => Promise<void>,
-  openOrganize: () => void, complete: (id: string, done: boolean) => void,
+  openOrganize: () => void, complete: (id: string, done: boolean) => void, remove: (id: string) => void,
   runMutation: (path: string, body: Record<string, unknown>, onSuccess?: (fresh: MainlineViewResponse) => void) => Promise<void>,
-  paint: () => void, showToast: (message: string | unknown, isError?: boolean) => void,
+  paint: () => void,
 ): void {
   const target = event.target instanceof Element ? event.target : null;
   if (!target || !view) return;
@@ -255,7 +252,7 @@ function handleSwitcherClick(
   if (restoreBtn?.dataset.mlRestore) { complete(restoreBtn.dataset.mlRestore, false); return; }
   const remBtn = target.closest<HTMLElement>("[data-ml-remove]");
   if (remBtn?.dataset.mlRemove) {
-    void runMutation("/api/mainline/items/remove", { item_id: remBtn.dataset.mlRemove }, () => showToast(uiText.text("workbench.mainline.removed-toast")));
+    remove(remBtn.dataset.mlRemove);
     return;
   }
   const pinBtn = target.closest<HTMLElement>("[data-ml-pin]");
@@ -449,16 +446,19 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     const title = itemDisplayTitle(view.resolved[itemId], item?.name);
     void runMutation("/api/mainline/items/complete", { item_id: itemId, completed }, () => {
       const msg = uiText.text(completed ? "workbench.mainline.completed-toast" : "workbench.mainline.restored-toast", { name: title });
-      const card = globals.molisPlacement?.card;
-      if (completed && card) card(msg, "", [{ label: uiText.text("workbench.mainline.undo"), run: () => { void runMutation("/api/mainline/items/complete", { item_id: itemId, completed: false }); } }], "done");
+      if (completed) showUndoOrToast(msg, () => { void runMutation("/api/mainline/items/complete", { item_id: itemId, completed: false }); }, host.showToast);
       else host.showToast(msg);
     });
+  };
+  const remove = (itemId: string) => {
+    void runMutation("/api/mainline/items/remove", { item_id: itemId }, () => showUndoOrToast(uiText.text("workbench.mainline.removed-toast"),
+      () => { void runMutation("/api/mainline/items/restore", { item_id: itemId }); }, host.showToast));
   };
 
   panel.addEventListener("click", (event) => handleSwitcherClick(event, view, slot, GROUPS_KEY, collapsedGroups,
     () => { completedExpanded = !completedExpanded; paint(); },
     (k) => { selectedKind = selectedKind === k ? "" : k; paint(); },
-    switchTo, openOrganize, complete, runMutation, paint, (m, err) => host.showToast(m, err)));
+    switchTo, openOrganize, complete, remove, runMutation, paint));
   slot.addEventListener("input", (event) => {
     const input = (event.target as Element)?.closest<HTMLInputElement>("[data-mainline-search]");
     if (!input) return;

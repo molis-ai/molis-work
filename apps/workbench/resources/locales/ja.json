@@ -11992,8 +11992,6 @@
     "workbench.mainline.pick-object-empty": "このプロジェクトに追加できる項目はまだありません。",
     "workbench.mainline.put-in": "追加",
     "workbench.mainline.put-in-toast": "このワーク項目に追加しました",
-    "workbench.mainline.remove-confirm-title": "「{name}」をメインラインから外しますか？",
-    "workbench.mainline.remove-confirm-body": "メインラインの一覧から外れるだけで、中の資料や元の項目は削除されません。",
     "workbench.mainline.waiting-badge": "確認待ち{n}件",
     "workbench.mainline.running-badge": "進行中{n}件",
     "workbench.mainline.no-match": "一致するワーク項目はありません",

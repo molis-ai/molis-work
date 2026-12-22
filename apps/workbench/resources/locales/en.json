@@ -13304,8 +13304,6 @@
     "workbench.mainline.pick-object-empty": "No items available to add in this project yet.",
     "workbench.mainline.put-in": "Add",
     "workbench.mainline.put-in-toast": "Added to this work item",
-    "workbench.mainline.remove-confirm-title": "Remove “{name}” from mainline?",
-    "workbench.mainline.remove-confirm-body": "Only removes it from your mainline list. Related documents and original items stay untouched.",
     "workbench.mainline.waiting-badge": "{n} waiting",
     "workbench.mainline.running-badge": "{n} running",
     "workbench.mainline.no-match": "No matching work items",

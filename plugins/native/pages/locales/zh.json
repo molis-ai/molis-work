@@ -349,7 +349,7 @@
     "pages.export.word": "导出 Word",
     "pages.export.web": "网页",
     "pages.folder.delete": "删除文件夹",
-    "pages.folder.delete-confirm": "删除这个文件夹？里面的文档会回到未分类。",
+    "pages.folder.deleted": "已删除文件夹「{title}」，里面的文档回到未分类",
     "pages.folder.move": "移到文件夹",
     "pages.folder.name": "文件夹名称",
     "pages.folder.new": "新建文件夹",

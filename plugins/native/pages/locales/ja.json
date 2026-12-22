@@ -349,7 +349,7 @@
     "pages.export.word": "Word に書き出す",
     "pages.export.web": "Web ページ",
     "pages.folder.delete": "フォルダーを削除",
-    "pages.folder.delete-confirm": "このフォルダーを削除しますか？中のドキュメントは未分類に移動します。",
+    "pages.folder.deleted": "フォルダ「{title}」を削除しました。中のドキュメントは未分類に移りました",
     "pages.folder.move": "フォルダーへ移動",
     "pages.folder.name": "フォルダー名",
     "pages.folder.new": "新しいフォルダー",

@@ -9,7 +9,7 @@ import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-
 import type {
   ContextualCandidate, ContextualDraft, ContextualJudgeRequest, ContextualJudgeResponse, SurfaceFocus, SurfaceLanding,
 } from "@molis-ai/molis-work-contracts/services/contextual";
-import { activeLocale, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { activeLocale, homeSlot, homeTable, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { contextualCandidates, judgmentFraming, type JudgmentWording } from "@molis-ai/molis-work-kernel/contextual";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
@@ -23,7 +23,6 @@ import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system
 import { directEligible } from "../assistant/assistant-round-actions.js";
 import { typeSafeSource } from "../configured-models.js";
 import { draftIntake, draftPorts, type DraftInput, type DraftMaterial, type DraftPorts, type DraftTarget } from "../drafting/draft-service.js";
-import { homeSlot, homeTable } from "../home-tables.js";
 import { modelRoundLocale } from "../product-home.js";
 import { resolvePrologueInference } from "../prologue-inference-host.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "../web-http.js";

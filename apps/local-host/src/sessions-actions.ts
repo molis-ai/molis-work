@@ -11,7 +11,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SessionsService, evaluateSessionsListReadiness } from "@molis-ai/molis-work-service-sessions";
-import { homeBinding } from "./home-tables.js";
+import { homeBinding } from "@molis-ai/molis-work-host-base";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { EXTERNAL_SESSIONS_OWNER } from "./project-deletion-service.js";

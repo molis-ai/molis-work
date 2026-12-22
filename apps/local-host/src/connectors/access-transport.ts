@@ -7,10 +7,11 @@ import { type PluginConnectionDispatch, type PluginConnectionTarget, type Source
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { dropHomeTable, existingHomeTable, homeSlot, homeTable } from "../home-tables.js";
 import { integrationRegistryFor } from "../integration-registry.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
-import { type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup, sendPublicHttps } from "@molis-ai/molis-work-host-base";
+import {
+  dropHomeTable, existingHomeTable, homeSlot, homeTable, type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup, sendPublicHttps,
+} from "@molis-ai/molis-work-host-base";
 import { cliConnectionApi, credentialEcho, inspectCliConnection } from "./cli.js";
 import { ApiOAuthError, type OAuthNetwork, apiOAuthConnectionId, apiOAuthContext, credentialHeader, gatewayUrl, oauthRefreshGuard, resolveApiOAuthToken, tokenParts } from "./oauth.js";
 import { type ConnectionUse, type ConnectorConnectionStore, clearRefreshRefused, hasConnectorsStore, inRun, lastConnectorCheck, markRefreshRefused, onConnectorResourcesClose, pluginBindingScope, recordConnectionUse, refreshRefused, replacedOAuthShape, shownState, subscribeConnectorChanges, useOfError, useOfStatus, withConnectorConnections, withConnectorObservations, withConnectorProtocols, withConnectorRequest } from "./store.js";

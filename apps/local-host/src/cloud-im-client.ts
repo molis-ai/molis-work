@@ -12,7 +12,7 @@ import {
   type PartitionLibrary,
 } from "@molis-ai/molis-work-storage";
 import { configuredAccountEnvironment, configuredSyncOrigin, localEnvironmentName } from "./active-release-profile.js";
-import { homeListeners } from "./home-tables.js";
+import { homeListeners } from "@molis-ai/molis-work-host-base";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import { platformChanged } from "./platform-sync-catalog.js";
 

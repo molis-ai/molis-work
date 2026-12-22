@@ -25,7 +25,7 @@ import { persistProjectReview, prepareProjectReview, recordConsumedDecision } fr
 import type { PartitionPluginScope } from "./partition-plugin-scope.js";
 import { overviewWriteJoiner, partitionOverviewLibraries } from "./partition-platform-services.js";
 import { attentionChanged } from "./attention-reader.js";
-import { dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, homeTablesKey } from "./home-tables.js";
+import { dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, homeTablesKey } from "@molis-ai/molis-work-host-base";
 
 /** How long a pooled partition library with no active lease stays open before closing; `releaseHeldHomeSqlite` closes it immediately. */
 const PARTITION_LIBRARY_IDLE_MS = 30_000;

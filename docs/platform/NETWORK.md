@@ -54,7 +54,7 @@ DNS uses this computer's configuration. Molis Work sends no connectivity probe t
 
 - **When**: when the platform's default web search uses the built-in source, once per search (one search call only, no page-by-page extraction), including manual or scheduled pulls of a Feed web-query source. When the default source is a search service you connected, the search goes to that service (class 1), not through AnySearch.
 - **Where to**: only `api.anysearch.com:443/mcp`, anonymously, with no credentials.
-- AnySearch reaches only a fixed anonymous HTTPS endpoint. Molis Work checks every DNS answer, pins a public address and verifies the site certificate. A direct connection also checks the socket's peer, and a proxy tunnel uses the verified numeric address. Redirects are refused; requests are capped at 64 KiB and responses at 1 MiB.
+- AnySearch reaches only a fixed anonymous HTTPS endpoint. Molis Work checks every DNS answer, pins a public address and verifies the site certificate. An answer in `198.18.0.0/15`, which a fake-IP proxy gives every name, counts as one (user decision, 2026-12-22). A direct connection also checks the socket's peer, and a proxy tunnel uses the verified numeric address. Redirects are refused; requests are capped at 64 KiB and responses at 1 MiB.
 - **What is sent**: the search words (the whole sentence, not shortened).
 
 ### 4. Web pages and links you name

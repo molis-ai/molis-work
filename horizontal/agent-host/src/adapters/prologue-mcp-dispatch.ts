@@ -181,6 +181,8 @@ export function roundMcp(runtime: Runtime, library: ReturnType<typeof createProl
 export type RoundMcp = ReturnType<typeof roundMcp>;
 
 export type HostMcpConnection = string | { credentialRef?: string; revision: string;
+  /** The header this account's credential is sent in as it is, instead of as a bearer token. */
+  credentialHeader?: string;
   /** A credential change may refresh this transport, a different source must not. */
   identity?: string;
   assertSourceCurrent?: () => void;

@@ -22,7 +22,7 @@ test("MCP real stdio handshake, version selection, revocation and persisted conf
   try{
     await writeFile(join(root,'server.mjs'),MCP_FIXTURE);adapter=await open();let library=adapter.mcpLibrary!;
     const label = "Local MCP · 服务说明  ".repeat(12) + "完整标签";
-    const input={expected_version:0,label,transport:'stdio' as const,enabled:true,timeout_ms:5000,directory:{canonical_path:root,realpath_verified:true},executable:'node',argv:['server.mjs']};
+    const input={expected_version:0,label,transport:'stdio' as const,enabled:true,connect_timeout_ms:5000,idle_timeout_ms:5000,directory:{canonical_path:root,realpath_verified:true},executable:'node',argv:['server.mjs']};
     const saved=await library.save(owner,input);assert.equal(saved.version,1);assert.equal(saved.health,'disconnected');
     await assert.rejects(library.control(other,saved.id,'connect'),{ code: "agent.mcp_refused", text_key: "workbench.agent-host.error.service-missing" });
     await library.control(owner,saved.id,'connect');const connected=(await library.list(owner))[0]!;
@@ -92,7 +92,7 @@ test("ASC-08 ASC-18: MCP HTTP credentials survive Host restart outside views; co
   const open=()=>ensureSystemAgentService(host,root).mcpLibrary();
   try{
     let library=(await open())!;
-    const input={expected_version:0,label:'Authenticated HTTP',transport:'http' as const,enabled:true,timeout_ms:1000,endpoint,auth:{kind:'replace-secret' as const,secret}};
+    const input={expected_version:0,label:'Authenticated HTTP',transport:'http' as const,enabled:true,connect_timeout_ms:1000,idle_timeout_ms:1000,endpoint,auth:{kind:'replace-secret' as const,secret}};
     const saved=await library.save(owner,input);assert.equal(saved.credential,'present');assert.ok(!JSON.stringify(saved).includes(secret));
     await library.control(owner,saved.id,'connect');
     const first=(await library.list(owner))[0]!;assert.equal(first.health,'connected');assert.ok(authSeen.length>=2 && authSeen.every(Boolean));
@@ -111,7 +111,7 @@ test("ASC-08 ASC-18: MCP HTTP credentials survive Host restart outside views; co
     const durable=(await library.list(owner)).find(item=>item.id===saved.id)!;
     assert.ok(durable.auth_connection_id);
     assert.equal(withConnectorConnections(root,store=>store.resolveToken(durable.auth_connection_id!, 'mcp-bearer')),secret);
-    const hanging=await library.save(owner,{...input,endpoint:endpoint.replace('/mcp','/hang'),auth:{kind:'none'},timeout_ms:5000});
+    const hanging=await library.save(owner,{...input,endpoint:endpoint.replace('/mcp','/hang'),auth:{kind:'none'},connect_timeout_ms:5000,idle_timeout_ms:5000});
     const connecting=library.control(owner,hanging.id,'connect');const failed=assert.rejects(connecting, { code: "actions.cancelled" });
     assert.equal(await initialize.promise,"initialize");
     assert.equal((await library.list(owner)).find(item=>item.id===hanging.id)?.busy,'connect');
@@ -119,9 +119,9 @@ test("ASC-08 ASC-18: MCP HTTP credentials survive Host restart outside views; co
     assert.notEqual((await library.list(owner)).find(item=>item.id===hanging.id)?.health,'connected');
     initialize=Promise.withResolvers<string>();dropped=Promise.withResolvers<void>();
     const timeout=1000;
-    await library.save(owner,{...input,id:hanging.id,expected_version:1,endpoint:endpoint.replace('/mcp','/hang'),auth:{kind:'none'},timeout_ms:timeout});
+    await library.save(owner,{...input,id:hanging.id,expected_version:1,endpoint:endpoint.replace('/mcp','/hang'),auth:{kind:'none'},connect_timeout_ms:timeout,idle_timeout_ms:60_000});
     t.mock.timers.enable({apis:["setTimeout"]});
-    const timedOut=assert.rejects(library.control(owner,hanging.id,'connect'), { code: "actions.cancelled" });
+    const timedOut=assert.rejects(library.control(owner,hanging.id,'connect'), { code: "agent.mcp_refused", text_key: "workbench.connectors.error.mcp-no-answer", text_args: { seconds: timeout / 1000 } });
     assert.equal(await initialize.promise,"initialize");
     t.mock.timers.tick(timeout-1);
     assert.equal((await library.list(owner)).find(item=>item.id===hanging.id)?.busy,'connect');
@@ -166,7 +166,7 @@ test("MCP connection selection resolves the current Connector secret again after
     const label = "选定的 MCP 账号  ".repeat(24) + "末尾";
     const typedEndpoint = `HTTP://127.0.0.1:${address.port}/project/../mcp`;
     const saved = await library.save(owner, { expected_version: 0, label: ` ${label} `, transport: "http", enabled: true,
-      timeout_ms: 1000, endpoint: ` ${typedEndpoint} `, auth: { kind: "connection", connection_id: connectionId } });
+      connect_timeout_ms: 1000, idle_timeout_ms: 1000, endpoint: ` ${typedEndpoint} `, auth: { kind: "connection", connection_id: connectionId } });
     assert.equal(saved.auth_connection_id, connectionId);
     assert.equal(saved.label, label);
     assert.equal(saved.endpoint, typedEndpoint);
@@ -187,7 +187,7 @@ test("MCP connection selection resolves the current Connector secret again after
     assert.equal(authSeen.length, requestsBefore, "revocation during credential resolution must prevent network connection");
     // Replacing the account-backed configuration must not inherit its invalidation.
     await library.save(owner, { id: saved.id, expected_version: 1, label: "公开 MCP", transport: "http", enabled: true,
-      timeout_ms: 1000, endpoint, auth: { kind: "none" } });
+      connect_timeout_ms: 1000, idle_timeout_ms: 1000, endpoint, auth: { kind: "none" } });
     await library.control(owner, saved.id, "connect");
     assert.equal((await library.list(owner))[0]?.health, "connected");
   } finally {

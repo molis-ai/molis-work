@@ -63,7 +63,7 @@ test("real Prologue HTTP dispatch rechecks persisted action grants after DNS pre
   const directory = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
   try {
     const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, library = adapter.mcpLibrary!;
-    const saved = await library.save(owner, { expected_version: 0, label: "写笔记", transport: "http", enabled: true, timeout_ms: 5000,
+    const saved = await library.save(owner, { expected_version: 0, label: "写笔记", transport: "http", enabled: true, connect_timeout_ms: 5000, idle_timeout_ms: 5000,
       endpoint: `http://localhost:${address.port}/mcp`, auth: { kind: "none" } });
     await library.control(owner, saved.id, "connect");
     await host.withProject(reference, runtime => directory.sync(runtime, "prologue", library, owner));
@@ -221,7 +221,7 @@ test("P1-02: concurrent external MCP auto-reconnect isolates leader/follower can
     label: "Coalesce MCP",
     transport: "http",
     enabled: true,
-    timeout_ms: 10_000,
+    connect_timeout_ms: 10_000, idle_timeout_ms: 10_000,
     endpoint: `http://127.0.0.1:${address.port}/mcp`,
     auth: { kind: "none" },
   });
@@ -439,7 +439,7 @@ test("P1-10: MCP connect/refresh cancellation returns actions.cancelled (499), A
     label: "Errors MCP",
     transport: "http",
     enabled: true,
-    timeout_ms: 10_000,
+    connect_timeout_ms: 10_000, idle_timeout_ms: 10_000,
     endpoint: `http://127.0.0.1:${address.port}/mcp`,
     auth: { kind: "none" },
   });

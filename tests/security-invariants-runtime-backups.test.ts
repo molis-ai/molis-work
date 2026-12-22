@@ -3,13 +3,13 @@ import { spawnSync } from "node:child_process";
 import { chmod, link, lstat, readFile, rename, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import * as localHost from "@molis-ai/molis-work-app-local-host";
+import * as installer from "@molis-ai/molis-work-service-installer";
 import { createLazyFileSecretStore, readExistingSecret } from "@molis-ai/molis-work-storage";
 import { runtimeBackupFixture } from "./fixtures/runtime-config-backups.js";
 import { assertRefusedPromptly, fifoChildren } from "./fixtures/runtime-backup-fifo.js";
 
 function reader() {
-  const read = Reflect.get(localHost, "readRuntimeConfigBackup");
+  const read = Reflect.get(installer, "readRuntimeConfigBackup");
   assert.equal(typeof read, "function", "original configurations are read through their public owner");
   return read as (home: string, runtime: string, plan: string) => Promise<{ contents: string; mode: number }>;
 }

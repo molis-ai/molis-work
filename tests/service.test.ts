@@ -759,8 +759,9 @@ test("BLIND-15 service start, stop and restart execute on the first CLI call whi
   const item = await fixture();
   t.after(() => rm(item.directory, { recursive: true, force: true }));
   // Run the public CLI against the fixture's real service manager and its isolated launchd.
-  t.mock.method(MolisWorkWebServiceManager.prototype, "prepare", item.manager.prepare.bind(item.manager));
-  t.mock.method(MolisWorkWebServiceManager.prototype, "confirm", item.manager.confirm.bind(item.manager));
+  const managers = Object.getPrototypeOf(item.manager) as MolisWorkWebServiceManager;
+  t.mock.method(managers, "prepare", item.manager.prepare.bind(item.manager));
+  t.mock.method(managers, "confirm", item.manager.confirm.bind(item.manager));
   let output = "";
   t.mock.method(console, "log", (value: string) => { output = value; });
   const unused = () => assert.fail("service reached an unrelated CLI command");

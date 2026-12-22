@@ -1,6 +1,6 @@
 {
   "revision": "7e2d18eec6ab21be06ed9ef0413eb5b7ec24c9e8",
-  "generatedAt": "2026-12-22T15:30:29Z",
+  "generatedAt": "2026-12-22T15:41:52Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -6582,12 +6582,15 @@
       "condition": "",
       "group": "merged",
       "prs": [
-        "3703"
+        "3703",
+        "3723"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "3723"
+      ],
       "parts": [],
       "who": "",
-      "note": "Claude Code 与 Codex 的恢复、续发、批准、停止，运行中交接，任务板跟进，脱敏临时正文索引（117-7 消费），归属 3 种；还没用真实模型跑完整一轮",
+      "note": "Claude Code 与 Codex 的恢复、续发、批准、停止，运行中交接，任务板跟进，脱敏临时正文索引（117-7 消费），归属 3 种；还没用真实模型跑完整一轮 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

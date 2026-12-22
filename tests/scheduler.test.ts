@@ -198,3 +198,26 @@ test("a slow wake holds up only its own owner's next entry", async t => {
   await round;
   assert.deepEqual([woken.length, due.next()], [3, null]);
 });
+
+test("what falls due while an owner is busy rings at once for the others; behind the busy one it waits its turn and is not missed", async t => {
+  const home = mkdtempSync(join(tmpdir(), "due-registry-busy-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  let now = new Date("2026-12-14T01:00:00.000Z");
+  const due = openDueRegistry(home, { now: () => now }), slow = Promise.withResolvers<void>(), woken: string[] = [], expired: string[] = [];
+  t.after(() => due.close());
+  const add = (install_id: string, entry_key: string, due_at: string) => due.register({ install_id, plugin_id: install_id, partition_id: "x" }, { entry_key, due_at });
+  add("schedule", "slow", "2026-12-14T01:00:00.000Z"); add("schedule", "after", "2026-12-14T01:02:00.000Z"); add("todo", "reminder", "2026-12-14T01:02:00.000Z");
+  const timer = new DueTimer(due, { now: () => now, expired: entries => { expired.push(...entries.map(entry => entry.entry_key)); },
+    wake: async entry => { woken.push(entry.entry_key); if (entry.entry_key === "slow") await slow.promise; } });
+  t.after(() => timer.close());
+  const first = timer.fire();
+  now = new Date("2026-12-14T01:02:00.000Z");
+  const second = timer.fire();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(woken, ["slow", "reminder"]);
+  now = new Date("2026-12-14T01:15:00.000Z");
+  await timer.fire();
+  slow.resolve();
+  await Promise.all([first, second]);
+  assert.deepEqual([woken, expired, due.next()], [["slow", "reminder", "after"], [], null]);
+});

@@ -4,7 +4,7 @@ import { parseClockTime } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DraftStore, FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { addLocalDays, escapeHtml as esc, icon, listArg, localDate, renderAlert, renderBadge, renderButton, renderCalendar,
   renderCollapsible, renderEmpty, renderFrame, renderInput, renderMenu, renderMenuItem, renderPopover, renderSeverityGrid,
-  renderStatusMark, renderTextarea, renderToggle, renderField, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
+  renderStatusMark, renderTextarea, renderToggle, renderField, tryUiText, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { RISK_LEVELS, RISK_STATUSES, riskSeverity, type RiskEvent, type RiskLevel, type RiskLink, type RiskRecord, type RiskRow, type RiskStatus } from "../model.js";
 import type { RiskReview } from "../actions.js";
 
@@ -416,7 +416,10 @@ function reviewPicker(page: RiskPage, review: RiskReview | null): string {
 function reviewOutcome(review: RiskReview): string {
   const open = review.work_id ? renderButton({ label: globalThis.t.text("risk.review.open"), variant: "ghost", size: "sm", icon: "message", attrs: { "data-rk-work": review.work_id } }) : "";
   if (review.state === "running") return open;
-  if (review.failed) return `${renderAlert({ tone: "danger", title: globalThis.t.text("risk.review.failed") })}${open}`;
+  if (review.failed) {
+    const why = review.problem ? tryUiText(review.problem.text_key, review.problem.text_args) : undefined;
+    return `${renderAlert({ tone: "danger", title: globalThis.t.text("risk.review.failed"), ...(why ? { body: why } : {}) })}${open}`;
+  }
   if (!review.result) return review.last_run_at ? `<p class="rk-muted">${esc(globalThis.t.text("risk.review.no-result"))}</p>${open}` : "";
   return `<div class="rk-result" data-rk-result><div class="rk-result__head"><span class="rk-label">${esc(globalThis.t.text("risk.review.result", { when: when(review.result.at) }))}</span>${open}</div>${prose(review.result.text)}</div>`;
 }

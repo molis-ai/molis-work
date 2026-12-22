@@ -298,7 +298,11 @@ export class PartitionPlatformServices {
       },
     });
     this.followClock();
-    this.unwatchWake = onHostWake(() => this.followClock());
+    this.unwatchWake = onHostWake(() => {
+      // Node reads the computer's zone once. Clearing the variable, unset as it is, has it read again: the computer may have travelled asleep.
+      if (process.env.TZ === undefined) delete process.env.TZ;
+      this.followClock();
+    });
     running.bind(this.home, this);
   }
 

@@ -21,7 +21,7 @@ const SCHEDULE_SCHEMA = `
     CHECK ((run_at IS NULL) <> (repeat IS NULL))
   );
   CREATE TABLE schedule_runs (
-    timer_id TEXT NOT NULL, due_at TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('starting', 'opened', 'succeeded', 'failed', 'unknown', 'skipped')),
+    timer_id TEXT NOT NULL, due_at TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('starting', 'retry', 'opened', 'succeeded', 'failed', 'unknown', 'skipped')),
     work_id TEXT, result TEXT, problem TEXT, started_at TEXT NOT NULL, finished_at TEXT,
     PRIMARY KEY (timer_id, due_at)
   );

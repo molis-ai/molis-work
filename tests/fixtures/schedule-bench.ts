@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
 import { ActionError, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginContribution, PluginNotificationInput, PluginSqlValue, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginContribution, PluginNotificationInput, PluginSqlValue, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { assistantScheduledActions, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { createSchedulePlugin, SCHEDULE_DATABASE, SCHEDULE_PLUGIN_ID, scheduleActions, scheduledOperationActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
@@ -101,6 +101,6 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
     async at(at: string) { clock.now = Date.parse(at); await timer.fire(new Date(clock.now)); },
     /** The time as it is, for a change made while nothing fires. */
     set(at: string) { clock.now = Date.parse(at); },
-    entries: () => due.entries({ partition_id: PROJECT }).items.map(entry => [entry.entry_key.replace(/:.*/u, ""), entry.due_at]),
+    entries: () => due.entries({ partition_id: PROJECT }).items.filter(entry => entry.entry_key !== OVERVIEW_REFRESH_ENTRY_KEY).map(entry => [entry.entry_key.replace(/:.*/u, ""), entry.due_at]),
   };
 }

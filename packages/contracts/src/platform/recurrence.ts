@@ -53,7 +53,7 @@ const readInput = { type: "object", properties: {
 }, required: ["text", "start"], additionalProperties: false } as const;
 const readOutput = { type: "object", properties: {
   rule: { anyOf: [recurrenceRuleSchema, { type: "null" }], description: "The rule the sentence states, or null when it could not be told." },
-  time: { type: ["string", "null"], description: "The clock time the sentence names in HH:MM, or null when it names none." },
+  time: { type: ["string", "null"], pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", description: "The clock time the sentence names in HH:MM, or null when it names none." },
   unclear: { type: ["string", "null"], description: "The words of the sentence that could not be told apart, copied exactly, or null." },
 }, required: ["rule", "time", "unclear"], additionalProperties: false } as const;
 /** What a sentence about repeating was read as. `rule` null: it could not be told, and `unclear` quotes which words when the model could say. */

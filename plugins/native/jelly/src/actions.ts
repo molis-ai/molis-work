@@ -271,19 +271,19 @@ function changeEntries(store: JellyStore, input: ChangeEntriesInput, now: string
   }
   for (const [seriesId, dates] of occurrences) {
     const before = store.require("series", seriesId);
-    let next: JellySeries | null = before;
+    let next: JellySeries | null = before, skipped = 0;
     // Deleting from the earliest on takes the later ones picked with it.
     const from = change === "delete" && input.scope === "thisAndFuture" ? dates.sort().slice(0, 1) : dates;
     const patch: JellySeriesPatch | null = change === "delete" ? null : change === "move" ? { start_date: day! } : { completed: change === "complete" };
     for (const date of from) {
-      if (change !== "delete" && change !== "move" && (next!.completions[date] !== undefined) === (change === "complete")) continue;
+      if (change !== "delete" && change !== "move" && (next!.completions[date] !== undefined) === (change === "complete")) { skipped += 1; continue; }
       next = changeJellySeries(next!, date, from === dates ? "onlyThis" : "thisAndFuture", patch, now, randomUUID()).series;
     }
     if (next === before) continue;
     if (next) modified.push(undoGuard("series", store.replace("series", { ...next, revision: before.revision + 1 }, before.revision)));
     else store.delete("series", before.id, before.revision);
     series.push(before);
-    changed += dates.length;
+    changed += dates.length - skipped;
   }
   return { changed, restore: { items, series, modified } };
 }

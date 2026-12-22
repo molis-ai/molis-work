@@ -52,7 +52,7 @@ const event = object({ event_id: id, kind: { enum: ["created", "updated", "statu
 const changed = object({ risk });
 const candidate = object({ kind: reference, id: reference, label: text, plugin_title: text, snippet: text });
 const reviewSchema = object({ task_id: id, at: nullableSchema(text), state: { enum: ["scheduled", "running", "paused", "done"] }, focus: text,
-  last_run_at: nullableSchema(text), result: nullableSchema(object({ text, at: text })), failed: { type: "boolean" }, work_id: nullableSchema(text) });
+  last_run_at: nullableSchema(text), result: nullableSchema(object({ text, at: text })), failed: { type: "boolean" }, problem: nullableSchema({ type: "object" }), work_id: nullableSchema(text) });
 
 /** The project's search, run as the caller (`actions:delegate`) so it reaches every source the person can read. */
 const SEARCH_QUERY: ActionReference = { capability_id: searchActions.query.capability_id };
@@ -134,7 +134,7 @@ const SCHEDULE_TASKS = {
 /** The part of a Schedule task the review reads; Schedule's own type stays Schedule's. Runs come newest first. */
 interface ScheduleTask {
   id: string; instructions: string; run_at: string | null; next_at: string | null; state: "on" | "paused" | "review" | "ended";
-  runs: { due_at: string; state: string; work_id: string | null; reply: string | null }[];
+  runs: { due_at: string; state: string; work_id: string | null; reply: string | null; problem?: RiskReview["problem"] }[];
 }
 
 export interface RiskReview {
@@ -147,6 +147,8 @@ export interface RiskReview {
   result: { text: string; at: string } | null;
   /** The last round did not finish, shown apart from a result that says nothing changed. */
   failed: boolean;
+  /** Why it did not, when the scheduler could say: a dictionary key, shown when it is a word every plugin may show. */
+  problem: { text_key: string; text_args?: Readonly<Record<string, string | number>> } | null;
   /** The last round's conversation, while it is there: what it looked at, and where to go on. */
   work_id: string | null;
 }
@@ -190,7 +192,7 @@ export function toRiskReview(task: ScheduleTask): RiskReview {
   const ran = task.runs.filter(run => run.state !== "missed"), last = ran[0], answered = ran.find(run => run.reply);
   const over = last !== undefined && task.run_at !== null && Date.parse(last.due_at) >= Date.parse(task.run_at);
   return { task_id: task.id, at: task.run_at, state: last?.state === "running" ? "running" : task.next_at ? "scheduled" : over ? "done" : "paused",
-    focus: task.instructions, last_run_at: last?.due_at ?? null, result: answered ? { text: answered.reply!, at: answered.due_at } : null, failed: last?.state === "failed", work_id: last && last.state !== "gone" ? last.work_id : null };
+    focus: task.instructions, last_run_at: last?.due_at ?? null, result: answered ? { text: answered.reply!, at: answered.due_at } : null, failed: last?.state === "failed", problem: last?.state === "failed" ? last.problem ?? null : null, work_id: last && last.state !== "gone" ? last.work_id : null };
 }
 
 /** One review write per risk at a time in this plugin instance: two concurrent schedules must not create two tasks. */

@@ -9,7 +9,7 @@ import { recurrenceTimingText, t, dateArg } from "@molis-ai/molis-work-plugin-sd
 import { cancelOperationInput, createTaskInput, id, listInput, operationInput, recoverOperationInput, text, timing, updateTaskInput, wakeInput, type ScheduleListRequest } from "./action-schema.js";
 import { assertProject, SCHEDULE_PLUGIN_ID, scheduleErrors, timingOf, type ScheduleTiming } from "./shared.js";
 import {
-  deleteOperation, deleteTask, getOperation, insertOperation, insertTask, latestRuns, listOperations, listTasks, mustOperation, mustTask, saveTask, setOperationEnabled, unknownRuns,
+  deleteOperation, deleteTask, dropRetries, getOperation, insertOperation, insertTask, latestRuns, listOperations, listTasks, mustOperation, mustTask, saveTask, setOperationEnabled, unknownRuns,
   type ScheduleOperation, type ScheduleProblem, type ScheduleRun, type ScheduleTask,
 } from "./store.js";
 import { authorityOf, type ScheduleRuntime } from "./runtime.js";
@@ -104,7 +104,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     const works = new Map(opened.length ? (await runtime.assistant(assistantScheduledActions.read, { work_ids: [...new Set(opened)], ...(options.reply ? { with_reply: true } : {}) }, authorityOf(caller))).works.map(work => [work.work_id, work] as const) : []);
     const runView = (run: ScheduleRun): ScheduleRunView => {
       const work = run.work_id === null ? undefined : works.get(run.work_id);
-      return { due_at: run.due_at, state: run.state === "opened" ? work?.state ?? "gone" : run.state === "starting" ? "running" : run.state, work_id: run.work_id, result: run.result, problem: run.problem, reply: work?.reply ?? null };
+      return { due_at: run.due_at, state: run.state === "opened" ? work?.state ?? "gone" : run.state === "starting" || run.state === "retry" ? "running" : run.state, work_id: run.work_id, result: run.result, problem: run.problem, reply: work?.reply ?? null };
     };
     return entries.map(entry => {
       const { value } = entry, key = idOf(entry), next = runtime.next(key, value, unknown);
@@ -156,14 +156,18 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       await runtime.write(caller, (tx, touched) => {
         const operation = getOperation(tx, input.id), value = operation ?? mustTask(tx, input.id);
         if (input.enabled && !value.enabled && !runtime.next(input.id, { ...value, enabled: true }, new Set())) throw scheduleErrors.invalid("Its time has passed", { key: "schedule.error.time-past" });
-        if (operation) setOperationEnabled(tx, input.id, input.enabled, nowIso()); else saveTask(tx, { ...(value as ScheduleTask), enabled: input.enabled }, nowIso());
+        if (operation) {
+          setOperationEnabled(tx, input.id, input.enabled, nowIso());
+          // One waiting to be tried again waits for the person again.
+          if (!input.enabled) dropRetries(tx, input.id);
+        } else saveTask(tx, { ...(value as ScheduleTask), enabled: input.enabled }, nowIso());
         touched(operation ? "operation" : "task", input.id);
       });
       if (!input.enabled) runtime.stopOperation(input.id);
       return one(input.id, caller);
     }),
     bind(scheduleActions.run, async (input, caller) => {
-      await runtime.runTask(mustTask(runtime.db, input.id), nowIso(), authorityOf(caller));
+      await runtime.runNow(mustTask(runtime.db, input.id), authorityOf(caller));
       return one(input.id, caller);
     }),
     bind(scheduleActions.remove, async (input, caller) => {

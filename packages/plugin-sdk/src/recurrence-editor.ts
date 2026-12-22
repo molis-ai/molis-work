@@ -11,9 +11,9 @@ import { clockInstant, nextRecurrenceDates, recurrenceProblem, type RecurrenceDa
 import { renderInput, renderSelect } from "./ui/field.js";
 import { escapeHtml } from "./ui/html.js";
 import { icon } from "./ui/state-ring.js";
-import { activeUiIntlLocale, t } from "./ui/text.js";
+import { t } from "./ui/text.js";
 import { dateArg, listArg } from "./ui/text-lookup.js";
-import { recurrenceMonth, recurrenceNth, recurrenceTimingText, recurrenceWeekday } from "./ui/recurrence-text.js";
+import { recurrenceMonth, recurrenceNth, recurrenceTimingText, recurrenceWeekday, zoneName } from "./ui/recurrence-text.js";
 
 /** What the editor holds. `time` null: the thing has no clock time of its own (an all-day entry). `time_zone` null follows this computer. */
 export interface RecurrenceDraft { readonly rule: RecurrenceRule; readonly start: string; readonly time: string | null; readonly time_zone: string | null }
@@ -49,9 +49,6 @@ const ON = { date: "common.recurrence.day-date", last: "common.recurrence.day-la
 const END = { never: "common.recurrence.end-never", until: "common.recurrence.end-until", count: "common.recurrence.end-count" } as const;
 const NTHS = [1, 2, 3, 4, 5, -1] as const;
 const homeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
-/** A zone as people name it, "China Standard Time", in the interface language. */
-const zoneName = (zone: string): string =>
-  new Intl.DateTimeFormat(activeUiIntlLocale(), { timeZone: zone, timeZoneName: "longGeneric" }).formatToParts(new Date()).find(part => part.type === "timeZoneName")?.value ?? zone;
 
 /** Every part the form can show, filled from the start date where the rule leaves one out, so changing the unit begins on that day. */
 function fieldsOf({ rule, start, time, time_zone }: RecurrenceDraft): Fields {
@@ -113,10 +110,12 @@ function nextHtml(fields: Fields, rule: RecurrenceRule, usable: boolean): string
   }).join("")}</ol>`;
 }
 
-type Said = { state: "idle" | "reading" | "done" | "failed" } | { state: "unclear"; part: string | null };
+/** `untimed`: the sentence named a clock time this editor does not set. */
+type Said = { state: "idle" | "reading" | "done" | "untimed" | "failed" } | { state: "unclear"; part: string | null };
 function saidHtml(said: Said): string {
   if (said.state === "reading") return note("sparkles", t.text("common.recurrence.say-reading"));
   if (said.state === "done") return note("check", t.text("common.recurrence.say-done"));
+  if (said.state === "untimed") return note("check", t.text("common.recurrence.say-untimed"));
   if (said.state === "failed") return note("sparkles", t.text("common.recurrence.say-failed"));
   if (said.state === "unclear") return note("sparkles", said.part ? t.text("common.recurrence.say-unclear", { part: t.text("common.punctuation.quoted", { value: said.part }) }) : t.text("common.recurrence.say-unclear-whole"));
   return `<p class="mw-rec-hint">${t("common.recurrence.say-hint")}</p>`;
@@ -206,9 +205,9 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
     try { answer = await read(text, AbortSignal.any([signal, own.signal])); } catch { /* said below: the sentence stays in the box */ }
     if (signal.aborted || own.signal.aborted) return;
     if (answer?.rule) {
-      const clock = fields.time !== null && !timeElsewhere && answer.time && validClock(answer.time) ? answer.time : fields.time;
-      fields = fieldsOf({ rule: answer.rule, start: fields.start, time: clock, time_zone: fields.zone });
-      said = { state: "done" };
+      const timed = answer.time !== null && fields.time !== null && !timeElsewhere;
+      fields = fieldsOf({ rule: answer.rule, start: fields.start, time: timed ? answer.time : fields.time, time_zone: fields.zone });
+      said = { state: answer.time !== null && !timed ? "untimed" : "done" };
       onChange?.(draft());
     } else said = answer ? { state: "unclear", part: answer.unclear } : { state: "failed" };
     paint();
@@ -252,8 +251,4 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
       paint();
     },
   };
-}
-
-function validClock(time: string): boolean {
-  try { clockInstant("2024-01-01", time, "UTC"); return true; } catch { return false; }
 }

@@ -1,4 +1,5 @@
 import { RECURRENCE_VALUE, type RecurrenceRule, type RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
+import { localDate } from "../local-date.js";
 import { clockInstant, recurrenceProblem } from "../recurrence.js";
 import { activeUiIntlLocale, t } from "./text.js";
 import { dateArg, listArg } from "./text-lookup.js";
@@ -53,10 +54,21 @@ function recurrenceEndText(rule: RecurrenceRule): string {
   return rule.count === undefined ? "" : t.text("common.recurrence.count", { count: rule.count });
 }
 
-/** A rule with its clock time, if it has one, and its end, in one line: "Every Monday, 09:00, until June 30, 2027". */
-export function recurrenceTimingText({ rule, time }: { readonly rule: RecurrenceRule; readonly time?: string | null }): string {
-  const end = recurrenceEndText(rule), timed = time ? t.text("common.recurrence.with-time", { rule: recurrenceText(rule), time: dateArg(clockInstant("2024-01-01", time, null), "time") }) : recurrenceText(rule);
-  return end ? t.text("common.recurrence.with-end", { rule: timed, end }) : timed;
+/** A zone as people name it, "China Standard Time", in the interface language. */
+export const zoneName = (zone: string): string =>
+  new Intl.DateTimeFormat(activeUiIntlLocale(), { timeZone: zone, timeZoneName: "longGeneric" }).formatToParts(new Date()).find(part => part.type === "timeZoneName")?.value ?? zone;
+
+/**
+ * A rule with its clock time, if it has one, and its end, in one line: "Every Monday, 09:00, until June 30, 2027". The zone is said when it is
+ * a fixed one, and the start while it is still ahead: the same words must not stand for two different times.
+ */
+export function recurrenceTimingText({ rule, time, time_zone: zone, start }: { readonly rule: RecurrenceRule; readonly time?: string | null; readonly time_zone?: string | null; readonly start?: string }): string {
+  let said = recurrenceText(rule);
+  if (time) said = t.text("common.recurrence.with-time", { rule: said, time: dateArg(clockInstant("2024-01-01", time, null), "time") });
+  if (time && zone) said = t.text("common.recurrence.with-zone", { rule: said, zone: zoneName(zone) });
+  if (start !== undefined && start > localDate(new Date(), zone ?? undefined)) said = t.text("common.recurrence.with-start", { rule: said, date: dateArg(start, "date") });
+  const end = recurrenceEndText(rule);
+  return end ? t.text("common.recurrence.with-end", { rule: said, end }) : said;
 }
 
 /** An action's input as a confirmation shows it, when its schema says it is a repeat rule: in words. Null for any other value, and for a rule that cannot be used. */

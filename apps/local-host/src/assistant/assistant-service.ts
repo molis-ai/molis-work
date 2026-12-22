@@ -447,7 +447,7 @@ function wireAssistantCollaborators(
   });
   const scheduled = new AssistantScheduledWorks({ actorId, store, projectTitle: async id => ports.projectTitle?.(id),
     state: work => reads.stateSafely(work),
-    reply: async work => [...((await reads.assistantPart(work)).rounds[0]?.turns ?? [])].reverse().find(turn => turn.kind === "assistant" && turn.text?.trim())?.text,
+    round: async (work, run_id) => (await ports.host()).adapter(RUNTIME).read({ ...sessionRef(work), run_id }),
     start: (work, text, context, intent, caller) => hostStarted(() => dispatcher.dispatch(work, text, [], context, undefined, "host", undefined, caller.beforeStart, caller.assertBeforeStart, intent)) });
   return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtaskReports, reports, scheduled };
 }

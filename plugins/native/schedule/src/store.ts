@@ -21,11 +21,11 @@ export interface ScheduleOperation extends ScheduleTiming {
 /** Why a time did not work out: Schedule's own words, or a refusal every plugin may name. Another owner's reason is not kept: its words are not Schedule's to say. */
 export interface ScheduleProblem { readonly text_key: string; readonly text_args?: Readonly<Record<string, string | number>> }
 /**
- * What became of one time. `starting`: under way in this process. `opened`: a conversation of the Assistant's holds it, and how it stands is
+ * What became of one time. `starting`: under way in this process. `retry`: the person had an unknown one tried again, and it waits for that. `opened`: a conversation of the Assistant's holds it, and how it stands is
  * asked there. `unknown`: an operation that may or may not have taken effect; the person decides.
  */
 export interface ScheduleRun {
-  readonly timer_id: string; readonly due_at: string; readonly state: "starting" | "opened" | "succeeded" | "failed" | "unknown" | "skipped";
+  readonly timer_id: string; readonly due_at: string; readonly state: "starting" | "retry" | "opened" | "succeeded" | "failed" | "unknown" | "skipped";
   readonly work_id: string | null; readonly result: string | null; readonly problem: ScheduleProblem | null; readonly started_at: string; readonly finished_at: string | null;
 }
 
@@ -105,13 +105,22 @@ export function latestRuns(db: ScheduleReader, timerIds: readonly string[], limi
   return found;
 }
 export const unknownRuns = (db: ScheduleReader): ScheduleRun[] => db.all("SELECT * FROM schedule_runs WHERE state = 'unknown' ORDER BY due_at").map(runOf);
-export const startingRuns = (db: ScheduleReader): ScheduleRun[] => db.all("SELECT * FROM schedule_runs WHERE state = 'starting'").map(runOf);
+/** Runs that have not come to an end here: under way, cut off part way, or waiting to be tried again. */
+export const unfinishedRuns = (db: ScheduleReader): ScheduleRun[] => db.all("SELECT * FROM schedule_runs WHERE state IN ('starting', 'retry')").map(runOf);
+/** Puts an unknown run up to be tried again, from now on. */
+export function retryRun(db: ScheduleWriter, timerId: string, dueAt: string, now: string): void {
+  db.run("UPDATE schedule_runs SET state = 'retry', result = NULL, problem = NULL, started_at = ?, finished_at = NULL WHERE timer_id = ? AND due_at = ? AND state = 'unknown'", [now, timerId, dueAt]);
+}
+/** What was to be tried again no longer is: its outcome is as unknown as before. */
+export function dropRetries(db: ScheduleWriter, timerId: string): void {
+  db.run("UPDATE schedule_runs SET state = 'unknown' WHERE timer_id = ? AND state = 'retry'", [timerId]);
+}
 /** False when this time already has its run: one time is carried out once. */
 export function beginRun(db: ScheduleWriter, timerId: string, dueAt: string, now: string): boolean {
   return Number(db.run("INSERT OR IGNORE INTO schedule_runs (timer_id, due_at, state, started_at) VALUES (?, ?, 'starting', ?)", [timerId, dueAt, now]).changes) > 0;
 }
 export function endRun(db: ScheduleWriter, timerId: string, dueAt: string, end: { state: ScheduleRun["state"]; work_id?: string; result?: string; problem?: ScheduleProblem }, now: string): void {
-  const under = end.state === "starting" || end.state === "opened";
+  const under = end.state === "starting" || end.state === "retry" || end.state === "opened";
   db.run("UPDATE schedule_runs SET state = ?, work_id = ?, result = ?, problem = ?, finished_at = ? WHERE timer_id = ? AND due_at = ?",
     [end.state, end.work_id ?? null, end.result ?? null, end.problem ? JSON.stringify(end.problem) : null, under ? null : now, timerId, dueAt]);
 }

@@ -63,6 +63,7 @@ async function checkActions(b: Browser, page: Page, hints: string[]) {
 /** Goes to the model settings from `action`, comes back, and finds what was being written in `field` as it was. */
 async function settingsAndBack(b: Browser, page: Page, action: string, field: string) {
   const draft = "留在这一页的草稿";
+  await page.waitFor(`document.querySelector('${field}')`, 15_000);
   await page.evaluate(`(() => {
     const input = document.querySelector('${field}');
     input.value = ${JSON.stringify(draft)};

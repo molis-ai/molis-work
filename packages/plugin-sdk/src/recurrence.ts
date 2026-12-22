@@ -143,10 +143,9 @@ export function nextRecurrenceDates(rule: RecurrenceRule, start: string, from: s
 
 const readers = new Map<string, ReturnType<typeof zonedParts>>();
 /** Milliseconds the zone's clock is ahead of UTC at an instant. A zone's formatter is costly to make, so each is made once. */
-function offsetAt(at: number, zone: string | undefined): number {
-  const key = zone ?? "";
-  let read = readers.get(key);
-  if (!read) readers.set(key, read = zonedParts(zone, { seconds: true }));
+function offsetAt(at: number, zone: string): number {
+  let read = readers.get(zone);
+  if (!read) readers.set(zone, read = zonedParts(zone, { seconds: true }));
   const part = read(at);
   return Date.UTC(Number(part.year), Number(part.month) - 1, Number(part.day), Number(part.hour), Number(part.minute), Number(part.second)) - Math.floor(at / 1000) * 1000;
 }
@@ -158,7 +157,9 @@ function offsetAt(at: number, zone: string | undefined): number {
 export function clockInstant(date: string, time: string, zone: string | null): string {
   const clock = /^([01]\d|2[0-3]):([0-5]\d)$/u.exec(time);
   if (!clock) throw new RangeError(`"${time}" is not a clock time`);
-  const wall = mustDate(date) * DAY_MS + (Number(clock[1]) * 60 + Number(clock[2])) * 60_000, name = zone ?? undefined;
+  const wall = mustDate(date) * DAY_MS + (Number(clock[1]) * 60 + Number(clock[2])) * 60_000;
+  // The computer's own zone is asked each time: the computer may have moved since.
+  const name = zone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
   // The offsets in force on either side of a change close to this time; away from one they are the same.
   const before = wall - offsetAt(wall - DAY_MS, name), after = wall - offsetAt(wall + DAY_MS, name);
   const real = [before, after].filter(at => at + offsetAt(at, name) === wall);

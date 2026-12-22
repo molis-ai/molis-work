@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { PluginOwnerFilesReader, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { SHELF_TEXT_MAX_CHARACTERS } from "./action-schema.js";
 import type { ShelfExecutionControl, ShelfItemRecord, ShelfMaterialPorts } from "./contract.js";
-import { readShelfCopy, shelfErrors } from "./errors.js";
+import { shelfErrors } from "./errors.js";
 
 /** The shelf's one id maker (items, jobs, clipboard entries, shortcuts): a kind prefix, the time and crypto-random bytes. */
 export const newId = (prefix: string): string => `${prefix}_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;

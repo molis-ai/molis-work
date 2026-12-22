@@ -1,7 +1,7 @@
 import "./fixtures/host-text-tools.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
@@ -30,12 +30,12 @@ test("automatic recipes require a configured model; local extraction works witho
   assert.equal((await store.runJob({ recipe: "extract_text", item_id: sample.item_id })).job.runtime, "pdfkit");
 }));
 
-test("every AI recipe preserves source identity, uses frozen copies, and stores the complete execution receipt", async () => fixture(async home => {
+test("every AI recipe preserves source identity, reads the shelf's own copies, and stores the complete execution receipt", async () => fixture(async home => {
   const ai = shelfTestAi(async (input, control) => {
     await control.beforeEffect?.();
-    // The model reads the frozen copy through Shelf's own files; on disk that copy is read-only.
+    // The model port reads the shelf's own copy through Shelf's files; there is no second one.
     const copy = input.sources[0]!.relative_path;
-    assert.equal(statSync(join(home, "plugin-files", "system.shelf", copy)).mode & 0o222, 0);
+    assert.equal(copy, one.relative_path);
     assert.match(Buffer.from(input.files.read(copy)!).toString("utf8"), /12 万元/);
     return { text: input.recipe === "extract_structure" && input.option_id === "json" ? '{"amount":120000}' : "# 摘要\n\n总价 12 万元。", execution: shelfTestReceipt };
   });
@@ -53,6 +53,7 @@ test("every AI recipe preserves source identity, uses frozen copies, and stores 
     for (const choice of recipe.choices) {
       const out = await store.runJob({ recipe: recipe.recipe, item_ids: recipe.recipe === "combine" ? [one.item_id, two.item_id] : [one.item_id], option_id: choice.id });
       assert.equal(out.job.status, "succeeded"); assert.equal(out.job.runtime, "prologue");
+      assert.deepEqual(store.readFile(one.item_id).bytes, original, "a run leaves the copy it read as it was");
       assert.equal(out.origin_hash, hash); assert.deepEqual(readFileSync(origin), original);
       assert.deepEqual(out.job.execution, shelfTestReceipt);
       assert.equal(out.job.option_id, choice.id);

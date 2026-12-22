@@ -14,35 +14,47 @@ export function isPathWithin(root: string, candidate: string): boolean {
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
+function assertNotDanglingSymlink(path: string): void {
+  let stat;
+  try {
+    stat = lstatSync(path, { throwIfNoEntry: false });
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    if (code === "ENOENT" || code === "ENOTDIR") return;
+    throw error;
+  }
+  if (stat?.isSymbolicLink()) {
+    throw new ActionError("actions.forbidden", "Path contains a dangling symbolic link", {
+      kind: "forbidden",
+      text_key: "common.error.forbidden",
+    });
+  }
+}
+
 /**
  * Resolves `targetPath` through its deepest existing ancestor using `realpathSync.native` so symlinked
  * aliases (e.g. `/var` vs `/private/var`) canonicalize identically even before the target exists.
- * Fails closed on NUL bytes and rethrows non-`ENOENT`/non-`ENOTDIR` errors such as `ELOOP` or `EACCES`.
+ * Fails closed on NUL bytes, dangling symlinks, and non-`ENOENT`/non-`ENOTDIR` errors such as `ELOOP` or `EACCES`.
  */
 export function canonicalHomePath(targetPath: string): string {
   if (!targetPath || targetPath.includes("\0")) {
     throw new ActionError("actions.forbidden", "Invalid path", { kind: "forbidden", text_key: "common.error.forbidden" });
   }
   const resolved = resolve(targetPath);
-  try {
-    return realpathSync.native(resolved);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException | null)?.code;
-    if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
-  }
   const missing: string[] = [];
   let current = resolved;
   while (true) {
-    const parent = dirname(current);
-    if (parent === current) return resolved;
-    missing.unshift(current.slice(parent.endsWith(sep) ? parent.length : parent.length + sep.length));
-    current = parent;
     try {
       const ancestor = realpathSync.native(current);
-      return resolve(ancestor, join(...missing));
+      return missing.length === 0 ? ancestor : resolve(ancestor, join(...missing));
     } catch (error) {
       const code = (error as NodeJS.ErrnoException | null)?.code;
       if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+      assertNotDanglingSymlink(current);
+      const parent = dirname(current);
+      if (parent === current) return resolved;
+      missing.unshift(current.slice(parent.endsWith(sep) ? parent.length : parent.length + sep.length));
+      current = parent;
     }
   }
 }
@@ -66,7 +78,8 @@ export function homeKey(home: string): string {
 
 /**
  * The real location of a path through its deepest existing ancestor, for a write that must stay where it was given: a link inside the
- * root that points elsewhere resolves outside it. Only "not there yet" is passed over; any other failure is thrown, so the write is refused.
+ * root that points elsewhere resolves outside it. Only "not there yet" is passed over; a dangling symbolic link or any other failure is
+ * thrown, so the write is refused.
  */
 export function realPathThroughExisting(candidate: string): string {
   const absolute = resolve(candidate);
@@ -77,6 +90,7 @@ export function realPathThroughExisting(candidate: string): string {
       return join(realpathSync(at), ...rest.reverse());
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      assertNotDanglingSymlink(at);
       const parent = dirname(at);
       if (parent === at) return absolute;
       rest.push(basename(at));
@@ -88,7 +102,7 @@ export function realPathThroughExisting(candidate: string): string {
 /**
  * Whether `candidatePath` lies at or inside `rootPath` after resolving symlinks (`realpathSync.native`)
  * and normalizing relative segments. Fails closed on NUL bytes, broken permissions, symlink loops,
- * sibling prefix collisions (`/root-evil`), or escaping symlinks.
+ * dangling symlinks, sibling prefix collisions (`/root-evil`), or escaping symlinks.
  */
 export function isPathInsideRoot(rootPath: string, candidatePath: string): boolean {
   try { return isPathWithin(canonicalHomePath(rootPath), canonicalHomePath(candidatePath)); }

@@ -2,7 +2,7 @@ import { CATALOG_DIRECTORY, catalogTitleKey, mark, resolveCatalogSay, section, s
 import { colorSample, paletteIntro, studioLinks, studioOverview, STUDIO_STYLES } from "./catalog-studio.js";
 import { chapterIcons, stylePreview, topicNav, welcomeSteps, GALLERY_STYLES } from "./catalog-gallery.js";
 import { renderCatalogExamples, CATALOG_CLIENT_SCRIPT } from "./catalog-examples.js";
-import { escapeHtml, icon, renderButton, renderDirectoryRow, renderStatusMark, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { RECURRENCE_EDITOR_STYLES, escapeHtml, icon, renderButton, renderDirectoryRow, renderStatusMark, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CATALOG_PRIMITIVE_STYLES } from "./catalog-primitives.js";
 import { TASK_BOARD_STYLES, WORKSPACE_FRAME_STYLES, ICON_LIBRARY, SKILL_PACK_STYLES, BASELINE_SPEC, baselineToken, renderProjectMonogram, MW_ACTION_TONES, MW_CONTENT_MARKS, MW_CONTENT_SURFACES, MW_HUES, MW_STATUS_TONES, MW_SURFACES, MW_TYPE_TONES, type MwContentMarkId, type MwHueId, renderBarContext, renderBarStatus, renderBrief, renderBriefFocus, renderBriefRecent, renderBriefSection, renderBriefStatus, renderCaption, renderFileGroup, renderFileRow, renderProgressTrack, renderSteps, renderWordmark, CAPSULE_COMPOSER_STYLES, COMPOSER_STYLES, PRESENTATION_FORM_STYLES, DIFF_VIEW_STYLES, LIST_STAGE_STYLES, RESTING_STATE_STYLES, STAGE_DETAIL_BAR_STYLES, NOTICE_STYLES, CHART_STYLES, COMPOSITION_STYLES } from "@molis-ai/molis-work-design-system";
 import { renderStateRingCatalog, RING_STATE_KEY } from "./status-ring-catalog.js";
@@ -523,10 +523,11 @@ function platformFeedbackSection(say: CatalogSay): string {
         </footer>
       </form>
     </dialog>`)}
+    ${specimen(escapeHtml(say("workbench.catalog-board.ds.pfb-spec-repeat")), `<div style="width:min(360px,100%)" data-catalog-recurrence></div>`)}
   </div>`);
 }
 
-const CATALOG_EXTRA_STYLES = `
+const CATALOG_EXTRA_STYLES = `${RECURRENCE_EDITOR_STYLES}
   .mw-catalog { grid-template-columns: 200px minmax(0, 1fr); }
   .mw-catalog > .mw-catalog__chapter, .mw-catalog > .mw-catalog__overview { grid-column: 2; min-width: 0; max-width: 1040px; }
   .mw-catalog > .mw-catalog__chapter { scroll-margin-top: 24px; }

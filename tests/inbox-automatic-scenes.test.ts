@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { scriptRssNetwork } from "./fixtures/source-network.js";
 import { attentionEntryKey, attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { fireScheduleDue, openScheduleDatabase, scheduledOwnerPlugin } from "./fixtures/schedule-runtime.js";
+import { fireScheduleDue, scheduledOwnerPlugin } from "./fixtures/schedule-runtime.js";
 import { FEED_ACTION_PERMISSIONS, createFeedCaptureTrigger, feedCaptureScene, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
@@ -15,7 +15,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
-import { reminderActions, SCHEDULE_PLUGIN_ID, getScheduleReminder } from "@molis-ai/molis-work-plugin-schedule";
+import { scheduledOperationActions, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 import { INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID, inboxActions, inboxJudgmentTrigger, inboxNextScene, inboxSceneBindingId, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
 import { definePlugin, type PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
@@ -26,7 +26,7 @@ import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { withFunctionsService, type FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
 import { createWorkflowContentPorts } from "@molis-ai/molis-work-plugin-workflows";
-import { createLocalFeedApplication, createLocalFeedSourceService, createLocalFeedConnectorSync, createLocalFeedSourceScheduler, feedDatabaseOf, seedLocalFeedSourceAccount } from "./fixtures/feed-library.js";
+import { createLocalFeedApplication, createLocalFeedSourceService, createLocalFeedConnectorSync, feedDatabaseOf, pullLocalDueSource, seedLocalFeedSourceAccount } from "./fixtures/feed-library.js";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 import { projectPluginRuntime } from "./fixtures/plugin-installations.js";
 
@@ -194,11 +194,10 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     assert.equal(captureCalls, 1, "pulling the same item again does not repeat a judgment");
     publicSources.configureSchedule(publicSource.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
     now = new Date("2026-09-25T00:05:00Z");
-    const scheduler = createLocalFeedSourceScheduler(runtime.store.db, runtime.project_id, async () => {
+    assert.equal(await pullLocalDueSource(runtime.store.db, runtime.project_id, publicSource.source_id, async () => {
       throw Object.assign(new Error("fixture auth failure"), { code: "connector.needs_auth" });
-    }, () => now, feedOptions);
-    assert.equal((await scheduler.tick(now)).failed, 1);
-    assert.equal(localCalls, 5, "scheduler-created source faults also flush their scene event");
+    }, () => now, feedOptions), "failed");
+    assert.equal(localCalls, 5, "a source fault of a timed pull also flushes its scene event");
     const faults = publicSources.feed.listInboxEntries(runtime.project_id).filter(entry => entry.subject_type === "source_fault");
     assert.ok(faults.some(entry => history().some(record => record.subject.id === attentionEntryKey(entry))));
 
@@ -244,29 +243,25 @@ test("a plugin reminder gets the saved Inbox next step like every other arrival,
     await host.actionClient(reference).invoke(caller, inboxActions.writeJudgment, { function_key: "system_pick_inbox_next" });
     const runtime = await host.withProject(reference, runtime => runtime);
     const feed = createLocalFeedApplication(runtime.store.db);
-    const reminders = owner.actions(project.project_id);
+    const timed = owner.actions(project.project_id);
     const due = new Date(Date.now() + 60_000);
     const entryOf = (text: string) => {
       const item = feed.snapshot(runtime.project_id).feed_items.find(row => row.source_id === "plugin-notifications:" + SCHEDULE_PLUGIN_ID && row.summary === text)!;
       return feed.listInboxEntries(runtime.project_id).find(entry => entry.subject_id === item.item_id)!;
     };
 
-    await reminders.invoke(reminderActions.add, { at: due.toISOString(), text: "复习《学而》" });
+    await timed.invoke(scheduledOperationActions.add, { at: due.toISOString(), operation: "summarize", input: { text: "复习《学而》" }, inbox: true });
     await fireScheduleDue(home, project.project_id, new Date(due.getTime() + 1_000));
     const first = entryOf("复习《学而》");
     assert.equal(first.status, "open");
-    assert.equal(history().filter(record => record.subject.id === attentionEntryKey(first)).length, 1, "the reminder's Inbox entry got its next-step judgment");
+    assert.equal(history().filter(record => record.subject.id === attentionEntryKey(first)).length, 1, "the result's Inbox entry got its next-step judgment");
     assert.deepEqual(history().find(record => record.subject.id === attentionEntryKey(first))!.suggested_behavior_ids, ["inbox.done"]);
 
     failure = true;
     const secondDue = new Date(Date.now() + 120_000);
-    const second = await reminders.invoke(reminderActions.add, { at: secondDue.toISOString(), text: "复习《为政》" });
+    await timed.invoke(scheduledOperationActions.add, { at: secondDue.toISOString(), operation: "summarize", input: { text: "复习《为政》" }, inbox: true });
     await fireScheduleDue(home, project.project_id, new Date(secondDue.getTime() + 1_000));
-    assert.equal(entryOf("复习《为政》").status, "open", "a judgment failure does not take the reminder out of the Inbox");
-    const scheduleDb = openScheduleDatabase(home, project.project_id);
-    try {
-      assert.equal(getScheduleReminder(scheduleDb.db, second.reminderId), null, "the one-off reminder was consumed by its delivery");
-    } finally { scheduleDb.close(); }
+    assert.equal(entryOf("复习《为政》").status, "open", "a judgment failure does not take the result out of the Inbox");
     assert.ok(inputs.length >= 2, "the failing judgment was attempted");
   } finally {
     await host.close(); await rm(home, { recursive: true, force: true });

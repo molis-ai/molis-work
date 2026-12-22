@@ -1,5 +1,6 @@
-import { definePluginSyncErrors, isIsoTimestamp, mergeOwnFields, splitFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+import { assertJsonMatches, definePluginSyncErrors, isIsoTimestamp, isTimeZone, mergeOwnFields, recurrenceProblem, recurrenceTimingSchema, splitFields, sqlPlaceholders, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 
 const syncError = definePluginSyncErrors("schedule", {
@@ -7,11 +8,7 @@ const syncError = definePluginSyncErrors("schedule", {
   "schedule.error.sync_task_active": "schedule.error.sync-task-active",
 } as const);
 
-const TASK_COLUMNS = [
-  "task_id", "title", "instructions", "hour", "minute", "notify_important",
-  "enabled", "unread", "last_run_at", "last_error", "created_at", "updated_at",
-  "repeat", "run_at", "subject_kind", "subject_id",
-] as const;
+const TASK_COLUMNS = ["task_id", "title", "instructions", "run_at", "repeat", "subject_kind", "subject_id", "enabled", "created_at", "updated_at"] as const;
 type Row = Record<string, unknown>;
 
 function invalid(): never {
@@ -42,16 +39,22 @@ function str(value: unknown, max: number, nullable = false): boolean {
 function date(value: unknown, nullable = false): boolean {
   return nullable && value === null || isIsoTimestamp(value);
 }
+/** The stored text of a repeat rule another device sent: one this device could wait for. */
+function isTiming(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  let timing: unknown;
+  try { timing = JSON.parse(value); } catch { return false; }
+  assertJsonMatches(recurrenceTimingSchema as unknown as JsonSchema, timing, invalid);
+  const { rule, start, time, time_zone } = timing as RecurrenceTiming;
+  return recurrenceProblem(rule, start) === null && /^([01]\d|2[0-3]):[0-5]\d$/u.test(time) && (time_zone === null || isTimeZone(time_zone));
+}
 function validateTask(value: unknown, taskId: string): { task: Row; rest: Record<string, unknown> } {
   const { fields: row, rest } = requiredSplit(value, TASK_COLUMNS);
   if (row.task_id !== taskId || typeof row.title !== "string" || !row.title.trim()
     || typeof row.instructions !== "string" || !row.instructions.trim()
-    || !Number.isInteger(row.hour) || Number(row.hour) < 0 || Number(row.hour) > 23
-    || !Number.isInteger(row.minute) || Number(row.minute) < 0 || Number(row.minute) > 59
-    || !(["notify_important", "enabled", "unread"] as const).every(key => row[key] === 0 || row[key] === 1)
-    || !date(row.last_run_at, true) || !str(row.last_error, 10_000, true)
+    || row.enabled !== 0 && row.enabled !== 1
     || !date(row.created_at) || !date(row.updated_at)
-    || !(row.repeat === "daily" && row.run_at === null || row.repeat === "none" && date(row.run_at))
+    || !(row.repeat === null ? date(row.run_at) : row.run_at === null && isTiming(row.repeat))
     || !str(row.subject_kind, 100, true) || !str(row.subject_id, 400, true)
     || (row.subject_kind === null) !== (row.subject_id === null)) invalid();
   return { task: row, rest };
@@ -90,11 +93,10 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
     belongsToProject(key, target) { keyId(key); return projectId === target; },
     read(key) {
       const id = keyId(key);
-      const source = db.prepare("SELECT * FROM schedule_conversation_tasks WHERE task_id=?").get(id) as Row | undefined;
+      const source = db.prepare("SELECT * FROM schedule_tasks WHERE task_id=?").get(id) as Row | undefined;
       if (!source) return null;
       const task = Object.fromEntries(TASK_COLUMNS.map(column => [column, source[column]]));
       validateTask(task, id);
-      // The run transcript (`schedule_conversation_turns`) stays on this device: decision 84 R-02/M-03 deletes it in 125-4.
       const value = { format: 1, spaceId: context.spaceId, project: { id: projectId, title: context.project(projectId).title }, task };
       return value;
     },
@@ -110,23 +112,18 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
     },
     apply(key, value) {
       const id = keyId(key);
-      const current = db.prepare("SELECT enabled,job_id FROM schedule_conversation_tasks WHERE task_id=?").get(id) as Row | undefined;
-      if (current?.enabled === 1 && current.job_id) {
-        throw syncError("busy", "schedule.error.sync_task_active");
-      }
+      // A task this device is waiting for is never changed under it: the person turns it off here first.
+      if ((db.prepare("SELECT enabled FROM schedule_tasks WHERE task_id=?").get(id) as Row | undefined)?.enabled === 1) throw syncError("busy", "schedule.error.sync_task_active");
       if (value === null) {
-        if (typeof current?.job_id === "string" && current.job_id) db.prepare("DELETE FROM schedule_jobs WHERE job_id=?").run(current.job_id);
-        db.prepare("DELETE FROM schedule_conversation_turns WHERE task_id=?").run(id);
-        db.prepare("DELETE FROM schedule_conversation_tasks WHERE task_id=?").run(id);
+        db.prepare("DELETE FROM schedule_runs WHERE timer_id=?").run(id);
+        db.prepare("DELETE FROM schedule_tasks WHERE task_id=?").run(id);
         return;
       }
       const { task } = parseWire(value, id, context.spaceId, projectId);
-      if (typeof current?.job_id === "string" && current.job_id) db.prepare("DELETE FROM schedule_jobs WHERE job_id=?").run(current.job_id);
-      const columns = [...TASK_COLUMNS, "job_id"];
-      const values = [...TASK_COLUMNS.map(column => column === "enabled" ? 0 : task[column] as string|number|null), null];
-      db.prepare(`INSERT INTO schedule_conversation_tasks (${columns.join(",")}) VALUES (${sqlPlaceholders(columns.length)})
-        ON CONFLICT(task_id) DO UPDATE SET ${columns.filter(column => column !== "task_id").map(column => `${column}=excluded.${column}`).join(",")}`)
-        .run(...values);
+      // It arrives turned off: which computer carries it out is the person's to say, and two would do it twice.
+      db.prepare(`INSERT INTO schedule_tasks (${TASK_COLUMNS.join(",")}) VALUES (${sqlPlaceholders(TASK_COLUMNS.length)})
+        ON CONFLICT(task_id) DO UPDATE SET ${TASK_COLUMNS.filter(column => column !== "task_id").map(column => `${column}=excluded.${column}`).join(",")}`)
+        .run(...TASK_COLUMNS.map(column => column === "enabled" ? 0 : task[column] as string | null));
       context.authorize();
     },
   };
@@ -134,5 +131,5 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
 }
 
 export const scheduleTracking: PluginSyncCollectionDefinition["tracking"] = [
-   {table:"schedule_conversation_tasks",key:[{scope:'projectId'},{literal:"schedule_task"},{column:"task_id"}],updateAny:[{changed:[...TASK_COLUMNS]}]},
+   {table:"schedule_tasks",key:[{scope:'projectId'},{literal:"schedule_task"},{column:"task_id"}],updateAny:[{changed:[...TASK_COLUMNS]}]},
 ];

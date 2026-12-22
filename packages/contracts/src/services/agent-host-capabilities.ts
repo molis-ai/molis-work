@@ -17,7 +17,7 @@ import { MEMORY_SCENE_SCHEMA } from "./memory-parts.js";
 import { AGENT_STOP_CATEGORIES, type AgentConversationEnded, type AgentRunRef, type AgentRuntimeDescriptor, type AgentSessionLifecycleView, type AgentSessionRef, type AgentBackgroundTask, type AgentMessageAttachment, type AgentPeopleMessageAction, type AgentPeopleMessageInput, type AgentProjectConversation, type AgentProjectConversationOverlap, type AgentSessionMessage } from "./agent-host-runtime.js";
 import type { AgentSubagentCommand, AgentSubagentConversation, AgentSubagentRequestResult, AgentMcpServerInput, AgentMcpServerView, AgentCheckpoint, AgentRecoveryReport, AgentSubagentView } from "./agent-host-ports.js";
 import type { AgentReviewReceipt, AgentReviewRequest } from "./agent-host-reviews.js";
-import { AGENT_PICK_CHANGED_POLICIES, AGENT_PICKED_MATERIALS_MAX, type AgentCreateSessionInput, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentStartInput } from "./agent-host-start.js";
+import { AGENT_PICK_CHANGED_POLICIES, type AgentCreateSessionInput, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentStartInput } from "./agent-host-start.js";
 
 /** The parts of a session-message or background-command action's input (BL-364): a runtime, a session, a message or task id. */
 /** The class-restriction snapshot a Run carries (AgentMemoryClassPolicy): its own format and the class taxonomy it refers to. */
@@ -221,7 +221,7 @@ const ids = { type: "array", items: entryId } as const;
 const mcpRef = { server: entryId, configuration_version: { type: "integer", minimum: 0 }, server_label: string } as const;
 /** What a plugin starts a round with: no owner and no role, the Host adds both (§9.3②). */
 /** The person's picks for a round, by exact reference (`AgentPickedMaterial`). */
-const pickedMaterials = { type: "array", maxItems: AGENT_PICKED_MATERIALS_MAX, items: { type: "object", required: ["ref", "title"], properties: { ref: MATERIAL_REF_SCHEMA, title: string,
+const pickedMaterials = { type: "array", items: { type: "object", required: ["ref", "title"], properties: { ref: MATERIAL_REF_SCHEMA, title: string,
   changed: { enum: [...AGENT_PICK_CHANGED_POLICIES] } } } } as const;
 const startInput = { type: "object", required: ["session", "task", "role_id"], properties: {
   original_input: { type: "object", required: ["input_id", "text", "written_by", "occurred_at"], properties: {
@@ -508,7 +508,7 @@ export const agentHostCapabilities = {
     capability_id: "agent.materials.check", operation: "query",
     action: { title: "Check picked materials", description: "Read each picked material as the calling plugin, the first `inline` with their text and the rest by their head, and return the revision each was read at. Refuse with agent.material_unreadable, naming every one that cannot be read.", kind: "query", effect: "read", ...pluginOnly,
       input_schema: inputSchemaFor<AgentMaterialsCheckRequest>()({ type: "object", required: ["materials", "changed", "inline"], properties: {
-        materials: pickedMaterials, changed: { enum: [...AGENT_PICK_CHANGED_POLICIES] }, inline: { type: "integer", minimum: 0, maximum: AGENT_PICKED_MATERIALS_MAX } } }),
+        materials: pickedMaterials, changed: { enum: [...AGENT_PICK_CHANGED_POLICIES] }, inline: { type: "integer", minimum: 0 } } }),
       output_schema: { type: "object", required: ["materials"], properties: { materials: { type: "array", items: { type: "object", required: ["via", "ref", "read_revision"], properties: {
         via: { enum: ["materials.read", "knowledge.read"] }, ref: { type: "object" }, read_revision: { type: "string" } } } } } } },
   } as ActionDefinition<AgentMaterialsCheckRequest, AgentMaterialsCheckResult>,

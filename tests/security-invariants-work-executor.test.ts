@@ -101,7 +101,7 @@ test("S-51 a follow-up scheduled before its executor plugin is revoked, or the p
     await service.dispatcher.handover(sent.work.work_id, { to: { kind: "plugin", plugin_id: EXECUTOR_ID } });
     assert.ok(executor.handled.includes("session.open"), "the work's session is opened with the executor plugin");
     const ranOnce = async (label: string) => {
-      const standing = await service.followUps.save({ work_id: sent.work.work_id, text: label, at: new Date(Date.now() + 1200).toISOString(), repeat: "daily", label, time_zone: "UTC" });
+      const standing = await service.followUps.save({ work_id: sent.work.work_id, text: label, at: new Date(Date.now() + 1200).toISOString(), label, time_zone: "UTC" });
       return { standing, ran: () => until(() => service.followUps.list(sent.work.work_id).find(row => row.followup_id === standing.followup_id)?.last?.due_at === standing.next_at) };
     };
 

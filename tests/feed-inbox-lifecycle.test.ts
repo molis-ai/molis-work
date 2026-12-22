@@ -13,7 +13,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { FEED_ACTION_PERMISSIONS, feedManifest, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
-import { createLocalFeedApplication, createLocalFeedSourceScheduler, createLocalFeedSourceService, feedDatabaseOf } from "./fixtures/feed-library.js";
+import { createLocalFeedApplication, createLocalFeedSourceService, feedDatabaseOf, pullLocalDueSource } from "./fixtures/feed-library.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 type FeedApp = ReturnType<typeof createLocalFeedApplication>;
@@ -58,15 +58,15 @@ async function itemWithTwoActiveEntries(feed: FeedApp, externalId = "x1") {
 }
 
 // RAC-1212 BL-801: a failed pull that never committed still spends its slot and reports its own failure.
-test("a failed scheduled pull still moves the schedule on, so the source is not pulled again on every tick", async () => {
+test("a failed scheduled pull still moves the schedule on, so the source is not pulled again before its next time", async () => {
   await withProject("molis-work-feed-sched-fail-", async store => {
     let now = new Date("2026-08-30T09:00:00.000Z"), pulls = 0;
     const runtimeFactory = () => withMaterials(createTestSourcePull(), async () => { pulls++; throw Object.assign(new Error("down"), { code: "feed_unavailable" }); });
     const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now);
     const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
     service.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 15 });
-    // The same wiring as the feed.sources.tick action: the sync runs under the scheduler's own authority guard.
-    const scheduler = createLocalFeedSourceScheduler(store.db, DEMO_PROJECT_ID, async (candidate, key, authority) =>
+    // The same wiring as the feed.sources.wake action: the sync runs under the timed pull's own authority guard.
+    const pull = () => pullLocalDueSource(store.db, DEMO_PROJECT_ID, source.source_id, async (candidate, key, authority) =>
       await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now)
         .sync(candidate.source_id, { idempotencyKey: key, beforeEffect: authority.beforeEffect }), () => now);
     const nextPull = () => {
@@ -74,16 +74,15 @@ test("a failed scheduled pull still moves the schedule on, so the source is not 
       return schedule.mode === "interval" ? schedule.next_pull_at : null;
     };
     now = new Date("2026-08-30T09:15:00.000Z");
-    const first = await scheduler.tick(now);
-    assert.equal(first.failed, 1);
+    assert.equal(await pull(), "failed");
     assert.equal(nextPull(), "2026-08-30T09:30:00.000Z", "the failed slot is spent");
     for (const at of ["09:15:30", "09:16:00", "09:29:30"]) {
       now = new Date(`2026-08-30T${at}.000Z`);
-      assert.equal((await scheduler.tick(now)).due, 0);
+      assert.equal(await pull(), "skipped");
     }
     assert.equal(pulls, 1, "the provider is not called again before the next slot");
     now = new Date("2026-08-30T09:30:00.000Z");
-    assert.equal((await scheduler.tick(now)).failed, 1);
+    assert.equal(await pull(), "failed");
     assert.equal(pulls, 2);
     assert.equal(nextPull(), "2026-08-30T09:45:00.000Z");
   });
@@ -99,11 +98,11 @@ test("a person's edit during a failing scheduled pull still refuses the bookkeep
     const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now);
     const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
     service.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 15 });
-    const scheduler = createLocalFeedSourceScheduler(store.db, DEMO_PROJECT_ID, async (candidate, key, authority) =>
+    const pull = () => pullLocalDueSource(store.db, DEMO_PROJECT_ID, source.source_id, async (candidate, key, authority) =>
       await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now)
         .sync(candidate.source_id, { idempotencyKey: key, beforeEffect: authority.beforeEffect }), () => now);
     now = new Date("2026-08-30T09:15:00.000Z");
-    await assert.rejects(() => scheduler.tick(now), (error: { code?: string }) => error.code === "feed.source_changed");
+    await assert.rejects(pull, (error: { code?: string }) => error.code === "feed.source_changed");
     const schedule = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id).schedule;
     assert.equal(schedule.mode === "interval" ? schedule.next_pull_at : null, "2026-08-30T09:15:00.000Z", "the slot stays due for the new settings");
   });
@@ -357,7 +356,7 @@ test("RAC-1214 a scheduled pull that fails judging after it committed spends its
     const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now, feedOptions);
     const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
     service.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 15 });
-    const scheduler = createLocalFeedSourceScheduler(store.db, DEMO_PROJECT_ID, async (candidate, key, authority) =>
+    const pull = () => pullLocalDueSource(store.db, DEMO_PROJECT_ID, source.source_id, async (candidate, key, authority) =>
       await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now, feedOptions)
         .sync(candidate.source_id, { idempotencyKey: key, beforeEffect: authority.beforeEffect }), () => now);
     const nextPull = () => {
@@ -369,8 +368,7 @@ test("RAC-1214 a scheduled pull that fails judging after it committed spends its
       .map(entry => entry.entry_id);
     const faultsBefore = sourceFaults();
     now = new Date("2026-08-30T09:15:00.000Z");
-    const first = await scheduler.tick(now);
-    assert.equal(first.failed, 1, "the failure is a result of the tick, not a refusal of the whole tick");
+    assert.equal(await pull(), "failed", "the failure is a result of the pull, not a refusal");
     assert.deepEqual(sourceFaults(), faultsBefore, "a judgment failure is not an actionable source fault, so no inbox entry is raised");
     assert.equal(nextPull(), "2026-08-30T09:30:00.000Z", "the slot is spent");
     const runs = service.feed.snapshot(DEMO_PROJECT_ID).runs.filter(run => run.source_id === source.source_id);
@@ -379,7 +377,7 @@ test("RAC-1214 a scheduled pull that fails judging after it committed spends its
     // A person's edit during the pull is still a refusal, and still keeps the slot.
     renaming = source.source_id;
     now = new Date("2026-08-30T09:30:00.000Z");
-    await assert.rejects(() => scheduler.tick(now), (error: { code?: string }) => error.code === "feed.source_changed");
+    await assert.rejects(pull, (error: { code?: string }) => error.code === "feed.source_changed");
     assert.equal(nextPull(), "2026-08-30T09:30:00.000Z", "the slot stays due for the new settings");
   });
 });

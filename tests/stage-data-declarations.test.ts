@@ -13,8 +13,7 @@ import { join } from "node:path";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { stageOpeningView, stageDataAction, renderStagePage } from "@molis-ai/molis-work-app-workbench";
 import { goalParts, goalStagePath, readGoalsStage } from "./fixtures/goals-stage.js";
-import { scheduleFirstPaint } from "./fixtures/schedule-host.js";
-import { scheduleActions, scheduleManifest, type ScheduleListPage } from "@molis-ai/molis-work-plugin-schedule";
+import { scheduleActions, scheduleManifest, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -116,13 +115,13 @@ async function servedHome(t: TestContext, options: NonNullable<ConstructorParame
 async function schedulePage(response: Response) {
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");
-  const { page: { data } } = await response.json() as { page: { data: ScheduleListPage } };
-  return { titles: data.tasks.map(task => task.title).sort(), body: scheduleFirstPaint(data) };
+  const { page: { data } } = await response.json() as { page: { data: { items: ScheduleItem[] } } };
+  return { titles: data.items.map(item => item.title).sort(), body: JSON.stringify(data) };
 }
 
 test("RAC-2501 RAC-2502 RAC-2503 the page and its redraw take Schedule's stage from its own read; a plugin the project does not show, or one without a stage read, has no redraw", { timeout: 60_000 }, async t => {
   const { scheduled, bare, actions, base } = await servedHome(t);
-  await actions.invoke(scheduleActions.createTask, { title: "Morning digest", instructions: "Read the news", time: "08:00" });
+  await actions.invoke(scheduleActions.create, { title: "Morning digest", instructions: "Read the news", at: new Date(Date.now() + 86_400_000).toISOString() });
 
   // RAC-2501: loading the shell carries no task data. The first visible page reads it once.
   const page = await fetch(`${base(scheduled.project_id)}/`);
@@ -133,7 +132,7 @@ test("RAC-2501 RAC-2502 RAC-2503 the page and its redraw take Schedule's stage f
   assert.match(initial.body, /Morning digest/);
 
   // RAC-2502: the stage is drawn again in place, from a fresh read: a task made after the page shows up in the redraw.
-  await actions.invoke(scheduleActions.createTask, { title: "Evening review", instructions: "Close the day", time: "20:00" });
+  await actions.invoke(scheduleActions.create, { title: "Evening review", instructions: "Close the day", at: new Date(Date.now() + 86_400_000).toISOString() });
   const redraw = await fetch(`${base(scheduled.project_id)}/api/stage/${builtinPluginUuid("schedule")}`);
   const { titles, body: html } = await schedulePage(redraw);
   assert.deepEqual(titles, ["Evening review", "Morning digest"]);
@@ -148,7 +147,7 @@ test("RAC-2501 RAC-2502 RAC-2503 the page and its redraw take Schedule's stage f
   for (const path of [`/api/stage/${builtinPluginUuid("pages")}`, `/api/stage/${builtinPluginUuid("schedule")}/tasks`, "/api/stage/no-such-plugin"]) {
     const response = await fetch(base(scheduled.project_id) + path);
     assert.notEqual(response.status, 200, path);
-    assert.doesNotMatch(await response.text(), /data-schedule-workbench/, path);
+    assert.doesNotMatch(await response.text(), /Morning digest/, path);
   }
 });
 
@@ -157,7 +156,7 @@ test("RAC-2501 RAC-2502 RAC-2503 the page and its redraw take Schedule's stage f
 // execution refused. The unchanged default binder is checked in local-web-actions.
 test("RAC-2505 the page and redraw keep the person, owner references, read-only effects and current authority checks", { timeout: 60_000 }, async t => {
   const { host, scheduled, actions, base } = await servedHome(t);
-  await actions.invoke(scheduleActions.createTask, { title: "Morning digest", instructions: "Read the news", time: "08:00" });
+  await actions.invoke(scheduleActions.create, { title: "Morning digest", instructions: "Read the news", at: new Date(Date.now() + 86_400_000).toISOString() });
   const callers: ActionCallContext[] = [], actionClient = MolisWorkLocalHost.prototype.actionClient;
   t.mock.method(host, "actionClient", (reference: Parameters<typeof actionClient>[0]) => {
     const client = actionClient.call(host, reference);
@@ -170,7 +169,7 @@ test("RAC-2505 the page and redraw keep the person, owner references, read-only 
   assert.equal(shell.status, 200);
   await shell.body?.cancel();
   assert.equal(callers.length, 0, "no background stage read for a hidden page");
-  for (const path of [`/api/stage/${builtinPluginUuid("schedule")}`, `/api/stage/${builtinPluginUuid("schedule")}?page_size=52`]) {
+  for (const path of [`/api/stage/${builtinPluginUuid("schedule")}`, `/api/stage/${builtinPluginUuid("schedule")}?`]) {
     callers.length = 0;
     const response = await fetch(base(scheduled.project_id) + path);
     assert.equal(response.status, 200, path);
@@ -202,7 +201,7 @@ test("QEA-94 a Goal refresh reads its owner without rereading another shown plug
   // A Host fixture runs in every partition without being added to the project. A project offers a view's `creates` only for a plugin it
   // shows, and a fixture cannot be added to it, so the creation entry the Home fixture contributed is not asserted here any more (batch
   // 109-3); `project-page-shown-plugins` and `work-placement-plugins.e2e` cover a shown plugin's creation entry.
-  await actions.invoke(scheduleActions.createTask, { title: "Unrelated stage", instructions: "Keep the actual Schedule consumer", time: "08:00" });
+  await actions.invoke(scheduleActions.create, { title: "Unrelated stage", instructions: "Keep the actual Schedule consumer", at: new Date(Date.now() + 86_400_000).toISOString() });
   const calls: string[] = [], actionClient = host.actionClient.bind(host);
   t.mock.method(host, "actionClient", (reference: Parameters<typeof actionClient>[0]) => {
     const client = actionClient(reference);

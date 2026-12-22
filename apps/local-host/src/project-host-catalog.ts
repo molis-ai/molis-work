@@ -110,6 +110,12 @@ export class HostHomeCatalog {
     };
   }
 
+  /** The project's default folder, when the Assistant may read it now. */
+  assistantDefaultFolder(projectId: string): string | undefined {
+    const id = this.web?.access.read(current => current.projectDirectories(projectId).directories.find(folder => folder.default)?.workspace_id);
+    return id !== undefined && this.assistantFolders(projectId, id)[0]?.access ? id : undefined;
+  }
+
   /** The person can see their folder names. Only the selected project's live, UPS-readable roots are usable. */
   assistantFolders(projectId: string, selected?: string) {
     const catalog = this.web;

@@ -1,7 +1,7 @@
 import { feedbackFor, type GatewayFeedback } from "../gateway-prompts.js";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { listArg, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, recurrenceValueText, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isIrreversible, ActionError, type ServiceSelection, type COMMON_ACTION_FIELD_KEYS, actionFieldChoiceTextRef, actionFieldItemsSchema, actionFieldLabelSource, actionFieldOptions, actionFieldValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { reviewField, reviewText } from "../review-decisions.js";
@@ -59,7 +59,7 @@ function valueWords(value: unknown, declared?: unknown): ValuePresentation | und
 }
 
 const reviewValue = (key: string, value: unknown, declared?: unknown) =>
-  actionFieldValue(key, value, declared, tryUiText) || JSON.stringify(value) || "";
+  recurrenceValueText(declared, value) ?? (actionFieldValue(key, value, declared, tryUiText) || JSON.stringify(value) || "");
 
 const INPUT_KEYS = {
   title: "workbench.assistant-review.field.title",
@@ -122,7 +122,7 @@ export function inputFields(schema: Record<string, unknown>, input: unknown): Ag
   return Object.entries(input as Record<string, unknown>).flatMap(([key, value]) => {
     if (value === undefined || BOOKKEEPING_FIELDS.has(key)) return [];
     // One level of nesting reads field by field, as the person would name them.
-    if (value && typeof value === "object" && !Array.isArray(value) && (value as { type?: unknown }).type !== "doc") {
+    if (value && typeof value === "object" && !Array.isArray(value) && (value as { type?: unknown }).type !== "doc" && recurrenceValueText(properties[key], value) === null) {
       const children = Object.entries(value);
       if (children.length) return children.flatMap(([child, inner]) => inner === undefined || BOOKKEEPING_FIELDS.has(child)
         ? [] : [inputField(child, inner, properties[key]?.properties?.[child])]);

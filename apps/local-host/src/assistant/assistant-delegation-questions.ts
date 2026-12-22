@@ -1,11 +1,15 @@
 import { factualQuestion, questionInformation, verifiedAnswer } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { DelegationPorts } from "./assistant-delegation.js";
-import type { StoredWork } from "./assistant-store.js";
+import type { StoredRound, StoredWork } from "./assistant-store.js";
 import { assistantErrors, delegationError } from "./assistant-errors.js";
 import { RUNTIME, workPartition } from "./assistant-service-shared.js";
 
 const stale = () => assistantErrors.stale("Original assignment or question changed", { key: "workbench.assistant.error.question-changed" });
+/** What a round keeps to say this question was handed to it, beside the endings (`StoredRound.delivered_delegations`). */
+export const questionReceipt = (question: { readonly pending_id: string }) => "question:" + question.pending_id;
+/** Everything the work's rounds were handed. Only a receipt says so: a question can come between a round's start and its materials. */
+export const handedTo = (rounds: readonly StoredRound[]) => new Set(rounds.flatMap(round => round.delivered_delegations ?? []));
 export const unsupportedFact = () => delegationError("scope", "delegateFacts", "Use an exact fact from the assignment or ask the person for the missing information", { key: "common.error.forbidden" });
 
 /** Only retrieve a question from the run that is still waiting on this assignment. */
@@ -17,7 +21,7 @@ export async function delegatedQuestion(ports: DelegationPorts, host: AgentHost,
   const run = await host.adapter(RUNTIME).read(latest.ref);
   const pending = run.awaiting_input.find(question => factualQuestion(question, parent.session_id!));
   if (!pending?.information) return;
-  return { run, pending, information: questionInformation(pending), asked: pending.information.asked_at };
+  return { run, pending, information: questionInformation(pending) };
 }
 
 /** Data already entrusted to this part, and the original instruction.

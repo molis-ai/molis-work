@@ -15,7 +15,7 @@ import { requireSessionLetters } from "./runtime-choice.js";
 import type { CodingSessionRecord } from "./store.js";
 import { projectFolders } from "./route-entry.js";
 import type { PluginActionClient, PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { AGENT_PICKED_MATERIALS_MAX, agentHostCapabilities as agent, type AgentMessageAttachment, type AgentPeopleMessageAction, type AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, type AgentMessageAttachment, type AgentPeopleMessageAction, type AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingErrors, codingText } from "./words.js";
 
 /** Coding routes for sessions working together: delegating, answering a delegation, delivering and deciding on what was delivered. */
@@ -205,7 +205,6 @@ const ROUTES: RouteMaker[] = [
         try {
         const saved = savedMaterials(context, record.session_id);
         const included = saved.some(material => "ref" in material && JSON.stringify(material.ref) === JSON.stringify(delivered.ref));
-        if (!included && saved.length >= AGENT_PICKED_MATERIALS_MAX) throw codingErrors.invalid("Material limit reached", { key: "coding.server.materials-full", args: { max: AGENT_PICKED_MATERIALS_MAX } });
         await on(reply.message_id, "accept"); await on(reply.message_id, "complete");
         await on(letter.message_id, "complete", { event: "delivery-accepted", attachments: handed });
         await beforeWrite(); beforeWrite.assert_current();

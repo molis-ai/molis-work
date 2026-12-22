@@ -3,6 +3,7 @@ import type { AgentRunRef, AgentRunView, AgentSessionRef } from "../services/age
 import type { AgentPendingQuestion } from "../services/agent-interaction.js";
 import type { ArtifactContentInput, ArtifactMetadata, ArtifactReference, ArtifactVersionRecord, ProcessItemRecord, ProcessItemResult } from "../modules/artifacts.js";
 import type { BlobSource } from "./asset-ref.js";
+import type { DueRepeat } from "./recurrence.js";
 import type { Page, PageRequest } from "./refresh.js";
 import type { PersonSettingRecord } from "../services/person-settings.js";
 import { inputSchemaFor } from "./action-types-meta.js";
@@ -188,8 +189,16 @@ export interface PluginDueEntry {
 export interface PluginDueClient {
   /** Registers or moves one entry; the same key again moves it. */
   register(entry: PluginDueEntry): PluginDueEntry;
+  /**
+   * Registers or changes one entry that repeats. The platform puts it on its next time by itself after each wake and past each missed one, so
+   * a plugin neither re-registers it nor works out dates. Answers its next time, or `null` when the rule has none left (nothing is kept).
+   * The same rule or interval again changes nothing.
+   */
+  repeat(entryKey: string, timing: DueRepeat): PluginDueEntry | null;
   cancel(entryKey: string): boolean;
   list(page?: PageRequest): Page<PluginDueEntry>;
+  /** The times this instance's own entries missed in the last 30 days (the Host was off or asleep past the grace); none of them was run. Oldest first. */
+  missed(page?: PageRequest & { readonly entry_key?: string }): Page<PluginDueEntry>;
 }
 
 /** One entry handed to the plugin when it falls due. `late`: it was reached well after its time (the Host was off or asleep). `delivered_at`: the Host clock instant when delivery began (ISO 8601 UTC). */

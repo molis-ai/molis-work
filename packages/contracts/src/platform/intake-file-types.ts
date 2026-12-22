@@ -549,12 +549,14 @@ export type ActionIntake = PersonIntake | DeliveredIntake;
 /**
  * What a person hands over: the selected text, a file, or a 成果 version (「从这一版继续」).
  *
- * `file` (119-3): dropped on the desktop's edge wheel, one Item for each. The entry's `prepare` computes the whole input from it, as it
- * does from a passage (`FragmentOffersInput.fragment.file`), and the Item is made at once, so the action needs an `undo`.
+ * `file` (119-3): dropped on the desktop's edge wheel, one Item for each. Its `prepare`, a query like the entry's own (or that one),
+ * computes the whole input from the file (`FragmentOffersInput.fragment.file`). It is named here because reading a file can need a
+ * permission that reading a passage does not. The Item is made at once, so the action needs an `undo`.
  */
 export type PersonMaterial =
   | { readonly kind: "text" }
-  | { readonly kind: "file"; /** What letting go here does, in a few words: 「建一条待办，标题用文件名」. */ readonly hint: string; readonly hint_text?: TextRef }
+  | { readonly kind: "file"; /** What letting go here does, in a few words: 「建一条待办，标题用文件名」. */ readonly hint: string; readonly hint_text?: TextRef;
+      readonly prepare: Pick<ActionReference, "capability_id"> }
   | { readonly kind: "artifact"; readonly artifact_types: readonly { readonly artifact_type_id: string; readonly schema_version: number }[]; readonly file?: ArtifactFileDeclaration };
 
 /**

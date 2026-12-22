@@ -81,10 +81,10 @@ test("C-03 119-3 a file the Shelf keeps from plugins is not handed to one, by it
 });
 
 test("119-3 only an entry that takes files, is on and can be taken back is a place; anything else is refused before a file is read", async () => {
-  const file = { kind: "file", hint: "收下" };
+  const file = { kind: "file", hint: "收下", prepare: { capability_id: "x.offers" } };
   const view = (id: string, over: Record<string, unknown> = {}, action: Record<string, unknown> = {}): ActionView => ({
     capability_id: id, operation: "command", availability: { available: true }, provider: { kind: "plugin", provider_id: "third-party", title: "第三方" }, ...over,
-    action: { effect: "local_write", undo: { capability_id: "x.undo", input: {} }, intake: { intake_id: id, item_kind: "x", title: id, verb: "收下", describe: "x", examples: [], accepts: [file], prepare: { capability_id: "x.offers" } }, ...action },
+    action: { effect: "local_write", undo: { capability_id: "x.undo", input: {} }, intake: { intake_id: id, item_kind: "x", title: id, verb: "收下", describe: "x", examples: [], accepts: [file] }, ...action },
   }) as unknown as ActionView;
   const undo = { ...view("x.undo"), action: { effect: "local_write" } } as unknown as ActionView;
   const views = [view("takes"), view("words", {}, { intake: { ...view("x").action.intake, accepts: [{ kind: "text" }] } }), view("off", { availability: { available: false, code: "x", kind: "conflict", reason: "off" } }),

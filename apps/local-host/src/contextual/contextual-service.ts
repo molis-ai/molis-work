@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   ActionError, actionErrorFromAvailability, bindActionHandler, defineErrorCodes,
-  FRAGMENT_GRANULARITIES, FRAGMENT_OFFERS_INPUT_TYPE, FRAGMENT_ROLES, isDeliveredIntake, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE,
+  FRAGMENT_GRANULARITIES, FRAGMENT_OFFERS_INPUT_TYPE, FRAGMENT_ROLES, intakeMaterial, isDeliveredIntake, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE,
   type ActionAvailability, type ActionCallContext, type ActionClient, type ActionReference,
   type ActionSchema, type ActionSubject, type ActionView, type FragmentActionOffer, type FragmentOffersInput,
   type InferActionInput, type SubjectActionOffer, type SubjectOffersInput,
@@ -300,10 +300,10 @@ export function readEntry(body: Record<string, unknown>): { readonly capability_
     intake_id: readString(body.intake_id, "intake_id") };
 }
 
-/** What the entry's provider computes without a model: the offer of its own `prepare` query that is named like the entry. */
+/** What the entry's provider computes without a model, from a passage or from a file: the offer named like the entry, of the `prepare` query declared for that. */
 export async function offerFor(view: ActionView, views: readonly ActionView[], actions: ContextualDirectory, input: FragmentOffersInput): Promise<FragmentActionOffer | undefined> {
   const { intake } = view.action;
-  const reference = intake && !isDeliveredIntake(intake) ? intake.prepare : undefined;
+  const reference = intake && !isDeliveredIntake(intake) ? (input.fragment.file ? intakeMaterial(intake, "file")?.prepare : intake.prepare) : undefined;
   const query = reference && views.find(item => item.provider.provider_id === view.provider.provider_id && item.capability_id === reference.capability_id
     && item.operation === "query" && item.action.input_type === FRAGMENT_OFFERS_INPUT_TYPE && item.availability.available);
   if (!query) return undefined;

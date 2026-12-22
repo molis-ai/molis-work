@@ -135,7 +135,7 @@ interface GrantState {
 
 const keyOf = (scopeKey: string, subjectKey: string, capability: string) => `${scopeKey}\u0000${subjectKey}\u0000${capability}`;
 const conversationKey = (key: string, conversationId: string) => `${key}\u0000${conversationId}`;
-const keptOff = (capability: string) => capability.startsWith("local:") || capability.startsWith(capabilities.service("")) || capability.startsWith(capabilities.action(""));
+const keptOff = (capability: string) => capability === capabilities.workspaceAuto || capability === capabilities.agentNetwork || capability.startsWith("local:") || capability.startsWith(capabilities.service("")) || capability.startsWith(capabilities.action(""));
 /** Durable revocation/tombstone state (`S-work-delegations`, `S-77`): direct `revoke()` transitions `allow` in-place to `deny` and never hard-deletes a `deny`. */
 const preserveDeny = (capability: string) => capability.startsWith("delegation:") || capability.startsWith("plugin:consent:");
 const forbidden = (floor: string, message: string, text_key: string) => new ActionError("actions.forbidden", message, { text_key, details: { floor } });
@@ -561,13 +561,9 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     ensureLoaded(state);
     return evaluatePermission(request, options.host, lookup);
   };
-  const setSpaceGrant = (partitionId: string, capability: string, effect: "allow" | "deny" | undefined, pending?: Promise<void>[]) => {
+  const setSpaceGrant = (partitionId: string, capability: string, effect: "allow" | "deny", pending?: Promise<void>[]) => {
     const scope: PermissionScope = { kind: "partition", partitionId }, subjectKey = spaceSubjectKey(partitionId);
-    writeGrants(state, db => {
-      if (effect) { storeRow(state, db, { scope, subjectKey, capability, origin: "action_as_grant", source: "ui_toggle" }, effect); return; }
-      const slot = state.index.get(keyOf(permissionScopeKey(scope), subjectKey, capability));
-      if (slot?.allow) removeRow(state, db, slot.allow);
-    }, pending);
+    writeGrants(state, db => { storeRow(state, db, { scope, subjectKey, capability, origin: "action_as_grant", source: "ui_toggle" }, effect); }, pending);
   };
   const patchToggleSync = (caller: PermissionCaller, input: Parameters<UnifiedPermissionService["patchToggle"]>[1], pending?: Promise<void>[]) => {
     requirePerson(caller);
@@ -612,7 +608,15 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     },
     setProjectTrustTier: async (caller, partitionId, tier) => {
       requirePerson(caller);
-      await confirmWithdrawal(pending => setSpaceGrant(partitionId, capabilities.workspaceAuto, tier === "workspace-auto" ? "allow" : undefined, pending));
+      await confirmWithdrawal(pending => setSpaceGrant(partitionId, capabilities.workspaceAuto, tier === "workspace-auto" ? "allow" : "deny", pending));
+    },
+    setAgentNetwork: async (caller, partitionId, open) => {
+      requirePerson(caller);
+      await confirmWithdrawal(pending => setSpaceGrant(partitionId, capabilities.agentNetwork, open ? "allow" : "deny", pending));
+    },
+    agentNetworkOpen: (partitionId) => {
+      ensureLoaded(state);
+      return !lookup.find(permissionScopeKey({ kind: "partition", partitionId }), spaceSubjectKey(partitionId), capabilities.agentNetwork).deny;
     },
     patchToggleSync,
     revokeSync,

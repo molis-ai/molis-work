@@ -44,7 +44,7 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
   // The model Coding lists comes from the Home's provider catalog through `services.model` (PG-047), as it does in the Host.
   await seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }], undefined, withCatalog);
   seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file), sessions = codingSessions(home, DEMO_PROJECT_ID), reviews = new AgentReviewQueue({ permissions: testPermissionService() });
+  const store = new LocalProjectDatabase(file), sessions = codingSessions(home, DEMO_PROJECT_ID), reviews = new AgentReviewQueue({ permissions: testPermissionService({ cautious: [DEMO_PROJECT_ID] }) });
   // Coding keeps its sessions in its own library in the project's partition (`databases.partition`), so it starts as the per-partition
   // assembly starts it: with the Home's install table and the scope of its one partition.
   const installs = openHomePluginStore(home), partitionScope = partitionPluginScope(home, DEMO_PROJECT_ID, codingManifest.plugin_uuid, installIdentity(codingManifest));

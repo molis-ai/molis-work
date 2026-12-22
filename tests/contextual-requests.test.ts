@@ -12,7 +12,7 @@ import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 test("a project selection asks about the current activity, and only an explicit draft asks a writing model", { timeout: 90_000 }, async t => {
-  const judgments: { state: string; instructions: string; choice: string }[] = [];
+  const judgments: { state: string; instructions: string; choice: string; place: boolean }[] = [];
   const drafts: { system: string; data: string }[] = [];
   const endpoint = await loopbackModel(t, (_url, request) => {
     const { state, questions, system, messages, tools } = JSON.parse(request.body);
@@ -20,7 +20,7 @@ test("a project selection asks about the current activity, and only an explicit 
       const { instructions, criteria } = questions.next;
       const choice = Object.keys(criteria)[0];
       assert.ok(choice);
-      judgments.push({ state, instructions, choice });
+      judgments.push({ state, instructions, choice, place: Boolean(questions.place) });
       return Response.json({ answers: { next: { choice, probabilities: { [choice]: 1 }, confidence: 1 }, surface: { choice: "none" } } });
     }
     assert.deepEqual(tools.map((tool: { name: string }) => tool.name), ["submit_answer"]);
@@ -56,7 +56,7 @@ test("a project selection asks about the current activity, and only an explicit 
     assert.equal(judged.plan.basis, "judgment", hint);
     await call();
     assert.equal(judgments.length, i + 1, "a repeated selection uses the cached result");
-    const { state, instructions, choice } = judgments[i]!;
+    const { state, instructions, choice, place } = judgments[i]!;
     assert.ok(judged.plan.candidates.some(item => item.key === choice && item.available));
     assert.deepEqual(parseFencedMaterials<{ selection: Array<{ text: string }> }>(state).selection.map(item => item.text), targets.map(item => item.text));
     for (const target of targets) assert.ok(!instructions.includes(target.text));
@@ -67,6 +67,8 @@ test("a project selection asks about the current activity, and only an explicit 
       assert.ok(instructions.includes(register.inForce("system:contextual", `contextual.${id}`).body));
       assert.equal(usages(id)[0]?.call_id, callId);
     }
+    // Where the words fit is asked of a passage, not of one word, and its prompt counts as used only then.
+    assert.deepEqual([place, usages("place").some(use => use.call_id === callId)], [!word, !word], hint);
     for (const id of hints.filter(name => name !== hint)) {
       assert.ok(!instructions.includes(register.inForce("system:contextual", `contextual.${id}`).body));
       assert.ok(!usages(id).some(use => use.call_id === callId));

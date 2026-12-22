@@ -19,6 +19,9 @@ export function sessionMark(tool: { readonly display_name: string; readonly sess
   return mark ? `<svg class="sessions-mark" aria-hidden="true" data-mark="${glyph}" viewBox="0 0 24 24">${mark}</svg>` : icon("book");
 }
 
+/** What the page calls a session: one line, though a tool that names one after its first message hands over the whole message. */
+export const sessionName = (row: Pick<ExternalSessionRow, "title" | "tool">): string => row.title?.trim().split(/\r?\n/u, 1)[0]!.trim() || row.tool.display_name;
+
 function day(iso: string): string {
   const date = new Date(iso), now = new Date();
   if (date.toDateString() === now.toDateString()) return uiText.text("workbench.sessions.today");
@@ -28,11 +31,10 @@ function day(iso: string): string {
 
 export function renderSessionRows(rows: readonly ExternalSessionRow[], selected: string | null, all: boolean, query: string): string {
   const counts = new Map<string,number>();
-  const name = (row: ExternalSessionRow) => row.title?.trim() || row.tool.display_name;
-  for (const row of rows) counts.set(name(row), (counts.get(name(row)) ?? 0) + 1);
+  for (const row of rows) counts.set(sessionName(row), (counts.get(sessionName(row)) ?? 0) + 1);
   let group: string | undefined;
   return rows.map(row => {
-    const title = name(row), date = day(row.last_activity_at);
+    const title = sessionName(row), date = day(row.last_activity_at);
     const heading = group === date ? "" : `<h2 class="sessions-day">${esc(date)}</h2>`;
     group = date;
     const project = all && ("project" in row.attribution ? row.attribution.project.display_name : uiText.text("workbench.sessions.view-unfiled"));

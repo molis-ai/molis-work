@@ -63,7 +63,6 @@ export const ACTION_TEXT = {
   "pages.generations.get": ["pages.cap.generations-get.title", "pages.cap.generations-get.description"],
   "pages.generate": ["pages.cap.generate.title", "pages.cap.generate.description"],
   "pages.ai": ["pages.cap.ai.title", "pages.cap.ai.description"],
-  "pages.promote": ["pages.cap.promote.title", "pages.cap.promote.description"],
   "pages.extract": ["pages.cap.extract.title", "pages.cap.extract.description"],
   "pages.onboarding.documents": ["pages.cap.onboarding-documents.title", "pages.cap.onboarding-documents.description"],
   "pages.content.list": ["pages.cap.content-list.title", "pages.cap.content-list.description"],
@@ -167,7 +166,7 @@ export const pagesManifest: PluginManifest = {
     { route_id: "pages.folders.update", method: "POST", path: "/pages/folders/:id", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.folders.delete", method: "POST", path: "/pages/folders/:id/delete", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.ai", method: "POST", path: "/pages/:id/ai", max_body_bytes: PAGES_BODY_BYTES },
-    { route_id: "pages.promote", method: "POST", path: "/pages/:id/promote", max_body_bytes: PAGES_BODY_BYTES },
+    { route_id: "pages.pin", method: "POST", path: "/pages/:id/pin", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.extract", method: "POST", path: "/pages/:id/extract", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.templates.save", method: "POST", path: "/pages/:id/template", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.versions.diff", method: "GET", path: "/pages/:id/versions/diff" },
@@ -195,7 +194,7 @@ export const pagesManifest: PluginManifest = {
     // Pages also continues from imported files it can read (artifact-positioning A3, A4b): its continue action's intake names them.
     consumes: [...IMPORTED_DOCUMENT_READ_TYPES],
   },
-  // What a published document says is its title and body alone: its folder and Goal are left out when it is fixed (`promote.ts`).
+  // What a published document says is its title and body alone: its folder and Goal are left out when it is fixed (`fixedPagesContent`).
   push: { kinds: [{ kind: PAGES_SUBJECT_KIND, pin_action: "pages.artifacts.pin", preview_action: "pages.artifacts.preview", continue_action: "pages.artifacts.continue" }] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "pages" },
     help: {

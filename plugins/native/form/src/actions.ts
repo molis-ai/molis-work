@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
-import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -21,6 +20,7 @@ import {
   defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext,
   type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability,
+  type ArtifactPinInput, type ArtifactPinResult,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PLUGIN_ID, formContent, type FormQuestionInput, type FormQuestionType, type FormRecord, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
 import { formMarkdown } from "./content-actions.js";
@@ -236,11 +236,11 @@ const tableStatus = object({ link: { anyOf: [{ type: "null" }, object({ ...table
   tables: array(object({ ...tableFields, provider_title: text })), stations: array(object({ station: id, provider_id: id, title: text })) });
 const recordChange = { invalidates: indexedTopics, result_subject: { id: "form.id", revision: "form.version" } };
 const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "invalidates" | "result_subject">>> = {
-  create: recordChange, "questions.add": recordChange, promote: afterWrite,
+  create: recordChange, "questions.add": recordChange,
   update: afterWrite, delete: afterWrite, publish: afterWrite, close: afterWrite, "questions.draft": afterWrite, submit: afterWrite, "answers.import": afterWrite, "table.link": afterWrite, "table.new": afterWrite, "table.fill": afterWrite,
 };
 /** These wait for a model or another plugin after saving, so they do not hold up the project's other work. */
-const WAITS_FOR_OTHERS: ReadonlySet<string> = new Set(["questions.draft", "promote", "submit", "answers.import", "table.link", "table.new", "table.fill"]);
+const WAITS_FOR_OTHERS: ReadonlySet<string> = new Set(["questions.draft", "submit", "answers.import", "table.link", "table.new", "table.fill"]);
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) =>
   createActionDefinition<InferActionInput<S>, O>(`form.${name}`, operation, { title, description, ...commandRefresh[name], ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["form"], input_schema: input, output_schema: output, permissions, ...(WAITS_FOR_OTHERS.has(name) ? { scheduling: "concurrent" as const } : {}) });
 const artifactPin = defineArtifactPinAction("form.artifacts.pin", "form", "问卷", [...write, "artifact:write"]);
@@ -250,7 +250,7 @@ const subjectReaderBase = defineSubjectContextAction("form.subject.read", "form"
 export const formActions = {
   /** A pinned version as the 成果库 and side panel show it (artifact-positioning A4). */
   artifactPreview: defineArtifactPreviewAction("form.artifacts.preview", "问卷", read),
-  /** Pins the current revision on the spot, for a Goal handing it in (A5); the same publication as `promote`. */
+  /** Pins the current revision on the spot: the page's own save, a Goal handing it in (A5), an agent or an outside client. */
   artifactPin: { ...artifactPin, action: { ...artifactPin.action, ...afterWrite, scheduling: "concurrent" as const } },
   /** Whether a pinned version still matches the form object it came from (A4b, 「原文已改」); compares content, not revisions. */
   artifactCompare: defineArtifactCompareAction("form.artifacts.compare", "问卷", read),
@@ -271,7 +271,6 @@ export const formActions = {
   results: define<Page<FormSubmissionRecord> & { analysis: ResultAnalysis }>()("results", "读取答卷", "Read a page of responses with question snapshots and a total count. The first page includes per-question statistics across all responses. Pass next_cursor as cursor to continue.", "query",
     object({ id, ...pageFields }, ["id"]), object({ items: array(submission), ...pageResult, analysis: object({ form_id: id, submission_count: count,
       statistics: object({ sources: array(object({ source: text, count })), answers: array(object({ question_id: id, type: questionFields.type, title: text, value: text, count })) }) }, ["form_id", "submission_count"]) })),
-  promote: define<{ form: FormRecord; artifact: ArtifactReference; ordinal: number; recovered: boolean }>()("promote", "问卷存为成果", "Save the form's design as a fixed version without responses. Reuse the latest unwithdrawn fixed version if its content matches. Return artifact.version_uuid and the display ordinal. The original stays editable.", "local_write", object(identity, ["id"]), object({ form: record, artifact: ARTIFACT_REFERENCE_SCHEMA, ordinal: version, recovered: { type: "boolean" } }), [...write, "artifact:write"]),
   close: define<{ form: FormRecord }>()("close", "停止收集答卷", "Stop collecting responses and keep existing ones. The local user can still test the form or import files. Collection can resume later.", "local_write", object(identity, ["id"]), changed),
   importAnswers: define<{ imported: number; skipped: number; rejected: { name: string; reason: string }[] }>()("answers.import", "导入答卷文件",
     "Import response files from exported fill pages. Count duplicates once, report invalid or unrelated files and record file as the source. Outside collection, only the local user can import files. Other callers receive form.closed without writes.", "local_write",
@@ -323,7 +322,7 @@ const formSearchContent = (form: FormRecord): string =>
 export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerBinding[] {
   const { read, write, fixed } = ports;
   const kept = fixed && ((uuid: string) => fixed.readJson(uuid, FORM_ARTIFACT_TYPE_ID));
-  const promote = async (targetId: string, caller: ActionExecutionContext) => {
+  const pin = async ({ subject_id: targetId }: ArtifactPinInput, caller: ActionExecutionContext): Promise<ArtifactPinResult> => {
     callerProject(caller);
     if (!fixed) throw formErrors.unavailable("Cannot pin a form without the fixed version service", { key: "form.error.fixed-unavailable" });
     await caller.beforeEffect();
@@ -332,7 +331,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       artifact_type_id: FORM_ARTIFACT_TYPE_ID, schema_version: FORM_ARTIFACT_SCHEMA_VERSION,
       title: form.title, content: { json: formContent(form) } });
     if (created) notify(ports, caller, targetId, ["self"]);
-    return { form, artifact: { version_uuid: fixedVersion.version_uuid }, ordinal: fixedVersion.ordinal, recovered: !created };
+    return { artifact: { version_uuid: fixedVersion.version_uuid }, ordinal: fixedVersion.ordinal, recovered: !created };
   };
   const changedWrite = notifyingWrite(ports), answerWrite = notifyingWrite(ports, ["self"]);
   const publishable = () => fixed ? { available: true as const } : { available: false as const, code: "form.unavailable", kind: "conflict" as const,
@@ -415,8 +414,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     }),
     bindActionHandler(formActions.placementRemove, (input, caller) => changedWrite(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
     bindActionHandler(formActions.results, input => read(store => readSubmissionPage(store, input.id, input))),
-    bindActionHandler(formActions.promote, (input, caller) => promote(input.id, caller), { availability: publishable }),
-    bindActionHandler(formActions.artifactPin, async (input, caller) => { const { artifact, recovered } = await promote(input.subject_id, caller); return { artifact, recovered }; }, { availability: publishable }),
+    bindActionHandler(formActions.artifactPin, pin, { availability: publishable }),
     bindArtifactContinue(formActions.artifactContinue, [FORM_ARTIFACT_TYPE_ID], (artifact, caller, value, requestId) => {
       if (!isFixedArtifact(artifact)) throw formErrors.invalid("Continuing a form requires a fixed version", { key: "form.error.fixed-required" });
       const content = readFixedForm(value);

@@ -232,6 +232,7 @@ test("P2-10 & G-06: conversation continue forwards acknowledgeUnknown, modelRece
   ]);
   const received: Array<Record<string, unknown>> = [];
   const port = conversationPort({
+    network: { setConversation: async () => {} } as never,
     runtime: {
       sessions: { open: async () => ({ state: "active" }) },
       effects: { inspectDispatch: async () => ({ fingerprint: "raw-fp" }) },

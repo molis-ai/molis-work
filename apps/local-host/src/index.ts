@@ -276,6 +276,7 @@ export { QUESTION_CARD_TYPES, hostReferenceKinds, pluginReferenceKinds, projectR
 export { referenceKindsPort } from "./agent-question-surfaces.js";
 export { agentReviewActions, agentReviewProvider, handleAgentReviewHttp, handleUnscopedAgentReviews, type AgentReviewHttpPorts } from "./agent-review-http.js";
 export { commandTierActions, type CommandTierState } from "./board-permission.js";
+export { agentNetworkActions } from "./agent-network.js";
 export { captureRuntimeStageOwner, readRuntimeStageData, renderPartitionPluginStages } from "./project-plugin-stages.js";
 export { rereadSurfaceFallback } from "./surface-home-display.js";
 export { handleProjectPluginHttp, type ProjectPluginHttpPorts } from "./project-plugin-http.js";

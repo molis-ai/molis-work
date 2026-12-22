@@ -222,6 +222,8 @@ export interface ContextualJudgment {
   readonly next: Readonly<Record<string, number>>;
   /** Per declared intent. Derived from `next` by each candidate's intent unless the model answered it directly. */
   readonly intent: Readonly<Record<string, number>>;
+  /** The creation entry these words fit best, when several could take them and the model named one. It is offered, never emphasised. */
+  readonly place?: string;
   readonly surface: AssistantForm;
   /** Probability of the chosen `surface`; the Assistant takes part only when it is high enough. */
   readonly surface_probability: number | null;

@@ -44,11 +44,11 @@ test("W4-04-03 the page reaches Forms through the project's Runtime routes: edit
   assert.equal(page.mime_type, "text/html");
   assert.match(page.content, /用得最多的工具/u);
 
-  type Pin = { form: FormRecord; artifact: { version_uuid: string }; ordinal: number; recovered: boolean };
-  const pin = () => home.web.post<Pin>(`${forms}/${form.id}/promote`, {});
+  type Pin = { artifact: { version_uuid: string }; ordinal: number; recovered: boolean };
+  const pin = () => home.web.post<Pin>(`${forms}/${form.id}/pin`, {});
   const first = await pin();
   assert.ok(isUuid(first.artifact.version_uuid));
-  assert.deepEqual(first, { form, artifact: { version_uuid: first.artifact.version_uuid }, ordinal: 1, recovered: false });
+  assert.deepEqual(first, { artifact: { version_uuid: first.artifact.version_uuid }, ordinal: 1, recovered: false });
   assert.deepEqual(await pin(), { ...first, recovered: true });
   const listed = await home.web.get<{ items: (FormRecord & { fixed_ordinal: number })[] }>(forms);
   assert.deepEqual(listed.items, [{ ...form, fixed_ordinal: 1 }]);

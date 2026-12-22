@@ -7,6 +7,7 @@ import {
   type ExternalToolEntry, type ExternalToolPath,
 } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import {
   sessionsErrors,
   type ExternalSessionActivity, type ExternalSessionEntry,
@@ -237,7 +238,8 @@ function mapCodexStatus(status: unknown): ExternalSessionActivity {
     const lower = status.toLowerCase();
     if (lower === "running" || lower === "active" || lower === "inprogress" || lower === "in_progress"
       || lower === "waiting" || lower === "waiting_input" || lower === "needs_approval") return "running";
-    if (lower === "idle" || lower === "completed" || lower === "ended" || lower === "notloaded") return "idle";
+    // `notLoaded` stays unknown: this app-server has not opened the thread, and says the same of one another process is running.
+    if (lower === "idle" || lower === "completed" || lower === "ended") return "idle";
   }
   if (status && typeof status === "object") {
     const type = (status as { type?: unknown }).type;
@@ -379,6 +381,20 @@ export function createHostCodexProtocolsPort(params: {
   const { homeRoot, sourceEnv, resolveBinary } = params;
   const codexTool = EXTERNAL_TOOLS.find(item => item.id === "codex");
 
+  const readThread = async (root: string, nativeId: string, signal: AbortSignal): Promise<{ thread: Record<string, unknown>; turns: unknown[] }> => {
+    if (!EXTERNAL_SESSION_NATIVE_ID_PATTERN.test(nativeId) || nativeId.startsWith("-")) {
+      throw sessionsErrors.not_allowed("Invalid Codex thread ID", { key: "common.error.forbidden" });
+    }
+    if (!codexTool) throw sessionsErrors.source_unsupported("Missing Codex tool registration", { key: "common.error.unavailable" });
+    const { binary, env } = await resolveBinary(codexTool, root ? { ...sourceEnv, CODEX_HOME: root } : sourceEnv, signal);
+    const raw = await callCodexAppServer<Record<string, unknown>>(
+      binary, env, homeRoot, "thread/read", { threadId: nativeId, includeTurns: true }, signal,
+    );
+    const thread = raw?.thread && typeof raw.thread === "object" ? (raw.thread as Record<string, unknown>) : raw;
+    const turns = Array.isArray(thread?.turns) ? thread.turns : [];
+    return { thread, turns };
+  };
+
   return {
     async codexThreadList(root: string, cursor: string | null, signal: AbortSignal): Promise<CodexThreadListResponse> {
       if (!codexTool) throw sessionsErrors.source_unsupported("Missing Codex tool registration", { key: "common.error.unavailable" });
@@ -418,17 +434,17 @@ export function createHostCodexProtocolsPort(params: {
       return { threads, next_cursor: nextCursor };
     },
     async codexThreadRead(root: string, nativeId: string, signal: AbortSignal): Promise<CodexThreadReadResponse> {
-      if (!EXTERNAL_SESSION_NATIVE_ID_PATTERN.test(nativeId) || nativeId.startsWith("-")) {
-        throw sessionsErrors.not_allowed("Invalid Codex thread ID", { key: "common.error.forbidden" });
-      }
-      if (!codexTool) throw sessionsErrors.source_unsupported("Missing Codex tool registration", { key: "common.error.unavailable" });
-      const { binary, env } = await resolveBinary(codexTool, root ? { ...sourceEnv, CODEX_HOME: root } : sourceEnv, signal);
-      const raw = await callCodexAppServer<Record<string, unknown>>(
-        binary, env, homeRoot, "thread/read", { threadId: nativeId, includeTurns: true }, signal,
-      );
-      const thread = raw?.thread && typeof raw.thread === "object" ? (raw.thread as Record<string, unknown>) : raw;
-      const turns = Array.isArray(thread?.turns) ? thread.turns : [];
+      const { thread, turns } = await readThread(root, nativeId, signal);
       return { activity: mapCodexStatus(thread?.status), entries: parseCodexThreadItems(turns) };
+    },
+    async codexThreadMessageIds(root: string, nativeId: string, signal: AbortSignal): Promise<ReadonlySet<string>> {
+      const ids = new Set<string>();
+      for (const turn of (await readThread(root, nativeId, signal)).turns) {
+        for (const item of isRecord(turn) && Array.isArray(turn.items) ? turn.items : []) {
+          if (isRecord(item) && item.type === "userMessage" && typeof item.clientId === "string") ids.add(item.clientId);
+        }
+      }
+      return ids;
     },
   };
 }

@@ -575,6 +575,7 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
     materials = await service.materialAccess.documentInputs(materials);
     materials = await readComposerMaterials(materials, { project_ref: partition }, ports);
     if (caller.thread_context) materials = [...materials, caller.thread_context];
+    if (caller.session_handoff) materials = [...materials, ...caller.session_handoff];
     await caller.beforeStart?.();
     assertSendCurrent(stillCurrent);
     const assertOrigin = () => {

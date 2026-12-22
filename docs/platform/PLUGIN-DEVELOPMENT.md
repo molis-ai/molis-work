@@ -1308,7 +1308,8 @@ Draw it with the SDK rather than by hand. Both helpers below come from `@molis-a
 - **`conversationTaskLines(view, { words, worker, now, current })`** turns the board into lines for `renderTaskBoard`. Pass them through `foldTaskLines` first.
   - Only a stage under way says how many of its tasks are done.
   - A running task says how long it has run.
-  - A task that waits, failed, is held, is being checked or was skipped says so in one word.
+  - A task that waits, failed, is held, is being checked or was skipped says so in one word. `unknown` is a session of another tool that cannot say whether it is running.
+  - A task whose holder is `external` is a session of another tool that the person follows here. Its line opens that session: `host.openItem(holder.open.surface, holder.open.id, title)`.
   - The board carries no totals, results or buttons.
 
 Only a task's `title` is the AI's words (`title_from`); everything else is what the Host observed. A field the board lacks is left out, never guessed. Do not ask the model to fill the board in. A running task's `attempt` names the session, the turn, the commands it ran and the files it wrote (`checkpoints`, each the checkpoint a write was recorded under; the turn's `turn_changes` give the path and digest), all from the runtime's own receipts, and these identify its record:

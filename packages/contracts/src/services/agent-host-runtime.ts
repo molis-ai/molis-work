@@ -20,21 +20,24 @@ import type { AgentOriginalInput, AgentOriginalInputRef } from "./agent-inputs.j
  * Where a task stands, for the person. `waiting` is only what a person can unblock (a question or approval in its round, a
  * step the board stopped for a person, a step a person holds); a task waiting on another task is `queued`. `held`: its round
  * was stopped and nothing goes on until someone continues it. `checking`: its outcome is not known (the line dropped while it
- * was doing something outside); it is checked, never done again. `skipped` is a person's skip or a cancelled step.
+ * was doing something outside); it is checked, never done again. `skipped` is a person's skip or a cancelled step. `unknown`: a
+ * session of another tool that cannot say whether it is running.
  */
-export type AgentBoardTaskState = "queued" | "running" | "waiting" | "held" | "checking" | "failed" | "skipped" | "done";
+export type AgentBoardTaskState = "queued" | "running" | "waiting" | "held" | "checking" | "failed" | "skipped" | "done" | "unknown";
 
 /**
  * Who holds a task. A session is this conversation's own (`self`), one of its subtasks (`subtask`), or another conversation it
  * was handed to (`conversation`, with that conversation's plugin, so a page can say which Agent has it). A role holds a task no
- * session has taken up yet; a person holds one they took on themselves.
+ * session has taken up yet; a person holds one they took on themselves. `external` is a session of another tool the person
+ * follows here: only the Host writes its task, from what that session reports, and no round takes it up.
  */
 export type AgentBoardHolder =
   | { readonly kind: "session"; readonly relation: "self"; readonly session_id: string }
   | { readonly kind: "session"; readonly relation: "subtask"; readonly session_id: string; readonly subagent_id: string; readonly title: string }
   | { readonly kind: "session"; readonly relation: "conversation"; readonly session_id: string; readonly plugin_id?: string }
   | { readonly kind: "role"; readonly character_id: string }
-  | { readonly kind: "person"; readonly actor_id: string };
+  | { readonly kind: "person"; readonly actor_id: string }
+  | ({ readonly kind: "external"; /** Where the session is shown. */ readonly open: { readonly surface: string; readonly id: string } } & AgentFollowedSession);
 
 /**
  * The current attempt at a task: the session and round doing it, and what that round did for it, in order, as the runtime's own
@@ -90,6 +93,29 @@ export type AgentConversationBoardFrame =
   | { readonly type: "view"; readonly view: AgentConversationBoardView }
   | { readonly type: "unreadable" };
 
+/** A session another tool keeps (an entry of the external tool registry), by the key Sessions knows it by. */
+export interface AgentFollowedSession { readonly entry_id: string; readonly session_key: string }
+
+export type AgentFollowedState = Extract<AgentBoardTaskState, "running" | "waiting" | "held" | "unknown">;
+
+/** The conversation whose board a followed session is on, or would be. */
+export interface AgentFollowingConversation { readonly project_id: string; readonly plugin_id: string; readonly session_id: string; readonly title: string }
+
+/**
+ * Sessions of other tools the person follows on a conversation's board, one task each. The task is all that is kept of it: a
+ * conversation that ends takes the task with it, and then the session is followed no more.
+ */
+export interface AgentFollowedSessionsCapability {
+  list(): Promise<AgentFollowedSession[]>;
+  find(session: AgentFollowedSession): Promise<AgentFollowingConversation | undefined>;
+  /** Among these plugins' open conversations in the project, the one a round last started in. */
+  latest(project_id: string, plugin_ids: readonly string[]): Promise<AgentFollowingConversation | undefined>;
+  follow(session: AgentFollowedSession, on: { readonly session_id: string; readonly title: string; readonly state: AgentFollowedState }): Promise<void>;
+  /** Where the session stands now; nothing happens to one that is not followed. */
+  report(session: AgentFollowedSession, state: AgentFollowedState): Promise<void>;
+  unfollow(session: AgentFollowedSession): Promise<void>;
+}
+
 /**
  * A runtime's conversation boards, read by the conversation's session. `observe` calls back with the whole board each time it,
  * or anything a task's state is read from (the round doing a task), changes; the first call is the board as it is now.
@@ -98,6 +124,7 @@ export interface AgentConversationBoardCapability {
   read(session: { readonly runtime_id: string; readonly session_id: string }): Promise<AgentConversationBoardView>;
   observe(session: { readonly runtime_id: string; readonly session_id: string }, listener: (view: AgentConversationBoardView) => void,
     failed: (error: unknown) => void): () => void;
+  readonly followed: AgentFollowedSessionsCapability;
 }
 
 // ── agent-host-runtime.ts ──

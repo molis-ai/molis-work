@@ -367,6 +367,48 @@ test("several blocks stand beside the work, the oldest folds for room, and the p
   assert.deepEqual(await b.evaluate("window.motions.filter(id => id === 'mw-give-way').length"), 1, "and glides back as the last block goes");
 });
 
+test("a block whose page comes late takes the focus only while the person is still where they asked for it", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(PAGES);
+  const tools = await b.evaluate<{ key: string; src: string | null }[]>("[...document.querySelectorAll('[data-side-tool]:not([hidden])')].map(node => ({ key: node.dataset.sideTool, src: document.querySelector(`[data-side-block=\"${node.dataset.sideTool}\"] iframe[data-side-frame]`)?.dataset.src ?? null }))");
+  const [first, second, third, fourth] = tools;
+  assert.ok(first?.src && second && third && fourth, JSON.stringify(tools));
+  // The first block's page is held back, as on a slow machine, until the person has opened others.
+  let held = Promise.withResolvers<string>();
+  t.after(b.on("Fetch.requestPaused", (event, session) => { if (session === b.sessionId) held.resolve(String(event.requestId)); }));
+  await b.command("Fetch.enable", { patterns: [{ urlPattern: `*${new URL(first.src, b.origin).pathname}*`, resourceType: "Document" }] }, b.sessionId);
+  const frame = `document.querySelector('[data-side-block="${first.key}"] iframe[data-side-frame]')`;
+  const press = (key: string) => b.click(`[data-side-tool="${key}"]`);
+  const arrive = async () => {
+    await b.command("Fetch.continueRequest", { requestId: await held.promise }, b.sessionId);
+    await b.waitFor(`'loaded' in ${frame}.dataset`);
+    await b.settle();
+  };
+  await press(first.key);
+  await press(second.key);
+  await press(third.key);
+  await arrive();
+  assert.equal(await b.evaluate(`document.activeElement === ${frame}`), false, "the late page leaves the focus where the person went");
+  await press(fourth.key);
+  await b.settle();
+  assert.deepEqual(await b.evaluate("[...document.querySelectorAll('[data-side-block]:not([hidden])')].map(node => node.hasAttribute('data-folded'))"), [true, false, false, false], "coming late is not being touched");
+
+  // Words being written stay in the input they were begun in; with nothing done meanwhile, the page takes the focus as it comes.
+  await press(first.key);
+  await press(first.key);
+  for (const writing of [true, false]) {
+    held = Promise.withResolvers();
+    await b.reloadPage();
+    await b.waitFor("document.querySelectorAll('[data-side-block]:not([hidden])').length === 3");
+    await press(first.key);
+    if (writing) await b.evaluate("document.querySelector('[data-assistant-composer] textarea').focus()");
+    await arrive();
+    assert.equal(await b.evaluate(`document.activeElement === ${frame}`), !writing);
+    await press(first.key);
+  }
+});
+
 test("opening a block or the directory keeps the page in front as it is", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;

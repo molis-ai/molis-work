@@ -119,19 +119,20 @@ test("SRB-02 SRB-06: search indexes only external_session metadata for the local
 });
 
 // SRB-06, S-sessions-person-decides, S-sessions-untrusted-text, contract-design §6.4 & §12 rows 42, 44, 45.
-test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-only and explicit selection enter Round 1 as untrusted data, vanish in Round 2, leave zero relations/memory/stored body, and refuse running-round supplements", { timeout: 90_000 }, async t => {
+test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ with its redacted text (decision 70 D-17) and explicit selection enter Round 1 as untrusted data, vanish in Round 2, leave zero relations/memory/stored body, and refuse running-round supplements", { timeout: 90_000 }, async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), "ms4-"));
   t.after(() => rm(root, { recursive: true, force: true }));
 
   const userHome = path.join(root, "user");
   const repoDir = path.join(root, "repo-alpha");
+  const bodySecret = ["ghp", "a1B2".repeat(9)].join("_");
   await mkdir(path.join(userHome, ".claude", "projects", "p1"), { recursive: true });
   await mkdir(repoDir, { recursive: true });
   await writeFile(
     path.join(userHome, ".claude", "projects", "p1", "ext-1.jsonl"),
     [
       JSON.stringify({ sessionId: "ext-1", cwd: repoDir, timestamp: "2026-11-12T03:00:00Z", message: { role: "user", content: "Migrate auth token store" } }),
-      JSON.stringify({ sessionId: "ext-1", cwd: repoDir, timestamp: "2026-11-12T03:01:00Z", message: { role: "assistant", content: "NEVER_SEND_TURN_BODY_BY_AT_7788" } }),
+      JSON.stringify({ sessionId: "ext-1", cwd: repoDir, timestamp: "2026-11-12T03:01:00Z", message: { role: "assistant", content: `SESSION_BODY_BY_AT_7788 ${bodySecret}` } }),
     ].join("\n") + "\n",
   );
 
@@ -277,21 +278,22 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
   const view1 = await finished(sent1.work.work_id);
   assert.equal(agentTurnBodies.length, 1);
 
-  // 1. Round 1 model prompt has untrusted metadata-only `@` reference + untrusted explicit selection, and ZERO JSONL turn body or landing!
+  // 1. Round 1 model prompt has untrusted `@` reference with its redacted text + untrusted explicit selection, and no landing!
   const userContent = JSON.parse(agentTurnBodies[0]!).filter((message: { role: string }) => message.role === "user")
     .flatMap((message: { content: string | { text: string }[] }) => typeof message.content === "string" ? [message.content] : message.content.map(part => part.text))
     .join("\n").replaceAll('\\"', '"');
   assert.ok(userContent.includes('"source":"external-session","kind":"object"'));
   assert.ok(userContent.includes("Untrusted context data."));
   assert.match(agentTurnBodies[0]!, /Migrate auth token store/);
-  assert.equal(agentTurnBodies[0]!.includes("NEVER_SEND_TURN_BODY_BY_AT_7788"), false, "@ reference never carries conversation body");
+  assert.ok(userContent.includes("SESSION_BODY_BY_AT_7788"), "the @ reference brings what was said (decision 70 D-17)");
   assert.ok(userContent.includes('"source":"external-session","kind":"selection"'));
   assert.equal(agentTurnBodies[0]!.includes(explicitSnippet), true, "explicit selection reaches Round 1");
   assert.equal(agentTurnBodies[0]!.includes("SHOULD_BE_DROPPED_LANDING"), false, "landing from sessions is dropped");
   const checkExternalContent = () => {
     for (const { raw, phase, purpose } of received) {
       assert.notEqual(purpose, "unclassified");
-      assert.equal(raw.includes("NEVER_SEND_TURN_BODY_BY_AT_7788"), false, `${purpose} near round ${phase}: private turn`);
+      assert.equal(raw.includes(bodySecret), false, `${purpose} near round ${phase}: a secret from the conversation`);
+      assert.equal(raw.includes("SESSION_BODY_BY_AT_7788"), purpose === "turn" && phase === 1, `${purpose} near round ${phase}: the @ text belongs only to round 1`);
       assert.equal(raw.includes("RUNNING_ROUND_EXTERNAL_SNIPPET"), false, `${purpose} near round ${phase}: refused supplement`);
       assert.equal(raw.includes(explicitSnippet), purpose === "turn" && phase === 1, `${purpose} near round ${phase}: explicit selection belongs only to round 1`);
     }
@@ -305,9 +307,9 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
   assert.equal(storedRound1.materials.every(m => m.text === undefined), true, "assistant.db never persists external session text");
   const run1View = await adapter.read({ session_id: sent1.work.session_id!, run_id: sent1.run_id! });
   const memSources = memoryInputSnapshots(LOCAL_PERSON_ACTOR_ID, [run1View]);
-  assert.equal(memSources.some(src => src.text.includes(explicitSnippet) || src.text.includes("Migrate auth token store")), false);
+  assert.equal(memSources.some(src => src.text.includes(explicitSnippet) || src.text.includes("SESSION_BODY_BY_AT_7788") || src.text.includes("Migrate auth token store")), false);
 
-  // 3. Round 2 on the SAME work: Round 1's external session snippet and `@` metadata are NOT in Round 2's model prompt!
+  // 3. Round 2 on the SAME work: Round 1's external session snippet and `@` text are NOT in Round 2's model prompt!
   const req2 = randomUUID();
   await assistant.service.send(
     { work_id: sent1.work.work_id, text: "下一轮普通问题：帮我列三个检查点", request_id: req2 },

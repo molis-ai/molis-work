@@ -7,8 +7,9 @@ import { renderMenuItem } from "./feedback.js";
 /**
  * Where a task stands, as facts the host can observe. `queued` has no mark: what has not started is only quiet words.
  * `checking` is an outcome nobody knows yet (the connection dropped while it was sending); it is checked, never run again.
+ * `unknown` is a session of another tool that cannot say whether it is running.
  */
-export type TaskLineState = "done" | "running" | "waiting" | "failed" | "held" | "checking" | "skipped" | "queued";
+export type TaskLineState = "done" | "running" | "waiting" | "failed" | "held" | "checking" | "skipped" | "queued" | "unknown";
 
 /** Who holds a task. Only a person's or a role's mark has a colour; `tone` is one of the palette's hues. */
 export type TaskWorker = { icon: PluginIconName; tone?: "ink" | "purple" | "mint" | "blue" | "pink" | "orange" };
@@ -32,7 +33,7 @@ export type TaskLine = {
   attrs?: Record<string, AttrValue>;
 };
 
-const MOVING: ReadonlySet<TaskLineState> = /* @__PURE__ */ new Set(["running", "waiting", "failed", "held", "checking"]);
+const MOVING: ReadonlySet<TaskLineState> = /* @__PURE__ */ new Set(["running", "waiting", "failed", "held", "checking", "unknown"]);
 
 /** Whether a task, or anything under it, is under way or needs someone. */
 export const taskIsLive = (line: TaskLine): boolean => MOVING.has(line.state) || (line.children ?? []).some(taskIsLive);
@@ -142,13 +143,13 @@ export function renderCommandRecord(options: { command: string; lines: ReadonlyA
 }
 
 export type ConversationBoardWords = {
-  /** Each state in words. Beside a name only these are written: 等你、没成、停着、在核对、跳过. */
+  /** Each state in words. Beside a name only these are written: 等你、没成、停着、在核对、跳过、看不出在不在跑. */
   readonly states: Readonly<Record<AgentBoardTaskState, string>>;
   /** How long a task has run, short: “2 分”. */
   readonly elapsed: (ms: number) => string;
 };
 
-const SPOKEN: ReadonlySet<AgentBoardTaskState> = /* @__PURE__ */ new Set(["waiting", "failed", "held", "checking", "skipped"]);
+const SPOKEN: ReadonlySet<AgentBoardTaskState> = /* @__PURE__ */ new Set(["waiting", "failed", "held", "checking", "skipped", "unknown"]);
 
 /** Count only the leaves still present in this snapshot. A new attempt replaces
  * its predecessor. Neither a holder nor a receipt is another task. */
@@ -156,7 +157,7 @@ export function conversationTaskProgress(tasks: readonly AgentBoardTask[]) {
   const parents = new Set(tasks.map(task => task.parent));
   const leaves = tasks.filter(task => !parents.has(task.id));
   const counts: Record<AgentBoardTaskState, number> = {
-    queued: 0, running: 0, waiting: 0, held: 0, checking: 0, failed: 0, skipped: 0, done: 0,
+    queued: 0, running: 0, waiting: 0, held: 0, checking: 0, failed: 0, skipped: 0, done: 0, unknown: 0,
   };
   for (const task of leaves) counts[task.state]++;
   return { counts, leaves, total: leaves.length - counts.skipped };
@@ -167,7 +168,7 @@ export function conversationTaskProgress(tasks: readonly AgentBoardTask[]) {
  * stage: while something in it is under way it says how many of its tasks are done out of those still to be done (a skipped
  * one is neither), and only there. A task under way says how long it has run; one that waits, failed, is held, is being
  * checked or was skipped says so in one word; any other says nothing. A task with no attempt has nothing to open, except one
- * that waits for the person, which leads to the question itself. `current` is the task whose record is open.
+ * that waits for the person, which leads to the question itself, and a session of another tool, which leads to that session. `current` is the task whose record is open.
  */
 export function conversationTaskLines(view: AgentConversationBoardView, options: {
   readonly words: ConversationBoardWords;
@@ -196,7 +197,7 @@ export function conversationTaskLines(view: AgentConversationBoardView, options:
       id: task.id, name: task.title, state: task.state, stateLabel: options.words.states[task.state],
       ...(worker ? { worker } : {}), ...(note ? { note } : {}), ...(stage ? { phase: true } : {}),
       ...(task.id === options.current ? { current: true } : {}),
-      opens: !stage && (task.attempt !== undefined || task.returned_by !== undefined || task.state === "waiting"),
+      opens: !stage && (task.attempt !== undefined || task.returned_by !== undefined || task.state === "waiting" || task.holder?.kind === "external"),
       ...(children.length ? { children } : {}),
     };
   };

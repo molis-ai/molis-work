@@ -1,5 +1,5 @@
 import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { UiPageMessage, UiSideContext } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_ITEM_TITLE_LIMIT, type UiPageMessage, type UiSideContext } from "@molis-ai/molis-work-contracts/platform/ui";
 import { followConversationBoard, t as uiText, type ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { BoardAnswer, BoardAsk } from "../workbench.js";
 import { subtaskDescription } from "../subagents.js";
@@ -124,6 +124,8 @@ async function loadRound(page: Page, run: string) {
 export async function openTask(page: Page, id: string): Promise<void> {
   const { s } = page, task = tasksOf(page).find(one => one.id === id), session = s.current;
   if (!task || !boardVerified(page)) return;
+  // A session of another tool is on the platform's page for those; the board only says where it stands.
+  if (task.holder?.kind === "external") { page.host.openItem(task.holder.open.surface, task.holder.open.id, task.title.length <= UI_ITEM_TITLE_LIMIT ? task.title : undefined); return; }
   const { holder, attempt } = task, child = childIdOf(task);
   const parentOf = () => s.subagentGroups.find(group => group.children.some(one => one.subagent_id === child))?.run_id;
   if (child) {

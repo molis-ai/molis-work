@@ -35,12 +35,13 @@ function validateDistributionSyncOrigin(syncOrigin: string | undefined, expected
   catch { throw new Error("Release sync origin is invalid"); }
   const bareHost = parsed.hostname.replace(/^\[|\]$/gu, "").replace(/\.+$/u, "");
   const nonPublicIp = isIP(bareHost) !== 0 && !isPublicAddress(bareHost);
-  const testDomain = parsed.hostname === "test.molis.ai" || parsed.hostname.endsWith(".test.molis.ai");
+  const testDomain = bareHost === "test.molis.ai" || bareHost.endsWith(".test.molis.ai");
   if (
     parsed.origin !== syncOrigin
     || parsed.protocol !== "https:"
+    || parsed.hostname.endsWith(".")
     || parsed.origin === authOrigin
-    || isLocalOnlyHostname(parsed.hostname)
+    || isLocalOnlyHostname(bareHost)
     || nonPublicIp
     || testDomain !== (expected === "test")
   ) {

@@ -73,10 +73,20 @@ test("F-TEST-03 findTautologicalAssertMatchers forbids always-true matchers acro
     assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), (err: unknown) => err instanceof Error && Boolean((err as { code?: string }).code));").length, 1, file);
     assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), (err: unknown) => {\n  // err.code checked elsewhere\n  assert.doesNotMatch(String(err), /secret/);\n  return true;\n});").length, 1, file);
     assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), (err: { code?: string }) => {\n  const c = err.code;\n  void c;\n  return true;\n});").length, 1, file);
-    // Paired with a real value comparison or matcher call, Boolean/!! and multi-statement predicates pass.
+    // Multi-statement blocks returning weak predicates and `||` disjuncts containing weak predicates must also be refused.
+    assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), (e: unknown) => { const x = e; return Boolean(x); });").length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), (e: unknown) => { const x = e; return x instanceof Error; });").length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (e: { code?: unknown }) => { const x = e; return typeof x.code === "string"; });').length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, "await assert.rejects(p(), (e: { code?: string }) => Boolean(e) || Boolean(e.code));").length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (e: { code?: string }) => e.code === "E_DENIED" || true);').length, 1, file);
+    assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (e: { code?: string }) => e.code === "E_DENIED" || Boolean(e));').length, 1, file);
+    // Paired with a real value comparison or matcher call, Boolean/!!, ||, and multi-statement predicates pass.
     assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (err: { code?: string }) => Boolean(err.code === "E_DENIED"));').length, 0, file);
     assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (err: Error) => !!/denied/.test(err.message));').length, 0, file);
     assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (err: { code?: string }) => { if (err.code !== "E_DENIED") return false; return true; });').length, 0, file);
+    assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (err: { code?: string }) => { assert.equal(err.code, "E_DENIED"); return Boolean(err); });').length, 0, file);
+    assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (err: { code?: string }) => err.code === "E_A" || err.code === "E_B");').length, 0, file);
+    assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (err: unknown) => (err instanceof Error && (err as { code?: string }).code === "E_A") || (err as { code?: string }).code === "E_B");').length, 0, file);
     assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (err: unknown) => { assert.partialDeepStrictEqual({ ...(err as object) }, { code: "E_DENIED" }); return true; });').length, 0, file);
     assert.equal(findTautologicalAssertMatchers(file, 'assert.throws(() => f(), { code: "host.owner_file_unsafe" });').length, 0, file);
     assert.equal(findTautologicalAssertMatchers(file, 'await assert.rejects(p(), (err: { code?: string }) => { assert.equal(err.code, "x"); return true; });').length, 0, file);

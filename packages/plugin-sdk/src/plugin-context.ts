@@ -1,5 +1,5 @@
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLUGIN_CONTEXT_PROVIDER_ID, pluginContextActions, type PluginContextItem, type PluginContextValue } from "@molis-ai/molis-work-contracts/platform/plugin-context";
+import { PLUGIN_CONTEXT_PROVIDER_ID, pluginContextActions, pluginTurnAction, type PluginContextItem, type PluginContextValue, type PluginTurnFacts } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isActionError } from "./errors.js";
 
@@ -15,4 +15,11 @@ export async function readPluginContext<K extends PluginContextItem>(actions: Pi
     if (isActionError(error, "actions.plugin_permission")) return undefined;
     throw error;
   }
+}
+
+/**
+ * Reads the current turn's model, reply language and time zone (`context.turn.read`). Returns `null` outside a turn.
+ */
+export async function readPluginTurn(actions: Pick<BoundActionClient, "invoke">): Promise<PluginTurnFacts | null> {
+  return (await actions.invoke({ ...pluginTurnAction, provider_id: PLUGIN_CONTEXT_PROVIDER_ID }, {})).value;
 }

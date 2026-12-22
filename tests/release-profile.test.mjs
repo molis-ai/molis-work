@@ -59,7 +59,7 @@ test("V2-03: source and installed Work use distinct loopback clients and validat
   assert.deepEqual(source.account.redirectAllowlist, ["http://127.0.0.1:4207/account/callback"]);
   assert.deepEqual(desktop.account.redirectAllowlist, ["http://127.0.0.1:4173/account/callback"]);
   assert.deepEqual(select("prod", true).account.redirectAllowlist, ["http://127.0.0.1:4173/account/callback"]);
-  for (const origin of ["https://work.molis.ai", "https://auth.test.molis.ai", "http://127.0.0.1:8788", testOrigin + "/api"]) {
+  for (const origin of ["https://work.molis.ai", "https://auth.test.molis.ai", "https://auth.test.molis.ai.", "https://sync.test.molis.ai.", "http://127.0.0.1:8788", testOrigin + "/api"]) {
     await configureSync(origin);
     assert.throws(() => select("test"), /invalid field syncOrigin/u);
   }
@@ -136,7 +136,8 @@ test("C-04 a release sync origin never names this machine or a network public DN
   await assert.rejects(payload("https://sync.molis.example"), error => error instanceof Error && !/sync origin/u.test(error.message));
   // Refused before the source is read.
   for (const syncOrigin of ["https://localhost", "https://localhost.", "https://[::1]", "https://127.0.0.1", "https://sync.localhost", "https://sync.localhost.",
-    "https://sync.local", "https://sync.internal", "https://sync.home.arpa", "https://sync.lan", "https://sync.corp"]) {
+    "https://sync.local", "https://sync.internal", "https://sync.home.arpa", "https://sync.lan", "https://sync.corp",
+    "https://sync.test.molis.ai", "https://sync.test.molis.ai.", "https://test.molis.ai."]) {
     await assert.rejects(payload(syncOrigin), /sync origin does not match its profile/u, syncOrigin);
   }
 });
@@ -240,7 +241,8 @@ test("P1-89 C-04 workSettings refuses non-public IP literals for non-dev syncOri
     // P1-6: WHATWG URL-normalized hex IPv4-mapped IPv6, multicast, reserved IPv4/NAT64, and local-only hostnames.
     "https://[::ffff:a9fe:a9fe]", "https://[::ffff:7f00:1]", "https://[ff02::1]",
     "https://[64:ff9b::1]", "https://224.0.0.1", "https://240.0.0.1",
-    "https://metadata.internal", "https://printer.local", "https://router.lan",
+    "https://metadata.internal", "https://metadata.internal.", "https://printer.local", "https://router.lan",
+    "https://sync.test.molis.ai", "https://sync.test.molis.ai.", "https://test.molis.ai.", "https://sync.molis.example.",
   ]) {
     await writeFile(prodConfig, contents.replace(/^syncOrigin=.*$/mu, "syncOrigin=" + origin));
     assert.throws(() => workSettings("prod", pathToFileURL(directory + "/"), { publicOnly: true, installed: true }), /invalid field syncOrigin/u, origin);

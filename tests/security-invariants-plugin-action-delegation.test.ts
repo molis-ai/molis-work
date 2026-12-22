@@ -235,6 +235,35 @@ test("S-plugin-context S-43 a call from another conversation neither joins nor k
   }
 });
 
+test("S-plugin-context S-43 concurrent delegated calls carrying context_reader never coalesce even with the same or absent runtime_session_id", async t => {
+  const f = await setup(t), reference = { ...ref(OPEN), provider_id: "delegation-targets" };
+  f.offer([OPEN]);
+  for (const sessionId of [undefined, "talk-1"] as const) {
+    const held = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>(), checked = Promise.withResolvers<void>(), leave = new AbortController();
+    let leads = true;
+    f.hold.wait = () => { reached.resolve(); return held.promise; };
+    f.probe.behavior.handle = async context => {
+      const directory = context.services!.actions!.directory!;
+      if (leads) { leads = false; return directory.invoke(reference, {}); }
+      await directory.check(reference, {}); checked.resolve(); await held.promise;
+      return "done";
+    };
+    const readerA = { page: () => ({ url: null, title: "Page A", provenance: "client_reported" as const }) };
+    const readerB = { page: () => ({ url: null, title: "Page B", provenance: "client_reported" as const }) };
+    const from = (context_reader: typeof readerA, signal?: AbortSignal) => f.run({ op: "invoke" }, {
+      ...f.caller, ...(sessionId ? { runtime_session_id: sessionId } : {}), context_reader, ...(signal ? { signal } : {}),
+    });
+    const leader = from(readerA, leave.signal); leader.catch(() => undefined);
+    await reached.promise;
+    const peer = from(readerB);
+    await checked.promise;
+    leave.abort(new Error("left"));
+    assert.equal(f.targetsSeen.at(-1)!.signal!.aborted, true, `peer with context_reader must not co-sponsor leader (${String(sessionId)})`);
+    held.resolve();
+    await Promise.allSettled([leader, peer]);
+  }
+});
+
 test("W5-01-DELEGATE-02 S-43 a malformed reference is refused before any directory is asked", async t => {
   const s = await setup(t); s.offer([OPEN]);
   for (const bad of [{ capability_id: "../x" }, { capability_id: "" }, { capability_id: OPEN.capability_id, provider_id: "bad\nid" },

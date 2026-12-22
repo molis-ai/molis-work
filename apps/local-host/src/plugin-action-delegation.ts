@@ -26,7 +26,8 @@ function canShareScope(scope: DelegatingScope): boolean {
     && !caller.original_file
     && !caller.original_input
     && !caller.plugin_round_report
-    && !caller.account_visible;
+    && !caller.account_visible
+    && !caller.context_reader;
 }
 
 /**

@@ -501,12 +501,14 @@ const ownSessions = (index: SessionIndex) => new Set([index.ref.id,
  * The step a `board-open` or a sub-task's dispatch would begin and the one finished before it, or undefined when nothing was finished since
  * the person spoke. A dispatch names a step only when it hands over a ready one; otherwise its instruction says what the new step is.
  */
-async function nextStep(boards: ConversationBoards, index: SessionIndex, input: { node?: string; id?: string; title?: string; idempotencyKey?: string; instruction?: string }): Promise<AgentStepContinuationReviewDocument | undefined> {
+async function nextStep(boards: ConversationBoards, index: SessionIndex, input: { node?: string; id?: string; title?: string; idempotencyKey?: string; instruction?: string }): Promise<{ readonly document: AgentStepContinuationReviewDocument; readonly finishedAtMs: number } | undefined> {
   const { nodes } = await boards.read(index.ref.id), since = personSpoke(index), own = ownSessions(index);
   const [finished] = nodes.filter(node => ENDED_CELL.includes(node.state) && (node.endedAtMs ?? 0) > since && node.assignee?.kind === "session" && own.has(node.assignee.id))
     .sort((a, b) => b.endedAtMs! - a.endedAtMs!);
   const cell_id = input.node ?? input.id ?? input.idempotencyKey, title = input.title ?? nodes.find(node => node.id === cell_id)?.title ?? input.instruction;
-  return finished && cell_id && title ? { kind: "step-continuation", finished: { cell_id: finished.id, title: finished.title }, next: { cell_id, title } } : undefined;
+  return finished && cell_id && title
+    ? { document: { kind: "step-continuation", finished: { cell_id: finished.id, title: finished.title }, next: { cell_id, title } }, finishedAtMs: finished.endedAtMs! }
+    : undefined;
 }
 
 /**
@@ -517,8 +519,9 @@ async function nextStep(boards: ConversationBoards, index: SessionIndex, input: 
 export function registerStepPause(deps: { readonly runtime: Runtime; readonly index: Pick<SessionIndexStore, "read">; readonly conversationBoards: ConversationBoards;
   readonly state: Pick<RoundState, "heldSteps" | "activeRuns">; readonly queue: AgentReviewQueue }): void {
   const { runtime, index, conversationBoards, state, queue } = deps;
-  // Per round, the finished step the person said yes after: what the round takes up next under that yes is not asked again.
-  const approved = new Map<string, string>();
+  // Per round, the latest finished step the person said yes after: what the round takes up next under that yes is not asked again.
+  const approved = new Map<string, { readonly cell_id: string; readonly endedAtMs: number; readonly order: number }>();
+  let askOrder = 0;
   // In-flight review per (run, finished step) so concurrent board-open / dispatch-subagent calls share one card.
   const pending = new Map<string, Promise<boolean>>();
   const ask = async (saved: SessionIndex, run: AgentRunRef, document: AgentStepContinuationReviewDocument) => {
@@ -558,25 +561,31 @@ export function registerStepPause(deps: { readonly runtime: Runtime; readonly in
     if (!saved || saved.parent_run || saved.step_pause_mode !== "ask_before_next_step") return { kind: "allow" };
     const run = { session_id: saved.ref.id, run_id: origin!.run! }, held = () => ({ kind: "deny" as const, why: toolReply(TOOL_PROMPTS.stepHeld, state.activeRuns.get(run.run_id)?.selectPrompt) });
     if (state.heldSteps.has(run.run_id)) return held();
-    const step = await nextStep(conversationBoards, saved, input as Parameters<typeof nextStep>[2]);
+    const resolved = await nextStep(conversationBoards, saved, input as Parameters<typeof nextStep>[2]);
     if (state.heldSteps.has(run.run_id)) return held();
-    const after = step?.finished?.cell_id;
-    if (!step || !after || approved.get(run.run_id) === after) return { kind: "allow" };
+    const step = resolved?.document, after = step?.finished?.cell_id, finishedAtMs = resolved?.finishedAtMs;
+    const priorApproved = approved.get(run.run_id);
+    if (!step || !after || finishedAtMs === undefined || (priorApproved && (priorApproved.cell_id === after || finishedAtMs < priorApproved.endedAtMs))) return { kind: "allow" };
     const key = `${run.run_id}\0${after}`;
     let waiting = pending.get(key);
     if (!waiting) {
+      const order = ++askOrder;
       waiting = (async () => {
         try {
           const yes = await ask(saved, run, step);
+          if (state.heldSteps.has(run.run_id)) return false;
           const current = state.activeRuns.get(run.run_id);
           if (yes && current?.signal && !current.signal.aborted) {
             try { current.assertAuthority(); } catch {
               if (state.activeRuns.has(run.run_id)) state.heldSteps.add(run.run_id);
               return false;
             }
-            if (current.signal.aborted) return false;
+            if (current.signal.aborted || state.heldSteps.has(run.run_id)) return false;
             const hadApproved = approved.has(run.run_id);
-            approved.set(run.run_id, after);
+            const latest = approved.get(run.run_id);
+            if (!latest || finishedAtMs > latest.endedAtMs || (finishedAtMs === latest.endedAtMs && order >= latest.order)) {
+              approved.set(run.run_id, { cell_id: after, endedAtMs: finishedAtMs, order });
+            }
             if (!hadApproved) current.signal.addEventListener("abort", () => approved.delete(run.run_id), { once: true });
             return true;
           }
@@ -588,6 +597,6 @@ export function registerStepPause(deps: { readonly runtime: Runtime; readonly in
       })();
       pending.set(key, waiting);
     }
-    return (await waiting) ? { kind: "allow" } : held();
+    return (await waiting) && !state.heldSteps.has(run.run_id) ? { kind: "allow" } : held();
   } });
 }

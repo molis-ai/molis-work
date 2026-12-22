@@ -1348,15 +1348,19 @@ test("Decision 97: PluginHostExecutor enforces pluginRefusalDoor on startOnFirst
   await stopExecutor.start(asyncStopDef, asyncCtx);
   await stopExecutor.start(hostStopDef, hostCtx);
 
-  let syncStopErr: unknown;
-  await assert.rejects(stopExecutor.stop(syncStopDef, syncCtx), (error: unknown) => { syncStopErr = error; return error instanceof ActionError; });
-  assert.equal(isPluginRaised(syncStopErr), true, "sync stop() failure is marked pluginRaised");
-  assert.equal((syncStopErr as ActionError).text_key, "common.error.forbidden", "sync stop() strips foreign workbench.* key");
+  await assert.rejects(stopExecutor.stop(syncStopDef, syncCtx), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(isPluginRaised(error), true, "sync stop() failure is marked pluginRaised");
+    assert.equal(error.text_key, "common.error.forbidden", "sync stop() strips foreign workbench.* key");
+    return true;
+  });
 
-  let asyncStopErr: unknown;
-  await assert.rejects(stopExecutor.stop(asyncStopDef, asyncCtx), (error: unknown) => { asyncStopErr = error; return error instanceof ActionError; });
-  assert.equal(isPluginRaised(asyncStopErr), true, "async stop() failure is marked pluginRaised");
-  assert.equal((asyncStopErr as ActionError).text_key, "common.error.conflict", "async stop() strips foreign workbench.* key");
+  await assert.rejects(stopExecutor.stop(asyncStopDef, asyncCtx), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(isPluginRaised(error), true, "async stop() failure is marked pluginRaised");
+    assert.equal(error.text_key, "common.error.conflict", "async stop() strips foreign workbench.* key");
+    return true;
+  });
 
   await assert.rejects(stopExecutor.stop(hostStopDef, hostCtx), (error: unknown) =>
     error === vouchedStopError && !isPluginRaised(error) && (error as ActionError).text_key === "workbench.agent-review.authority-ended");
@@ -1550,25 +1554,31 @@ test("Decision 97: actions.invoke and directory.invoke vouch Host refusals with 
 
   // 1. Non-routed plugin control still vouches Host refusals across invoke, directory.invoke, and dependencies.invoke.
   for (const mode of ["invoke-host-material", "dir-host-material", "dep-host-material"] as const) {
-    let caught: unknown;
-    await assert.rejects(actions.invoke(userCaller, callerAction, { mode }), (error: unknown) => { caught = error; return error instanceof ActionError; });
-    assert.equal(isPluginRaised(caught), false, `${mode}: Host refusal stays vouched`);
-    assert.equal((caught as ActionError).text_key, "workbench.model-draft.error.material-required", `${mode}: Host workbench key survives pluginRefusalDoor`);
+    await assert.rejects(actions.invoke(userCaller, callerAction, { mode }), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(isPluginRaised(error), false, `${mode}: Host refusal stays vouched`);
+      assert.equal(error.text_key, "workbench.model-draft.error.material-required", `${mode}: Host workbench key survives pluginRefusalDoor`);
+      return true;
+    });
   }
-  let modelErr: unknown;
-  await assert.rejects(actions.invoke(userCaller, callerAction, { mode: "invoke-host-model" }), (error: unknown) => { modelErr = error; return error instanceof ActionError; });
-  assert.equal(isPluginRaised(modelErr), false);
-  assert.equal((modelErr as ActionError).code, "actions.model_required");
-  assert.equal((modelErr as ActionError).recovery, "open_model_settings");
-  assert.equal((modelErr as ActionError).text_key, "common.error.model-required");
+  await assert.rejects(actions.invoke(userCaller, callerAction, { mode: "invoke-host-model" }), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(isPluginRaised(error), false);
+    assert.equal(error.code, "actions.model_required");
+    assert.equal(error.recovery, "open_model_settings");
+    assert.equal(error.text_key, "common.error.model-required");
+    return true;
+  });
 
   // 2. Delegated target-plugin errors with non-routed control stay unvouched (isPluginRaised === true).
   for (const mode of ["invoke-target-plugin", "dir-target-plugin"] as const) {
-    let caught: unknown;
-    await assert.rejects(actions.invoke(userCaller, callerAction, { mode }), (error: unknown) => { caught = error; return error instanceof ActionError; });
-    assert.equal(isPluginRaised(caught), true, `${mode}: delegated target plugin error is never vouched`);
-    assert.equal((caught as ActionError).code, "target.refused");
-    assert.equal((caught as ActionError).text_key, "common.error.conflict");
+    await assert.rejects(actions.invoke(userCaller, callerAction, { mode }), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(isPluginRaised(error), true, `${mode}: delegated target plugin error is never vouched`);
+      assert.equal(error.code, "target.refused");
+      assert.equal(error.text_key, "common.error.conflict");
+      return true;
+    });
   }
 
   // 3. Plugin-supplied control callback errors and forged AbortSignal reasons are NEVER vouched.
@@ -1577,26 +1587,32 @@ test("Decision 97: actions.invoke and directory.invoke vouch Host refusals with 
     ["dir-forged-assert", "caller.forged_assert"],
     ["invoke-forged-abort", "caller.forged_abort"],
   ] as const) {
-    let caught: unknown;
-    await assert.rejects(actions.invoke(userCaller, callerAction, { mode }), (error: unknown) => { caught = error; return error instanceof ActionError; });
-    assert.equal(isPluginRaised(caught), true, `${mode}: plugin control error stays unvouched`);
-    assert.equal((caught as ActionError).code, expectedCode);
-    assert.equal((caught as ActionError).text_key, "common.error.forbidden");
+    await assert.rejects(actions.invoke(userCaller, callerAction, { mode }), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(isPluginRaised(error), true, `${mode}: plugin control error stays unvouched`);
+      assert.equal(error.code, expectedCode);
+      assert.equal(error.text_key, "common.error.forbidden");
+      return true;
+    });
   }
 
   // 3b. Monkey-patched `AbortSignal.throwIfAborted` is neutralized by `AbortSignal.any(...)` so the Host refusal runs cleanly
   //     (never throwing or vouching the forged error), and a fake non-native signal object is rejected before Host code runs.
-  let monkeyErr: unknown;
-  await assert.rejects(actions.invoke(userCaller, callerAction, { mode: "invoke-monkey-patched-signal" }), (error: unknown) => { monkeyErr = error; return error instanceof ActionError; });
-  assert.equal(isPluginRaised(monkeyErr), false, "monkey-patched signal: Host refusal still runs and stays vouched");
-  assert.equal((monkeyErr as ActionError).code, "actions.input_invalid");
-  assert.equal((monkeyErr as ActionError).text_key, "workbench.model-draft.error.material-required");
+  await assert.rejects(actions.invoke(userCaller, callerAction, { mode: "invoke-monkey-patched-signal" }), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(isPluginRaised(error), false, "monkey-patched signal: Host refusal still runs and stays vouched");
+    assert.equal(error.code, "actions.input_invalid");
+    assert.equal(error.text_key, "workbench.model-draft.error.material-required");
+    return true;
+  });
 
-  let fakeSignalErr: unknown;
-  await assert.rejects(actions.invoke(userCaller, callerAction, { mode: "invoke-fake-signal" }), (error: unknown) => { fakeSignalErr = error; return error instanceof Error; });
-  assert.notEqual(fakeSignalErr instanceof ActionError ? fakeSignalErr.code : undefined, "caller.forged_fake", "fake signal throwIfAborted never ran");
-  assert.notEqual(fakeSignalErr instanceof ActionError ? fakeSignalErr.text_key : undefined, "workbench.agent-review.authority-ended");
-  assert.equal(isPluginRaised(fakeSignalErr), true, "fake signal rejection stays plugin-raised and unvouched");
+  await assert.rejects(actions.invoke(userCaller, callerAction, { mode: "invoke-fake-signal" }), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.notEqual(error instanceof ActionError ? error.code : undefined, "caller.forged_fake", "fake signal throwIfAborted never ran");
+    assert.notEqual(error instanceof ActionError ? error.text_key : undefined, "workbench.agent-review.authority-ended");
+    assert.equal(isPluginRaised(error), true, "fake signal rejection stays plugin-raised and unvouched");
+    return true;
+  });
 
   // 4. Routed controls retain exact WeakMap identity (`isRoutedControl`) so route `user_action` is preserved.
   const routed = projectRouteControl(
@@ -1723,18 +1739,22 @@ test("Decision 97: vcs.scratch() and personSettings.snapshot().current() vouch H
 
   // 1. vcs.scratch() write/read/index Host refusals stay vouched across pluginRefusalDoor.
   for (const op of ["write", "read", "index"] as const) {
-    let caught: unknown;
-    await assert.rejects(actions.invoke(userCaller, vcsAction, { op }), (error: unknown) => { caught = error; return error instanceof ActionError; });
-    assert.equal(isPluginRaised(caught), false, `vcs.scratch().${op} Host refusal stays vouched`);
-    if (op === "index") {
-      assert.equal((caught as ActionError).text_key, "workbench.plugins.error.access-lost", "vcs.scratch().index preserves workbench.* Host key");
-    }
+    await assert.rejects(actions.invoke(userCaller, vcsAction, { op }), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(isPluginRaised(error), false, `vcs.scratch().${op} Host refusal stays vouched`);
+      if (op === "index") {
+        assert.equal(error.text_key, "workbench.plugins.error.access-lost", "vcs.scratch().index preserves workbench.* Host key");
+      }
+      return true;
+    });
   }
 
   // 2. personSettings.snapshot().current() Host refusal stays vouched across another plugin's pluginRefusalDoor.
-  let snapErr: unknown;
-  await assert.rejects(actions.invoke(userCaller, intruderAction, {}), (error: unknown) => { snapErr = error; return error instanceof ActionError; });
-  assert.equal(isPluginRaised(snapErr), false, "personSettings.snapshot().current() Host refusal stays vouched");
-  assert.equal((snapErr as ActionError).code, "actions.forbidden");
-  assert.equal((snapErr as ActionError).text_key, "common.error.forbidden");
+  await assert.rejects(actions.invoke(userCaller, intruderAction, {}), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(isPluginRaised(error), false, "personSettings.snapshot().current() Host refusal stays vouched");
+    assert.equal(error.code, "actions.forbidden");
+    assert.equal(error.text_key, "common.error.forbidden");
+    return true;
+  });
 });

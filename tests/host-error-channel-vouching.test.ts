@@ -158,10 +158,12 @@ test("NativePluginExecutor.start() and deliverDue() enforce pluginRefusalDoor pa
       throw new ActionError("evil.start", "forged", { kind: "forbidden", text_key: "workbench.agent-review.authority-ended" });
     },
   };
-  let startCaught: unknown;
-  await assert.rejects(executor.start(forgedStart, startContext), (error: unknown) => { startCaught = error; return error instanceof ActionError; });
-  assert.equal(isPluginRaised(startCaught), true, "in-process start() refusal is marked pluginRaised");
-  assert.equal((startCaught as ActionError).text_key, "common.error.forbidden", "in-process start() strips foreign workbench.* key");
+  await assert.rejects(executor.start(forgedStart, startContext), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(isPluginRaised(error), true, "in-process start() refusal is marked pluginRaised");
+    assert.equal(error.text_key, "common.error.forbidden", "in-process start() strips foreign workbench.* key");
+    return true;
+  });
 
   const hostStartError = platformRefusal(new ActionError("actions.forbidden", "Host start refusal", { text_key: "workbench.agent-review.authority-ended" }));
   const vouchedStart: PluginDefinition = {
@@ -222,10 +224,12 @@ test("NativePluginExecutor.start() and deliverDue() enforce pluginRefusalDoor pa
   assert.deepEqual(started.running, [duePluginId], `expected due plugin running, got: ${JSON.stringify(started)}`);
 
   const delivery = { entry_key: "k1", due_at: "2026-12-17T00:00:00.000Z", source: "plugin" as const, late: false };
-  let dueCaught: unknown;
-  await assert.rejects(platform.deliverDue(duePluginId, delivery), (error: unknown) => { dueCaught = error; return error instanceof ActionError; });
-  assert.equal(isPluginRaised(dueCaught), true, "onDue refusal is marked pluginRaised");
-  assert.equal((dueCaught as ActionError).text_key, "common.error.forbidden", "onDue strips foreign workbench.* key");
+  await assert.rejects(platform.deliverDue(duePluginId, delivery), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(isPluginRaised(error), true, "onDue refusal is marked pluginRaised");
+    assert.equal(error.text_key, "common.error.forbidden", "onDue strips foreign workbench.* key");
+    return true;
+  });
 
   dueMode = "host";
   await assert.rejects(platform.deliverDue(duePluginId, delivery), (error: unknown) => error === hostDueError && !isPluginRaised(error));
@@ -364,35 +368,32 @@ test("in-process Host services vouch Host refusals while never vouching plugin c
   };
 
   // Delegated plugin refusal keeps isPluginRaised === true and stripped workbench.* key (never vouched by caller's services.actions).
-  let delegatedErr: unknown;
   await assert.rejects(actions.invoke(userCaller, callerAction, { mode: "delegate-plugin" }), (error: unknown) => {
-    delegatedErr = error;
-    return error instanceof ActionError;
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "target.refused");
+    assert.equal(isPluginRaised(error), true, "delegated plugin error is never vouched as a Host refusal");
+    assert.equal(error.text_key, "common.error.conflict");
+    return true;
   });
-  assert.equal((delegatedErr as ActionError).code, "target.refused");
-  assert.equal(isPluginRaised(delegatedErr), true, "delegated plugin error is never vouched as a Host refusal");
-  assert.equal((delegatedErr as ActionError).text_key, "common.error.conflict");
 
   // Forged ActionError thrown from plugin-provided control.beforeEffect is NEVER vouched by services.actions.invoke.
-  let forgedControlErr: unknown;
   await assert.rejects(actions.invoke(userCaller, callerAction, { mode: "forged-control" }), (error: unknown) => {
-    forgedControlErr = error;
-    return error instanceof ActionError;
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "caller.forged");
+    assert.equal(isPluginRaised(error), true, "plugin control callback refusal is never vouched");
+    assert.equal(error.text_key, "common.error.forbidden");
+    return true;
   });
-  assert.equal((forgedControlErr as ActionError).code, "caller.forged");
-  assert.equal(isPluginRaised(forgedControlErr), true, "plugin control callback refusal is never vouched");
-  assert.equal((forgedControlErr as ActionError).text_key, "common.error.forbidden");
 
   // Revoke target plugin so its Host retrieval client throws assertActive (`common.error.plugin-unavailable`).
   platform.supervisor.revoke(targetId);
 
-  let stoppedServiceErr: unknown;
   await assert.rejects(actions.invoke(userCaller, callerAction, { mode: "stopped-service" }), (error: unknown) => {
-    stoppedServiceErr = error;
-    return error instanceof ActionError;
+    assert.ok(error instanceof ActionError);
+    assert.equal(isPluginRaised(error), false, "Host assertActive refusal stays vouched across plugin door");
+    assert.equal(error.text_key, "common.error.plugin-unavailable");
+    return true;
   });
-  assert.equal(isPluginRaised(stoppedServiceErr), false, "Host assertActive refusal stays vouched across plugin door");
-  assert.equal((stoppedServiceErr as ActionError).text_key, "common.error.plugin-unavailable");
 });
 
 test("plugin-reviews-service throws actions.unavailable (without reconnect recovery) and never vouches plugin check callbacks", async () => {
@@ -571,14 +572,16 @@ test("plugin-reviews-service throws actions.unavailable (without reconnect recov
 
   // Forged ActionError inside plugin `handlers.check` -> NEVER vouched, stripped by pluginRefusalDoor.
   reviewMode = "forged-check";
-  let checkErr: unknown;
   await assert.rejects(
     actionSvc.invoke(userCaller, prepareAction, {}),
-    (error: unknown) => { checkErr = error; return error instanceof ActionError; },
+    (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, "plugin.forged_check");
+      assert.equal(isPluginRaised(error), true, "plugin review check callback refusal is never vouched");
+      assert.equal(error.text_key, "common.error.forbidden");
+      return true;
+    },
   );
-  assert.equal((checkErr as ActionError).code, "plugin.forged_check");
-  assert.equal(isPluginRaised(checkErr), true, "plugin review check callback refusal is never vouched");
-  assert.equal((checkErr as ActionError).text_key, "common.error.forbidden");
 });
 
 test("local-host non-connector unavailable paths throw actions.unavailable without reconnect recovery", async t => {

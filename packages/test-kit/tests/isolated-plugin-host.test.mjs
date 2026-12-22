@@ -422,3 +422,58 @@ test("P2-6 isolated plugin harness enforces query_only, allowed_effects, allowed
     { code: "actions.forbidden" },
   );
 });
+
+test("derivePluginCaller strips outer allowed_actions so plugins can invoke readPluginContext and permitted actions under outer allowed_actions", async () => {
+  const harness = createIsolatedPluginHarness({
+    context: { selection: { text: "selected text", truncated: false, unsaved: false } },
+    plugins: [
+      {
+        id: "plugin-ctx",
+        permissions: ["plugin:granted"],
+        actions: [
+          {
+            ...makeView("ctx.use", 1, "plugin-ctx"),
+            action: { ...makeView("ctx.use", 1, "plugin-ctx").action, output_schema: { type: "object" } },
+          },
+        ],
+        invoke: async (_ref, _input, _caller, runtime) => {
+          const selection = await runtime.actions.invoke({ capability_id: "context.selection.read", provider_id: "system.context" }, {});
+          const granted = await runtime.actions.invoke({ capability_id: "stub.plugin-granted", provider_id: "system.helper" }, {});
+          return { selection: selection.value, granted };
+        },
+      },
+    ],
+    stubs: [
+      {
+        view: {
+          ...makeView("stub.plugin-granted", 1, "system.helper"),
+          provider: { provider_id: "system.helper", title: "Helper", kind: "system" },
+          action: {
+            ...makeView("stub.plugin-granted", 1, "system.helper").action,
+            audiences: ["plugin"],
+            permissions: ["plugin:granted"],
+            output_schema: { type: "object" },
+          },
+        },
+        invoke: (_input, caller) => ({ hasAllowedActions: Object.hasOwn(caller, "allowed_actions"), permissions: [...caller.permissions] }),
+      },
+    ],
+  });
+
+  const pinnedCaller = {
+    actor_id: "owner-person",
+    principal: { kind: "human", entry: "workbench" },
+    project_id: "isolated-test-project",
+    audience: "user",
+    permissions: [],
+    allowed_actions: [{ capability_id: "ctx.use", provider_id: "plugin-ctx" }],
+  };
+
+  assert.deepEqual(
+    await harness.actions.invoke(pinnedCaller, { capability_id: "ctx.use", provider_id: "plugin-ctx" }, {}),
+    {
+      selection: { text: "selected text", truncated: false, unsaved: false },
+      granted: { hasAllowedActions: false, permissions: ["plugin:granted"] },
+    },
+  );
+});

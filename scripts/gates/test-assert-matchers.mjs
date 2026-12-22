@@ -234,6 +234,9 @@ function isWeakPredicateReturnExpression(expression, bindings) {
     return !hasRealValueCheck(node, bindings)
       && (isWeakPredicateReturnExpression(node.left, bindings) || isWeakPredicateReturnExpression(node.right, bindings));
   }
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.BarBarToken) {
+    return isWeakPredicateReturnExpression(node.left, bindings) || isWeakPredicateReturnExpression(node.right, bindings);
+  }
   return false;
 }
 
@@ -247,7 +250,7 @@ function isTautologicalMatcher(expression, bindings) {
     }
     if (body.statements.length > 1) {
       const last = body.statements[body.statements.length - 1];
-      if (ts.isReturnStatement(last) && last.expression && isAlwaysTrueExpression(last.expression)) {
+      if (ts.isReturnStatement(last) && last.expression && isWeakPredicateReturnExpression(last.expression, bindings)) {
         const prior = body.statements.slice(0, -1);
         return !prior.some((stmt) => hasRealValueCheck(stmt, bindings));
       }

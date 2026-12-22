@@ -250,6 +250,7 @@ export class MemoryPluginRuntimeRepository implements PluginRuntimeRepository {
   save(record: PluginInstanceRecord, manifest?: PluginManifest): void {
     this.records.set(record.install_id, cloneRecord(record));
     if (manifest) this.manifests.set(record.install_id, structuredClone(manifest));
+    advanceReadCheckGeneration();
   }
 }
 

@@ -25,10 +25,10 @@ export function workSettings(name, configRoot = root, { publicOnly = false, inst
         const url = new URL(value);
         const bareHost = url.hostname.replace(/^\[|\]$/gu, '').replace(/\.+$/u, '');
         const nonPublicIp = isIP(bareHost) !== 0 && !isPublicAddress(bareHost);
-        const testDomain = url.hostname === 'test.molis.ai' || url.hostname.endsWith('.test.molis.ai');
-        return url.origin === value && url.protocol === 'https:' &&
+        const testDomain = bareHost === 'test.molis.ai' || bareHost.endsWith('.test.molis.ai');
+        return url.origin === value && url.protocol === 'https:' && !url.hostname.endsWith('.') &&
           !Object.values(authOrigins).includes(url.origin) && testDomain === (name === 'test') &&
-          !isLocalOnlyHostname(url.hostname) && !nonPublicIp;
+          !isLocalOnlyHostname(bareHost) && !nonPublicIp;
       } catch { return false; }
     },
   }, publicOnly ? null : {});

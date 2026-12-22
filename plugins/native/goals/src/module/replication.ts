@@ -3,7 +3,6 @@ import { goalRelationTypes, type GoalRelationRecord } from "../contract/goals.js
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { validatePlanningGraph } from "./planning.js";
-import { GOAL_CONCERN_CITED_SUBJECT_LIMIT } from "../contract/goal-event-state.js";
 
 const errors = defineErrorCodes('goals', { replica_invalid: 'invalid' });
 
@@ -65,12 +64,12 @@ function validateScope(row: ProjectReplicaRow, value: unknown, events: Map<Proje
   }
 }
 
-/** A concern's cited objects as Goals writes them (event-state-concerns.ts `citedSubjectsOf`): a JSON list of at most
- * GOAL_CONCERN_CITED_SUBJECT_LIMIT distinct `{kind, id}`, both nonempty text with no space around it. */
+/** A concern's cited objects as Goals writes them (event-state-concerns.ts `citedSubjectsOf`): a JSON list of
+ * distinct `{kind, id}`, both nonempty text with no space around it. */
 function validateCitedSubjects(value: ProjectReplicaRow[string]): void {
   let list: unknown;
   try { list = JSON.parse(String(value)); } catch { invalid(); }
-  if (!Array.isArray(list) || list.length > GOAL_CONCERN_CITED_SUBJECT_LIMIT) invalid();
+  if (!Array.isArray(list)) invalid();
   const seen = new Set<string>();
   for (const item of list) {
     if (!isRecord(item) || Object.keys(item).some(key => key !== 'kind' && key !== 'id')) invalid();

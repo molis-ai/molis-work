@@ -1,17 +1,18 @@
 {
   "revision": "1ff2bcd0e92d8d64a6e898cbbae43f2d5e052a28",
-  "generatedAt": "2026-12-22T17:30:17Z",
+  "generatedAt": "2026-12-22T17:31:05Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 3,
+    "active": 4,
     "next": 2,
-    "ready": 9,
+    "ready": 8,
     "design": 1,
     "check": 0,
     "paused": 1
   },
   "groups": {
     "active": [
+      "117-10",
       "120-2",
       "124-2",
       "125-2"
@@ -24,7 +25,6 @@
       "115-2",
       "116-2",
       "117-3",
-      "117-10",
       "118-2",
       "119-4",
       "119-5",
@@ -6655,15 +6655,19 @@
       "batch": "117",
       "title": "在对话里唤起终端，助理读了接着办",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3731"
+      ],
+      "openPrs": [
+        "3731"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3731 lane/117-10-assistant-terminal",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

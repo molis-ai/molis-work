@@ -1,4 +1,4 @@
-import "./fixtures/host-text-tools.js";
+import "./fixtures/host-provisions.js";
 import { pressSideTool } from "./fixtures/workbench-bar.js";
 import { observeSurface, performSurface, surfaceContext, surfaceTarget } from "./fixtures/surface-target.js";
 import assert from "node:assert/strict";

@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSurfaceAction, HostSurfaceContext } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { activeLocale } from "@molis-ai/molis-work-host-base";
-import { dateTimeLocale } from "../web-locale.js";
+import { activeLocale, requestDateTimeLocale } from "@molis-ai/molis-work-host-base";
 import type { AppState, DeskContext } from "./computer-driver.js";
 import { isHelperFailure, refuseCapture, refused, tierOf, type ComputerWindowTarget } from "./computer-policy.js";
 
@@ -185,7 +184,7 @@ interface OcrLine {
 export async function ocrText(helper: HelperCall, pid: number, rect: readonly [number, number, number, number], sparse: boolean): Promise<string> {
   if (!sparse) return "";
   const locale = activeLocale();
-  const result = await helper.call<{ readonly lines: readonly OcrLine[] }>("observe.ocr", { pid, rect, scale: 2, languages: locale ? [dateTimeLocale(locale)] : [] }).catch(() => null);
+  const result = await helper.call<{ readonly lines: readonly OcrLine[] }>("observe.ocr", { pid, rect, scale: 2, languages: locale ? [requestDateTimeLocale(locale)] : [] }).catch(() => null);
   const lines = (result?.lines ?? []).filter(line => typeof line.text === "string" && line.text.trim().length > 0);
   if (lines.length === 0) return "";
   const body = lines.map(line => `- ${JSON.stringify(line.text)} @(${Math.round(line.x + line.width / 2)},${Math.round(line.y + line.height / 2)})`).join("\n");

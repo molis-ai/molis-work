@@ -145,7 +145,8 @@ export function createTalk({ island, panel, workspace, session, display, signal,
     on = next;
     if (on) {
       unsent.hidden = !shownProblem; unsent.setAttribute("role", "alert");
-      island.append(hello, offers, unsent); for (const node of [island, unsent, main]) watcher.observe(node);
+      island.append(hello, offers, unsent); for (const node of [island, unsent]) watcher.observe(node);
+      watcher.observe(main, { box: "border-box" }); // A column beside it moves the words without changing how wide they are.
       rows.observe(island.parentElement!, { childList: true });
       // The bar settles which of its tools show after the window has its new size.
       for (const side of sides) { watcher.observe(side); rows.observe(side, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"] }); }

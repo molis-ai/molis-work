@@ -719,6 +719,14 @@ test("WLN-43: the column opens by itself only for a conversation that came with 
   await click("[data-directory-toggle]");
   await waitFor(aligned);
   assert.equal(await evaluate(`${thread}.scrollTop`), 400);
+  // However the column opens, the bar's keys leave the input its place, and come back with the room.
+  await page.setViewport(1024, 768);
+  await waitFor("!shown('.assistant-side') && !shown('.assistant-directory') && shown('.mw-bar-circles')");
+  await click("[data-assistant-more]");
+  await click("[data-info-details-open]");
+  await waitFor(`shown("[data-info-details]") && ${aligned} && !shown(".mw-bar-circles") && one(capsule).contains(document.elementFromPoint(bounds("[data-composer-add]").x + 10, bounds("[data-composer-add]").y + 10))`);
+  await click("[data-assistant-info-toggle]");
+  await waitFor("!shown('.assistant-side') && shown('.mw-bar-circles')");
 });
 
 test("handing a long conversation on works with the column closed, and what was brought along is read before anything is said", { timeout: 90_000 }, async t => {

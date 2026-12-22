@@ -5,6 +5,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { callStores } from "./fixtures/call-stores.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
@@ -29,11 +30,12 @@ function fixture(t: TestContext, readJson: (uuid: string) => Promise<unknown>) {
   const notices: unknown[] = [];
   const action = formActions.artifactContinue;
   const service = new ActionService();
-  const handlers = createFormActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }),
+  const { stores, within } = callStores<FormStore>(run => run(store));
+  const handlers = createFormActionHandlers({ ...stores, modelAvailability: () => ({ available: true }),
     ui: { invalidate(target) { notices.push(target); } },
     fixed: { readJson, latest: () => new Map(), fix: async () => assert.fail("a copy never pins") } });
   service.registerProvider({ provider: { provider_id: FORM_PLUGIN_ID, title: "Form", kind: "plugin", project_id: "project" },
-    definitions: [action], handlers: handlers.filter(h => h.capability_id === action.capability_id) });
+    definitions: [action], handlers: handlers.filter(h => h.capability_id === action.capability_id).map(within) });
   const caller: ActionCallContext = { actor_id: "reader", project_id: "project", audience: "user",
     principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS };
   const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID, actions: service.discover(caller),

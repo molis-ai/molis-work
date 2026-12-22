@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, intakeMaterial, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { IntegrationProviderPort, PluginBackgroundClient, PluginDatabase, PluginDatabaseTransaction, PluginDefinition, PluginJobControl } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { IntegrationProviderPort, PluginBackgroundClient, PluginDatabase, PluginDatabaseTransaction, PluginDefinition, PluginJobControl, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ATTENTION_ENTRIES_TABLE, OVERVIEW_TABLE, PLUGIN_NOTIFICATION_DELIVERY_ACTOR } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
@@ -587,8 +587,8 @@ function fakes() {
   const log: string[] = [];
   let bound = false;
   const transaction = standIn<PluginDatabaseTransaction>({});
-  const database = standIn<PluginDatabase>({ transaction: async (beforeEffect: () => Promise<void>, body: (tx: PluginDatabaseTransaction) => unknown) => {
-    await beforeEffect(); log.push("begin");
+  const database = standIn<PluginDatabase>({ transaction: async (body: (tx: PluginDatabaseTransaction) => unknown, options?: PluginWriteOptions) => {
+    await options?.before?.(); log.push("begin");
     try { const result = body(transaction); if (result instanceof Promise) throw new Error("the body must be synchronous"); log.push("commit"); return result; }
     catch (error) { log.push("rollback"); throw error; }
   } });
@@ -2586,8 +2586,8 @@ test("P1-64: rolled-back transaction suppresses deferred judgments scheduled ins
 
   let failCommit = true;
   const database = standIn<PluginDatabase>({
-    transaction: async <T>(before: () => Promise<void>, write: (transaction: PluginDatabaseTransaction) => T) => {
-      await before();
+    transaction: async <T>(write: (transaction: PluginDatabaseTransaction) => T, options?: PluginWriteOptions) => {
+      await options?.before?.();
       const result = write(tx);
       if (failCommit) throw new Error("simulated rollback");
       return result;

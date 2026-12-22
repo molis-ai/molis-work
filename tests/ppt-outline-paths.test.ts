@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { PluginHostExecutor, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { bindActionClient, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PPT_ACTION_PERMISSIONS, PPT_PLUGIN_ID, pptActions } from "@molis-ai/molis-work-plugin-ppt";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -11,25 +11,21 @@ const outline = { title: "Review", slides: [
   { title: "Next steps", bullets: ["Share the plan"], notes: "" },
 ] };
 
-// Pause only PPT's own beforeEffect. The Runtime uses the original caller for its model checks,
-// including delivery. PPT calls this one before dispatch and again when preparing the write.
+// Pause PPT's own database write once the answer is in: after the platform's first checks, before its last ones.
 function pauseOutlineWrite(t: TestContext, sent: () => boolean) {
   const ready = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const start = PluginHostExecutor.prototype.start;
   t.mock.method(PluginHostExecutor.prototype, "start", async function (this: PluginHostExecutor, ...args: Parameters<typeof start>) {
-    const result = await start.apply(this, args);
-    if (args[0].manifest.plugin_uuid !== PPT_PLUGIN_ID) return result;
-    const actions = result.contribution.actions!.map((action): ActionHandlerBinding => {
-      if (action.capability_id !== pptActions.outlineAi.capability_id) return action;
-      return { ...action, handle(caller, input) {
-        const beforeEffect = async () => {
-          if (sent()) { ready.resolve(); await release.promise; }
-          await caller.beforeEffect();
-        };
-        return action.handle({ ...caller, beforeEffect }, input);
-      } };
-    });
-    return { ...result, contribution: { ...result.contribution, actions } };
+    const [definition, ...rest] = args;
+    if (definition.manifest.plugin_uuid !== PPT_PLUGIN_ID) return start.apply(this, args);
+    let paused = false;
+    return start.call(this, { ...definition, start(context) {
+      const services = context.services!, database = services.database!;
+      return definition.start({ ...context, services: { ...services, database: { ...database, transaction: (write, options) => database.transaction(write, { before: async () => {
+        await options?.before?.();
+        if (!paused && sent()) { paused = true; ready.resolve(); await release.promise; }
+      } }) } } });
+    } }, ...rest);
   });
   return { ready: ready.promise, release: release.resolve };
 }

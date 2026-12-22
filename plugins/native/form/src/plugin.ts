@@ -62,6 +62,7 @@ function formRoutes(context: PluginStartContext) {
     route(formActions.csv, "form.csv", request => ({ ...id(request), dataset: request.query.dataset === "true" })),
     route(formActions.table, "form.table", id),
     route(formActions.linkTable, "form.table.link", identified),
+    route(formActions.makeTable, "form.table.new", identified),
     route(formActions.fillTable, "form.table.fill", identified),
     route(formActions.fillPage, "form.fillpage", id),
   ];

@@ -90,9 +90,61 @@ test("123-2 a caller who may not write the table leaves it as it is, and the ans
   const { submission } = await client.invoke(limited, formActions.submit, { id: form.id, answers: { name: "周宁", people: "2" }, request_id: "c-1", source: "fill" });
   assert.equal(submission.answers.name, "周宁");
   assert.deepEqual([(await table()).rows.length, (await status()).waiting], [1, 1]);
+  // Nor may that caller have the next person's answer write it for them.
+  await actions.invoke(formActions.linkTable, { id: form.id, target: { provider_id: DATASET_PLUGIN_ID, item_id: dataset.id }, automatic: false });
+  await assert.rejects(client.invoke(limited, formActions.linkTable, { id: form.id, target: { provider_id: DATASET_PLUGIN_ID, item_id: dataset.id }, automatic: true }), { code: "form.table_unavailable" });
+  assert.equal((await status()).link?.automatic, false);
   // Rows that do not fit their columns, or a table that is not there, change nothing.
   const append = datasetContentActions.append;
   await assert.rejects(actions.invoke(append, { item_id: dataset.id, columns: [{ key: "a", title: "姓名" }], rows: [{ key: "x", cells: ["一", "二"] }] }), { code: "dataset.invalid" });
   await assert.rejects(actions.invoke(append, { item_id: "gone", columns: [{ key: "a", title: "姓名" }], rows: [] }), { code: "dataset.not_found" });
   assert.equal((await table()).rows.length, 1);
+});
+
+test("123-2 two forms can share a table: an answer is told apart by itself, not by a request id both may use", async t => {
+  const { actions, form, dataset, answer, table } = await openForm(t);
+  const { form: second } = await actions.invoke(formActions.create, { title: "另一份问卷" });
+  await actions.invoke(formActions.update, { id: second.id, questions: [{ id: "name", type: "text", title: "姓名" }] });
+  await actions.invoke(formActions.publish, { id: second.id });
+  const target = { provider_id: DATASET_PLUGIN_ID, item_id: dataset.id };
+  for (const { id } of [form, second]) await actions.invoke(formActions.linkTable, { id, target, automatic: true });
+  await answer("周宁", "2", "1");
+  await actions.invoke(formActions.submit, { id: second.id, answers: { name: "林夏" }, request_id: "1", source: "fill" });
+  assert.deepEqual((await table()).rows.map(row => row[1]), ["青禾小组", "周宁", "林夏"]);
+});
+
+test("123-2 a new table is a new one every time, holds when and from where each answer came, and leaves the chosen table chosen", async t => {
+  const { actions, form, dataset, answer, table, status } = await openForm(t);
+  await answer("周宁", "2", "d-1");
+  await answer("林夏", "4", "d-2");
+  const make = (title: string, request_id: string) => actions.invoke(formActions.makeTable, { id: form.id, provider_id: DATASET_PLUGIN_ID, title, request_id });
+  const first = await make("本周答卷", "make-1");
+  assert.deepEqual([first.added, first.kind, (await make("本周答卷", "make-1")).table.item_id], [2, "dataset", first.table.item_id], "the same ask makes one table");
+  const read = async (id: string) => (await actions.invoke(datasetActions.get, { id })).dataset;
+  const made = await read(first.table.item_id);
+  assert.deepEqual([made.columns.length, made.columns.slice(2).map(column => [column.name, column.type]), made.rows.map(row => made.columns.slice(2).map(column => row.cells[column.id]))],
+    [4, [["姓名", "text"], ["人数", "number"]], [["周宁", "2"], ["林夏", "4"]]]);
+  // The first one is where the next answers can go, and has them all already.
+  assert.deepEqual([(await status()).link, (await status()).waiting], [{ ...first.table, automatic: false, state: "ready" }, 0]);
+  await actions.invoke(formActions.linkTable, { id: form.id, target: { provider_id: DATASET_PLUGIN_ID, item_id: dataset.id }, automatic: true });
+  const second = await make("另一份", "make-2");
+  assert.notEqual(second.table.item_id, first.table.item_id);
+  await answer("何川", "1", "d-3");
+  assert.deepEqual([(await status()).link?.item_id, (await table()).rows.length, (await read(second.table.item_id)).rows.length, (await read(first.table.item_id)).rows.length], [dataset.id, 4, 2, 2]);
+});
+
+test("123-2 an answer goes into the column named like its question, not the one a fact about the answer is also called", async t => {
+  const { actions, form, dataset } = await openForm(t);
+  await actions.invoke(datasetActions.import, { id: dataset.id, csv: "姓名,来源\n青禾小组,朋友介绍" });
+  await actions.invoke(formActions.update, { id: form.id, questions: [{ id: "name", type: "text", title: "姓名" }, { id: "from", type: "text", title: "来源" }, { id: "again", type: "text", title: "来源" }] });
+  await actions.invoke(formActions.linkTable, { id: form.id, target: { provider_id: DATASET_PLUGIN_ID, item_id: dataset.id }, automatic: true });
+  const submit = (request_id: string) => actions.invoke(formActions.submit, { id: form.id, answers: { name: request_id, from: "海报", again: "网站" }, request_id, source: "fill" });
+  await submit("e-1");
+  const cells = async () => { const { dataset: now } = await actions.invoke(datasetActions.get, { id: dataset.id }); return { now, rows: now.rows.map(row => now.columns.map(column => row.cells[column.id])) }; };
+  const { now, rows } = await cells();
+  assert.deepEqual([now.columns.map(column => column.name), rows], [["姓名", "来源", "来源"], [["青禾小组", "朋友介绍", ""], ["e-1", "海报", "网站"]]]);
+  // One of the two is deleted: its question takes a column of its own again, and the other keeps its own.
+  await actions.invoke(datasetActions.edit, { id: dataset.id, read_version: now.version, columns: [now.columns[0]!, now.columns[2]!] });
+  await submit("e-2");
+  assert.deepEqual((await cells()).rows.at(-1), ["e-2", "网站", "海报"]);
 });

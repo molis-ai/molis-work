@@ -299,6 +299,8 @@
     "form.cap.table-link.description": "回答を保存する表を選ぶか、保存をやめます。新しい回答を自動で追加することもできます。",
     "form.cap.table-fill.title": "未反映の回答を追加",
     "form.cap.table-fill.description": "選んだ表にまだない回答を追加します。同じ回答は一度だけ追加されます。",
+    "form.cap.table-new.title": "回答を新しい表に保存",
+    "form.cap.table-new.description": "これまでの全回答から新しい表を作ります。すでに選んだ表には影響しません。",
     "form.permission.actions-delegate.reason": "選んだ表に回答を保存する。表はプロジェクト内のほかのプラグインのものでもかまいません",
     "form.table.title": "表に保存",
     "form.table.target": "保存先",
@@ -320,7 +322,7 @@
         "other": "未反映の{count}件を追加"
       }
     },
-    "form.table.stopped": "この表を管理するプラグインは停止中です。回答の収集は続きます。",
+    "form.table.stopped": "この表を管理するプラグインは現在利用できません。回答の収集は続きます。",
     "form.table.missing": "この表はもうありません。別の表を選んでください。",
     "form.table.gone-option": "{title}（利用できません）",
     "form.table.elsewhere": "{title} · {plugin}"

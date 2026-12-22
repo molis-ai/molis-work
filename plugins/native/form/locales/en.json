@@ -311,6 +311,8 @@
     "form.cap.table-link.description": "Chooses the table responses go to, or none. New responses can be added automatically.",
     "form.cap.table-fill.title": "Add missing responses",
     "form.cap.table-fill.description": "Adds the responses the chosen table is missing. Each response is added only once.",
+    "form.cap.table-new.title": "Save responses to a new table",
+    "form.cap.table-new.description": "Makes a new table of every response so far. A table already chosen is not affected.",
     "form.permission.actions-delegate.reason": "Save responses to the table you choose, which may belong to another plugin in this project",
     "form.table.title": "Save to a table",
     "form.table.target": "Destination",
@@ -334,7 +336,7 @@
         "other": "Add {count} missing responses"
       }
     },
-    "form.table.stopped": "The plugin that keeps this table is turned off. Responses are still collected.",
+    "form.table.stopped": "The plugin that keeps this table isn’t available right now. Responses are still collected.",
     "form.table.missing": "This table no longer exists. Choose another one.",
     "form.table.gone-option": "{title} (unavailable)",
     "form.table.elsewhere": "{title} · {plugin}"

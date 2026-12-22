@@ -25,7 +25,7 @@ import {
 import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PLUGIN_ID, formContent, type FormQuestionInput, type FormQuestionType, type FormRecord, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
 import { formMarkdown } from "./content-actions.js";
 import { formFillPageFilename, formFillPageHtml, formResultsCsv, formResultsCsvFilename, formResultsTable } from "./fillpage.js";
-import { createFormTables, type FormTableStatus } from "./tables.js";
+import { createFormTables, type FormTable, type FormTableStatus } from "./tables.js";
 import { pageFields, pageResult, QUESTION_TYPES, SUBMISSION_SOURCES, usesOptions, type ResultAnalysis } from "./pagination.js";
 import { afterWrite, appendFormQuestion, formErrors, formTitle, indexedTopics, notify, notifyingWrite, readFixedForm, readSubmissionPage, refreshMetadata, type FormStores } from "./store.js";
 
@@ -237,10 +237,12 @@ const tableStatus = object({ link: { anyOf: [{ type: "null" }, object({ ...table
 const recordChange = { invalidates: indexedTopics, result_subject: { id: "form.id", revision: "form.version" } };
 const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "invalidates" | "result_subject">>> = {
   create: recordChange, "questions.add": recordChange, promote: afterWrite,
-  update: afterWrite, delete: afterWrite, publish: afterWrite, close: afterWrite, "questions.draft": afterWrite, submit: afterWrite, "answers.import": afterWrite, "table.link": afterWrite, "table.fill": afterWrite,
+  update: afterWrite, delete: afterWrite, publish: afterWrite, close: afterWrite, "questions.draft": afterWrite, submit: afterWrite, "answers.import": afterWrite, "table.link": afterWrite, "table.new": afterWrite, "table.fill": afterWrite,
 };
+/** These wait for a model or another plugin after saving, so they do not hold up the project's other work. */
+const WAITS_FOR_OTHERS: ReadonlySet<string> = new Set(["questions.draft", "promote", "submit", "answers.import", "table.link", "table.new", "table.fill"]);
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) =>
-  createActionDefinition<InferActionInput<S>, O>(`form.${name}`, operation, { title, description, ...commandRefresh[name], ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["form"], input_schema: input, output_schema: output, permissions, ...(name === "questions.draft" || name === "promote" || name.startsWith("table.") && operation !== "query" ? { scheduling: "concurrent" as const } : {}) });
+  createActionDefinition<InferActionInput<S>, O>(`form.${name}`, operation, { title, description, ...commandRefresh[name], ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["form"], input_schema: input, output_schema: output, permissions, ...(WAITS_FOR_OTHERS.has(name) ? { scheduling: "concurrent" as const } : {}) });
 const artifactPin = defineArtifactPinAction("form.artifacts.pin", "form", "问卷", [...write, "artifact:write"]);
 const searchEntriesBase = defineSearchEntriesAction("form.search.entries", [{ kind: "form", title: "问卷", surface: FORM_PLUGIN_ID, glyph: "note" }], "forms", read);
 const subjectReaderBase = defineSubjectContextAction("form.subject.read", "form", "form", read);
@@ -282,6 +284,8 @@ export const formActions = {
   table: define<FormTableStatus>()("table.get", "答卷进表情况", "Read which table this form’s responses go to, how many it still lacks, and the tables and plugins that can take them.", "query", object({ id }), tableStatus),
   linkTable: define<FormTableStatus>()("table.link", "选择存放答卷的表", "Choose the table this form’s responses go to by provider_id and item_id from form.table.get, or null for none. With automatic, new responses are added as they arrive. Existing responses are added by form.table.fill.", "local_write",
     object({ id, target: { anyOf: [{ type: "null" }, object({ provider_id: id, item_id: id })] }, automatic: { type: "boolean" } }, ["id", "target"]), tableStatus),
+  makeTable: define<{ table: FormTable; kind: string; added: number }>()("table.new", "答卷另存一张新表", "Make a new table of every response so far at the plugin named by provider_id from form.table.get. The first table made this way becomes the one new responses can go to. A table already chosen stays chosen.", "local_write",
+    object({ id, provider_id: id, title: text, request_id: { ...id, maxLength: 160 } }, ["id", "provider_id", "title"]), object({ table: object(tableFields), kind: id, added: count })),
   fillTable: define<{ added: number }>()("table.fill", "补齐缺少的答卷", "Add the responses the chosen table still lacks. Each response is added once, however often this runs.", "local_write", object(identity, ["id"]), object({ added: count })),
   placementExport: defineObjectExportAction("form.placement.export", ["form"], "问卷", read),
   placementPut: refreshMetadata(defineObjectPutAction("form.placement.put", ["form"], "问卷", write), afterWrite),
@@ -383,6 +387,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     }),
     bindActionHandler(formActions.table, (input, caller) => tables.status(input.id, caller)),
     bindActionHandler(formActions.linkTable, async (input, caller) => { await tables.link(input.id, input.target, input.automatic ?? false, caller); return tables.status(input.id, caller); }),
+    bindActionHandler(formActions.makeTable, (input, caller) => tables.make(input.id, input, caller)),
     bindActionHandler(formActions.fillTable, (input, caller) => tables.fill(input.id, caller)),
     bindActionHandler(formActions.close, (input, caller) => changedWrite(caller, store => ({ form: store.closeCollection(input.id) }))),
     bindActionHandler(formActions.importAnswers, async (input, caller) => {

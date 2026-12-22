@@ -93,7 +93,7 @@ export const riskActions = {
     "local_write", object({ risk_id: id, status, note: text }, ["risk_id", "status"]), statusSet,
     { concurrent: true, result: "record", undo: { capability_id: "risk.status.restore", input: { risk_id: "risk.risk_id", status: "previous_status", resume_review: "review_paused" } } }),
   restoreStatus: define<RiskStatusSet>()("risk.status.restore", "撤销风险状态的改动",
-    "Take a status change back, using exactly what risk.status.set returned: put the previous status back, and resume the scheduled review when that change paused it.",
+    "Take a status change back, using exactly what risk.status.set returned: put the previous status back, and resume the scheduled review when that change paused it. Report review_left if present: that review is still paused, usually because its time has passed, and needs a new time.",
     "local_write", object({ risk_id: id, status, resume_review: { type: "boolean" } }), statusSet, { concurrent: true, result: "record" }),
   addLink: define<{ risk_id: string; links: RiskLink[] }>()("risk.links.add", "给风险关联内容",
     "Link any item with an owner-provided reader after checking it exists and is accessible. A repeated link is not duplicated.",
@@ -302,14 +302,14 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
       throw error;
     }
   };
-  // The status commits first. Schedule access is checked separately under the same caller.
-  const changeStatus = async (riskId: string, next: RiskStatus, note: string | null, resume: boolean, actorId: string): Promise<RiskStatusSet> => {
+  // The status commits first. Schedule access is checked separately under the same caller. `reviews` is what then happens to them.
+  const changeStatus = async (riskId: string, next: RiskStatus, note: string | null, reviews: "pause" | "resume" | undefined, actorId: string): Promise<RiskStatusSet> => {
     const { risk, previous_status } = await write((store, tx) => {
       const before = store.get(riskId, tx).status;
       return { risk: store.setStatus(tx, riskId, next, note, actorId, ports.now()), previous_status: before };
     });
-    const closed = risk.status === "closed", reviews = closed || resume ? await switchRiskReviews(ports, riskId, !closed) : undefined;
-    return { risk, previous_status, review_paused: closed && !!reviews?.switched, ...(reviews?.left ? { review_left: reviews.left } : {}) };
+    const { switched, left } = reviews ? await switchRiskReviews(ports, riskId, reviews === "resume") : { switched: false, left: undefined };
+    return { risk, previous_status, review_paused: reviews === "pause" && switched, ...(left ? { review_left: left } : {}) };
   };
   return [
     bindDirectoryListHandler(riskActions.directoryList, () => read(store => [{
@@ -324,8 +324,8 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
     }),
     bindActionHandler(riskActions.update, ({ risk_id, ...changes }, caller) => write((store, tx) => ({
       risk: store.update(tx, risk_id, changes, caller.actor_id, ports.now()) }))),
-    bindActionHandler(riskActions.setStatus, ({ risk_id, status: next, note }, caller) => changeStatus(risk_id, next, note ?? null, false, caller.actor_id)),
-    bindActionHandler(riskActions.restoreStatus, ({ risk_id, status: next, resume_review }, caller) => changeStatus(risk_id, next, null, resume_review, caller.actor_id)),
+    bindActionHandler(riskActions.setStatus, ({ risk_id, status: next, note }, caller) => changeStatus(risk_id, next, note ?? null, next === "closed" ? "pause" : undefined, caller.actor_id)),
+    bindActionHandler(riskActions.restoreStatus, ({ risk_id, status: next, resume_review }, caller) => changeStatus(risk_id, next, null, resume_review ? "resume" : undefined, caller.actor_id)),
     bindActionHandler(riskActions.addLink, async ({ risk_id, subject: linked }, caller) => {
       if (linked.kind === RISK_KIND && linked.id === risk_id) throw riskErrors.invalid("A risk cannot link to itself", { key: "risk.error.link-self" });
       read(store => store.get(risk_id));

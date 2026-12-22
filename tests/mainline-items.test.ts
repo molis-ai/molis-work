@@ -356,6 +356,12 @@ test("MLC-11 MLC-14 placing a task into an item, into another, or into none chan
   assert.deepEqual(await place({ kind: "none" }), { task: T1, serves: [N1], items: [] });
   assert.deepEqual([background.state.stops, background.state.servesCalls.filter(call => call.role !== "list")], [[], []], "the task was not stopped, redone or re-placed");
   assert.deepEqual((await typedActionClient(client).invoke(person(projectId), mainlineActions.tasks, {})).tasks.map(row => [row.subject.id, row.state]), [["t1", "running"]]);
+  // Placed elsewhere after its item was removed, the task has that one place: undoing the removal does not give it a second one.
+  await place({ kind: "item", item_id: one.item_id });
+  const removed = await me.invoke(mainlineItemActions.remove, { item_id: one.item_id });
+  await place({ kind: "item", item_id: two.item_id });
+  await me.invoke(mainlineItemActions.restore, undoInput(mainlineItemActions.remove, mainlineItemActions.restore, removed));
+  assert.deepEqual(await me.invoke(mainlineItemActions.holdsList, { subject: T1 }), { targets: [{ kind: WORK_ITEM_KIND, id: two.item_id }] });
   await assert.rejects(place({ kind: "item" }), code("actions.input_invalid"));
   await assert.rejects(place({ kind: "item", item_id: "nope" }), code("mainline.item_missing"));
   await assert.rejects(me.invoke(mainlineActions.place, { task: { kind: "homebg_task", id: "not-on-my-table" }, item: { kind: "none" } } as never), { code: "homebg.task_missing" });

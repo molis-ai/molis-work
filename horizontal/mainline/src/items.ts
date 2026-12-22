@@ -327,6 +327,11 @@ class MainlineStore {
   placeOnly(itemId: string | null, subject: ActionSubject): ActionSubject[] {
     return homeTransaction(this.db, () => {
       if (itemId !== null) insertHoldRow(this, this.scope, itemId, subject);
+      // Its one place is chosen now: an item removed before does not take it back when the removal is undone.
+      const { revision, arrangement } = loadArrangement(this.scope), same = (held: ActionSubject) => held.kind === subject.kind && held.id === subject.id;
+      const removed = arrangement.removed?.filter(entry => entry.held.some(same)) ?? [];
+      for (const entry of removed) entry.held = entry.held.filter(held => !same(held));
+      if (removed.length) saveArrangement(this.scope, revision, arrangement);
       this.db.prepare("DELETE FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? AND (? IS NULL OR item_id != ?)")
         .run(this.actorId, this.projectId, subject.kind, subject.id, itemId, itemId);
       return this.holding(subject).map(id => ({ kind: WORK_ITEM_KIND, id }));

@@ -467,9 +467,11 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   const retry = await as<{ review: RiskReview }>(riskReviewActions.schedule, { ...target, at });
   await call(riskActions.setStatus, { ...target, status: "closed" });
   assert.deepEqual(await as(riskReviewActions.get, target), { state: "ok", review: retry.review });
-  await as(riskActions.setStatus, { ...target, status: "closed" });
-  assert.equal((await as<{ review: RiskReview }>(riskReviewActions.get, target)).review.state, "paused",
-    "the authorized repeat pauses the review left on by the earlier caller");
+  const repeated = await as<RiskStatusSet>(riskActions.setStatus, { ...target, status: "closed" });
+  const state = async () => (await as<{ review: RiskReview }>(riskReviewActions.get, target)).review.state;
+  assert.equal(await state(), "paused", "the authorized repeat pauses the review left on by the earlier caller");
+  const undone = await as<RiskStatusSet>(riskActions.restoreStatus, undoInput(riskActions.setStatus, riskActions.restoreStatus, repeated));
+  assert.deepEqual([undone.risk.status, await state()], ["closed", "scheduled"], "taking the repeat back leaves the risk and its review as the repeat found them");
 });
 
 test("RISK-07 two concurrent schedule calls keep one task for the risk", { timeout: 60_000 }, async t => {

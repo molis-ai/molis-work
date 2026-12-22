@@ -11,7 +11,7 @@ import type { PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { selectMatter } from "./fixtures/workbench-bar.js";
+import { foldConversation, selectMatter } from "./fixtures/workbench-bar.js";
 
 // What a person took out, or what another place put in, goes back in one press on the workbench's toast (item 5 and 7 of the 2026-12-21 audit).
 
@@ -188,5 +188,15 @@ test("a removed slide, a removed question, a removed column or row, a merged Cog
     await browser.waitFor("document.querySelector('.placement-toast')?.textContent.includes('Removed from mainline')");
     await browser.click(".placement-toast .mw-toast__action");
     await eventually(items, [[item.item_id, "Autumn fair"]], "the same item is back");
+    // From the Organize dialog too: a modal, which only its own buttons can be pressed in.
+    await foldConversation(browser);
+    await browser.click("[data-bar-menu=projects]");
+    await browser.click("[data-mainline-organize-open]");
+    await browser.waitFor(`!!document.querySelector('dialog:modal [data-org-remove="${item.item_id}"]')`);
+    await browser.click(`[data-org-remove="${item.item_id}"]`);
+    await eventually(items, [], "removed at once");
+    await browser.waitFor("!!document.querySelector('dialog:modal .placement-toast')");
+    await browser.click(".placement-toast .mw-toast__action");
+    await eventually(items, [[item.item_id, "Autumn fair"]], "and back again");
   });
 });

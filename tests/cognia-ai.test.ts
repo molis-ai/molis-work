@@ -223,14 +223,15 @@ test("PR-41 / P0-31: Cognia rechecks reply.validateResult before writing drafts 
   const { store, stores } = fixture(t);
   const source = store.createMaterial({ title: "Guide", body: "Evidence text" });
   const staleError = new ActionError("actions.configuration_changed", "model changed", { text_key: "common.error.conflict" });
+  let stale = false;
 
-  // Draft synthesis rechecks validateResult inside stores.write before inserting.
+  // Draft synthesis rechecks validateResult inside stores.write, after the wait for the call, before inserting.
   await assert.rejects(
-    generateCogniaDraft(stores, { mode: "synthesize", material_ids: [source.id] }, {
+    generateCogniaDraft({ ...stores, write: run => stores.write(run, { before: async () => { stale = true; } }) }, { mode: "synthesize", material_ids: [source.id] }, {
       complete: async () => ({
         value: { title: "Draft", body: "Body [S1]", cited: ["S1"] },
         text: "",
-        validateResult: () => { throw staleError; },
+        validateResult: () => { if (stale) throw staleError; },
       }),
     }),
     { code: "actions.configuration_changed" },

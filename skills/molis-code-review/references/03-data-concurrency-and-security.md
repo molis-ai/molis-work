@@ -110,7 +110,7 @@
 在每一个 `await`、流式回调、队列、事务和跨进程边界列出真实可能发生的交错序列：
 
 - **`C-09` 取消/撤权/停用零写铁律**：
-  - 凡等待模型、网络或跨插件调用的动作必须声明 `scheduling: "concurrent"`，挂接 `UPS.revocationSignal` / `UPS.onRevoked`，并在真正落盘或产生副作用前复核当前有效性：平台的写入服务（`services.database.transaction` 等）会自己等待当前调用的 `beforeEffect()`，插件再手写一遍就是多余；只有平台服务碰不到的改动（内存里的草稿等）才自己 `await caller.beforeEffect()`，只有平台看不到的授权（场景回调、投递、几个调用共用一次写入）才传 `{ before }`。
+  - 凡等待模型、网络或跨插件调用的动作必须声明 `scheduling: "concurrent"`，挂接 `UPS.revocationSignal` / `UPS.onRevoked`，并在真正落盘或产生副作用前复核当前有效性：异步写入的平台服务（`services.database`、`fixedVersions`、`ownerFiles`、`attention`、`notifications`）会自己等待当前调用的 `beforeEffect()`，插件紧挨着再写一遍就是多余；同步写入（`storage`、`events`、`outputs`、`judgments`）、调用别的插件的写动作、改内存里的草稿之前，仍要自己 `await caller.beforeEffect()`；只有平台看不到的授权（场景回调、投递、几个调用共用一次写入）才传 `{ before }`。
   - **关键竞态必查**：**撤权后立刻重新授权（revoke -> immediate re-grant）**时，撤权前已在途的旧后台运行必须依然被判定失效、绝不得借新授权落盘！
   - **全仓仅允许四条封闭例外**（任何第 5 条取消/撤权后写盘均属 P0 安全违规）：
     1. `S-35`：跨分区移动被拒时的回退恢复；

@@ -464,7 +464,7 @@ export const CAPSULE_COMPOSER_STYLES = `
     }
   }
   /* Beside the way back from settings on a phone there is room for the words and Send, not for the microphone. */
-  @container mw-composer (max-width: 298px) { ${IN} [data-composer-voice] { display: none; } }
+  @container mw-composer (max-width: 298px) { ${BOX} .mw-composer__end > [data-composer-voice] { display: none; } }
   @container mw-composer (max-width: 370px) {
     /* Stop, Send and its arrow fill the narrowest row while a turn runs; the microphone comes back when it ends. */
     ${IN} .mw-composer__end:has([data-composer-stop]) > [data-composer-voice] { display: none; }

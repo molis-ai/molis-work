@@ -10,11 +10,11 @@ import { AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_T
 import { openHomeSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS, homeSqlitePath, openHomeBlockDatabase, registerHomeTables, homeTransaction } from "@molis-ai/molis-work-storage";
 import { workPartition } from "./assistant-service-shared.js";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { PrologueNodeAdapterOptions, TaskPromptDelivery } from "@molis-ai/molis-work-service-agent-host";
-import { connectorSetupChecker, type ConnectorSetupCheckScope } from "../connectors/directory.js";
-import { connectorManagementActions, type ManagedConnectorView } from "../connectors/actions.js";
+import type { PrologueNodeAdapterOptions, RelayedWords, TaskPromptDelivery } from "@molis-ai/molis-work-service-agent-host";
+import {
+  connectorManagementActions, connectorReadyChecker, connectorSetupChecker, type ConnectorSetupCheckScope, type ManagedConnectorView,
+} from "@molis-ai/molis-work-service-connectors";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { connectorReadyChecker } from "../connectors/access.js";
 import { activePermissionService } from "../permission-host.js";
 import { existsSync } from "node:fs";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
@@ -202,6 +202,8 @@ export interface ExecutorHanded {
   scheduled?: true;
   roles?: { start(): TaskPromptDelivery | undefined; uses: readonly PromptUse[] };
   original?: Omit<HostOfferedOriginalInput, "action">;
+  /** Words a page wrote for the person, for the executor's steer: what its round shows instead of the text the model gets. */
+  relayed?: RelayedWords;
   /** The delegating round's frozen named list (specs/capability-pack/contract-design.md §2.3, `from: "host"`). */
   skills?: readonly SkillSelection[];
 }
@@ -216,6 +218,7 @@ interface ExecutorDelivery {
   scheduled?: typeof SCHEDULED_REQUEST;
   task?: TaskPromptDelivery;
   supplement?: { text: string; roles: readonly PromptUse[] };
+  relayed?: RelayedWords;
 }
 
 type ExecutorCaller = ActionCallContext & { [delivery]?: ExecutorDelivery };
@@ -230,7 +233,7 @@ export function executorDelivery(caller?: HostPluginCaller) {
 
 /**
  * The person's client for one dispatch to the selected executor. The Host alone stamps, once each, what it hands over: a protected send's
- * personal original on the executor's steer (`run.control`), and the named Skills on its `run.start`, each bound to that executor's
+ * personal original, or the words a page wrote for them, on the executor's steer (`run.control`), and the named Skills on its `run.start`, each bound to that executor's
  * installation and exact action. Every other call, and a second one, carries neither.
  */
 export function executorInputActions(host: HostPersonEntry, project: LocalHostProjectReference, permissions: readonly string[],
@@ -263,6 +266,12 @@ export function executorInputActions(host: HostPersonEntry, project: LocalHostPr
         return bindActionClient(client, () => context).invoke(definition, input, control, transport);
       }
       if (role !== "run.control" || (input as { kind?: string })?.kind !== "steer") return bindActionClient(client, () => caller).invoke(definition, input, control, transport);
+      if (!original && handed.relayed && !used.original && (input as { key?: string }).key === handed.relayed.key) {
+        const install_id = await installOf(definition, "Supplement executor installation mismatch");
+        used.original = true;
+        const context: ExecutorCaller = { ...caller, [delivery]: { install_id, role, capability_id: definition.capability_id, relayed: handed.relayed } };
+        return bindActionClient(client, () => context).invoke(definition, input, control, transport);
+      }
       if (!original || used.original || original.install_id !== ASSISTANT_INSTALL_ID || original.written_by !== "person"
         || (input as { key?: string }).key !== `send.${original.input_id}`) throw new ActionError("actions.forbidden", "Supplement original does not match this send", { text_key: "common.error.forbidden" });
       const install_id = await installOf(definition, "Supplement executor installation mismatch");

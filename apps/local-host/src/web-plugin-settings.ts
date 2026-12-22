@@ -7,7 +7,7 @@ import { resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/moli
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextForOwner } from "@molis-ai/molis-work-ui-host";
 import { webEffectControl } from "./authorization-settings-control.js";
-import { listConnectorConnectionViews } from "./connectors/access.js";
+import { listConnectorConnectionViews } from "@molis-ai/molis-work-service-connectors";
 import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
 import { activeLocale, readText, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";

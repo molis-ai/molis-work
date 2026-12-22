@@ -8,7 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { AssistantService, AssistantStore, LocalHost, assistantRelatedAction, assistantRoundActions, assistantServiceFor, ensureSystemAgentService, homeConnectorDirectory, installHostUiText, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import {
+  assistantRelatedAction, assistantRoundActions, AssistantService, assistantServiceFor, AssistantStore, ensureSystemAgentService, installHostUiText,
+  LocalHost,
+} from "@molis-ai/molis-work-app-local-host";
+import { homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { skillCatalogActions, SKILLS_PERMISSIONS, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { AssistantMethod, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";

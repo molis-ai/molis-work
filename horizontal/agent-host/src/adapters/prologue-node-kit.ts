@@ -146,8 +146,8 @@ export interface RoundState {
   readonly actionControllers: Map<string, AbortController>;
   readonly runRoots: Map<string, ExactRef<"authorized-root">>;
   readonly activeRuns: Map<string, { readonly selectPrompt?: import("../model-dispatch.js").SelectPrompt; live(): boolean; assertAuthority(): void;
-    /** The Host's own note at the conversation's tail, as an app input; a platform reminder carries its facts. Answers the id the round took it under. */
-    steer(text: string, prompt: import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt, reminder?: import("@molis-ai/molis-work-contracts/services/agent-execution-reminders").AgentExecutionReminderFacts): Promise<string>;
+    /** The Host's own note at the conversation's tail, as an app input, with what people see of it instead. Answers the id the round took it under. */
+    steer(text: string, prompt: import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt, facts: import("../material-instructions.js").NoteFacts): Promise<string>;
     usePolicy?(id: string, assertCurrent: () => void): void; useExact?(id: string, control: ReviewDecisionControl): void;
     stop?(): Promise<void>; readonly policy?: PolicySnapshot; readonly work?: PrologueWorkDelegation; readonly workSelection?: boolean; readonly mcp?: RoundMcp;
     readonly checkGoal?: import("./prologue-board-view.js").GoalCheck;
@@ -304,8 +304,10 @@ export interface PrologueModelConfiguration {
    * exactly as if caching did not exist — no field is sent at all.
    */
   prompt_cache?: "off" | "best-effort" | "required";
-  /** The model thinks before answering: adaptive, or within a budget. Absent means off, and no thinking field is sent. */
+  /** The model thinks before answering: adaptive, or within a budget. Absent means off. */
   thinking?: ModelThinking;
+  /** Thinking is off and the person marked this model as taking an explicit "off". Absent: no thinking field is sent for off. */
+  thinking_off?: true;
   /** The person marked this model as taking a reasoning effort; only then may a round choose one. */
   reasoning_effort?: true;
   /** What the model settings say about seeing images. Absent means unknown — never guessed. */

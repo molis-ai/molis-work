@@ -182,8 +182,8 @@ export class AssistantDispatch {
     if (!this.ports.personActions) throw assistantErrors.unsupported("No executor action client", { key: "common.error.invalid" });
     const id = pluginId ?? ("executor" in work && work.executor.kind === "plugin" ? work.executor.plugin_id : undefined);
     if (!id) throw assistantErrors.invalid("Work is not assigned to a plugin", { key: "workbench.assistant.error.not-plugin" });
-    const handed = dispatch?.original || dispatch?.skills?.length || dispatch?.scheduled || dispatch?.roles
-      ? { original: dispatch.original, skills: dispatch.skills, scheduled: dispatch.scheduled, roles: dispatch.roles } : undefined;
+    const handed = dispatch?.original || dispatch?.relayed || dispatch?.skills?.length || dispatch?.scheduled || dispatch?.roles
+      ? { original: dispatch.original, relayed: dispatch.relayed, skills: dispatch.skills, scheduled: dispatch.scheduled, roles: dispatch.roles } : undefined;
     return WorkExecutor.bind(await this.ports.personActions(work, dispatch ? "dispatch" : undefined, handed, id), id, dispatch?.control);
   }
 
@@ -464,7 +464,9 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
   const resume = intent?.event?.source === "parked-answer" ? intent.event : undefined;
   let initial: ReturnType<AssistantInputs["compose"]> | undefined;
   const openingTask = () => initial ??= deps.inputs.compose(resume ? "" : text, told, context, { event: resume, roles: intent?.roles });
-  const executor = await deps.executorOf(work, undefined, { original: !intent?.byHost ? intent?.original_input : undefined, skills,
+  // Words a page wrote for the person, with nothing else for this executor to be given once: its round shows them as written.
+  const relayed = intent?.byHost && intent.id && !intent.event && !intent.schedule_label && !intent.roles?.length && !skills.length && text.trim() ? { key: `send.${intent.id}`, text } : undefined;
+  const executor = await deps.executorOf(work, undefined, { original: !intent?.byHost ? intent?.original_input : undefined, relayed, skills,
     roles: intent?.roles?.length ? { start: () => openingTask().delivery, uses: intent.roles.map(item => item.use) } : undefined,
     ...(intent?.schedule_label ? { scheduled: true as const } : {}),
     control: { beforeEffect: async () => { await beforeStart?.(); assertCurrent(); },

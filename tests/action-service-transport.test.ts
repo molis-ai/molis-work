@@ -4,14 +4,14 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { libraryOriginalUuid } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
-import { homeIntegrationRegistry, withConnectorConnections, createPluginConnectionsPort, pluginSlotScope } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import {
+  createPluginConnectionsPort, inspectApiConnection, resolveActionAccount, withConnectorConnections, withConnectorProtocols,
+} from "@molis-ai/molis-work-service-connectors";
+import { materialOwner, pluginSlotScope, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
 import type { ActionAccount, ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { objectSchema, parsePluginManifest, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
-import { inspectApiConnection, sourceAccountRequests } from "../apps/local-host/dist/connectors/access.js";
-import { resolveActionAccount } from "../apps/local-host/dist/connectors/action-account.js";
-import { materialOwner } from "../apps/local-host/dist/connectors/action-account.js";
-import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
 import { attachConversationFile, readConversationAttachment } from "@molis-ai/molis-work-service-materials";
 import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";

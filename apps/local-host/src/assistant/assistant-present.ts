@@ -1,4 +1,4 @@
-import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { personalInputText, type AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { tryUiText, format, textArgs, listArg, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantTokenUsage } from "./assistant-usage-ledger.js";
 import { workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
@@ -74,6 +74,9 @@ export function spokenTurns(turns: readonly AgentTurnView[], round: Pick<StoredR
     return [{ ...turn }];
   });
 }
+
+/** What waits and has something to show: a note of the Host's has no words for people, another session's update is named by whose it is. */
+export const shownInQueue = (input: Pick<AgentQueuedInput, "text" | "source">): boolean => Boolean(input.text) || input.source === "peer";
 
 /**
  * A compaction step in the viewer's language (decision 97), read from `common.agent.compaction.*` at presentation time

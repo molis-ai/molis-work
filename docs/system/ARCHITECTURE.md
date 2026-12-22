@@ -40,7 +40,7 @@ Answers "who governs this formal fact". Each Module owns its own state, rules, R
 
 ### Horizontal Service
 
-Answers "how this kind of technical work runs reliably". This includes scheduling and the due registry (`horizontal/scheduler`), the local terminal host (`horizontal/runtime-host`), the Agent and model runtime (`horizontal/agent-host`), language servers for project folders (`horizontal/code-intelligence`), the Home's DevTools-driven browser and surface driver (`horizontal/browser`), computer use through the native helper (`horizontal/computer`), reading files, pages and attachments (`horizontal/materials`), installing, connecting and uninstalling (`horizontal/installer`), and the central account protocol and Host session adapter (`horizontal/account`); the former connector host storage (`horizontal/connector-host`) was merged into the Host's `apps/local-host/src/connectors/` in `SLIM-09`. A horizontal service may keep technical state such as cursor, lease and retry, but it does not own or decide the business results of plugins or Modules; cross-plugin product policy belongs to the next kind.
+Answers "how this kind of technical work runs reliably". This includes scheduling and the due registry (`horizontal/scheduler`), the local terminal host (`horizontal/runtime-host`), the Agent and model runtime (`horizontal/agent-host`), language servers for project folders (`horizontal/code-intelligence`), the Home's DevTools-driven browser and surface driver (`horizontal/browser`), computer use through the native helper (`horizontal/computer`), reading files, pages and attachments (`horizontal/materials`), installing, connecting and uninstalling (`horizontal/installer`), the person's connections to outside services (`horizontal/connectors`), and the central account protocol and Host session adapter (`horizontal/account`). A horizontal service may keep technical state such as cursor, lease and retry, but it does not own or decide the business results of plugins or Modules; cross-plugin product policy belongs to the next kind.
 
 ### Platform product services
 
@@ -130,7 +130,7 @@ Take a new Gmail email arriving in Feed as an example:
 
 ```text
 The Gmail plugin's instance in Feed's partition (`plugins/official-integrations/catalog`)
-→ the Local Host connection service (`apps/local-host/src/connectors/`; the former `horizontal/connector-host` was merged into the Host) sets up the authorized connection
+→ the Local Host connection service (`horizontal/connectors`) sets up the authorized connection
 → the listener record (`ListenerHost.run`) in the Feed plugin's own partition database (`databases.partition`) saves cursor/lease
 → the Gmail Adapter produces a Signal Draft
 → the signal store in the Feed plugin (`SignalsModule`) dedupes and saves the Signal

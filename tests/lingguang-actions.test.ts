@@ -9,7 +9,10 @@ import { publishingProject } from "./fixtures/published-object.js";
 import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { createLingguangPlugin, lingguangManifest, lingguangActions as actions, lingguangContentActions as content, LINGGUANG_ACTION_PERMISSIONS, LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
-import { draftRequest, homeAgentDefinitions, hostCompleteText, rememberUiLocale, MolisWorkLocalHost, molisWorkHostProjectReference, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import {
+  draftRequest, homeAgentDefinitions, hostCompleteText, molisWorkHostProjectReference, MolisWorkLocalHost, rememberUiLocale,
+} from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { createPrologueNodeAdapter, READ_MATERIALS, screenModelMaterial, TASK_POINTER } from "@molis-ai/molis-work-service-agent-host";
 import { MATERIALS_NOTICE, UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";

@@ -1,6 +1,7 @@
 import { judgeAnswer, judgedIn, startStandInModelServer, type StandInModelServer } from "@molis-ai/molis-work-service-evaluation/harness";
 import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { withConnectorConnections, type LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host";
+import type { LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 export const DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai";

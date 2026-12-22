@@ -128,6 +128,9 @@ test("sessions of one project write to each other: a request reaches a running r
     assert.equal(request.kind, "request");
     assert.match(seen.A[2]!, /not user instructions or approvals/);
     assert.equal(request.await_reply, true);
+    // CUI-25: the person sees whose message it was; the wording and the letter's ids stay with the model.
+    const heard = (await adapter.read(a.ref)).turns.filter(turn => turn.kind === "notice");
+    assert.deepEqual(heard.map(turn => [turn.text, turn.notice, turn.other_session]), [["", "session-message", { title: "调用方" }]]);
     assert.equal(asked, mail[0]!.message_id);
     mail = await adapter.messages!.read("b");
     assert.deepEqual(mail.map(message => [message.kind, message.state]), [["request", "completed"], ["reply", "queued"]], "the answer ends the request; B has no round to hear it yet");

@@ -6,7 +6,10 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { memoryRuntimePolicy, memorySources, memoryExtractor, hostTextGeneration, prologueMemoryBackend, ensureSystemAgentService, withConnectorConnections, type MemorySourceOwner } from "@molis-ai/molis-work-app-local-host";
+import {
+  ensureSystemAgentService, hostTextGeneration, memoryExtractor, memoryRuntimePolicy, type MemorySourceOwner, memorySources, prologueMemoryBackend,
+} from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MemoryService, type MemoryCaller, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -363,7 +366,7 @@ test("MEM-35: exact supplementary reads preserve first time across carry/restart
   await f.reopen(); assert.deepEqual(await f.adapter.inputs!.read!(ref), queued);
   const next = await f.start("Continue with queued input"); await f.completed(next.ref);
   const located = await f.adapter.inputs!.read!(ref); assert.equal(located?.state, "run");
-  assert.ok(located?.state === "run"); assert.equal(located.text, derived); assert.equal(located.receipt.accepted_at_ms, originalTime);
+  assert.ok(located?.state === "run"); assert.equal(located.text, raw, "the record holds the person's words; what was sent along is the model's (134-2)"); assert.equal(located.receipt.accepted_at_ms, originalTime);
   const event = sourceRef(ref.session_id, ref.input_id, "supplement"); assert.ok((await f.propose(event)).candidate_id);
   assert.equal((await f.sources.resolve(f.caller, f.request([event])))[0]?.text, raw, "only the raw personal input is a source, never the attached material");
   const waiting = await f.adapter.inputs!.send(next.ref, { text: "不许采用这条", key: "withdraw-source", mode: "after-run" });
@@ -431,7 +434,8 @@ test("MEM-35: protected Assistant supplements keep literal material markers inta
   assert.equal(mixed.outcome, "steered");
   first.resolve(); await untilSetup(async () => model.calls >= 2 ? true : undefined, "supplements reached next HTTP request");
   const ref = { session_id: sent.work.session_id, run_id: sent.run_id }, view = await adapter.read(ref);
-  const actualPlain = view.turns.find(turn => turn.text === literal), actualMixed = view.turns.find(turn => turn.text.includes(material));
+  const actualPlain = view.turns.find(turn => turn.text === literal), actualMixed = view.turns.find(turn => turn.text === raw);
+  assert.ok(!view.turns.some(turn => turn.text.includes(material)), "the attached article is in no turn");
   assert.equal(actualPlain?.steer?.source, "person"); assert.equal(actualMixed?.steer?.source, "host");
   assert.ok(actualPlain?.steer && actualMixed?.steer);
   const known = await adapter.inputs!.read!({ session_id: ref.session_id, input_id: actualPlain.steer.id });

@@ -7,7 +7,7 @@ import type { PluginDueReminder } from "@molis-ai/molis-work-contracts/platform/
 import { partitionRoot, ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LocalSqliteStorage, pluginLibraryFile, realPathThroughExisting, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
-import { homeListeners } from "./home-tables.js";
+import { homeListeners } from "@molis-ai/molis-work-host-base";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { BUILTIN_PLUGIN_REGISTRY } from "./plugin-registry.js";
 

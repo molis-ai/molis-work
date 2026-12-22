@@ -3,7 +3,8 @@ import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/pl
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
 import { functionsConnectionStatus, openFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
-import { installHostUiText, MolisWorkLocalHost, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 
 function registeredFunctionActions(service: import("@molis-ai/molis-work-module-judgment-rules").FunctionsService) {
   const actions = new ActionService();

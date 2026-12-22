@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, pluginImageNamespace, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, MolisWorkLocalHost, pluginImageNamespace } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { imagesActions, imagesManifest, IMAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-images";
 

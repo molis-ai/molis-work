@@ -61,11 +61,14 @@ export function writtenHtml(options: RichTextOptions = {}): (text: string) => st
  * A turn's rich text. A digest opening has its own round record: it is left as text. `write` draws a reply still being written
  * (`writtenHtml`); without it the turn is drawn whole.
  */
-export function turnHtml(turn: { kind: string; text: string } & Pick<AgentTurnView, "notice" | "recovered" | "history">, opening: boolean, write: (text: string) => string = renderRichText) {
+export function turnHtml(turn: { kind: string; text: string } & Pick<AgentTurnView, "notice" | "recovered" | "history" | "other_session">, opening: boolean, write: (text: string) => string = renderRichText) {
   if (opening) return "";
-  const text = turn.kind !== "notice" || turn.text ? turn.text
-    : isAgentPeerNotice(turn.notice) ? codingText(NOTICE_KEYS[turn.notice]) : agentHostNoticeText(turn, codingText) ?? turn.text;
-  return write(turn.kind === "assistant" ? text.replace(COMPACTION_LABELS, "") : text);
+  if (turn.kind === "notice" && !turn.text) {
+    // A notice is a sentence of ours with names in it, not Markdown: a title keeps its own characters.
+    const words = isAgentPeerNotice(turn.notice) ? codingText(NOTICE_KEYS[turn.notice]) : agentHostNoticeText(turn, codingText);
+    return words ? `<p>${escapeHtml(words).replaceAll("\n", "<br>")}</p>` : "";
+  }
+  return write(turn.kind === "assistant" ? turn.text.replace(COMPACTION_LABELS, "") : turn.text);
 }
 
 export function reportHtml(report: { title: string; body_markdown: string; run_id: string }) {

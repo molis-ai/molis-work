@@ -1,14 +1,13 @@
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { createAgentConnectorPorts, withConnectorConnections, withConnectorObservations } from "@molis-ai/molis-work-service-connectors";
+import { manageProjectMcp } from "@molis-ai/molis-work-service-connectors/testing";
 import { createPrologueNodeAdapter, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
-import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connector-ports.js";
-import { manageProjectMcp } from "../apps/local-host/dist/connectors/outbound-mcp.js";
-import { withConnectorObservations } from "../apps/local-host/dist/connectors/store.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 

@@ -10,10 +10,9 @@ import { createEvidenceContentStore, createLazyFileSecretStore, runWithMolisWork
 import { resolveConfiguredHome } from "./product-home.js";
 import type { PluginDatabaseConnection } from "./plugin-database-client.js";
 import type { SnapshotGit } from "./configured-sources.js";
-import { accountSources, type ConnectorSourcePortOptions } from "./connectors/access.js";
+import { accountSources, type ConnectorSourcePortOptions } from "@molis-ai/molis-work-service-connectors";
 import { pullWebQuery, webQueryFingerprint } from "./web-search-actions.js";
-import { homeIntegrationRegistry } from "./integration-registry.js";
-import type { IntegrationRegistry } from "./integration-registry.js";
+import { homeIntegrationRegistry, type IntegrationRegistry } from "./integration-registry.js";
 
 type FetchPort = (input: string | URL, init?: RequestInit) => Promise<Response>;
 

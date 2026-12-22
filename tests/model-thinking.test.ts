@@ -9,7 +9,7 @@ import { withPageText } from "./fixtures/page-text.js";
 
 import { DatabaseSync } from "node:sqlite";
 import type { ModelProviderRecord, ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { ModelProviderStore, createModelProviderTables } from "@molis-ai/molis-work-app-local-host";
+import { MODEL_PROVIDER_TEMPLATES, ModelProviderStore, createModelProviderTables } from "@molis-ai/molis-work-app-local-host";
 import { AgentReviewQueue, createPrologueNodeAdapter, prologueModelConfiguration } from "@molis-ai/molis-work-service-agent-host";
 import { renderModelSettingsDocument as drawModelSettingsDocument, type ModelSettingsPrimitives } from "@molis-ai/molis-work-app-workbench";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -96,6 +96,22 @@ test("思考档：关着时配置里没有这个字段；设置页保留两种�
   assert.match(html, /用量和等待时间都会增加/);
   const openai = renderModelSettingsDocument({ templates: [], providers: [record({ provider_id: "openai", api_format: "openai-chat-completions", thinking: "adaptive" })], health: [], selected_provider_id: "openai", primitives: p });
   assert.match(openai, /data-model-thinking="openai">.*value="adaptive" selected/s);
+});
+
+test("thinking off is said to a marked model only: by protocol, without the round's own effort, and never when thinking is on", () => {
+  const configured = (thinking: ModelProviderRecord["thinking"], thinking_off?: boolean) => prologueModelConfiguration({
+    provider: record({ api_format: "openai-chat-completions", ...(thinking ? { thinking } : {}) }),
+    model: { model_id: "m", enabled: true, ...(thinking_off === undefined ? {} : { thinking_off }) }, api_key: "k" })!;
+  assert.deepEqual(runModelParams(configured("off", true), null), { thinking: "disabled" });
+  assert.deepEqual(runModelParams(configured(undefined, true), null), { thinking: "disabled" });
+  assert.deepEqual(runModelParams(configured("off"), null), {});
+  assert.deepEqual(runModelParams(configured("off", false), null), {});
+  assert.deepEqual(runModelParams(configured("off", true), null, "high"), { reasoningEffort: "high" });
+  assert.deepEqual(runModelParams(configured("adaptive", true), null), { reasoningEffort: "medium", maxOutputTokens: 32_768 });
+  assert.deepEqual(runModelParams(configured({ type: "enabled", budget_tokens: 40_000 }, true), null), { reasoningEffort: "medium", maxOutputTokens: 44_096 });
+  assert.equal(runModelParams({ protocol: "anthropic-compatible", thinking_off: true }, null).thinking, "disabled");
+  assert.deepEqual(runModelParams({ protocol: "openai-responses", thinking_off: true }, null), {}, "a protocol without the field sends nothing");
+  assert.deepEqual(MODEL_PROVIDER_TEMPLATES.flatMap(template => template.models.filter(model => model.thinking_off).map(model => model.model_id)), ["deepseek-flash"]);
 });
 
 test("Anthropic reply limits follow the effective window, with explicit limits and thinking taking priority", () => {

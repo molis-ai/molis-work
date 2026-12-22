@@ -31,6 +31,7 @@ export function renderDiscussionBottomStream(): string {
       <p class="mw-disc-empty" data-discussion-empty>${uiText("workbench.discussion.empty")}</p>
     </div>
     <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm mw-disc-latest" data-discussion-latest hidden>${uiText("workbench.discussion.back-latest")}</button>
+    <div class="mw-disc-notices" data-discussion-notices role="status" hidden></div>
     <div class="mw-disc-quote-bar" data-discussion-quote hidden>
       <span class="mw-disc-quote-copy" data-discussion-quote-copy></span>
       ${renderButton({ variant: "ghost", size: "sm", icon: "x", iconOnly: true, label: uiText.text("common.control.close"), attrs: { "data-discussion-quote-clear": "" } })}
@@ -106,6 +107,7 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
     </div>
     <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm mw-disc-latest" data-discussion-dock-latest hidden>${uiText("workbench.discussion.back-latest")}</button>
     <form class="mw-disc-dock-composer" data-discussion-dock-form>
+      <div class="mw-disc-notices" data-discussion-notices role="status" hidden></div>
       <div class="mw-disc-quote-bar" data-discussion-dock-quote hidden>
         <span class="mw-disc-quote-copy" data-discussion-dock-quote-copy></span>
         <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-discussion-dock-quote-clear aria-label="${uiText("common.control.close")}">${glyph("x")}</button>
@@ -178,6 +180,12 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-quote-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-top:1px solid var(--line);background:var(--surface);font-size:var(--type-note-size,12px);color:var(--ink-soft)}
 .mw-disc-quote-bar[hidden]{display:none}
 .mw-disc-quote-copy{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mw-disc-notices{display:flex;flex-direction:column;gap:6px}
+.mw-disc-notices[hidden]{display:none}
+.mw-disc-notice{display:flex;flex-direction:column;gap:4px;padding:6px 10px;border-radius:var(--r-row,8px);background:var(--surface);font-size:var(--type-note-size,12px);color:var(--ink-soft)}
+.mw-disc-notice>span{overflow-wrap:anywhere}
+.mw-disc-notice-acts{display:flex;flex-wrap:wrap;gap:6px}
+.mw-disc-notice-text{margin:0;max-height:6em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);user-select:text}
 .mw-disc-subjects-bar{display:flex;flex-wrap:wrap;gap:6px;padding:4px 10px}
 .mw-disc-subjects-bar[hidden]{display:none}
 .mw-disc-chip>span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

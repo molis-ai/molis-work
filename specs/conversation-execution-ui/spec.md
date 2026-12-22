@@ -470,7 +470,7 @@ Coding  已修复切换会话后丢失草稿的问题。单测通过，浏览器
 
 | 环节 | 当前证据与后续核对方向 |
 | --- | --- |
-| 审批拒绝到对话 | [拒绝处理](../../horizontal/agent-host/src/adapters/prologue-review-documents.ts)会在特定拒绝路径将[内部说明](../../horizontal/agent-host/src/coordination-prompts.ts)和决定交给运行中的模型。[补充投递](../../horizontal/agent-host/src/adapters/prologue-supplements.ts)带应用来源，[运行流](../../horizontal/agent-host/src/adapters/prologue-stream.ts)可把这类文字放进 `notice`。[助理展示](../../apps/local-host/src/assistant/assistant-present.ts)与[消息渲染](../../apps/workbench/src/browser/assistant/conversation.ts)存在直接显示文字的路径，[回执](../../packages/design-system/src/input-receipts-client.ts)另加归属说明。查首次事件、增量、历史快照、恢复和派生摘要，保留模型收到拒绝及本人意见的原有语义 |
+| 审批拒绝到对话 | [拒绝处理](../../horizontal/agent-host/src/adapters/prologue-review-documents.ts)会在特定拒绝路径将[内部说明](../../horizontal/agent-host/src/run-prompts.ts)和决定交给运行中的模型。[补充投递](../../horizontal/agent-host/src/adapters/prologue-subagents.ts)带应用来源，[运行流](../../horizontal/agent-host/src/adapters/prologue-stream.ts)可把这类文字放进 `notice`。[助理展示](../../apps/local-host/src/assistant/assistant-present.ts)与[消息渲染](../../apps/workbench/src/browser/assistant/conversation.ts)存在直接显示文字的路径，[回执](../../packages/design-system/src/input-receipts-client.ts)另加归属说明。查首次事件、增量、历史快照、恢复和派生摘要，保留模型收到拒绝及本人意见的原有语义 |
 | 两端共享风险 | Coding 的[事件筛选](../../plugins/native/coding/src/browser/main/run-entries.ts)、[正文处理](../../plugins/native/coding/src/browser/rich-text.ts)与[回执挂载](../../plugins/native/coding/src/browser/main/run-turn.ts)也读取通知。优先核对共同的可见数据边界，保留有明确用途的恢复提示、同伴消息与本人补充 |
 | 资料归属 | [关系定义](../../packages/contracts/src/services/assistant.ts)区分起点、材料、结果、会话。[对话对象读取](../../apps/local-host/src/assistant/assistant-surface-http.ts)按整项工作和历轮材料汇总，[助理界面](../../apps/workbench/src/browser/assistant/render.ts)在轮次循环后挂载。沿用既有授权读取和身份校验，分别核实本轮关系与工作级关系。不能只挪走底部列表，漏掉[原消息处已让给组合显示的附件](../../apps/workbench/src/browser/assistant/conversation.ts) |
 | 打开、速览与偏好 | [对象操作](../../apps/workbench/src/browser/project-position.ts)区分导航和[原地速览](../../apps/workbench/src/browser/project-position-peek.ts)，[显示说明](../../apps/workbench/src/browser/project-correction-render.ts)来自组合的理由和纠正范围。[新对话接续](../../apps/workbench/src/browser/assistant/handoff.ts)是另一条路径。沿用[智能呈现](../intelligent-surfaces/spec.md)的来源校验、预览操作、纠正和恢复，不能为简化布局绕开授权或删除能力 |
@@ -488,6 +488,33 @@ Coding  已修复切换会话后丢失草稿的问题。单测通过，浏览器
 5. **CUI-28 · 正文与过程。** 走一句问答、只要正文、含表格图片的长答及 Coding 多文件改动、步骤交错、长命令、部分测试失败。检查已完成的步骤不挤正文，失败与待决不藏进折叠项。只复制目标内容，从第二个引用或差异页返回原句，手动展开保持。
 6. **CUI-29 · 连续交互。** 在 200 轮历史中上滚并选字，流式更新时切会话、打断、补充，遇到审批或问卷，断网重开。检查原话、草稿、阅读位置、键盘焦点、输入法、真实操作目标和回执均不串轮。触屏和减少动态效果同验。
 7. **CUI-30 · 实物对照。** 同组内容覆盖浮窗、最大化、Coding，桌面 1440／1024、600 分屏、390／320 触屏，中英日和浅深色，覆盖长名称、短窗口和两侧开合。确认横向滚动不带动整页，末条操作可达。记录工程验证、隔离真实界面走查、真实模型表现与一骏本人验收，分别标出模拟项和未验项。
+
+<a id="conversation-134-2-record"></a>
+
+#### 134-2 交付记录 · 2026-12-22
+
+**复现**　隔离环境里让助理提出一次写入再拒绝，有理由和无理由两种都会在对话里多出一条英文内部说明，带隔离标记、审批编号和参数。原因是运行流把系统发给模型的文字原样记成通知。同一条路还走着其他对话的来信、优先安排和计划变更。子任务对话、排队列表（Coding 会直接列出带材料的整段载荷）和被拒步骤的展开详情也有同类外露。
+
+**做法**　在运行记录的源头分开，页面不各自隐藏。规则见 [Prologue AI 手册](../../docs/platform/PROLOGUE-AI.md)「What the Host tells the model stays with the model」。
+
+| 系统给模型的内容 | 记录里留下什么 | 页面怎么说 |
+| --- | --- | --- |
+| 本人拒绝及理由 | 送达回执。理由留在审批记录 | 不另起一条，由被拒的那一步说「你拒绝了，没有执行」，两端一致，Coding 不再算作失败 |
+| 其他对话来信、优先安排、计划变更 | 类型、对方对话当时的名称 | 一句说明，中英日都有。对方还没有标题时说「另一个对话」 |
+| 本人带材料或选区的补充 | 本人原话，逐字 | 本人的消息 |
+| 页面替人写的话 | 页面写的那句，不含随附材料。交给 Coding 执行时也一样 | Molis 的说明 |
+| 其余系统输入 | 只记有过一条 | 不显示 |
+
+**已验**　实时、重开、重启后读回、子任务对话和排队列表用同一处理，同步到另一台设备的历史也不再带系统指令和内部说明。两端都走过拒绝，模型收到决定与理由，没有写入，页面与重开后都没有内部内容。用例在 `tests/run-note-boundary.test.ts`、`tests/coding-declined-edit.test.ts`、`tests/assistant-business-gateway.test.ts`、`tests/assistant-executor-product.test.ts` 和 `tests/coding-session-messages.test.ts`。两端页面另用真实浏览器和脚本模型走查过。
+
+**真实模型**　2026-12-22 用 `deepseek-flash` 走查，隔离环境，助理 4 遍，Coding 修前 7 遍、修后 6 遍。
+
+- 助理（有理由、无理由各两遍）和 Coding 有理由的拒绝都对。模型不重试、不谎称做了，没有写入，重启后对话里没有内部内容。
+- Coding 无理由的拒绝修前 4 遍都错。模型把它当成「策略拦截（rule-ask）」，转头问本人是否允许同一次写入。原因是运行时给模型的那句只说策略，系统只在有理由时才补说明。现在本人的每次拒绝都补，修后 5 遍都不再反问。
+- 顺带修了网页和桌面操作：被拒的那一步原来记成已完成，现在写「你拒绝了，没有执行」。
+- 剩余：模型偶尔在回答里转述「rule-ask」，来自运行时原句，要改上游。
+
+**未验**　桌面版与本人验收。助理里被拒步骤仍是红色，侧栏仍写「办完了」，归 134-3 和 134-4。其他失败步骤的展开详情仍是运行时原文，同步来的历史里工具行仍是原始数据，开场带附件的那条仍含附件载荷，归 134-3 和 134-5。
 
 **后续定样要验证的选择**　证据先速览、交付先打开是否好找，历史资料入口能否在没有右栏时找到，结束后保留哪一级过程摘要。先用同样内容和窗口比较，以读懂结果、识别资料关系、核对后能接着写为取舍依据。没有本轮交付、没有影响使用的例外时，允许正文到句号就结束。
 

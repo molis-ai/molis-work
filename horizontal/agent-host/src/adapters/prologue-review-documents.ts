@@ -332,22 +332,22 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
       return { assertCurrent: () => { run.assertAuthority(); held.assertCurrent(); },
         activate: () => run.usePolicy!(source.id, held.assertCurrent), release: held.release };
     },
-    // The decision and its source are already saved together in the decision store; a refusal with a note is handed to the round.
+    // The decision and its source are already saved together in the decision store; the person's refusal is handed to the round.
     async recordDecision(pending, receipt) {
       if (!pending.origin?.session) throw agentErrors.review_unreadable("Missing session owner for review decision", { key: "common.error.unavailable" });
       if (receipt.status !== "rejected") return;
       const action = deps.state.actionReviews.get(pending.origin.session)?.releaseEffect(
         pending.effectRef ? deps.runtime.effects.get(pending.effectRef) : undefined);
-      // The SDK already reports a bare refusal of its own tool. Steering again could keep a declined
-      // permission open after the round lost authority. Host actions need their bound identity, and
-      // a person's note always needs an explicit handoff.
-      // A person's decision carries their own note as they wrote it, never a queue notice.
+      // The runtime tells the model of any refusal in the policy's words ("the decision was rule-ask"), so without this note the model
+      // takes the person's "no" for a setting and asks them to allow it again (134-2, seen with a real model). A person's decision
+      // carries their own note as they wrote it, never a queue notice.
       const note = typeof receipt.note === "string" ? receipt.note : null;
-      if (receipt.source?.kind !== "person" || receipt.source.handoff || (!action && !note?.trim())) return;
+      if (receipt.source?.kind !== "person" || receipt.source.handoff) return;
       // Deliver once to the original live run before denying. A second session-level input could race
       // completion and leave this decision for an unrelated round. A saved reason must never be silently lost.
       const active = pending.origin.run && deps.state.activeRuns.get(pending.origin.run);
-      if (!active || !active.live()) {
+      // A round started without the Host's registered notes would be stopped by one (`appliedSupplements`): only words of the person's are worth that.
+      if (!active || !active.live() || !action && !note?.trim() && !active.selectPrompt) {
         if (note?.trim()) throw agentErrors.pending_not_open("Run ended before feedback delivery", { key: "workbench.prologue.error.feedback-undelivered" });
         return;
       }
@@ -357,9 +357,12 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
         : document.kind === "command" ? [document.command, ...document.args].join(" ")
         : document.kind === "tool-operation" ? { tool: document.tool, ...action }
         : document.kind === "mcp" ? { server: document.server, tool: document.tool } : request.kind;
-      await active.steer(hostNote(REJECTED_EDIT, {
+      const told = active.steer(hostNote(REJECTED_EDIT, {
         source: "review-rejected", review_id: receipt.review_id, target, reason: note,
-      }), REJECTED_EDIT);
+      }), REJECTED_EDIT, { note: { notice: "review-declined" } });
+      // Without words of the person's to lose, a round that can take no note (its authority ended while it waited) is still refused:
+      // a failed note must not keep the declined permission open.
+      await (note?.trim() ? told : told.catch(() => undefined));
     },
   });
 }

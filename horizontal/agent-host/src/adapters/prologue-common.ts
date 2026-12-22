@@ -97,10 +97,15 @@ const THINKING_OUTPUT_TOKENS = 32_768;
 /** Room for the answer above a thinking budget: the SDK's own default output limit. */
 const ANSWER_TOKENS = 4_096;
 
-/** Whether `@prologue/sdk`'s protocol adapter declares support for a given model knob (`thinking` or `reasoningEffort`). */
-export function protocolSupportsKnob(protocol: string | undefined, knob: "thinking" | "reasoningEffort"): boolean {
+/** Whether `@prologue/sdk`'s protocol adapter declares support for a given model knob. */
+export function protocolSupportsKnob(protocol: string | undefined, knob: "thinking" | "thinkingOff" | "reasoningEffort"): boolean {
   if (!protocol) return false;
   return listBuiltInProtocols().some(entry => entry.protocol === protocol && entry.supports.includes(knob));
+}
+
+/** The explicit "off" for a model marked as taking it (`ModelRecord.thinking_off`), where the protocol can carry one. */
+export function thinkingOffParams(protocol: string | undefined, marked: boolean | undefined): { thinking?: "disabled" } {
+  return marked && (protocolSupportsKnob(protocol, "thinking") || protocolSupportsKnob(protocol, "thinkingOff")) ? { thinking: "disabled" } : {};
 }
 
 /** Anthropic requires max_tokens. Reserve a quarter of the effective window for an ordinary reply (91-2). */
@@ -113,13 +118,14 @@ function defaultRunOutputTokens(protocol: string | undefined, windowTokens = DEF
  * thinking ceiling, or an ordinary call uses the protocol default for the round's window.
  * Protocols that support native `thinking` receive it directly; protocols that express reasoning via `reasoningEffort`
  * (such as OpenAI-compatible reasoning models) degrade `thinking` cleanly to `reasoningEffort` (D-53).
+ * An effort chosen for the round asks the model to think, so it goes out without the explicit "off".
  */
 export function runModelParams(
-  model: { readonly protocol?: string; readonly thinking?: ModelThinking; readonly max_output_tokens?: number },
+  model: { readonly protocol?: string; readonly thinking?: ModelThinking; readonly thinking_off?: true; readonly max_output_tokens?: number },
   budget: AgentRunBudget | null | undefined,
   effort?: AgentReasoningEffort,
   windowTokens?: number,
-): { thinking?: "adaptive" | { type: "enabled"; budgetTokens: number }; maxOutputTokens?: number; reasoningEffort?: AgentReasoningEffort } {
+): { thinking?: "adaptive" | "disabled" | { type: "enabled"; budgetTokens: number }; maxOutputTokens?: number; reasoningEffort?: AgentReasoningEffort } {
   const output = budget?.max_output_tokens ?? model.max_output_tokens, thinking = model.thinking;
   // A budget the person set (BLIND-19) keeps the answer's room above it: the ceiling is the budget plus that room when it is larger.
   const ceiling = typeof thinking === "object" ? Math.max(THINKING_OUTPUT_TOKENS, thinking.budget_tokens + ANSWER_TOKENS) : THINKING_OUTPUT_TOKENS;
@@ -132,7 +138,8 @@ export function runModelParams(
   const effectiveEffort = effort ?? (thinking !== undefined && !nativeThinking && protocolSupportsKnob(model.protocol, "reasoningEffort") ? "medium" : undefined);
   const maxOutputTokens = output ?? (thinking ? ceiling : defaultRunOutputTokens(model.protocol, windowTokens));
   return {
-    ...(nativeThinking ? { thinking: typeof thinking === "object" ? { type: "enabled", budgetTokens: thinking.budget_tokens } : thinking } : {}),
+    ...(nativeThinking ? { thinking: typeof thinking === "object" ? { type: "enabled", budgetTokens: thinking.budget_tokens } : thinking }
+      : thinking === undefined && !effectiveEffort ? thinkingOffParams(model.protocol, model.thinking_off) : {}),
     ...(effectiveEffort ? { reasoningEffort: effectiveEffort } : {}),
     ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
   };
@@ -221,6 +228,17 @@ export function textPageForModel(budgets: AssistantBudgets, windowTokens = DEFAU
   };
 }
 
+/**
+ * How a read the model can make again is registered. The SDK keeps a round's results out of every compaction unless the read is
+ * `idempotent`, together with all other results of the same step; a round that looks things up then only grows until it no longer
+ * fits its window. For a `read` that is all the word decides: reads are never answered from an earlier result, each call runs, and
+ * which run side by side is `concurrentRead`'s alone. A read whose result is a receipt (`submit-result`) or carries instructions
+ * (`read-role-prompt`) is not registered this way and stays.
+ */
+export function repeatableRead(concurrentRead: DynamicTool["registration"]["concurrentRead"] = false) {
+  return { effectKind: "read" as const, idempotent: true, concurrentRead };
+}
+
 /** The owner supplies only material frozen for this invocation and checks live authority at each read. */
 export function roundTextReader(read: (id: string, offset: number, length: number | undefined, runId?: string) => Promise<TextRange | undefined>,
   sessionId: string, selectPrompt?: SelectPrompt): DynamicTool {
@@ -228,7 +246,7 @@ export function roundTextReader(read: (id: string, offset: number, length: numbe
     registration: { name: ROUND_TEXT_READER, description: TOOL_PROMPTS.readText.body,
       parameters: { type: "object", additionalProperties: false, required: ["id", "offset"], properties: {
         id: { type: "string" }, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1 },
-      } }, effectKind: "read", timeoutMs: 10_000 },
+      } }, ...repeatableRead(), timeoutMs: 10_000 },
     run: async ({ args, signal, origin }) => {
       if (origin?.session !== sessionId) throw new Error(toolReply(TOOL_PROMPTS.textSession, selectPrompt));
       signal?.throwIfAborted();

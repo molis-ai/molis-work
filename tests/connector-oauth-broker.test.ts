@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions-source.js";
 import { oauthHost } from "./fixtures/connector-oauth-home.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
@@ -8,9 +9,8 @@ import { join } from "node:path";
 import test from "node:test";
 import ts from "typescript";
 import { createOAuthBroker, type BrokerEnv } from "../apps/local-host/cloudflare/worker.ts";
-import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken } from "../apps/local-host/src/connectors/oauth.ts";
-import { connectorProtocolSecrets } from "../apps/local-host/src/connectors/store.ts";
-import { connectorMethodsOf } from "../apps/local-host/src/agent-connector-ports.ts";
+import { completeApiOAuth, connectorMethodsOf, startApiOAuth } from "@molis-ai/molis-work-service-connectors";
+import { connectorProtocolSecrets, resolveApiOAuthToken } from "@molis-ai/molis-work-service-connectors/testing";
 import { builtinIntegrationDeclarations } from "../apps/local-host/src/integration-registry.ts";
 import { installHostUiText } from "../apps/local-host/src/ui-text-provider.ts";
 

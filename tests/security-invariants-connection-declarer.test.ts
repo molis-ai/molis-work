@@ -13,16 +13,13 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectionDispatch, PluginConnectionTarget } from "@molis-ai/molis-work-plugin-runtime";
 import {
-  assertConnectorSetup,
-  connectorAuthorizationStatus,
-  prepareConnectorAuthorization,
-  reopenFailedCliAuthorization,
-  startConnectorSetupSubmission,
-  uninstallConnectionServices,
-} from "../apps/local-host/dist/connectors/oauth.js";
-import { HomeServices } from "../apps/local-host/dist/connectors/service-records.js";
-import { withConnectorRequest } from "../apps/local-host/dist/connectors/store.js";
-import { connectorSetupAction, connectorSetupExecuteAction, createPluginConnectionsPort, homeIntegrationRegistry, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+  assertConnectorSetup, connectorSetupExecuteAction, pluginSlotScope, prepareConnectorAuthorization, reopenFailedCliAuthorization,
+} from "@molis-ai/molis-work-service-connectors/testing";
+import {
+  connectorAuthorizationStatus, connectorSetupAction, createPluginConnectionsPort, HomeServices, startConnectorSetupSubmission, uninstallConnectionServices,
+  withConnectorConnections, withConnectorRequest,
+} from "@molis-ai/molis-work-service-connectors";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 

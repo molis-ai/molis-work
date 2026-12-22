@@ -466,6 +466,8 @@ export const CAPSULE_COMPOSER_STYLES = `
   @container mw-composer (max-width: 298px) { ${BOX} .mw-composer__end > [data-composer-voice] { display: none; } }
   /* Stop, Send and its arrow fill the narrowest row while a turn runs; the microphone comes back when it ends. */
   @container mw-composer (max-width: 340px) { ${BOX} .mw-composer__end:has([data-composer-stop]) > [data-composer-voice] { display: none; } }
+  /* A round that can also be paused has a fourth key there, and one that changes no files says so beside them, so that row runs out sooner. */
+  @container mw-composer (max-width: 460px) { [data-receiver="page"] ${BOX} .mw-composer__end:has([data-composer-stop]) > [data-composer-voice] { display: none; } }
   @container mw-composer (max-width: 370px) {
     ${ASSISTANT}[data-rest] > .mw-composer__box > .mw-composer__text { padding-inline: 5px; }
   }

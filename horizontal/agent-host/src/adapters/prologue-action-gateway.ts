@@ -1,4 +1,4 @@
-import { actionRefOf } from "./prologue-common.js";
+import { actionRefOf, repeatableRead } from "./prologue-common.js";
 import { feedbackFor, isDelegationRefusal, type GatewayFeedback } from "../gateway-prompts.js";
 import { GATEWAY_TOOLS, DELEGATION_TOOLS, DELIVERY_TOOLS, MEMORY_TOOLS, GATEWAY_GUIDES } from "../gateway-prompts.js";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
@@ -351,11 +351,10 @@ export function changeTool(timeoutMs: number) {
 }
 
 function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<typeof declaredCapabilities>["concurrentRead"]) {
-  // Even concurrent reads need fresh answers. Declaring them idempotent would replay an earlier result for the same arguments.
   const tool = (name: keyof typeof GATEWAY_GUIDES, parameters: Record<string, unknown>, effectKind: "read" | "external_send"): RoundTool => ({
     executor: name,
-    registration: { name, description: GATEWAY_GUIDES[name].description.body, parameters, effectKind, timeoutMs,
-      ...(name === GATEWAY_TOOLS.read ? { concurrentRead } : {}) },
+    registration: { name, description: GATEWAY_GUIDES[name].description.body, parameters, timeoutMs,
+      ...(effectKind === "read" ? repeatableRead(name === GATEWAY_TOOLS.read ? concurrentRead : false) : { effectKind }) },
   });
   return [
     tool(GATEWAY_TOOLS.find,

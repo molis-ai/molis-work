@@ -3,7 +3,7 @@ import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { assertSubtaskRun } from "./assistant-work-control.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { type MethodHandoff, carriesExternalSessionInput, chosenFile, sourceMaterials, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
+import { type MethodHandoff, carriesPrivateSessionInput, chosenFile, sourceMaterials, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
 import { threadReplyMaterials } from "./assistant-threads.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import { withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
@@ -182,8 +182,8 @@ export class AssistantDispatch {
     if (!this.ports.personActions) throw assistantErrors.unsupported("No executor action client", { key: "common.error.invalid" });
     const id = pluginId ?? ("executor" in work && work.executor.kind === "plugin" ? work.executor.plugin_id : undefined);
     if (!id) throw assistantErrors.invalid("Work is not assigned to a plugin", { key: "workbench.assistant.error.not-plugin" });
-    const handed = dispatch?.original || dispatch?.skills?.length || dispatch?.scheduled || dispatch?.roles
-      ? { original: dispatch.original, skills: dispatch.skills, scheduled: dispatch.scheduled, roles: dispatch.roles } : undefined;
+    const handed = dispatch?.original || dispatch?.relayed || dispatch?.skills?.length || dispatch?.scheduled || dispatch?.roles
+      ? { original: dispatch.original, relayed: dispatch.relayed, skills: dispatch.skills, scheduled: dispatch.scheduled, roles: dispatch.roles } : undefined;
     return WorkExecutor.bind(await this.ports.personActions(work, dispatch ? "dispatch" : undefined, handed, id), id, dispatch?.control);
   }
 
@@ -452,7 +452,7 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
 }, work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, mode?: string, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, intent?: SendIntent, beforeStart?: () => Promise<void>, assertBeforeStart?: () => void, handoff?: MethodHandoff): Promise<AssistantSendResult> {
   if (intent?.report_only) throw assistantErrors.unsupported("Plugin executor cannot run a report-only round", { key: "common.error.invalid" });
   if (materials.some(item => item.kind === "image")) throw assistantErrors.unsupported("Executor does not accept images", { key: "workbench.assistant.error.executor-images" });
-  if (carriesExternalSessionInput(materials, context)) throw assistantErrors.unsupported("Executor cannot receive turn-only external context", { key: "workbench.assistant.error.executor-private" });
+  if (carriesPrivateSessionInput(materials, context)) throw assistantErrors.unsupported("Executor cannot receive turn-only external context", { key: "workbench.assistant.error.executor-private" });
   const skills = [...new Map(materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" ? [[JSON.stringify(item.method.ref), item.method.ref] as const] : [])).values()];
   const told = materials.filter(item => !(item.kind === "method" && item.method?.kind === "skill"));
   const locale = intent?.reply_locale ?? deps.ports.lastLocale?.();
@@ -464,7 +464,9 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
   const resume = intent?.event?.source === "parked-answer" ? intent.event : undefined;
   let initial: ReturnType<AssistantInputs["compose"]> | undefined;
   const openingTask = () => initial ??= deps.inputs.compose(resume ? "" : text, told, context, { event: resume, roles: intent?.roles });
-  const executor = await deps.executorOf(work, undefined, { original: !intent?.byHost ? intent?.original_input : undefined, skills,
+  // Words a page wrote for the person, with nothing else for this executor to be given once: its round shows them as written.
+  const relayed = intent?.byHost && intent.id && !intent.event && !intent.schedule_label && !intent.roles?.length && !skills.length && text.trim() ? { key: `send.${intent.id}`, text } : undefined;
+  const executor = await deps.executorOf(work, undefined, { original: !intent?.byHost ? intent?.original_input : undefined, relayed, skills,
     roles: intent?.roles?.length ? { start: () => openingTask().delivery, uses: intent.roles.map(item => item.use) } : undefined,
     ...(intent?.schedule_label ? { scheduled: true as const } : {}),
     control: { beforeEffect: async () => { await beforeStart?.(); assertCurrent(); },
@@ -507,7 +509,9 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
     handoff?.accepted(runId);
     assertCurrent();
     if (handover) work = deps.store.update(deps.actorId, work.work_id, null, { pending_handover: undefined }, false);
-    deps.store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: runId, executor: "plugin", text, materials, context, started_at: deps.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title) });
+    // What came from an external session is that session's: the round keeps that it was there, not what it said.
+    const kept = stripExternalSessionPersistence(materials, context);
+    deps.store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: runId, executor: "plugin", text, materials: kept.materials, context: kept.context, started_at: deps.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title) });
   } finally {
     deps.startingRuns.delete(call);
   }

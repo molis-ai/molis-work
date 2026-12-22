@@ -49,7 +49,7 @@ test("MIX-IN-01/02: protected Coding supplement keeps raw original through queue
   assert.equal(command.status, 200, JSON.stringify(command.body));
   const commandRef = { session_id: ref.session_id, input_id: command.body.receipt.input_id };
   const next = await one.start(), read = await one.adapter.inputs!.read!(ref); assert.equal(read?.state, "run");
-  assert.ok(read && read.state === "run"); assert.equal(read.text, text.trim());
+  assert.ok(read && read.state === "run"); assert.equal(read.text, raw, "the record holds the person's words; the selection is the model's (134-2)");
   const readCommand = await one.adapter.inputs!.read!(commandRef);
   assert.ok(readCommand && readCommand.state === "run");
   assert.equal(readCommand.text, commandText, "B35-R7 an exact command expansion keeps both edges of the argument");
@@ -139,7 +139,7 @@ for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protec
   assert.equal(hostText?.steer?.source, "host"); assert.equal(hostText?.steer?.original, undefined, "page/business claims cannot supply personal originals");
   assert.equal(supplement.steer.source, "host");
   assert.deepEqual(supplement.steer.original, { text: raw, source: "person" });
-  assert.ok(supplement.text.includes(external)); assert.ok(supplement.text.includes("第三方选区"));
+  assert.equal(supplement.text, raw, "the record holds the person's words; what went along is in the model's request (below)");
   const accepted = supplement.steer.accepted_at_ms; assert.ok(accepted !== undefined);
   const workPath = "/api/assistant/works/" + sent.work.work_id;
   const readWork = async () => {
@@ -157,6 +157,7 @@ for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protec
   assert.equal(queued.body.outcome, "queued");
   assert.equal((await readWork()).queued_inputs, undefined, "D31: the live session has no queue snapshot");
   gate.resolve(); const ended = await f.ended(ref); assert.equal(ended.phase, "completed", ended.stop_reason);
+  assert.ok(f.requests.some(request => JSON.stringify(request.messages).includes(external) && JSON.stringify(request.messages).includes("第三方选区")), "the model gets the article and the selection");
   const final = await adapter.inputs!.read!({ session_id: ref.session_id, input_id: supplement.steer.id });
   assert.ok(final?.state === "run"); assert.equal(final.receipt.accepted_at_ms, accepted);
   assert.deepEqual(final.receipt.original, { text: raw, source: "person" });

@@ -8,6 +8,13 @@ import {
   type ExternalSessionAttributionInput,
   type ExternalSessionAttributionSuggestInput,
   type ExternalSessionAttributionSuggestOutput,
+  type ExternalSessionControlAnswerInput,
+  type ExternalSessionControlCheckInput,
+  type ExternalSessionControlOpenInput,
+  type ExternalSessionControlReadInput,
+  type ExternalSessionControlSendInput,
+  type ExternalSessionControlStopInput,
+  type ExternalSessionControlView,
   type ExternalSessionDiscoveryRunInput,
   type ExternalSessionDiscoveryRunOutput,
   type ExternalSessionEntry,
@@ -25,11 +32,20 @@ import {
   type ExternalSessionSuggestion,
   type ExternalSessionToolSearchInput,
   type ExternalSessionToolSearchOutput,
+  type ExternalSessionHandoffBeginInput,
+  type ExternalSessionHandoffDraft,
+  type ExternalSessionHandoffPrepareInput,
+  type ExternalSessionHandoffReadInput,
+  type ExternalSessionHandoffReadOutput,
+  type ExternalSessionHandoffRefInput,
+  type ExternalSessionHandoffSettleInput,
+  type ExternalSessionHandoffView,ExternalSessionFollowReadInput,ExternalSessionFollowSetInput,ExternalSessionFollowView,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { renderTranscript, type MwTranscriptEntry } from "@molis-ai/molis-work-design-system/session-sources";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml, icon, listArg, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { AssistantExecutorOffer, AssistantSendInput, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { announceSessionWrite, formatActivityTime } from "./changes.js";
 import { sessionMark } from "./list-view.js";
 
@@ -78,6 +94,8 @@ export const currentRoutePrefix = (): string => document.body?.dataset.routePref
 export const currentProjectId = (): string => document.body?.dataset.projectId || "";
 const endpoint = (path: string, projectOverride?: string): string =>
   projectOverride ? `/projects/${encodeURIComponent(projectOverride)}${path}` : `${currentRoutePrefix()}${path}`;
+/** An address in the project a handoff was started in, or in the Home for none: the page may be another project's. */
+const within = (project: string | null, path: string): string => project ? endpoint(path, project) : path;
 const query = <T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> =>
   req()(endpoint(path), { method: "POST", body, readOnly: true, signal }) as Promise<T>;
 const post = <T>(path: string, body: unknown, proj?: string): Promise<T> =>
@@ -95,6 +113,26 @@ export const sessionsApi = {
   discoveryRun: (input: ExternalSessionDiscoveryRunInput = {}) => post<ExternalSessionDiscoveryRunOutput>("/api/sessions/discovery", input),
   attributionSet: (input: ExternalSessionAttributionInput) => post<ExternalSessionRow>("/api/sessions/attribution", input).then((row) => announceSessionWrite("scope", row)),
   attributionSuggest: (input: ExternalSessionAttributionSuggestInput) => post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", input),
+  control: (input: ExternalSessionControlReadInput, signal?: AbortSignal) => query<ExternalSessionControlView>("/api/sessions/control", input, signal),
+  controlOpen: (input: ExternalSessionControlOpenInput) => post<ExternalSessionControlView>("/api/sessions/control/open", input),
+  controlSend: (input: ExternalSessionControlSendInput) => post<ExternalSessionControlView>("/api/sessions/control/send", input),
+  controlCheck: (input: ExternalSessionControlCheckInput) => post<ExternalSessionControlView>("/api/sessions/control/check", input),
+  controlAnswer: (input: ExternalSessionControlAnswerInput) => post<ExternalSessionControlView>("/api/sessions/control/answer", input),
+  controlStop: (input: ExternalSessionControlStopInput) => post<ExternalSessionControlView>("/api/sessions/control/stop", input),
+  handoff: (input: ExternalSessionHandoffReadInput, signal?: AbortSignal) => query<ExternalSessionHandoffReadOutput>("/api/sessions/handoff", input, signal),
+  handoffPrepare: (input: ExternalSessionHandoffPrepareInput, signal?: AbortSignal) => query<ExternalSessionHandoffDraft>("/api/sessions/handoff/prepare", input, signal),
+  handoffBegin: (input: ExternalSessionHandoffBeginInput) => post<ExternalSessionHandoffView>("/api/sessions/handoff/begin", input),
+  handoffSettle: (input: ExternalSessionHandoffSettleInput) => post<ExternalSessionHandoffView>("/api/sessions/handoff/settle", input),
+  handoffRetry: (input: ExternalSessionHandoffRefInput) => post<ExternalSessionHandoffView>("/api/sessions/handoff/retry", input),
+  handoffCancel: (input: ExternalSessionHandoffRefInput) => post<Record<string, never>>("/api/sessions/handoff/cancel", input),
+  follow: (input: ExternalSessionFollowReadInput, signal?: AbortSignal) => query<ExternalSessionFollowView>("/api/sessions/follow", input, signal),
+  followSet: (input: ExternalSessionFollowSetInput) => post<ExternalSessionFollowView>("/api/sessions/follow/set", input),
+  /** Who can carry work in this project besides the Assistant, and the Assistant's own way to start one. */
+  executors: async (project: string | null, signal?: AbortSignal) => (await req()(within(project, "/api/assistant/executors"), { method: "GET", signal }) as { executors: AssistantExecutorOffer[] }).executors,
+  startWork: (input: AssistantSendInput, project: string | null) => req()(within(project, "/api/assistant/send"), { method: "POST", body: input }) as Promise<AssistantSendResult>,
+  work: async (workId: string, project: string | null) => (await req()(within(project, `/api/assistant/works/${encodeURIComponent(workId)}`), { method: "GET" }) as AssistantWorkView).work,
+  /** What became of a start, by its request id. Only `not-sent` says nothing was started. */
+  startReceipt: (requestId: string, project: string | null) => req()(within(project, `/api/assistant/requests/${encodeURIComponent(requestId)}`), { method: "GET" }) as Promise<{ state: "unknown" | "not-sent" } | { state: "sent"; result: AssistantSendResult }>,
   toolSearch: (input: ExternalSessionToolSearchInput, signal?: AbortSignal) => query<ExternalSessionToolSearchOutput>("/api/sessions/tool-search", input, signal),
 };
 
@@ -238,11 +276,13 @@ export function bindSourcesEvents(container: HTMLElement, handlers: { onRetry: (
 
 /* ───────── Unfiled view ───────── */
 
-const UNFILED_REASONS = {
-  no_relation: "workbench.sessions.unfiled-no-relation", tool_linked: "workbench.sessions.unfiled-tool-linked",
-  ambiguous: "workbench.sessions.unfiled-ambiguous", relation_gone: "workbench.sessions.unfiled-relation-gone",
-  project_gone: "workbench.sessions.unfiled-project-gone", left_unfiled: "workbench.sessions.unfiled-left-unfiled",
-} as const;
+/** Why a session waits here, when that helps the person decide. */
+function unfiledNote(attr: Extract<ExternalSessionRow["attribution"], { state: "unfiled" }>): string {
+  const uiText = globalThis.t;
+  if (attr.left) return uiText("workbench.sessions.unfiled-left-unfiled");
+  if (attr.reported) return uiText("workbench.sessions.reported-banner", { project: attr.reported.project.display_name });
+  return uiText(attr.candidates.length ? "workbench.sessions.unfiled-ambiguous" : "workbench.sessions.unfiled-no-relation");
+}
 
 const SUGGEST_FAILURE_REASONS = {
   material_too_large: "workbench.sessions.ai-suggest-material-too-large",
@@ -265,7 +305,10 @@ function chosenProjectId(row: ExternalSessionRow, projects: readonly ProjectSele
   const manual = dirty.get(row.session_key);
   if (manual !== undefined) return manual;
   if (suggestion?.status === "ready" && suggestion.project) return suggestion.project.project_id;
-  if (row.attribution.state === "unfiled" && row.attribution.candidates[0]) return row.attribution.candidates[0].project_id;
+  if (row.attribution.state === "unfiled") {
+    const named = row.attribution.candidates[0] ?? row.attribution.reported?.project;
+    if (named) return named.project_id;
+  }
   return projects[0]?.project_id ?? "";
 }
 
@@ -273,7 +316,6 @@ function renderUnfiledCard(row: ExternalSessionRow, input: UnfiledRenderInput): 
   const uiText = globalThis.t;
   const suggestion = suggestionFor(row, input.liveSuggestions);
   const selectedProject = chosenProjectId(row, input.projects, input.dirtyChoices, suggestion);
-  const suggestedId = suggestion?.status === "ready" ? suggestion.project?.project_id ?? "" : "";
   const title = row.title?.trim() || row.tool.display_name;
   const evidence = suggestion?.status === "ready" && suggestion.evidence.length > 0
     ? `<div class="sessions-unfiled-evidence"><span>${uiText("workbench.sessions.ai-suggestion-evidence")}</span><ul>${suggestion.evidence.map(item => `<li>${escapeHtml(item.text)}</li>`).join("")}</ul></div>`
@@ -285,10 +327,10 @@ function renderUnfiledCard(row: ExternalSessionRow, input: UnfiledRenderInput): 
     ? `<p class="sessions-unfiled-suggest">${uiText("workbench.sessions.ai-suggested-project", { project: suggestion.project.display_name })} · ${escapeHtml(suggestion.reason)}</p>${evidence}${alternatives}`
     : suggestion?.status === "failed"
       ? `<p class="sessions-unfiled-suggest">${uiText(suggestion.reason_code ? SUGGEST_FAILURE_REASONS[suggestion.reason_code] : "workbench.sessions.ai-suggest-unavailable")}</p>`
-      : `<p class="sessions-unfiled-suggest">${row.attribution.state === "unfiled" ? uiText(UNFILED_REASONS[row.attribution.reason]) : uiText("workbench.sessions.unfiled-no-relation")}</p>`;
+      : `<p class="sessions-unfiled-suggest">${row.attribution.state === "unfiled" ? unfiledNote(row.attribution) : ""}</p>`;
   const options = input.projects.map((proj) => `<option value="${escapeHtml(proj.project_id)}"${proj.project_id === selectedProject ? " selected" : ""}>${escapeHtml(proj.display_name)}</option>`).join("");
   const active = input.selectedKey === row.session_key ? " is-selected" : "";
-  return `<article class="sessions-unfiled-card" data-unfiled-card="${escapeHtml(row.session_key)}" data-suggested-project="${escapeHtml(suggestedId)}"><button class="sessions-row${active}" type="button" data-session-key="${escapeHtml(row.session_key)}" data-frame-asset-title="${escapeHtml(title)}"><span class="sessions-row-head"><strong class="sessions-row-title">${escapeHtml(title)}</strong>${row.directory ? `<small>${escapeHtml(row.directory)}</small>` : ""}</span>
+  return `<article class="sessions-unfiled-card" data-unfiled-card="${escapeHtml(row.session_key)}"><button class="sessions-row${active}" type="button" data-session-key="${escapeHtml(row.session_key)}" data-frame-asset-title="${escapeHtml(title)}"><span class="sessions-row-head"><strong class="sessions-row-title">${escapeHtml(title)}</strong>${row.directory ? `<small>${escapeHtml(row.directory)}</small>` : ""}</span>
     <span class="sessions-tool">${sessionMark(row.tool)}<span>${escapeHtml(row.tool.display_name)}</span></span><time title="${escapeHtml(formatActivityTime(row.last_activity_at))}">${escapeHtml(globalThis.format.date(row.last_activity_at, "date"))}</time></button>
     <details><summary>${uiText("workbench.sessions.why")}</summary>${suggestLine}</details>
     <div class="sessions-unfiled-controls"><select class="mw-select" data-unfiled-select="${escapeHtml(row.session_key)}" aria-label="${uiText("workbench.sessions.target-project")}"${input.projects.length === 0 ? " disabled" : ""}>${options}</select><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-unfiled-keep="${escapeHtml(row.session_key)}">${uiText("workbench.sessions.keep-unfiled")}</button><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-unfiled-file="${escapeHtml(row.session_key)}"${!selectedProject ? " disabled" : ""}>${uiText("workbench.sessions.file-to-project")}</button></div></article>`;
@@ -360,13 +402,13 @@ function renderReturnAction(row: ExternalSessionRow): { button: string; quietLin
 
 function renderAttributionBanner(row: ExternalSessionRow): string {
   const uiText = globalThis.t, attr = row.attribution;
-  if (attr.state === "reported") {
-    return `<div class="sessions-attr-banner"><span>${uiText("workbench.sessions.reported-banner", { project: attr.project.display_name })}</span><div class="sessions-detail-actions"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-detail-confirm-project="${escapeHtml(attr.project.project_id)}">${uiText("workbench.sessions.confirm-attribution")}</button><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-detail-change-attr>${uiText("workbench.sessions.change-attribution")}</button></div></div>`;
+  if (attr.state === "unfiled" && attr.reported) {
+    return `<div class="sessions-attr-banner"><span>${uiText("workbench.sessions.reported-banner", { project: attr.reported.project.display_name })}</span><div class="sessions-detail-actions"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-detail-confirm-project="${escapeHtml(attr.reported.project.project_id)}">${uiText("workbench.sessions.confirm-attribution")}</button><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-detail-change-attr>${uiText("workbench.sessions.change-attribution")}</button></div></div>`;
   }
-  if (attr.state === "automatic" && attr.tool_reported_other) {
+  if (attr.state === "auto" && attr.tool_reported_other) {
     return `<div class="sessions-attr-banner"><span>${uiText("workbench.sessions.tool-reported-other", { current: attr.project.display_name, other: attr.tool_reported_other.project.display_name })}</span><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-detail-change-attr>${uiText("workbench.sessions.change-attribution")}</button></div>`;
   }
-  if (attr.state === "confirmed" && attr.later_suggestion?.project) {
+  if (attr.state === "manual" && attr.later_suggestion?.project) {
     return `<div class="sessions-attr-banner is-later"><span>${uiText("workbench.sessions.later-suggestion", { project: attr.later_suggestion.project.display_name })}</span><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-detail-change-attr>${uiText("workbench.sessions.change-attribution")}</button></div>`;
   }
   return "";
@@ -374,7 +416,7 @@ function renderAttributionBanner(row: ExternalSessionRow): string {
 
 function attributionLabel(row: ExternalSessionRow): string {
   const attr = row.attribution;
-  if (attr.state === "confirmed" || attr.state === "automatic" || attr.state === "reported") return attr.project.display_name;
+  if (attr.state !== "unfiled") return attr.project.display_name;
   return globalThis.t.text("workbench.sessions.view-unfiled");
 }
 
@@ -465,21 +507,23 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
         : undefined,
     });
   const attr = row.attribution;
-  const canOrganize = (attr.state === "confirmed" || attr.state === "automatic") && attr.project.project_id === currentProjectId();
+  const canOrganize = attr.state !== "unfiled" && attr.project.project_id === currentProjectId();
   const iconButton = (action: string, glyph: Parameters<typeof icon>[0], name: string, disabled = false) =>
     `<button type="button" data-detail-${action} aria-label="${name}" title="${name}"${disabled ? " disabled" : ""}>${icon(glyph)}</button>`;
   const previous = uiText("workbench.sessions.prev-session"), next = uiText("workbench.sessions.next-session");
   const total = state.history?.matches.reduce((n, m) => n + m.ranges.length, 0) ?? 0;
   const incomplete = state.history?.search?.scanned_all === false;
   container.innerHTML = `<div class="sessions-axis"><header class="sessions-detail-head">
-    <div class="sessions-detail-top"><button type="button" data-sessions-back aria-label="${uiText("workbench.sessions.back-to-list")}">${icon("chevron-left")}<span>${uiText("workbench.sessions.navigation-name")}</span></button>
+    <div class="sessions-detail-bar"><div class="sessions-detail-top"><button type="button" data-sessions-back aria-label="${uiText("workbench.sessions.back-to-list")}">${icon("chevron-left")}<span>${uiText("workbench.sessions.navigation-name")}</span></button>
       ${index < 0 ? "" : `${iconButton("prev", "chevron-left", previous, !index)}<span>${index + 1} / ${count}</span>${iconButton("next", "chevron-right", next, index + 1 >= count)}`}
+      <div class="sessions-control" data-session-bar></div>
       ${iconButton("find", "search", uiText("workbench.sessions.search-in-session"))}
       <details class="sessions-menu"><summary aria-label="${uiText("workbench.sessions.more")}">${icon("more")}</summary><div>
+        <button type="button" data-session-follow disabled>${icon("board")}<span><span data-follow-label>${uiText("workbench.sessions.follow.start")}</span><small></small></span></button>
         ${canOrganize ? `<button type="button" data-session-organize>${icon("note")}${uiText("workbench.sessions.organize-one")}</button>` : ""}
-        <button type="button" data-detail-origin>${uiText("workbench.sessions.origin")}</button>
-        <button type="button" data-detail-change-attr>${uiText("workbench.sessions.change-attribution")}</button>
-        <button type="button" data-sessions-open-scope="tools">${uiText("workbench.sessions.read-scope")}</button>
+        <button type="button" data-detail-origin>${icon("external")}${uiText("workbench.sessions.origin")}</button>
+        <button type="button" data-detail-change-attr>${icon("folder")}${uiText("workbench.sessions.change-attribution")}</button>
+        <button type="button" data-sessions-open-scope="tools">${icon("settings")}${uiText("workbench.sessions.read-scope")}</button>
       </div></details>
     </div>
     <div class="sessions-detail-search"${state.query ? "" : " hidden"}>
@@ -489,16 +533,16 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
       ${iconButton("hit-prev", "chevron-up", uiText("workbench.sessions.prev-hit"), !total)}
       ${iconButton("hit-next", "chevron-down", uiText("workbench.sessions.next-hit"), !total)}
       ${iconButton("dismiss", "x", uiText("common.control.close"))}
-    </div>
+    </div></div>
     <h2 class="sessions-detail-title">${escapeHtml(title)}</h2>
     <div class="sessions-detail-meta"><button type="button" data-detail-origin>${sessionMark(row.tool)}${escapeHtml(row.tool.display_name)}</button> ·
       <button type="button" data-detail-change-attr>${escapeHtml(attributionLabel(row))}${icon("chevron-down")}</button> ·
-      <time>${escapeHtml(formatActivityTime(row.last_activity_at))}</time> · <span title="${uiText("workbench.sessions.readonly-notice")}">${icon("lock")}${uiText("workbench.sessions.read-only")}</span>
+      <time>${escapeHtml(formatActivityTime(row.last_activity_at))}</time> <span data-session-read-only hidden title="${uiText("workbench.sessions.readonly-notice")}">· ${icon("lock")}${uiText("workbench.sessions.read-only")}</span>
     </div>
     <div class="sessions-origin" hidden tabindex="-1">${row.directory ? `<code>${escapeHtml(row.directory)}</code>` : ""}
       ${ret.quietLine}${ret.button || (ret.quietLine ? "" : uiText("workbench.sessions.no-return"))}</div>
     ${renderAttributionBanner(row)}</header>
-    <div class="sessions-detail-scroll">${stoppedBanner}${body}</div>
+    <div class="sessions-detail-scroll">${stoppedBanner}${body}<div class="sessions-tail" data-session-tail aria-live="polite"></div></div>
     <footer class="sessions-reader-footer"><button type="button" data-detail-origin>${icon("external")}${uiText("workbench.sessions.origin")}</button>
       ${state.error ? "" : `<button type="button" data-detail-cite>${icon("note")}${uiText("workbench.sessions.cite")}</button>`}</footer>
   </div>`;

@@ -25,7 +25,7 @@ import type { StoredWork } from "./assistant-store.js";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
 import type { AssistantPersonDecision, PersonActions } from "./assistant-executor.js";
 import type { AssistantMemorySourceRef } from "./assistant-inputs.js";
-import type { AssistantLandingPorts } from "./assistant-external-sessions.js";
+import type { AssistantLandingPorts, ReadMaterial } from "./assistant-external-sessions.js";
 import type { SentWithTurn } from "./assistant-turn-context.js";
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -135,6 +135,8 @@ export interface AssistantCaller {
    * through its per-round reader when too large to inline (`threadReplyMaterials`, decision 91).
    */
   thread_context?: import("@molis-ai/molis-work-contracts/services/assistant").AssistantMaterial;
+  /** What an external session handoff carries, read by the Host from the handoff itself and never from HTTP input. */
+  session_handoff?: readonly ReadMaterial[];
   beforeStart?: () => Promise<void>;
   assertBeforeStart?: () => void;
 }

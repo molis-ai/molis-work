@@ -5,7 +5,7 @@ import { badDocument, lockedDocument, tooOldDocument, type StreamReader } from "
 const FIB = { ident: 0, version: 2, flags: 0x0a, lengths: 0x4c, characterPages: 0xfa, paragraphPages: 0x102, pieces: 0x1a2 } as const;
 const WORD_97 = 0xa5ec, WORD_95 = 0xa5dc;
 const SPRM = {
-  deleted: 0x0800, special: 0x0855, inTable: 0x2416, rowEnd: 0x2417, tableDefinition: 0xd608, changeTabs: 0xc615,
+  deleted: 0x0800, special: 0x0855, symbol: 0x6a09, inTable: 0x2416, rowEnd: 0x2417, tableDefinition: 0xd608, changeTabs: 0xc615,
   /** Each points to more properties in the Data stream. */
   elsewhere: [0x6645, 0x6646, 0x646b] as readonly number[],
 } as const;
@@ -16,8 +16,8 @@ const OPERAND_BYTES = [1, 1, 2, 4, 2, 2, 0, 3];
 const PAGE = 512;
 
 interface Run { from: number; to: number }
-/** Text that is not the document's words: struck out by change tracking, or characters that only stand for something. */
-interface MarkedRun extends Run { deleted: boolean }
+/** Text struck out by change tracking, or in which `standIns` are not words: they stand for a symbol or bound a tag. */
+interface MarkedRun extends Run { deleted: boolean; standIns: string }
 interface TableFacts { inTable?: boolean; rowEnd?: boolean }
 interface Paragraph extends Run, TableFacts { heading: number }
 
@@ -65,14 +65,21 @@ function inOrder<R extends Run>(runs: R[]): R[] {
   });
 }
 
-const deletesText = (list: Buffer): boolean => [...operations(list)].some(({ code, operand }) => code === SPRM.deleted && isOn(operand[0]));
+/** What a property list says about deletion; nothing when it does not mention it. */
+const deletion = (list: Buffer): boolean | undefined => {
+  const said = [...operations(list)].filter(({ code }) => code === SPRM.deleted).at(-1);
+  return said && isOn(said.operand[0]);
+};
 
 function markedRuns(main: Buffer, table: Buffer): MarkedRun[] {
   const marked: MarkedRun[] = [];
   for (const { from, to, page, at } of formattedRuns(main, table, FIB.characterPages, 1)) {
     if (!at) continue;
-    const list = page.subarray(at + 1, at + 1 + page[at]!), deleted = deletesText(list);
-    if (deleted || [...operations(list)].some(({ code, operand }) => code === SPRM.special && isOn(operand[0]))) marked.push({ from, to, deleted });
+    const list = page.subarray(at + 1, at + 1 + page[at]!), deleted = deletion(list) === true;
+    const said = [...operations(list)], special = said.some(({ code, operand }) => code === SPRM.special && isOn(operand[0]));
+    // Only these stand for something. Word shows any other character that carries the mark, so it is a word here too.
+    const standIns = !special ? "" : said.some(({ code }) => code === SPRM.symbol) ? "<>(" : "<>";
+    if (deleted || standIns) marked.push({ from, to, deleted, standIns });
   }
   return inOrder(marked);
 }
@@ -129,13 +136,14 @@ function runFrom(runs: readonly Run[], offset: number): number {
   return low;
 }
 
-interface Piece { start: number; end: number; offset: number; wide: boolean; deleted: boolean }
+/** `deleted` is what a later save said of the whole piece, over what its runs say; undefined when it said nothing. */
+interface Piece { start: number; end: number; offset: number; wide: boolean; deleted: boolean | undefined }
 
 /** The document's text is kept in pieces, in reading order, each at its own place in the stream. */
 function textPieces(main: Buffer, table: Buffer): Piece[] {
-  const clx = slice(table, main.readUInt32LE(FIB.pieces), main.readUInt32LE(FIB.pieces + 4)), listDeletes: boolean[] = [];
+  const clx = slice(table, main.readUInt32LE(FIB.pieces), main.readUInt32LE(FIB.pieces + 4)), listDeletes: Array<boolean | undefined> = [];
   let at = 0;
-  for (; clx[at] === 1; at += 3 + clx.readUInt16LE(at + 1)) listDeletes.push(deletesText(clx.subarray(at + 3, at + 3 + clx.readUInt16LE(at + 1))));
+  for (; clx[at] === 1; at += 3 + clx.readUInt16LE(at + 1)) listDeletes.push(deletion(clx.subarray(at + 3, at + 3 + clx.readUInt16LE(at + 1))));
   if (clx[at] !== 2) throw badDocument("Word document has no piece table");
   const plc = slice(clx, at + 5, clx.readUInt32LE(at + 1)), count = Math.floor((plc.length - 4) / 12);
   return Array.from({ length: count }, (_, index) => {
@@ -144,7 +152,7 @@ function textPieces(main: Buffer, table: Buffer): Piece[] {
     const change = plc.readUInt16LE(entry + 6);
     return { start: plc.readUInt32LE(index * 4), end: plc.readUInt32LE(index * 4 + 4),
       offset: narrow ? (place & 0x3fffffff) >>> 1 : place & 0x3fffffff, wide: !narrow,
-      deleted: change & 1 ? listDeletes[change >> 1] === true : (change >> 1 & 0x7f) === SHORT_DELETED && isOn(change >> 8) };
+      deleted: change & 1 ? listDeletes[change >> 1] : (change >> 1 & 0x7f) === SHORT_DELETED ? isOn(change >> 8) : undefined };
   });
 }
 
@@ -243,17 +251,17 @@ export function extractWord(stream: StreamReader, main: Buffer, budget: OutputBu
       budget.consume(count);
       const unit = piece.wide ? 2 : 1, offset = piece.offset + (from - piece.start) * unit;
       const bytes = slice(main, offset, count * unit), text = piece.wide ? bytes.toString("utf16le") : decoder.decode(bytes);
-      // In a marked run only the control characters count: a printable one there stands for a symbol or bounds a tag.
-      const add = (first: number, last: number, marks = false) => {
-        for (const token of text.slice(first, last).matchAll(/[^\u0000-\u001f]+|[\u0000-\u001f]/gu)) {
-          if (!marks || token[0] < " ") blocks.add(token[0], offset + (first + token.index) * unit);
+      const add = (first: number, last: number, standIns = "") => {
+        for (const { 0: token, index } of text.slice(first, last).matchAll(/[^\u0000-\u001f]+|[\u0000-\u001f]/gu)) {
+          const words = standIns ? token.split("").filter(char => !standIns.includes(char)).join("") : token;
+          if (words) blocks.add(words, offset + (first + index) * unit);
         }
       };
       let next = 0;
       for (let index = runFrom(marked, offset); index < marked.length && marked[index]!.from < offset + bytes.length; index += 1) {
         const run = marked[index]!, first = Math.max(next, Math.floor((run.from - offset) / unit)), last = Math.min(count, Math.ceil((run.to - offset) / unit));
         add(next, first);
-        if (!run.deleted) add(first, last, true);
+        if (!run.deleted || piece.deleted === false) add(first, last, run.standIns);
         next = Math.max(next, last);
       }
       add(next, count);

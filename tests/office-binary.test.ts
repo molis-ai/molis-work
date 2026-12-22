@@ -54,6 +54,12 @@ test("text a fast save or a style marks as deleted is told from text that only f
   { lists: [sprm(0x0800, 1), sprm(0x0835, 1)] })), "kept as styled bold end");
   assert.equal(extractBinaryOffice(wordPieces([{ text: "one two three four\r", wide: false }], { characters: [{ length: 4 }, { length: 4, list: sprm(0x0800, 0x81) },
     { length: 6, list: sprm(0x0800, 0x80) }, { length: 5, list: sprm(0x0800, 0) }] })), "one three four");
+  // Rejecting a change and saving fast says "not deleted" beside the piece, over the mark its text still carries.
+  const struck = { characters: [{ length: 5 }, { length: 9, list: sprm(0x0800, 1) }, { length: 4 }] };
+  const restored = (change: number) => extractBinaryOffice(wordPieces([{ text: "keep ", wide: false }, { text: "restored ", wide: false, change }, { text: "end\r", wide: false }], { ...struck, lists: [sprm(0x0800, 0)] }));
+  assert.equal(restored(0), "keep end");
+  assert.equal(restored(short(0)), "keep restored end");
+  assert.equal(restored(1), "keep restored end");
 });
 
 test("characters that only stand for a symbol or bound a tag are not read as words; fields among them still are fields", () => {
@@ -61,6 +67,8 @@ test("characters that only stand for a symbol or bound a tag are not read as wor
   assert.equal(extractBinaryOffice(wordPieces([{ text: "( agree <name> \u0013PAGE\u00147\u0015 f(x)\r", wide: false }], { characters: [{ length: 1, list: symbol }, { length: 7 },
     { length: 1, list: special }, { length: 4 }, { length: 1, list: special }, { length: 1 }, { length: 1, list: special }, { length: 4 }, { length: 1, list: special }, { length: 1 },
     { length: 1, list: special }, { length: 6 }] })), "agree name 7 f(x)");
+  // The mark can land on ordinary words and spaces, which Word shows.
+  assert.equal(extractBinaryOffice(wordPieces([{ text: "plain (spec) words\r", wide: false }], { characters: [{ length: 6 }, { length: 7, list: special }, { length: 6 }] })), "plain (spec) words");
 });
 
 test("a table keeps its place and rows when a wide row's properties are in the Data stream, or do not say the row ended", () => {

@@ -1,6 +1,6 @@
 {
   "revision": "7606ed2b6e895bb27174bfee73a4b4ee8516d56a",
-  "generatedAt": "2026-12-22T04:29:24Z",
+  "generatedAt": "2026-12-22T04:39:29Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -6834,8 +6834,8 @@
       "batch": "123",
       "title": "数据逐行存、汇总、追加，问卷进表",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -10206,6 +10206,10 @@
     {
       "number": 3675,
       "title": "fix(browser): redact closed shadow roots, Top-Layer frames, and object/embed in screenshots (C-07/C-02)"
+    },
+    {
+      "number": 3676,
+      "title": "fix(feed): keep UXP-09 undo toast across same-list epoch bumps during stepOut"
     }
   ]
 }

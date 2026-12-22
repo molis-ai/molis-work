@@ -236,11 +236,13 @@ test("SEC: platform_ref is scoped per plugin and call, single-use, isolated from
   // 1. Cross-call replay: catching a Host refusal in call #1 and rethrowing / returning its ref in call #2 must NOT restore it.
   const issuedRef = a.definition.stash(() => { throw hostRefusal; });
   assert.equal(typeof issuedRef, "string", "Host refusal receives a platform_ref inside its call");
-  let replayed: unknown;
-  assert.throws(() => a.definition.replayError(), (error: unknown) => { replayed = error; return error instanceof ActionError; });
-  assert.notEqual(replayed, hostRefusal);
-  assert.equal(isPluginRaised(replayed), true, "cross-call replay arrives as plugin-raised");
-  assert.equal((replayed as ActionError).text_key, "common.error.forbidden");
+  assert.throws(() => a.definition.replayError(), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.notEqual(error, hostRefusal);
+    assert.equal(isPluginRaised(error), true, "cross-call replay arrives as plugin-raised");
+    assert.equal(error.text_key, "common.error.forbidden");
+    return true;
+  });
   const replayedRoute = a.definition.replayRoute() as { status: number; body: Record<string, unknown> };
   assert.equal(answeredFailure(replayedRoute), undefined, "cross-call route replay does not restore the Host refusal");
   assert.equal("platform_ref" in replayedRoute.body, false, "platform_ref is stripped from route response body");

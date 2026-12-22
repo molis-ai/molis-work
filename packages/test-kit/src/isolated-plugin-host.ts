@@ -348,9 +348,9 @@ function isVisibleToCaller(view: ActionView, caller: ActionCallContext): boolean
 }
 
 function derivePluginCaller(plugin: IsolatedPluginDefinition, caller: ActionCallContext): ActionCallContext {
-  // The plugin calls as itself, with its own declared permissions: what the Host proved about the person's own act stays behind,
-  // like everything the call-field table keeps from a further call.
-  const { user_action: _userAction, delegated_from_person: _delegatedFromPerson, ...kept } = callFieldsFor(caller, "nested");
+  // The plugin calls as itself, with its own declared permissions: what the Host proved about the person's own act
+  // and any outer `allowed_actions` pin stay behind, matching `plugin-actions-client.ts` `buildDependencyActionCaller`.
+  const { user_action: _userAction, delegated_from_person: _delegatedFromPerson, allowed_actions: _allowedActions, ...kept } = callFieldsFor(caller, "nested");
   return {
     ...kept,
     audience: "plugin",

@@ -318,3 +318,53 @@ test("an author's published kind compares kept content and only continues from t
   const otherProject = await continueHandler.handle(otherCaller, { artifact: artifact2, request_id: "copy" }) as { open: { id: string } };
   assert.notEqual(otherProject.open.id, (first as { open: { id: string } }).open.id);
 });
+
+test("plugin SDK exports readPluginTurn, pluginTurnAction and PLUGIN_CONTEXT_PROVIDER_ID for external plugin parity", async () => {
+  const { PLUGIN_CONTEXT_PROVIDER_ID, pluginTurnAction, readPluginTurn } = await import("@molis-ai/molis-work-plugin-sdk");
+  const { createIsolatedPluginHarness } = await import("@molis-ai/molis-work-test-kit");
+  assert.equal(PLUGIN_CONTEXT_PROVIDER_ID, "system.context");
+  assert.equal(pluginTurnAction.capability_id, "context.turn.read");
+  assert.equal(typeof readPluginTurn, "function");
+
+  const turn = { model_id: "gpt-5", reply_language: "en", time_zone: "America/Los_Angeles" };
+  const pluginId = "7a1d5b92-1234-4abc-8def-111122223333";
+  const probeAction = {
+    capability_id: "probe.turn",
+    operation: "query" as const,
+    provider: { provider_id: pluginId, title: "Probe", kind: "plugin" as const, plugin_id: pluginId },
+    action: {
+      title: "Probe turn",
+      description: "Read current turn facts",
+      kind: "query" as const,
+      effect: "read" as const,
+      scope: "project" as const,
+      audiences: ["user"] as const,
+      permissions: [] as const,
+      subject_kinds: [] as const,
+      input_schema: { type: "object" as const, properties: {} },
+    },
+    availability: { available: true as const },
+  };
+  const withTurn = createIsolatedPluginHarness({
+    context: { turn },
+    plugins: [{
+      id: pluginId,
+      actions: [probeAction],
+      invoke: async (_ref, _input, _caller, runtime) => ({
+        helper: await readPluginTurn(runtime.actions),
+        direct: (await runtime.actions.invoke({ ...pluginTurnAction, provider_id: PLUGIN_CONTEXT_PROVIDER_ID }, {})).value,
+      }),
+    }],
+  });
+  assert.deepEqual(await withTurn.boundActions.invoke(probeAction, {}), { helper: turn, direct: turn });
+
+  const outsideTurn = createIsolatedPluginHarness({
+    context: {},
+    plugins: [{
+      id: pluginId,
+      actions: [probeAction],
+      invoke: async (_ref, _input, _caller, runtime) => ({ helper: await readPluginTurn(runtime.actions) }),
+    }],
+  });
+  assert.deepEqual(await outsideTurn.boundActions.invoke(probeAction, {}), { helper: null });
+});

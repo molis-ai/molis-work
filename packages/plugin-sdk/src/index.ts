@@ -328,7 +328,8 @@ export { canonicalJsonText, canonicalJsonValue, compareCodeUnits, isIsoTimestamp
 export { portableCell, readFields, readRow, splitFields } from "./json-value.js";
 
 export { controlledConnectorFetch, createAccountFetch, STRIPPED_ACCOUNT_HEADERS } from "./errors.js";
-export { readPluginContext } from "./plugin-context.js";
+export { readPluginContext, readPluginTurn } from "./plugin-context.js";
+export { PLUGIN_CONTEXT_PROVIDER_ID, pluginTurnAction } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 export type { PluginContextItem, PluginContextValue, PluginTurnFacts } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 export { parseRetryAfter } from "./errors.js";
 export { safeJsonScriptLiteral } from "./ui/html.js";

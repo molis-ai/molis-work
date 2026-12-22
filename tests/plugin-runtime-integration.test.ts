@@ -972,4 +972,12 @@ test("BL-read-check-generation a write generation still advances", () => {
   const before = currentReadCheckGeneration();
   advanceReadCheckGeneration();
   assert.equal(currentReadCheckGeneration(), before + 1);
+
+  const repository = new MemoryPluginRuntimeRepository();
+  const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
+  const pluginId = testPluginUuid("memory-repo-read-check-gen");
+  const { install } = runtime.install({ definition: { manifest: probeManifest(pluginId), async start() { return {}; } }, deployment: "local", grants: ["network:probe"] });
+  const genBeforeSave = currentReadCheckGeneration();
+  repository.save({ ...install, updated_at: new Date().toISOString() });
+  assert.equal(currentReadCheckGeneration(), genBeforeSave + 1, "MemoryPluginRuntimeRepository.save advances read-check generation matching SqlitePluginRuntimeRepository.save");
 });

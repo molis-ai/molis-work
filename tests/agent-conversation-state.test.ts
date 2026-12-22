@@ -688,6 +688,45 @@ test("R-2B: parallel board-open/dispatch-subagent calls after the same finished 
     revokedCtrl.abort();
     state.activeRuns.delete("run-revoked");
     state.heldSteps.delete("run-revoked");
+
+    // 6. Concurrent cards across two finished steps: rejecting card 1 holds the run so approving card 2 afterwards still denies.
+    nodes = [{ id: "step-1", title: "步骤 1", state: "succeeded", endedAtMs: 4_000, assignee: { kind: "session", id: "session-1" } }];
+    const raceRejectCtrl = new AbortController();
+    state.activeRuns.set("run-race-reject", { signal: raceRejectCtrl.signal, assertAuthority() {}, steer: async () => {} });
+    const call1 = hook({ origin: { session: "session-1", run: "run-race-reject" }, input: { id: "next-1", title: "下一步 1" } });
+    const card1 = await until(() => queue.list("project", "pending")[0]);
+    nodes = [...nodes, { id: "step-2", title: "步骤 2", state: "succeeded", endedAtMs: 5_000, assignee: { kind: "session", id: "session-1" } }];
+    const call2 = hook({ origin: { session: "session-1", run: "run-race-reject" }, input: { id: "next-2", title: "下一步 2" } });
+    const card2 = await until(() => queue.list("project", "pending").find(row => row.review_id !== card1.review_id));
+    await queue.respond({ review_id: card1.review_id, version: card1.reference.version, decision: "reject", actor_id: "user" });
+    assert.equal((await call1).kind, "deny");
+    assert.equal(state.heldSteps.has("run-race-reject"), true);
+    await queue.respond({ review_id: card2.review_id, version: card2.reference.version, decision: "approve", actor_id: "user" });
+    assert.equal((await call2).kind, "deny", "approving a concurrent card after rejection must stay held");
+    assert.equal((await hook({ origin: { session: "session-1", run: "run-race-reject" }, input: { id: "next-3", title: "下一步 3" } })).kind, "deny");
+    raceRejectCtrl.abort();
+    state.activeRuns.delete("run-race-reject");
+    state.heldSteps.delete("run-race-reject");
+
+    // 7. Concurrent cards across two finished steps: approving newer card 2 before older card 1 never regresses approved backwards.
+    nodes = [{ id: "step-a", title: "步骤 A", state: "succeeded", endedAtMs: 6_000, assignee: { kind: "session", id: "session-1" } }];
+    const raceOrderCtrl = new AbortController();
+    state.activeRuns.set("run-race-order", { signal: raceOrderCtrl.signal, assertAuthority() {}, steer: async () => {} });
+    const olderCall = hook({ origin: { session: "session-1", run: "run-race-order" }, input: { id: "after-a", title: "A 之后" } });
+    const olderCard = await until(() => queue.list("project", "pending")[0]);
+    nodes = [...nodes, { id: "step-b", title: "步骤 B", state: "succeeded", endedAtMs: 7_000, assignee: { kind: "session", id: "session-1" } }];
+    const newerCall = hook({ origin: { session: "session-1", run: "run-race-order" }, input: { id: "after-b", title: "B 之后" } });
+    const newerCard = await until(() => queue.list("project", "pending").find(row => row.review_id !== olderCard.review_id));
+    await queue.respond({ review_id: newerCard.review_id, version: newerCard.reference.version, decision: "approve", actor_id: "user" });
+    assert.deepEqual(await newerCall, { kind: "allow" });
+    await queue.respond({ review_id: olderCard.review_id, version: olderCard.reference.version, decision: "approve", actor_id: "user" });
+    assert.deepEqual(await olderCall, { kind: "allow" });
+    // Subsequent step after step-b must pass immediately without emitting a third duplicate review card.
+    const pendingBefore = queue.list("project").length;
+    assert.deepEqual(await hook({ origin: { session: "session-1", run: "run-race-order" }, input: { id: "after-b-2", title: "B 之后 2" } }), { kind: "allow" });
+    assert.equal(queue.list("project").length, pendingBefore, "older approval must not regress approved step backwards");
+    raceOrderCtrl.abort();
+    state.activeRuns.delete("run-race-order");
   } finally {
     queue.close();
   }

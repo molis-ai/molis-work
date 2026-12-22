@@ -30,7 +30,7 @@ export const DATASET_STYLES = `
   /* One axis for the title, the table and what is done with it. The scroller keeps the full width. */
   .dataset-workspace {
     display: flex; flex-direction: column; gap: 16px; flex: 1; min-height: 0; overflow: auto;
-    padding: 24px max(24px, calc((100% - var(--measure-wide)) / 2)) 48px;
+    padding: 24px max(24px, calc((100% - var(--measure-wide)) / 2)) 48px; container: dataset-sheet / size;
     > * { flex-shrink: 0; min-width: 0; }
   }
   /* Written straight onto the page: a field shows its ground under the pointer and its edge while it is being written in. */
@@ -44,23 +44,42 @@ export const DATASET_STYLES = `
   .dataset-identity .dataset-title { height: auto; min-height: 40px; padding-block: 4px; font-size: 24px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; color: var(--ink); }
   .dataset-identity .dataset-description { height: auto; min-height: 32px; padding-block: 5px; font-size: 13px; line-height: 1.65; color: var(--ink-soft); }
   @media (pointer: coarse) { .dataset-identity > .mw-input { min-height: 44px; } }
-  .dataset-toolbar { display: flex; }
-  .dataset-filter { flex: 0 1 20rem; min-width: 0; }
+  .dataset-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .dataset-toolbar :is(.mw-btn, .mw-select, .mw-select-picker) { width: auto; flex: none; }
+  .dataset-filter { flex: 0 1 16rem; min-width: 8rem; }
+  .dataset-append { margin-inline-start: auto; }
+  @container dataset-sheet (max-width: 480px) { .dataset-filter { order: 1; flex: 1 1 100%; } }
 
-  /* The table is its own scroller, both ways: its head stays, and the seam under it comes in as the rows go by. */
+  /* The table is its own scroller, both ways: its head and its sums stay, and the seam under the head comes in as the rows go by. */
   .dataset-table-wrap {
-    box-sizing: border-box; max-block-size: max(20rem, 72vh); overflow: auto; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--paper);
-    scroll-timeline: --dataset-rows block;
+    box-sizing: border-box; max-block-size: max(18rem, calc(100cqh - 260px)); overflow: auto; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--paper);
+    scroll-timeline: --dataset-rows block; scroll-padding-block: 48px;
     &:has(> .dataset-starter:not([hidden])) { max-block-size: none; border: 0; }
   }
   .dataset-table-empty { margin: 0; padding: 16px; font-size: 13px; color: var(--muted); }
+  .dataset-rows-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 16px; font-size: 13px; color: var(--muted); > p { margin: 0; } > .mw-btn { width: auto; } }
+  :is(.dataset-rows-empty, .dataset-pager, .dataset-groups)[hidden] { display: none; }
   .dataset-table-wrap .mw-table {
-    width: 100%; border-collapse: separate; border-spacing: 0;
-    :is(th, td) { box-sizing: border-box; width: 248px; min-width: 248px; padding: 4px 6px; vertical-align: top; border-inline-end: 1px solid var(--hairline, var(--line)); }
-    /* The last cell takes what the columns leave, so the sheet always reaches the axis. */
-    :is(th, td):last-child { width: 100%; min-width: 44px; border-inline-end: 0; }
-    thead th { position: sticky; top: 0; z-index: 1; background: var(--paper); box-shadow: inset 0 -1px 0 var(--line); }
+    width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums;
+    :is(th, td) { box-sizing: border-box; padding: 4px 6px; vertical-align: top; border-inline-end: 1px solid var(--hairline, var(--line)); }
+    /* What a column holds sets its room: words take what is left, a date keeps its format, numbers line up on the right. */
+    [data-kind="text"] { min-width: 144px; }
+    [data-kind="text"]:first-child { min-width: 184px; width: 40%; }
+    [data-kind="date"] { width: 148px; min-width: 148px; }
+    [data-kind="number"] { width: 104px; min-width: 104px; text-align: end; }
+    [data-kind="number"] .mw-input { text-align: end; }
+    :is(th, td):last-child { width: 44px; min-width: 44px; border-inline-end: 0; }
+    thead th { position: sticky; top: 0; z-index: 2; background: var(--paper); box-shadow: inset 0 -1px 0 var(--line); }
     tbody tr:first-child td { box-shadow: none; }
+    tbody tr:is(:hover, :focus-within) td { background: var(--nav-hover); }
+    tfoot td { position: sticky; bottom: 0; z-index: 1; padding: 8px 14px; background: var(--paper); box-shadow: inset 0 1px 0 var(--line); font-size: 13px; color: var(--ink-soft); }
+    tfoot td[data-kind="number"] { color: var(--ink); font-weight: var(--weight-control, 500); }
+  }
+  .dataset-table-wrap .dataset-groups {
+    :is(th, td) { padding: 9px 14px; font-size: 13px; overflow-wrap: anywhere; }
+    :is(th, td):first-child { width: auto; min-width: 144px; text-align: start; }
+    :is(th, td):last-child { width: 104px; min-width: 104px; }
+    th { font-weight: var(--weight-control, 500); color: var(--ink); }
   }
   @keyframes dataset-seam { to { box-shadow: inset 0 -1px 0 var(--line), 0 8px 12px -10px color-mix(in srgb, var(--ink) 36%, transparent); } }
   @supports (animation-timeline: scroll()) {
@@ -70,20 +89,26 @@ export const DATASET_STYLES = `
   .dataset-table-wrap textarea.mw-input {
     display: block; inline-size: 100%; height: auto; --cell-pad: calc((var(--control-h, 32px) - 22px) / 2); min-height: var(--control-h, 32px); max-height: calc(82px + 2 * var(--cell-pad)); padding: var(--cell-pad) 8px; line-height: 20px;
   }
-  .dataset-table-wrap input.mw-input { padding-inline: 8px; }
+  .dataset-table-wrap input.mw-input { inline-size: 100%; min-width: 0; padding-inline: 8px; }
+  .dataset-table-wrap input.mw-input::placeholder { color: var(--muted); }
   .dataset-table-wrap .mw-input[type="number"] { appearance: textfield; &::-webkit-outer-spin-button, &::-webkit-inner-spin-button { appearance: none; margin: 0; } }
+  /* A column's type and its removal come up under its name while the name is being worked on. */
   .dataset-col-head {
-    display: grid; grid-template-columns: minmax(0, 1fr) max-content auto; gap: 2px; align-items: start;
+    position: relative;
     .mw-input { font-size: 13px; font-weight: var(--weight-control, 500); color: var(--ink); letter-spacing: 0; }
   }
-  .dataset-col-type, .dataset-col-head .mw-select-picker { width: auto; min-width: 64px; }
-  .dataset-col-head :is(.mw-select, .mw-select-picker__trigger) { font-size: 12px; color: var(--muted); }
-  /* Removing a column or a row shows while that column or row is pointed at or worked in. */
-  .dataset-table-wrap :is([data-column-remove], [data-row-remove]) { opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint); }
-  .dataset-table-wrap :is(th, tbody tr):is(:hover, :focus-within) :is([data-column-remove], [data-row-remove]) { opacity: 1; }
-  @media (hover: none) { .dataset-table-wrap :is([data-column-remove], [data-row-remove]) { opacity: 1; } }
-  .dataset-table-wrap .dataset-add-row td { width: auto; }
-  .dataset-add-row .mw-btn { width: auto; }
+  .dataset-col-tools {
+    position: absolute; z-index: 3; inset-block-start: calc(100% + 4px); inset-inline-start: 0; display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 10px; background: var(--paper); box-shadow: var(--lift-2, 0 6px 20px rgb(0 0 0 / .12)), 0 0 0 1px var(--line);
+    visibility: hidden; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint);
+  }
+  .dataset-col-head:is(:focus-within, :has([aria-expanded="true"])) .dataset-col-tools { visibility: visible; opacity: 1; }
+  .dataset-table-wrap .mw-table [data-kind="number"] .dataset-col-tools { inset-inline: auto 0; }
+  .dataset-col-tools :is(.mw-select, .mw-select-picker) { width: auto; min-width: 72px; font-size: 12px; }
+  /* Removing a row shows while that row is pointed at or worked in. */
+  .dataset-table-wrap [data-row-remove] { opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint); }
+  .dataset-table-wrap tbody tr:is(:hover, :focus-within) [data-row-remove] { opacity: 1; }
+  @media (hover: none) { .dataset-table-wrap [data-row-remove] { opacity: 1; } }
+  .dataset-pager { display: flex; align-items: center; gap: 8px; margin-block-start: -4px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; > span { margin-inline-end: auto; } > .mw-btn { width: auto; flex: none; } }
 
   /* The starter is the shape of a table: three ghost columns and rows, and the real ways to fill them. */
   .dataset-starter { display: grid; gap: 16px; }

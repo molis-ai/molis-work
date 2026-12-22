@@ -90,6 +90,7 @@ interface Options {
   showError(error: unknown): void;
   adoptView(id: string, view: View, surfaceProblem?: boolean): boolean;
   poll(): void;
+  reload(): Promise<void>;
 }
 
 interface UnsavedQuestion {
@@ -100,12 +101,13 @@ function mountQuestionCard(
   ctx: Options & { unsaved: Map<string, UnsavedQuestion>; submitDraft: Parameters<typeof questionDraft>[2] },
   card: RecordElement, work: AssistantWork, round: Round, question: Question, id: string, key: string,
 ) {
-  const { session, api, host, readText, drawn, reaskQuestion, showError, adoptView, poll, unsaved, submitDraft } = ctx;
-  const path = workUrl(work, session, host.route, "");
+  const { session, api, host, readText, drawn, reaskQuestion, showError, adoptView, poll, reload, unsaved, submitDraft } = ctx;
+  const original = question.delegated_from;
+  const path = workUrl(original ? { ...work, work_id: original.work_id } : work, session, host.route, "");
   const prior = unsaved.get(id);
   const closed = question.answerable === false;
   const restored = prior?.work === work.work_id && (!closed || question.unavailable_code === "closed") ? prior : undefined;
-  const target = { run_id: round.run_id, pending_id: question.pending_id, pending_revision: question.pending_revision };
+  const target = { run_id: original?.run_id ?? round.run_id, pending_id: question.pending_id, pending_revision: question.pending_revision };
   const draft = restored?.draft ?? questionDraft(path, target, submitDraft);
   const current = () => !session.signal.aborted && session.curId === work.work_id && card.isConnected && card.ix === client;
   let timer = 0, showingLocal = false;
@@ -129,7 +131,8 @@ function mountQuestionCard(
         if (write) await write;
         if (!current()) return;
         const next = await api("", "POST", { ...target, values }, path + "/answer");
-        if (adoptView(work.work_id, next, true)) poll();
+        if (original) { if (current()) { await reload(); poll(); } }
+        else if (adoptView(work.work_id, next, true)) poll();
       } catch (cause) {
         const error = cause as Problem;
         if (!current()) return;
@@ -206,7 +209,8 @@ function mountQuestionCard(
   }
   return {
     card, flush, ready, run: round.run_id,
-    destroy() { stop(); client.destroy(); delete card.ix; delete card.ixKey; },
+    // The card can go while the person types (another sub-task came back): what is typed so far is saved first.
+    destroy() { if (timer) flush(); stop(); client.destroy(); delete card.ix; delete card.ixKey; },
   };
 }
 

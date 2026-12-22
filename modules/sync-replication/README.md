@@ -10,7 +10,7 @@ Personal and team registrations name every collection by the same `[plugin_uuid,
 
 ## Replica segments, aggregates and replication (moved from storage and plugin-runtime in 110-2)
 
-`aggregate-replica.ts` gives business aggregates that an owner explicitly declares transaction triggers, atomic recovery of child records, an edit-version high-water mark and a conflict log. The plugin supplies the table/field allowlist and the semantic validation; the module does not traverse or upload the whole database. It is initialized only in the personal space, and the trusted Host provides project availability and the check of related assets. The public entry points are `initializeAggregateReplication`, `createAggregateReplica` and `AggregateReplicaContext`.
+`aggregate-replica.ts` gives business aggregates that an owner explicitly declares transaction triggers, atomic recovery of child records, an edit-version high-water mark and a conflict log. The plugin supplies the table/field allowlist and the semantic validation; the module does not traverse or upload the whole database. It is initialized only in the personal space, and the trusted Host provides project availability and the check of related assets. The public entry points are `initializeAggregateReplication`, `createAggregateReplica` and `AggregateReplicaContext`. A record may have any number of child rows. A received copy takes out and puts in only the child rows that differ, except for children ordered by `rowid`, which are all written again in the order the copy has them.
 
 `borrowedReplicaDatabase` gives SQLite drivers that return unknown the same strict row-type bridge. It accepts only SQLite scalars and bytes and does not read business tables.
 

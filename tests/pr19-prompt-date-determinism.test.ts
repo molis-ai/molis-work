@@ -201,6 +201,8 @@ test("P2-12: deterministic sorting, injected clocks, Japanese kana quotes, surro
   const board = { ref: { kind: "task-board" as const, id: "b1", revision: 1 }, version: 1, nodes: [node] };
   const graphs = createWorkGraphs(
     {
+      subagents: { subscribe: () => () => {} },
+      effects: { pendings: { subscribe: () => () => {} } },
       boards: {
         get: () => board,
         report: async (input: { atMs?: number }) => { reports.push(input); },

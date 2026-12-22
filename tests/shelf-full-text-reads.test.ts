@@ -16,6 +16,7 @@ import ja from "../modules/shelf/locales/ja.json" with { type: "json" };
 import zh from "../modules/shelf/locales/zh.json" with { type: "json" };
 import { createShelfSearchHandlers } from "../modules/shelf/dist/surface/search.js";
 import { pdf as pdfPages } from "./fixtures/material-pdf.js";
+import { office97 } from "./fixtures/office-97.js";
 import { pptx, wordDocument, xlsx } from "./fixtures/office-files.js";
 
 // The catalog keeps a short display preview; an AI read of a text-shaped item gets the stored copy whole, in pages.
@@ -84,6 +85,8 @@ test("Shelf's Home action reads real Office and PDF copies through the material 
     const deck = await admit("plan.pptx", pptx("Quarterly Review"));
     assert.ok((await reader.invoke(shelfActions.readDocument, { subject_id: sheet.item_id })).content.includes("Alice"));
     assert.ok((await reader.invoke(shelfActions.readDocument, { subject_id: deck.item_id })).content.includes("Quarterly Review"));
+    const old = await admit("report.doc", office97("report.doc"));
+    assert.ok((await reader.invoke(shelfActions.readDocument, { subject_id: old.item_id })).content.includes("报价改为一万二元"));
 
     // Keep every glyph inside the page. A single long line extends beyond the PDF's visible area.
     const lines = Array.from({ length: 160 }, (_, i) => `Page ${i + 1} ${"ill".repeat(40)}`);
@@ -150,6 +153,10 @@ test("an unreadable document explains why in the active language, without return
     assert.equal((await read(broken, fail)).content, ja.messages["shelf.subject.extraction-failed"]);
     const locked = await read(broken, async () => { throw new ActionError("material.locked_pdf", "private parser diagnostics", { text_key: "" }); });
     assert.equal(locked.content, ja.messages["shelf.subject.locked-pdf"]);
+    for (const [code, key] of [["material.locked_office", "shelf.subject.locked-office"], ["material.office_too_old", "shelf.subject.office-too-old"]] as const) {
+      const refused = await read({ ...broken, kind: "file", name: "report.doc", mime: "application/msword" }, async () => { throw new ActionError(code, "private parser diagnostics", { text_key: "" }); });
+      assert.equal(refused.content, ja.messages[key]);
+    }
     const empty = await read(broken, async () => ({ text: "", pages: [], extractor: "pdf-text",
       coverage: { status: "insufficient", processed_pages: 1, total_pages: 1, issues: [] } }));
     assert.equal(empty.content, ja.messages["shelf.subject.no-text"]);

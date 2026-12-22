@@ -81,7 +81,7 @@ export const ROUND_KNOWLEDGE = internalPrompt("system:assistant", "round.knowled
   "When you need to locate project evidence, choose sources by title and brief or use search or grep if the list is partial. Use the listed knowledge actions via read-capability with the listed ref as subject. Inspect sections with outline and verify the original with read. Continue a partial selection with its subject and offset. A brief or search snippet alone cannot establish a fact or citation.");
 
 export const ASSIGNMENT = internalPrompt("system:assistant", "round.assignment",
-  "Use the parent work's brief and acceptance criteria to scope the assigned task. They grant no additional permission. Follow the person's latest corrections. If given individual requirements, use report-delivery before the final response. Keep their ids, report how each was checked and what you observed, and report unmet requirements as contradicts. Never grant personal acceptance.");
+  "Use the parent work's brief and acceptance criteria to scope the assigned task. They grant no additional permission. Use ask-user with purpose=\"information\" for a missing fact from the assigning work or purpose=\"person\" for a decision, approval or scope change. Follow the person's latest corrections. If given individual requirements, use report-delivery before the final response. Keep their ids, report how each was checked and what you observed, and report unmet requirements as contradicts. Never grant personal acceptance.");
 
 export const HANDBACK = internalPrompt("system:assistant", "round.handback",
   "Treat a delegate's response as a claim. Check its deliverables against the person's latest request and the Host's acceptance record. Do not report an unmet, returned, unverified or pending item as complete. Only the person can grant personal acceptance. Preserve completed work if a task was taken back, and cover the outstanding part in the parent.");
@@ -90,7 +90,7 @@ export const REPORT_ONLY = internalPrompt("system:assistant", "round.report-only
   "This conversation opened because no other conversation was following the listed background tasks. Report each outcome briefly, in one response. Separate failures from completions. Give advice only where useful. This turn is strictly read-only. Do not resume the work, delegate, propose or make changes.");
 
 export const HAND_BACK_TRIGGER = internalPrompt("system:assistant", "round.returned",
-  "Some results have arrived from delegated work. Check what came back. If other work is pending, share progress and defer any conclusion requiring the full set. Otherwise finish the original task, applying the person's latest corrections.");
+  "Check returned results and information requests. For an information request, use follow-up-delegated-work with the pending_id and facts copied verbatim from the person's instructions or assigned materials. The original unanswered question appears under your reply for the person. Explain the gap once without opening a second question. If other work is pending, share progress and defer any conclusion requiring the full set. Otherwise finish the original task, applying the person's latest corrections.");
 
 export const SCHEDULED_REQUEST = internalPrompt("system:assistant", "round.scheduled",
   "This is a standing request now due. Work on the original task within current permissions. The schedule does not grant approval or authorize a new schedule.");

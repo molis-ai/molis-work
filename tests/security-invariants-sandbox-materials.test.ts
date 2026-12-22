@@ -38,10 +38,11 @@ const CODE = servicesCode({
       return { busy_until: Date.now(), text: (await read).text };
     }
     if (input.method === "busy_iterable") {
-      // Busy only once the stream has been handed over, so what waits is the Host asking that stream for its iterator.
+      // Busy only once the stream has been handed over, so what waits is the Host asking that stream for its iterator. A microtask, not a
+      // timer: it runs as soon as the answer is sent and before the Host's next question is taken, which a timer may come after.
       let busy_until = 0;
       const stream = () => {
-        setTimeout(() => { const until = Date.now() + 400; while (Date.now() < until); busy_until = Date.now(); }, 0);
+        queueMicrotask(() => { const until = Date.now() + 400; while (Date.now() < until); busy_until = Date.now(); });
         return { [Symbol.asyncIterator]() { let sent = false; return { next: async () => sent ? { done: true, value: undefined } : (sent = true, { done: false, value: bytes }), return: async () => ({ done: true, value: undefined }) }; } };
       };
       const { text } = await services.materials.extract({ file_name, blob: { info: { size: bytes.byteLength }, stream } });
@@ -108,5 +109,6 @@ for (const [method, asking] of [["busy", "for its stream"], ["busy_iterable", "f
   };
   const answer = await r.read({ method }) as { busy_until: number; text: string };
   assert.equal(answer.text, TEXT);
+  assert.ok(answer.busy_until > 0, "the plugin was busy while its file was read");
   assert.ok(hostWorkedAt < answer.busy_until, `the Host stood still for ${hostWorkedAt - answer.busy_until} ms past the plugin's busy stretch`);
 });

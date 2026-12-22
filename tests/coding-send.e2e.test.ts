@@ -342,6 +342,22 @@ test("first-chunk data-streamed reveal, prep-fold toggle persistence, historical
   await open(other);
   await open(id);
   await frame.waitFor("Boolean(document.querySelector('[data-run] .coding-turn[data-kind=user][data-folded] [data-fold-tail][hidden=\"until-found\"]')) && Boolean(document.querySelector('[data-coding-msg-more]'))", 30_000);
+  const checkFoldOrder = () => frame.evaluate<{ adjacent: boolean; beforePrep: boolean }>(`(()=>{
+    const user = document.querySelector('[data-run] .coding-turn[data-kind=user]');
+    const more = document.querySelector('[data-run] [data-coding-msg-more]');
+    const prep = document.querySelector('[data-run] [data-coding-prep]');
+    const kids = [...(user?.parentElement?.children ?? [])];
+    return {
+      adjacent: Boolean(user && more && user.nextElementSibling === more),
+      beforePrep: Boolean(more && prep && kids.indexOf(more) < kids.indexOf(prep)),
+    };
+  })()`);
+  assert.deepEqual(await checkFoldOrder(), { adjacent: true, beforePrep: true }, "[data-coding-msg-more] must sit immediately after the user turn and before [data-coding-prep]");
+  // Trigger a redraw via focus and confirm placePrep does not push [data-coding-msg-more] below [data-coding-prep].
+  await frame.evaluate(`(()=>{window.foldRedraws=0;const inner=window.fetch;window.fetch=async(input,init)=>{const res=await inner(input,init);const path=String(input?.url||input);if((!init?.method||init.method==='GET')&&path.includes('/sessions/${id}?'))window.foldRedraws++;return res;};})()`);
+  await page.evaluate("window.dispatchEvent(new Event('focus'))");
+  await frame.waitFor("window.foldRedraws >= 1 && Boolean(document.querySelector('[data-run] [data-coding-prep]')) && Boolean(document.querySelector('[data-run] [data-coding-msg-more]'))", 15_000);
+  assert.deepEqual(await checkFoldOrder(), { adjacent: true, beforePrep: true }, "redraws must keep [data-coding-msg-more] above [data-coding-prep]");
   await frame.evaluate("document.querySelector('[data-run] .coding-turn[data-kind=user] [data-fold-tail]').dispatchEvent(new Event('beforematch', { bubbles: true }))");
   await frame.waitFor("!document.querySelector('[data-run] .coding-turn[data-kind=user]').hasAttribute('data-folded') && !document.querySelector('[data-run] .coding-turn[data-kind=user] [data-fold-tail]').hasAttribute('hidden')", 10_000);
   await frame.click("[data-coding-msg-more]");
@@ -390,4 +406,50 @@ test("an in-flight send in session A leaves session B controls enabled and allow
   await frame.evaluate("window.goA()");
   await open(id);
   await frame.waitFor("document.querySelector('[data-run] .coding-turn[data-kind=user]')?.textContent.includes('会话 A 正在发送') && Boolean(document.querySelector('[data-run] .coding-run-card'))", 60_000);
+});
+
+test("unknown-send check() switching away while in flight does not falsely settle session A as not-sent from session B", { timeout: 240_000 }, async t => {
+  const { page, frame, id, another } = await openConversation(t, () => cogniaModelResponse("好的。"));
+  const other = await another("Session B");
+  const box = `document.querySelector('${CODING_BOX}').value`;
+  const open = async (session: string) => {
+    await page.evaluate("window.dispatchEvent(new Event('focus'))");
+    await frame.waitFor(`document.querySelector('[data-coding-session="${session}"]')`, 60_000);
+    await frame.click(`[data-coding-session="${session}"]`, 1, "center", 30_000);
+    await frame.waitFor(`document.querySelector('[data-coding-session="${session}"]')?.getAttribute('aria-current')==='true'`, 60_000);
+    await page.wait(CODING_OPEN, { timeoutMs: 60_000 });
+  };
+  await frame.evaluate(`(()=>{window.loseOnce=true;window.holdReadA=true;window.releaseReadsA=[];window.runPosts=0;const inner=window.fetch;
+    window.fetch=async(input,init)=>{const path=String(input?.url||input);
+      if(init?.method==='POST'&&path.endsWith('/sessions/${id}/runs')){
+        window.runPosts++;
+        const answer=await inner(input,init);
+        if(window.loseOnce){window.loseOnce=false;throw new TypeError('connection dropped');}
+        return answer;
+      }
+      if((!init?.method||init.method==='GET')&&path.includes('/sessions/${id}?')&&window.holdReadA){
+        await new Promise(resolve=>{window.releaseReadsA.push(resolve);});
+      }
+      return inner(input,init);
+    };})()`);
+
+  // Send in Session A: server accepts the run, but the response drops while Session A reads are held -> composer enters "unknown" with Check action.
+  await page.fill(CODING_BOX, "服务端已收到但回包断联");
+  await page.wait(`!document.querySelector('${CODING_SEND}').disabled`, { timeoutMs: 30_000 });
+  await page.evaluate(`document.querySelector('${CODING_SEND}').click()`);
+  await page.wait(`document.querySelector('${CODING_COMPOSER} [data-composer-status-action="check"]') !== null`, { timeoutMs: 30_000 });
+  assert.equal(await frame.evaluate("window.runPosts"), 1);
+
+  // Trigger Check while Session A's GET is held, then switch to idle Session B before releasing Session A's read.
+  await page.evaluate(`document.querySelector('${CODING_COMPOSER} [data-composer-status-action="check"]').click()`);
+  await until(() => frame.evaluate<boolean>("window.releaseReadsA.length > 0"));
+  await open(other);
+  await frame.evaluate("window.holdReadA=false; for (const release of window.releaseReadsA.splice(0)) release();");
+  await page.wait(`${box} === ''`, { timeoutMs: 30_000 });
+
+  // Return to Session A: the server-accepted round is reconciled as sent, never restored as unsent or duplicated.
+  await open(id);
+  await frame.waitFor("document.querySelectorAll('[data-run]').length === 1 && document.querySelector('[data-run] .coding-turn[data-kind=user]')?.textContent.includes('服务端已收到但回包断联')", 60_000);
+  await page.wait(`${box} === '' && !document.querySelector('${CODING_COMPOSER} [data-composer-status-action="restore"]') && !document.querySelector('${CODING_COMPOSER} [data-composer-status-action="check"]')`, { timeoutMs: 30_000 });
+  assert.equal(await frame.evaluate("window.runPosts"), 1, "already-accepted send must never be marked not-sent or duplicated");
 });

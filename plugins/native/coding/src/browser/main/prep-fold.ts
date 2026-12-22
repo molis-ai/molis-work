@@ -144,7 +144,8 @@ export function refreshRunPrep(page: Page, drawn: ReadonlySet<string> = new Set(
     const run = last ? s.lastRun : s.allRuns.find(one => one.ref.run_id === block.dataset.run);
     const fold = run ? runPrep(page, block, run, last) : null;
     if (!fold || had) continue;
-    const task = block.querySelector(":scope > [data-kind=user]");
-    if (task) task.after(fold); else block.prepend(fold);
+    let after = block.querySelector(":scope > [data-kind=user]");
+    while (after?.nextElementSibling?.hasAttribute("data-coding-msg-more")) after = after.nextElementSibling;
+    if (after) after.after(fold); else block.prepend(fold);
   }
 }

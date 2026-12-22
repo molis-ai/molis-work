@@ -261,32 +261,40 @@ function boundary(box: HTMLElement, onInteract: () => void): (() => void) | unde
 
 export interface HistoryFolds {
   observe(box: HTMLElement): void;
+  unobserve(box: HTMLElement): void;
   reset(): void;
 }
 
 /** Folds tall (>300px) historical user turns with `hidden="until-found"` + `beforematch` (CUI-06 / D-41). */
 export function codingHistoryFolds(onInteract: () => void): HistoryFolds {
-  const watching = new WeakSet<HTMLElement>();
+  let watching = new WeakSet<HTMLElement>();
   const size = new ResizeObserver(entries => {
     const apply: (() => void)[] = [];
     for (const entry of entries) {
       const box = entry.target as HTMLElement;
-      if (!box.isConnected) { size.unobserve(box); continue; }
+      if (!box.isConnected) { size.unobserve(box); watching.delete(box); continue; }
       const height = entry.borderBoxSize?.[0]?.blockSize ?? box.getBoundingClientRect().height;
       if (height <= HISTORY_HEIGHT) continue;
       size.unobserve(box);
       const fold = boundary(box, onInteract);
-      if (fold) apply.push(fold);
+      if (fold) { watching.delete(box); apply.push(fold); }
     }
     for (const fold of apply) fold();
   });
   return {
     observe(box: HTMLElement) {
-      if (watching.has(box)) return;
+      if (watching.has(box) || box.hasAttribute("data-folded") || box.hasAttribute("data-user-toggled") || box.querySelector("[data-fold-tail]")) return;
       watching.add(box);
       size.observe(box);
     },
-    reset() { size.disconnect(); },
+    unobserve(box: HTMLElement) {
+      watching.delete(box);
+      size.unobserve(box);
+    },
+    reset() {
+      size.disconnect();
+      watching = new WeakSet();
+    },
   };
 }
 

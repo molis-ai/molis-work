@@ -88,6 +88,7 @@ export function turnNode(page: Page, block: HTMLElement, turn: TurnView, run: Ru
     if (turn.kind === "user") {
       block.querySelector(`:scope > [data-coding-msg-more="${CSS.escape(turn.turn_id)}"]`)?.remove();
       delete node.dataset.folded; delete node.dataset.overflowFade; delete node.dataset.more;
+      page.refs.historyFolds?.unobserve(node);
     }
     drawText(page, node, run, turn, writing, cites);
     foldTurn(page, node, turn, run);

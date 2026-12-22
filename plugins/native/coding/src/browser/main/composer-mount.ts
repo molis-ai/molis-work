@@ -217,9 +217,13 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
     if (error instanceof Unready) return { state: "failed", message: error.message, ...(typeof error.reason === "string" ? {} : { feedback: "page" }) };
     // Words whose arrival is not known are checked, never sent blind: reading the session shows whether they landed, and if they did
     // not, sending them again goes under the same key.
-    if (refs.inputReceipts.inDoubt(id, run ? "round" : "new-round")) return { state: "unknown", check: async () =>
-      refs.inputReceipts.consumeNotSent?.(id) ? "not-sent"
-      : await readCurrent(page) === "read" ? refs.inputReceipts.settled(id, Boolean(s.lastData?.session.submitting)) : "unknown" };
+    if (refs.inputReceipts.inDoubt(id, run ? "round" : "new-round")) return { state: "unknown", check: async () => {
+      if (refs.inputReceipts.consumeNotSent?.(id)) return "not-sent";
+      if (s.current !== id) return "unknown";
+      const read = await readCurrent(page);
+      if (s.current !== id) return "unknown";
+      return read === "read" ? refs.inputReceipts.settled(id, Boolean(s.lastData?.session.submitting)) : "unknown";
+    } };
     const recovery = stepOf(error);
     const failures = failedMaterialsOf(error);
     const unreadable = input.materials.flatMap((item, index) => {

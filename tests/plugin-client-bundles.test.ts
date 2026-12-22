@@ -17,7 +17,6 @@ import { TOKEN_LABELS } from "../plugins/native/workflows/dist/template-fields.j
 import { workbench as goalsWorkbench } from "@molis-ai/molis-work-plugin-goals/registration";
 import { PAGES_TEMPLATES } from "@molis-ai/molis-work-plugin-pages";
 import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
-import { scheduleFirstPaint } from "./fixtures/schedule-host.js";
 import { inspectLocaleSet, parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isProductSource, scanTree, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
 import { assertPageWords, pagePack, pageText, pageTextScript, promptPlaceKeys, withPageText } from "./fixtures/page-text.js";
@@ -189,15 +188,11 @@ const BUNDLES: readonly BundleSpec[] = [
     dir: "plugins/native/schedule",
     script: readFileSync("plugins/native/schedule/dist/client.mjs", "utf8"),
     module: true,
-    marks: ["data-assistant-context", "data-schedule-operation-decision", "mw-schedule-open", "molis-work:model-ready", "schedule.error.restore-operation"],
+    marks: ["data-assistant-context", "data-schedule-row", "molis:assistant-open", "schedule.operations.recover", "schedule.no-model.ready"],
     forbiddenBundle: /molisWorkControlHeaders|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u,
     checkEsbuildVersion: true,
     checkTypecheckScript: true,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle/,
-    renderEnglish: () => ({
-      html: scheduleFirstPaint({}, "en"),
-      expectedKey: "schedule.action.new",
-    }),
   },
   {
     id: "RAC-164 RAC-165",

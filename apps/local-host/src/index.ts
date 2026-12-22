@@ -245,9 +245,9 @@ export { createContextualJudgmentService, type ContextualJudgmentPorts, type Con
 export { readJudgeRequest, readLanding } from "./contextual/contextual-service.js";
 export { handleContextualHttp } from "./contextual/contextual-http.js";
 export { draftRequest } from "./contextual/contextual-http.js";
-export { createChosen, undoCreated, type ContextualCreated, type UndoOwner } from "./contextual/contextual-http.js";
+export { createChosen, findTargets, makeConfirmed, putInto, undoCreated, type ContextualCreated, type UndoOwner } from "./contextual/contextual-http.js";
 export { intakeKey } from "./contextual/contextual-service.js";
-export { draftIntake, type DraftInput, type DraftModel, type DraftPorts } from "./drafting/draft-service.js";
+export { draftIntake, draftSeveral, type DraftInput, type DraftModel, type DraftPorts } from "./drafting/draft-service.js";
 export type { DraftTarget } from "./drafting/draft-service.js";
 /** For the Host's own call reports and its tests only: how a scheduled wakeup defers telling its pages until its receipt is checked. */
 
@@ -371,7 +371,7 @@ export { roundGetsSidePanel, roundStartInput } from "./assistant/assistant-servi
 // The Home's one Assistant as the Host composes it, its person clients included: what a check of who it calls as runs against.
 export { assistantPanelActions, assistantPanelProvider, assistantServiceFor, closeAssistantService, type AssistantHttpPorts } from "./assistant/assistant-http.js";
 export { assistantSurroundings } from "./assistant/assistant-work-connections.js";
-export { AssistantFollowUps, AssistantFollowUpRecords, FOLLOW_UP_KIND, type AssistantFollowUpPorts } from "./assistant/assistant-followups.js";
+export { AssistantFollowUps, AssistantFollowUpRecords, ASSISTANT_DUE_OWNER, type AssistantFollowUpPorts } from "./assistant/assistant-followups.js";
 export { agentQuestionHtml, questionErrors } from "./agent-question-card.js";
 export { CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps, NEXT_STEP, type NextStepCard, type NextStepReview, type OutcomeCard } from "./agent-question-card.js";
 export { withPluginInteraction } from "./plugin-callers.js";

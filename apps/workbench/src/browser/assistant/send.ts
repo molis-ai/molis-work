@@ -241,7 +241,7 @@ export function createSend(options: Options) {
       if (data.work) retainSent(data.work);
       if (visible) {
         if (data.work && !intent.projectOnce) enterWork(intent, data.work);
-        if (data.action || linkedRecovery(recovery)) { session.problem = problemOf(error); error.feedback = "page"; }
+        if (data.action || linkedRecovery(recovery)) { session.problem = problemOf(error); session.problem.unsent = !error.checkSend; error.feedback = "page"; }
         if (session.curId && !streaming()) await reload(); else renderer.render();
       }
       throw error;

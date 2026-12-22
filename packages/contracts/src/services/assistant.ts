@@ -1,4 +1,5 @@
 import type { ActionRecovery } from "../platform/action-errors-and-client.js";
+import type { RecurrenceTiming } from "../platform/recurrence.js";
 import type { Page } from "../platform/refresh.js";
 import type { AssistantSubtaskBinding, AssistantMemoryCandidate, AssistantRoundMemory, AssistantCard, AssistantPreparedCard, AssistantActivity, AssistantPendingReview } from "./assistant-parts.js";
 import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
@@ -518,8 +519,6 @@ export interface AssistantWorkView {
   delegated?: Array<{ work_id: string; steps?: readonly { task_id: string; session_id: string }[]; title: string; state: AssistantWorkState; follow_ups: number; taken_back?: boolean; created_at: string; serves?: Array<{ kind: string; id: string }>; line_event?: true }>; // Sub-tasks this work handed to works of their own (its task board): each one's state and follow-ups, when it was handed out, and where it stands on the work line (as on the work itself).
   /** Timed rounds the person asked this work to run. */
   scheduled?: AssistantFollowUp[];
-  /** Whether those timed rounds still run with the window closed (the runtime queue's own claim). */
-  schedule_survives_close?: boolean;
   /** Changes still running at their owner when a round stopped or ran out of time, and what the owner finally did. */
   unsettled?: AssistantUnsettledChange[];
   /** Changes of this work that say how they are undone: each can be taken back once, by the person. */
@@ -853,17 +852,14 @@ export interface AssistantFollowUp {
   work_id: string;
   label: string;
   text: string;
-  repeat: "none" | "daily" | "weekly";
-  /** The requested first occurrence (ISO). Recurrences keep its local clock time even after a skipped hour. */
-  first_at: string;
-  /** The next time it is due (ISO); absent once a one-time follow-up has run or been missed. */
+  /** The platform's rule and the clock it is read on; null runs once. */
+  repeat: RecurrenceTiming | null;
+  /** The next time it is due (ISO); absent once it has none left. */
   next_at?: string;
   time_zone: string;
   enabled: boolean;
   created_at: string;
   last?: { due_at: string; at: string; outcome: "started" | "missed" | "skipped" | "failed"; detail?: AssistantSavedText };
-  /** Missed times nobody decided on, newest last; past seven days one is skipped on its own (scheduled-runs.ts), kept a month to be counted. */
-  missed?: Array<{ due_at: string; missed_at: string }>;
 }
 
 /**

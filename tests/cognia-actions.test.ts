@@ -554,6 +554,18 @@ test("prose around a catalog selection preserves the full paid reply structurall
   assert.deepEqual((await f.read()).drafts, []);
 });
 
+test("a synthesis takes every material the person selected", async t => {
+  const f = await fixture(t, async prompt => {
+    for (let at = 1; at <= 6; at++) assert.ok(prompt.includes(`Evidence ${at}`));
+    return JSON.stringify({ title: "Six sources", body: "Together [S6]", cited: ["S6"] });
+  });
+  const material_ids: string[] = [];
+  for (let at = 1; at <= 6; at++) material_ids.push((await f.bound.invoke(actions.createMaterial, { title: `Source ${at}`, body: `Evidence ${at}` })).material.id);
+  const outcome = await f.bound.invoke(actions.synthesize, { material_ids });
+  assert.ok("draft" in outcome);
+  assert.deepEqual(outcome.draft.references.map(reference => reference.material_id), [material_ids[5]]);
+});
+
 test("explicit material versions select what the user saw, including deleted current records, and reject ambiguous selections", async t => {
   const f = await fixture(t, async prompt => { assert.match(prompt, /Historical evidence/); assert.doesNotMatch(prompt, /Latest evidence/); return JSON.stringify({ title: "Historical answer", body: "Source at the selected revision [S1]", cited: ["S1"] }); });
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Source", body: "Historical evidence" });

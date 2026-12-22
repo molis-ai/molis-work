@@ -20,13 +20,13 @@ export const TODO_STYLES = `
 
   /* Jotting is quiet, as on the project home: one soft well, its edge only while writing; what was read from the words lands beneath. */
   .todo-quick {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 8px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 4px;
     padding: 4px; border-radius: var(--r-card, 12px); background: var(--control-fill);
     transition: background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint);
     &:has(> .todo-quick-input:focus) { background: var(--paper); box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent); }
     > .todo-quick-input { &, &:hover, &:focus { padding-inline: 12px 4px; border-color: transparent; background: none; box-shadow: none; } }
   }
-  .todo-quick-meta { display: contents; > .mw-btn { grid-area: 1 / 2; } }
+  .todo-quick-meta { display: contents; > .mw-btn { grid-area: 1 / 3; } > [data-todo-quick-draft] { grid-column: 2; } }
   .todo-quick-parts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; padding: 4px 8px 6px; &:empty { display: none; } }
   /* A long project name ellipsizes; the short choices keep their words. */
   .todo-chip { display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 2px 0 8px; border-radius: var(--r-tag); font-size: 12px; color: var(--ink-soft); background: var(--nav-hover); }

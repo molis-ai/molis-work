@@ -2,7 +2,7 @@ import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import type { AgentScheduleCapability, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { PlatformDueOwner } from "../apps/local-host/dist/partition-platform-services.js";
 import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 
@@ -17,14 +17,16 @@ const noRounds = async (): Promise<never> => { throw new Error("no rounds here")
 
 function assistant(t: { after: (fn: () => void) => void }) {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no runtime here"); }, authority: noRounds }, "web-user");
+  let attached: PlatformDueOwner | undefined;
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no runtime here"); }, authority: noRounds,
+    due: { register: (_partition, entry) => entry.due_at, repeat: () => null, cancel: () => undefined, attach: owner => { attached = owner; return () => undefined; } } }, "web-user");
   t.after(() => service.continuations.close());
   const work = () => store.create({ actor_id: "web-user", title: "整理", scope: "project", origin: null, project_ref: project });
   const read = store.get.bind(store), seen: string[] = [];
   // From the next read on, the store cannot be read (after `after` reads that still work), or only `only`'s row; `seen` lists the works asked for.
   const breakReads = (after = 0, only?: string) => { let reads = 0; store.get = (actorId, workId) => { seen.push(workId);
     if ((only && workId !== only) || ++reads <= after) return read(actorId, workId); throw unreadable(); }; };
-  return { store, service, work, breakReads, seen };
+  return { store, service, work, breakReads, seen, owner: () => { assert.ok(attached, "the Assistant takes its times"); return attached; } };
 }
 
 async function logged<T>(run: () => T | Promise<T>): Promise<HostLogEntry[]> {
@@ -70,17 +72,12 @@ test("RAC-1142 BL-810 settling handled notices: a notice of a work that is gone 
   assert.equal(store.openNotices("web-user").length, 2, "neither result changed, so both notices stay open");
 });
 
-/** A follow-up due in an hour on a new work, and a stand-in queue that hands back its runner; `due()` runs its time. */
+/** A follow-up due in an hour on a new work, and its time in a registry of the test's; `due()` hands the Assistant that time. */
 function timedRound(t: { after: (fn: () => void) => void }) {
-  const one = assistant(t), kept = one.work();
-  const due = new Date(Date.now() + 3_600_000).toISOString();
-  one.store.followUps.save("web-user", { followup_id: "fu-1", work_id: kept.work_id, label: "每天汇总", text: "汇总", repeat: "daily", first_at: due, next_at: due, time_zone: "Asia/Shanghai", enabled: true, created_at: new Date().toISOString() });
-  let run: ((task: AgentScheduledTask) => Promise<void>) | undefined;
-  const schedule: AgentScheduleCapability = { claim: () => ({ survives_window_close: false, why: "测试" }), enqueue: async () => { throw new Error("not queued here"); },
-    cancel: async () => null, find: () => null, list: () => [], handle: (_kind, runner) => { run = runner; return () => undefined; } };
-  const runDue = () => run!({ task_id: "t-1", key: `fu-fu-1-${Date.parse(due)}`, session_id: "s-1", kind: "assistant.follow-up", payload: { followup_id: "fu-1" }, due_at: due,
-    state: "running", attempts: 1, runs: 0 });
-  return { ...one, kept, schedule, due: runDue, before: one.service.followUps.list(kept.work_id) };
+  const one = assistant(t), kept = one.work(), due_at = new Date(Date.now() + 3_600_000).toISOString();
+  one.store.followUps.save("web-user", { followup_id: "fu-1", work_id: kept.work_id, label: "汇总", text: "汇总", repeat: null, next_at: due_at, time_zone: "Asia/Shanghai", enabled: true, created_at: new Date().toISOString() });
+  const due = () => one.owner().due({ install_id: "system.assistant", plugin_id: "system.assistant", partition_id: kept.scope.project_id, entry_key: "fu-1", due_at, source: "plugin" });
+  return { ...one, kept, due, before: one.service.followUps.list(kept.work_id) };
 }
 const unreadableLines = (entries: HostLogEntry[]) => entries.map(entry => [entry.area, entry.event, entry.fields?.followup_id, entry.error?.code]);
 
@@ -88,13 +85,13 @@ test("RAC-1144 BL-810 a timed round: a work that cannot be read is written once,
   // Unreadable from the start: written once however often the Host attaches, and its time adds no second line (the same follow-up).
   const early = timedRound(t);
   early.breakReads();
-  const started = await logged(async () => { await early.service.followUps.attach(early.schedule); await early.service.followUps.attach(early.schedule); });
+  const started = await logged(async () => { early.service.followUps.attach(); early.service.followUps.attach(); });
   assert.deepEqual(unreadableLines(started), [["assistant", "followup_work_unreadable", "fu-1", "storage.unreadable"]], "written once, not taken for a deletion");
   assert.deepEqual(await logged(() => assert.rejects(early.due(), { code: "storage.unreadable" })), []);
   assert.deepEqual(early.service.followUps.list(early.kept.work_id), early.before, "the follow-up is not stopped nor told the work no longer exists");
-  // Read when the Host started, unreadable when its time comes: written then, and thrown for the queue to keep this time failed.
+  // Read when the Host started, unreadable when its time comes: written then, and thrown for the registry to keep this time.
   const late = timedRound(t);
-  assert.deepEqual(await logged(() => late.service.followUps.attach(late.schedule)), []);
+  assert.deepEqual(await logged(async () => { late.service.followUps.attach(); }), []);
   late.breakReads();
   const ran = await logged(() => assert.rejects(late.due(), { code: "storage.unreadable" }));
   assert.deepEqual(unreadableLines(ran), [["assistant", "followup_work_unreadable", "fu-1", "storage.unreadable"]]);

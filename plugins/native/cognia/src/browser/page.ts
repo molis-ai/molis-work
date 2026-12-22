@@ -96,8 +96,6 @@ export interface CogniaPage {
 
 export type { Domain, Draft, DraftSummary, ImportEntry, Link, Material, Preview, Receipt, Reference, Source };
 
-/** The model reads whole materials, so a synthesis takes a few at a time. */
-export const MAX_SELECTED = 5;
 /** The library's own word for "in no domain", in the domain filter. */
 export const UNFILED = "unclassified";
 

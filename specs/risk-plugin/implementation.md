@@ -89,7 +89,7 @@ Manifest：`permissions` 含 `actions:delegate`（转调 Schedule、读取器核
 
 ### 4.2 Goals：顾虑引用对象
 
-- 顾虑（`concern`）加 `cited_subjects: ActionSubject[]`（默认空，最多 8 个）；`concern_opened` 可带它。Goals 只存 kind + id；页面按 15 的名字片画（读不到时照 IUI-02 只画图标、名字与「打开」），点开走工作台打开对象，于是风险按 §4.3 先在侧栏开。
+- 顾虑（`concern`）加 `cited_subjects: ActionSubject[]`（默认空）；`concern_opened` 可带它。Goals 只存 kind + id；页面按 15 的名字片画（读不到时照 IUI-02 只画图标、名字与「打开」），点开走工作台打开对象，于是风险按 §4.3 先在侧栏开。
 - 原合同的证据与授权规则不变：引用不让顾虑自动打开、接受或解除；风险状态变化不碰顾虑（RISK-02、RISK-03）。Goals 里只读不写的死路径 `blocking_risks`（`module/event-state-completion.ts`、`event-facts.ts` 恒为 `[]`）随本批删掉，确保风险不会接进 Goal 的收尾判断。
 - Goals 项目库 2→3：`goal_event_concerns` 加 `cited_subjects_json TEXT NOT NULL DEFAULT '[]'`，升级段只这一句；同步列清单（`module/replication.ts`）一起改，同步格式版本照 2026-11-11 v2 加列的先例不升；`stores.tsv` 刷新；金样存 v1、v2。
 

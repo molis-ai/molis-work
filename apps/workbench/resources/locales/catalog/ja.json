@@ -743,6 +743,7 @@
     "workbench.catalog-board.ds.pfb-danger-confirm": "完全に削除",
     "workbench.catalog-board.ds.pfb-danger-title": "サンプルプロジェクトを完全に削除しますか？",
     "workbench.catalog-board.ds.pfb-date-aria": "日付の例",
+    "workbench.catalog-board.ds.pfb-spec-repeat": "繰り返し：ToDo・カレンダー・スケジュール実行で共通のエディター",
     "workbench.catalog-board.ds.pfb-opt-fail": "失敗をシミュレート（自動復元 + 通知）",
     "workbench.catalog-board.ds.pfb-opt-ok": "通常切り替え（成功時は維持）",
     "workbench.catalog-board.ds.pfb-ring-next": "状態を切り替え",

@@ -268,7 +268,7 @@ async function loadReview(page: RiskPage, region: "review" | "record" = "review"
   const result = state.review?.state === "ok" ? state.review.review?.result : null;
   if (before && result && result.at !== before.result?.at) {
     const target = page.body.querySelector("[data-rk-section=review] [data-rk-result]");
-    if (target) { if (result.important) window.molisCraft?.ask(target); else window.molisCraft?.land(target); }
+    if (target) window.molisCraft?.land(target);
   }
 }
 
@@ -588,6 +588,8 @@ function bindEvents(page: RiskPage): void {
   scope.listen(body, "click", event => {
     const target = event.target as Element;
     if (target.closest("[data-rk-calendar]")) { event.preventDefault(); onCalendar(page, target); return; }
+    const work = target.closest<HTMLElement>("[data-rk-work]")?.dataset.rkWork;
+    if (work) { document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: work } })); return; }
     const button = target.closest<HTMLElement>("[data-rk-act]");
     if (button && body.contains(button)) {
       if (button.matches("button[type=submit]")) return;

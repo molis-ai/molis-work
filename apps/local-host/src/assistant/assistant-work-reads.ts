@@ -603,7 +603,7 @@ type WorkViewLinks = {
   continuations: Pick<AssistantContinuations, "state">;
   delegations: Pick<AssistantDelegations, "parts" | "questions">;
   sdkSubtasks: Pick<AssistantSdkSubtasks, "list">;
-  followUps: Pick<AssistantFollowUps<StoredWork>, "list" | "claim">;
+  followUps: Pick<AssistantFollowUps<StoredWork>, "list">;
   jobs: Pick<AssistantJobs, "views">;
   memory: Pick<AssistantMemoryBridge, "memoryCandidates" | "memoryTrail">;
   usage: Pick<AssistantUsageStats, "forWork">;
@@ -650,14 +650,13 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     const mayAsk = sdk_subtasks && "children" in sdk_subtasks && sdk_subtasks.children.some(child =>
       !child.queued && (child.state === "running" || child.state === "reconcile-required"));
     if (latest?.phase === "completed" && (mayAsk || state === "waiting-input" || delegated.some(child => child.state === "waiting-input" || child.state === "needs-check"))) {
-      const questions = await link.delegations.questions(work, latest.started_at);
+      const questions = await link.delegations.questions(work);
       if (questions.length) latest.awaiting_input = [...latest.awaiting_input, ...questions];
     }
     if (sdk_subtasks && "children" in sdk_subtasks) {
       for (const round of rounds) round.activity = assistantChildActivity(round, sdk_subtasks.children);
     }
     const scheduled = link.followUps.list(work.work_id);
-    const claim = scheduled.length ? await link.followUps.claim() : null;
     const unsettled = store.unsettled(actorId, work.work_id, true).map(({ action: _action, failure, ...view }) =>
       failure ? { ...view, detail: readWorkbenchRef(failure) } : view);
     const jobs = await link.jobs.views(work);
@@ -680,7 +679,7 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
         ...(shown.handoff.checks.length ? { handoff_checks: await handoffChecks(shown, await ports.host()) } : {}),
         ...(shown.handoff.facts.some(item => item.kind === "approval") ? { handoff_source: shown.handoff.source } : {}) } : {}), work: link.reads.publicWork(shown, state), ...(sdk_subtasks ? { sdk_subtasks } : {}), rounds, ...(assistant?.earlier_rounds ? { earlier_rounds: assistant.earlier_rounds } : {}), reviews: [...(assistant?.reviews ?? []), ...(plugin?.reviews ?? [])],
       cards: store.cards(work.work_id).map(card => cardView(card)), objects: [...objects.items], ...(objects.next_cursor ? { objects_next_cursor: objects.next_cursor } : {}), ...(delegated.length ? { delegated } : {}),
-      ...(scheduled.length ? { scheduled } : {}), ...(claim ? { schedule_survives_close: claim.survives_window_close } : {}), ...(unsettled.length ? { unsettled } : {}), ...(jobs.length ? { jobs } : {}), ...(undoable.length ? { undoable } : {}), ...(memory_candidates === null || memory_candidates.length ? { memory_candidates } : {}), ...(memory_changes.length ? { memory_changes } : {}),
+      ...(scheduled.length ? { scheduled } : {}), ...(unsettled.length ? { unsettled } : {}), ...(jobs.length ? { jobs } : {}), ...(undoable.length ? { undoable } : {}), ...(memory_candidates === null || memory_candidates.length ? { memory_candidates } : {}), ...(memory_changes.length ? { memory_changes } : {}),
       ...(usage?.rounds ? { usage } : {}), ...(problem ? { problem } : {}),
       ...(queue ? { queued_inputs: queue } : {}) };
   }

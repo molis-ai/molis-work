@@ -1,3 +1,4 @@
+import { nextPullAt } from "../source-plan.js";
 import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderRichText, richPlainText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
@@ -132,7 +133,7 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, ui: FeedUiPr
   const uiKind = feedSourceUiKind(source);
   const presentation = view.data.source_presentations[source.source_id];
   const entry = view.data.source_catalog?.find(item => item.id === source.definition_id);
-  const running = runs.some((run) => run.phase === "running");
+  const running = runs.some((run) => run.phase === "running"), nextPull = nextPullAt(source, Date.now());
   const attention = source.status === "error" || source.status === "disconnected";
   const statusKind = running ? "syncing" : attention ? "attention" : source.status === "paused" ? "paused" : "active";
   const retryAfterAt = runs.find((run) => run.error_code === "connector.rate_limited")?.receipt?.retry_after_at;
@@ -174,8 +175,8 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, ui: FeedUiPr
       ? uiText.text("feed.stage-ui.paused")
       : typeof retryAfterAt === "string" && Number.isFinite(Date.parse(retryAfterAt))
         ? uiText.text("feed.stage-ui.retry-after-rate-limit-time", { time: ui.formatDate(retryAfterAt) })
-        : source.schedule.mode === "interval" && source.schedule.enabled && source.schedule.next_pull_at
-          ? ui.formatDate(source.schedule.next_pull_at)
+        : nextPull !== null
+          ? ui.formatDate(nextPull)
           : uiText.text("feed.stage-ui.waiting-manual-pull"),
     schedule_label: source.schedule.mode === "manual"
       ? uiText.text("feed.stage-ui.manual-pulls-only")

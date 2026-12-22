@@ -19,6 +19,7 @@ export const ACTION_TEXT = {
   "pages.landing.insert": ["pages.cap.landing-insert.title", "pages.cap.landing-insert.description"],
   "pages.landing.replace": ["pages.cap.landing-replace.title", "pages.cap.landing-replace.description"],
   "pages.landing.quote": ["pages.cap.landing-quote.title", "pages.cap.landing-quote.description"],
+  "pages.landing.append": ["pages.cap.landing-append.title", "pages.cap.landing-append.description"],
   "pages.presentation.values": ["pages.cap.presentation-values.title", "pages.cap.presentation-values.description"],
   "pages.subject.read": ["pages.cap.subject-read.title", "pages.cap.subject-read.description"],
   "pages.fragment.offers": ["pages.cap.fragment-offers.title", "pages.cap.fragment-offers.description"],

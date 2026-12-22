@@ -340,6 +340,7 @@ export function startPartitionServices(state: PartitionHostState, opener: Partit
     }),
     // Every wake that failed, the instance not started included; the entry stays and is tried again.
     failed: (entry, error) => {
+      if (!entry) { hostLog.warn("plugins", "due_registry_unreadable", error); return; }
       dueWakeupRecord(state.host.home, entry, new Date(), { outcome: "failed", error });
       hostLog.warn("plugins", "partition_due_wake_failed", error, { plugin_id: entry.plugin_id, partition_id: entry.partition_id, entry_key: entry.entry_key });
     },

@@ -72,7 +72,10 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
   handed?(): void;
   /** An existing round acknowledged the input. A closing page can no longer change this outcome. */
   delivered?(runId: string, outcome: RoundInputOutcome): void;
-  /** A round the Host starts only to report a task no conversation started: it reads, and does nothing else (`reportOnlyAuthority`). */
+  /**
+   * The first round of a conversation the Host opened with nobody watching: it reads, and does nothing else (`reportOnlyAuthority`). It reports
+   * a task no conversation started or, with `schedule_label`, does what a schedule's time came for.
+   */
   report_only?: true }
 
 /** Source identities point into the Runtime's immutable originals; run_id is only the route used to re-read them. */

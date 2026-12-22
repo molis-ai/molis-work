@@ -55,8 +55,8 @@ const previewInput = object({ ...importFields, files: filesSchema, locator: text
 export type ImportInput = InferActionInput<typeof previewInput>;
 const aiFields = { question: { ...text, minLength: 1 }, domain_id: text } as const;
 const synthesizeInput = { ...object({
-  material_ids: { ...array(id), minItems: 1, maxItems: 5, uniqueItems: true },
-  material_refs: { ...array(object({ id, revision })), minItems: 1, maxItems: 5, uniqueItems: true },
+  material_ids: { ...array(id), minItems: 1, uniqueItems: true },
+  material_refs: { ...array(object({ id, revision })), minItems: 1, uniqueItems: true },
   question: aiFields.question,
 }, []), oneOf: [{ required: ["material_ids"] }, { required: ["material_refs"] }] } as const;
 const queryInput = object(aiFields, ["question"]);
@@ -177,7 +177,7 @@ export const cogniaActions = {
   previewDirectory: define<{ preview: Preview }>()("import.directory_preview", "预览已授权目录导入", "Read a relative path within an authorized folder and save an import preview. The locator only identifies the source. Import requires confirmation.", "local_write", object({ grant_id: { ...id, maxLength: 200 }, path: { ...id, maxLength: 2000 }, kind: kindSchema, locator: text, source_id: id, domain_id: nullable(text) }, ["grant_id", "path", "kind"]), object({ preview: previewSchema }), [...write, "directory:read"], true, [{ capability_id: "cognia.directory.scan", provider_id: COGNIA_PLUGIN_ID }, { capability_id: "cognia.import.preview", provider_id: COGNIA_PLUGIN_ID }], undefined, ["user"]),
   commit: define<{ receipt: Receipt }>()("import.commit", "确认资料导入", "Commit an import preview atomically. A retry returns the original receipt. A conflict prevents the entire import.", "local_write", object({ preview_id: id }), object({ receipt: receiptSchema })),
   cancel: define<{ cancelled: true }>()("import.cancel", "取消导入预览", "Discard an uncommitted preview. Already committed imports remain intact.", "local_write", object({ preview_id: id }), object({ cancelled: { const: true } })),
-  synthesize: define<CogniaDraftResult>()("knowledge.synthesize", "整理知识资料", "Use a text model to organize 1 to 5 materials into a review draft. Pass either material_refs for fixed revisions or material_ids for current ones. Keep uncited drafts for review. Saving to the library requires explicit adoption.", "local_write", synthesizeInput, draftOutcome, [...write, "model:invoke"], true, undefined, { cost: "metered" }),
+  synthesize: define<CogniaDraftResult>()("knowledge.synthesize", "整理知识资料", "Use a text model to organize the selected materials into a review draft. Pass either material_refs for fixed revisions or material_ids for current ones. Keep uncited drafts for review. Saving to the library requires explicit adoption.", "local_write", synthesizeInput, draftOutcome, [...write, "model:invoke"], true, undefined, { cost: "metered" }),
   query: define<CogniaDraftResult>()("knowledge.query", "根据知识库回答问题", "Use a text model to select materials from the chosen domain and draft an answer from their fixed revisions. Stop after selection if none qualify. Keep answers without valid citations as uncited review drafts.", "local_write", queryInput, draftOutcome, [...write, "model:invoke"], true, undefined, { cost: "metered" }),
   draft: define<{ draft: Draft }>()("draft.get", "读取审阅草稿", "Read an unarchived review draft with its cited fixed versions, if any.", "query", object({ id }), object({ draft: draftSchema })),
   saveDraft: define<{ material: Material }>()("draft.save", "采纳知识草稿", "Adopt a reviewed draft as a library material. Repeating the save returns the existing material.", "local_write", object({ id }), object({ material: materialSchema })),

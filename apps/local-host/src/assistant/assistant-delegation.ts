@@ -1,5 +1,5 @@
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { delegatedQuestion, supplyFacts } from "./assistant-delegation-questions.js";
+import { delegatedQuestion, handedTo, questionReceipt, supplyFacts } from "./assistant-delegation-questions.js";
 import { assignmentAuthority, DelegationStarts, delegationRequest, WAITS_FOR_PARTS } from "./assistant-delegation-start.js";
 import type { DelegationEvent } from "./assistant-inputs.js";
 import { roleKey, RUNTIME, workReference } from "./assistant-service-shared.js";
@@ -320,17 +320,19 @@ export class AssistantDelegations {
     }
     // A needs-check placeholder is not a receipt: the result it stands for is still to be handed over.
     for (const item of returned) if (item.ending) (item.read ? told.delivered : told.unread).push(item.ending);
+    for (const { pending } of [...native, ...back.flatMap(item => item.question ?? [])]) told.delivered.push(questionReceipt(pending));
     return [planTextMaterial({ material_id: "handed-back", title: "Delegation results", text: JSON.stringify({ source: "delegate", results }) })];
   }
 
   /** A missing fact is still the same Pending. Show its card here only after the parent had a turn to answer. */
-  async questions(parent: StoredWork, since: string) {
+  async questions(parent: StoredWork) {
     if (parent.archived || parent.delegated_by || !parent.taskboard_id || parent.executor.kind !== "assistant" || parent.continuation_hold || parent.step_gate) return [];
     const back = await this.#back(await this.ports.host(), parent, true);
     const native = await this.ports.sdkQuestions?.(parent) ?? [];
-    const cards = native.filter(item => item.asked <= since).map(item => ({ ...item.pending,
+    const handed = handedTo(this.ports.store.rounds(parent.work_id));
+    const cards = native.filter(item => handed.has(questionReceipt(item.pending))).map(item => ({ ...item.pending,
       delegated_from: { work_id: parent.work_id, run_id: item.child.run_id } }));
-    return [...cards, ...back.flatMap(({ child, question }) => question && question.asked <= since
+    return [...cards, ...back.flatMap(({ child, question }) => question && handed.has(questionReceipt(question.pending))
       ? [{ ...question.pending, delegated_from: { work_id: child.work_id, run_id: question.run.ref.run_id } }] : [])];
   }
 
@@ -405,8 +407,8 @@ export class AssistantDelegations {
     const host = await this.ports.host(), graphs = await this.#graphs(host);
     const question = await delegatedQuestion(this.ports, host, parent, work);
     if (!question || this.capacity.closed) return;
-    const since = this.ports.store.rounds(parent.work_id).at(-1)?.started_at;
-    if (!since || question.asked <= since) return;
+    const rounds = this.ports.store.rounds(parent.work_id);
+    if (!rounds.length || handedTo(rounds).has(questionReceipt(question.pending))) return;
     if (!graphs.question) return;
     const step = open(partSteps(await graphs.read(parent.taskboard_id), work)).find(step => step.session_id === work.session_id);
     if (step && !this.capacity.closed) {
@@ -428,12 +430,12 @@ export class AssistantDelegations {
    * One that could not be read wakes the work by itself once more; still unreadable then, it waits for the next round (`outstanding`).
    */
   async #back(host: AgentHost, parent: StoredWork, outstanding = false, latest?: AgentRunView | null) {
-    const rounds = this.ports.store.rounds(parent.work_id), since = rounds.at(-1)?.started_at;
-    if (!since) return [];
+    const rounds = this.ports.store.rounds(parent.work_id);
+    if (!rounds.length) return [];
     const children = this.ports.store.delegatedBy(this.ports.actorId, parent).filter(child => !child.delegated_by?.taken_back_at);
     if (!children.length) return [];
     const nodes = await (await this.#graphs(host)).read(parent.taskboard_id!);
-    const read = new Set([...rounds.flatMap(round => round.delivered_delegations ?? []),
+    const read = new Set([...handedTo(rounds),
       ...this.#readItself(parent, latest === undefined ? await this.ports.latestRun(host, parent) : latest)]);
     const unread = outstanding ? [] : rounds.flatMap(round => round.unread_delegations ?? []);
     const triedAgain = (ending: string) => unread.filter(one => one === ending).length > 1;
@@ -446,7 +448,7 @@ export class AssistantDelegations {
         || !step.attempt_run || step.settled_session !== child.session_id || step.ended_by_person
         || this.ports.store.rounds(child.work_id).at(-1)?.run_id !== step.attempt_run)) return;
       const question = active.length && !child.pending_delegation ? await delegatedQuestion(this.ports, host, parent, child) : undefined;
-      if (active.length ? !question || (!outstanding && question.asked <= since) : !step.ended_at || read.has(receiptOf(step)) || triedAgain(receiptOf(step))) return;
+      if (active.length ? !question || (!outstanding && read.has(questionReceipt(question.pending))) : !step.ended_at || read.has(receiptOf(step)) || triedAgain(receiptOf(step))) return;
       // A person's next turn may see that their assignment was stopped. No payload or renewed execution right crosses that boundary.
       if (step.state === "cancelled") {
         if (!outstanding || child.archived || child.continuation_hold !== "stopped") return;
@@ -494,7 +496,7 @@ export class AssistantDelegations {
       // sibling is still running. It must pass the same Pending, scope and original grant checks.
       const native = ready.native && await this.ports.sdkReturn?.(parent, ready.native);
       const parked = !back.length && !native ? (await this.ports.sdkQuestions?.(parent) ?? [])
-        .filter(item => item.pending.parked && item.asked > latest.started_at) : [];
+        .filter(item => item.pending.parked && !handedTo(store.rounds(parent.work_id)).has(questionReceipt(item.pending))) : [];
       if (!back.length && !native && !parked.length) return;
       const stillCurrent = () => {
         if (this.#listening === null || preparing.withdrawn || (native && !native())) return false;

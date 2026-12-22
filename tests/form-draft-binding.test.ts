@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import test from "node:test";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { bindActionClient, pinProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionExecutionContext, bindActionClient, pinProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { createFormActionHandlers, createFormPlugin, formActions, type FormStore } from "@molis-ai/molis-work-plugin-form";
@@ -140,7 +141,8 @@ for (const [scenario, description] of [
     prompt_bodies: { [prompt.prompt_id]: plugin.prompt_bodies![prompt.prompt_id]! },
     async start(context) {
       const model = context.services!.model!;
-      const stores = ownPartitionStores<FormStore>(run => run(store));
+      // The store stands in for the plugin's database, so it waits for the running call as `services.database` does.
+      const stores = ownPartitionStores<FormStore>(run => run(store)), running = new AsyncLocalStorage<ActionExecutionContext>();
       const handlers = createFormActionHandlers({
         ...stores,
         modelAvailability: () => model.availability(),
@@ -153,11 +155,11 @@ for (const [scenario, description] of [
           const change = switchBeforeWrite;
           switchBeforeWrite = undefined;
           await change?.();
-          return stores.write(run);
+          return stores.write(run, { before: () => running.getStore()!.beforeEffect() });
         },
       });
       const handler = handlers.find(item => item.capability_id === draft.capability_id)!;
-      return { views: [], actions: [{ ...handler, capability_id: action.capability_id }] };
+      return { views: [], actions: [{ ...handler, capability_id: action.capability_id, handle: (caller, value) => running.run(caller, () => handler.handle(caller, value)) }] };
     },
   };
   const f = await openTestHome(t, { host: { completeText: undefined, pluginFixtures: { project: [fixture] } }, catalogPolicy: false });

@@ -199,12 +199,13 @@ test("Cognia stops after a cancelled selection and checks authority before stori
     plugins: [{
     id, actions: [{ ...actions.query, provider: { provider_id: id, kind: "plugin", title: "Cognia" }, availability: { available: true } }],
     invoke: (reference, input, caller, runtime) => {
-      const handlers = createCogniaActionHandlers({ ...stores, fixedVersions: emptyFixedVersions, actions: runtime.actions, model: () => ai,
+      const handlers = createCogniaActionHandlers({ ...stores, write: run => stores.write(run, { before: async () => { throw new Error("grant revoked"); } }),
+        fixedVersions: emptyFixedVersions, actions: runtime.actions, model: () => ai,
         ai: () => ({ ...ai, signal: cancelled ? controller.signal : undefined }),
         scan: async () => assert.fail("question answering has no directory access"),
       });
       const query = handlers.find(item => item.capability_id === reference.capability_id)!;
-      return query.handle({ ...caller, beforeEffect: async () => { throw new Error("grant revoked"); } }, input);
+      return query.handle({ ...caller, beforeEffect: async () => {} }, input);
     },
   }],
   });

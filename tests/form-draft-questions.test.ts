@@ -222,6 +222,7 @@ test("LOGIC-05 an unsaved card keeps only its current answers: " + reason, async
         failWrite = false;
         if (reason !== "cancellation") throw new Error("落库失败");
         controller.abort();
+        controller.signal.throwIfAborted(); // as the platform's write refuses a cancelled call
       }
       return stores.write(run);
     },

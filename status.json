@@ -1,6 +1,6 @@
 {
   "revision": "633ca6be575c1ad441560549728186e87af3cf60",
-  "generatedAt": "2026-12-22T18:58:50Z",
+  "generatedAt": "2026-12-22T19:03:03Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -10179,6 +10179,14 @@
     {
       "number": 3738,
       "title": "fix(placement): 「在哪里」不再为一个对象把整个项目的动作查三遍"
+    },
+    {
+      "number": 3740,
+      "title": "平台收敛 · Cognia 改用平台的文字渲染"
+    },
+    {
+      "number": 3741,
+      "title": "Pages：图片单独存，一篇文档能放很多张大图"
     }
   ]
 }

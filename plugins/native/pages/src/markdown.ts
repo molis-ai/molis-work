@@ -135,11 +135,15 @@ export interface PasteLeaf {
 const BLOCK_TAGS = new Set([
   "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li",
   "blockquote", "pre", "hr", "table", "section", "article", "header",
-  "figure", "tr", "thead", "tbody",
+  "figure", "tr", "thead", "tbody", "img",
 ]);
 
+/** A link or a span around nothing but a picture. */
+const wrapsPicture = (node: PasteLeaf): boolean => !textOf(node.children).trim()
+  && node.children.some(child => typeof child !== "string" && (child.tag === "img" || wrapsPicture(child)));
+
 function isBlock(node: PasteLeaf | string): node is PasteLeaf {
-  return typeof node !== "string" && BLOCK_TAGS.has(node.tag);
+  return typeof node !== "string" && (BLOCK_TAGS.has(node.tag) || wrapsPicture(node));
 }
 
 function textOf(nodes: Array<PasteLeaf | string>): string {

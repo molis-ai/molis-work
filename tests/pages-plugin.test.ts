@@ -3097,6 +3097,21 @@ test("剪贴板图片能嵌进文档，脚本和超大图不会", () => {
   assert.equal(dom[1].src, undefined);
 });
 
+test("粘贴一段图文，图片和文字都留下，次序不变", () => {
+  const empty = EditorState.create({ schema: pagesSchema, doc: pagesSchema.node("doc", null, [pagesSchema.node("paragraph")]) });
+  const src = "https://cdn.example/plan.png", img = { tag: "img", src, children: [] };
+  const kinds = (nodes: Parameters<typeof pasteHtml>[1]) => {
+    const doc = empty.apply(pasteHtml(empty, nodes)!).doc, found: string[] = [];
+    doc.check();
+    doc.descendants(node => { if (node.type.name === "image") found.push(String(node.attrs.src)); else if (node.isText) found.push(node.text!); });
+    return found;
+  };
+  assert.deepEqual(kinds([{ tag: "p", children: ["前"] }, img, { tag: "p", children: ["后"] }]), ["前", src, "后"]);
+  assert.deepEqual(kinds([{ tag: "p", children: ["前", { tag: "a", href: "https://molis.ai", children: [img] }, "后"] }]), ["前", src, "后"]);
+  assert.deepEqual(kinds([{ tag: "ul", children: [{ tag: "li", children: ["条目", img] }] }]), ["条目", src]);
+  assert.deepEqual(kinds([{ tag: "table", children: [{ tag: "tr", children: [{ tag: "td", children: ["格", img] }] }] }]), ["格"], "a table cell holds text only");
+});
+
 test("图片宽度只收像素，拉到整行就恢复满宽", () => {
   assert.equal(safePagesImageWidth(" 480 "), 480);
   assert.equal(safePagesImageWidth(40), 120);

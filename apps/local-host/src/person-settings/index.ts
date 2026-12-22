@@ -3,7 +3,7 @@ import { isDirectLocalPerson, type LocalPersonCaller } from "@molis-ai/molis-wor
 import { type PersonSettingDeclaration, type PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PersonSettingRecord } from "@molis-ai/molis-work-contracts/services/person-settings";
 import { readFields } from "@molis-ai/molis-work-plugin-sdk";
-import { openHomeBlockDatabase, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { openHomeBlockDatabase, homeTransaction, type HomeTables, type SqliteBaseline, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { assertPortableConfig, personalConfigJournal, personalConfigReplica } from "@molis-ai/molis-work-sync-journal";
 
 export type { PersonSettingRecord };
@@ -151,15 +151,7 @@ export class PersonSettingsStore {
   close(): void { this.db.close(); }
 
   private write<T>(run: () => T): T {
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      const value = run();
-      this.db.exec("COMMIT");
-      return value;
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
-    }
+    return homeTransaction(this.db, run as () => HomeDatabaseResult<T>, "Personal settings");
   }
 }
 

@@ -1,5 +1,4 @@
 import { constants as bufferConstants, isUtf8 } from "node:buffer";
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import { lstat, realpath, stat } from "node:fs/promises";
@@ -10,6 +9,7 @@ import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/
 import type { PluginReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsProgram, PluginVcsSourceRun } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { ObservationBackgroundOrigin, ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
+import { ProgramStopped, runProgram } from "@molis-ai/molis-work-host-base";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { DERIVED_NAME, VCS_GIT_PREFIX, type VcsMode, vcsErrors } from "./plugin-vcs-arguments.js";
 import { derivedDirectory, repositoryOf, sameRealDirectory, type VcsPlace } from "./plugin-vcs-files.js";
@@ -18,7 +18,6 @@ import { derivedDirectory, repositoryOf, sameRealDirectory, type VcsPlace } from
 export const VCS_OUTPUT_LIMIT = 8 * 1024 * 1024;
 // L5-11: upper UTF-8 byte ceiling matching one V8 string for explicit full-file reads (e.g. 3-way conflict merges).
 export const VCS_MAX_FILE_BYTES = bufferConstants.MAX_STRING_LENGTH * 3;
-const KILL_GRACE_MS = 2_000;
 /** The first git that reads `--end-of-options` in every subcommand of the allow-list (`rev-parse` learned it in 2.31). */
 export const VCS_GIT_MINIMUM = Object.freeze([2, 31] as const);
 
@@ -228,55 +227,22 @@ export const exactKeys = (value: Record<string, unknown>, allowed: readonly stri
 
 // ── Process and environment ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** `child_process.spawn` without a shell: output capped (`output_limit`, 8 MiB by default), SIGTERM on `signal` (or optional caller deadline), SIGKILL after a grace. */
-export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, reject) => {
-  let settled = false;
-  const settle = (done: () => void) => {
-    if (!settled) {
-      settled = true;
-      clearTimeout(deadline);
-      clearTimeout(kill);
-      request.signal?.removeEventListener("abort", onAbort);
-      done();
-    }
-  };
-  let stopped: "timeout" | "size" | "cancelled" | undefined, kill: NodeJS.Timeout | undefined;
-  const child = spawn(request.program, [...request.argv], {
-    cwd: request.cwd, env: { ...request.env }, shell: false, windowsHide: true,
-    stdio: ["pipe", request.stdout_fd ?? "pipe", "pipe"],
-  });
-  const stop = (why: NonNullable<typeof stopped>) => {
-    if (stopped) return;
-    stopped = why;
-    child.kill("SIGTERM");
-    kill = setTimeout(() => child.kill("SIGKILL"), KILL_GRACE_MS);
-    kill.unref();
-  };
-  const deadline = request.timeout_ms === undefined ? undefined : setTimeout(() => stop("timeout"), request.timeout_ms);
-  deadline?.unref();
-  const onAbort = () => stop("cancelled");
-  request.signal?.addEventListener("abort", onAbort, { once: true });
-  if (request.signal?.aborted) onAbort();
-  const out: Buffer[] = [], err: Buffer[] = [];
-  let size = 0;
+/** One run of `git` or `gh` (`runProgram`: no shell, a group of its own), its stops said in this service's words. */
+export const spawnVcsProcess: VcsProcessPort = async request => {
   const limit = request.output_limit ?? VCS_OUTPUT_LIMIT;
-  const collect = (into: Buffer[]) => (chunk: Buffer) => {
-    size += chunk.length;
-    if (size > limit) stop("size"); else into.push(chunk);
-  };
-  child.stdout?.on("data", collect(out));
-  child.stderr!.on("data", collect(err));
-  child.stdin!.on("error", () => undefined);
-  child.on("error", error => settle(() => reject((error as NodeJS.ErrnoException).code === "ENOENT" ? vcsErrors.unavailable("VCS executable was not found", { key: "workbench.plugin-vcs.error.program-unavailable", args: { program: request.program } }) : error)));
-  child.on("close", exitCode => settle(() => {
-    if (stopped === "timeout") return reject(vcsErrors.timeout("VCS process stopped at its deadline", { key: "workbench.plugin-vcs.error.timeout" }));
-    if (stopped === "size") return reject(vcsErrors.output_too_large("VCS process exceeded the output buffer limit", { key: "workbench.plugin-vcs.error.output-too-large", args: { limit } }, { max_bytes: limit }));
-    if (stopped === "cancelled") return reject(vcsErrors.cancelled("VCS process stopped on cancellation", { key: "common.error.cancelled" }));
-    const stdout = Buffer.concat(out);
-    resolve({ exit_code: exitCode ?? -1, stdout: stdout.toString("utf8"), ...(!isUtf8(stdout) ? { stdout_utf8_invalid: true as const } : {}), stderr: Buffer.concat(err).toString("utf8") });
-  }));
-  child.stdin!.end(request.stdin ?? "");
-});
+  try {
+    const { exit_code, stdout, stderr } = await runProgram({ ...request, output_limit: limit });
+    return { exit_code, stdout: stdout.toString("utf8"), ...(!isUtf8(stdout) ? { stdout_utf8_invalid: true as const } : {}), stderr: stderr.toString("utf8") };
+  } catch (error) {
+    if (error instanceof ProgramStopped) {
+      if (error.reason === "timeout") throw vcsErrors.timeout("VCS process stopped at its deadline", { key: "workbench.plugin-vcs.error.timeout" });
+      if (error.reason === "cancelled") throw vcsErrors.cancelled("VCS process stopped on cancellation", { key: "common.error.cancelled" });
+      throw vcsErrors.output_too_large("VCS process exceeded the output buffer limit", { key: "workbench.plugin-vcs.error.output-too-large", args: { limit } }, { max_bytes: limit });
+    }
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw vcsErrors.unavailable("VCS executable was not found", { key: "workbench.plugin-vcs.error.program-unavailable", args: { program: request.program } });
+    throw error;
+  }
+};
 
 /**
  * The inherited `GIT_*` a run keeps: this machine's own credential settings, and which global and system configuration files the person's

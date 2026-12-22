@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import { ActionError, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { toFeedPublicError } from "@molis-ai/molis-work-plugin-feed";
 import { PROVIDER_CONTRACT_FIXTURES } from "./fixtures/provider-contract.js";
 
@@ -157,4 +158,23 @@ test("public errors expose only stable category, retryability and user action", 
     retryable: true,
     user_action: "retry",
   });
+});
+
+// The words in a code are its owner's; what the person can do comes from the kind the owner declared.
+test("a failure Feed did not declare is read by its kind, never by words in its code", () => {
+  const thrown = (code: string, kind: ActionErrorKind) => {
+    const { category, retryable, user_action } = toFeedPublicError(new ActionError(code, "Developer text", { kind, text_key: "common.error.unavailable" }));
+    return { category, retryable, user_action };
+  };
+  assert.deepEqual(thrown("actions.timeout", "timeout"), { category: "network", retryable: true, user_action: "retry" });
+  assert.deepEqual(thrown("actions.service_unavailable", "unavailable"), { category: "network", retryable: true, user_action: "retry" });
+  assert.deepEqual(thrown("connector.oauth.refused", "forbidden"), { category: "auth", retryable: false, user_action: "reconnect" });
+  assert.deepEqual(thrown("connector.request.changed", "conflict"), { category: "conflict", retryable: false, user_action: "refresh" });
+  // `credential`, `provider` and `stale` are only part of these names.
+  assert.equal(thrown("materials.credential_index_busy", "unavailable").category, "network");
+  assert.equal(thrown("prompts.provider_text_missing", "not_found").category, "not_found");
+  // A stored platform code has no error around it any more: the platform still knows its kind.
+  assert.equal(toFeedPublicError({ code: "actions.timeout" }).category, "network");
+  // A code only reported by another failure does not take that failure's kind.
+  assert.equal(toFeedPublicError(new ActionError("feed.connector_failed", "", { kind: "invalid", text_key: "common.error.invalid", details: { error_code: "listener.unknown" } })).category, "unknown");
 });

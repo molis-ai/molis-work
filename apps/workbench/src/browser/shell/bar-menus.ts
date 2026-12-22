@@ -609,6 +609,8 @@ export function trackWindowActive(): () => void {
 
 /** What the page keeps beside the directory before the list stands over it instead (docs/design/whole-product: the list floats, the page blurs). */
 const PAGE_MIN = 560;
+/** Pages side by side beside the open right column: under this each is too narrow to read, and the directory gives way (decision 110 ⑥). */
+const COLUMN_MIN = 400;
 
 /** The same control opens and closes the list, including on the chooser, which has no project shell. */
 export function paintDirectorySwitch(workspace: HTMLElement, toggle: HTMLElement, position: "open" | "over" | "closed", label: string): void {
@@ -658,6 +660,9 @@ function bindImmersiveListeners(
   // The right column widened or narrowed by hand: the room the directory has changes with it.
   const column = document.getElementById("side-panel");
   if (column) new ResizeObserver(() => actions.place()).observe(column);
+  // A split made, turned or closed: how many pages stand side by side changes with it.
+  const panes = workspace.querySelector("[data-tab-panes]");
+  if (panes) new MutationObserver(() => actions.place()).observe(panes, { subtree: true, attributeFilter: ["data-at-top", "data-at-foot", "data-at-start", "data-at-end", "data-focused-only"] });
   // A block that opens has what is under the floating list; the list steps back for it.
   document.addEventListener("molis:side-shown", (event) => {
     if ((event as CustomEvent<{ open: boolean }>).detail.open) actions.hideDirectory();
@@ -693,7 +698,9 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
         ? parseFloat(document.body.style.getPropertyValue("--side-panel-width")) || 0
         : 0;
     const width = parseFloat(workspace.style.getPropertyValue("--tree-width")) || 228;
-    return innerWidth - (innerWidth > 760 ? column : 0) - width >= PAGE_MIN;
+    const columns = column && stage.hasAttribute("data-split") && !stage.querySelector("[data-focused-only]")
+      ? Math.max(...["top", "foot"].map((edge) => stage.querySelectorAll(`[data-tab-pane][data-at-${edge}]`).length)) : 1;
+    return innerWidth - (innerWidth > 760 ? column : 0) - width >= (columns > 1 ? columns * COLUMN_MIN : PAGE_MIN);
   };
   // The Assistant borrows the pane. Its switch never changes the page's saved directory or mobile view.
   const standing = (): "open" | "over" | "closed" => {

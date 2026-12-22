@@ -53,7 +53,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 @keyframes git-land { 0%, 40% { background: var(--nav-active); } }
 
 /* The message and the commit stay at hand however many files there are. */
-.git-foot { position: sticky; bottom: 0; z-index: 3; flex: none; margin-top: auto; padding: 8px 0 24px; background: var(--paper); }
+.git-foot { position: sticky; bottom: 0; z-index: 3; flex: none; margin-top: auto; padding: 8px 0 36px; background: var(--paper); }
 .git-foot::before { content: ""; position: absolute; inset: auto 0 100%; height: 20px; background: linear-gradient(transparent, var(--paper)); pointer-events: none; }
 .git-foot textarea { display: block; width: 100%; min-height: 40px; max-height: 180px; font-size: 13px; line-height: 20px; }
 .git-foot-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; }

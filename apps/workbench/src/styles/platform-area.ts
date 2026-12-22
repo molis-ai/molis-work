@@ -322,7 +322,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
 .assistant-attention-objects:empty,.assistant-conversation-objects:empty{display:none}
   .immersive-plugin-stage > .immersive-home, .tab-pane-body > .immersive-home { padding: 0; min-block-size: 0; block-size: 100%; overflow: hidden; display: flex; flex-direction: column; position: relative; }
   /* The first page: one column to read and a margin of sources (the parts and their styles are the SDK's, FIRST_PAGE_STYLES). */
-  .immersive-home .home-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 34px clamp(16px, 4vw, 40px) 48px; }
+  .immersive-home .home-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 34px 24px 48px; }
   /* Keep the reading column over the input even before sources arrive. Use the sheet's
      right edge so an open directory or side panel only moves it when it would be clipped. */
   :is(.tab-pane[data-at-start][data-at-end], .tab-workspace-panes[data-focused-only]) .immersive-home .home-scroll {
@@ -371,22 +371,23 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-custom-block__slot { min-inline-size: 0; }
   .home-custom-block__frame { display: block; inline-size: 100%; min-block-size: 120px; border: 0; background: transparent; }
   [data-personal-tasks-body] > section > h3 { margin: .6rem 0 .2rem; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); font-weight: 600; }
-  /* The first card: one question and its ways on. 「以后再说」 stands apart at the far end; narrow, the ways take a line each. */
-  .home-first-run { margin-block-start: 22px; padding: 20px 22px 22px; border-radius: var(--r-card); background: var(--paper); box-shadow: var(--lift-2); }
+  /* One question and its ways on (decision 110 ⑦): no frame, one full button, and the other two as words beside it, for this is the only
+     thing on the page to answer. Narrow, the ways take a line each. */
+  .home-first-run { margin-block-start: 26px; }
   .home-first-run h2 { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; text-wrap: balance; }
   .home-first-run > p { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
-  .home-first-run__ways { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 16px; }
-  .home-first-run__ways > :last-child { margin-inline-start: auto; }
+  .home-first-run__ways { display: flex; flex-wrap: wrap; gap: 4px; margin-block-start: 14px; }
+  .home-first-run__ways > .mw-btn:not(.mw-btn--primary, :first-child) { border-color: transparent; background: none; box-shadow: none; color: var(--ink-soft); font-weight: var(--weight-control, 500); }
+  .home-first-run__ways > .mw-btn:not(.mw-btn--primary, :first-child):hover { background: var(--nav-hover); color: var(--ink); }
   .home-first-run > .home-first-run__error { margin-block-start: 10px; color: var(--red); }
   @container (max-width: 400px) {
-    .home-first-run__ways { flex-direction: column; }
-    .home-first-run__ways > :last-child { margin-inline-start: 0; }
+    .home-first-run__ways { flex-direction: column; align-items: flex-start; }
   }
-  /* 「记一句」: one raised field, its place and its files inside the same edge. The line grows with the words. */
+  /* 「记一句」: one soft field, its place and its files inside it; the edge comes with the caret. The line grows with the words. */
   .jot { margin: 0; }
   .jot--line { margin-block: 18px 0; }
-  .jot__row { display: flex; align-items: flex-end; gap: 4px; padding: 6px 8px 6px 16px; border-radius: var(--r-card); background: var(--paper); box-shadow: var(--lift-2); transition: box-shadow var(--dur-hover) var(--ease-quint); }
-  .jot__row:has(.jot__text:focus) { box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent), var(--lift-2); }
+  .jot__row { display: flex; align-items: flex-end; gap: 4px; padding: 6px 8px 6px 16px; border-radius: var(--r-card); background: var(--control-fill); transition: background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint); }
+  .jot__row:has(.jot__text:focus) { background: var(--paper); box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent); }
   .jot .jot__text { display: block; box-sizing: border-box; flex: 1; inline-size: 100%; min-inline-size: 0; min-block-size: 38px; margin: 0; padding: 8px 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; line-height: 22px; }
   /* The whole field says where the caret is. */
   body.immersive-workbench .jot .jot__text:focus-visible { outline: 0; }

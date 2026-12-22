@@ -473,7 +473,7 @@ export const WORKSPACE_PACKAGES = [
   // Language servers for one folder. The Agent Host gives a round its lookups and write checks; the Host reads a file's symbols for the `@` picker.
   entry("horizontal/code-intelligence", "@molis-ai/molis-work-contracts/services/agent-host", {
     maturity: "production",
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"]
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-host-base", "@molis-ai/molis-work-plugin-sdk"]
   }),
   entry("horizontal/runtime-host", "@molis-ai/molis-work-contracts/services/runtime-host", {
     maturity: "slice",

@@ -463,11 +463,11 @@ export const CAPSULE_COMPOSER_STYLES = `
       > .mw-btn { min-width: 0; max-width: none; flex: 1; padding-inline: 8px; }
     }
   }
-  /* Beside the way back from settings on a phone there is room for the words and Send, not for the microphone. */
+  /* On a 320px phone, and beside the way back from settings on a wider one, there is room for the words and Send, not for the microphone. */
   @container mw-composer (max-width: 298px) { ${BOX} .mw-composer__end > [data-composer-voice] { display: none; } }
+  /* Stop, Send and its arrow fill the narrowest row while a turn runs; the microphone comes back when it ends. */
+  @container mw-composer (max-width: 340px) { ${BOX} .mw-composer__end:has([data-composer-stop]) > [data-composer-voice] { display: none; } }
   @container mw-composer (max-width: 370px) {
-    /* Stop, Send and its arrow fill the narrowest row while a turn runs; the microphone comes back when it ends. */
-    ${IN} .mw-composer__end:has([data-composer-stop]) > [data-composer-voice] { display: none; }
     ${ASSISTANT}[data-rest] > .mw-composer__box > .mw-composer__text { padding-inline: 5px; }
   }
   /* The return shares the line. Only the text area shrinks when it appears, never the Send target. */

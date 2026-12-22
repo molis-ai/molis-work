@@ -297,8 +297,9 @@ test("CUI-19: touch targets stay clear and a press on Add cannot become Stop or 
         resolve(Object.fromEntries(entries));
       })))`);
     assert.equal(await evaluate("!!document.querySelector('[data-assistant-composer] :is(.mw-composer__to, [data-composer-more])')"), false);
-    // The narrowest row has no room for the microphone beside Stop.
-    for (const name of ["field", "add", ...(running && width === 320 ? [] : ["voice"]), "clock", "expand", "send", "menu", ...(running ? ["stop"] : [])]) {
+    // Four 44px keys and Send do not fit 320px: the microphone is the one that is left out there.
+    assert.equal(Boolean(boxes.voice), width > 320, `${width} voice`);
+    for (const name of ["field", "add", ...(width > 320 ? ["voice"] : []), "clock", "expand", "send", "menu", ...(running ? ["stop"] : [])]) {
       const box = boxes[name];
       assert.ok(box?.hit && box.x - box.w / 2 >= 0 && box.x + box.w / 2 <= width && (!touch || box.w >= 44 && box.h >= 44), `${width} ${name}: ${JSON.stringify(box)}`);
       if (!["field", "send", "menu"].includes(name)) assert.ok(box.round, `${width} ${name} has a round target`);

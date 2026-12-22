@@ -16,8 +16,11 @@ export { pluginSurfaceClients } from "./plugin-workbench.js";
 export { createAssistantCodeGrow } from "./scripts/client/assistant-code-grow.js";
 export { assistantTextHtml } from "./scripts/client/assistant-island.js";
 
-export { type ConnectionProgressState, renderConnectionCard, renderConnectionItem, renderConnectionProgress, renderConnectionUseMatrix, SERVICE_CONNECTION_PART_STYLES } from "./service-connection-parts.js";
+export { type ConnectionProgressState, renderConnectionCard, renderConnectionProgress, SERVICE_CONNECTION_PART_STYLES } from "./service-connection-parts.js";
 export { renderConnectorMark } from "./settings-connectors.js";
+export { renderConnectionLine } from "./settings-connection-lines.js";
+export { CONNECTION_PAGE_STYLES } from "./styles/connection-page.js";
+export type { ConnectorSettingsCardView, ConnectorSettingsConnection } from "./settings-view.js";
 export { renderPersonalMenuItems, createWorkbenchSettingsNavigation } from "./settings-navigation.js";
 export { CONNECTION_NEED_AREA_STYLES, PACKAGE_INSTALL_AREA_STYLES, PLATFORM_AREA_STYLES } from "./styles/platform-area.js";
 export { type LineEventState, type LineEventView, type LineOwnerView, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup, renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting, renderStackCard, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine, workState, type TaskRowView } from "./work-line-parts.js";

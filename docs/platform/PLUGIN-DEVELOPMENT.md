@@ -927,6 +927,10 @@ This example adapts [Probe](../../examples/probe-plugin). Create an empty `probe
 
 `serviceAction` turns this read into a query, sets `scheduling: "concurrent"` and the action's `connections:use` permission, and adds an optional `account` selector to the input schema. Declare `connections:use` in the Manifest too. Keep the selector out of your own `input`. The Host uses it to choose the account and gives the handler a `request` function bound to that account.
 
+**What the connections page says of an account.** The line under a connected account is composed from the declarations, never from an action's name. A read that looks things up by the words or conditions its caller gives sets `finds: true`; the other verbs come from `effect` and from a declared `source`. `card.does` in `connection_services[]` names what, as short phrases that fit "reads and searches {things}", "asks before {writes}" and "can bring in {watches} by itself". Without a phrase the verb is still said, without its object.
+
+**Names of input fields.** A confirmation card shows each input field by name. Common names (`to`, `subject`, `repository` and the rest of `COMMON_ACTION_FIELD_KEYS`) already read in the person's language. Give any other field a `title_text` key from your own dictionary, with an English `title` beside it for where the dictionary cannot be read. Neither is sent to a model.
+
 `index.mjs`
 
 ```js

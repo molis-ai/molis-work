@@ -24,6 +24,9 @@
     "monday.task.search": "monday · 搜索任务",
     "monday.task.search.help": "在指定的 monday 看板上按名称搜索任务。",
     "monday.task.read": "monday · 读取任务",
-    "monday.task.read.help": "按 ID 读取 monday 任务和评论。"
+    "monday.task.read.help": "按 ID 读取 monday 任务和评论。",
+    "monday.does.things": "任务",
+    "monday.does.writes": "建任务、修改、评论",
+    "monday.does.watches": "任务更新"
   }
 }

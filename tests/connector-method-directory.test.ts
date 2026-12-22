@@ -116,7 +116,7 @@ test("every displayed official method has an executable host adapter and configu
         assert.ok(html.includes(`data-protocol="${method.kind}" data-protocol-service="${service.connector_id}"`));
       }
     }
-    assert.ok(html.includes(`data-connector-mark="${service.connector_id}"`));
+    assert.ok(html.includes(`data-connector-item="${service.connector_id}"`));
   }
 });
 
@@ -187,7 +187,7 @@ test("ASC-73 ASC-75: a ready official login is the row's one click; account mana
   }
   for (const id of ["gmail", "dropbox", "box", "zoom", "x"]) {
     assert.doesNotMatch(connectPart(html, id), /data-protocol-start/, id);
-    assert.match(connectPart(html, id), /data-mw-state="unavailable">(还不能一键连接|暂未接入)/, id);
+    assert.match(connectPart(html, id), /class="settings-connector-pending"><p>(暂未开通|这项服务暂未接入)/, id);
   }
   const jira = cards.find(c => c.connector_id === "jira")!;
   const productJira = { ...jira, method_options: jira.method_options!.map(m => m.kind === "oauth" ? { ...m, login_ready: true } : m) };

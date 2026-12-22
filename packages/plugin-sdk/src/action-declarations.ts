@@ -221,6 +221,11 @@ function referenceProblems(key: string, a: ActionBody): string[] {
   if (a.description_text !== undefined && !validActionTextRef(a.description_text)) {
     problems.push(`Action ${key} description_text must be a single-line text reference without args`);
   }
+  if (a.finds !== undefined && (a.finds !== true || a.effect !== "read")) problems.push(`Action ${key} finds may only be true, on an action whose effect is read`);
+  const fields = isRecord(a.input_schema) && isRecord(a.input_schema.properties) ? Object.entries(a.input_schema.properties) : [];
+  for (const [field, declared] of fields) {
+    if (isRecord(declared) && declared.title_text !== undefined && !validActionTextRef(declared.title_text)) problems.push(`Action ${key} input ${field} title_text must be a single-line text reference without args`);
+  }
   if (Array.isArray(a.fragment_offer_choices)) for (const choice of a.fragment_offer_choices) {
     if (!isRecord(choice)) continue; // The fragment declaration check reports malformed choices.
     for (const field of ["title_text", "hint_text"]) {

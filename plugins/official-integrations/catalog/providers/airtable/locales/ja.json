@@ -22,6 +22,9 @@
     "airtable.record.create": "Airtable · レコードを作成",
     "airtable.record.create.help": "指定したフィールドの値で Airtable のテーブルにレコードを作成します。",
     "airtable.record.update": "Airtable · レコードを編集",
-    "airtable.record.update.help": "Airtable のレコードで指定したフィールドだけを更新します。"
+    "airtable.record.update.help": "Airtable のレコードで指定したフィールドだけを更新します。",
+    "airtable.does.things": "テーブルとレコード",
+    "airtable.does.writes": "レコードの追加と変更",
+    "airtable.does.watches": "テーブルの更新"
   }
 }

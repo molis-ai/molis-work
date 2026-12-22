@@ -24,6 +24,9 @@
     "google-calendar.setup.get-a-token-in-oauth-playground": "OAuth Playground でトークンを取得",
     "google-calendar.permission.network.reason": "Google カレンダーの予定を読み取り、許可を得て予定を作成・変更します",
     "google-calendar.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "google-calendar.permission.secret.reason": "安全に保存された Google Calendar の接続資格情報を使用します"
+    "google-calendar.permission.secret.reason": "安全に保存された Google Calendar の接続資格情報を使用します",
+    "google-calendar.does.things": "予定",
+    "google-calendar.does.writes": "予定の作成と変更",
+    "google-calendar.does.watches": "予定と会議"
   }
 }

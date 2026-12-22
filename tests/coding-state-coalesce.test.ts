@@ -173,7 +173,7 @@ test("PG-054 with only Prologue in the directory a new session and the MCP serve
     const state = await h.call("/state");
     assert.equal(state.status, 200, JSON.stringify(state.body));
     assert.deepEqual(state.body.mcp.map((server: { id: string; label: string }) => [server.id, server.label]), [["from", "prologue"]]);
-    const saved = await h.call("/mcp", { expected_version: 0, label: "x", transport: "http", endpoint: "http://127.0.0.1:1/mcp", enabled: true, timeout_ms: 1000, auth: { kind: "none" } });
+    const saved = await h.call("/mcp", { expected_version: 0, label: "x", transport: "http", endpoint: "http://127.0.0.1:1/mcp", enabled: true, connect_timeout_ms: 1000, idle_timeout_ms: 1000, auth: { kind: "none" } });
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     assert.equal(saved.body.server.label, "prologue");
     assert.equal((await h.call("/mcp/s1/control", { action: "connect" })).status, 200);
@@ -189,7 +189,7 @@ test("PG-054 a Runtime listed earlier that cannot host a session is skipped: a n
     assert.equal(created.body.session.runtime_id, "beta", "the first two in the directory cannot host a session; the third can");
     const state = await h.call("/state");
     assert.deepEqual(state.body.mcp.map((server: { id: string; label: string }) => [server.id, server.label]), [["from", "beta"]]);
-    const saved = await h.call("/mcp", { expected_version: 0, label: "x", transport: "http", endpoint: "http://127.0.0.1:1/mcp", enabled: true, timeout_ms: 1000, auth: { kind: "none" } });
+    const saved = await h.call("/mcp", { expected_version: 0, label: "x", transport: "http", endpoint: "http://127.0.0.1:1/mcp", enabled: true, connect_timeout_ms: 1000, idle_timeout_ms: 1000, auth: { kind: "none" } });
     assert.equal(saved.body.server.label, "beta");
     // The directory's order is the only rule: when the earlier ones can host a session again, they are the ones used.
     h.world.runtimes = [runtime("reader"), runtime("beta"), runtime("prologue")];
@@ -225,7 +225,7 @@ test("PG-054 a Runtime whose matrix offers no MCP shows no MCP servers and refus
     const state = await h.call("/state");
     assert.deepEqual([state.status, state.body.mcp], [200, []]);
     assert.equal(h.made(agent.listMcp).length, 0, "no MCP list is asked of a Runtime that has none");
-    const input = { expected_version: 0, label: "x", transport: "http", endpoint: "http://127.0.0.1:1/mcp", enabled: true, timeout_ms: 1000, auth: { kind: "none" } };
+    const input = { expected_version: 0, label: "x", transport: "http", endpoint: "http://127.0.0.1:1/mcp", enabled: true, connect_timeout_ms: 1000, idle_timeout_ms: 1000, auth: { kind: "none" } };
     const save = await h.call("/mcp", input);
     assert.deepEqual([save.status, save.body.code], [503, "coding.runtime_unavailable"]);
     assert.equal(save.body.text_key, "coding.error.mcp-unsupported");

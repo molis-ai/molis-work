@@ -1275,7 +1275,7 @@ test("official MCP OAuth flows through Host into Agent selections, refreshes, an
       resolveMcpConnection: ports.resolveMcpConnection, resolveCredential: (ref, _channel, control) => ports.resolveMcpCredential(ref, control), subscribeMcpConnections: ports.subscribeMcpConnections });
     const owner = { project_id: "review", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
     const library = adapter.mcpLibrary!;
-    const saved = await library.save(owner, { expected_version: 0, label: "Notion tools", transport: "http", enabled: true, timeout_ms: 5000,
+    const saved = await library.save(owner, { expected_version: 0, label: "Notion tools", transport: "http", enabled: true, connect_timeout_ms: 5000, idle_timeout_ms: 5000,
       endpoint: remote.endpoint, auth: { kind: "connection", connection_id: started.connectionId } });
     await library.control(owner, saved.id, "connect");
     const tools = (await library.list(owner))[0]!.tools;
@@ -1645,6 +1645,16 @@ for (const configuration of [{ authentication: "none", transport: "http" }, { au
     } finally { await restarted.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
   });
 }
+
+test("124-2: a typed address whose server asks for OAuth goes to that sign-in without the person choosing how", async () => {
+  const temp = await home(), remote = await fixture({ oauth: true }), host = createConnectorMcpHost();
+  try {
+    const started = await host.startMcpConnection(temp, { serviceId: "mcp-bearer", displayName: "Undecided", endpoint: remote.endpoint, origin: callbackOrigin });
+    assert.ok("authorizationUrl" in started && started.authorizationUrl);
+    await host.completeMcpAuthorization(temp, { state: remote.authorize(started.authorizationUrl), code: "valid-code", origin: callbackOrigin });
+    assert.deepEqual((await host.callMcpConnectionTool(temp, started.connectionId, "echo", { message: "signed in" })).content, [{ type: "text", text: "signed in" }]);
+  } finally { await host.closeMcpConnections(temp); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
 
 test("ASC-22 custom MCP rejects credentials in URLs, nonlocal HTTP and substituted preset endpoints", async () => {
   const temp = await home(), host = createConnectorMcpHost();
@@ -2489,7 +2499,7 @@ test("RAC2885 Agent source withdrawal after validate blocks cached dispatch, inc
         subscribeMcpConnections: ports.subscribeMcpConnections });
       const owner = { project_id: "source-tail", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, library = adapter.mcpLibrary!;
       const saved = await library.save(owner, { expected_version: 0, label: "Cached source tools", transport: "http", enabled: true,
-        timeout_ms: 5000, endpoint: remote.endpoint, auth: { kind: "connection", connection_id: started.connectionId } });
+        connect_timeout_ms: 5000, idle_timeout_ms: 5000, endpoint: remote.endpoint, auth: { kind: "connection", connection_id: started.connectionId } });
       await library.control(owner, saved.id, "connect");
       const tools = (await library.list(owner))[0]!.tools, validate = library.validate.bind(library);
       let validated = false, withdrawn = false, business = 0;
@@ -2520,7 +2530,7 @@ test("RAC2885 Agent source withdrawal after validate blocks cached dispatch, inc
         const fresh = await host.startMcpConnection(temp, { serviceId: "notion", displayName: "New source connection", origin: callbackOrigin });
         await host.completeMcpAuthorization(temp, { state: remote.authorize(fresh.authorizationUrl!), code: "valid-code", origin: callbackOrigin });
         const freshServer = await library.save(owner, { expected_version: 0, label: "Fresh source tools", transport: "http", enabled: true,
-          timeout_ms: 5000, endpoint: remote.endpoint, auth: { kind: "connection", connection_id: fresh.connectionId } });
+          connect_timeout_ms: 5000, idle_timeout_ms: 5000, endpoint: remote.endpoint, auth: { kind: "connection", connection_id: fresh.connectionId } });
         await library.control(owner, freshServer.id, "connect");
         const freshTool = (await library.list(owner)).find(row => row.id === freshServer.id)!.tools[0]!;
         const outcomes: string[] = [];
@@ -2551,7 +2561,7 @@ test("RAC2885 Agent source withdrawal during an actual in-flight tool never deli
       subscribeMcpConnections: ports.subscribeMcpConnections });
     const owner = { project_id: "source-flight", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, library = adapter.mcpLibrary!;
     const saved = await library.save(owner, { expected_version: 0, label: "In-flight tools", transport: "http", enabled: true,
-      timeout_ms: 5000, endpoint: remote.endpoint, auth: { kind: "connection", connection_id: started.connectionId } });
+      connect_timeout_ms: 5000, idle_timeout_ms: 5000, endpoint: remote.endpoint, auth: { kind: "connection", connection_id: started.connectionId } });
     await library.control(owner, saved.id, "connect");
     const tool = (await library.list(owner))[0]!.tools[0]!, outcomes: string[] = [];
     let business = 0;

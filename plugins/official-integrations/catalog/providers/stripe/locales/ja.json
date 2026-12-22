@@ -24,6 +24,8 @@
     "stripe.setup.open-stripe-api-keys": "Stripe API キーを開く",
     "stripe.permission.network.reason": "Stripe のアカウント情報と最新の更新を読み取ります",
     "stripe.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "stripe.permission.secret.reason": "安全に保存された Stripe の接続資格情報を使用します"
+    "stripe.permission.secret.reason": "安全に保存された Stripe の接続資格情報を使用します",
+    "stripe.does.things": "顧客・請求書・支払い",
+    "stripe.does.watches": "支払いイベント"
   }
 }

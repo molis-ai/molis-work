@@ -44,6 +44,9 @@
     "gmail.message.send.description": "宛先と必要に応じて Cc を指定し、プレーンテキストのメールを送信します。",
     "gmail.message.reply": "Gmail で返信",
     "gmail.message.reply.description": "元の件名と threadId を使い、元のメールの message_id を in_reply_to に指定してプレーンテキストで返信します。",
-    "gmail.oauth.note": "Google Cloud クライアントとローカルのコールバックを設定します。初回接続は読み取り専用です。下書きの保存と送信には追加の許可が必要です。"
+    "gmail.oauth.note": "Google Cloud クライアントとローカルのコールバックを設定します。初回接続は読み取り専用です。下書きの保存と送信には追加の許可が必要です。",
+    "gmail.does.things": "メール",
+    "gmail.does.writes": "下書き保存・送信・返信",
+    "gmail.does.watches": "新着メール"
   }
 }

@@ -22,6 +22,9 @@
     "airtable.record.create": "Airtable · Create a record",
     "airtable.record.create.help": "Create a record with the supplied fields in an Airtable table.",
     "airtable.record.update": "Airtable · Edit a record",
-    "airtable.record.update.help": "Update only the supplied fields of one Airtable record."
+    "airtable.record.update.help": "Update only the supplied fields of one Airtable record.",
+    "airtable.does.things": "tables and records",
+    "airtable.does.writes": "adding or changing records",
+    "airtable.does.watches": "table updates"
   }
 }

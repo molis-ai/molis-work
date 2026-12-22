@@ -23,6 +23,9 @@
     "x.setup.open-x-developer-portal": "打开 X Developer Portal",
     "x.permission.network.reason": "搜索和读取 X 帖子，经你确认后发帖和回复",
     "x.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
-    "x.permission.secret.reason": "使用已安全保存的 X 连接凭据"
+    "x.permission.secret.reason": "使用已安全保存的 X 连接凭据",
+    "x.does.things": "帖子",
+    "x.does.writes": "发帖",
+    "x.does.watches": "帖子和账号动态"
   }
 }

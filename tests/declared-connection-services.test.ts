@@ -39,6 +39,7 @@ async function installSheet(h: TestHome) {
   const root = `/projects/${project.project_id}/api/plugin-trust/install`;
   return {
     preview: (bundle: PluginPackageBundle) => h.web.post<{ preview_id: string; auth_pins: { method: string; addresses: string[] }[] }>(root + "/preview", { bundle }),
+    installed: () => h.web.get<{ plugins: { plugin_id: string; mark_uri?: string }[] }>(`/projects/${project.project_id}/api/plugin-trust/overview`),
     confirm: (preview_id: string, consent: boolean) => h.web.post(root + "/confirm", { preview_id, consent }),
   };
 }
@@ -49,9 +50,7 @@ test("an installed service presents its packaged mark and accepts only the retur
   const preview = await sheet.preview(bundle(oauth));
   assert.ok(preview.auth_pins.some(pin => pin.addresses.includes("http://<local-host>:<port>" + path)));
   await sheet.confirm(preview.preview_id, true);
-  const page = await (await fetch(h.origin + "/settings/connectors")).text();
-  const badge = page.split('data-connector-mark="example-feed"')[1]?.split("</span>")[0];
-  assert.ok(badge?.includes(`<img src="${svgIconToDataUri(mark)}"`), badge ?? "missing installed service mark");
+  assert.ok((await sheet.installed()).plugins.some(plugin => plugin.mark_uri === svgIconToDataUri(mark)), "the plugin is shown with its service's own mark");
   const start = (redirectUri?: string) => startApiOAuth(h.home, {
     origin: h.origin, serviceId, displayName: "Feed account", clientId: "fixture-client", clientSecret: "fixture-secret", redirectUri,
   });

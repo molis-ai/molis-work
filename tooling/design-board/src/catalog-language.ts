@@ -1,10 +1,10 @@
 import { escapeHtml, icon, renderButton, renderComposer, renderProgress, type MwComposerAiLabels, type MwComposerStatus, renderStatusMark, type PluginIconName, renderCheckLine, renderCommandChip, renderCommandPrompt, renderComposerStrip, t, type ComposerStripItem } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderComposerFolderChip, renderMenu, renderMenuGroup, renderMenuItem, renderComposerCommands, renderComposerDeliveryMenu, renderComposerNotice, composerRestRules, composerRestTouch, CODING_BASICS_STYLES } from "@molis-ai/molis-work-design-system";
+import { renderVoiceCard, renderVoiceLine, renderVoiceRow, type VoiceCard, type VoiceView, renderComposerFolderChip, renderMenu, renderMenuGroup, renderMenuItem, renderComposerCommands, renderComposerDeliveryMenu, renderComposerNotice, composerRestRules, composerRestTouch, CODING_BASICS_STYLES } from "@molis-ai/molis-work-design-system";
 import { section, specimen, type CatalogSay, mark } from "./catalog-parts.js";
 
 // The board's parts for the unified input (specs/unified-input-voice/implementation-plan.md §3.6, UIC-04): the multi-row
-// composer shell `mw-composer`, the menu item's description line `mw-menu__desc` and the microphone glyph `mic` (a placeholder
-// until voice input lands in batch 54). Like the patterns in
+// composer shell `mw-composer`, the menu item's description line `mw-menu__desc` and the microphone `mic` with
+// what a dictation shows (120-2). Like the patterns in
 // catalog-patterns.ts they were on the board first; since K2 the shell's rules are served in the workbench sheet (`COMPOSER_STYLES`
 // in composer-styles.ts, with the `mw-upload`, `mw-tag` and `mw-btn-group` rules it is built from) and the board reads the same
 // constant. The shell holds only existing controls; it adds the box, its rows and its states. Its markup is the SDK's
@@ -15,7 +15,7 @@ export type Say = CatalogSay;
 
 /** The board's own layout for the three sections; the shell's look is `COMPOSER_STYLES` (composer-styles.ts), served to pages. */
 export const COMPOSER_BOARD_STYLES = `
-  .mw-catalog [data-primitive="composer"] .mw-catalog__specimens { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); align-items: start; }
+  .mw-catalog :is([data-primitive="composer"], [data-primitive="mic"]) .mw-catalog__specimens { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); align-items: start; }
   /* The specimen whose ▾ menu is open keeps room above itself for it (the menu hangs from the whole composer), so it stays in its cell. */
   .mw-catalog [data-catalog-menu-room] { margin-top: var(--catalog-menu-room, 240px); }
   .mw-catalog [data-catalog-focus] .mw-composer__box { box-shadow: 0 0 0 1px var(--line-strong), var(--lift-1); }
@@ -95,8 +95,6 @@ function shell(say: Say, add: string, options: ShellOptions): string {
     kind: "ai", labels: composerLabelsIn(say, to, add),
     receiver: { label: to, ...(options.to ? { resetLabel: say("workbench.catalog-composer.send-to-the-assistant-instead") } : {}) },
     placeholder: options.placeholder ?? say("workbench.catalog-composer.ask-the-assistant"),
-    // The board shows the microphone's place; a product page draws it only once it takes voice (user 11-08).
-    voice: say("workbench.catalog-composer.voice-input-not-connected-yet"),
     ...(options.text ? { text: options.text } : {}),
     ...(state === "disabled" && options.status ? { disabled: { caption: options.status.caption, reason: options.status.text } } : {}),
     ...(state && state !== "disabled" ? { state } : {}),
@@ -209,12 +207,35 @@ export function menuDescSection(say: Say, delivery = say("workbench.composer.nex
   </div>`);
 }
 
+/** The input while the person dictates, as composer-voice.ts places it: the row or the line above the words, the card over the microphone. */
+function dictating(say: Say, view: VoiceView, text = ""): string {
+  const card = view.kind === "card", row = view.kind === "recording" || view.kind === "preparing";
+  const part = `<div class="mw-voice mw-voice--${card ? "card" : row ? "row" : "line"}">${card ? renderVoiceCard(view.card) : row ? renderVoiceRow(view) : renderVoiceLine(view)}</div>`;
+  const input = shell(say, "", { ...(text ? { text } : {}), ...(card ? { menuRoom: true } : {}) });
+  if (card) return input.replace(/<\/div>$/, `${part}</div>`);
+  return input.replace('<div class="mw-composer__box">', row ? '<div class="mw-composer__box" data-dictating>' : '<div class="mw-composer__box">').replace('<div class="mw-composer__text">', `${part}<div class="mw-composer__text">`);
+}
+
 export function micSection(say: Say): string {
   const glyph = (size: 16 | 20) => `<span class="mw-catalog-mic" style="--mic-size: ${size}px">${icon("mic")}<span>${size}px</span></span>`;
-  const voice = say("workbench.catalog-composer.voice-input-not-connected-yet");
-  return section("mic", say, `<p class="mw-catalog__hint">${escapeHtml(say("workbench.catalog-composer.holds-the-place-only-voice-input-is-not"))}</p><div class="mw-catalog__specimens">
+  const device = { kind: "device" } as const, service = { provider_id: "studio", model_id: "whisper", title: "Studio · whisper", origin: "https://voice.example.org" };
+  const remote = { kind: "service", title: service.title, host: "voice.example.org" } as const;
+  const levels = [0.1, 0.35, 0.7, 0.95, 0.6, 0.4, 0.8, 1, 0.7, 0.3, 0.15, 0.4, 0.75, 0.9, 0.55, 0.3, 0.5, 0.2];
+  const words = say("workbench.catalog-composer.voice-words"), draft = say("workbench.catalog-composer.voice-draft");
+  const state = (key: string, view: VoiceView, text?: string) => specimen(escapeHtml(key), dictating(say, view, text));
+  const card = (key: string, one: VoiceCard) => state(key, { kind: "card", card: one });
+  return section("mic", say, `<p class="mw-catalog__hint">${escapeHtml(say("workbench.catalog-composer.voice-hint"))}</p><div class="mw-catalog__specimens">
     ${specimen(escapeHtml(say("workbench.catalog-composer.two-sizes")), glyph(16) + glyph(20))}
-    ${specimen(escapeHtml(say("workbench.catalog-composer.in-a-button-normal-and-unavailable")), ghostIcon(say("workbench.catalog-composer.voice-input"), "mic") + ghostIcon(voice, "mic", { disabled: true }) + renderButton({ label: say("workbench.catalog-composer.voice-input"), variant: "secondary", icon: "mic" }))}
+    ${specimen(escapeHtml(say("workbench.catalog-composer.in-a-button-normal-and-unavailable")), ghostIcon(say("workbench.catalog-composer.voice-input"), "mic") + ghostIcon(say("workbench.catalog-composer.voice-input"), "mic", { disabled: true }) + renderButton({ label: say("workbench.catalog-composer.voice-input"), variant: "secondary", icon: "mic" }))}
+    ${state(say("workbench.catalog-composer.voice-recording"), { kind: "recording", route: device, seconds: 12, levels })}
+    ${state(say("workbench.catalog-composer.voice-ending"), { kind: "recording", route: remote, seconds: 6480, levels, seconds_left: 42 })}
+    ${state(say("workbench.catalog-composer.voice-transcribing"), { kind: "transcribing" }, draft)}
+    ${state(say("workbench.catalog-composer.voice-failed"), { kind: "failed", message: say("workbench.catalog-composer.voice-failed-words"), retry: true }, draft)}
+    ${state(say("workbench.catalog-composer.voice-ready"), { kind: "ready", text: words }, draft)}
+    ${card(say("workbench.catalog-composer.voice-first"), { kind: "first", route: device, services: 1 })}
+    ${card(say("workbench.catalog-composer.voice-service"), { kind: "service", service, device: true })}
+    ${card(say("workbench.catalog-composer.voice-denied"), { kind: "denied" })}
+    ${card(say("workbench.catalog-composer.voice-older"), { kind: "unavailable", problem: "service_required", services: 0, device: false })}
   </div>`);
 }
 

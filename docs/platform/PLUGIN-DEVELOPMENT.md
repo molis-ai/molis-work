@@ -238,6 +238,24 @@ These methods of the page's `host` are not covered elsewhere in this manual. The
 | `projectReview` | `request` and `decide` for this plugin's own project-approval actions. Each is refused unless the person just acted in this page. |
 | `realtime` | The room connection behind [realtime editing](#realtime-editing); present only where the view declares it. |
 
+<a id="voice-input"></a>
+
+### Voice input
+
+The person can speak instead of typing. An input made with `molisComposer({ kind: "ai", … })` has its microphone already: nothing to declare, word or draw.
+
+For any other text field of your page, put a voice button beside it and call `window.molisDictate(field)` from its press:
+
+```ts
+speak.addEventListener("click", () => window.molisDictate?.(field)); // renderButton({ icon: "mic", iconOnly: true, label, … })
+```
+
+- The platform shows the recording over your page and asks what has to be asked. Your page gets the words in `field`, at its caret, with an `input` event as if typed. It never gets the sound, and it has no call that starts, finishes or reads a recording ([S-voice-input](../system/security-invariants/S-voice-input.md)).
+- Without a press of the person in your page nothing starts. A field that is disabled or read-only is left alone.
+- When the field was edited meanwhile, the words wait in the platform's strip until the person puts them in.
+- When the field leaves your page, the dictation ends and nothing arrives. If you keep one field and show another record in it, end the dictation yourself: `window.molisDictate(field, { signal })`, and abort when the record changes.
+- Whether voice input can be used now is `voice.status.read` in the action directory (`{ available, route, problem }`). You do not have to ask first: a press where it cannot be used tells the person why.
+
 ### Grouped choices in the composer
 
 A page adds one or more groups of `@` choices through `ComposerOptions.mentionChoices(query, signal)` from `@molis-ai/molis-work-plugin-sdk/page-globals`. It is also called for an empty query, and async loading must respond to cancellation. It returns `Promise<readonly ComposerChoiceMention[]>`; each row provides `title`, `hint`, `group`, `icon` and `pick()`, and `disabled: true` prevents picking. Picking an available item calls `pick()` and does not write the choice's name into the text.

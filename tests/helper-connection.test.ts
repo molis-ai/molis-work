@@ -83,3 +83,10 @@ test("a failed helper listen removes its directory and the next start binds a ne
   f.hello();
   assert.equal((await starting).pid, process.pid);
 });
+
+test("a helper that cannot be used at all is a helper failure to the round that asked for it, and a plain reason to a page", async t => {
+  const helper = new HelperConnection({ appPath: null, platform: { os: "darwin", darwinMajor: 25 } });
+  t.after(() => helper.close());
+  await assert.rejects(helper.call("snapshot"), { name: "HelperError", code: "computer.missing" });
+  assert.notEqual(helper.unsupported()?.name, "HelperError");
+});

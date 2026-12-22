@@ -294,6 +294,10 @@
       "types": "./dist/services/connector-host.d.ts",
       "import": "./dist/services/connector-host.js"
     },
+    "./services/voice": {
+      "types": "./dist/services/voice.d.ts",
+      "import": "./dist/services/voice.js"
+    },
     "./services/web-search": {
       "types": "./dist/services/web-search.d.ts",
       "import": "./dist/services/web-search.js"

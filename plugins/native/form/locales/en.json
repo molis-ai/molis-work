@@ -35,8 +35,6 @@
     "form.create.kind-title": "Form",
     "form.csv.source": "Source",
     "form.csv.submitted-at": "Submitted at",
-    "form.dataset.hint": "Turn the current responses into an editable table; new responses won’t be added automatically",
-    "form.dataset.save": "Save as dataset",
     "form.dialog.cancel": "Cancel",
     "form.dialog.delete-confirm": "Delete “{title}”? Its collected responses will be removed too. This can’t be undone.",
     "form.dialog.discard": "Discard and leave",
@@ -91,6 +89,7 @@
     "form.error.submission-conflict": "Different answers were already saved for this submission. Fill out the form again to send a new response.",
     "form.error.submit-not-started": "This form isn’t collecting responses yet. Start collecting in the form before asking a tool to submit a response.",
     "form.error.submit-stopped": "Collection has stopped. Restart it in the form before asking a tool to submit a response.",
+    "form.error.table-none": "Choose a table for the responses first.",
     "form.export.csv-button": "Export CSV",
     "form.export.csv-format": {
       "plural_arg": "count",
@@ -154,12 +153,11 @@
     "form.note.dataset-made": {
       "plural_arg": "count",
       "forms": {
-        "one": "A table of {count} response · new responses won’t be added automatically",
-        "other": "A table of {count} responses · new responses won’t be added automatically"
+        "one": "A table of {count} response · turn on automatic append to add new ones",
+        "other": "A table of {count} responses · turn on automatic append to add new ones"
       }
     },
     "form.note.no-questions-collect": "No questions yet. Add some before you start collecting.",
-    "form.note.no-responses-dataset": "No responses yet. Save as a dataset once responses arrive.",
     "form.note.stopped": "Collection stopped. Existing responses are kept; the fill-in page no longer accepts submissions, but you can still import response files.",
     "form.option.add": "Add option",
     "form.option.remove": "Remove option",
@@ -306,6 +304,39 @@
     "form.fillpage.foot": "Molis Work form · filled in your browser, no account needed",
     "form.question.default-answer-prompt": "Please enter your answer",
     "form.question.default-title": "Question {n}",
-    "form.option.default-label": "Option {n}"
+    "form.option.default-label": "Option {n}",
+    "form.cap.table-get.title": "Where responses are saved",
+    "form.cap.table-get.description": "Shows which table this form's responses go to, how many are still missing, and which tables can be used. Nothing is changed.",
+    "form.cap.table-link.title": "Choose a table for responses",
+    "form.cap.table-link.description": "Chooses the table responses go to, or none. New responses can be added automatically.",
+    "form.cap.table-fill.title": "Add missing responses",
+    "form.cap.table-fill.description": "Adds the responses the chosen table is missing. Each response is added only once.",
+    "form.permission.actions-delegate.reason": "Save responses to the table you choose, which may belong to another plugin in this project",
+    "form.table.title": "Save to a table",
+    "form.table.target": "Destination",
+    "form.table.choose": "Choose a table",
+    "form.table.new": "New · {plugin}",
+    "form.table.make": "Save a new table",
+    "form.table.automatic": "Append new responses automatically",
+    "form.table.none-yet": "No responses yet. You can save them to a new table once they arrive.",
+    "form.table.complete": "All responses are in the table.",
+    "form.table.waiting": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} response is missing from the table.",
+        "other": "{count} responses are missing from the table."
+      }
+    },
+    "form.table.fill": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Add {count} missing response",
+        "other": "Add {count} missing responses"
+      }
+    },
+    "form.table.stopped": "The plugin that keeps this table is turned off. Responses are still collected.",
+    "form.table.missing": "This table no longer exists. Choose another one.",
+    "form.table.gone-option": "{title} (unavailable)",
+    "form.table.elsewhere": "{title} · {plugin}"
   }
 }

@@ -35,8 +35,6 @@
     "form.create.kind-title": "フォーム",
     "form.csv.source": "回答元",
     "form.csv.submitted-at": "送信日時",
-    "form.dataset.hint": "現在の回答から編集可能なデータテーブルを作ります。以降に届く回答は自動追加されません",
-    "form.dataset.save": "データテーブルとして保存",
     "form.dialog.cancel": "キャンセル",
     "form.dialog.delete-confirm": "「{title}」を削除しますか？集まった回答も一緒に削除され、元に戻せません。",
     "form.dialog.discard": "破棄して移動",
@@ -85,6 +83,7 @@
     "form.error.submission-conflict": "この送信分にはすでに別の回答が保存されています。新たに回答するには、もう一度入力して送信してください。",
     "form.error.submit-not-started": "まだ回答を収集していません。ツールから回答を送信するには、フォームで「収集を開始」を選んでください。",
     "form.error.submit-stopped": "回答の収集が停止しています。ツールから回答を送信するには、フォームで「収集を再開」を選んでください。",
+    "form.error.table-none": "先に回答を保存する表を選んでください。",
     "form.export.csv-button": "CSV をエクスポート",
     "form.export.csv-format": {
       "plural_arg": "count",
@@ -146,11 +145,10 @@
     "form.note.dataset-made": {
       "plural_arg": "count",
       "forms": {
-        "other": "回答 {count} 件から作成したテーブル · 以降に届く回答は自動追加されません"
+        "other": "回答 {count} 件から作成した表 · 必要なら「新しい回答を自動追加」をオンにできます"
       }
     },
     "form.note.no-questions-collect": "質問がまだありません。先に質問を追加してから収集を始めてください",
-    "form.note.no-responses-dataset": "回答がまだありません。回答が届いてからデータテーブルとして保存してください",
     "form.note.stopped": "収集を停止しました。これまでの回答はそのまま残っています。入力ページからの送信は受け付けませんが、回答ファイルのインポートは引き続き行えます。",
     "form.option.add": "選択肢を追加",
     "form.option.remove": "選択肢を削除",
@@ -294,6 +292,37 @@
     "form.fillpage.foot": "Molis Work フォーム · ブラウザ上で入力でき、アカウントは不要です",
     "form.question.default-answer-prompt": "回答を入力してください",
     "form.question.default-title": "質問 {n}",
-    "form.option.default-label": "選択肢 {n}"
+    "form.option.default-label": "選択肢 {n}",
+    "form.cap.table-get.title": "回答の保存先",
+    "form.cap.table-get.description": "このフォームの回答をどの表に保存しているか、未反映の件数、選べる表を確認します。内容は変更しません。",
+    "form.cap.table-link.title": "回答を保存する表を選ぶ",
+    "form.cap.table-link.description": "回答を保存する表を選ぶか、保存をやめます。新しい回答を自動で追加することもできます。",
+    "form.cap.table-fill.title": "未反映の回答を追加",
+    "form.cap.table-fill.description": "選んだ表にまだない回答を追加します。同じ回答は一度だけ追加されます。",
+    "form.permission.actions-delegate.reason": "選んだ表に回答を保存する。表はプロジェクト内のほかのプラグインのものでもかまいません",
+    "form.table.title": "表に保存",
+    "form.table.target": "保存先",
+    "form.table.choose": "表を選択",
+    "form.table.new": "新規 · {plugin}",
+    "form.table.make": "別の表に保存",
+    "form.table.automatic": "新しい回答を自動追加",
+    "form.table.none-yet": "回答はまだありません。届いたら新しい表に保存できます。",
+    "form.table.complete": "受け取った回答はすべて反映済みです。",
+    "form.table.waiting": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "未反映の回答が{count}件あります。"
+      }
+    },
+    "form.table.fill": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "未反映の{count}件を追加"
+      }
+    },
+    "form.table.stopped": "この表を管理するプラグインは停止中です。回答の収集は続きます。",
+    "form.table.missing": "この表はもうありません。別の表を選んでください。",
+    "form.table.gone-option": "{title}（利用できません）",
+    "form.table.elsewhere": "{title} · {plugin}"
   }
 }

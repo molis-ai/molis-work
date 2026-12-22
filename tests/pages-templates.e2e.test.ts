@@ -72,7 +72,7 @@ test("Word export starts from the menu's newest version or the comparison's late
   await frame.evaluate("document.querySelector('[data-pages-word-dialog]').close()");
 
   await web.post(api(river, `/${document.id}`), { markdown: "East gate opens at 18:30.\n\n- Bring water\n\nIf it rains, use the hall." });
-  await web.post(api(river, `/${document.id}/promote`), {});
+  await web.post(api(river, `/${document.id}/pin`), {});
   await open(river, document.id);
   await frame.click("[data-pages-compare-versions]");
   await frame.waitFor("!document.querySelector('[data-pages-version-word]').disabled && document.querySelector('[data-pages-version-result] li')");

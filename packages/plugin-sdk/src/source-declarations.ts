@@ -86,6 +86,18 @@ const isArtifactMaterial = (material: unknown) => isRecord(material) && material
   && (material.file === undefined || (isRecord(material.file) && Array.isArray(material.file.extensions) && material.file.extensions.every(extension => typeof extension === "string" && /^\.[a-z0-9]{1,16}$/u.test(extension))
     && (material.file.stored_text === undefined || typeof material.file.stored_text === "boolean") && Object.keys(material.file).every(field => field === "extensions" || field === "stored_text")));
 
+/** A file: what letting go here does, in words the wheel shows, and the query that computes the input from it. */
+const isFileMaterial = (material: unknown) => isRecord(material) && material.kind === "file" && nonEmptyText(material.hint) && reference(material.prepare)
+  && (material.hint_text === undefined || (isRecord(material.hint_text) && words(material.hint_text.key, 200)))
+  && Object.keys(material).every(field => ["kind", "hint", "hint_text", "prepare"].includes(field));
+
+/** The queries an entry computes its input with: its own for a passage, and the one its file material names. */
+function prepareQueries(declared: unknown): { readonly at: string; readonly capability_id: unknown }[] {
+  if (!isRecord(declared)) return [];
+  const file = Array.isArray(declared.accepts) ? (declared.accepts as unknown[]).find(material => isRecord(material) && material.kind === "file") : undefined;
+  return [["prepare", declared.prepare], ["accepts file prepare", isRecord(file) ? file.prepare : undefined]].flatMap(([at, query]) => reference(query) ? [{ at: at as string, capability_id: query.capability_id }] : []);
+}
+
 const isDraftsMaterial = (material: Record<string, unknown>) => Object.keys(material).every(field => ["kind", "get", "keep"].includes(field)) && reference(material.get) && reference(material.keep);
 
 /** `start`, when declared: a name and a hint (each with an optional language key), an icon and a form to open. */
@@ -151,8 +163,12 @@ function personIntakeProblems(key: string, operation: unknown, action: Record<st
   if (!writes(operation, action)) problems.push(`Action ${key} intake must be declared on a reversible command (not query or destructive)`);
   if (typeof value.material_field === "string" && !(value.material_field in inputFields(action))) problems.push(`Action ${key} intake.material_field must be a top-level field of input_schema`);
   problems.push(...needProblems(key, action, value.needs));
-  if (new Set(kinds).size !== kinds.length || accepts.some(material => !(isText(material) || isArtifactMaterial(material)))) {
-    problems.push(`Action ${key} intake may only accept selected text or artifacts (omit accepts, [], [{ kind: "text" }], or [{ kind: "artifact", artifact_types, file? }]); use placement_relation to attach objects`);
+  if (new Set(kinds).size !== kinds.length || accepts.some(material => !(isText(material) || isFileMaterial(material) || isArtifactMaterial(material)))) {
+    problems.push(`Action ${key} intake may only accept selected text, files or artifacts (omit accepts, [], [{ kind: "text" }, { kind: "file", hint, hint_text?, prepare }] or either alone, or [{ kind: "artifact", artifact_types, file? }]); use placement_relation to attach objects`);
+  }
+  // A dropped file is made into an Item at once, with no card in between: the person can take it back.
+  if (kinds.includes("file") && (action.undo === undefined || value.effect === "proposes")) {
+    problems.push(`Action ${key} intake accepting files requires an undo on the action, and must not be effect "proposes"`);
   }
   if (kinds.includes("artifact")) {
     if (kinds.length !== 1) problems.push(`Action ${key} artifact-continue intake may only accept artifacts`);
@@ -266,15 +282,14 @@ export function inspectContextDeclarations(manifest: Pick<PluginManifest, "actio
         if (set.has(own)) problems.push(`Duplicate ${name} id: ${own}`);
         set.add(own);
       }
-      const prepare = declared.prepare;
-      if (reference(prepare) && !definitions.some(target => isRecord(target) && target.capability_id === prepare.capability_id
+      for (const { at, capability_id } of prepareQueries(declared)) if (!definitions.some(target => isRecord(target) && target.capability_id === capability_id
         && target.operation === "query" && isRecord(target.action) && target.action.input_type === FRAGMENT_OFFERS_INPUT_TYPE)) {
-        problems.push(`Action ${key} ${name}.prepare ${prepare.capability_id} is not a fragment offers query declared by this plugin (defineFragmentOffersAction)`);
+        problems.push(`Action ${key} ${name}.${at} ${String(capability_id)} is not a fragment offers query declared by this plugin (defineFragmentOffersAction)`);
       }
     }
     // An offers query with no choices of its own shows nothing on the bar: it exists only as some entry's `prepare`.
     if (Array.isArray(action.fragment_offer_choices) && !action.fragment_offer_choices.length && !definitions.some(source => isRecord(source) && isRecord(source.action)
-      && [source.action.intake, source.action.attach].some(declared => isRecord(declared) && isRecord(declared.prepare) && declared.prepare.capability_id === definition.capability_id))) {
+      && [source.action.intake, source.action.attach].some(declared => prepareQueries(declared).some(query => query.capability_id === definition.capability_id)))) {
       problems.push(`Action ${key} has no fragment offer choices and is not referenced as prepare by any intake or attach`);
     }
     problems.push(...draftPartProblems(key, action.intake, definitions));

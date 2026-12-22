@@ -129,16 +129,15 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots and CS
   await invoke("update", { id: dataset.id, rows: [] });
   const restored = (await invoke("rollback", { id: dataset.id, version_id: snapshot.id })).dataset;
   assert.equal(restored.rows.length, 2);
-  const promoted = await invoke("promote", { id: dataset.id });
-  assert.equal(promoted.ordinal, 1);
-  assert.deepEqual(promoted.dataset, restored);
+  const pinnedNow = await invoke("artifactPin", { subject_id: dataset.id });
+  assert.equal(pinnedNow.ordinal, 1);
   assert.deepEqual((await f.bound.invoke(actions.get, { id: dataset.id })).dataset, restored, "pinning leaves the editable table unchanged");
   assert.equal((await invoke("list")).items.find((item: { id: string }) => item.id === dataset.id).fixed_ordinal, 1);
   await f.host.withProject(f.ref, runtime => {
-    const artifact = runtime.artifacts.query.getArtifactVersion(f.ref.project_id, promoted.artifact)!;
+    const artifact = runtime.artifacts.query.getArtifactVersion(f.ref.project_id, pinnedNow.artifact)!;
     // A pinned dataset belongs to the Home's person; the actor who pinned it is its producer.
     assert.equal(artifact.owner_actor_id, LOCAL_PERSON_ACTOR_ID); assert.equal(artifact.created_by, "owner");
-    assert.deepEqual([artifact.content_kind, artifact.content_ref, artifact.payload], ["reference", promoted.artifact.version_uuid, null]);
+    assert.deepEqual([artifact.content_kind, artifact.content_ref, artifact.payload], ["reference", pinnedNow.artifact.version_uuid, null]);
   });
   const store = openDatasetStore(f.home, f.ref.project_id), elsewhere = openDatasetStore(f.home, "b"); let foreign: string;
   try { foreign = elsewhere.create({ title: "Private" }).id; assert.deepEqual(store.get(dataset.id), restored); } finally { store.close(); elsewhere.close(); }
@@ -194,8 +193,8 @@ test("决定 70: a save that read an earlier version merges cell by cell: anothe
   assert.ok(late.rows.every((row: { changed_at_version?: number }) => Number.isSafeInteger(row.changed_at_version)));
   assert.deepEqual((await invoke("export", { id: read.id })).dataset, datasetContent(late));
   assert.deepEqual((await invoke("versions", { id: read.id })).items[0].snapshot.rows, datasetContent(written).rows);
-  const promoted = await invoke("promote", { id: read.id });
-  const bytes = openAssetBlobStore(f.home).bytesSync(promoted.artifact.version_uuid);
+  const pinned = await invoke("artifactPin", { subject_id: read.id });
+  const bytes = openAssetBlobStore(f.home).bytesSync(pinned.artifact.version_uuid);
   assert.deepEqual(JSON.parse(new TextDecoder().decode(bytes)), {
     title: "合并", description: "", columns: [{ name: "名称", type: "text" }, { name: "数量", type: "number" }],
     rows: [["只此一行", "1"], ["新行", "7"]],
@@ -206,24 +205,23 @@ test("BSH-03 Dataset refuses a failed version write and the next pin uses the ed
   const { bound, home, host, ref } = await fixture(t);
   const { dataset } = await bound.invoke(actions.create, { title: "Initial draft" });
   const id = dataset.id, sentinel = (await bound.invoke(actions.create, { title: "Constraint fixture" })).dataset;
-  await bound.invoke(actions.promote, { id: sentinel.id });
+  await bound.invoke(actions.artifactPin, { subject_id: sentinel.id });
   const db = openPartitionLibraryDatabase(home, ref.project_id, DATASET_PLUGIN_ID);
   try {
     db.exec("CREATE UNIQUE INDEX fail_publication ON molis_fixed_versions ((1))");
-    await assert.rejects(bound.invoke(actions.promote, { id }), /UNIQUE constraint failed/u);
+    await assert.rejects(bound.invoke(actions.artifactPin, { subject_id: id }), /UNIQUE constraint failed/u);
     assert.deepEqual((await bound.invoke(actions.get, { id })).dataset, dataset);
     assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.latestArtifactVersion(ref.project_id, ownerLineId(DATASET_PLUGIN_ID, "dataset", id))), null);
     db.exec("DROP INDEX fail_publication");
   } finally { db.close(); }
   await bound.invoke(actions.update, { id, title: "Later edit" });
   await host.closeProject(ref);
-  const pinned = await bound.invoke(actions.promote, { id });
+  const pinned = await bound.invoke(actions.artifactPin, { subject_id: id });
   assert.equal(pinned.recovered, false);
   assert.equal(pinned.ordinal, 1);
-  assert.equal(pinned.dataset.title, "Later edit");
   const first = await host.withProject(ref, ({ artifacts }) => artifacts.query.getArtifactVersion(ref.project_id, pinned.artifact));
   assert.equal(first?.title, "Later edit");
-  assert.deepEqual(await bound.invoke(actions.artifactPin, { subject_id: id }), { artifact: pinned.artifact, recovered: true });
+  assert.deepEqual(await bound.invoke(actions.artifactPin, { subject_id: id }), { artifact: pinned.artifact, ordinal: 1, recovered: true });
 });
 
 test("Dataset deletion rolls version removal back when the SQL boundary refuses an undeclared trigger", async t => {

@@ -931,14 +931,15 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (id === undefined) continue;
   const text = readFileSync("message", "utf8");
   const content = params.threadId === "overflow" ? text.repeat(4) : text;
-  const result = method === "initialize" ? {} : { thread: { turns: [{ items: [{ type: "userMessage", content: [{ type: "text", text: content }] }] }] } };
+  const result = method === "initialize" ? {} : { thread: { turns: [{ items: [{ type: "userMessage", content: [{ type: "text", text: content }] },
+    { type: "commandExecution", command: "ls", aggregatedOutput: "a", status: "completed" }] }] } };
   process.stdout.write(JSON.stringify({ id, jsonrpc: "2.0", result }) + "\\n");
 }`, { mode: 0o755 });
     const rpc = createHostCodexProtocolsPort({ homeRoot, sourceEnv: {}, resolveBinary: async () => ({ binary, env: {} }) });
     const signal = new AbortController().signal;
     assert.ok(rpc);
     const read = await rpc.codexThreadRead(homeRoot, "verbatim", signal);
-    assert.deepEqual(read.entries.map(entry => [entry.text, entry.truncated]), [[typed, false]]);
+    assert.deepEqual(read.entries.map(entry => [entry.text, entry.truncated, entry.step?.name]), [[typed, false, undefined], ["ls\na", false, "Shell"]]);
     await assert.rejects(rpc.codexThreadRead(homeRoot, "overflow", signal), { code: "sessions.material_too_large" });
   });
 });

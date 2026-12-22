@@ -37,7 +37,7 @@ test("a pinned document shows when the original changed or was deleted, and whic
     { headers: source ? { "x-molis-work-fragment": "artifact-reference-source", "x-molis-work-reference-source": source } : { "x-molis-work-fragment": "artifact-workbench" } })).text();
 
   const created = (await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { title: "季度计划", markdown: "第一稿" })).document as { id: string; version: number };
-  const pinned = (await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/" + created.id + "/promote", {})).artifact as { version_uuid: string };
+  const pinned = (await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/" + created.id + "/pin", {})).artifact as { version_uuid: string };
   const fresh = await detail(pinned.version_uuid);
   assert.doesNotMatch(fresh, /原文已改|原对象已经删除/);
   assert.match(fresh, /在 Pages 打开原对象/);
@@ -76,7 +76,7 @@ test("a pinned document shows when the original changed or was deleted, and whic
   assert.ok(!linked.includes(`/projects/${DEMO_PROJECT_ID}/goals/`), "no row is a Goals address");
 
   // A document whose text links to this version is listed too (五.1), and opens in Pages; links to another version are not.
-  const next = (await post(`/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${created.id}/promote`, {})).artifact as { version_uuid: string };
+  const next = (await post(`/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${created.id}/pin`, {})).artifact as { version_uuid: string };
   assert.notEqual(next.version_uuid, pinned.version_uuid);
   const path = `/artifacts/versions/${pinned.version_uuid}`;
   const citing = (await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { title: "周报", markdown: `本周交了[季度计划](${origin}${path})。` })).document as { id: string };
@@ -147,7 +147,7 @@ test("a pinned document that moves takes its exact version and content to the de
     { headers: { "x-molis-work-fragment": "artifact-workbench" } });
 
   const created = (await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { title: "季度计划", markdown: "第一稿" })).document as { id: string; version: number };
-  const pinned = (await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/" + created.id + "/promote", {})).artifact as { version_uuid: string };
+  const pinned = (await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/" + created.id + "/pin", {})).artifact as { version_uuid: string };
   // Moved into the personal space by the placement service, the person's own call: it carries the record between the two partitions' libraries.
   const personal = await withHostCatalog({ homeDirectory: served.home }, async (catalog: MolisWorkProjectCatalog) => {
     // A new Home's personal space starts with Schedule only (batch 108): Pages is added there before the document can move in.
@@ -185,7 +185,7 @@ test("RAC-2088 RAC-2495 an MCP client reads the Goal titles under 「被谁引�
     return await response.json() as Record<string, unknown>;
   };
   const created = (await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { title: "季度计划", markdown: "第一稿" })).document as { id: string; version: number };
-  const pinned = (await post(`/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${created.id}/promote`, {})).artifact as { version_uuid: string };
+  const pinned = (await post(`/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${created.id}/pin`, {})).artifact as { version_uuid: string };
   await post("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/deliverables", { reference: pinned, delivered: true });
   const store = new LocalProjectDatabase(project.database_path); // After the pin, as in the test above.
   t.after(() => store.close());

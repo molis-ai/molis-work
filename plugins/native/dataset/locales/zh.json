@@ -159,8 +159,6 @@
     "dataset.cap.placement-put.description": "把从另一个位置带来的数据表放进这里：移动时还是原来那一份，复制时成为新的一份。",
     "dataset.cap.placement-remove.title": "移走已搬走的数据表",
     "dataset.cap.placement-remove.description": "数据表搬到别处以后，从这里移走；只在它还是被带走时的那一版时才移走。",
-    "dataset.cap.promote.description": "把当前表保存为固定版本。内容没变时沿用原版，回滚快照不会一起保存。",
-    "dataset.cap.promote.title": "数据表存为成果",
     "dataset.cap.rollback.description": "把当前数据表恢复到指定的历史版本；已保存的成果记录与其他历史版本都会保留。",
     "dataset.cap.rollback.title": "恢复历史版本",
     "dataset.cap.search-entries.description": "分页列出全部可搜索的数据表条目，供系统建立和更新搜索索引；不修改内容。",

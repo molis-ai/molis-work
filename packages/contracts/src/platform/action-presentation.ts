@@ -257,6 +257,13 @@ export interface FragmentTarget {
   readonly text: string;
 }
 
+/** A file handed over whole. Its name is the object's title; the words of a text file are the target's text, all of them. */
+export interface FragmentFile {
+  readonly media_type: string;
+  /** The bytes of a file that is not text; its target's text is then empty. */
+  readonly bytes_base64?: string;
+}
+
 export interface FragmentOffersInput {
   readonly fragment: {
     /** What the fragment is in. `kind: "project"`: the person wrote it on the space's own page, so it is not shown or kept as a source. */
@@ -266,6 +273,8 @@ export interface FragmentOffersInput {
     readonly heading_path?: readonly string[];
     /** What the object belongs to, when the surface knows it: another object, any plugin's (`SurfaceFocus.belongs_to`). */
     readonly belongs_to?: { readonly plugin_id: string; readonly kind: string; readonly id: string; readonly title: string };
+    /** Only for an entry that accepts `file`: the object is a file (`granularity: "object"`), and this is what is in it. */
+    readonly file?: FragmentFile;
   };
   readonly request_id: string;
 }
@@ -278,6 +287,8 @@ export interface FragmentActionOffer {
   readonly input: unknown;
   /** For an offer that writes (`record`): what it will do, in the person's words, shown before they confirm. */
   readonly summary?: string;
+  /** For a file, made at once with nothing to confirm first: what could not be carried over from it, said when it is done. */
+  readonly notice?: string;
   /** Top-level input fields the person may change before confirming. */
   readonly editable?: readonly string[];
   /** Values the fragment could not supply; the person answers these before it can run. */
@@ -325,6 +336,7 @@ export const FRAGMENT_OFFERS_INPUT_SCHEMA = {
         heading_path: { type: "array", items: { type: "string" } },
         belongs_to: { type: "object", properties: { plugin_id: fragmentId, kind: fragmentId, id: fragmentId, title: { type: "string" } },
           required: ["plugin_id", "kind", "id", "title"] },
+        file: { type: "object", properties: { media_type: fragmentId, bytes_base64: text }, required: ["media_type"] },
       },
       required: ["object", "granularity", "targets"],
     },
@@ -344,6 +356,7 @@ export const FRAGMENT_OFFERS_OUTPUT_SCHEMA = {
           action: ACTION_REFERENCE_SCHEMA,
           input: {},
           summary: { type: "string" },
+          notice: { type: "string" },
           editable: { type: "array", items: fragmentId },
           missing: { type: "array", items: { type: "object", properties: { field: fragmentId, question: { type: "string", minLength: 1 } }, required: ["field", "question"] } },
         },
@@ -450,10 +463,10 @@ function uniqueSubjects(subjects: readonly ActionSubject[]): ActionSubject[] {
  * Only an action that is neither a query nor a navigation and names exactly one subject kind has one. Declared, `result_subject` names where the id (and revision) are in
  * the output. Undeclared, the rule is: the output itself when it has a string `id`, else its only top-level field that is an object
  * with a string `id`; the revision is that object's `version`, else its `revision`. When the output shows no such object, the input
- * decides: an input that has a string `id` names the object, with no revision. Nothing checks that this reads the right object, so
+ * decides, with no revision: the place a declared `input_subject` names, else a string `id`. Nothing checks that this reads the right object, so
  * an action that writes should declare `result_subject` (docs/platform/PLUGIN-DEVELOPMENT.md).
  */
-export function actionResultSubject(action: Pick<ActionDefinition["action"], "kind" | "subject_kinds" | "result_subject">, input: unknown, output: unknown):
+export function actionResultSubject(action: Pick<ActionDefinition["action"], "kind" | "subject_kinds" | "input_subject" | "result_subject">, input: unknown, output: unknown):
   { subject: ActionSubject; revision: string | null } | null {
   if (action.kind === "query" || action.kind === "navigation" || action.subject_kinds.length !== 1) return null;
   const kind = action.subject_kinds[0]!;
@@ -468,8 +481,8 @@ export function actionResultSubject(action: Pick<ActionDefinition["action"], "ki
   const nested = output && typeof output === "object" ? Object.values(output as Record<string, unknown>).map(record).filter(Boolean) : [];
   const found = record(output) ?? (nested.length === 1 ? nested[0]! : null);
   if (found) return { subject: { kind, id: String(found.id) }, revision: token(found.version ?? found.revision) };
-  const named = record(input);
-  return named ? { subject: { kind, id: String(named.id) }, revision: null } : null;
+  const named = action.input_subject ? at(input, action.input_subject.id) : record(input)?.id;
+  return typeof named === "string" && named ? { subject: { kind, id: named }, revision: null } : null;
 }
 
 /**

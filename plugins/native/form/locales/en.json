@@ -268,8 +268,6 @@
     "form.cap.placement-put.description": "Places a form brought from another place here: a move keeps it the same one, a copy makes a new one.",
     "form.cap.placement-remove.title": "Remove a moved form",
     "form.cap.placement-remove.description": "Removes a form from here after it moved elsewhere, only while it is still the version that was carried.",
-    "form.cap.promote.description": "Save the current form design as a fixed version in Artifacts without including responses. You can keep editing the form.",
-    "form.cap.promote.title": "Save form to Artifacts",
     "form.cap.publish.description": "Start collecting responses on this computer through the local fill-in page or exported fill-in page files. Assistant, workflow, plugin, and MCP submissions or imports are only accepted while collecting. No public link or Artifact is created.",
     "form.cap.publish.title": "Start collecting responses",
     "form.cap.questions-add.description": "Append a short-answer question using the text you provide. Handled locally without calling an AI model.",

@@ -227,19 +227,20 @@ export function installEditor(page: LingguangPage): void {
     publishEditorContext(page, false);
   };
   page.save = () => saveOpenSpark(page, follow, resetSaveLine);
-  page.leaveEditing = async () => {
+  page.leaveEditing = async signal => {
     if (!s.selected || s.conversation) return true;
+    if (!life.alive || signal?.aborted) return false;
     clearTimeout(s.saveTimer);
     if (s.saveState === "failed") {
-      return page.ask(uiText.text("lingguang.dialog.discard-confirm"), uiText.text("lingguang.dialog.discard"));
+      return page.ask(uiText.text("lingguang.dialog.discard-confirm"), uiText.text("lingguang.dialog.discard"), signal);
     }
     try {
       await page.save();
-      return true;
+      return !signal?.aborted && life.alive;
     } catch (error) {
-      if (isAbort(error)) return false;
+      if (isAbort(error) || signal?.aborted || !life.alive) return false;
       page.showFailure(error, uiText.text("lingguang.save.failed"));
-      return page.ask(uiText.text("lingguang.dialog.discard-confirm"), uiText.text("lingguang.dialog.discard"));
+      return page.ask(uiText.text("lingguang.dialog.discard-confirm"), uiText.text("lingguang.dialog.discard"), signal);
     }
   };
   page.queueSave = () => {

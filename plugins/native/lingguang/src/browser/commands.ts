@@ -49,7 +49,7 @@ function bindOpenRequests(page: LingguangPage): void {
     // spark asked for by link that is still loading is not cancelled by it.
     const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean; intent?: string } | null>).detail;
     if (!detail?.itemId) {
-      if (detail?.intent === "reset") s.wantedId = null;
+      if (detail?.intent === "reset") page.cancelWanted();
       page.leaveOnFold();
       return;
     }
@@ -61,16 +61,18 @@ function bindOpenRequests(page: LingguangPage): void {
 /** What a click on the workbench means, in the order the buttons are tried; the first match answers. */
 export function installCommands(page: LingguangPage): void {
   const { el, s, request, api } = page;
-  const capture = async () => {
-    s.wantedId = null;
-    if (!await page.leaveEditing() || !page.life.alive) return;
-    const payload = await request<{ spark: Spark }>("POST", api, {});
-    s.fresh.set(payload.spark.id, payload.spark.title);
-    await page.loadList();
-    page.fillEditor(payload.spark);
-    el.titleInput.focus();
-    el.titleInput.select();
-    page.placed({ verb: "created", title: payload.spark.title, object: { kind: "lingguang_spark", id: payload.spark.id } });
+  const capture = () => {
+    page.cancelWanted();
+    return page.work.inTurn(async () => {
+      if (!await page.leaveEditing() || !page.life.alive) return;
+      const payload = await request<{ spark: Spark }>("POST", api, {});
+      s.fresh.set(payload.spark.id, payload.spark.title);
+      await page.loadList();
+      page.fillEditor(payload.spark);
+      el.titleInput.focus();
+      el.titleInput.select();
+      page.placed({ verb: "created", title: payload.spark.title, object: { kind: "lingguang_spark", id: payload.spark.id } });
+    });
   };
   const readLink = async () => {
     await page.save();
@@ -79,22 +81,26 @@ export function installCommands(page: LingguangPage): void {
     const reading = await page.readMaterial(`${api}/source`, { url });
     if (reading) await page.keepReading(reading, url, uiText.text("lingguang.reading.origin-link", { url }));
   };
-  const back = () => page.work.inTurn(async () => {
-    s.wantedId = null;
-    if (!await page.leaveEditing() || !page.life.alive) return;
-    const left = s.selected?.id;
-    page.closeWorkspace();
-    await page.dropBlank(left);
-    await page.loadList();
-  });
-  page.pick = async id => {
-    try {
-      s.wantedId = null;
-      if (s.selected && s.selected.id !== id && (!await page.leaveEditing() || !page.life.alive)) return;
-      if (!s.records.some(item => item.id === id)) return;
-      await page.openRecord(id);
-      page.renderList();
-    } catch (error) { page.showFailure(error); }
+  const back = () => {
+    page.cancelWanted();
+    return page.work.inTurn(async () => {
+      if (!await page.leaveEditing() || !page.life.alive) return;
+      const left = s.selected?.id;
+      page.closeWorkspace();
+      await page.dropBlank(left);
+      await page.loadList();
+    });
+  };
+  page.pick = id => {
+    page.cancelWanted();
+    return page.work.inTurn(async () => {
+      try {
+        if (s.selected && s.selected.id !== id && (!await page.leaveEditing() || !page.life.alive)) return;
+        if (!s.records.some(item => item.id === id)) return;
+        await page.openRecord(id);
+        page.renderList();
+      } catch (error) { page.showFailure(error); }
+    });
   };
 
   // What each button does. The first one the click is inside answers; a row opens through the list's own selection (list.ts).

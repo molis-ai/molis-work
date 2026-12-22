@@ -72,6 +72,27 @@ test("a full-screen program's key is taken out after its window is made narrower
   clean((await one.read())!.lines, LONG);
   const paged = screen(`\u001b[?1049h\u001b[H      1 KEY=${LONG.slice(0, 28)}\r\n        ${LONG.slice(28, 60)}\r\n        ${LONG.slice(60)}\r\n`, 40);
   clean((await paged.read())!.lines, LONG);
+  // `less -N` lets the terminal wrap and puts the margin into the wrapped row itself.
+  const numbered = screen(`\u001b[?1049h\u001b[H      1 KEY=${LONG.slice(0, 28)}        ${LONG.slice(28, 60)}        ${LONG.slice(60)}\r\n`, 40);
+  clean((await numbered.read())!.lines, LONG);
+});
+
+test("a table drawn to the edge is given, and a lone edge of a private key withholds only what can belong to it", async () => {
+  const row = (text: string) => `│ ${text.padEnd(37)}│`, table = [`┌${"─".repeat(38)}┐`, row("cookie: 0.7.2"), row("express  4.19.2"), row("1 failed, 11 passed"), `└${"─".repeat(38)}┘`];
+  const seen = (await screen(table.join("\r\n") + "\r\n$ ").read())!; assert.equal(seen.lines.length, 6); assert.ok(seen.lines.some(line => line.includes("11 passed")), JSON.stringify(seen.lines));
+  for (const word of ["BEGIN", "END"]) {
+    const one = screen(`$ npm test\r\n1 failed!\r\n$ head id_rsa\r\n${edge(word)}\r\n$ npm test\r\nall good!\r\n$ `), { lines } = (await one.read())!;
+    assert.deepEqual(lines, ["$ npm test", "1 failed!", "$ head id_rsa", "[REDACTED PRIVATE KEY]", "$ npm test", "all good!", "$ "]);
+  }
+});
+
+test("a secret that ends in the wide half of a character at the edge, or whose first rows were dropped, is taken out", async () => {
+  const value = "密码是很长的一句话所以会换行到下一排", wide = screen(drawn(`PASSWORD=${value.slice(0, 5)}`, 19).replace(" \r\u001b[K", "") .replace("\r\n$ ", "") + ` \r\u001b[K${value.slice(5)}\r\n$ `, 19);
+  assert.ok(!(await wide.read())!.lines.join("").includes(value.slice(6)));
+  for (let extra = 0; extra < 6; extra++) {
+    const one = screen(drawn(`$ export KEY=${LONG}`, 30), 30); one.print("x!\r\n".repeat(1004 + extra));
+    clean((await one.read())!.lines, LONG);
+  }
 });
 
 test("a private key whose first line is gone is withheld from the top", async () => {

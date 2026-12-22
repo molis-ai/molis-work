@@ -11,6 +11,10 @@ const KEPT_LINES = 1000;
 const WITHHELD = "[REDACTED]", KEY = "[REDACTED PRIVATE KEY]";
 const REDACTED = /\[REDACTED(?: TOKEN| PRIVATE KEY)?\]/gu;
 const KEY_EDGE = /-----(BEGIN|END)(?: [A-Z0-9]+){0,4} PRIVATE KEY(?: BLOCK)?-----/giu;
+/** What stands in a private key between its first line and its last, as printed, numbered by a pager, or typed after a shell's own mark. */
+const KEY_BODY = /^[\sA-Za-z0-9+/=:,._-]*$|[A-Za-z0-9+/=]{40,}\s*$/u;
+/** A box a program drew ends there, and so do its rows. */
+const BOX = /[\u2500-\u259f]/u;
 /** The most rows of one line looked at together from each of its rows on. A longer secret is still found from its beginning. */
 const WINDOW = 6;
 const marks = (text: string) => text.match(REDACTED)?.length ?? 0;
@@ -18,8 +22,16 @@ const bare = (text: string) => text.replace(/\s+/gu, "");
 
 interface Line {
   readonly row: number; end: number; text: string;
+  /** The same line without the margin a pager puts before each row it goes on in. */
+  close: string;
   /** One of its rows was filled to the last cell and the terminal did not mark it as wrapped: the next line may be the rest of this one. */
   goesOn: boolean;
+}
+
+/** Whether a row was filled to its last cell, by the whole of a character or the second half of a wide one. */
+function filledRow(buffer: IBuffer, row: number, cols: number): boolean {
+  const cell = buffer.getLine(row)?.getCell(cols - 1), text = cell?.getChars().trim() ?? "";
+  return cell?.getWidth() === 0 || Boolean(text) && !BOX.test(text);
 }
 
 /** The lines a buffer shows, each with its rows; blank ones at the end dropped. A line the terminal itself wrapped is one line again. */
@@ -29,8 +41,8 @@ function linesOf(buffer: IBuffer, cols: number, filled: ReadonlySet<number> = ne
     const line = buffer.getLine(row);
     if (!line) continue;
     const wraps = buffer.getLine(row + 1)?.isWrapped === true, text = line.translateToString(!wraps, 0, cols), last = lines.at(-1);
-    const goesOn = filled.has(row) || !wraps && Boolean(line.getCell(cols - 1)?.getChars().trim());
-    if (last && line.isWrapped) { last.end = row; last.text += text; last.goesOn ||= goesOn; } else lines.push({ row, end: row, text, goesOn });
+    const goesOn = filled.has(row) || !wraps && filledRow(buffer, row, cols);
+    if (last && line.isWrapped) { last.end = row; last.text += text; last.close += text.trimStart(); last.goesOn ||= goesOn; } else lines.push({ row, end: row, text, close: text, goesOn });
   }
   while (lines.length && !lines.at(-1)!.text.trim()) lines.pop();
   return lines;
@@ -41,34 +53,39 @@ function linesOf(buffer: IBuffer, cols: number, filled: ReadonlySet<number> = ne
  * alone. A shell draws its own long command line row by row (zsh), a pager adds a margin, and a key split that way is no key to a look at one
  * line; put together with a line that only happens to fill the width, a key may stop looking like one.
  */
-function sameAlone(lines: readonly string[], alone: readonly string[]): boolean {
+function sameAlone(lines: readonly Line[], alone: readonly string[]): boolean {
   const same = (from: number, to: number) => {
     const rows = lines.slice(from, to), expected = bare(alone.slice(from, to).join(""));
-    return [rows.join(""), rows.map(row => row.trimStart()).join("")].every(text => bare(redactSecrets(text)) === expected);
+    return [rows.map(row => row.text).join(""), rows.map(row => row.close.trimStart()).join("")].every(text => bare(redactSecrets(text)) === expected);
   };
   if (!same(0, lines.length)) return false;
-  for (let from = 0; from < lines.length; from++) for (let to = from + 2; to <= Math.min(from + WINDOW, lines.length); to++) if (!same(from, to)) return false;
+  for (let from = 0; from < lines.length; from++) for (let to = from + 1; to <= Math.min(from + WINDOW, lines.length); to++) if (!same(from, to)) return false;
   return true;
 }
 
 /**
  * The lines from `cut` on, secrets out. They are looked for in all of `lines`, so one that began before the cut is still known for what it is.
  * Where it is not certain which part of a line is the secret, the whole line is withheld; a private key is withheld from its first line to its
- * last, or from the top when its first line is gone.
+ * last, and where one of the two is not there, as far as the lines can be the inside of one.
  */
 function withoutSecrets(lines: readonly Line[], cut: number): string[] {
   const given: (string | undefined)[] = lines.map(() => undefined);
   const withhold = (from: number, to: number, mark: string) => { given.fill(undefined, from, to); if (to > cut) given[Math.max(from, cut)] = mark; };
+  const inside = (at: number) => KEY_BODY.test(lines[at]!.close);
   let opened = -1;
   for (let from = 0, to = 0; from < lines.length; from = to) {
     do to++; while (to < lines.length && lines[to - 1]!.goesOn);
-    const rows = lines.slice(from, to).map(line => line.text), alone = rows.map(redactSecrets);
-    if (rows.length === 1 || sameAlone(rows, alone)) alone.forEach((text, at) => { given[from + at] = text; }); else withhold(from, to, WITHHELD);
-    const edges = new Set([rows.join("\n"), rows.join(""), rows.map(row => row.trimStart()).join("")].flatMap(text => [...text.matchAll(KEY_EDGE)].map(edge => edge[1]!.toUpperCase())));
+    const rows = lines.slice(from, to), alone = rows.map(row => redactSecrets(row.text));
+    if (rows.length === 1 && rows[0]!.close === rows[0]!.text || sameAlone(rows, alone)) alone.forEach((text, at) => { given[from + at] = text; }); else withhold(from, to, WITHHELD);
+    const edges = new Set([rows.map(row => row.text).join("\n"), rows.map(row => row.text).join(""), rows.map(row => row.close.trimStart()).join("")]
+      .flatMap(text => [...text.matchAll(KEY_EDGE)].map(edge => edge[1]!.toUpperCase())));
     if (edges.has("BEGIN") && opened < 0) opened = from;
-    if (edges.has("END")) { withhold(Math.max(opened, 0), to, KEY); opened = -1; }
+    if (edges.has("END")) {
+      let first = opened; if (first < 0) for (first = from; first > 0 && inside(first - 1);) first--;
+      withhold(first, to, KEY); opened = -1;
+    }
   }
-  if (opened >= 0) withhold(opened, lines.length, KEY);
+  if (opened >= 0) { let to = opened + 1; while (to < lines.length && inside(to)) to++; withhold(opened, to, KEY); }
   // A header whose value stands on the next line is only seen with both.
   const text = redactSecrets(given.slice(cut).filter(line => line !== undefined).join("\n")).replace(/\n+$/u, "");
   return text ? text.split("\n") : [];
@@ -138,8 +155,8 @@ export class TerminalScreen {
     const { cols } = this.#terminal, { normal, alternate, active } = this.#terminal.buffer, screenful = active.type === "alternate";
     const lost = this.#read?.isDisposed === true, from = this.#read && !lost ? this.#read.line + 1 : 0, clipped = this.#dropped && (lost || !this.#read);
     const all = linesOf(normal, cols, new Set([...this.#filled].map(mark => mark.line)));
-    // Once lines are dropped, the first one left may be the end of a longer one, and nothing tells what it was the end of.
-    if (this.#dropped) all.shift();
+    // Once lines are dropped, the first ones left may be the end of a longer one, and nothing tells what it was the end of.
+    if (this.#dropped) for (let rows = 0; rows < WINDOW && all.shift()?.goesOn;) rows++;
     const first = all.findIndex(line => line.end >= from), cut = first < 0 ? all.length : first, front = screenful ? linesOf(alternate, cols) : [];
     const lines = [...withoutSecrets(all, cut), ...withoutSecrets(front, 0)], raw = [...all.slice(cut), ...front].map(line => line.text).join("\n");
     const mark = screenful ? this.#before : this.#mark(-1), clears = this.#clears;
@@ -166,7 +183,7 @@ export class TerminalScreen {
     const { normal, active } = this.#terminal.buffer, known = new Set([...this.#filled].map(mark => mark.line)), { cols } = this.#terminal;
     if (active.type !== "normal") return;
     for (let row = 0; row < normal.length; row++) {
-      if (known.has(row) || normal.getLine(row + 1)?.isWrapped || !normal.getLine(row)?.getCell(cols - 1)?.getChars().trim()) continue;
+      if (known.has(row) || normal.getLine(row + 1)?.isWrapped || !filledRow(normal, row, cols)) continue;
       const mark = this.#terminal.registerMarker(row - normal.baseY - normal.cursorY); if (mark) this.#filled.add(mark);
     }
   }

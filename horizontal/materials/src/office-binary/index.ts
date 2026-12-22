@@ -1,6 +1,5 @@
-import { OFFICE_ARCHIVE_LIMITS } from "../directory-access.js";
 import { isMaterialFailure, materialErrors } from "../material-text-core.js";
-import { OoxmlExtractionError, OutputBudget } from "../ooxml-archive.js";
+import { OFFICE_ARCHIVE_LIMITS, OoxmlExtractionError, OutputBudget } from "../ooxml-archive.js";
 import { badDocument, lockedDocument, openCompoundFile, tooOldDocument } from "./compound-file.js";
 import { extractExcel } from "./excel.js";
 import { extractPowerPoint } from "./powerpoint.js";

@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
-import { createMaterialExtractor } from "../apps/local-host/src/material-extraction.js";
-import { extractBinaryOffice } from "../apps/local-host/src/office-binary/index.js";
+import { createMaterialExtractor, extractBinaryOffice } from "@molis-ai/molis-work-service-materials/testing";
 import { biff, biffText, bytesOf, compoundFile, deck, office97, pptAtom, pptContainer, sprm, wordPieces, workbook, type Office97Sample } from "./fixtures/office-97.js";
 import { odt, pptx, rtf, wordDocument, xlsx } from "./fixtures/office-files.js";
 

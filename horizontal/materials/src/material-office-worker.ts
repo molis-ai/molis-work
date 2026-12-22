@@ -2,7 +2,7 @@ import { materialWorkerRefusal } from "./material-text-core.js";
 import { badDocument, isCompoundFile } from "./office-binary/compound-file.js";
 import { extractBinaryOffice } from "./office-binary/index.js";
 import { checkOfficeArchive } from "./ooxml-extract.js";
-import { OFFICE_ARCHIVE_LIMITS } from "./directory-access.js";
+import { OFFICE_ARCHIVE_LIMITS } from "./ooxml-archive.js";
 import { parentPort, workerData } from "node:worker_threads";
 import { parseOffice, type OfficeParserConfig } from "officeparser";
 

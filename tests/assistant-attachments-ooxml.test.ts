@@ -9,14 +9,8 @@ import test from "node:test";
 import { crc32, deflateRawSync } from "node:zlib";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AssistantStore, assistantAttachments, installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import {
-  AssistantMaterialAccess,
-  ATTACHMENT_CHUNK_CHARS,
-  extractOoxmlText,
-  OFFICE_ARCHIVE_LIMITS,
-  OoxmlExtractionError,
-  splitAttachmentChunks,
-} from "../apps/local-host/dist/assistant/assistant-attachments.js";
+import { extractOoxmlText, OFFICE_ARCHIVE_LIMITS, OoxmlExtractionError } from "@molis-ai/molis-work-service-materials/testing";
+import { AssistantMaterialAccess, ATTACHMENT_CHUNK_CHARS, splitAttachmentChunks } from "../apps/local-host/dist/assistant/assistant-attachments.js";
 import { biff, bytesOf, compoundFile, office97 } from "./fixtures/office-97.js";
 import { odp, ods, odt, pptx as fixturePptx, rtf, xlsx as fixtureXlsx } from "./fixtures/office-files.js";
 

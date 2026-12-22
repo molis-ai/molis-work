@@ -1,7 +1,7 @@
 import { promises as fs, realpathSync, type Stats } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import type { DirectoryAccess } from "@molis-ai/molis-work-contracts/modules/projects";
-import { defineErrorCodes, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalToolPath } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { PermissionCaller, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
@@ -137,26 +137,6 @@ export function externalToolPath(target: ExternalToolPath, home: string, env: No
   if (override && isAbsolute(override)) return resolve(override);
   const configHome = env.XDG_CONFIG_HOME && isAbsolute(env.XDG_CONFIG_HOME) ? resolve(env.XDG_CONFIG_HOME) : join(home, ".config");
   return join(target.base === "home" ? home : configHome, ...target.segments);
-}
-
-/** R8 / L5-01/02: untrusted Office ZIP expansion and XML resource limits. */
-export const OFFICE_ARCHIVE_LIMITS = {
-  maxEntries: 5_000,
-  maxExpandedBytes: 64 * 1024 * 1024,
-  maxCompressionRatio: 200,
-  maxXmlDepth: 128,
-};
-export type OfficeArchiveLimits = typeof OFFICE_ARCHIVE_LIMITS;
-
-/** R8 / L5-02: the document import holds the entire batch and its converted text in memory. */
-export const DOCUMENT_IMPORT_BYTES = 20 * 1024 * 1024;
-
-/**
- * The partition an activation's platform records are kept under (specs/unified-partition-plugins §4.1): its project, or the personal space for a
- * Home-level activation (`project_id: null`). No '' stands for "every project shares this": every partition is alike, the personal space included.
- */
-export function activationPartition(projectId: string | null | undefined): string {
-  return projectId?.trim() ? projectId : PERSONAL_SPACE_PROJECT_ID;
 }
 
 // One Host process may use separate SQLite connections for UI and sync; the guard is bound to the actual Home.

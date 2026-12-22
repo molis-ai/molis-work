@@ -12,7 +12,7 @@ import { realpathSync, statSync } from "node:fs";
 import { currentPluginInvocation, enclosingPluginsOf } from "@molis-ai/molis-work-plugin-runtime";
 import { artifactReadCallers } from "./plugin-callers.js";
 import type { PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
-import { readConversationAttachment } from "./material-attachments.js";
+import { readConversationAttachment } from "@molis-ai/molis-work-service-materials";
 import { hostErrors } from "@molis-ai/molis-work-host-base";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { createExternalMcpDirectory } from "./connectors/outbound-mcp.js";

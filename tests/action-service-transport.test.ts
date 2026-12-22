@@ -12,7 +12,7 @@ import { inspectApiConnection, sourceAccountRequests } from "../apps/local-host/
 import { resolveActionAccount } from "../apps/local-host/dist/connectors/action-account.js";
 import { materialOwner } from "../apps/local-host/dist/connectors/action-account.js";
 import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
-import { attachConversationFile, readConversationAttachment } from "../apps/local-host/dist/material-attachments.js";
+import { attachConversationFile, readConversationAttachment } from "@molis-ai/molis-work-service-materials";
 import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";

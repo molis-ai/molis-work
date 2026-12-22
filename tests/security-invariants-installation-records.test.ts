@@ -5,13 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { readOriginalFile, registerOriginalFile, releaseOriginalFile } from "@molis-ai/molis-work-service-materials";
 import {
   DEMO_PROJECT_ID,
   pluginBindingScope,
   projectDeletedHooksFor,
-  readOriginalFile,
-  registerOriginalFile,
-  releaseOriginalFile,
   withConnectorConnections,
 } from "@molis-ai/molis-work-app-local-host";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";

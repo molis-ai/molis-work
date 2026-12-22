@@ -36,6 +36,7 @@
     "@molis-ai/molis-work-host-base": "workspace:*",
     "@molis-ai/molis-work-service-browser": "workspace:*",
     "@molis-ai/molis-work-service-computer": "workspace:*",
+    "@molis-ai/molis-work-service-materials": "workspace:*",
     "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz",
     "@larksuiteoapi/lark-mcp": "0.5.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -79,10 +80,6 @@
     "@molis-ai/molis-work-sync-journal": "workspace:*",
     "@molis-ai/molis-work-ui-host": "workspace:*",
     "esbuild": "^0.28.2",
-    "fflate": "0.8.3",
-    "mammoth": "1.11.0",
-    "officeparser": "8.1.1",
-    "pdfjs-dist": "6.3.289",
     "typescript": "^5.8.0",
     "ws": "^8.23.1"
   },

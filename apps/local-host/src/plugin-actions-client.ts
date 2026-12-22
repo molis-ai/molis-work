@@ -8,7 +8,7 @@ import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/age
 import { assertCapturedPluginActionCurrent, assertPluginRoutePermissions, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, insideOpenPluginCall, markPluginActionChecked, pluginHoldsNow, pluginInvocationReadOnly, withPluginPermissionChecks } from "@molis-ai/molis-work-plugin-runtime";
 import { type EntryMessage, entryUserAction } from "./entry-user-action.js";
 import { type HostActionClient, matchingActions, resolveForCall } from "./local-host-project-line.js";
-import { routedMaterialLinks } from "./material-origins.js";
+import { routedMaterialLinks } from "./material-entry.js";
 import { declaresActionDelegation, pluginActionDirectory } from "./plugin-action-delegation.js";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { activeLocale, captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";

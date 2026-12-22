@@ -18,7 +18,7 @@ import { withConnectorConnections, withConnectorRequest } from "./connectors/sto
 import { hostErrors, readErrorWord } from "@molis-ai/molis-work-host-base";
 import { catalogLabel } from "./integration-declarations.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
-import { extractHomeMaterial, extractMaterial, isMaterialFailure, readMaterialHtml, runMaterialWorker } from "./material-extraction.js";
+import { extractHomeMaterial, extractMaterial, isMaterialFailure, readMaterialHtml, runMaterialWorker } from "@molis-ai/molis-work-service-materials";
 import { resolveConfiguredHome } from "./product-home.js";
 
 /** The import waits for the text (user 2026-10-19: during import, with a time limit); past it the original is kept without text. */

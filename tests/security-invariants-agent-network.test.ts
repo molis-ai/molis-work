@@ -166,9 +166,11 @@ test("an approval given before the switch does not send an MCP call after it", a
     assertNetwork() { if (!open) throw new ActionError("agent.review_not_permitted", "Network is off", { text_key: "workbench.agent-network.error.off" }); } } }) } as never);
   const call = { method: "tools/call", tool: { name: "search", arguments: {} } } as never;
   const sending = await guard.authorizeRequest(call);
-  sending!.assertCurrent();
+  assert.ok(sending?.assertCurrent, "the request carries a last check of its own");
+  const lastCheck = sending.assertCurrent.bind(sending);
+  lastCheck();
   open = false;
-  assert.throws(() => sending!.assertCurrent(), { code: "EFFECT_NOT_AUTHORIZED" }, "refused at the last check before it is sent");
+  assert.throws(() => lastCheck(), { code: "EFFECT_NOT_AUTHORIZED" }, "refused at the last check before it is sent");
   await assert.rejects(async () => guard.authorizeRequest(call), { code: "EFFECT_NOT_AUTHORIZED" });
   await assert.rejects(async () => guard.authorizeRequest({ method: "resources/read" } as never), { code: "EFFECT_NOT_AUTHORIZED" });
   await guard.authorizeRequest({ method: "ping" } as never);

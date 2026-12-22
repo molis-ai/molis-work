@@ -2,6 +2,7 @@ import path from "node:path";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { clipLabel, isConcealedClipboard, isHttpUrl, type ShelfClipboardOptions } from "./action-schema.js";
 import { publicItem, readLocalShelfCatalog, requireItem, saveCatalog, type CatalogAccess } from "./catalog.js";
@@ -99,7 +100,7 @@ export async function admitFileCopy(access: CatalogAccess, materials: ShelfMater
   let preview: string | undefined;
   if (!sensitive && classify(input.filename, input.mime ?? "") === "pdf" && materials.extract) {
     try {
-      const extracted = await materials.extract({ file_name: "preview.pdf", bytes: raw },
+      const extracted = await materials.extract({ file_name: "preview.pdf", blob: blobFromBytes(raw) },
         { signal: control?.signal, pdfMode: "text", limits: { maxBytes: SHELF_FOLDER_MAX_BYTES, maxCharacters: 20_000 } });
       preview = extracted.text ? extractionText(extracted) : undefined;
     } catch { control?.signal?.throwIfAborted(); /* A preview failure does not reject the person's original copy. */ }

@@ -1,0 +1,124 @@
+// A table's rows are records of their own: read a page at a time, saved a cell at a time, added up in code, and synced whole.
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { DATASET_DATABASE, DatasetStore } from "@molis-ai/molis-work-plugin-dataset";
+import type { AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-replication";
+import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
+import { openDatasetStore } from "./fixtures/plugin-sync-stores.js";
+
+function openStore(t: TestContext) {
+  const db = openTestSqlite(":memory:"), writes: string[] = [];
+  t.after(() => { db.close(); });
+  db.exec(DATASET_DATABASE.schema);
+  const store = new DatasetStore({
+    get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
+    all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
+    run: (sql, params = []) => { const result = db.prepare(sql).run(...params); writes.push(`${/dataset_rows/u.test(sql) ? "rows" : "table"}:${result.changes}`); return result; },
+  }, "project", run => db.transaction(run).immediate());
+  const table = store.importCsv(store.create({ title: "报名表" }).id, "姓名,场次,人数\n小组,夜场,6\n周宁,黄昏,2\n林夏,夜场,\n陈默,,0\n高远,夜场,0.1\n田心,黄昏,0.2");
+  const [name, show, people] = table.columns.map(column => column.id) as [string, string, string];
+  return { store, table, name, show, people, writes, id: table.id };
+}
+
+test("rows are read a page at a time in table order, forward, back and from the end, and a filter pages through its matches", t => {
+  const { store, id, name } = openStore(t);
+  const names = (page: { items: readonly { cells: Readonly<Record<string, string>> }[] }) => page.items.map(row => row.cells[name]);
+  const first = store.rowPage(id, { page_size: 2 }), second = store.rowPage(id, { page_size: 2, cursor: first.next_cursor }), last = store.rowPage(id, { page_size: 4, last: true });
+  assert.deepEqual([names(first), first.start, first.row_count, first.previous_cursor], [["小组", "周宁"], 0, 6, null]);
+  assert.deepEqual([names(second), second.start, second.previous_cursor], [["林夏", "陈默"], 2, null], "the page before the second one is the first");
+  assert.deepEqual([names(last), last.start, last.next_cursor], [["高远", "田心"], 4, null]);
+  assert.deepEqual(store.rowPage(id, { page_size: 4, cursor: last.cursor }), { ...last, cursor: second.next_cursor }, "a page says how to ask for it again");
+  const third = store.rowPage(id, { page_size: 2, cursor: second.next_cursor });
+  assert.deepEqual(store.rowPage(id, { page_size: 2, cursor: third.previous_cursor }), second);
+  const found = store.rowPage(id, { page_size: 2, query: " 夜场 " });
+  assert.deepEqual([names(found), found.row_count, found.dataset.row_count], [["小组", "林夏"], 3, 6]);
+  assert.deepEqual(names(store.rowPage(id, { page_size: 2, query: "夜场", cursor: found.next_cursor })), ["高远"]);
+  store.append(id, { rows: [{ cells: { 姓名: "MIRA é" } }] });
+  assert.deepEqual(names(store.rowPage(id, { query: "mira É" })), ["MIRA é"]);
+  assert.throws(() => store.rowPage(id, { cursor: "bad" }), { code: "dataset.invalid", text_key: "common.error.invalid" });
+});
+
+test("number columns add up exactly over the whole table and by group; an empty cell is not a zero", t => {
+  const { store, id, show, people, name } = openStore(t);
+  const { totals, groups, row_count } = store.summary(id, { group_by: show });
+  assert.equal(row_count, 6);
+  assert.deepEqual(totals, [{ column_id: people, count: 5, sum: "8.3" }]);
+  assert.deepEqual(groups!.items, [
+    { value: "夜场", row_count: 3, totals: [{ column_id: people, count: 2, sum: "6.1" }] },
+    { value: "黄昏", row_count: 2, totals: [{ column_id: people, count: 2, sum: "2.2" }] },
+    { value: "", row_count: 1, totals: [{ column_id: people, count: 1, sum: "0" }] },
+  ]);
+  const one = store.summary(id, { group_by: name, page_size: 4 }).groups!;
+  assert.deepEqual([one.items.length, store.summary(id, { group_by: name, page_size: 4, cursor: one.next_cursor }).groups!.items.map(group => group.value)], [4, ["高远", "田心"]]);
+  assert.throws(() => store.summary(id, { group_by: "missing" }), { code: "dataset.invalid", text_key: "dataset.error.no-column" });
+  // Digits a floating-point number would lose, an exponent, a sign, and words in a number column.
+  const wide = store.importCsv(store.create({}).id, "n\n1");
+  const n = wide.columns[0]!.id;
+  store.append(wide.id, { rows: ["9007199254740993", "-0.5", "1e2", "说不准"].map(value => ({ cells: { [n]: value } })) });
+  assert.deepEqual(store.summary(wide.id, {}).totals, [{ column_id: n, count: 4, sum: "9007199254741093.5" }]);
+});
+
+test("a save writes only the rows it names and keeps what another writer put in the others (decision 70)", t => {
+  const { store, table, id, name, people, writes } = openStore(t);
+  const [group, zhou, lin] = table.rows.map(row => row.id) as [string, string, string];
+  // Another writer, after this page read: 小组's count, 周宁's name, a new row.
+  store.edit(id, { read_version: table.version, rows: [{ id: group, cells: { [people]: "60" } }, { id: zhou, cells: { [name]: "周 宁" } }, { id: "other", cells: { [name]: "佐藤" } }] });
+  writes.length = 0;
+  const saved = store.edit(id, { read_version: table.version, edited_cells: [{ row_id: group, column_id: name }, { row_id: zhou, column_id: people }, { row_id: zhou, column_id: name }],
+    rows: [{ id: group, cells: { [name]: "青禾小组", [people]: "6" } }, { id: zhou, cells: { [name]: "周宁宁", [people]: "8" } }, { id: "mine", cells: { [name]: "Mira" } }], removed_rows: [lin] });
+  assert.deepEqual(writes, ["table:1", "rows:1", "rows:3"], "one table record, one removal and three rows");
+  assert.deepEqual(saved.rows.map(row => [row.id, row.cells[name], row.cells[people]]), [[group, "青禾小组", "60"], [zhou, "周宁宁", "8"], ["mine", "Mira", ""]]);
+  assert.deepEqual(store.get(id).rows.map(row => row.cells[name]), ["青禾小组", "周宁宁", "陈默", "高远", "田心", "佐藤", "Mira"]);
+  // The same save sent again after its answer was lost changes nothing more and adds no second row.
+  const again = store.edit(id, { read_version: table.version, edited_cells: [], rows: [{ id: "mine", cells: { [name]: "Mira" } }] });
+  assert.equal(again.dataset.row_count, 7);
+  // A removed column takes its cells with it.
+  const narrow = store.edit(id, { read_version: again.dataset.version, columns: again.dataset.columns.filter(column => column.id !== people) });
+  store.edit(id, { read_version: narrow.dataset.version, columns: again.dataset.columns });
+  assert.ok(store.get(id).rows.every(row => row.cells[people] === ""));
+  assert.throws(() => store.edit(id, { read_version: 1, rows: [{ id: "x", cells: {} }, { id: "x", cells: {} }] }), { code: "dataset.invalid" });
+});
+
+test("rows are appended by column name, each keyed item once, also after a rollback and a move", t => {
+  const { store, id, name, writes } = openStore(t);
+  writes.length = 0;
+  const added = store.append(id, { rows: [{ key: "answer-1", cells: { 姓名: "何川", 人数: "2" } }, { key: "answer-1", cells: { 姓名: "何川" } }, { cells: { [name]: "无编号" } }] });
+  assert.deepEqual([added.row_ids.length, added.skipped, added.dataset.row_count, writes], [2, 1, 8, ["table:1", "rows:2"]]);
+  const version = added.dataset.version;
+  assert.deepEqual([store.append(id, { rows: [{ key: "answer-1", cells: { 姓名: "何川" } }] }).skipped, store.table(id).version], [1, version], "a repeated delivery leaves the table as it is");
+  const saved = store.saveVersion(id);
+  store.update(id, { rows: [] });
+  store.rollback(id, saved.id);
+  assert.equal(store.append(id, { rows: [{ key: "answer-1", cells: {} }] }).skipped, 1);
+  const { record } = store.exportRecord(id);
+  store.delete(id);
+  store.putRecord(record, "move", id);
+  assert.equal(store.append(id, { rows: [{ key: "answer-1", cells: {} }] }).skipped, 1);
+  assert.throws(() => store.append(id, { rows: [{ cells: { 电话: "1" } }] }), { code: "dataset.invalid", text_key: "dataset.error.no-column" });
+  store.edit(id, { read_version: store.table(id).version, columns: store.table(id).columns.map(column => ({ ...column, name: "同名" })) });
+  assert.throws(() => store.append(id, { rows: [{ cells: { 同名: "1" } }] }), { code: "dataset.invalid", text_key: "dataset.error.same-name-columns" });
+});
+
+test("a table of more than ten thousand rows reaches another device whole, and one edited cell follows", t => {
+  const root = mkdtempSync(join(tmpdir(), "dataset-rows-sync-")), homes = [join(root, "a"), join(root, "b")] as const;
+  const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
+  for (const home of homes) ensureStorageSpace(home, space);
+  const context: AggregateReplicaContext = { spaceId: space.spaceId, authorize() {}, canUploadProject: () => true, project: () => ({ title: "测试项目" }), hasArtifact: () => true };
+  const [a, b] = homes.map(home => openDatasetStore(home, "project")) as [ReturnType<typeof openDatasetStore>, ReturnType<typeof openDatasetStore>];
+  t.after(() => { a.close(); b.close(); rmSync(root, { recursive: true, force: true }); });
+  const from = a.replica(context), to = b.replica(context);
+  let revision = 0;
+  const send = () => { for (let mutation = from.next(); mutation; mutation = from.next()) { const event = { ...mutation, revision: ++revision }; from.receive(event); to.receive(event); } };
+  const table = a.importCsv(a.create({ title: "大表" }).id, "n\n" + Array.from({ length: 10_001 }, (_, i) => i).join("\n"));
+  send();
+  assert.deepEqual([to.conflicts(), b.table(table.id).row_count], [[], 10_001]);
+  const row = table.rows[10_000]!, column = table.columns[0]!.id;
+  a.edit(table.id, { read_version: table.version, rows: [{ id: row.id, cells: { [column]: "改" } }] });
+  send();
+  assert.deepEqual(b.rowPage(table.id, { last: true, page_size: 1 }).items.map(item => item.cells[column]), ["改"]);
+  assert.equal(from.next(), null);
+});

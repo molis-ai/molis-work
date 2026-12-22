@@ -3,8 +3,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { buffer } from "node:stream/consumers";
 import test from "node:test";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { pluginErrors, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { homeStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { codePackageServices, servicesCode, type StartedPackage } from "./fixtures/code-package-services.js";
@@ -20,7 +22,7 @@ import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-file
 // RAC-350 to RAC-359 are this slice's.
 
 type Step = Record<string, unknown> & { op: "mkdir" | "write" | "replace_atomic" | "copy" | "remove" | "set_access" };
-type Request = { method: "stat" | "read" | "list" | "rootPath" | "members" | "leak" | "escape" | "use_escaped"; path?: unknown } | { method: "write"; steps: Step[] };
+type Request = { method: "stat" | "read" | "open" | "hand_over" | "keep_open" | "use_kept" | "hand_over_kept" | "list" | "rootPath" | "members" | "leak" | "escape" | "use_escaped"; path?: unknown } | { method: "write"; steps: Step[] };
 type Outcome = { ok: unknown } | { error: string };
 
 // The plugin's code: one action that does what the test asks with `services.ownerFiles` and answers as data (an error by its code).
@@ -44,6 +46,17 @@ const CODE = servicesCode({ files: `
       case "stat": return { ok: await files.stat(input.path) };
       case "list": return { ok: await files.list(input.path) };
       case "read": { const read = await files.read(input.path); return { ok: read === null ? null : { text: new TextDecoder().decode(read), byte_length: read.byteLength } }; }
+      case "open": {
+        const file = await files.open(input.path);
+        if (file === null) return { ok: null };
+        let text = ""; const decoder = new TextDecoder();
+        for await (const part of file.stream()) text += decoder.decode(part, { stream: true });
+        return { ok: { size: file.info.size, text: text + decoder.decode() } };
+      }
+      case "keep_open": keptFile = await files.open(input.path); return { ok: "kept" };
+      case "use_kept": { for await (const _ of keptFile.stream()); return { ok: "read" }; }
+      case "hand_over_kept": return { ok: await services.probe.receive(keptFile) };
+      case "hand_over": return { ok: await services.probe.receive(await files.open(input.path)) };
       case "rootPath": return { ok: await files.rootPath() };
       case "members": return { ok: Object.keys(files).sort() };
       case "write": return { ok: await files.write(async writer => { for (const step of input.steps) await apply(writer, step); return "written"; }) };
@@ -66,7 +79,7 @@ const CODE = servicesCode({ files: `
     }
     return { error: "unknown method" };
   } catch (error) { return { error: typeof error?.code === "string" ? error.code : String(error?.name ?? error) }; }
-` }, "let escaped;");
+` }, "let escaped, keptFile;");
 
 /** An installation of the probe in a project's platform (the folder is the project's) or the Home Runtime (the folder is the Home's). */
 /** The platforms opened in a Home another platform made (`partition`): closed by the Home's own platform, before it removes the Home. */
@@ -134,7 +147,11 @@ async function rig(t: test.TestContext, options: { name?: string; granted?: stri
     if (context !== startedFor) {
       started?.unload();
       started = await packages.start(CODE, { ownerFiles: context.services?.ownerFiles ?? assert.fail("no owner files service"),
-        probe: { before: async () => { await hooks.before(); } } }, { install_id: install.install_id });
+        probe: { before: async () => { await hooks.before(); },
+          receive: async (file: Partial<BlobSource>) => {
+            if (!file.info || !file.stream) throw new ActionError("probe.no_file", "The plugin handed over nothing the Host issued to this call", { kind: "invalid", text_key: "" });
+            return { size: file.info.size, text: (await buffer(file.stream())).toString("utf8") };
+          } } }, { install_id: install.install_id });
       startedFor = context;
     }
     return started!;
@@ -167,7 +184,7 @@ async function rig(t: test.TestContext, options: { name?: string; granted?: stri
 }
 
 const write = (...steps: Step[]): Request => ({ method: "write", steps });
-const read = (method: "stat" | "read" | "list", path: unknown): Request => ({ method, path });
+const read = (method: "stat" | "read" | "open" | "hand_over" | "keep_open" | "list", path: unknown): Request => ({ method, path });
 
 test("S-64 RAC-350 a code package writes, reads, lists, copies and removes its own declared files, in its installation's folder of the project and nowhere else", { timeout: 60_000 }, async t => {
   const r = await rig(t);
@@ -188,6 +205,14 @@ test("S-64 RAC-350 a code package writes, reads, lists, copies and removes its o
   assert.deepEqual(await r.ok(read("list", "documents")), [{ name: "b.txt", kind: "file" }, { name: "sub", kind: "directory" }]);
   assert.deepEqual(await r.ok(read("read", "catalog.json")), { text: "{\"n\":1}", byte_length: 7 });
   assert.equal(await r.ok(read("read", "documents/none.txt")), null);
+  // A file opened to be read in parts, by the plugin's own code and by the Host the plugin hands it to.
+  assert.deepEqual(await r.ok(read("open", "documents/sub/a.txt")), { size: Buffer.byteLength("中文 a"), text: "中文 a" });
+  assert.deepEqual(await r.ok(read("hand_over", "documents/sub/a.txt")), { size: Buffer.byteLength("中文 a"), text: "中文 a" });
+  assert.equal(await r.ok(read("open", "documents/none.txt")), null);
+  // The handle is the call's that opened it: kept for a later call, it reads nothing there, and the Host takes nothing for it.
+  await r.ok(read("keep_open", "documents/sub/a.txt"));
+  await r.refused("a handle of an ended call", "extension_host.call_refused", { method: "use_kept" });
+  await r.refused("a handle of an ended call handed to the Host", "probe.no_file", { method: "hand_over_kept" });
   await r.ok(write({ op: "remove", path: "documents/sub" }));
   assert.deepEqual(r.tree(), ["catalog.json", "documents/", "documents/b.txt"]);
   // The root is this plugin's in this project: the Home's own plugin folder holds nothing of it.
@@ -199,7 +224,7 @@ test("S-64 RAC-351 the Host's client decides: a query only reads, an action need
   // A query action cannot write, even one that declares the write permission; an action that did not declare a permission cannot use it.
   await r.refused("a query action", "actions.forbidden", steps, { action: r.probe.queryWrite });
   await r.refused("an action without the write permission", "actions.forbidden", steps, { action: r.probe.undeclared });
-  for (const method of ["stat", "read", "list"] as const) {
+  for (const method of ["stat", "read", "open", "list"] as const) {
     await r.refused(`${method} from an action without the read permission`, "actions.forbidden", read(method, "documents"), { action: r.probe.queryWrite });
   }
   assert.deepEqual(r.tree(), []);
@@ -244,7 +269,7 @@ test("S-64 RAC-353 the Host's port refuses a path outside the declared entries, 
     ["documents\\a", INVALID], ["C:/x", INVALID], ["undeclared/x", INVALID], ["catalog.json/child", INVALID], ["catalog.json", UNSAFE], ["documents/link-to-file", UNSAFE],
     ["documents/link-to-dir/outside.txt", UNSAFE], ["documents/hard", UNSAFE], ["documents/pipe", UNSAFE]];
   for (const [path, expected] of reads) {
-    for (const method of ["stat", "read"] as const) await r.refused(`${method} ${path}`, expected, read(method, path));
+    for (const method of ["stat", "read", "open"] as const) await r.refused(`${method} ${path}`, expected, read(method, path));
   }
   await r.refused("list a file entry as a folder", INVALID, read("list", "catalog.json"));
   await r.refused("list outside", INVALID, read("list", ".."));
@@ -264,7 +289,7 @@ test("S-64 RAC-353 the Host's port refuses a path outside the declared entries, 
 
 test("S-64 RAC-354 the plugin's code gets no location: rootPath() is refused, and no answer carries the Home's path", { timeout: 60_000 }, async t => {
   const r = await rig(t);
-  assert.deepEqual(await r.ok({ method: "members" }), ["list", "read", "rootPath", "stat", "write"], "the client is the Host's own, the same for every plugin");
+  assert.deepEqual(await r.ok({ method: "members" }), ["list", "open", "read", "rootPath", "stat", "write"], "the client is the Host's own, the same for every plugin");
   const location = await r.call({ method: "rootPath" });
   assert.deepEqual(location, { error: "actions.unavailable" }, "a code package is not told where its files are");
   await r.ok(write({ op: "write", path: "documents/a.txt", text: "a", mode: "create" }));

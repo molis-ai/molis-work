@@ -1,4 +1,5 @@
 import { defineErrorCodes, type ActionError } from "../platform/action-errors-and-client.js";
+import type { BlobSource } from "../platform/asset-ref.js";
 import type { PluginManifest } from "../platform/plugin-core-specs.js";
 import catalog from "./material-catalog.json" with { type: "json" };
 import { materialFormats, type MaterialDocumentFormat, type MaterialFormat, type MaterialType } from "./material-formats.js";
@@ -9,8 +10,13 @@ export { CONVERSATION_ATTACHMENT_LIMITS } from "./conversation-attachments.js";
 
 export { CONVERSATION_ATTACHMENT_IMAGE_TYPES, type ConversationAttachment, type ConversationAttachmentContent, type ConversationAttachmentImageType, type MaterialCoverageStatus };
 
-/** Host extraction consumes already-authorized bytes, never an arbitrary filesystem path. */
-export interface MaterialSource { file_name: string; bytes: Uint8Array }
+/**
+ * One file for the Host's extraction: its name, whose suffix decides the reader, and a handle to bytes the caller may already read, never a
+ * filesystem path. The Host streams the handle and stops at the size limit, whatever size the handle states.
+ */
+export interface MaterialSource { readonly file_name: string; readonly blob: BlobSource }
+/** A file whose bytes are already in memory, as a decoded upload is. */
+export interface MaterialBytes { file_name: string; bytes: Uint8Array }
 export interface MaterialLine { text: string; confidence: number | null }
 export interface MaterialPage { number: number; text: string; method: string; confidence: number | null; lines?: MaterialLine[] }
 export interface MaterialExtraction {
@@ -97,7 +103,7 @@ export interface MaterialDocument {
 }
 export interface MaterialDocumentBatch { documents: MaterialDocument[]; warnings: string[] }
 export interface MaterialDocumentOptions { signal?: AbortSignal; timeoutMs?: number }
-export type MaterialDocumentReader = (sources: readonly MaterialSource[], options?: MaterialDocumentOptions) => Promise<MaterialDocumentBatch>;
+export type MaterialDocumentReader = (sources: readonly MaterialBytes[], options?: MaterialDocumentOptions) => Promise<MaterialDocumentBatch>;
 
 /** The readable content and provenance of a fetched source; business conversions remain with the plugin. */
 export interface MaterialSourceContent {

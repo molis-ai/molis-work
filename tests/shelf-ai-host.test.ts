@@ -375,7 +375,8 @@ test("a folder run reads each file a fixed number of times, however many files i
     try {
       const files = openTestShelfFiles(home);
       let reads = 0;
-      const counted = Object.freeze({ ...files, read: (relative: string) => { reads += 1; return files.read(relative); } });
+      const counted = Object.freeze({ ...files, read: (relative: string) => { reads += 1; return files.read(relative); },
+        open: (relative: string) => { reads += 1; return files.open(relative); } });
       const store = openShelfService(counted.rootPath(), counted, materials, shelfAiPorts(fixtureModel({ requests: [] }, () => ({ text: "# 摘要\n\nfacts." })), materials));
       const folder = await store.admitFolder({ name: "many", entries: Array.from({ length: count }, (_, index) => ({ relative: `note-${index}.md`, bytes: Buffer.from(`fact ${index}`) })) });
       reads = 0;

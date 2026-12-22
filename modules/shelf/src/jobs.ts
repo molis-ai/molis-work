@@ -22,7 +22,7 @@ import {
   appendEvent, assertOriginsUntouched, beforeShelfEffect, contentHash, copyTree, freezeReadOnly,
   newId, now, removeShelfTree, safeShelfChild, sha256,
 } from "./copy-tree.js";
-import { isShelfFailure, readShelfCopy, shelfErrors, type ShelfFailure } from "./errors.js";
+import { isShelfFailure, openShelfCopy, readShelfCopy, shelfErrors, type ShelfFailure } from "./errors.js";
 import { extractionNote, extractionText, markdownFromExtract, ocrMarkdown, resultNameForExtract } from "./extract.js";
 import { diskName, previewFor, resultKind, resultMime, uniqueName } from "./item-names.js";
 import { normalizeShelfSettings, shortcutOutputName } from "./settings.js";
@@ -155,7 +155,7 @@ async function extractLocally(run: RunContext): Promise<string> {
   const parts: string[] = [];
   for (const [index, item] of plan.items.entries()) {
     const sourceName = item.kind === "pdf" ? "source.pdf" : path.extname(item.name) ? item.name : `source.${item.mime.slice("image/".length)}`;
-    const extracted = await materials.extract!({ file_name: sourceName, bytes: readShelfCopy(access.files, `${staged.inputRoot}/${staged.workNames[index]}`) },
+    const extracted = await materials.extract!({ file_name: sourceName, blob: openShelfCopy(access.files, `${staged.inputRoot}/${staged.workNames[index]}`) },
       { signal: lifetime.signal, pdfMode: "text", ...(item.kind === "image" && plan.optionId && plan.optionId !== "auto" ? { ocrLanguages: [plan.optionId] } : {}),
         limits: { maxBytes: 32 * 1024 * 1024 } });
     await beforeEffect();

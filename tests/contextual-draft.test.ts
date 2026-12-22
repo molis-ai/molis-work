@@ -356,8 +356,11 @@ test("119-2: one passage becomes several: the model lists them, and without one 
   const at = target({ material_field: "notes", needs: NEEDS }), text = "领工作牌\n两位同事去东门";
   const reading = (title: string) => ({ input: { title, sources: [{ kind: "pages_document" }], request_id: "r" } });
   const parts = text.split("\n").map(line => ({ material: material({ text: line }), prepared: reading(line) }));
+  const several = fake(() => ({ items: [{ title: "领工作牌和手电筒", notes: "模型自己加的备注" }, { title: "去东门", due_date: "2026-10-16" }, {}] }));
   const listed = await draftSeveral({ target: at, material: material({ text }), request_id: "r", prepared: reading(text) }, parts,
-    ports(fake(() => ({ items: [{ title: "领工作牌和手电筒" }, { title: "去东门", due_date: "2026-10-16" }, {}] })).generate), live);
+    ports(several.generate), live);
+  const shape = JSON.parse(JSON.stringify(several.calls[0]!.options.structured)) as { schema: { properties: { items: { items: { properties: object } } } } };
+  assert.deepEqual(Object.keys(shape.schema.properties.items.items.properties), ["title", "due_date"], "the model is asked only for what the page shows of each");
   assert.deepEqual(listed.map(item => item.input), [{ title: "领工作牌和手电筒", sources: [{ kind: "pages_document" }], request_id: "r:1" },
     { title: "去东门", due_date: "2026-10-16", sources: [{ kind: "pages_document" }], request_id: "r:2" }], "each keeps the source and its own request, and an empty one is left out");
   const plain = await draftSeveral({ target: at, material: material({ text }), request_id: "r" }, parts, ports(), live);

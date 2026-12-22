@@ -227,7 +227,7 @@ export const CONTEXTUAL_RULES = [PASSAGE, PASSAGES, WORD, UNSURE_OPTION, ...Obje
 
 export function judgmentFraming(focus?: SurfaceFocus) {
   const opening = (focus?.targets.length ?? 1) > 1 ? PASSAGES : PASSAGE;
-  const hint = focus && (focus.granularity === "word" ? WORD : HINTS[focus.activity]);
+  const hint = focus && (focus.granularity === "word" && !severalWords(focus) ? WORD : HINTS[focus.activity]);
   return { opening, hint, forms: FORMS };
 }
 
@@ -290,6 +290,14 @@ export function readContextualJudgment(body: unknown, candidates: readonly Conte
 }
 
 const PASSAGE_GRANULARITIES: ReadonlySet<string> = new Set(["range", "block", "blocks"]);
+/** Scripts written without spaces: only there can one unbroken run hold several words. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+const WORDS = new Intl.Segmenter(undefined, { granularity: "word" });
+/** An unbroken run of three dictionary words or more may be a long name or a short sentence with no punctuation, and its shape does not tell which. Two are most often a compound. */
+export function severalWords(focus: SurfaceFocus): boolean {
+  const text = focus.targets[0]?.text ?? "";
+  return UNSPACED.test(text) && [...WORDS.segment(text)].filter(part => part.isWordLike).length > 2;
+}
 
 export interface PlanInput {
   readonly focus: SurfaceFocus;
@@ -308,11 +316,12 @@ export function planContextualLayout(input: PlanInput): ContextualLayoutPlan {
   const wholes = input.candidates.filter(candidate => candidate.available && candidate.scope === "object");
   const judged = input.judgment && Object.keys(input.judgment.next).length ? input.judgment : null;
   const everything = input.candidates.filter(candidate => candidate.available && candidate.scope !== "object");
-  const passage = PASSAGE_GRANULARITIES.has(input.focus.granularity);
+  const passage = PASSAGE_GRANULARITIES.has(input.focus.granularity), placed = passage || (input.focus.granularity === "word" && severalWords(input.focus));
   // Rules alone give no slot to a destination that always needs a card (a proposal): the judgment may name it, or for a passage the person asks from 更多.
-  // For a passage they also leave out the entry of the plugin the passage is in when another plugin has one: that one is already a click away there.
-  const away = !judged && passage && everything.some(candidate => candidate.origin === "intake" && !candidate.own && !candidate.always_card);
-  const available = judged ? everything : everything.filter(candidate => !candidate.always_card && !(away && candidate.own));
+  // For what is put somewhere they also leave out the entry of the plugin the passage is in when another plugin has one: that one is already a click away there.
+  const away = placed && everything.some(candidate => candidate.origin === "intake" && !candidate.own && !candidate.always_card);
+  const offered = (candidate: ContextualCandidate) => !candidate.always_card && !(away && candidate.own);
+  const available = judged ? everything : everything.filter(offered);
   const held = judged ? [] : everything.filter(candidate => candidate.always_card).map(candidate => candidate.key);
   const rules = ruleScores(available, input.focus);
   const dismissed = new Set(input.dismissed ?? []);
@@ -322,17 +331,22 @@ export function planContextualLayout(input: PlanInput): ContextualLayoutPlan {
 
   const byKey = new Map(everything.map(candidate => [candidate.key, candidate]));
   const primary = ranked.slice(0, 3);
-  // Without a judgment the rules recommend one destination for a passage, in the last slot and never emphasised (quick-create
-  // §6.1): a destination is not under “更多”, so without it nothing could be put anywhere. A word or whole objects keep their slots.
-  const destination = judged || !passage || primary.some(key => isDestination(byKey.get(key)!)) ? undefined : ranked.find(key => isDestination(byKey.get(key)!));
+  const goes = (key: string) => isDestination(byKey.get(key)!);
+  // One destination is always there for a passage, in the last slot and emphasised only when the judgment picks it (quick-create
+  // §6.1): a destination is not under “更多”, so without it nothing could be put anywhere. One word or whole objects keep their slots.
+  const destination = !placed || primary.some(goes) ? undefined : ranked.find(key => goes(key) && offered(byKey.get(key)!));
   if (destination) primary.splice(Math.min(primary.length, 2), primary.length >= 3 ? 1 : 0, destination);
   const pinned = new Set(input.pinned ?? []);
   // Slots are kept only within one context: a new selection is a new row, and nothing there is under the pointer.
   const shown = input.previous?.context_id === input.focus.context_id ? input.previous.primary.slice(0, 3) : [];
   const staying = new Set(shown.filter(key => order.has(key) && (judged || pinned.has(key))));
   // A judgment may take seconds, and by then the person is reading the row (119-1): nothing on it moves. What the judgment picked is
-  // emphasised where it stands; when the rules had left it out, it takes the last slot that is not under the pointer.
-  if (judged && shown.length === 3 && !staying.has(ranked[0]!)) staying.delete(shown.filter(key => !pinned.has(key)).at(-1)!);
+  // emphasised where it stands; when the rules had left it out, it takes the last slot that is not under the pointer. An action does not
+  // take the destination's slot, and another destination takes that one.
+  if (judged && shown.length === 3 && !staying.has(ranked[0]!)) {
+    const free = shown.filter(key => !pinned.has(key)), alike = free.filter(key => byKey.has(key) && goes(key) === goes(ranked[0]!));
+    staying.delete((alike.at(-1) ?? free.at(-1))!);
+  }
   shown.forEach((key, index) => {
     if (!staying.has(key)) return;
     const at = primary.indexOf(key);
@@ -366,7 +380,8 @@ export function planContextualLayout(input: PlanInput): ContextualLayoutPlan {
     const keys = ranked.filter(key => byKey.get(key)!.intent === topIntent).slice(0, 3);
     assistant = { form: judged.surface, intent: topIntent, keys: keys.length ? keys : [lead.key] };
   }
-  const listed = input.candidates.filter(candidate => !isDestination(candidate) || primary.includes(candidate.key) || (passage && candidate.always_card));
+  // The row before this one may still be on screen (the pointer rests on it): what it holds can be chosen until it goes.
+  const listed = input.candidates.filter(candidate => !isDestination(candidate) || primary.includes(candidate.key) || shown.includes(candidate.key) || (passage && candidate.always_card));
   return { context_id: input.focus.context_id, basis: judged ? "judgment" : "rules", primary, emphasis, more, assistant, candidates: listed };
 }
 

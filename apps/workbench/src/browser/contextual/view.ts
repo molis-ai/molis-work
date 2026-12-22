@@ -180,7 +180,7 @@ function hash(text: string) {
 // Granularity of one unbroken selection. Keep the entire passage for the material, regardless of shape.
 function isWord(text: string) {
   const t = text.trim();
-  return Boolean(t) && !/\s/.test(t) && (/[㐀-鿿]/.test(t) ? t.length <= 8 : t.length <= 32);
+  return Boolean(t) && !/[\s，、；：。！？]/.test(t) && (/[㐀-鿿]/.test(t) ? t.length <= 8 : t.length <= 32);
 }
 
 function roleOf(el: Element): SurfaceFocusTarget["role"] {

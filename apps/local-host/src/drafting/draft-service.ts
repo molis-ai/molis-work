@@ -331,7 +331,10 @@ export async function draftIntake(input: DraftInput, ports: DraftPorts, signal: 
  * wants their words as they are, each `part` (a selected block, a line) becomes one, prepared by the provider where it can be.
  */
 export async function draftSeveral(input: DraftInput, parts: readonly Pick<DraftInput, "material" | "prepared">[], ports: DraftPorts, signal: AbortSignal): Promise<DraftOutcome[]> {
-  const { target } = input, fields = fillableFields(target.input_schema);
+  const { target } = input, every = fillableFields(target.input_schema);
+  // The model fills only what the page shows of each one (what the entry requires and declares it needs): nothing is written unseen.
+  const seen = [...requiredFields(target.input_schema), ...(target.needs ?? []).map(need => need.field)];
+  const fields = every.names.some(name => seen.includes(name)) ? only(every, seen) : every;
   const named = (index: number) => ({ ...input, request_id: `${input.request_id}:${index + 1}`, prepared: unnamed(input.prepared) });
   const required = requiredFields(target.input_schema).filter(name => fields.names.includes(name));
   const request = { type: "object", required: ["items"], properties: { items: { type: "array",
@@ -342,7 +345,7 @@ export async function draftSeveral(input: DraftInput, parts: readonly Pick<Draft
     const model = "model" in asked ? asked.model : undefined;
     return items.flatMap(item => { const filled = returnedFields(item, fields); return Object.keys(filled.values).length ? [filled] : []; }).map((filled, index) => {
       // What belongs to the whole passage (its source) stays on each; the words are the model's own for that one thing.
-      const base = Object.fromEntries(Object.entries(baseInput(named(index))).filter(([name]) => !fields.names.includes(name)));
+      const base = Object.fromEntries(Object.entries(baseInput(named(index))).filter(([name]) => !every.names.includes(name)));
       return finish({ ...named(index), prepared: undefined }, fields, base, { ...filled, notes: asked.notes, ...(model ? { model } : {}) });
     });
   }

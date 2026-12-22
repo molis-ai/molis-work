@@ -70,6 +70,7 @@ const focus = (over: Partial<SurfaceFocus> = {}): SurfaceFocus => ({
   context_id: "ctx-1", plugin_id: PAGES_PLUGIN_ID, activity: "selecting", granularity: "range", object: { kind: "doc", id: "d1", version: 3, title: "计划" },
   targets: [{ kind: "text_range", role: "paragraph", text: "我们认为主因是上手困难。" }], ...over,
 });
+const ONE_WORD: SurfaceFocus["targets"] = [{ kind: "text_range", role: "paragraph", text: "主因" }];
 const keyOf = (candidates: readonly ContextualCandidate[], offer: string) => candidates.find(item => item.offer_id === offer)!.key;
 
 // ---- contract ----------------------------------------------------------------------------------------------------
@@ -465,7 +466,7 @@ const nextOf = (questions: Record<string, unknown>) => (questions.next as { inst
 test("judgment keeps selected offers and assistant choices, with one activity hint chosen from structured state", () => {
   const candidates = fragmentCandidates(directory(), focus());
   const seen = new Set<string>();
-  for (const at of [focus(), focus({ granularity: "word" }), focus({ activity: "editing" }), focus({ activity: "completed" }),
+  for (const at of [focus(), focus({ granularity: "word", targets: ONE_WORD }), focus({ activity: "editing" }), focus({ activity: "completed" }),
     focus({ activity: "comparing", granularity: "objects", targets: [...focus().targets, ...focus().targets] })]) {
     const { next, surface } = judgmentQuestions(candidates, at, shippedQuestions) as Record<string, { type: string; instructions: string; criteria: Record<string, string> }>;
     assert.ok(next!.instructions.includes(shippedQuestions.next));
@@ -482,11 +483,11 @@ test("Decision 91: the model receives the person's prompt verbatim in each local
   const candidates = fragmentCandidates(directory(), focus());
   const text = "Compare the passage.\r\n \t\r\n\n  この違いを考えてください。";
   const edited: JudgmentWording = { next: `  ${text}  `, surface: "助手要不要出面？不确定就选 none。" };
-  const questions = judgmentQuestions(candidates, focus({ granularity: "word" }), edited) as { next: { criteria: Record<string, string> }; surface: { instructions: string; criteria: Record<string, string> } };
+  const questions = judgmentQuestions(candidates, focus({ granularity: "word", targets: ONE_WORD }), edited) as { next: { criteria: Record<string, string> }; surface: { instructions: string; criteria: Record<string, string> } };
   assert.equal(questions.surface.instructions, edited.surface);
   assert.deepEqual(Object.keys(questions.next.criteria).sort(), candidates.map(item => item.key).sort());
   assert.deepEqual(Object.keys(questions.surface.criteria), ["none", "suggest", "options", "preview", "compare"]);
-  const at = focus({ granularity: "word" });
+  const at = focus({ granularity: "word", targets: ONE_WORD });
   const original = judgmentQuestions(candidates, at, shippedQuestions) as typeof questions;
   assert.deepEqual(questions.surface.criteria, original.surface.criteria);
   assert.equal(nextOf(questions), nextOf(original).replace(shippedQuestions.next, text));
@@ -562,7 +563,7 @@ test("project lookup keeps the editor selection intact for names and identifiers
   const spaces = editor(s.node("doc", null, [p("     ")]));
   select(spaces, 1, 6);
   assert.equal(readPagesFocus(spaces.state), null);
-  for (const text of ["我们认为主因是上手困难。", "two words"]) {
+  for (const text of ["我们认为主因是上手困难。", "周四前给王总回电话，带上新的预算表", "two words"]) {
     const view = editor(s.node("doc", null, [p(text)]));
     select(view, 1, 1 + text.length);
     assert.deepEqual(offers(view), []);

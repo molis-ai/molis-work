@@ -2,7 +2,7 @@ import { PAGE_REQUEST_PROPERTIES, compareTupleKeys, finishMappedPage, pageOutput
 import type { PartitionPluginDatabaseDeclaration, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { workflowsErrors } from "./errors.js";
-import { newRun, nextUpdatedAt, OPEN_RUN_STATES, stoppedRun, type RunState, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
+import { mergedRun, newRun, nextUpdatedAt, OPEN_RUN_STATES, stoppedRun, type RunState, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
 import { parseSteps, type WorkflowStep } from "./steps.js";
 
 /** The workflow store's one current schema (repository-anti-corruption §4.1). */
@@ -149,7 +149,7 @@ export class WorkflowsStore {
     return { ...rest, state: state as RunState, definition: JSON.parse(definition_json) as WorkflowStep[], steps: JSON.parse(steps_json) as RunStep[] };
   }
 
-  startRun(workflow: Workflow): WorkflowRun {
+  beginRun(workflow: Workflow): WorkflowRun {
     const run = newRun(workflow, crypto.randomUUID(), new Date().toISOString());
     this.db.run("INSERT INTO workflow_runs (run_id, workflow_id, title, state, definition_json, steps_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       [run.run_id, run.workflow_id, run.title, run.state, JSON.stringify(run.definition), JSON.stringify(run.steps), run.created_at, run.updated_at]);
@@ -164,6 +164,13 @@ export class WorkflowsStore {
       [next.state, JSON.stringify(next.steps), updated_at, next.run_id, previous.updated_at]);
     if (Number(changes) !== 1) throw workflowsErrors.conflict("Workflow run changed before save", { key: "workflows.error.run-changed" });
     return { ...next, updated_at };
+  }
+
+  /** Saves `next`, computed from `previous`, over the run as it is now; refused when the run was stopped or this very step changed meanwhile. */
+  mergeRun(previous: WorkflowRun, next: WorkflowRun): WorkflowRun {
+    const stored = this.run(previous.run_id), merged = stored.updated_at === previous.updated_at ? next : mergedRun(previous, next, stored);
+    if (!merged) throw workflowsErrors.conflict("Workflow run changed before save", { key: "workflows.error.run-changed" });
+    return this.saveRun(stored, merged);
   }
 
   stopRun(runId: string): WorkflowRun {

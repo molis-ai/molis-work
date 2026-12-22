@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bindActionHandler, defineSearchEntriesAction, type ActionCallContext, type ActionDefinition, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, defineSearchEntriesAction, type ActionCallContext, type ActionDefinition, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { assistantHandedActions, type AssistantHandedRunInput, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { withTrustedDecision } from "@molis-ai/molis-work-kernel";
@@ -19,7 +19,7 @@ const define = <I, O>(id: string, effect: "query" | "local_write" | "external_se
   { title, description: title, scope: "project", audiences: ["user", "agent", "workflow"], permissions: [], subject_kinds: ["row"], scheduling: "concurrent", input_schema: input_schema as never, output_schema: output_schema as never }) as ActionDefinition<I, O>;
 
 /** Two plugins Workflows has never heard of: a table that can be read, and a letter box that sends. */
-function world(options: { complete?: WorkflowsActionPorts["complete"]; send?: (letter: { to: string; subject: string; text: string }) => void } = {}) {
+function world(options: { complete?: WorkflowsActionPorts["complete"]; send?: (letter: { to: string; subject: string; text: string }) => void | Promise<void> } = {}) {
   const store = memoryWorkflowsStore(), sent: { to: string; subject: string; text: string }[] = [], filed: string[] = [];
   let rows = [{ name: "安", email: "an@example.com", seats: 2 }, { name: "Bo", email: "bo@example.com", seats: 1 }];
   const { service, settled } = workflowsTestService(store, PROJECT, () => person, { textModel: { available: true }, complete: options.complete
@@ -30,8 +30,9 @@ function world(options: { complete?: WorkflowsActionPorts["complete"]; send?: (l
   service.registerProvider({ provider: { provider_id: TABLE, plugin_id: TABLE, title: "报名表", kind: "plugin", project_id: PROJECT }, definitions: [query, file], handlers: [
     bindActionHandler(query, async () => ({ rows, left: 12 })), bindActionHandler(file, async input => { filed.push(input.title); return { row: { id: `row-${filed.length}` } }; })] });
   const send = define<{ to: string; subject: string; text: string }, { id: string }>("letters.send", "external_send", "发一封信", object({ to: text, subject: text, text }), object({ id: text }));
-  service.registerProvider({ provider: { provider_id: POST, plugin_id: POST, title: "信箱", kind: "plugin", project_id: PROJECT }, definitions: [send], handlers: [
-    bindActionHandler(send, async input => { options.send?.(input); sent.push(input); return { id: `letter-${sent.length}` }; })] });
+  const post = (definition: typeof send) => service.registerProvider({ provider: { provider_id: POST, plugin_id: POST, title: "信箱", kind: "plugin", project_id: PROJECT }, definitions: [definition], handlers: [
+    bindActionHandler(definition, async input => { await options.send?.(input); sent.push(input); return { id: `letter-${sent.length}` }; })] });
+  let withdraw = post(send);
   const call = <I, O>(action: ActionDefinition<I, O>, input: I, caller = person) => service.invoke(caller, action, input) as Promise<O>;
   /** What the platform does once the person has pressed Send on what they read (`decideProjectReview`): the one input they saw, once. */
   const press = (input: InferActionInput<(typeof w.send)["action"]["input_schema"] & never> | Record<string, unknown>) => {
@@ -39,7 +40,7 @@ function world(options: { complete?: WorkflowsActionPorts["complete"]; send?: (l
     return withTrustedDecision({ actor_id: "person", project_id: PROJECT, entry, action: { capability_id: w.send.capability_id, provider_id: "738c293f-f4f6-4752-9526-2580d65c2ae4" }, input,
       attachExecution: () => undefined, assertCurrent: () => undefined, beforeEffect: async () => undefined } as never, () => service.invoke(caller as never, w.send, input)) as Promise<RunView>;
   };
-  return { store, service, settled, call, press, sent, filed, setRows: (next: typeof rows) => { rows = next; } };
+  return { store, service, settled, call, press, sent, filed, turnSendInto: (effect: "destructive") => { withdraw(); withdraw = post({ ...send, action: { ...send.action, effect } }); }, setRows: (next: typeof rows) => { rows = next; } };
 }
 
 const QUERY = "step-query", WRITE = "step-write", SEND = "step-send1", JUDGE = "step-judge";
@@ -111,7 +112,7 @@ test("a run cut off while a step was changing something is to be checked, and on
   const s = world();
   const add = { step_id: "step-file1", type: "ability", title: "加一行", group: "报名表", action: { capability_id: "table.rows.add", provider_id: TABLE }, input: { title: { value: "记一笔" } } };
   const { workflow } = await s.call(w.create, { title: "", steps: [steps[0]!, add] });
-  const cut = (attempted: boolean) => { const run = s.store.startRun(s.store.get(workflow.workflow_id));
+  const cut = (attempted: boolean) => { const run = s.store.beginRun(s.store.get(workflow.workflow_id));
     return s.store.saveRun(run, { ...run, steps: [{ ...run.steps[0]!, state: "done", output: {} }, { ...run.steps[1]!, state: "running", ...(attempted ? { attempted_at: "2026-12-22T00:00:00.000Z" } : {}) }] }).run_id; };
   const unsure = cut(true), early = cut(false);
   assert.equal((await s.call(w.run, { id: unsure })).run.state, "checking");
@@ -241,7 +242,7 @@ test("stopping a run stops the conversation doing its step; work lost from sight
   await s.settled();
   assert.deepEqual([stopped, (await s.call(w.run, { id: run.run_id })).run.state], [["work-1"], "stopped"]);
   // The Home closed while a conversation waited on the person: nothing follows it until they say so.
-  const lost = s.store.startRun(s.store.get(workflow.workflow_id));
+  const lost = s.store.beginRun(s.store.get(workflow.workflow_id));
   s.store.saveRun(lost, { ...lost, state: "waiting", steps: [{ ...lost.steps[0]!, state: "waiting", conversation: "work-1" }] });
   assert.equal((await s.call(w.run, { id: lost.run_id })).run.state, "held");
   Object.assign(works[0]!, { state: "succeeded", reply: "接上了" });
@@ -322,3 +323,77 @@ test("a draft saves unfinished; starting it says which step lacks what", async (
   await assert.rejects(s.call(w.start, { id: workflow.workflow_id }), { code: "workflows.not_ready" });
   assert.equal((await s.call(w.runs, { id: workflow.workflow_id })).total, 0);
 });
+
+test("a step says in this plugin's own words why it stands still, and trying work with tools again after it failed opens a new conversation", async () => {
+  const s = world(), works: string[] = [];
+  s.service.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "助理", kind: "system" }, definitions: Object.values(assistantHandedActions), handlers: [
+    bindActionHandler(assistantHandedActions.run, async () => { works.push("work"); return { work_id: `work-${works.length}` }; }),
+    bindActionHandler(assistantHandedActions.read, async () => works.length === 1 ? { state: "failed" as const, reply: null } : { state: "succeeded" as const, reply: "办好了" }),
+    bindActionHandler(assistantHandedActions.stop, async () => ({ stopped: true as const }))] });
+  const { workflow } = await s.call(w.create, { title: "", steps: [{ step_id: "step-work1", type: "ai", how: "work", instructions: "核对名单", uses: [] }] }), { run } = await s.call(w.start, { id: workflow.workflow_id });
+  await s.settled();
+  const failed = (await s.call(w.run, { id: run.run_id })).run.steps[0]!;
+  assert.deepEqual([failed.state, failed.problem], ["failed", { owner: "738c293f-f4f6-4752-9526-2580d65c2ae4", key: "workflows.work.failed" }]);
+  await s.call(w.answer, { id: run.run_id, step: "step-work1", answer: "again" });
+  await s.settled();
+  assert.deepEqual([(await s.call(w.run, { id: run.run_id })).run.steps[0]!.output, works.length], [{ text: "办好了" }, 2]);
+});
+
+test("while a send is on its way another window is not asked about it and cannot send it again; an action that became a deletion does not run from the card", async () => {
+  const leave = Promise.withResolvers<void>(), s = world({ send: () => leave.promise });
+  const only = [{ ...steps[3]!, input: { to: { value: "an@example.com" }, subject: { value: "提醒" }, text: { value: "周六见" } } }], { workflow } = await s.call(w.create, { title: "", steps: only });
+  const waits = async () => { const { run } = await s.call(w.start, { id: workflow.workflow_id }); await s.settled(); const send = (await s.call(w.run, { id: run.run_id })).run.steps[0]!.send!; return { id: run.run_id, step: SEND, version: send.version, action: send.action, input: send.input }; };
+  const agreed = await waits(), going = s.press(agreed);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await s.call(w.run, { id: agreed.id })).run.state, "running");
+  await assert.rejects(s.call(w.answer, { id: agreed.id, step: SEND, answer: "again" }), { code: "workflows.conflict" });
+  await assert.rejects(s.press(agreed), { code: "workflows.conflict" });
+  leave.resolve();
+  assert.equal((await going).run.state, "done");
+  assert.equal(s.sent.length, 1);
+
+  const next = await waits();
+  s.turnSendInto("destructive");
+  await assert.rejects(s.press(next), { code: "workflows.unavailable" });
+  assert.equal(s.sent.length, 1, "nothing was deleted");
+});
+
+test("what was accepted, or may have been done, is looked at by the person and not started again; what was done to an earlier step meanwhile is kept", async () => {
+  const s = world(), started: string[] = [];
+  let state: () => string = () => "running", late = false, undone = 0;
+  const release = Promise.withResolvers<void>();
+  const job = createActionDefinition<{ title: string }, { id: string }>("export.start", "local_write", { title: "导出", description: "导出", scope: "project", audiences: ["user", "agent", "workflow"], permissions: [], subject_kinds: ["row"], scheduling: "concurrent",
+    input_schema: object({ title: text }), output_schema: object({ id: text }), background_job: { status: { capability_id: "export.status" }, id: "id", input: "id", state: "state", done: ["done"], failed: ["failed"] } } as never) as ActionDefinition<{ title: string }, { id: string }>;
+  const status = define<{ id: string }, { state: string }>("export.status", "query", "看导出", object({ id: text }), object({ state: text }));
+  const back = define<{ id: string }, { ok: boolean }>("export.row.remove", "local_write", "拿掉", object({ id: text }), object({ ok: { type: "boolean" } }));
+  const put = define<{ title: string }, { id: string }>("export.row.put", "local_write", "记一行", object({ title: text }), object({ id: text })), slow = define<{ title: string }, { id: string }>("export.slow", "local_write", "慢慢做", object({ title: text }), object({ id: text }));
+  const reversible = { ...put, action: { ...put.action, undo: { capability_id: back.capability_id, input: { id: "id" } } } } as unknown as typeof put;
+  s.service.registerProvider({ provider: { provider_id: "export", title: "导出", kind: "system" }, definitions: [job, status, reversible, back, slow], handlers: [
+    bindActionHandler(job, async input => { started.push(input.title); return { id: "job-1" }; }), bindActionHandler(status, async () => ({ state: state() })),
+    bindActionHandler(reversible, async () => ({ id: "row-1" })), bindActionHandler(back, async () => { undone++; return { ok: true }; }),
+    bindActionHandler(slow, async () => { await release.promise; if (late) throw new ActionError("actions.outcome_unknown", "no answer", { text_key: "common.error.conflict" }); return { id: "slow-1" }; })] });
+  const on = (step_id: string, action: { capability_id: string }) => ({ step_id, type: "ability", title: "一步", group: "导出", action: { capability_id: action.capability_id, provider_id: "export" }, input: { title: { value: "一份" } } });
+  const start = async (...list: object[]) => (await s.call(w.start, { id: (await s.call(w.create, { title: "", steps: list as never })).workflow.workflow_id })).run.run_id;
+  const at = async (id: string, index: number) => (await s.call(w.run, { id })).run.steps[index]!;
+
+  state = () => { throw new Error("offline"); };
+  const accepted = await start(on("step-job1", job));
+  await s.settled();
+  assert.deepEqual([(await at(accepted, 0)).state, started.length], ["checking", 1], "the export was accepted; asking about it failed");
+  state = () => "failed";
+  const refused = await start(on("step-job1", job));
+  await s.settled();
+  assert.equal((await at(refused, 0)).state, "failed", "its owner says it failed, so it can be tried again");
+
+  const run = await start(on("step-put1", put), on("step-slow", slow));
+  while ((await at(run, 1)).state !== "running") await new Promise(resolve => setImmediate(resolve));
+  await s.call(w.undoStep, { id: run, step: "step-put1" });
+  release.resolve();
+  await s.settled();
+  assert.deepEqual([undone, !!(await at(run, 0)).undone_at, (await at(run, 1)).state, (await at(run, 1)).output], [1, true, "done", { id: "slow-1" }]);
+  late = true;
+  const unknown = await start(on("step-slow", slow));
+  await s.settled();
+  assert.equal((await at(unknown, 0)).state, "checking");
+});
+

@@ -1,3 +1,4 @@
+import { roundOver } from "./prologue-round-over.js";
 import { pushUniqueReceipt, stopSdkRun } from "./prologue-common.js";
 import { appliedSupplements, steerNotice, childGrant, verifySubagentStart, type PrologueSubagentRoot } from "./prologue-subagents.js";
 import { canonicalCallerOpening, SESSION_INDEX_SCHEMA, type SessionIndex } from "./prologue-session-index.js";
@@ -139,7 +140,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
           controllerDone = true;
           queueMicrotask(() => { unsubController?.(); });
         }
-        childController.abort();
+        childController.abort(roundOver(event.type === "completed" || event.type === "failed"));
         state.actionControllers.delete(observed.run.ref.id);
       });
     }

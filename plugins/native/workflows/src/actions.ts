@@ -4,14 +4,13 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { objectSchema as object, createActionDefinition, definePublishedKind, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
-import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import {
   ActionError, bindActionHandler, defineActionUsagesAction, referencesAction,
   CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type BackgroundJobStep, type InferActionInput,
   type SearchEntriesPage, type SearchEntry,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { abilitiesOf, isAbility, judgeRulesOf, objectSourcesOf, offeredOf, withAccounts, type Ability, type JudgeRule, type ObjectSource } from "./catalog.js";
+import { abilitiesOf, asksPerson, isAbility, judgeRulesOf, objectSourcesOf, offeredOf, withAccounts, type Ability, type JudgeRule, type ObjectSource } from "./catalog.js";
 import { asCodedError, refusalReason, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
 import { assertReady, createExecutor, type ActionReach, type ExecutionPorts } from "./execute.js";
 import { currentStep, interruptedRun, jobSteps, OPEN_RUN_STATES, stepToAnswer, withStep, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
@@ -249,7 +248,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const abilities = await usedBy(reach, found.steps);
       found.steps.forEach((step, index) => assertReady(found.steps, index, step.type === "ability"
         ? abilities.find(one => one.action.capability_id === step.action.capability_id && one.action.provider_id === step.action.provider_id) : undefined));
-      const started = await ports.write(store => store.startRun(found));
+      const started = await ports.write(store => store.beginRun(found));
       await carryOn(started);
       return view(started);
     }),
@@ -279,7 +278,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const edited = input.draft?.input, content = edited && typeof edited === "object" && !Array.isArray(edited) ? edited as Record<string, unknown> : send.input;
       return {
         request: { summary: stepTitle(stored.definition[index]!), requirements: [], approver: { kind: "person" as const }, expires_at: null,
-          choices: [{ id: "send", label: { key: "workflows.send.send" }, availability: { available: true as const }, accepts: [], returns: [] }] },
+          choices: [{ id: "send", label: { key: "workflows.actions.runs-send.title" }, availability: { available: true as const }, accepts: [], returns: [] }] },
         target: { subject: { kind: "workflow_run", id: runId }, version: `${stepId}:${send.version}` },
         round_id: `${stepId}:${send.version}`,
         commands: { send: { id: runId, step: stepId, version: send.version, action: send.action, input: content } },
@@ -291,20 +290,27 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       if (!send || send.version !== input.version || send.action.capability_id !== input.action.capability_id || send.action.provider_id !== input.action.provider_id)
         throw workflowsErrors.conflict("What waits to be sent changed", { key: "workflows.error.run-changed" });
       const target = await reach.find(send.action);
-      if (!target?.availability.available) throw workflowsErrors.unavailable("Sending action is unavailable", { key: "workflows.error.action-unavailable", args: { action: stepTitle(stored.definition[index]!) } });
+      // What the action is now counts, not what it was when the step came to it: only a send goes out from here, never a deletion.
+      if (!target?.availability.available || !isAbility(target) || !asksPerson(target)) throw workflowsErrors.unavailable("Sending action is unavailable", { key: "workflows.error.action-unavailable", args: { action: stepTitle(stored.definition[index]!) } });
       // The input is what the person read last, their own edits included; it is what goes out and what the run keeps.
       const agreed = { ...stored, steps: stored.steps.map((step, at) => at === index ? { ...step, send: { ...send, input: input.input } } : step) };
-      const sent = await executor.perform(controlOf(caller), reach, agreed, index, target, input.input as Record<string, unknown>);
+      // While it is on its way nobody is asked what became of it, and another window cannot send it again.
+      if (active.has(stored.run_id)) throw workflowsErrors.conflict("The run is under way", { key: "workflows.error.run-changed" });
+      const sending = new AbortController(), control = controlOf(caller);
+      active.set(stored.run_id, sending);
+      let sent: WorkflowRun;
+      try { sent = await executor.perform({ ...control, signal: control.signal ? AbortSignal.any([control.signal, sending.signal]) : sending.signal }, reach, agreed, index, target, input.input as Record<string, unknown>); }
+      finally { active.delete(stored.run_id); ports.moved(stored); }
       await ports.report(sent, index, sent.steps[index]!.state === "done" ? "succeeded" : "failed");
       if (sent.state === "running") await carryOn(sent);
       return view(sent);
     }),
-    bind(workflowsActions.stop, async (input, _caller, reach) => {
+    bind(workflowsActions.stop, async input => {
       const { before, stopped } = await ports.write(store => { store.assertOwnRun(input.id); return { before: store.run(input.id), stopped: store.stopRun(input.id) }; });
       active.get(input.id)?.abort(new ActionError("actions.cancelled", "Workflow run stopped", { text_key: "workflows.error.run-cancelled" }));
       // The role doing a step stops with the run. Its conversation stays, and a stop that does not reach it leaves the run stopped all the same.
       const working = OPEN_RUN_STATES.includes(before.state) ? before.steps[currentStep(before)]?.conversation : undefined;
-      if (working) await reach.invoke(assistantHandedActions.stop, { work_id: working }).catch(() => undefined);
+      if (working) await ports.release(working).catch(() => undefined);
       return view(stopped);
     }),
     bind(workflowsActions.undoStep, (input, _caller, reach) => undo(input, reach)),

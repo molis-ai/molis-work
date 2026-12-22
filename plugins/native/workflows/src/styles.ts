@@ -82,12 +82,8 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-card { margin-top: 10px; padding: 18px 20px 16px; border: 1px solid var(--line); border-radius: var(--r-card, 14px); background: var(--paper); box-shadow: var(--lift-1); }
   ${W} .wf-card > strong { font-size: 15px; font-weight: 600; }
   ${W} .wf-card > textarea { width: 100%; box-sizing: border-box; }
-  ${W} .wf-field { display: grid; grid-template-columns: 5em minmax(0, 1fr); gap: 10px; align-items: center; margin-top: 10px; font-size: 14px; }
-  ${W} .wf-field > span { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-  ${W} .wf-field > :is(input, textarea) { width: 100%; box-sizing: border-box; }
-  ${W} .wf-field--long { align-items: start; }
-  ${W} .wf-field--long > span { padding-top: 8px; }
-  ${W} .wf-field > output { white-space: pre-wrap; overflow-wrap: anywhere; }
+  ${W} .wf-nomodel { display: grid; justify-items: start; gap: 12px; margin-top: 10px; font-size: 14px; line-height: 1.6; }
+  ${W} .wf-send { min-height: 176px; margin-top: 10px; scroll-margin: 72px 0 120px; }
   ${W} .wf-card textarea { min-height: 76px; line-height: 1.7; resize: vertical; }
   ${W} .wf-go { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
   ${W} .wf-unsure .wf-go { margin-top: 10px; }
@@ -147,8 +143,6 @@ export const WORKFLOWS_STYLES = `
     ${W} .wf-page { padding: 24px 16px 96px; }
     ${W} .wf-title { font-size: 22px; }
     ${W} .wf-step { column-gap: 11px; }
-    ${W} .wf-field { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-    ${W} .wf-field--long > span { padding-top: 0; }
     ${W} .wf-card { padding: 16px 16px 14px; }
     ${W} .wf-picker[data-inline] .wf-columns, ${W} .wf-columns--flow { grid-template-columns: minmax(0, 1fr); }
   }

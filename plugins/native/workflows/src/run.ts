@@ -117,6 +117,14 @@ export function interruptedRun(run: WorkflowRun): WorkflowRun {
 }
 
 
+const sameStep = (left: RunStep, right: RunStep) => JSON.stringify(left) === JSON.stringify(right);
+/** `next` over what is stored now, both computed from `previous`: each keeps the steps it changed. None when the run went another way, or both changed one step. */
+export function mergedRun(previous: WorkflowRun, next: WorkflowRun, stored: WorkflowRun): WorkflowRun | undefined {
+  if (stored.state !== previous.state) return undefined;
+  const steps = next.steps.map((step, index) => { const was = previous.steps[index]!, now = stored.steps[index]!; return sameStep(now, was) ? step : sameStep(step, was) ? now : undefined; });
+  return steps.every(step => step !== undefined) ? { ...stored, state: next.state, steps } : undefined;
+}
+
 /** The step a person's answer is for, refused when the run moved on meanwhile. */
 export function stepToAnswer(run: WorkflowRun, stepId: string, states: readonly RunStep["state"][]): number {
   const index = currentStep(run), step = run.steps[index];

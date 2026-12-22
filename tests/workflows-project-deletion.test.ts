@@ -88,9 +88,9 @@ test("W5-01-WORKFLOWS-09 with no Plugin Runtime in the process the same step cle
   for (const projectId of [gone, kept]) {
     const store = openWorkflowsStore(home, projectId), steps = parseSteps(STEPS);
     try {
-      store.startRun(store.create({ title: "流程", steps }));
+      store.beginRun(store.create({ title: "流程", steps }));
       const hidden = store.create({ title: "删掉的流程", steps });
-      store.startRun(hidden);
+      store.beginRun(hidden);
       store.delete(hidden.workflow_id);
     } finally { store.close(); }
   }

@@ -1,3 +1,4 @@
+import { roundOver } from "./prologue-round-over.js";
 import { observeChildSlot } from "./prologue-round-children.js";
 import { prepareToolClauses, type ActionLabels } from "./prologue-round-setup.js";
 import { modelReceipts } from "./prologue-round-setup.js";
@@ -341,7 +342,7 @@ async function continueSubagentAttempt(
       deps.options.reviewQueue?.releaseRun(newRunId);
       state.runRefs.delete(newRunId);
       state.runRoots.delete(newRunId);
-      childController?.abort(); state.actionControllers.delete(newRunId);
+      childController?.abort(roundOver(event.type === "completed" || event.type === "failed")); state.actionControllers.delete(newRunId);
       childCleanup.abort();
     }
     if (event.type === "command-receipt") {

@@ -8,7 +8,7 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ACTION_ERROR_TEXT_KEYS, isActionErrorKind, platformErrorKind, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { assistantHandedActions, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
-import { textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { abilityGap, abilityOf, asksPerson, isAbility, ownerOf, unavailableReason, type Ability } from "./catalog.js";
 import { asCodedError, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
 import { currentStep, endedAt, resultsOf, withStep, type RunStep, type Verdict, type WorkflowRun } from "./run.js";
@@ -37,16 +37,19 @@ export interface ExecutionPorts extends WorkflowsStores {
   complete?(prompt: PromptCall, options: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch(): void | Promise<void> }): Promise<PluginModelResult>;
   /** Tells open pages, and whoever follows the run, that it moved. */
   moved(run: WorkflowRun): void;
+  /** Stops a conversation a step handed over, as the plugin itself: whoever stops the run, the work it waits on stops with it. */
+  release(workId: string): Promise<unknown>;
   /** Reports what a step did to the work records; a report that is refused or lost never changes the step. */
   report(run: WorkflowRun, index: number, outcome: "succeeded" | "failed" | "refused"): Promise<void>;
 }
 
+const OWN_WORDS = pluginTextOwner({ plugin_uuid: WORKFLOWS_PLUGIN_ID, ui: { locales: { text_prefix: "workflows" } } });
 /** Why a step stands still, as words any page can read later in its own language: this plugin's or the platform's, never another plugin's. */
 export function problemOf(error: unknown): OwnedTextRef {
   const coded = asCodedError(error);
   if (coded?.text_key) {
-    const owner = coded.text_key.startsWith("workflows.") ? { owner: WORKFLOWS_PLUGIN_ID } : isPlatformTextKey(coded.text_key) ? WORKBENCH_TEXT_OWNER : undefined;
-    const words = owner && tryOwnedTextRef({ key: coded.text_key, ...(coded.text_args ? { args: textArgs(coded.text_args) } : {}) }, owner as typeof WORKBENCH_TEXT_OWNER);
+    const owner = coded.text_key.startsWith("workflows.") ? OWN_WORDS : isPlatformTextKey(coded.text_key) ? WORKBENCH_TEXT_OWNER : undefined;
+    const words = owner && tryOwnedTextRef({ key: coded.text_key, ...(coded.text_args ? { args: textArgs(coded.text_args) } : {}) }, owner);
     if (words) return words;
   }
   const kind = coded && (isActionErrorKind(coded.kind) ? coded.kind : platformErrorKind(coded.code));
@@ -61,6 +64,14 @@ export function problemOf(error: unknown): OwnedTextRef {
 const surelyNotSent = (view: ActionView, error: unknown): boolean => {
   const code = asCodedError(error)?.code;
   return !!view.action.account?.send && !!code && code !== "actions.outcome_unknown" && code !== "actions.execution_failed";
+};
+
+/** Work a step started that its owner says did not succeed: known, so it can be tried again. */
+const endedBadly = new WeakSet<object>();
+/** Whether something may have been changed although the call failed: nobody answered in time, or the answer says to look first. */
+const mayHaveHappened = (error: unknown): boolean => {
+  const { code, recovery } = error as { code?: unknown; recovery?: unknown };
+  return code === "actions.outcome_unknown" || code === "actions.timeout" || recovery === "check_result";
 };
 
 /** What a step did to its run. `go` on with the next one, or `stop` here. */
@@ -111,9 +122,9 @@ const materialsOf = (run: WorkflowRun, uses: readonly StepValue[], titleOf: Exec
 });
 
 export function createExecutor(ports: ExecutionPorts) {
-  /** One saved change of a run, computed from the run as it is stored: a stop, or an answer of the person, that came first is kept. */
+  /** One saved change of a run. A stop that came first is kept, and so is what was done meanwhile to a step this change leaves alone (one taken back). */
   const save = async (control: PluginExecutionControl, run: WorkflowRun, next: WorkflowRun, check?: () => void): Promise<WorkflowRun> => {
-    const saved = await ports.write((store: WorkflowsStore) => { control.signal?.throwIfAborted(); check?.(); return store.saveRun(run, next); });
+    const saved = await ports.write((store: WorkflowsStore) => { control.signal?.throwIfAborted(); check?.(); return store.mergeRun(run, next); });
     ports.moved(saved);
     return saved;
   };
@@ -129,7 +140,7 @@ export function createExecutor(ports: ExecutionPorts) {
     for (let wait = 1_000; ; wait = Math.min(wait * 2, 15_000)) {
       const answer = await reach.invoke(status, input), state = actionDotPathValue(answer, job.state);
       if (job.done.includes(String(state))) return answer;
-      if (job.failed.includes(String(state))) throw workflowsErrors.unavailable("Background work of a step failed", { key: "workflows.run.step-failed" });
+      if (job.failed.includes(String(state))) { const failed = workflowsErrors.unavailable("Background work of a step failed", { key: "workflows.run.step-failed" }); endedBadly.add(failed); throw failed; }
       await pause(wait, control.signal);
     }
   };
@@ -153,11 +164,13 @@ export function createExecutor(ports: ExecutionPorts) {
     const input = view.action.workflow_content?.role === "receive" ? { ...given, request_id: `workflow:${run.run_id}:${run.steps[index]!.step_id}` } : given;
     if (!asksPerson(view)) await reach.check(action, input);
     const marked = view.action.effect === "read" ? run : await save(control, run, withStep(run, index, { state: "running", attempted_at: now() }, ["problem"]));
-    let output: unknown;
-    try { output = await followed(control, reach, view, await reach.invoke(action, input)); }
+    let output: unknown, answered = false;
+    try { const answer = await reach.invoke(action, input); answered = true; output = await followed(control, reach, view, answer); }
     catch (error) {
       if (control.signal?.aborted) throw error;
-      if (asksPerson(view) && !surelyNotSent(view, error)) return save(control, marked, withStep(marked, index, { state: "checking" }, ["problem"]));
+      // What was accepted, or may have been, is not started a second time by trying again: the person looks first.
+      const unsure = endedBadly.has(error as object) ? false : asksPerson(view) ? answered || !surelyNotSent(view, error) : view.action.effect !== "read" && (answered || mayHaveHappened(error));
+      if (unsure) return save(control, marked, withStep(marked, index, { state: "checking" }, ["problem"]));
       const back = asksPerson(view) ? { state: "waiting" as const, problem: problemOf(error) } : undefined;
       if (!back) throw error;
       const sent = marked.steps[index]!.send!;

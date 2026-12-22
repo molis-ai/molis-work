@@ -51,7 +51,7 @@ test("workflow definitions and instance history transfer without handing executi
   const f = fixture(t);
   const [a, b] = f.stores;
   const flow = a!.create({ title: "写作流程", steps: STEPS });
-  const run = a!.startRun(flow);
+  const run = a!.beginRun(flow);
   const definition = f.take();
   const history = f.take();
   assert.match(definition.key, /workflow/);
@@ -75,7 +75,7 @@ test("out-of-order instance waits for its definition and a local active instance
   const f = fixture(t);
   const [a, b] = f.stores;
   const flow = a!.create({ title: "流程", steps: STEPS });
-  const run = a!.startRun(flow);
+  const run = a!.beginRun(flow);
   const definition = f.take(), history = f.take();
   f.deliver({ ...history, revision: 1 });
   assert.equal(f.replicas[1]!.conflicts()[0]?.waiting, true);
@@ -84,7 +84,7 @@ test("out-of-order instance waits for its definition and a local active instance
   assert.equal(f.replicas[1]!.counts().conflicts, 0);
   assert.equal(b!.run(run.run_id).title, "流程");
 
-  const local = b!.startRun(flow);
+  const local = b!.beginRun(flow);
   const own = f.replicas[1]!.next();
   assert.ok(own);
   f.replicas[1]!.receive({ ...own, revision: 3 });
@@ -118,7 +118,7 @@ test("workflow data is scoped to personal space and malformed payloads cannot re
 
 test("a run synced from another computer can be read here, but nothing here carries it on or answers for it", async t => {
   const f = fixture(t), a = f.stores[0]!, b = f.stores[1]!;
-  const flow = a.create({ title: "仅供查看", steps: STEPS }), run = a.startRun(flow);
+  const flow = a.create({ title: "仅供查看", steps: STEPS }), run = a.beginRun(flow);
   f.deliver(f.take());
   f.deliver(f.take());
   const person = { actor_id: "alice", project_id: "project", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["workflows:read", "workflows:write", "model:invoke"] };
@@ -132,7 +132,7 @@ test("a run synced from another computer can be read here, but nothing here carr
 test("imported workflow execution marker and history survive reopening the target Home", t => {
   const f = fixture(t), a = f.stores[0]!, b = f.stores[1]!;
   const flow = a.create({ title: "可重启的历史", steps: STEPS });
-  const run = a.startRun(flow);
+  const run = a.beginRun(flow);
   a.stopRun(run.run_id);
   f.deliver(f.take());
   f.deliver(f.take());
@@ -149,7 +149,7 @@ test("F-plugins-rest-01: Workflows sync counts titles in Unicode code points and
   const f = fixture(t), a = f.stores[0]!, b = f.stores[1]!;
   const title = "😀".repeat(120);
   const flow = a.create({ title, steps: STEPS });
-  const run = a.startRun(flow);
+  const run = a.beginRun(flow);
   const defEvent = f.take(), instEvent = f.take();
   f.deliver(defEvent);
   f.deliver(instEvent);
@@ -166,7 +166,7 @@ test("F-plugins-rest-01: Workflows sync counts titles in Unicode code points and
 test("Decision 105: Workflows keeps unknown extra fields on envelope, project and record across round-trip, conflicts and deletion", t => {
   const f = fixture(t), a = f.stores[0]!, b = f.stores[1]!;
   const flow = a.create({ title: "前向流程", steps: STEPS });
-  const run = a.startRun(flow);
+  const run = a.beginRun(flow);
   const defEvent = f.take(), instEvent = f.take();
   const wire = (value: unknown) => JSON.parse(JSON.stringify(value)) as {
     format: number; spaceId: string; project: Record<string, unknown>; record: Record<string, unknown>;

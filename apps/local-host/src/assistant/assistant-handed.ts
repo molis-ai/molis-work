@@ -36,7 +36,7 @@ export class AssistantHandedWorks {
   }
 
   async stop(workId: string, projectId: string, caller: ActionExecutionContext): Promise<{ stopped: true }> {
-    const work = this.own(workId, projectId, handingPlugin(caller));
+    const surface = stoppingPlugin(caller), work = surface ? this.own(workId, projectId, surface) : undefined;
     if (work) { await caller.beforeEffect(); await this.ports.stop(work); }
     return { stopped: true };
   }
@@ -61,6 +61,11 @@ function handingPlugin(caller: ActionExecutionContext): string {
 const handing = { availability: (caller: ActionCallContext): ActionAvailability => caller.delegated_by && caller.principal.kind === "human" && !caller.scene_binding ? { available: true }
   : { available: false, code: "actions.forbidden", reason: "Only what the person started hands work over, through a plugin", text_key: "common.error.forbidden" } };
 
+/** Whose handed work a stop is about: the plugin that calls for someone, or the plugin itself. */
+const stoppingPlugin = (caller: ActionCallContext): string | undefined => caller.delegated_by ?? (caller.principal.kind === "plugin" ? caller.principal.plugin_uuid : undefined);
+const stopping = { availability: (caller: ActionCallContext): ActionAvailability => stoppingPlugin(caller) ? { available: true }
+  : { available: false, code: "actions.forbidden", reason: "Only the plugin that handed work over stops it", text_key: "common.error.forbidden" } };
+
 export function assistantHandedRegistration(service: () => AssistantHandedWorks, project: (projectId: string) => Promise<LocalHostProjectReference>, holdFolder: HoldFolder): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
   const here = (caller: ActionExecutionContext) => {
     if (caller.project_id === null) throw assistantErrors.scope("Handed work requires a project", { key: "common.error.project-required" });
@@ -69,6 +74,6 @@ export function assistantHandedRegistration(service: () => AssistantHandedWorks,
   return { definitions: Object.values(assistantHandedActions), handlers: [
     bindActionHandler(assistantHandedActions.run, async (input, caller) => service().run(input, await project(here(caller)), caller, holdFolder), handing),
     bindActionHandler(assistantHandedActions.read, (input, caller) => service().read(input.work_id, here(caller), caller), handing),
-    bindActionHandler(assistantHandedActions.stop, (input, caller) => service().stop(input.work_id, here(caller), caller), handing),
+    bindActionHandler(assistantHandedActions.stop, (input, caller) => service().stop(input.work_id, here(caller), caller), stopping),
   ] };
 }

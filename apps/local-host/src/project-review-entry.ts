@@ -12,7 +12,7 @@ import { authorizationSettingsControl } from "./authorization-settings-control.j
 import { entryUserAction } from "./entry-user-action.js";
 import { withProtectedHostAction } from "./installed-stage-identity.js";
 import { openProjectPersonContext } from "./local-web-actions.js";
-import { decideProjectReview, readProjectReview, type ProtectedReviewEntry } from "./project-review-commands.js";
+import { decideProjectReview, readProjectReview, type ProtectedReviewEntry, type SendShown } from "./project-review-commands.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { shellPageRead, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
@@ -24,6 +24,7 @@ interface Entry {
   readonly host: HostPersonEntry;
   readonly project: LocalHostProjectReference;
   readonly vote?: ProtectedReviewEntry["vote"];
+  readonly shown?: SendShown;
 }
 const door = webEntryDoor<Entry>("project:approvals");
 
@@ -57,13 +58,13 @@ async function goingOn(entry: Entry, controls: ProtectedReviewEntry): Promise<Pr
   return { ...controls, caller: { ...controls.caller, retain_background_authority: retain } };
 }
 
-async function controls({ host, project, vote }: Entry, exposed: ActionExecutionContext): Promise<ProtectedReviewEntry> {
+async function controls({ host, project, vote, shown }: Entry, exposed: ActionExecutionContext): Promise<ProtectedReviewEntry> {
   const assertCurrent = () => { exposed.signal?.throwIfAborted(); requireSynchronous(exposed.assert_authority_current?.()); };
   const action = exposed.user_action;
   if (action?.source !== "web") throw new ActionError("actions.forbidden", "Original approval entry closed", { text_key: "workbench.project.error.review-expired" });
   const caller = await projectReviewPerson({ host, project }, exposed.signal, assertCurrent);
   // A nested dispatch must carry the identical audit locator that the protected entry originally issued.
-  return { caller, action: action as ProtectedReviewEntry["action"], assertCurrent, vote };
+  return { caller, action: action as ProtectedReviewEntry["action"], assertCurrent, vote, ...(shown ? { shown } : {}) };
 }
 
 /**
@@ -152,8 +153,7 @@ export async function handleProjectReviewHttp(request: IncomingMessage, response
   try {
     if (!webManagementAuthenticated(request)) throw new ActionError("actions.forbidden", "Missing authenticated page identity", { text_key: "common.error.forbidden" });
     control.assertCurrent();
-    const vote: ProtectedReviewEntry["vote"] = lease && shellPageRead(request, "http://" + requestHost(request))
-      ? (team, command, signal) => castTeamApproval(lease, team, command, control.assertCurrent, signal) : undefined;
+    const vote = shellPageRead(request, "http://" + requestHost(request)) ? workbenchVote(lease, control.assertCurrent) : undefined;
     const call = { host, request, reference: project, entry: { host, project, vote }, assertCurrent: control.assertCurrent };
     const body: unknown = await readLocalWebBody(request);
     const result = read ? await door.invoke(call, projectReviewEntryActions.read.definition, body as TrustedReviewRead)
@@ -163,6 +163,18 @@ export async function handleProjectReviewHttp(request: IncomingMessage, response
     if (!response.destroyed) sendLocalWebRefusal(response, error);
   }
   return true;
+}
+
+const workbenchVote = (lease: PersonalAccountLease | undefined, assertCurrent: () => void): ProtectedReviewEntry["vote"] =>
+  lease && ((team, command, signal) => castTeamApproval(lease, team, command, assertCurrent, signal));
+
+/**
+ * Decides a command that sends, for the person's press on the platform's own card (`plugin-send-card-http.ts`, which has checked that the shell asks):
+ * `shown` is what that card had on it.
+ */
+export function decideFromSendCard({ host, project, request, lease, assertCurrent }: { host: HostPersonEntry; project: LocalHostProjectReference; request: IncomingMessage; lease?: PersonalAccountLease; assertCurrent(): void },
+  shown: SendShown, command: TrustedReviewCommand) {
+  return door.invoke({ host, request, reference: project, entry: { host, project, shown, vote: workbenchVote(lease, assertCurrent) }, assertCurrent }, projectReviewEntryActions.decide.definition, command);
 }
 
 /** The resident management transport has verified Home, project, origin, token and one-time key. */

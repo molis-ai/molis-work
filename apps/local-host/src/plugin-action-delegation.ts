@@ -483,7 +483,9 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
         await retained(); shared.source();
         shared.register(pinned);
         // The one send the person's protected decision approved carries the Host's proof of it, and is their own act; every other call carries neither.
-        const reviewed_account = approvedSend(scope, pinned, input);
+        const effect = scope.definition.action.trusted_send ? (await options.client.discoverOne(shared.caller, pinned))?.action.effect : undefined;
+        await shared.check();
+        const reviewed_account = effect && approvedSend(scope, { reference: pinned, effect }, input);
         const result = await options.client.invoke(reviewed_account ? { ...shared.caller, reviewed_account, delegated_from_person: true } : shared.caller, pinned, input);
         await shared.verifyPostAwait();
         return result as Output;

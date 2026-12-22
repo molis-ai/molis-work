@@ -49,6 +49,24 @@ export const PLATFORM_AREA_STYLES = /* @__PURE__ */ (() => {
  * (换一个) is a quiet button in the body, beside the key field where there is one; what the card answers sits right under that field.
  * The accounts to choose from are the component board's choices, one a line.
  */
+/** The send card (src/browser/plugin-frame/send-card.ts, S-plugin-send-card): what goes out, field by field, then the account it leaves from and what can be pressed. */
+export const SEND_AREA_STYLES = `
+.send-area{gap:12px;padding:16px 20px 14px;background:var(--paper)}
+.send-area__head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-width:0}.send-area__head>strong{font-size:15px;font-weight:var(--weight-title,600)}.send-area__head>span{min-width:0;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.send-area__body{display:grid;align-content:start;gap:10px;min-height:0;overflow:auto;overscroll-behavior:contain;padding:2px}
+.send-area__row{display:grid;grid-template-columns:5em minmax(0,1fr);align-items:center;gap:10px;min-width:0;font-size:14px}.send-area__row>:first-child{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.send-area__row.is-long{align-items:start}.send-area__row.is-long>:first-child{padding-top:8px}
+body .send-area .send-area__row :is(input,textarea){box-sizing:border-box;width:100%;min-width:0;margin:0}
+body .send-area .send-area__row textarea{min-height:40px;padding-block:7px;line-height:1.7;resize:none;overflow:hidden}
+.send-area__row>output{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
+.send-area__foot{display:grid;gap:10px;min-width:0}
+.send-area__from{display:flex;align-items:center;gap:8px;min-width:0;margin:0;color:var(--ink-soft);font-size:12.5px;line-height:18px;overflow-wrap:anywhere}.send-area__from>.mw-select{flex:0 1 auto;min-width:0;max-width:100%}
+.send-area__acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.send-area__note{flex:1 1 160px;margin:0;color:var(--muted);font-size:12.5px;line-height:18px;overflow-wrap:anywhere}.send-area__note.is-error{color:color-mix(in srgb,var(--red) 78%,var(--ink))}
+@container (max-width:479.98px){.send-area__row{grid-template-columns:minmax(0,1fr);gap:4px}.send-area__row.is-long>:first-child{padding-top:0}}
+@media (pointer:coarse){.send-area__acts .mw-btn{min-height:44px}body .send-area .send-area__row :is(input,textarea){font-size:16px}}
+`;
+
 export const CONNECTION_NEED_AREA_STYLES = `
 .connection-need-area__title{flex:1 0 100%;margin:0;overflow:hidden;font-size:15px;font-weight:var(--weight-title,600);line-height:20px;text-overflow:ellipsis;white-space:nowrap}
 .connection-need-area .mw-platform-area__body{display:grid;align-content:start;gap:10px}

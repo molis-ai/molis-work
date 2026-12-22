@@ -188,5 +188,5 @@ export const workflowsSync: PluginSyncDeclaration = {
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   collections: [{ id: "workflow_history",
       adapter: { projection: "owner", conflict: "keep-both", availability: "active", location: { surface: WORKFLOWS_PLUGIN_ID, project: true, record: 2, item: true } },
-      title: "工作流程与运行记录", schema_version: 1, requires: [], tracking: workflowsTracking }],
+      title: "工作流与运行记录", schema_version: 1, requires: [], tracking: workflowsTracking }],
 };

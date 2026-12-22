@@ -1,3 +1,4 @@
+import { roundOver } from "./prologue-round-over.js";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { createSameModelCompactor, isTerminalEventType, type ContextCompactor, type ModelTarget, type Runtime, type TerminalRunState, type ExactRef, type DynamicTool } from "@prologue/sdk";
@@ -150,13 +151,6 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
   }
 }
 
-const answered = new WeakSet<object>();
-/**
- * Whether a round's signal ended because the round had run its course, still authorized: what its calls accepted to do in the background may go on.
- * A round the person stopped, or whose caller lost its authority, takes that work with it.
- */
-export const roundAnswered = (signal: AbortSignal): boolean => signal.aborted && typeof signal.reason === "object" && signal.reason !== null && answered.has(signal.reason);
-
 /** When the round ends: its actions and plan let go, the page released, and its messages settled. */
 function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): void {
   const { started, session, stepBoard, actionController, surface, onAborted } = at;
@@ -169,9 +163,7 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   const authorized = registered !== undefined && (() => { try { registered.assertAuthority(); return true; } catch { return false; } })();
   if (type === "cancelled" || type === "tripped") onAborted();
   const current = end !== "stopped" && authorized;
-  const over = new DOMException("The round has ended", "AbortError");
-  if (current) answered.add(over);
-  actionController.abort(over); state.actionControllers.delete(started.run.ref.id); state.dispatchChecks.delete(started.run.ref.id); state.activeRuns.delete(started.run.ref.id);
+  actionController.abort(roundOver(current)); state.actionControllers.delete(started.run.ref.id); state.dispatchChecks.delete(started.run.ref.id); state.activeRuns.delete(started.run.ref.id);
   deps.options.reviewQueue?.releaseRun(started.run.ref.id);
   state.childAdmissions.delete(started.run.ref.id); state.heldSteps.delete(started.run.ref.id);
   if (stepBoard) deps.stepBoards.unfollow(started.run.ref.id);

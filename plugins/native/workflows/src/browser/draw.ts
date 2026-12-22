@@ -2,7 +2,7 @@ import { setHtmlIfChanged } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, escapeHtml as esc, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RunStep, WorkflowRun } from "../run.js";
-import { asText, OPEN_RUN_STATES, type AbilityStep, type ReviewStep, type RunState, type WorkflowStep } from "../shape.js";
+import { asText, OPEN_RUN_STATES, type ReviewStep, type RunState, type WorkflowStep } from "../shape.js";
 import { abilityFor, type Ui, type WorkflowsPage } from "./page.js";
 import { pickerHtml } from "./picker.js";
 import { stepSentence } from "./words.js";
@@ -47,6 +47,9 @@ export function drawList({ ui, listEl }: WorkflowsPage): void {
 const note = (html: string) => `<div class="wf-note">${html}</div>`;
 const problem = (html: string, actions: string) => `<div class="wf-problem" role="status"><span>${html}</span>${actions}</div>`;
 
+/** A step that needs a text model where there is none: the way to the model settings, and back to this workflow. */
+const noModel = () => `<div class="wf-nomodel" role="status"><span>${t("workflows.ready.no-model")}</span>${button(t("workflows.page.model-settings"), "model")}</div>`;
+
 /** The rows a read brought back, a few of them, each as its own plain values. */
 function rowsOf(output: unknown): readonly Record<string, unknown>[] | undefined {
   const found = Array.isArray(output) ? output : output && typeof output === "object" ? Object.values(output).find(Array.isArray) : undefined;
@@ -74,24 +77,8 @@ function textResult(page: WorkflowsPage, run: WorkflowRun, index: number): strin
   return head + (shown ? `<div class="wf-box wf-text">${title ? `<b>${esc(title)}</b>` : ""}<p>${esc(text ?? "")}</p>${parts}</div>` : "") + flags + (step.conversation ? note(talk(step)) : "");
 }
 
-/** The editable copy of what waits: what the person changed so far, else what the step prepared. */
-export const letterOf = (ui: Ui, step: RunStep): Record<string, unknown> =>
-  ui.letter?.step === step.step_id && ui.letter.version === step.send?.version ? ui.letter.input : { ...step.send?.input };
-
-function sendCard(ui: Ui, step: RunStep, definition: AbilityStep): string {
-  const ability = abilityFor(ui, definition), input = letterOf(ui, step);
-  const rows = Object.entries(input).map(([name, value]) => {
-    const field = ability?.fields.find(one => one.name === name), label = field?.title ?? name, id = `wf-send-${name}`;
-    if (typeof value !== "string") return `<div class="wf-field"><span>${esc(label)}</span><output>${esc(asText(value))}</output></div>`;
-    // One line for a name or a subject, a box for what is written as text; every word that goes out can be read here whole.
-    const long = value.includes("\n") || value.length > 56;
-    return `<label class="wf-field${long ? " wf-field--long" : ""}" for="${esc(id)}"><span>${esc(label)}</span>${long
-      ? `<textarea id="${esc(id)}" class="mw-input" data-wf-letter="${esc(name)}" rows="${Math.min(14, value.split("\n").length + Math.ceil(value.length / 60))}">${esc(value)}</textarea>`
-      : `<input id="${esc(id)}" class="mw-input" data-wf-letter="${esc(name)}" value="${esc(value)}">`}</label>`;
-  }).join("");
-  return `<div class="wf-card" role="group" aria-label="${t("workflows.send.title")}"><strong>${t("workflows.send.title")}</strong>${step.problem ? `<p class="wf-warn" role="alert">${words(step.problem)}</p>` : ""}${rows}
-    <div class="wf-go">${button(t("workflows.send.send"), "send", { step: step.step_id }, "primary")}${button(t("workflows.send.not-now"), "stop", {}, "ghost")}<span class="wf-low">${t("workflows.send.for-good")}</span></div></div>`;
-}
+/** A send that waits: the place where the platform draws what would go out, for the person to read, change and send (`openSend`). The page never draws it itself. */
+const sendPlace = (run: WorkflowRun, step: RunStep): string => `${step.problem ? `<p class="wf-warn" role="alert">${words(step.problem)}</p>` : ""}<div class="wf-send" data-wf-send="${esc(`${run.run_id}:${step.step_id}`)}" data-version="${step.send?.version ?? 0}"></div>`;
 
 function reviewCard(step: RunStep, definition: ReviewStep): string {
   const { text } = written(step.output);
@@ -123,10 +110,10 @@ function result(page: WorkflowsPage, run: WorkflowRun, index: number): string {
   if (step.state === "done") return doneResult(page, run, index);
   if (step.conversation && (step.state === "running" || step.state === "waiting")) return problem(step.state === "waiting" ? t("workflows.work.waiting") : t("workflows.work.running"), talk(step));
   if (step.state === "running") return definition.type === "ai" ? `<div class="wf-box wf-text wf-writing" aria-live="off"><span></span></div>` : note(t("workflows.result.working"));
-  if (step.state === "waiting" && here) return definition.type === "ability" ? sendCard(page.ui, step, definition) : definition.type === "review" ? reviewCard(step, definition) : "";
+  if (step.state === "waiting" && here) return definition.type === "ability" ? sendPlace(run, step) : definition.type === "review" ? reviewCard(step, definition) : "";
   if (step.state === "checking") return `<div class="wf-box wf-unsure" role="group"><b>${step.send ? t("workflows.check.sent-title") : t("workflows.check.done-title")}</b><p>${step.send ? t("workflows.check.sent-hint") : t("workflows.check.done-hint")}</p>
     ${here ? `<div class="wf-go">${button(step.send ? t("workflows.check.was-sent") : t("workflows.check.was-done"), "settled", { step: step.step_id })}${button(step.send ? t("workflows.check.not-sent") : t("workflows.check.not-done"), "again", { step: step.step_id })}</div>` : ""}</div>`;
-  if (step.state === "held" || step.state === "failed") return problem(words(step.problem) || t("workflows.run.step-failed"), again(t("workflows.page.try-again")) + stop);
+  if (step.state === "held" || step.state === "failed") return (step.problem && "key" in step.problem && step.problem.key === "workflows.ready.no-model" && !page.ui.ai ? noModel() : "") + problem(words(step.problem) || t("workflows.run.step-failed"), again(t("workflows.page.try-again")) + stop);
   // A send the person left, in a run that is over.
   return step.state === "skipped" && step.send ? note(t("workflows.result.not-sent")) : "";
 }
@@ -142,7 +129,8 @@ function stepHtml(page: WorkflowsPage, steps: readonly WorkflowStep[], index: nu
   const node = `<span class="wf-node"${mark ? ` data-mark="${mark}" role="img" aria-label="${label}"` : ""}>${mark === "done" ? icon("check") : mark === "you" ? "" : index + 1}</span>`;
   const asks = step.type === "ai" ? `<div class="wf-ask" role="textbox" aria-multiline="true" aria-label="${t("workflows.ai.ask")}" data-wf-ask="${esc(step.step_id)}" data-placeholder="${t("workflows.ai.placeholder")}"${locked ? "" : ' contenteditable="plaintext-only"'}>${esc(step.instructions)}</div>` : "";
   const missing = lacks && !(locked && state && state !== "queued") && (ui.asked || !isBlank(step)) ? problem(esc(lacks), ui.undo && !locked ? button(t("workflows.page.undo"), "undo", {}, "link") : "") : "";
-  return `<li class="wf-step" data-wf-step="${esc(step.step_id)}"${skipped ? " data-skipped" : ""}${state === "done" ? " data-done" : ""}>${node}<div class="wf-body"><div class="wf-say">${stepSentence(ui, steps, step)}</div>${asks}${missing}${run ? result(page, run, index) : ""}</div>`
+  const model = step.type === "ai" && !ui.ai && !(locked && state && state !== "queued") ? noModel() : "";
+  return `<li class="wf-step" data-wf-step="${esc(step.step_id)}"${skipped ? " data-skipped" : ""}${state === "done" ? " data-done" : ""}>${node}<div class="wf-body"><div class="wf-say">${stepSentence(ui, steps, step)}</div>${asks}${missing}${model}${run ? result(page, run, index) : ""}</div>`
     + (locked ? "" : `<button type="button" class="wf-dots" data-wf="step-menu" data-step="${esc(step.step_id)}" aria-haspopup="menu" aria-label="${t("workflows.page.step-menu", { step: index + 1 })}">${icon("more")}</button>`
       + (index < steps.length - 1 ? `<button type="button" class="wf-between" data-wf="add" data-after="${esc(step.step_id)}" aria-label="${t("workflows.page.add-after", { step: index + 1 })}">${icon("plus")}</button>` : "")) + "</li>";
 }
@@ -167,13 +155,15 @@ export function drawFlow(page: WorkflowsPage): void {
 export const sameSteps = (left: readonly WorkflowStep[], right: readonly WorkflowStep[]) => JSON.stringify(left) === JSON.stringify(right);
 
 const bare = (node: Element) => node.cloneNode() as Element;
+/** The platform's card stands over this very place: it stays while the same send waits. */
+const samePlace = (old: Node, next: Node) => old instanceof HTMLElement && next instanceof HTMLElement && !!old.dataset.wfSend && old.dataset.wfSend === next.dataset.wfSend && old.dataset.version === next.dataset.version;
 /** Makes `shown` what `next` is and leaves alone every part that did not change, so a press under way on it still lands. `stays` is not touched where `at` stands for it. */
 function renew(shown: ParentNode & Node, next: ParentNode & Node, stays?: { readonly node: Node; readonly at: Node }): void {
   const now = [...shown.childNodes], then = [...next.childNodes];
   then.forEach((node, index) => {
     const old = now[index];
     if (!old) shown.appendChild(node);
-    else if (old.isEqualNode(node) || node === stays?.at && old === stays.node) return;
+    else if (old.isEqualNode(node) || node === stays?.at && old === stays.node || samePlace(old, node)) return;
     else if (old instanceof Element && node instanceof Element && bare(old).isEqualNode(bare(node))) renew(old, node, stays);
     else old.replaceWith(node);
   });
@@ -206,10 +196,9 @@ function redraw(view: HTMLElement, html: string): void {
 
 const attribute = (name: string, value: string) => `[${name}="${CSS.escape(value)}"]`;
 function keyOf(element: HTMLElement): string | undefined {
-  const { wf, step, about, wfAsk, wfLetter, wfRead, after, run } = element.dataset;
+  const { wf, step, about, wfAsk, wfRead, after, run } = element.dataset;
   if (element.hasAttribute("data-wf-title")) return "[data-wf-title]";
   if (wfAsk) return attribute("data-wf-ask", wfAsk);
-  if (wfLetter) return attribute("data-wf-letter", wfLetter);
   if (wfRead) return attribute("data-wf-read", wfRead);
   if (!wf) return undefined;
   return attribute("data-wf", wf) + (step ? attribute("data-step", step) : "") + (about ? attribute("data-about", about) : "") + (after ? attribute("data-after", after) : "") + (run ? attribute("data-run", run) : "");

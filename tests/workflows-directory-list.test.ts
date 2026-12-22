@@ -12,7 +12,7 @@ test("the directory follows edits, and marks a workflow whose latest run waits o
   const make = (title: string, state?: RunState) => {
     t.mock.timers.tick(1);
     const flow = store.create({ title, steps: parseSteps([{ step_id: "step-look1", type: "review", uses: [] }]) });
-    if (state) { const run = store.startRun(flow); store.saveRun(run, { ...run, state, steps: run.steps.map(step => ({ ...step, state: state === "waiting" ? "waiting" : "done" })) }); }
+    if (state) { const run = store.beginRun(flow); store.saveRun(run, { ...run, state, steps: run.steps.map(step => ({ ...step, state: state === "waiting" ? "waiting" : "done" })) }); }
     return flow.workflow_id;
   };
   const idle = make("Draft"), done = make("Sent", "done"), waiting = make("Check", "waiting");

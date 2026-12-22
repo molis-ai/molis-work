@@ -1,6 +1,7 @@
 import { workflowsCollection } from "./replication.js";
 import { createPartitionStores, createPluginRouteBinder, modelAvailabilityOf } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionReference, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import type { PluginActionDirectory, PluginDefinition, PluginExecutionControl, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { createWorkflowsActionHandlers, stepTitle, workflowsActions, type WorkflowsActionPorts } from "./actions.js";
@@ -28,6 +29,7 @@ export function createWorkflowsPlugin(): PluginDefinition {
       reach: control => reachThrough(directory, control),
       textModel: () => modelAvailabilityOf(model, "No text model service for a workflow step"),
       moved: run => ui.invalidate({ topics: ["self"], subjects: [{ kind: "workflow", id: run.workflow_id }] }),
+      release: work_id => services.actions!.invoke(assistantHandedActions.stop, { work_id }),
       report: stepReport(services.actions!),
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch(); return model.complete(prompt, options); } } : {}) };
     return { views: [workflowsUiContribution], actions: createWorkflowsActionHandlers(projectId, ports), routes: workflowsRoutes(context) };
@@ -50,7 +52,7 @@ function reachThrough(directory: PluginActionDirectory, control: PluginExecution
 function stepReport(actions: BoundActionClient): WorkflowsActionPorts["report"] {
   return async (run: WorkflowRun, index, outcome) => {
     const step = run.definition[index]!, stands = run.steps[index]!;
-    const fact = { fact: `${WORKFLOWS_PLUGIN_ID}.step`, outcome, stage: step.type, work: { work_ref: run.run_id },
+    const fact = { fact: "738c293f-f4f6-4752-9526-2580d65c2ae4.step", outcome, stage: step.type, work: { work_ref: run.run_id },
       subjects: [{ kind: "workflow_run", id: run.run_id }, { kind: "workflow", id: run.workflow_id }],
       detail: { step: index + 1, kind: step.type, title: stepTitle(step), ...(step.type === "ability" ? { action: step.action.capability_id, action_provider: step.action.provider_id } : {}),
         ...(stands.verdict ? { verdict_passed: stands.verdict.passed, ...(stands.verdict.choice ? { verdict_choice: stands.verdict.choice } : {}) } : {}) },

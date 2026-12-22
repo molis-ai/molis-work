@@ -5,7 +5,6 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type A
 import { pluginErrors, type PluginActionDirectory, type PluginDatabase, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, createWorkflowsPlugin, workflowsActions as w, workflowsManifest, type Ability } from "@molis-ai/molis-work-plugin-workflows";
-import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { deskAction, deskRef, deskStep, openWorkflowsHome } from "./fixtures/workflows-home.js";
@@ -165,17 +164,17 @@ test("S-irreversible-callers a send waits at its step whoever started the run; w
   assert.deepEqual([s.reached.length, s.log(letter.capability_id).filter(row => row.ok).length], [0, 0], "nothing went out");
 
   // The person reads the platform's card over exactly what would go out, changes a word, and presses Send.
-  const approvals = `/projects/${s.projectId}/api/project-approvals`, [id] = runs, read = (title: string) => s.web.post<ReviewRequest>(approvals + "/request", {
-    action: own(w.send), request_id: `${id}:${step.step_id}`, draft: { input: { title } } });
-  const review = await read("周日见"), press = { reference: review.reference, choice_id: "send", request_key: "press-1" };
+  const [id] = runs, asks = { action: w.send.capability_id, request_id: `${id}:${step.step_id}` }, shown = await s.card({ operation: "read", ...asks });
+  assert.deepEqual([shown.body.title, shown.body.provider, shown.body.input], [letter.action.title, "台面", { title: "周六见" }]);
   assert.equal(s.reached.length, 0, "reading the card sends nothing");
-  await s.web.post(approvals + "/decide", press);
-  { const now = await s.settled(id!); assert.equal(now.run.state, "done", JSON.stringify(now.run.steps)); }
+  const press = { operation: "send", ...asks, sends: shown.body.sends, input: { title: "周日见" }, request_key: "press-1" };
+  assert.deepEqual((await s.card(press)).body, { decided: true });
+  assert.equal((await s.settled(id!)).run.state, "done");
   // What the send came to is written after its decision was, and the run goes on from there by itself.
   assert.deepEqual(s.reached.map(row => [row.title, row.audience, row.delegated_by]), [["周日见", "workflow", WORKFLOWS_PLUGIN_ID], ["发完记一笔", "workflow", WORKFLOWS_PLUGIN_ID]]);
   // The same press again, or a new card for a step that is over, sends no second one.
-  await s.web.post(approvals + "/decide", press).catch(() => undefined);
-  await assert.rejects(read("再来一封"), { code: "workflows.invalid" });
+  assert.notEqual((await s.card(press)).status, 200);
+  assert.equal((await s.card({ operation: "read", ...asks })).body.code, "workflows.invalid");
   assert.equal(s.reached.length, 2);
   assert.equal((await s.view(runs[1]!)).run.state, "waiting", "the other run still waits for its own nod");
 });

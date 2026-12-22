@@ -4,7 +4,7 @@ import type { RunView, StepGaps } from "../actions.js";
 import type { Workflow } from "../run.js";
 import { isStepValue, TEST_OPERATORS, type AbilityStep, type JsonValue, type TestOperator, type ValueSource, type WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
-import { drawFlow, drawList, isLive, letterOf, sameSteps } from "./draw.js";
+import { drawFlow, drawList, isLive, sameSteps } from "./draw.js";
 import { abilityFor, createPage, loadAbilities, loadObjects, mountWorkflows, type Menu, type WorkflowsHost, type WorkflowsPage } from "./page.js";
 import { doingMenu, howMenu, moreMenu, outMenu, passMenu, pickerHtml, pickerRows, stepMenu, valueMenu, whoMenu } from "./picker.js";
 
@@ -17,6 +17,7 @@ function drawRun(page: WorkflowsPage): void {
   const { ui } = page, run = isLive(ui) ? ui.run?.run : undefined, step = run?.steps.find(one => ["waiting", "checking", "held", "failed"].includes(one.state));
   const asks = step ? `${run!.run_id}:${step.step_id}:${step.state}` : null, came = asks !== null && asks !== page.asks;
   drawFlow(page);
+  openSend(page);
   page.asks = asks;
   if (came) page.view.querySelector(`[data-wf-step="${CSS.escape(step!.step_id)}"]`)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
@@ -53,7 +54,7 @@ async function openFlow(page: WorkflowsPage, id: string): Promise<void> {
   const [{ workflow, gaps, ai_available }] = await Promise.all([page.api<{ workflow: Workflow; gaps: StepGaps; ai_available: boolean }>("/" + encodeURIComponent(id)), loadAbilities(page)]);
   if (nav !== page.nav) return;
   const other = ui.flow?.workflow_id !== workflow.workflow_id;
-  if (other) Object.assign(ui, { runs: [], runsCursor: null, run: null, past: false, asked: false, undo: null, letter: null, folds: {}, query: "", within: null });
+  if (other) Object.assign(ui, { runs: [], runsCursor: null, run: null, past: false, asked: false, undo: null, folds: {}, query: "", within: null });
   Object.assign(ui, { flow: workflow, gaps, ai: ai_available });
   await readRuns(page, id);
   const last = ui.runs[0], run = last && !ui.past ? await readRun(page, last.run_id) : ui.run;
@@ -240,32 +241,35 @@ async function start(page: WorkflowsPage): Promise<void> {
     page.view.querySelector(".wf-problem")?.closest(".wf-step")?.scrollIntoView({ block: "center", behavior: "smooth" });
     return;
   }
-  ui.undo = null; ui.asked = false; ui.letter = null; ui.folds = {};
+  ui.undo = null; ui.asked = false; ui.folds = {};
   await act(page, () => page.api<RunView>(`/${encodeURIComponent(flow.workflow_id)}/runs`, {}));
 }
 
 const answer = (page: WorkflowsPage, body: Record<string, unknown>) => act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(page.ui.run!.run.run_id)}/answer`, body));
 
 /**
- * Sends what is on the card. The platform reads the words as they are now, holds the person's press to exactly them, and lets that one send
- * through; the page itself cannot send (C-08).
+ * Hands the platform the place of a send that waits. The platform reads what would go out, and only the person's press on its card sends (C-08); the
+ * page then reads what came of it, or stops the run when they do not want it sent.
  */
-const send = (page: WorkflowsPage, stepId: string) => act(page, async () => {
-  const { ui, host } = page, run = ui.run!.run, step = run.steps.find(one => one.step_id === stepId), review = host.projectReview;
-  if (!step?.send || !review) throw Object.assign(new Error("Sending is not available here"), { text_key: "common.error.unavailable" });
-  const asked = await review.request({ action: { capability_id: "workflows.runs.send", provider_id: host.pluginId }, request_id: `${run.run_id}:${stepId}`, draft: { input: letterOf(ui, step) } });
-  const offer = asked.body as { reference_token?: string } | null;
-  if (!asked.ok || !offer?.reference_token) throw refused(asked);
-  const decided = await review.decide({ reference_token: offer.reference_token, choice_id: "send", request_key: crypto.randomUUID() });
-  ui.letter = null;
-  if (!decided.ok) throw refused(decided);
-  return readRun(page, run.run_id);
-});
-const refused = (response: { status: number; body: unknown }) => {
-  const said = (response.body ?? {}) as { message?: string; error?: { message?: string; text_key?: string } | string; text_key?: string };
-  const message = said.message ?? (typeof said.error === "string" ? said.error : said.error?.message) ?? t.text("workflows.error.request");
-  return Object.assign(new Error(message), { status: response.status, said: message });
-};
+function openSend(page: WorkflowsPage): void {
+  const place = page.view.querySelector<HTMLElement>("[data-wf-send]");
+  if (!place || place === page.sending) return;
+  page.sending = place;
+  void page.host.sendCard(place, { action: "workflows.runs.send", request_id: place.dataset.wfSend! }).then(({ status }) => {
+    const id = page.ui.run?.run.run_id;
+    if (!id || !place.dataset.wfSend!.startsWith(id + ":")) return;
+    return act(page, () => status === "decided" ? readRun(page, id) : page.api<RunView>(`/runs/${encodeURIComponent(id)}/stop`, {}));
+  }, error => { if (!isAbort(error)) page.failure(error); }).finally(() => { if (page.sending === place) page.sending = undefined; });
+}
+
+/** To the model settings and back: the platform brings the person back to this workflow, and the page asks again whether there is a model. */
+function goForModel(page: WorkflowsPage): void {
+  const id = page.ui.flow?.workflow_id;
+  if (!id) return;
+  flush(page);
+  page.host.returns.go({ kind: "model" }, { object: { kind: "workflow", id } }).then(outcome => outcome.carry.object?.id === id ? openFlow(page, id) : undefined)
+    .catch(error => { if (!isAbort(error)) page.failure(error); });
+}
 
 // ── The page ──
 
@@ -280,10 +284,10 @@ function pressed(page: WorkflowsPage, button: HTMLElement): void {
     case "more-runs": return run(readRuns(page, ui.flow!.workflow_id, true).then(() => drawFlow(page)));
     case "start": return run(start(page));
     case "stop": return run(act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(ui.run!.run.run_id)}/stop`, {})));
+    case "model": return goForModel(page);
     case "again": return run(answer(page, { step, answer: "again" }));
     case "settled": return run(answer(page, { step, answer: "done" }));
     case "read": return run(answer(page, { step, answer: "read", text: page.view.querySelector<HTMLTextAreaElement>(`[data-wf-read="${CSS.escape(step)}"]`)?.value ?? "" }));
-    case "send": return run(send(page, step));
     case "undo-step": case "undo-step-again": return run(act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(ui.run!.run.run_id)}/undo-step`, { step, ...(wf === "undo-step-again" ? { again: true } : {}) })));
     case "open-made": { const made = ui.run?.run.steps.find(one => one.step_id === step)?.subject; if (made) page.host.openItem(made.owner, made.id); return; }
     case "talk": { const work_id = ui.run?.run.steps.find(one => one.step_id === step)?.conversation; if (work_id) document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id } })); return; }
@@ -357,8 +361,6 @@ function typed(page: WorkflowsPage, target: HTMLElement): void {
     later(page, () => save(page, { steps }));
     return;
   }
-  const letter = target.dataset.wfLetter, step = ui.run?.run.steps.find(one => one.send && one.state === "waiting");
-  if (letter && step?.send) ui.letter = { step: step.step_id, version: step.send.version, input: { ...letterOf(ui, step), [letter]: (target as HTMLInputElement).value } };
 }
 
 function wire(page: WorkflowsPage): void {
@@ -371,7 +373,8 @@ function wire(page: WorkflowsPage): void {
     const form = event.target as HTMLFormElement, data = new FormData(form), menu = ui.menu;
     if (form.matches("[data-wf-type]") && menu?.kind === "value") {
       const input = form.elements.namedItem("fixed") as HTMLInputElement;
-      fill(page, menu, { value: input.type === "number" ? input.valueAsNumber || 0 : input.value });
+      if (input.type === "number" && Number.isNaN(input.valueAsNumber)) return;
+      fill(page, menu, { value: input.type === "number" ? input.valueAsNumber : input.value });
     }
     if (form.matches("[data-wf-part]") && menu?.kind === "out") {
       const title = String(data.get("part")).trim(), id = `part_${crypto.randomUUID().slice(0, 8)}`;
@@ -425,10 +428,13 @@ function follow(page: WorkflowsPage): void {
     if (!flow || ui.busy || named && !named.includes(flow.workflow_id)) return;
     await readRuns(page, flow.workflow_id);
     const run = ui.past ? ui.run : ui.runs[0] ? await readRun(page, ui.runs[0].run_id) : null;
+    // What the person has just changed and is still on its way counts over what is stored.
+    const { saving } = page;
+    await saving.catch(() => undefined);
     const saved = page.typed || ui.menu ? undefined : await page.api<{ workflow: Workflow; gaps: StepGaps }>("/" + encodeURIComponent(flow.workflow_id));
     if (nav !== page.nav || ui.busy) return;
     ui.run = run;
-    if (saved && !page.typed && !ui.menu && saved.workflow.revision >= ui.flow!.revision) { ui.flow = saved.workflow; ui.gaps = saved.gaps; }
+    if (saved && saving === page.saving && !page.typed && !ui.menu && saved.workflow.revision >= ui.flow!.revision) { ui.flow = saved.workflow; ui.gaps = saved.gaps; }
     drawRun(page);
   });
   if (off) host.scope.own(off);
@@ -468,4 +474,6 @@ export function workflowsClient(host: WorkflowsHost): void {
     void begun.then(() => select(next, Boolean(detail?.quiet)));
   }, { signal: scope.signal });
   begin();
+  // A trip that ended after the page was built anew comes back to the workflow it left from.
+  void host.returns.arrived().then(outcome => { const back = outcome?.carry.object; if (back?.kind === "workflow") return (begun ?? Promise.resolve()).then(() => select(back.id, true)); }).catch(page.failure);
 }

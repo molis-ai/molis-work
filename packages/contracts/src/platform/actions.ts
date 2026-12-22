@@ -468,8 +468,9 @@ export interface ActionMetadata {
   readonly trusted_decision_request?: Pick<ActionReference, "capability_id">;
   /**
    * The one outbound call this protected decision approves: the dot paths in this command's input to the action it calls and the input it sends.
-   * The Host lets that call, with exactly that input and once, use the person's account as an approved send; nothing else the command calls
-   * gets that. Only with `requires_trusted_decision` (S-irreversible-callers).
+   * The person decides on the platform's own card alone (`UiRenderHost.sendCard`), which shows that call word for word. The Host lets that call,
+   * with exactly that input and once, use the person's account as an approved send, after the command's first write has saved the decision; nothing
+   * else the command calls gets that. Only with `requires_trusted_decision` (S-irreversible-callers, S-plugin-send-card).
    */
   readonly trusted_send?: { readonly action: string; readonly input: string };
   /** Exact row and version check for a command whose project writer is a sandbox process. */

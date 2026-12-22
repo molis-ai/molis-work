@@ -54,7 +54,7 @@ test('Host exposes and transfers all registered creative collections through the
   const ids=factories.map(open=>{const s=open(f.homes[0],project.project_id);try{return s.create({title:'跨设备业务内容'}).id;}finally{s.close();}});
   const workflow=(()=>{const s=openWorkflowsStore(f.homes[0], project.project_id);try{
     const flow=s.create({title:'跨设备流程',steps:[{step_id:'step-write',type:'ai',how:'write',instructions:'写一段',uses:[]}]});
-    return {id:flow.workflow_id,run:s.startRun(flow).run_id};
+    return {id:flow.workflow_id,run:s.beginRun(flow).run_id};
   }finally{s.close();}})();
   const jelly=(()=>{const s=openJellyStore(f.homes[0],project.project_id);try{const now=new Date().toISOString();return s.write(store=>store.insert('note',{id:'sync-note',title:'跨设备笔记',body:'同步内容',day:null,revision:1,created_at:now,updated_at:now,other_title:null,body_marks:[]})).id;}finally{s.close();}})();
   // Todo and Jelly keep a library in each partition since batch 108: these are the project's.

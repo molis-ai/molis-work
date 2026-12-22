@@ -3,6 +3,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type BoundActionClient, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { createWorkflowsActionHandlers, workflowsManifest, WorkflowsStore, WORKFLOWS_DATABASE, type WorkflowRun, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 
@@ -55,6 +56,7 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
       },
     }),
     textModel: () => options.textModel ?? noWorkflowModel, moved: run => options.moved?.(run), report: async () => undefined,
+    release: work_id => service.invoke({ ...caller(), audience: "plugin", principal: { kind: "plugin", plugin_uuid: workflowsManifest.plugin_uuid } }, assistantHandedActions.stop, { work_id }),
     ...(options.complete ? { complete: options.complete } : {}) };
   return { ports, /** Waits until nothing is carried on any more. */ settled: async () => { while (running.size) await Promise.allSettled([...running]); } };
 }

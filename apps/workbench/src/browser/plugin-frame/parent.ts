@@ -7,6 +7,7 @@ import { displayedLanguage, frameEnvironment, frameStageWords, openingFrameLangu
 import { pageNetwork } from "./agent-network.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
 import { pageConnectionNeed, pageConnectionSlot } from "./connection-need.js";
+import { pageSendCard } from "./send-card.js";
 import { pageDialogs } from "./dialogs.js";
 import { pageFrameAssets, pageFrameAssetsConsumer } from "./frame-assets.js";
 import { frameDocument, framePage, frameRequests, pageDrafts } from "./frame-io.js";
@@ -131,7 +132,7 @@ interface MessageRouterDeps {
     embed: ReturnType<typeof pageEmbeds>; workspaces: ReturnType<typeof pageWorkspaces>;
     modal: ReturnType<typeof pageModal>; reviews: ReturnType<typeof pageReviews>; network: ReturnType<typeof pageNetwork>;
     surfaceSlot: ReturnType<typeof pageSurfaceSlots>; returns: ReturnType<typeof pageReturns>;
-    connectionNeed: ReturnType<typeof pageConnectionNeed>; packageInstall: ReturnType<typeof pagePackageInstall>;
+    connectionNeed: ReturnType<typeof pageConnectionNeed>; sendCard: ReturnType<typeof pageSendCard>; packageInstall: ReturnType<typeof pagePackageInstall>;
     refresh: { subscribe(active: boolean): void; setVisible(shown: boolean): void; invalidate(target?: Parameters<ReturnType<typeof pageRefreshTransport>["invalidate"]>[0]): void };
     connectionSlot: ReturnType<typeof pageConnectionSlot>; pickFile: ReturnType<typeof pageFilePicker>;
     pickMaterials: ReturnType<typeof pageMaterialsPicker>; pickSkill: ReturnType<typeof pageSkillPicks>;
@@ -223,6 +224,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     if (message.type === "open-record-result" || message.type === "locate-text-result") { h.openRecord(message); return; }
     if (message.type === "embed-open" || message.type === "embed-layout" || message.type === "embed-close") { h.embed.receive(message); return; }
     if (message.type === "connection-need-open" || message.type === "connection-need-layout" || message.type === "connection-need-close") { h.connectionNeed(message); return; }
+    if (message.type === "send-card-open" || message.type === "send-card-layout" || message.type === "send-card-close") { h.sendCard(message); return; }
     if (message.type === "package-install-open" || message.type === "package-install-layout" || message.type === "package-install-close") { h.packageInstall(message); return; }
     if (message.type === "return-go" || message.type === "return-arrived" || message.type === "return-abort") { h.returns.receive(message); return; }
     if (message.type === "refresh-subscribe") { d.setChildSubscribed(message.active); return; }
@@ -372,6 +374,7 @@ function createFrameHandlers(ctx: {
   const surfaceSlot = pageSurfaceSlots(port, scope, areas, grant.page_id, JSON.stringify([grant.storage_scope, mount ?? pack.id]), route, host, root, active => { slotsSubscribed = active; updateSubscription(); });
   const returns = pageReturns(port, scope, root, pack, grant.storage_scope, visible);
   const connectionNeed = pageConnectionNeed(port, scope, areas, grant.page_id, route, uiText.text, owner, returns.connection);
+  const sendCard = pageSendCard(port, scope, areas, grant.page_id, route, uiText.text, owner);
   const packageInstall = pagePackageInstall(port, scope, areas, grant.page_id, route, uiText.text, () => frame.title,
     surface => location.assign(route("") + "/?openSurface=" + encodeURIComponent(surface)), () => returns.link(new URL(route("/settings/plugins"), location.origin)));
   const connectionSlot = pageConnectionSlot(port, scope, frame, grant.page_id, route);
@@ -390,7 +393,7 @@ function createFrameHandlers(ctx: {
     setChildSubscribed(active: boolean) { childSubscribed = active; updateSubscription(); },
     handlers: {
       contextMessage, characterRun, toolbar, drafts, navigation, pageMessage, interactionGate, makeIntake, makeNew, placement,
-      presentation, embed, workspaces, modal, reviews, network, surfaceSlot, returns, connectionNeed, packageInstall, refresh,
+      presentation, embed, workspaces, modal, reviews, network, surfaceSlot, returns, connectionNeed, sendCard, packageInstall, refresh,
       connectionSlot, pickFile, pickMaterials, pickSkill, composerSourcePicker, composer, openRecord, assets,
       frameAssetsConsumer, projectReview, tasks, transfer, terminal, requests, pasteDialog,
     },

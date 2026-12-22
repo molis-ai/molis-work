@@ -12,7 +12,7 @@ export {
   connectorPluginSlotActions, connectorPluginSlotSwitch, connectorPluginSlotUsages, connectorUsagesAction, connectorUsagesSwitchAction,
 } from "./actions-slots.js";
 export {
-  connectorAccountActionProvider, connectorManagementActions, connectorRecordActions, connectorSetupAction, controlConnectorConnection,
+  connectorAccountActionProvider, connectorAccountActions, connectorManagementActions, connectorRecordActions, connectorSetupAction, controlConnectorConnection,
   type ManagedConnectorView, managementErrors,
 } from "./actions.js";
 export { connectorMethodsOf, createAgentConnectorPorts } from "./agent-connector-ports.js";

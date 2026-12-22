@@ -36,7 +36,8 @@ export const assistantHandedActions = {
     title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-handed-read.title" }, description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-handed-read.description" },
     kind: "query", effect: "read", input_schema: work,
     output_schema: { type: "object", properties: { state: { enum: ["running", "waiting", "succeeded", "failed", "gone"] }, reply: { type: ["string", "null"] } }, required: ["state", "reply"] } } } as ActionDefinition<InferActionInput<typeof work>, AssistantHandedWork>,
-  stop: { capability_id: "assistant.handed.stop", provider_id: "system.assistant.rules", operation: "command", action: { ...shared,
+  // The plugin itself may stop what it handed over, whoever stops the work of its own that waits on it: that only ends something.
+  stop: { capability_id: "assistant.handed.stop", provider_id: "system.assistant.rules", operation: "command", action: { ...shared, audiences: ["user", "workflow", "plugin"],
     title: "Stop handed work", description: "Stop the round that is doing work this plugin handed over. The conversation and what it did stay.",
     title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-handed-stop.title" }, description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-handed-stop.description" },
     kind: "operation", effect: "local_write", input_schema: work, output_schema: { type: "object", properties: { stopped: { const: true } }, required: ["stopped"] } } } as ActionDefinition<InferActionInput<typeof work>, { stopped: true }>,

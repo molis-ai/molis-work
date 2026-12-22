@@ -2,7 +2,7 @@ import { codePackageServices, servicesCode } from "./fixtures/code-package-servi
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { modelRuntimeFixture } from "./fixtures/plugin-model-runtime.js";
 
 test("a write retry needs a live call by the same actor and plugin, and never revives the original validator", async t => {

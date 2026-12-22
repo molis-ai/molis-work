@@ -17,14 +17,13 @@ import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginRuntime, readInstalledManifest, type PluginConsentLedger, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { raisePluginWithdrawnNotices } from "./assistant/assistant-connection-notices.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { dropHomeTable, existingHomeTable, homeSlot, homeTable, hostLog } from "@molis-ai/molis-work-host-base";
 import { pluginChanged } from "./partition-plugin-scope.js";
 import { directoryWordResolver, installationText } from "./ui-text-provider.js";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { PREINSTALLED_LIST, type PreinstalledDeclaration } from "./preinstalled-packages.js";
 import { assertSurfacePresentation, type SurfaceInstallRegistry } from "./surface-installation.js";
-import { dropHomeTable, existingHomeTable, homeSlot, homeTable } from "./home-tables.js";
 
 /** What reconciling one listed package (or one withdrawn row) does. */
 export type PreinstallStep =

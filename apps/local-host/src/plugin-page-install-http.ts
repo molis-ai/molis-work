@@ -7,9 +7,8 @@ import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-age
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { PluginArtifactReadView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { skillAuthoringActions, skillImportActions } from "@molis-ai/molis-work-contracts/services/skills";
-import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
+import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
-import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable } from "./home-tables.js";
 import { PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions } from "./installed-plugin-consent-actions.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";

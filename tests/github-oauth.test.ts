@@ -8,8 +8,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { homeIntegrationRegistry, connectorAuthorizationStatus, connectorProtocolSecrets, createPeriodicTasks, withConnectorProtocols, handleLocalConnectorsSettingsHttp, listConnectorConnectionViews, pollDeviceOAuth, registerConnectorDevicePolling, resolveApiConnection, startApiOAuth, startDeviceOAuth,
-  withConnectorConnections, type ConnectorProtocolConfiguration, type OAuthOwners } from "@molis-ai/molis-work-app-local-host";
+import { createPeriodicTasks, handleLocalConnectorsSettingsHttp, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import {
+  connectorAuthorizationStatus, type ConnectorProtocolConfiguration, listConnectorConnectionViews, pollDeviceOAuth, registerConnectorDevicePolling,
+  resolveApiConnection, startApiOAuth, startDeviceOAuth, withConnectorConnections, withConnectorProtocols,
+} from "@molis-ai/molis-work-service-connectors";
+import { connectorProtocolSecrets, type OAuthOwners } from "@molis-ai/molis-work-service-connectors/testing";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 // W5-11 slice 8 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md §2.5 "GitHub"): GitHub signs in through the

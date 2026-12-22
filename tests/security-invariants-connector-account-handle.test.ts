@@ -6,16 +6,15 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { EXTERNAL_TOOLS } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { connectorManagementActions, connectorRecordActions, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { connectorAccountActions } from "../apps/local-host/dist/connectors/actions.js";
-import { HomeServices } from "../apps/local-host/dist/connectors/service-records.js";
-import { lastConnectorCheck } from "../apps/local-host/dist/connectors/store.js";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import {
+  checkCandidateKey, cliCall, cliLoginJob, connectCli, connectorManagementActions, connectorRecordActions, HomeServices, inspectApiConnection,
+  inspectCliConnection, installedAuthPins, lastConnectorCheck, readCliIdentity, startCliLogin, withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
+import { checkConnectorConnection, connectorAccountActions, readPluginIdentity } from "@molis-ai/molis-work-service-connectors/testing";
 import { githubIntegrationManifest, catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { createHostSessionsPorts } from "../apps/local-host/dist/sessions-ports.js";
-import { installedAuthPins } from "../apps/local-host/dist/connectors/service-records.js";
 import { connectorControl } from "./fixtures/connector-control.js";
-import { readPluginIdentity, checkCandidateKey, checkConnectorConnection, inspectApiConnection } from "../apps/local-host/dist/connectors/access.js";
-import { cliCall, cliLoginJob, connectCli, inspectCliConnection, readCliIdentity, startCliLogin } from "../apps/local-host/dist/connectors/cli.js";
 import { payloadOf } from "./fixtures/code-package.js";
 import { useLocalCli } from "./fixtures/connector-local-cli.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";

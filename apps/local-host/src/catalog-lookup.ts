@@ -5,10 +5,9 @@ import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectCatalogErrors } from "@molis-ai/molis-work-contracts/modules/projects";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { homeTablesKey, hostLog } from "@molis-ai/molis-work-host-base";
 import { listCatalogWorkspaceRoots, listProjectRoots, projectDatabasePath, projectDirectoryPath, stagedProjectDirectoryPath } from "@molis-ai/molis-work-module-projects";
 import { openSqliteConnection, readSqliteStore, rollbackPreservingError, sqliteErrorName, type SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { homeTablesKey } from "./home-tables.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 

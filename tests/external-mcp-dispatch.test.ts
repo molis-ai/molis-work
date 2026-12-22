@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability } from "../apps/local-host/dist/connectors/outbound-mcp.js";
+import { createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability } from "@molis-ai/molis-work-service-connectors";
 import { authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.js";
 import { actionErrorFromResponse, actionErrorResponse, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";

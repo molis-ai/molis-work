@@ -156,6 +156,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-service-browser",
       "@molis-ai/molis-work-service-computer",
+      "@molis-ai/molis-work-service-connectors",
       "@molis-ai/molis-work-service-installer",
       "@molis-ai/molis-work-service-materials",
       "@molis-ai/molis-work-module-sync-replication",
@@ -200,13 +201,10 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraOptionalDependencies: { "node-pty": "1.1.0" },
     extraDependencies: {
-      "@modelcontextprotocol/sdk": "^1.32.2",
       typescript: "^5.8.0",
       esbuild: "^0.28.2",
       ws: "^8.23.1",
-      "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz",
-      // Implicitly resolved via createRequire in directory-picker.ts for the Feishu/Lark catalog MCP connector (mcp-methods.ts).
-      "@larksuiteoapi/lark-mcp": "0.5.1"
+      "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz"
     }
   }),
   entry("apps/mcp", "@molis-ai/molis-work-contracts/platform/app-host", {
@@ -412,6 +410,30 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraDependencies: {
       "@prologue/sdk": "file:../../vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz"
+    }
+  }),
+  // 62-4B-2f: the person's connections to outside services (accounts, sign-in, requests, MCP servers); the registry of running plugins and
+  // what else the connections need of the Host is one port, handed over in apps/local-host/src/connector-host.ts.
+  entry("horizontal/connectors", "@molis-ai/molis-work-contracts/services/connector-host", {
+    maturity: "production",
+    extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-host-base",
+      "@molis-ai/molis-work-kernel",
+      "@molis-ai/molis-work-plugin-runtime",
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-service-agent-host",
+      "@molis-ai/molis-work-service-materials",
+      "@molis-ai/molis-work-service-observation",
+      "@molis-ai/molis-work-service-permissions",
+      "@molis-ai/molis-work-service-runtime-host",
+      "@molis-ai/molis-work-service-search",
+      "@molis-ai/molis-work-storage",
+      "@molis-ai/molis-work-ui-host"
+    ],
+    extraDependencies: {
+      "@modelcontextprotocol/sdk": "^1.32.2",
+      // Implicitly resolved via createRequire in stdio-mcp-launch.ts for the Feishu/Lark catalog MCP connector (mcp-methods.ts).
+      "@larksuiteoapi/lark-mcp": "0.5.1"
     }
   }),
   // 62-4B-2e: installing and refreshing a Home's program, connecting coding tools, the web entry's background service, uninstalling and the

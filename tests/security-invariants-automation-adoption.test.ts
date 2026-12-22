@@ -11,7 +11,7 @@ import { packageAuthor } from "./fixtures/code-package.js";
 import { attachAutomationWorkspace } from "./fixtures/automation-workspace.js";
 import { automationFitModel } from "./fixtures/automation-fit-model.js";
 import { contentBundle } from "./fixtures/content-package.js";
-import { homeConnectorDirectory } from "@molis-ai/molis-work-app-local-host";
+import { homeConnectorDirectory } from "@molis-ai/molis-work-service-connectors";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 
 /**

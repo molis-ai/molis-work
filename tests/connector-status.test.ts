@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ensureSystemAgentService, MolisWorkLocalHost, connectorManagementActions, connectorRecordActions, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, homeIntegrationRegistry, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { connectorManagementActions, connectorRecordActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { openTestHome } from "./fixtures/test-home.js";
 
 async function account(t: test.TestContext, serviceId: string) {

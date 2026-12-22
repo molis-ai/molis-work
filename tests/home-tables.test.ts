@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { existingHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTablesKey, releaseHomeTables } from "../apps/local-host/dist/home-tables.js";
+import { existingHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTablesKey, releaseHomeTables } from "@molis-ai/molis-work-host-base";
 import { activePermissionService } from "../apps/local-host/dist/permission-host.js";
 import { liveObservation } from "../apps/local-host/dist/observation-live.js";
 

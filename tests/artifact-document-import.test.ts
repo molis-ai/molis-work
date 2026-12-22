@@ -12,7 +12,11 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { MolisWorkLocalHost, withConnectorConnections, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, homeIntegrationRegistry, installHostUiText, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import {
+  DEMO_PROJECT_ID, homeIntegrationRegistry, installHostUiText, LocalProjectDatabase, molisWorkHostProjectReference, MolisWorkLocalHost,
+  openProjectVersionStores,
+} from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ARTIFACT_PRODUCER, ArtifactsModule, artifactsActions, artifactAnalysisContext, artifactVersionPath, DOCUMENT_ARTIFACT_TYPE, importArtifactDocument, isLibraryKeptVersion, libraryBodyUuid, libraryOriginalUuid, type ArtifactDocumentImportPorts, type ArtifactImportResult, type ImportedArtifactDocument, type LibraryAssetWriter } from "@molis-ai/molis-work-module-artifacts";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { documentImportConnections, documentImportOffers, importLocalArtifactDocument } from "../apps/local-host/dist/artifact-document-import.js";

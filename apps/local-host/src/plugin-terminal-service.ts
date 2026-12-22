@@ -8,9 +8,8 @@ import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginIns
 import { localSearchPath, type MolisWorkPtyHost, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { pluginCatalogFor } from "./home-side.js";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { homeBinding, homeListeners, hostLog } from "@molis-ai/molis-work-host-base";
 import { assertPassiveProjectAvailable } from "./directory-access.js";
-import { homeBinding, homeListeners } from "./home-tables.js";
 import { type StoredServiceAllowsOf, TERMINAL_RUN_PERMISSION, whileStoredServiceAllowed } from "./plugin-callers.js";
 
 /** The coding runtimes a terminal can run by name (S-103 ⑤): the register's rows with a `terminal`, also read by onboarding and the Desktop launch. */

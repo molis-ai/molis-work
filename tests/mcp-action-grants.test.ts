@@ -9,7 +9,7 @@ import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { LocalHost, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 import { resolveMcpActionContext, assertMcpActionAuthority, openByDefault, clientSubjectKey, settingsPerson } from "../apps/local-host/dist/mcp-action-client.js";
 import { mcpBackgroundAuthority } from "../apps/local-host/dist/mcp-action-client.js";
-import { mcpSessionsRevokedBy } from "../apps/local-host/dist/connectors/mcp-transport.js";
+import { mcpSessionsRevokedBy } from "@molis-ai/molis-work-service-connectors/testing";
 
 import { hostOwnCall } from "./fixtures/principals.js";
 const caller: ActionCallContext = { actor_id: "runtime:client-a", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:client-a" }, permissions: [] };

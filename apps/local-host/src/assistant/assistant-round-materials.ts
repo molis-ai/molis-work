@@ -410,9 +410,9 @@ const UNAVAILABLE_SHOWN = 12;
  * directory with its owner's reason (handbook 13.4), so the round can tell the person what is missing and where to fix it;
  * it is never given to the round as a tool, and the action service still refuses it.
  */
-export function agentActions(views: readonly ActionView[], limit: number): { offered: ActionView[]; unavailable: ActionView[] } {
+export function agentActions(views: readonly ActionView[]): { offered: ActionView[]; unavailable: ActionView[] } {
   const agent = views.filter(view => view.action.audiences.includes("agent") && view.provider.provider_id);
-  return { offered: agent.filter(view => view.availability.available).slice(0, limit), unavailable: agent.filter(view => !view.availability.available) };
+  return { offered: agent.filter(view => view.availability.available), unavailable: agent.filter(view => !view.availability.available) };
 }
 
 /** Keep the provider identity even when two installations share a display name. Schemas stay deferred until requested. */

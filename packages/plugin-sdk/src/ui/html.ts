@@ -9,6 +9,11 @@ export function safeExternalHref(value: unknown): string | null {
   }
 }
 
+/** A mail address the person linked in their own words; text from elsewhere never gets one (`safeExternalHref`). */
+export function mailHref(value: unknown): string | null {
+  return typeof value === "string" && /^mailto:[^\s\u0000-\u001f\u007f]+$/iu.test(value.trim()) ? value.trim() : null;
+}
+
 /** Local relative paths, fragments, queries, or HTTP(S) links only; blocks `javascript:`, `data:`, `//`, backslashes, and control chars (`C-05`). */
 export function safeLocalHref(value: unknown): string | null {
   if (typeof value !== "string") return null;

@@ -91,6 +91,11 @@ export function connectionLineState(connection: ConnectorSettingsConnection, car
   return { need: false, words: abilityWords(connection, card) };
 }
 
+/** A key for the platform's own services is only tried where it is used; an MCP server answers a check wherever its address came from. */
+export function checkable(connection: ConnectorSettingsConnection, card: ConnectorSettingsCardView | undefined): boolean {
+  return Boolean(connection.project_id) || !connection.confirmation && connection.state !== "disconnected" && (card?.declared_by !== null || connection.auth_method === "mcp");
+}
+
 function reachWords(connection: ConnectorSettingsConnection): string {
   if (connection.missing_scopes?.length) return uiText.text("workbench.connection-lines.reach-read-only");
   const address = connection.mcp_endpoint ?? connection.target_origin;
@@ -105,7 +110,7 @@ function renderMore(connection: ConnectorSettingsConnection, card: ConnectorSett
   const item = (act: string, icon: Parameters<typeof renderMenuItem>[0]["iconName"], key: string, danger = false) =>
     renderMenuItem({ label: uiText.text(key), iconName: icon, danger, attrs: { "data-line-act": act } });
   const items = [
-    live && (project || card?.declared_by !== null) ? item("check", "refresh", "workbench.connection-lines.check") : "",
+    live && checkable(connection, card) ? item("check", "refresh", "workbench.connection-lines.check") : "",
     can && live && connection.auth_method === "oauth" ? item("switch", "switch", "workbench.connection-lines.switch-account") : "",
     can && connection.auth_method === "token" ? item("key", "key", "workbench.connection-lines.new-key") : "",
     can && live && connection.auth_method === "mcp" ? item("login", "user", "workbench.connection-lines.sign-in-again") : "",

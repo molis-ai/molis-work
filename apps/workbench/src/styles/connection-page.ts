@@ -19,7 +19,8 @@ export const CONNECTION_PAGE_STYLES = `
   @media (hover: none), (max-width: 720px) { .connection-line__more { opacity: 1; } }
   .connection-line[aria-busy="true"] .connection-line__words { opacity: .6; }
 
-  .connection-more { width: min(300px, calc(100vw - 32px)); white-space: normal; }
+  /* Placed under its button by the anchored menu program, which sets where it starts and how tall it may be. */
+  .connection-more[popover] { position: fixed; inset: auto; margin: 0; overflow-y: auto; width: min(300px, calc(100vw - 32px)); white-space: normal; }
   .connection-more__facts { display: grid; gap: 6px; margin: 0 0 6px; padding: 8px 10px 10px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); font-size: 13px; line-height: 1.55; }
   .connection-more__facts > div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px; }
   .connection-more__facts dt { color: var(--muted); }
@@ -34,7 +35,7 @@ export const CONNECTION_PAGE_STYLES = `
   .connection-say { margin: 0; font-size: 14.5px; line-height: 1.9; text-wrap: pretty; }
   .connection-say--quiet, .connection-foot { color: var(--muted); font-size: 13px; }
   .connection-say.is-needed { display: flex; align-items: baseline; gap: 8px; }
-  .connection-say__link { min-height: 24px; margin: 0 0 0 10px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13.5px; cursor: pointer; }
+  .connection-say__link { position: relative; min-height: 24px; margin: 0 0 0 10px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13.5px; cursor: pointer; }
   .connection-say__link:hover { text-decoration: underline; }
   .connection-say__link:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; border-radius: 4px; }
   .connection-say .mw-select-picker { display: inline-block; width: auto; margin: 0 2px; vertical-align: baseline; }
@@ -48,7 +49,7 @@ export const CONNECTION_PAGE_STYLES = `
   .connection-box { max-width: 560px; }
   .connection-box__input.mw-input { width: 100%; height: 42px; }
   .connection-box__below { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.75; }
-  .connection-box__below .connection-say__link:first-of-type { margin-left: 0; }
+  .connection-box__below .connection-say__link:first-of-type { margin-left: 4px; }
   .connection-box__mcp { display: grid; margin-top: 10px; }
   .connection-box__mcp > [data-protocol] { display: grid; gap: 10px; }
   .connection-box__header { display: flex; gap: 6px; }
@@ -67,9 +68,17 @@ export const CONNECTION_PAGE_STYLES = `
   @media (max-width: 720px) {
     .connection-line { grid-template-columns: 8px minmax(0, 1fr) auto; margin-left: -14px; column-gap: 6px; }
     .connection-line + .connection-line::before { left: 14px; }
+    /* The words take the whole width under the name and its button. */
+    .connection-line__copy { display: contents; }
+    .connection-line__name { grid-area: 1 / 2; min-width: 0; }
+    .connection-line__side { grid-area: 1 / 3; }
+    .connection-line__words { grid-area: 2 / 2 / auto / -1; margin-top: 6px; }
   }
   @media (pointer: coarse) {
+    /* A finger gets the full height without the link pushing the lines of its sentence apart. */
+    .connection-say__link::after { content: ""; position: absolute; inset: -10px -4px; }
     .connection-page .connection-line__side .mw-btn.mw-btn--sm, .connection-page .connection-line__side .connection-line__more.mw-btn { min-height: 44px; height: 44px; }
   }
-  @media (max-width: 480px) { .connection-box__header { flex-direction: column; } .connection-say__link { min-height: 44px; } }
+  @media (pointer: coarse) and (max-width: 720px) { .connection-line.is-needed .connection-line__words { margin-top: 14px; } }
+  @media (max-width: 480px) { .connection-box__header { flex-direction: column; } }
 `;

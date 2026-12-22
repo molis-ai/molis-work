@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { after, type TestContext } from "node:test";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import type { ConnectorConnectionStatus } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ChromeHarness, locateTestChrome, type ChromeContext, type ChromePage } from "@molis-ai/molis-work-test-kit/browser";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { renderMolisWorkSettings, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet, type MolisWorkSettingsView } from "./workbench-renderer-fixture.js";
@@ -54,6 +55,13 @@ const mcp = { connector_id: "mcp-bearer", title: "MCP", availability: "live", au
 const account = (connection_id: string, service_id: string, display_name: string, account_label: string | null, auth_method: "oauth" | "token") =>
   ({ connection_id, service_id, display_name, account_label, auth_method, source: "managed", enabled: true, state: "connected", revision: `rev-${connection_id.slice(0, 4)}` } as const);
 
+/** What the Host reports of a connection, in its full form. */
+const status = (connectivity: Partial<ConnectorConnectionStatus["connectivity"]>, tools: readonly string[] = []): ConnectorConnectionStatus => ({
+  configuration: { state: "complete", enabled: true, revision: "1", source: "managed" }, connectivity: { state: "connected", source: "check", ...connectivity },
+  authorization: { service: { state: "verified", scopes: null, scope_state: "unknown" }, work: { state: "allowed", missing_permissions: [], source: "", note: "" } },
+  capabilities: { state: tools.length ? "callable" : "none-discovered", coverage: "", note: "",
+    entries: tools.map(title => ({ capability_id: title, provider_id: "mcp", title, operation: "command", input_schema: { type: "object" }, permissions: [], available: true })) } });
+
 interface Held { method: string | undefined; url: string; body: string; response: ServerResponse }
 
 async function openPage(t: TestContext) {
@@ -64,10 +72,11 @@ async function openPage(t: TestContext) {
   const held: Held[] = [], reads: string[] = [];
   const usages = new Map<string, { usages: unknown[]; issues: string[] }>();
   const rows: Array<ReturnType<typeof account>> = [account(WORK, "gitlab", "工作 GitLab", "yijun-work", "oauth"), account(HOME, "gitlab", "个人 GitLab", "yijun", "oauth")];
+  const cards: NonNullable<MolisWorkSettingsView["connectors"]>[number][] = [gitlab, notion, wechat, mcp];
   let search: MolisWorkSettingsView["web_search"];
   let locale: "zh" | "en" = "zh", receive: ((request: Held) => void) | undefined, context: ChromeContext | undefined, stopExceptions: (() => void) | undefined;
   const view = (): MolisWorkSettingsView => ({
-    section: "connectors", runtimes: [], projects: [], connectors: [gitlab, notion, wechat, mcp], connector_connections: rows, context_project: null, ...(search ? { web_search: search } : {}),
+    section: "connectors", runtimes: [], projects: [], connectors: cards, connector_connections: rows, context_project: null, ...(search ? { web_search: search } : {}),
     web_service: { provider: "macos-launchagent", state: "absent", supported: true, owned: false, running: false, label: "Web", plist_path: "", command: [], stdout_log: "", stderr_log: "", message: "" },
     diagnostics: { home_directory: "/tmp", installation_state: "ready", version: "0.2.0", release_directory: "/tmp", project_count: 0, launchers: [] },
   });
@@ -94,6 +103,8 @@ async function openPage(t: TestContext) {
     } else if (url.startsWith("/settings/connectors") || url.startsWith("/settings/connections")) {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       response.end(runWithLocale(locale, () => renderMolisWorkSettings(view(), "connections-page-control-0123456789")));
+    } else if (url === "/api/browser/search-engine") {
+      response.writeHead(200, { "content-type": "application/json" }); response.end(JSON.stringify({ engines: [{ id: "google", name: "Google" }, { id: "duckduckgo", name: "DuckDuckGo" }], selected: "duckduckgo" }));
     } else if (language) {
       response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }); response.end(language.body);
     } else if (url === "/assets/molis-work-settings.css") {
@@ -130,7 +141,7 @@ async function openPage(t: TestContext) {
     receive = request => { clearTimeout(timer); resolve(request); };
   });
   const answer = (request: Held, body: unknown, status = 200) => { request.response.writeHead(status, { "content-type": "application/json" }); request.response.end(JSON.stringify(body)); };
-  return { page, origin, open, next, answer, reads, usages, rows, exceptions, pending: () => held.length, setLocale: (value: "zh" | "en") => { locale = value; }, setSearch: (value: NonNullable<MolisWorkSettingsView["web_search"]>) => { search = value; } };
+  return { page, origin, open, next, answer, reads, usages, rows, cards, exceptions, pending: () => held.length, setLocale: (value: "zh" | "en") => { locale = value; }, setSearch: (value: NonNullable<MolisWorkSettingsView["web_search"]>) => { search = value; } };
 }
 
 const text = (page: ChromePage, expression: string) => page.evaluate<string>(`((${expression})?.textContent ?? '').replace(/\\s+/g, ' ').trim()`);
@@ -147,7 +158,7 @@ test("ASC-73 ASC-74 ASC-77: a connection is a line; its service opens over the p
   await open("gitlab");
   // ASC-73: a line for each account, the service's own part in one dialog, and the services with no account waiting under the box.
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connection-line]')].map(item => item.dataset.connectionLine)"), [WORK, HOME]);
-  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connector-item]')].map(item => item.dataset.connectorItem + ':' + (item.tagName === 'DIALOG' ? 'dialog' : item.hidden))"), ["gitlab:dialog", "notion:true", "wechat:true", "mcp-bearer:true"]);
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connector-item]')].map(item => item.dataset.connectorItem + ':' + (item.tagName === 'DIALOG' ? 'dialog' : item.hidden))"), ["notion:true", "wechat:true", "mcp-bearer:true", "gitlab:dialog"]);
   // ASC-74: four rows in plain words; who uses it is read when the service opens, once per account.
   await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent.includes('等 3 处')`);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${row(WORK)} .connection-facts .mw-setting-row__copy > strong')].map(node => node.textContent)`), ["这个账号", "连得上吗", "能做什么", "谁在用"]);
@@ -280,7 +291,7 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
   const { page, open, next, answer, rows, usages, exceptions } = browser;
   const at = new Date(Date.now() - 90 * 60_000).toISOString(), clock = new Date(at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
   rows.splice(0, rows.length, { ...account(HOME, "gitlab", "个人 GitLab", "yijun", "oauth") }, { ...account(WORK, "gitlab", "工作 GitLab", "yijun-work", "oauth"), state: "reauth_required",
-    status: { connectivity: { state: "failed", observed_at: at } } } as never);
+    status: status({ state: "failed", observed_at: at }) } as never);
   usages.set(WORK, { usages: [{ usage_id: "feed:1", title: "每周收集来信" }, { usage_id: "feed:2", title: "入场指引" }], issues: [] });
   await open("notion");
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connection-line]')].map(item => item.dataset.connectionLine)"), [WORK, HOME], "what needs the person comes first");
@@ -304,6 +315,8 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
 
   await page.click(`${line(WORK)} .connection-line__more`);
   await page.wait(`document.querySelector('${line(WORK)} [data-line-usages]').textContent === '每周收集来信、入场指引'`);
+  assert.equal(await page.evaluate(`(() => { const menu = document.querySelector('${line(WORK)} .connection-more').getBoundingClientRect(), button = document.querySelector('${line(WORK)} .connection-line__more').getBoundingClientRect();
+    return menu.top >= button.bottom && menu.top - button.bottom < 12 && menu.right <= innerWidth; })()`), true, "the menu opens right under its button");
   await page.click(`${line(WORK)} [data-line-act="remove"]`);
   const confirm = `document.querySelector('${line(WORK)} [data-more-remove]')`;
   assert.equal(await page.evaluate(`!${confirm}.hidden && ${confirm}.closest('[popover]').matches(':popover-open')`), true, "said in the same place, before anything is done");
@@ -325,7 +338,7 @@ test("124-2: the box finds a service by name, asks an address for its header and
   const box = "[data-connection-box]", below = (name: string) => `document.querySelector('${box} [data-box-${name}]')`;
   await page.fill(`${box} [data-box-input]`, "微信");
   assert.deepEqual(await page.evaluate(`[...${below("found")}.querySelectorAll('button')].filter(node => !node.hidden).map(node => node.textContent)`), ["微信"]);
-  await page.click(`${box} [data-box-pick="wechat"]:not([hidden])`);
+  await page.click(`${box} [data-box-found] [data-box-pick="wechat"]`);
   assert.equal(await page.evaluate(shown("wechat")), true);
   assert.equal(await page.evaluate(shown("notion")), false, "one way to connect at a time");
   await page.fill(`${box} [data-box-input]`, "场地系统");
@@ -357,7 +370,7 @@ test("124-2: the box finds a service by name, asks an address for its header and
   await page.click(`${box} [data-protocol-start="mcp"]`);
   const last = await next();
   rows.push({ ...account(KEY, "mcp-bearer", "mcp.riverside.example", null, "oauth"), auth_method: "mcp", mcp_endpoint: "https://mcp.riverside.example/mcp", mcp_authentication: "bearer", mcp_transport: "http", mcp_sign_in_header: "X-Venue-Key",
-    mcp_waits: { connect_timeout_ms: 10_000, idle_timeout_ms: 300_000 }, status: { connectivity: { state: "connected" }, capabilities: { entries: [{ title: "空档", available: true }, { title: "订场地", available: true }] } } } as never);
+    mcp_waits: { connect_timeout_ms: 10_000, idle_timeout_ms: 300_000 }, status: status({}, ["空档", "订场地"]) } as never);
   answer(last, { connection_id: KEY, tools: [], resources: [] });
   await page.wait(`Boolean(document.querySelector('${line(KEY)}'))`);
   assert.match(await text(page, words(KEY)), /^能做 2 件事/);
@@ -366,7 +379,9 @@ test("124-2: the box finds a service by name, asks an address for its header and
 
   // Signing in again goes back to the same box with what is known, and keeps the connection.
   await page.click(`${line(KEY)} .connection-line__more`);
+  assert.equal(await page.evaluate(`Boolean(document.querySelector('${line(KEY)} [data-line-act="check"]'))`), true, "a server at a typed address can be checked like any other");
   await page.click(`${line(KEY)} [data-line-act="login"]`);
+  assert.equal(await page.evaluate(`document.querySelector('${line(KEY)} .connection-more').matches(':popover-open')`), false, "choosing an item closes the menu");
   assert.deepEqual(await page.evaluate(`[document.querySelector('${box} [data-box-input]').value, document.querySelector('${box} [data-protocol-field="sign_in_header"]').value, ${value}.value]`), ["https://mcp.riverside.example/mcp", "X-Venue-Key", ""]);
   await page.fill(`${box} [data-protocol-field="token"]`, "fixture-only-new-key");
   await page.click(`${box} [data-protocol-start="mcp"]`);
@@ -380,13 +395,29 @@ test("124-2: the box finds a service by name, asks an address for its header and
 
 test("124-2: the search source changes in its sentence; one without a key asks for it there and the old one stays until it works", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, next, answer, setSearch, exceptions } = browser;
-  setSearch({ default_source: "builtin:anysearch", default_unusable: false, last_use: null, sources: [
-    { source_id: "builtin:anysearch", kind: "builtin", title: "AnySearch", state: "ready", is_default: true },
+  const { page, open, next, answer, setSearch, rows, cards, exceptions } = browser;
+  cards.push({ ...wechat, connector_id: "tavily", generation: "tavily-card-1", title: "Tavily", summary: "网页搜索", card: undefined });
+  const builtin = { source_id: "builtin:anysearch", kind: "builtin", title: "AnySearch", state: "ready" } as const, brave = { source_id: HOME, kind: "connection", service_id: "brave-search", title: "Brave", state: "ready" } as const;
+  setSearch({ default_source: WORK, default_unusable: true, last_use: null, sources: [{ ...builtin, is_default: false }, { ...brave, is_default: false },
     { source_id: "service:tavily", kind: "service", service_id: "tavily", title: "Tavily", state: "not_connected", is_default: false }] });
   await open("notion");
-  const pick = "document.querySelector('[data-web-search-pick]')", form = "[data-web-search-key=tavily]";
-  await page.evaluate(`(${pick}.value = 'service:tavily', ${pick}.dispatchEvent(new Event('change', { bubbles: true })))`);
+  const pick = "document.querySelector('[data-web-search-pick]')", form = "[data-web-search-key=tavily]", said = "document.querySelector('[data-web-search-said]')", engine = "document.querySelector('[data-browser-search-engine]')";
+  const choose = (id: string) => page.evaluate(`(${pick}.value = '${id}', ${pick}.dispatchEvent(new Event('change', { bubbles: true })))`);
+  // The chosen source is gone: the sentence says searches wait, until another one is chosen.
+  assert.match(await text(page, "document.querySelector('.connection-say.is-needed')"), /选的来源现在用不了，网页搜索停着/);
+  await choose("builtin:anysearch");
+  const first = await next();
+  assert.equal(await page.evaluate(`${pick}.disabled`), true, "a second choice waits for the first");
+  answer(first, { default_source: "builtin:anysearch" });
+  await page.wait(`!${pick}.disabled`);
+  assert.equal(await page.evaluate("document.querySelector('.connection-say.is-needed')"), null);
+  assert.equal(await text(page, said), "网页搜索改用自带搜索了");
+  await choose(HOME);
+  answer(await next(), { error: "没有存上", code: "storage.failed" }, 500);
+  await page.wait("!document.querySelector('[data-web-search-error]').hidden");
+  assert.deepEqual(await page.evaluate(`[${said}.hidden, ${pick}.value]`), [true, "builtin:anysearch"], "what the last change said does not stand beside this failure");
+
+  await choose("service:tavily");
   assert.equal(await page.evaluate(`document.querySelector('${form}').hidden`), false);
   await page.fill(`${form} input`, "fixture-only-tavily-key");
   await page.click(`${form} button`);
@@ -401,10 +432,14 @@ test("124-2: the search source changes in its sentence; one without a key asks f
   const chosen = await next();
   assert.equal(chosen.url, "/api/settings/web-search/default");
   assert.deepEqual(JSON.parse(chosen.body), { source_id: KEY });
+  // The new account gets its line at once, and the page that was read again still works.
+  rows.push(account(KEY, "tavily", "Tavily", null, "token"));
+  setSearch({ default_source: KEY, default_unusable: false, last_use: null, sources: [{ ...builtin, is_default: false }, { source_id: KEY, kind: "connection", service_id: "tavily", title: "Tavily", state: "ready", is_default: true }] });
   answer(chosen, { default_source: KEY });
-  await page.wait(`${pick}.value === '${KEY}'`);
-  assert.equal(await text(page, "document.querySelector('[data-web-search-said]')"), "网页搜索改用Tavily了");
-  assert.equal(await page.evaluate(`document.querySelector('${form}').hidden`), true);
+  await page.wait(`document.querySelector('${line(KEY)}') && ${pick}.value === '${KEY}'`);
+  await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('网页搜索改用Tavily了'))");
+  await page.wait(`!${engine}.disabled`);
+  assert.equal(await page.evaluate(`${engine}.selectedOptions[0].textContent`), "DuckDuckGo", "the browser's own search engine is still filled in");
   assert.deepEqual(exceptions, []);
 });
 
@@ -479,7 +514,7 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   rows.push(account(KEY, "wechat", "微信", null, "token"));
   answer(again, { connection: rows.at(-1), verification: { available: true, result: { connection_id: KEY, ok: true, checked_at: new Date().toISOString() } } }, 201);
   await page.wait(`Boolean(document.querySelector('${line(KEY)}'))`);
-  await page.wait("[...document.querySelectorAll('[data-toast], [data-settings-toast]')].some(node => node.textContent.includes('密钥检查通过，已经存好。'))");
+  await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('密钥检查通过，已经存好。'))");
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${row(KEY)}'))`), true);
   assert.deepEqual(exceptions, []);
 });

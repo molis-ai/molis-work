@@ -25,7 +25,10 @@ export function bindBox({ box, click, openService, resultFor, connectionAddress 
     part("found").hidden = !hits;
     none.hidden = !typed || Boolean(url) || hits;
     if (!none.hidden) none.textContent = globalThis.t.text("workbench.connection-lines.not-found", { name: typed });
-    if (mcp) mcp.hidden = !url;
+    if (!mcp || mcp.hidden === !url) return;
+    mcp.hidden = !url;
+    // The box is the last thing on the page: what opens below it has to come into view.
+    if (url) mcp.scrollIntoView({ block: "nearest" });
   };
   const read = () => {
     const typed = input.value.trim(), url = typedAddress(typed);
@@ -67,6 +70,7 @@ export function bindBox({ box, click, openService, resultFor, connectionAddress 
   mcp.addEventListener("input", () => value.removeAttribute("aria-invalid"));
   new MutationObserver(() => {
     if (resultFor(area).dataset.tone === "error" && field("sign_in_header").value) value.setAttribute("aria-invalid", "true");
+    resultFor(area).scrollIntoView({ block: "nearest" });
   }).observe(resultFor(area), { childList: true });
 
   /** Signing in again to an address the person typed: the same box, with what is known filled in and the same connection kept. */

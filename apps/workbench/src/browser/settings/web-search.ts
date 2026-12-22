@@ -2,7 +2,8 @@ interface SearchEngines {
   engines: { name: string; id: string }[];
   selected: string;
 }
-export function mount(root: HTMLElement) {
+/** The sentences for web search are part of the connections page, which mounts them again each time it is read again. */
+export function mount(root: HTMLElement | null, connected: (id: string, service: string, message: string) => Promise<void>) {
   if (!root || root.dataset.webSearchBound) return;
   root.dataset.webSearchBound = "1";
   const said = root.querySelector<HTMLElement>("[data-web-search-said]")!,
@@ -53,9 +54,11 @@ export function mount(root: HTMLElement) {
     saved = view.default_source;
     root.dataset.webSearchDefault = saved;
     root.querySelector(".connection-say.is-needed")?.remove();
-    say(globalThis.t.text("workbench.connection-lines.search-now", { source: name }));
+    const message = globalThis.t.text("workbench.connection-lines.search-now", { source: name });
+    say(message);
+    return message;
   };
-  const attempt = async (run: () => Promise<void>) => {
+  const attempt = async (run: () => Promise<unknown>) => {
     pick.disabled = true;
     error.hidden = true;
     say("");
@@ -93,7 +96,9 @@ export function mount(root: HTMLElement) {
         const option = [...pick.options].find((entry) => entry.dataset.service === service && entry.dataset.state === "not_connected")!;
         option.value = made.connection.connection_id;
         option.dataset.state = "ready";
-        await use(option.value, name);
+        const message = await use(option.value, name);
+        // The key made a new account: the page is read again so that it has its line.
+        await connected(option.value, service, message);
       });
     });
 }

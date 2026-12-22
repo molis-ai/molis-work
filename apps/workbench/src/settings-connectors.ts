@@ -5,7 +5,7 @@ import type { ConnectorSettingsCardView, ConnectorSettingsConnection, MolisWorkS
 import { renderFunctionsSettings } from "./judgment-rules/ui.js";
 import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { connectorMarkFallback, renderConnectionProgress } from "./service-connection-parts.js";
-import { connectionLineState, renderConnectionBox, renderConnectionLine, renderJudgmentSentence, renderWebSearchSentence } from "./settings-connection-lines.js";
+import { checkable, connectionLineState, renderConnectionBox, renderConnectionLine, renderJudgmentSentence, renderWebSearchSentence } from "./settings-connection-lines.js";
 import { renderPluginSlots } from "./settings-plugins.js";
 import { RuntimePluginDirectory } from "./plugin-catalog.js";
 
@@ -86,10 +86,6 @@ function abilities(card: ConnectorSettingsCardView | undefined, connection: Conn
 function manageable(connection: ConnectorSettingsConnection): { project: boolean; own: boolean } {
   const project = Boolean(connection.project_id);
   return { project, own: !project && (connection.source !== "external" || connection.auth_method === "cli") };
-}
-
-function checkable(connection: ConnectorSettingsConnection, card: ConnectorSettingsCardView | undefined): boolean {
-  return Boolean(connection.project_id) || !connection.confirmation && connection.state !== "disconnected" && card?.declared_by !== null;
 }
 
 function scopeAttrs(connection: ConnectorSettingsConnection, p: Primitives): string {

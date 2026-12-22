@@ -155,6 +155,8 @@ export const WORKSPACE_PACKAGES = [
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-service-browser",
+      "@molis-ai/molis-work-service-computer",
+      "@molis-ai/molis-work-service-materials",
       "@molis-ai/molis-work-module-sync-replication",
       "@molis-ai/molis-work-service-prompts",
       "@molis-ai/molis-work-service-code-intelligence",
@@ -199,10 +201,6 @@ export const WORKSPACE_PACKAGES = [
     extraDependencies: {
       "@modelcontextprotocol/sdk": "^1.32.2",
       typescript: "^5.8.0",
-      "pdfjs-dist": "6.3.289",
-      fflate: "0.8.3",
-      mammoth: "1.11.0",
-      officeparser: "8.1.1",
       esbuild: "^0.28.2",
       ws: "^8.23.1",
       "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz",
@@ -414,6 +412,36 @@ export const WORKSPACE_PACKAGES = [
     extraDependencies: {
       "@prologue/sdk": "file:../../vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz"
     }
+  }),
+  // 62-4B-2e: reading materials (files, pages, conversation attachments, original files, origins); the materials pane's actions, what the
+  // Host's own entry vouches for and the installed site readers stay with the Host, the native helper in apps/local-host/native/materials.
+  entry("horizontal/materials", "@molis-ai/molis-work-contracts/services/materials", {
+    maturity: "production",
+    extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-host-base",
+      "@molis-ai/molis-work-plugin-runtime",
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-service-agent-host",
+      "@molis-ai/molis-work-storage"
+    ],
+    // The document parsers, each run in a worker of this package.
+    extraDependencies: {
+      "pdfjs-dist": "6.3.289",
+      fflate: "0.8.3",
+      mammoth: "1.11.0",
+      officeparser: "8.1.1"
+    }
+  }),
+  // 62-4B-2e: computer use (the desk, its driver and rounds, records, application tiers and the checks around an action); its HTTP routes,
+  // socket, assembly, settings grants, record file source and the model-backed risk assessor stay with the Host, the native helper in
+  // apps/local-host/native/computer.
+  entry("horizontal/computer", "@molis-ai/molis-work-contracts/services/computer", {
+    maturity: "production",
+    extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-host-base",
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-storage"
+    ]
   }),
   // 62-4B-2e: the browser the Host drives (Chrome over the DevTools protocol, its pages and search engines, reading and operating a page);
   // its HTTP routes, socket and the person's site decisions stay with the Host.

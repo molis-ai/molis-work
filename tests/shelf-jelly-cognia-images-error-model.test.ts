@@ -361,8 +361,8 @@ const read = (path: string): string => readFileSync(join(REPOSITORY, path), "utf
 
 /** The owners' server-side sources: their plugin, module and the Host files that serve them (the browser programs, strings inside `*client*.ts` or typed files under `src/browser/`, are not read). */
 function ownerSources(): string[] {
-  const hostFiles = readdirSync(join(REPOSITORY, "apps/local-host/src")).filter(name => /^(?:shelf|jelly|cognia|images|material)-.*\.ts$/u.test(name))
-    .map(name => `apps/local-host/src/${name}`);
+  const hostFiles = ["apps/local-host/src", "horizontal/materials/src"].flatMap(directory => readdirSync(join(REPOSITORY, directory))
+    .filter(name => /^(?:shelf|jelly|cognia|images|material)-.*\.ts$/u.test(name)).map(name => `${directory}/${name}`));
   return [...["modules/shelf/src", "plugins/native/jelly/src", "plugins/native/cognia/src", "plugins/native/images/src"]
     .flatMap(directory => sourceFiles(join(REPOSITORY, directory)).map(path => relative(REPOSITORY, path))).filter(path => !/client/u.test(path.split("/").at(-1)!) && !/^(?:plugins\/native\/[^/]+\/src|modules\/shelf\/src\/surface)\/browser\//u.test(path)), ...hostFiles];
 }
@@ -417,7 +417,7 @@ test("a caller's mistake in the owners' server sources has a code: the bare new 
   const kept = [
     "modules/shelf/src/surface/plugin.ts", "modules/shelf/src/surface/routes.ts", "modules/shelf/src/surface/settings-ui.ts", "modules/shelf/src/surface/ui.ts", "modules/shelf/src/surface/prompts.ts",
     "plugins/native/jelly/src/ui.ts", "plugins/native/images/src/ui.ts", "plugins/native/images/src/store.ts",
-    "apps/local-host/src/material-source-reader.ts",
+    "horizontal/materials/src/material-source-reader.ts",
   ];
   for (const path of ownerSources()) {
     const matches = [...read(path).matchAll(/new (?:Error|TypeError|RangeError)\(/gu)];

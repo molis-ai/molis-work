@@ -23,7 +23,7 @@ import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { bindLocalWebActions } from "../local-web-actions.js";
 import type { ModelProviderStore } from "../model-provider-store.js";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
-import { SYSTEM_PROXY_ENV_NAMES } from "../pinned-http.js";
+import { SYSTEM_PROXY_ENV_NAMES } from "@molis-ai/molis-work-host-base/pinned-http";
 import { platformChanged } from "../platform-sync-catalog.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import { resolveConfiguredHome } from "../product-home.js";

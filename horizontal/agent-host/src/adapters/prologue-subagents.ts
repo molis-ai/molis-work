@@ -2,6 +2,7 @@ import { refusalWords, savedRefusal, savedRefusalWords, type SavedRefusal } from
 import { originalRunEvents } from "./prologue-model-switch.js";
 import { canonicalCallerOpening, childGeneration, type ChildAttemptOpening, type ChildOpeningFact, type SessionIndexStore } from "./prologue-session-index.js";
 import { projectPeerNotice } from "./prologue-recovery.js";
+import { answerProblems } from "./prologue-questions.js";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { projectInputReceipts, type ModelEvent, type Runtime, type Session, type SubagentHandle, isTerminalEventType, type SubagentStartedObserver, type ExactRef } from "@prologue/sdk";
 import type { AgentRunRef, AgentSubagentConversation, AgentSubagentRequestResult, AgentSubagentsCapability, AgentFrozenSubagentRole, AgentSubagentAttemptSummary, AgentSubagentRetrySource, AgentSubagentView, AgentStartExecution, AgentUsageCoverage, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -155,7 +156,7 @@ function subagentConversation(
     const questions = hooks.readQuestion ? (await Promise.all(open.filter(one => ["text", "questionnaire"].includes(one.kind))
       .map(one => hooks.readQuestion!(run, child, one.ref.id, one.ref.revision)))).filter(one => one !== null) : [];
     const queued = await queuedAnswer(session, child, pendings);
-    return { child: view, messages, phase: latest.phase, questions,
+    return { child: view, messages, phase: view.queue_unconfirmed ? "reconcile-required" : latest.phase, questions,
       ...(queued ? { queued_answer: { pending_id: queued.pending_id, pending_revision: queued.pending_revision } } : {}),
       approvals: latest.awaiting_approval.filter(one => pending.has(one.pending_id)).map(({ pending_id }) => ({ pending_id, pending_revision: pending.get(pending_id)! })),
       ...(reason ? { input_unavailable: refusalWords(reason) } : {}),
@@ -163,9 +164,16 @@ function subagentConversation(
   };
   return {
     conversation,
-    assertCurrent(run, id, childRun) {
+    assertCurrent(run, id, childRun, answered) {
       const child = owned(run, id);
-      if (child.session.id !== childRun.session_id || child.run.id !== childRun.run_id)
+      // A parked answer starts a new attempt. Only a receipt for this parent's answer to the immediately
+      // preceding attempt keeps the question material valid. Control operations always require the exact Run.
+      const receipt = answered && runtime.effects.pendings.get({ kind: "pending", id: answered.pending_id, revision: answered.revision });
+      const resumed = receipt?.state === "settled" && receipt.origin?.session === childRun.session_id
+        && receipt.origin.run === childRun.run_id && receipt.answeredBy?.session === run.session_id
+        && receipt.answeredBy.run === answered?.by && child.attempts?.at(-2)?.id === childRun.run_id
+        && child.attempts.at(-1)?.id === child.run.id;
+      if (child.session.id !== childRun.session_id || (child.run.id !== childRun.run_id && !resumed))
         throw agentErrors.collaboration_unknown("Original subtask run changed", { key: "workbench.prologue.error.subtask-changed" });
       const reason = subagentAuthorityProblem(runtime, child);
       if (reason) throw agentErrors.capability_unavailable("Cannot verify subtask authority", { key: SUBTASK_AUTHORITY_KEYS[reason] });
@@ -190,9 +198,22 @@ function subagentConversation(
       if ((input.kind === "send" || input.kind === "continue") && (!input.text.trim() || input.text !== control.original_text)) {
         throw agentErrors.capability_unavailable("Missing proof of original subtask input", { key: "common.error.invalid" });
       }
+      // A parent answers one Pending under one stable request. Refuse an invalid
+      // candidate before claiming that request so the same question can still be
+      // corrected. The owner validates again at acceptance, including on recovery.
+      if (input.kind === "answer" && control.fromParent && input.answers) {
+        const pending = runtime.effects.pendings.get({ kind: "pending", id: input.pending_id, revision: input.pending_revision });
+        if (pending?.kind === "questionnaire" && pending.state === "open" && pending.purpose === "information"
+          && pending.origin?.run === child.run.id && pending.origin.session === child.session.id
+          && pending.questionParent?.session === run.session_id && !subagentAuthorityProblem(runtime, child)) {
+          const problems = answerProblems(pending.questions, input.answers);
+          if (problems.length) return { state: "not-applied", problems,
+            reason: refusalWords("workbench.prologue.error.answers-invalid", { count: problems.length }) };
+        }
+      }
       const result = await runtime.idempotent<StoredCommandResult>({ command: commandName, key,
         fingerprint: sha256Json([input.kind, input.child_run.session_id, input.child_run.run_id,
-          "text" in input ? input.text : null, "pending_id" in input ? input.pending_id : null, "pending_revision" in input ? input.pending_revision : null, input.kind === "answer" ? input.answers : null, "attempts" in input ? input.attempts : null,
+          "text" in input ? input.text : null, "pending_id" in input ? input.pending_id : null, "pending_revision" in input ? input.pending_revision : null, input.kind === "answer" ? input.answers : null, ...(control.fromParent ? [control.fromParent] : []), "attempts" in input ? input.attempts : null,
           input.kind === "retry" ? input.source ?? "user-requested" : null, input.kind === "retry" ? input.reason ?? null : null]) }, async () => {
         let current = owned(run, id);
         if (current.session.id !== input.child_run.session_id || current.run.id !== input.child_run.run_id) return { state: "not-applied", failure: { code: "agent.collaboration_conflict", text_key: "workbench.prologue.error.subtask-changed" } };
@@ -203,7 +224,7 @@ function subagentConversation(
         if (input.kind === "answer") {
           if (!hooks.answerQuestion) return { state: "not-applied", failure: { code: "agent.capability_unavailable", text_key: "workbench.agent-question-card.this-question-cannot-be-answered-right-now" } };
           try {
-            const delivery = await hooks.answerQuestion(run, current, input);
+            const delivery = await hooks.answerQuestion(run, current, input, control.fromParent);
             return { state: "applied", run: input.child_run, answer_delivery: delivery };
           } catch (error) {
             // Only owner validation refusals prove non-acceptance. Storage/transport loss remains unknown.
@@ -280,16 +301,19 @@ interface PrologueSubagentProvenance {
 }
 
 export interface PrologueSubagentHooks {
+  unconfirmedQueues?: WeakSet<SubagentHandle>;
+  waitingForSlot?(session: string): boolean;
   defaultMaxTurns?: number;
   readQuestion?(parent: AgentRunRef, child: SubagentHandle, id: string, revision: number): Promise<AgentPendingQuestion | null>;
-  answerQuestion?(parent: AgentRunRef, child: SubagentHandle, answer: AgentAnswerControl): Promise<"delivered" | "queued">;
+  answerQuestion?(parent: AgentRunRef, child: SubagentHandle, answer: AgentAnswerControl, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer): Promise<"delivered" | "queued">;
   extendBudget?(run: AgentRunRef, subagentId: string, addAttempts: number): Promise<void>;
   continueChild?(input: {
     parentRun: AgentRunRef;
     child: SubagentHandle;
     baseTask: string;
     reason?: string;
-    source: AgentSubagentRetrySource;
+    source?: AgentSubagentRetrySource;
+    reservation?: string;
     actorId: string;
     attemptNumber: number;
     requestKey: string;
@@ -352,10 +376,11 @@ function childView(
   roles: ReadonlyMap<string, AgentFrozenSubagentRole>,
   defaultMaxTurns: number,
   { attempts, latest, opening }: ChildLedgerFacts,
+  hooks: PrologueSubagentHooks,
 ): AgentSubagentView {
-  const attemptSummaries: AgentSubagentAttemptSummary[] = attempts.map(({ ref, terminal, usage, stop_reason }, idx) => {
+  const attemptSummaries: AgentSubagentAttemptSummary[] = attempts.filter(({ ref }) => ref.id !== child.unstartedRun).map(({ ref, terminal, usage, stop_reason }, idx, admitted) => {
     // An earlier attempt that left no terminal event did not finish: a retry replaced it.
-    const state: AgentSubagentView["state"] = terminal ?? (idx === attempts.length - 1 ? child.state : "failed");
+    const state: AgentSubagentView["state"] = terminal ?? (idx === admitted.length - 1 ? child.state : "failed");
     const retry = idx === 0 ? undefined : provenance.retry_openings?.[ref.id];
     const error = provenance.errors?.[ref.id] ?? stop_reason;
     return { attempt: idx + 1, run_id: ref.id, state, ...(retry?.source ? { source: retry.source } : {}), ...(retry?.reason ? { reason: retry.reason } : {}),
@@ -368,7 +393,7 @@ function childView(
   if (child.workspace && !root || provenance.roots?.length && !root) throw agentErrors.directory_unauthorized("Original subtask directory provenance unavailable", { key: "workbench.prologue.error.subtask-folder" });
   const task = childGeneration(provenance.child_openings ?? [], run.run_id, child.session, attempts[0]!.ref) ? opening : undefined;
   const maxAttempts = Math.max(1, provenance.budgets?.[child.ref.id]?.max_attempts ?? SUBAGENT_DEFAULT_MAX_ATTEMPTS);
-  const usedAttempts = attempts.length;
+  const usedAttempts = attemptSummaries.length;
   const latestRunId = attempts[attempts.length - 1]!.ref.id;
   const latestRetrySource = usedAttempts > 1 ? provenance.retry_openings?.[latestRunId]?.source : undefined;
   const latestRetryReason = usedAttempts > 1 ? provenance.retry_openings?.[latestRunId]?.reason : undefined;
@@ -377,7 +402,9 @@ function childView(
   const usedTokens = latest.usage && whole(latest.usage.coverage?.input) && whole(latest.usage.coverage?.output)
     ? latest.usage.tokens.input + latest.usage.tokens.output
     : undefined;
-  const effectiveState = attemptSummaries.at(-1)?.state ?? child.state;
+  const blocked = !!child.queued && hooks.unconfirmedQueues?.has(child);
+  const queued = !blocked && child.state !== "reconcile-required" && (!!child.queued || (child.state === "running" && hooks.waitingForSlot?.(child.session.id)));
+  const effectiveState = blocked ? "reconcile-required" : queued ? "running" : child.unstartedRun === child.run.id ? child.state : attemptSummaries.at(-1)?.state ?? child.state;
   const exhausted = usedAttempts >= maxAttempts && effectiveState !== "running" && effectiveState !== "completed";
   const rawNode = provenance.nodes?.[child.session.id];
   const prefix = provenance.plan_revision === undefined ? undefined : `${planPrefix(provenance.plan_revision)}.`;
@@ -394,6 +421,8 @@ function childView(
     role_name: role.name,
     task: task ?? "",
     state: effectiveState,
+    ...(queued && { queued: true as const }),
+    ...(blocked && { queue_unconfirmed: true as const }),
     result: latest.result,
     workspace_path: root?.path ?? provenance.path,
     // Each view gets its own copies: the facts behind it may be shared by every later list.
@@ -442,7 +471,7 @@ export function createPrologueSubagents(
   };
   const project = async (run: AgentRunRef, child: SubagentHandle): Promise<PrologueSubagentProjection> => {
     const provenance = await provenanceOf(run), { session, attempts } = await readChildLedger(runtime, child);
-    const view = childView(run, child, provenance, new Map(provenance.roles), defaultMaxTurns, remember(child, childLedgerFacts(attempts)));
+    const view = childView(run, child, provenance, new Map(provenance.roles), defaultMaxTurns, remember(child, childLedgerFacts(attempts)), hooks);
     return { session, attempts, view, personOpenings: provenance.person_openings, retryOpenings: provenance.retry_openings };
   };
   const projectChildren = async (run: AgentRunRef, children: readonly SubagentHandle[]) => {
@@ -450,7 +479,7 @@ export function createPrologueSubagents(
     const result: AgentSubagentView[] = [];
     for (const child of children) {
       const facts = settled.get(child) ?? remember(child, childLedgerFacts((await readChildLedger(runtime, child)).attempts));
-      result.push(childView(run, child, provenance, roles, defaultMaxTurns, facts));
+      result.push(childView(run, child, provenance, roles, defaultMaxTurns, facts, hooks));
     }
     return result;
   };
@@ -473,10 +502,11 @@ export function createPrologueSubagents(
     },
     sessionOf: (run, id) => childOf(run, id).session.id,
     resultCandidates: parentSessionIds => runtime.subagents.list().flatMap(child => {
-      if (!parentSessionIds.has(child.parentSession.id)) return [];
+      if (child.queued || !parentSessionIds.has(child.parentSession.id)) return [];
       const parent_run = { session_id: child.parentSession.id, run_id: child.parentRun.id };
       const settled = ["completed", "failed", "cancelled"].includes(child.state);
       return (child.attempts ?? [child.run]).filter(attempt => settled || attempt.id !== child.run.id)
+        .filter(attempt => attempt.id !== child.unstartedRun)
         .map(attempt => ({ parent_run, subagent_id: child.ref.id, attempt_run_id: attempt.id }));
     }),
     ...subagentConversation(runtime, childOf, project, hooks),

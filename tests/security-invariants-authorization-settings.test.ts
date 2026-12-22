@@ -7,7 +7,8 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability as permissionCapability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { randomUUID } from "node:crypto";
-import { BrowserSiteDecisions, commandTierActions, ComputerDesk, ComputerRecords, ComputerSettings, ensureSystemAgentService, HomeConsentLedger, openHomePluginStore, pluginInstallRecords, type CommandTierState } from "@molis-ai/molis-work-app-local-host";
+import { BrowserSiteDecisions, commandTierActions, ComputerSettings, ensureSystemAgentService, HomeConsentLedger, openHomePluginStore, pluginInstallRecords, type CommandTierState } from "@molis-ai/molis-work-app-local-host";
+import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome } from "./fixtures/test-home.js";
 import { clientGrants } from "./fixtures/mcp-client-grants.js";

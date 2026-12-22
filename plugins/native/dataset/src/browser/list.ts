@@ -79,8 +79,8 @@ export function installList(page: DatasetPage): void {
   page.remember = (record, redraw) => {
     page.scope.assertCurrent();
     s.selected = record;
-    const { columns: _columns, rows: _rows, ...rest } = record;
-    const summary: Summary = { ...rest, column_count: record.columns.length, row_count: record.rows.length };
+    const { columns: _columns, rows: _rows, at: _at, ...rest } = record;
+    const summary: Summary = { ...rest, column_count: record.columns.length };
     const index = s.records.findIndex((item) => item.id === record.id);
     if (index >= 0) s.records[index] = { ...s.records[index], ...summary };
     else s.records.unshift(summary);

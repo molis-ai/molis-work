@@ -9,6 +9,7 @@ import type { UiFailureSteps, UiPluginClientHost, UiRequestFailure } from "@moli
 import { DEFAULT_PAGE_SIZE, type ResultAnalysis } from "../pagination.js";
 import type { FormQuestion, FormRecord, FormSubmissionRecord } from "../contract.js";
 import type { formDraft } from "./draft.js";
+import type { createTableLink } from "./table.js";
 
 const uiText = globalThis.t;
 
@@ -111,6 +112,8 @@ export interface FormPage {
   statistics?: ResultAnalysis["statistics"];
   /** 「AI 生成题目」, bound once the page exists (it reports back through the page). */
   draft: ReturnType<typeof formDraft> | null;
+  /** The table the answers go to, bound once the page exists. */
+  tables: ReturnType<typeof createTableLink> | null;
 }
 
 /** Finds the page's nodes under `bench`; the state starts empty. */
@@ -139,7 +142,7 @@ export function formPage(host: FormClientHost, request: FormRequest, bench: HTML
     confirmDialog: one<HTMLDialogElement>("[data-form-confirm]"),
     directory: createDirectory(), sel: null, tab: "editor", saveTimer: undefined, editRev: 0, savedRevision: 0, savePromise: null, saveError: null, editorSeq: 0,
     autosave: null, work: createPageWork(bench), aiAvailable: false, aiUnavailableReason: "", previewQuestions: [], dirty: false,
-    submitCall: null, noteScope: "", resultsSeq: 0, resultRead: Promise.resolve(), resultCursor: null, resultDepth: DEFAULT_PAGE_SIZE, submissions: [], draft: null,
+    submitCall: null, noteScope: "", resultsSeq: 0, resultRead: Promise.resolve(), resultCursor: null, resultDepth: DEFAULT_PAGE_SIZE, submissions: [], draft: null, tables: null,
   };
 }
 

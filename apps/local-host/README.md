@@ -46,9 +46,9 @@
 - **Central account assembly**: `src/account-host.ts` assembles `horizontal/account` (the contract follows the Auth upstream). For details see the [central account service](../../docs/horizontal/account.md).
 - The installation opens a team Home only after Work confirms the signed-in member's seat. The Home path includes both the member's personal-space ID and the tenant space ID. Leaving the Home retires its page proofs, network sessions, and storage connections. A confirmed membership or seat revocation fences the replica before retirement and recovers saved drafts to the same member's personal Shelf before removal.
 
-### Public material extraction
+### Reading materials
 
-[src/material-extraction.ts](src/material-extraction.ts) implements `contracts/services/materials`. In a bounded worker it extracts text from UTF-8 / HTML / PDF / DOCX / ZIP; native PDF/OCR belongs to `native/materials`. On cancel or timeout it ends the worker at once and cleans the temporary files. [src/material-source-providers.ts](src/material-source-providers.ts) handles explicit web fetches and public-network material reads. It pins the IP on every hop, strictly blocks the internal network and cloud metadata (`C-04`), and follows the system HTTP(S) proxy and `NO_PROXY` (see [Network access](../../docs/platform/NETWORK.md)). Public web search all goes through the platform's default `WebSearchReader` and the one outbound channel `anysearch-transport.ts`.
+Files, pages, conversation attachments and original files are read by [`horizontal/materials`](../../horizontal/materials/README.md). The Host keeps the materials pane's actions (`src/system-materials-actions.ts`), what its own entry vouches for (`src/material-entry.ts`), the installed site readers it lends (`src/material-site-readers.ts`) and the native PDF/OCR helper (`native/materials`). Public web search all goes through the platform's default `WebSearchReader` and the one outbound channel `anysearch-transport.ts`.
 
 ## Where to read the code
 

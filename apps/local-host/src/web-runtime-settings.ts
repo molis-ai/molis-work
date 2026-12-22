@@ -18,7 +18,7 @@ import type { MolisWorkUninstallServiceOptions, UninstallProjectAccess } from ".
 import { MolisWorkUninstallService } from "./installer/uninstall.js";
 import type { MolisWorkWebServiceAction } from "./installer/web-service-platform.js";
 import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
-import { attachmentFilesByOwner } from "./material-attachments.js";
+import { attachmentFilesByOwner } from "@molis-ai/molis-work-service-materials";
 import { isPersonalSpace } from "./personal-space.js";
 import { keptPluginDeclarations } from "./plugin-directory.js";
 import { ACCOUNT_SPACES_DIRECTORY, resolveConfiguredHome, TEAM_REPLICAS_DIRECTORY } from "./product-home.js";

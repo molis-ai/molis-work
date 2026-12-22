@@ -12,7 +12,7 @@ import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platfo
 import { directoryList, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { attachmentFilesByOwner } from "../apps/local-host/dist/material-attachments.js";
+import { attachmentFilesByOwner } from "@molis-ai/molis-work-service-materials";
 import { handleWorkbenchDirectoryHttp } from "../apps/local-host/dist/web-project-platform-routes.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codeBundle, PACKAGE_PLUGIN_ID, withStage } from "./fixtures/code-package.js";

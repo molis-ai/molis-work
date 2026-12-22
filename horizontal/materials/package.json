@@ -1,0 +1,43 @@
+{
+  "name": "@molis-ai/molis-work-service-materials",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Reading what a person brings, for the Host and its plugins: files, pages and pasted links as text, conversation attachments, the original files a plugin may read again, and where a material came from.",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@molis-ai/molis-work-contracts": "workspace:*",
+    "@molis-ai/molis-work-host-base": "workspace:*",
+    "@molis-ai/molis-work-plugin-runtime": "workspace:*",
+    "@molis-ai/molis-work-plugin-sdk": "workspace:*",
+    "@molis-ai/molis-work-service-agent-host": "workspace:*",
+    "@molis-ai/molis-work-storage": "workspace:*",
+    "fflate": "0.8.3",
+    "mammoth": "1.11.0",
+    "officeparser": "8.1.1",
+    "pdfjs-dist": "6.3.289"
+  }
+}

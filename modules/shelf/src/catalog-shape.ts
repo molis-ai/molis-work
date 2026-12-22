@@ -177,15 +177,24 @@ export function shelfDocumentStorage(storage: SyncDocumentStorage, validate: (va
   };
 }
 
-/** The runs this process has under way, so a job the process never finished stops blocking once it cannot still be alive. */
-export const activeJobs = new Map<string, AbortController>();
+/**
+ * The runs this process has under way, with the copies each is reading: every opening of one shelf (the panel, an Agent's action, the sync
+ * replica) sees the same ones, and a job the process never finished stops blocking once it cannot still be alive.
+ */
+export const activeJobs = new Map<string, { readonly controller: AbortController; readonly paths: readonly string[] }>();
 export const jobKey = (root: string, jobId: string) => JSON.stringify([path.resolve(root), jobId]);
+
+/** The copies the runs of this shelf are reading: an edit meanwhile leaves them in place until those runs end. */
+export function pathsInUse(root: string): string[] {
+  const home = path.resolve(root);
+  return [...activeJobs].flatMap(([key, run]) => (JSON.parse(key) as [string, string])[0] === home ? run.paths : []);
+}
 
 export function isStaleJob(job: ShelfJobRecord, root: string): boolean {
   return !activeJobs.has(jobKey(root, job.job_id));
 }
 
-/** R8 one-way deletion veto: an active job still needs its input and output files. */
+/** R8 one-way deletion veto: an active job still reads its materials. */
 export function assertNotBusy(catalog: CatalogFile, itemId: string, root: string): void {
   const busy = catalog.jobs.some((job) => (
     job.status === "running"

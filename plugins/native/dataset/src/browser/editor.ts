@@ -2,7 +2,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createSaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
-import type { DatasetEditedCell } from "../contract.js";
+import type { DatasetEditedCell, DatasetTable } from "../contract.js";
 import { appendMoreButton, datasetUrl, uiText } from "./page.js";
 import type { Column, Dataset, DatasetPage, Draft, Row, Version } from "./types.js";
 
@@ -11,6 +11,9 @@ type Table = { readonly columns: readonly Column[]; readonly rows: readonly Row[
 type Sent = Pick<Draft, "title" | "description"> & Table;
 const cellOf = (row: Row | undefined, columnId: string) => row?.cells?.[columnId] ?? "";
 const sameRow = (a: Row, b: Row) => Object.keys({ ...a.cells, ...b.cells }).every(column => cellOf(a, column) === cellOf(b, column));
+
+/** Whether the Host may have stored a save that failed: no answer came back, or one that says nothing either way. */
+const unanswered = (error: unknown) => (error as { recovery?: unknown } | null)?.recovery === "check_result";
 
 /** The columns on the page that differ from the ones in `before`, and the rows new since then: the person's edits (by id). */
 const editedIds = (before: Table, after: Table) => {
@@ -41,9 +44,11 @@ const afterSave = (read: Dataset, sent: Sent, now: Draft, saved: Dataset): Datas
   }).map((column, index) => ({ ...column, order: index + 1 }));
   // A row the person typed in after sending keeps the cells they typed; its other cells are the Host's.
   const sentRows = new Map(sent.rows.map(row => [row.id, row]));
+  // A row this page did not have (the page was read again and moved along) is news, not one the person took away.
+  const server = saved.rows.map(row => sentRows.has(row.id) ? row : { ...row, added_at_version: read.version + 1 });
   const typed = (row: Row) => Object.fromEntries(Object.entries(row.cells ?? {}).filter(([column, value]) => cellOf(sentRows.get(row.id), column) !== value));
   const rows = itemsAfterSave(sent.rows, {
-    server: saved.rows, body: now.rows, readVersion: read.version,
+    server, body: now.rows, readVersion: read.version,
     edited: new Set([...editedIds({ columns: [], rows: sent.rows }, now), ...editedCells(sent, now).map(cell => cell.row_id)]), same: sameRow,
     bothChanged: (theirs, mine) => ({ ...mine, cells: { ...theirs.cells, ...typed(mine) } }),
   });
@@ -114,20 +119,35 @@ function createSaver(page: DatasetPage) {
         const changed = Object.fromEntries((["title", "description"] as const).filter(field => draft[field] !== read[field]).map(field => [field, draft[field]]));
         const edited = editedIds(read, draft), cells = editedCells(read, draft);
         const touched = new Set([...edited, ...cells.map(cell => cell.row_id)]);
-        const payload = await page.request<{ dataset: Dataset }>("POST", datasetUrl(page, savingId), {
+        const removed = [...s.removedRows], known = new Set(read.rows.map(row => row.id));
+        const payload = await page.request<{ dataset: DatasetTable; rows: readonly Row[] }>("POST", datasetUrl(page, savingId), {
           ...changed, read_version: read.version, edited, edited_cells: cells,
           columns: itemsForSave(read.columns, draft.columns, touched),
-          rows: itemsForSave(read.rows, draft.rows, touched),
+          rows: draft.rows.filter(row => touched.has(row.id)),
+          removed_rows: removed,
         });
         scope.assertCurrent();
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
         s.savedRev = revision;
-        page.bringIn(payload.dataset, read, draft);
+        s.unconfirmed = false;
+        for (const id of removed) s.removedRows.delete(id);
+        const stored = new Map(payload.rows.map(row => [row.id, row]));
+        const rows = draft.rows.map(row => stored.get(row.id) ?? row);
+        const at = { ...read.at, row_count: read.at.row_count + draft.rows.filter(row => !known.has(row.id)).length - removed.filter(id => known.has(id)).length };
+        // This save alone moved the table on, so the page already shows it. Otherwise another writer did too, and the page is read again; until
+        // that works the version read stays, so the next save still keeps what the other one wrote.
+        const saved = payload.dataset.version === read.version + 1 ? { ...payload.dataset, rows, at }
+          : await page.readAgain().catch(() => ({ ...payload.dataset, rows, at, version: read.version }));
+        scope.assertCurrent();
+        if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
+        page.bringIn(saved, read, draft);
+        void page.loadTotals();
         if (s.saveNote) page.showNote("");
       } catch (error) {
         if (scope.alive && seq === s.editorSeq && s.selected?.id === savingId) {
           if (s.editRev > revision) continue;
           s.saveError = error;
+          s.unconfirmed = unanswered(error);
         }
         throw error;
       }
@@ -188,6 +208,8 @@ export function installEditor(page: DatasetPage): void {
 
   page.unsaved = () => Boolean(s.saveError || s.editRev > s.savedRev);
   page.showSaveFailure = (error) => {
+    // The save line says this one, with the way to look it up.
+    if (unanswered(error)) return;
     page.showFailure(error, uiText.text("dataset.save.failed"));
     s.saveNote = true;
   };
@@ -199,11 +221,32 @@ export function installEditor(page: DatasetPage): void {
   const saveWatcher = createSaveWatcher({
     line: el.statusEl,
     words: { unsaved: uiText.text("dataset.save.unsaved"), saving: uiText.text("dataset.save.saving"), saved: uiText.text("dataset.save.saved"),
-      failed: uiText.text("dataset.save.failed"), retry: uiText.text("dataset.save.retry") },
+      get failed() { return uiText.text(s.unconfirmed ? "dataset.save.unconfirmed" : "dataset.save.failed"); },
+      get retry() { return uiText.text(s.unconfirmed ? "dataset.save.check" : "dataset.save.retry"); } },
     save: () => saver.store(),
-    retry: () => void saver.save().catch(page.showSaveFailure),
+    retry: () => void (s.unconfirmed ? page.checkSave() : saver.save()).catch(page.showSaveFailure),
   });
-  const watchSave = () => { s.autosave = saveWatcher.watch(); };
+  page.checkSave = async () => {
+    const table = s.selected, epoch = s.editorSeq;
+    if (!table || !s.read) return;
+    const draft = page.readDraft(), read = s.read, now = await page.readAgain();
+    if (!scope.alive || epoch !== s.editorSeq || s.selected?.id !== table.id) return;
+    // Everything typed is there already: it was stored, and only its answer was lost.
+    // The page read again may go on past the rows on screen: those are no difference, a removed row still among them is.
+    const same = now.title === draft.title.trim() && now.description === draft.description && !now.rows.some(row => s.removedRows.has(row.id))
+      && drawn({ columns: now.columns, rows: now.rows.slice(0, draft.rows.length) }) === drawn(draft);
+    if (same && drawn(page.readDraft()) === drawn(draft)) {
+      s.savedRev = s.editRev;
+      s.saveError = null;
+      s.unconfirmed = false;
+      s.removedRows.clear();
+      page.bringIn(now, read, draft);
+      watchSave();
+      void page.loadTotals();
+      page.host.showToast(uiText.text("dataset.save.checked"));
+    } else await saver.save();
+  };
+  const watchSave = () => { s.unconfirmed = false; s.autosave = saveWatcher.watch(); };
 
   page.fillEditor = async (record) => {
     scope.assertCurrent();
@@ -213,7 +256,13 @@ export function installEditor(page: DatasetPage): void {
     s.saveRun = null;
     page.showNote("", false);
     s.editorSeq++;
-    if (s.selected?.id !== record.id) versions.reset();
+    if (s.selected?.id !== record.id) {
+      versions.reset();
+      s.totals = null;
+      s.grouped = false;
+    }
+    el.filterInput.value = s.query = "";
+    s.removedRows.clear();
     el.bench.setAttribute("data-expanded", "true");
     el.openError.hidden = true;
     el.workspace.hidden = false;
@@ -223,6 +272,7 @@ export function installEditor(page: DatasetPage): void {
     watchSave();
     page.remember(record, true);
     fit();
+    void page.loadTotals();
     await versions.load(record.id);
   };
 
@@ -252,6 +302,7 @@ export function installEditor(page: DatasetPage): void {
     if (next.title !== before.title || next.description !== before.description) fit();
     page.remember(next, false);
     if (drawn(next) !== drawn(before)) redrawKeepingFocus(page, next);
+    else page.showView();
   };
 
   // The title, description and table save after a pause: a reload (a language switch) saves them now, and waits for it.

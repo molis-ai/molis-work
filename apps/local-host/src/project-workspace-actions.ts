@@ -1,3 +1,4 @@
+import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
 import { realpathSync } from "node:fs";
 import { pageCaller, pageSize } from "@molis-ai/molis-work-plugin-sdk";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -11,7 +12,7 @@ import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { attentionChanged } from "./attention-reader.js";
 import { writeDirectoryAccess } from "./directory-access.js";
 import type { pickLocalDirectory } from "./directory-picker.js";
-import { MaterialRecentUses, readMaterialOrigins, type MaterialRecentCaller } from "./material-origins.js";
+import { MaterialRecentUses, readMaterialOrigins, type MaterialRecentCaller } from "@molis-ai/molis-work-service-materials";
 import { partitionPluginMembershipChanged } from "./partition-plugin-host.js";
 import { endPluginTerminalsInProject } from "./plugin-terminal-service.js";
 import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
@@ -294,7 +295,7 @@ function materialHandlers(
       check: (query, workspaces, hash) => checkWorkspaceFile(query, workspaces, hash, {
         authorizePath: workspacePathAuthorizer(checkWorkspacePath, projectId, workspaces, caller),
       }),
-      versionKept: materials.versionKept, imported: materials.imported,
+      isDefaultOutput: isProjectOutputWorkspaceId, versionKept: materials.versionKept, imported: materials.imported,
     });
   return [
     bindActionHandler(materialRecentActions.read, async (request, caller) => {

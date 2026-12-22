@@ -11,6 +11,7 @@ import {
   loadList, paintModel, queueSave, refreshForm, renderQuestion, rereadForm, save, showSaveFailure,
 } from "./editor.js";
 import { openFillPage } from "./fill-page.js";
+import { createTableLink } from "./table.js";
 import { collectAnswers, importAnswers, loadResults, missingRequired, renderPreview, submitPreview } from "./results.js";
 import {
   ask, draftNote, formPage, formPath, formRequest, formTitle, hasUnsaved, placed, setTab,
@@ -218,18 +219,8 @@ const COMMANDS: readonly Command[] = [
   { find: on("[data-form-export-fill]"), run: page => exportFile(page, "/fill-page", "text/html;charset=utf-8", () => uiText.text("form.export.fill-file-format")) },
   { find: on("[data-form-export-csv]"), run: page => exportFile(page, "/results.csv", "text/csv;charset=utf-8", table => uiText.text("form.export.csv-format", { count: table.count })) },
   { when: "here", find: (page, target) => page.sel && page.importInput ? target.closest<HTMLElement>("[data-form-import]") : null, run(page) { page.importInput!.value = ""; page.importInput!.click(); } },
-  {
-    find: on("[data-form-to-dataset]"),
-    async run(page) {
-      await save(page);
-      const sel = open(page);
-      const table = await page.request<FormFile>("GET", formPath(sel.id, "/results.csv?dataset=true"));
-      if (!table.count) { showNote(page, uiText.text("form.note.no-responses-dataset"), true); return; }
-      const title = formTitle(sel) + " · " + uiText.text("form.result.response-word");
-      window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail: { source: { kind: "form", id: sel.id }, station: "dataset",
-        title, payload: { title, body: table.content }, note: uiText.text("form.note.dataset-made", { count: table.count }) } }));
-    },
-  },
+  { find: on("[data-form-table-new]"), async run(page) { await save(page); await page.tables!.make(); } },
+  { find: on("[data-form-table-fill]"), run: page => page.tables!.fill() },
   {
     find: on("[data-form-delete]"),
     async run(page) {
@@ -372,9 +363,17 @@ function mountFormWorkbench(root: HTMLElement): void {
             <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-form-import>${uiText("form.import.action")}</button>
             <input type="file" data-form-import-files accept=".json,application/json" multiple hidden>
             <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-form-export-csv hidden>${uiText("form.export.csv-button")}</button>
-            <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-form-to-dataset title="${uiText("form.dataset.hint")}" hidden>${uiText("form.dataset.save")}</button>
           </div>
         </div>
+        <section class="form-table" data-form-table hidden>
+          <h2>${uiText("form.table.title")}</h2>
+          <div class="form-table-row">
+            <label>${uiText("form.table.target")}<select class="mw-select" data-form-table-target></select></label>
+            <button class="mw-btn mw-btn--secondary" type="button" data-form-table-new hidden>${uiText("form.table.make")}</button>
+            <label class="form-table-automatic" hidden><span class="mw-switch" data-slot="switch"><input type="checkbox" role="switch" data-form-table-automatic><span class="mw-switch__track" aria-hidden="true"></span></span><span>${uiText("form.table.automatic")}</span></label>
+          </div>
+          <div class="form-table-row"><p role="status" data-form-table-state></p><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-form-table-fill hidden></button></div>
+        </section>
         <p class="form-results-empty" data-form-result-empty hidden>${uiText("form.result.empty-hint")}</p>
         <div class="form-result-stats" data-form-result-stats></div>
         <details class="form-result-details" data-form-result-each open hidden>
@@ -473,6 +472,7 @@ export function formClient(host: FormClientHost): void {
     button: page.one<HTMLButtonElement>("[data-form-generate-ai]")!, form: () => page.sel, done: (record, prompt) => generated(page, record, prompt),
     note: (text, isError) => draftNote(page, text, isError), failure: (error, steps) => showFailure(page, error, { steps, scope: "draft" }),
     reread: () => rereadForm(page) });
+  page.tables = createTableLink(page);
   listen(page);
   void loadList(page).catch((error: unknown) => { if (host.scope.alive && !isAbort(error)) listFailed(page, error); });
 }

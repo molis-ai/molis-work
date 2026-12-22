@@ -20,14 +20,10 @@ import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { pluginCatalogFor, type PluginPlatformHome } from "./home-side.js";
 import { hostLog, readText } from "@molis-ai/molis-work-host-base";
 import { homeIntegrationRegistry } from "./integration-registry.js";
-import { attachConversationFile, readConversationAttachment } from "./material-attachments.js";
-import { readMaterialUploads } from "./material-extraction.js";
-import { extractHomeMaterial } from "./material-extraction.js";
-import { readMaterialLocalPage } from "./material-source-providers.js";
-import { materialImageTextAvailable, materialOcrLanguages } from "./material-extraction.js";
-import { readOriginalFile, readOriginalRange, registerOriginalFile, releaseOriginalFile } from "./material-origins.js";
-import { isRoutedMaterialLink } from "./material-origins.js";
-import { readMaterialSource } from "./material-source-providers.js";
+import { attachConversationFile, readConversationAttachment, readMaterialUploads, extractHomeMaterial, readMaterialLocalPage, materialImageTextAvailable, materialOcrLanguages, readOriginalFile, readOriginalRange, registerOriginalFile, releaseOriginalFile, readMaterialSource } from "@molis-ai/molis-work-service-materials";
+import { homeSiteReaders } from "./material-site-readers.js";
+import { pluginMaterialSource } from "./plugin-material-handle.js";
+import { isRoutedMaterialLink } from "./material-entry.js";
 import { manifestWordResolver } from "./ui-text-provider.js";
 
 /** A trusted picker or bind action resolves a catalog slot in its own Home, including packages installed since activation. */
@@ -184,12 +180,12 @@ export function pluginMaterialsFor(home: PluginPlatformHome | null | undefined, 
   if (!home) return undefined;
   return createPluginMaterialsClient(definition.manifest, {
     extractors: file => materialExtractors(effectivePluginManifests(project_id, home.directory), file),
-    extract: (source, options) => extractHomeMaterial(source, options),
+    extract: (source, options) => extractHomeMaterial(pluginMaterialSource(source), options),
     readDocuments: (files, options) => readMaterialUploads(files, { signal: options.signal, timeoutMs: options.timeoutMs }),
     // The same passive check the Host's own screens use; it starts no helper.
     ocrLanguages: materialOcrLanguages,
     imageTextAvailable: () => materialImageTextAvailable(),
-    readSource: (url, options, caller) => readMaterialSource(url, { home: home.directory, partitionId: project_id ?? undefined, signal: options.signal,
+    readSource: (url, options, caller) => readMaterialSource(url, { siteReader: homeSiteReaders(home.directory, project_id ?? undefined), signal: options.signal,
       pastedLink: isRoutedMaterialLink(caller, context.install_id, url) ? url : undefined,
       beforeEffect: options.beforeEffect,
       ...(options.allowedDomains ? { allowed_hosts: options.allowedDomains } : {}) }),

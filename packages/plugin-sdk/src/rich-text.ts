@@ -17,8 +17,38 @@ type HtmlExtension = NonNullable<NonNullable<Parameters<typeof compile>[0]>["htm
 
 /** GFM as before, without footnotes (Marked never read them). */
 const SYNTAX = [gfm(), { disable: { null: ["gfmFootnoteDefinition", "gfmFootnoteCall", "gfmPotentialFootnoteCall"] } }];
-/** The same with nothing read as HTML and no picture: a person's `<your name>` is what they typed, not a tag (`RichTextOptions.as_written`). */
-const AS_WRITTEN = [...SYNTAX, { disable: { null: ["htmlFlow", "htmlText", "labelStartImage"] } }];
+type SyntaxExtension = NonNullable<NonNullable<Parameters<typeof parse>[0]>["extensions"]>[number];
+type Tokenizer = (effects: { enter(type: string): void; exit(type: string): void; consume(code: number | null): void }, ok: State, nok: State) => State;
+type State = (code: number | null) => State | undefined;
+const construct = (tokenize: Tokenizer) => ({ tokenize });
+const OPEN = 91, CLOSE = 93, MARK = 33;
+
+/** The mark that makes a link a picture is dropped: the picture's link stays, under its words. */
+const PICTURE_MARK = { text: { [MARK]: construct((effects, ok, nok) => code => {
+  effects.enter("pictureMark"); effects.consume(code); effects.exit("pictureMark");
+  return next => next === OPEN ? ok(next) : nok(next);
+}) } } as unknown as SyntaxExtension;
+
+/** `[[target]]` and `[[target|words]]`, on one line. */
+const WIKI_LINK = { text: { [OPEN]: construct((effects, ok, nok) => {
+  let filled = false;
+  const inside: State = code => {
+    if (code === null || code < -2 || code === OPEN || code === CLOSE && !filled) return nok(code);
+    effects.consume(code);
+    if (code === CLOSE) return end => { if (end !== CLOSE) return nok(end); effects.consume(end); effects.exit("wikiLink"); return ok; };
+    filled = true;
+    return inside;
+  };
+  return code => { effects.enter("wikiLink"); effects.consume(code); return second => { if (second !== OPEN) return nok(second); effects.consume(second); return inside; }; };
+}) } } as unknown as SyntaxExtension;
+const WIKI_HTML = { exit: { wikiLink(this: Compiling, token: Token) {
+  const [target, words] = this.sliceSerialize(token).slice(2, -2).split("|");
+  this.tag(`<a href="${this.encode(target!)}">`); this.raw(this.encode(words || target!)); this.tag("</a>");
+} } } as unknown as HtmlExtension;
+type Compiling = { sliceSerialize(token: Token): string; encode(value: string): string; tag(html: string): void; raw(html: string): void };
+
+/** Nothing is read as HTML and no picture is drawn: a person's `<your name>` is what they typed, not a tag (`RichTextOptions.as_written`). */
+const AS_WRITTEN = [{ disable: { null: ["htmlFlow", "htmlText", "labelStartImage"] } }, PICTURE_MARK];
 
 /**
  * The code a fenced block holds, exactly as written: each line's own text and line ending, without the container prefixes and fence
@@ -89,11 +119,11 @@ const TASK_BOXES = {
 } as HtmlExtension;
 
 /** Intermediate parser output only. Each target applies its own content sanitizer. */
-function markdown(value: string, asWritten = false): string {
+function markdown(value: string, { as_written, links }: { as_written?: boolean; links?: boolean } = {}): string {
   const source = value.replace(LEADING_INVISIBLE_PATTERN, "");
   if (!source.trim()) return "";
-  const events = postprocess(parse({ extensions: asWritten ? AS_WRITTEN : SYNTAX }).document().write(preprocess()(source, undefined, true)));
-  const html = compile({ allowDangerousHtml: true, htmlExtensions: [gfmHtml(), TASK_BOXES, richHtml(fencedSources(events, source))] })(events);
+  const events = postprocess(parse({ extensions: [...SYNTAX, ...(as_written ? AS_WRITTEN : []), ...(links ? [WIKI_LINK] : [])] }).document().write(preprocess()(source, undefined, true)));
+  const html = compile({ allowDangerousHtml: true, allowDangerousProtocol: links, htmlExtensions: [gfmHtml(), TASK_BOXES, WIKI_HTML, richHtml(fencedSources(events, source))] })(events);
   return html;
 }
 
@@ -104,16 +134,21 @@ export { markdown as parseMarkdown };
 export interface RichTextOptions {
   /** The person's own words (a note): angle brackets and pictures stay as they typed them, and a mail address can be a link. */
   readonly as_written?: boolean;
+  /**
+   * Draws the text's links, for a page that knows where they lead: a Markdown link, an address written out and `[[target]]` or
+   * `[[target|words]]`, which only then are links. `target` is what the text says, unchecked; `words` is cleaned HTML. The answer goes in as it is.
+   */
+  readonly link?: (target: string, words: string) => string;
   /** A link to a line of one of these sources (`citationOf`) is drawn as the words it supports and their marker. */
   readonly citations?: { readonly sources: readonly (CitationSource | null | undefined)[]; readonly label: (citation: { readonly index: number; readonly line: number }) => string };
 }
 
-function sanitizeRichHtml(value: string, { citations, as_written }: RichTextOptions): string {
+function sanitizeRichHtml(value: string, { citations, as_written, link }: RichTextOptions): string {
   return sanitizeHtml(value, {
     allowedTags: [...ALLOWED_TAGS],
     allowedAttributes: {
-      // `data-mw-cite` comes only from the transform below, which rebuilds every link's attributes: the text cannot write one.
-      a: ["href", "title", "target", "rel", "data-mw-cite"],
+      // The `data-mw-` marks come only from the transform below, which rebuilds every link's attributes: the text cannot write one.
+      a: ["href", "title", "target", "rel", "data-mw-cite", "data-mw-link"],
       // A fenced block keeps the language it names, so it can be coloured; nothing else rides on class.
       code: ["class"],
       details: ["open"],
@@ -136,6 +171,7 @@ function sanitizeRichHtml(value: string, { citations, as_written }: RichTextOpti
     transformTags: {
       a: (tagName, attributes) => {
         const cited = citations && citationOf(attributes.href ?? "", citations.sources);
+        if (link && !cited) return { tagName, attribs: { "data-mw-link": attributes.href ?? "" } };
         const href = cited ? null : safeExternalHref(attributes.href) ?? (as_written ? mailHref(attributes.href) : null);
         const attribs: Record<string, string> = cited ? { "data-mw-cite": `${cited.index}:${cited.line}` } : {
           ...(href ? { href, target: "_blank", rel: "noopener noreferrer" } : {}),
@@ -186,8 +222,8 @@ export function renderRichText(value: string | null | undefined, options: RichTe
   const source = String(value ?? "");
   if (!source.trim()) return "";
   try {
-    const html = sanitizeRichHtml(markdown(source, options.as_written), options);
-    const { citations } = options;
+    const { citations, link } = options, cleaned = sanitizeRichHtml(markdown(source, { as_written: options.as_written, links: Boolean(link) }), options);
+    const html = link ? cleaned.replace(/<a data-mw-link="([^"]*)">([\s\S]*?)<\/a>/g, (_whole, target: string, words: string) => link(decodeTextEntities(target), words)) : cleaned;
     return citations ? html.replace(/<a data-mw-cite="(\d+):(\d+)">([\s\S]*?)<\/a>/g, (_whole, index: string, line: string, claim: string) => {
       const cited = { index: Number(index), line: Number(line) };
       return citationHtml(claim, cited, citations.label(cited));

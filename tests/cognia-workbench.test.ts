@@ -37,8 +37,15 @@ function pageModule<T>(contents: string, globals: Record<string, unknown> = {}):
   return runInNewContext(script + "\ncogniaPart", { t: Object.assign((key: string, values?: never) => word(key, values), { text: word }), ...globals }) as T;
 }
 
-test("a material's links lead only to http(s), mailto and the library; anything else is text that says why", () => {
-  const { renderLink, renderMarkdown } = pageModule<typeof import("../plugins/native/cognia/src/browser/markdown.js")>('export { renderLink, renderMarkdown } from "./markdown.ts";');
+/** The reader's text, drawn by the renderer the Host uses for the same words (`plugin-sdk-rich-text` holds the page's copy equal to it). */
+async function reader() {
+  const word = pageText("zh", "cognia");
+  (globalThis as { t?: unknown }).t ??= Object.assign((key: string, values?: never) => word(key, values), { text: word });
+  return import("../plugins/native/cognia/src/browser/markdown.js");
+}
+
+test("a material's links lead only to http(s), mailto and the library; anything else is text that says why", async () => {
+  const { renderLink, renderMarkdown } = await reader();
   const word = pageText("zh", "cognia");
   const link = (target: string, status: "external" | "resolved" | "missing" | "ambiguous" | "unsafe" = "external", material_id?: string) => ({ label: target, target, status, ...(material_id ? { material_id } : {}) });
   assert.match(renderLink(link("https://example.com/docs"), "Docs"), /^<a class="cognia-link" href="https:\/\/example\.com\/docs" target="_blank" rel="noopener noreferrer">Docs<\/a>$/);
@@ -54,13 +61,27 @@ test("a material's links lead only to http(s), mailto and the library; anything 
   assert.match(renderLink(link("note", "resolved", 'mat"1]'), "<b>Note</b>"), /data-id="mat&quot;1\]">&lt;b&gt;Note&lt;\/b&gt;<\/button>$/);
 });
 
-test("a citation is a number that opens the version it names and stays with its words; one without a source stays as written", () => {
-  const { renderMarkdown } = pageModule<typeof import("../plugins/native/cognia/src/browser/markdown.js")>('export { renderMarkdown } from "./markdown.ts";');
+test("a citation is a number that opens the version it names and stays with its words; one without a source stays as written", async () => {
+  const { renderMarkdown } = await reader();
   const references = [{ label: "S1", material_id: "m1", revision: 3, title: "消防 <规范>", path: "a.md", body: "" }];
   const drawn = renderMarkdown("至少 1.4 米 [S1]。\n\n没有来源 [S2]\n\n1. 一\n2. 二", [], references);
   assert.match(drawn, /1\.4 米\u2060<button [^>]*data-cognia-action="reference" data-cite="1" data-id="m1" data-revision="3" title="消防 &lt;规范&gt;"[^>]*>1<\/button>。/);
   assert.ok(drawn.includes("没有来源 [S2]"));
-  assert.ok(drawn.includes('<ol start="1"><li>一</li><li>二</li></ol>'));
+  assert.match(drawn, /<ol>\s*<li>一<\/li>\s*<li>二<\/li>\s*<\/ol>/);
+  assert.ok(renderMarkdown("`[S1]` 写成代码", [], references).includes("<code>[S1]</code>"), "in code it is code");
+});
+
+test("a material reads as every text on the platform does: tables, nested lists, emphasis, wiki links in place, and nothing it says is lost", async () => {
+  const { renderMarkdown } = await reader();
+  const outgoing = [{ target: "规划/秋季", label: "秋季", status: "resolved" as const, material_id: "m2" }, { target: "旧稿.md", label: "旧稿", status: "missing" as const }];
+  const drawn = renderMarkdown("# 场地\n\n| 项 | 值 |\n|---|---|\n| 人数 | *120* |\n\n- 门\n  - 东门\n\n见 [[规划/秋季|秋季安排]]、[旧稿](旧稿.md) 和 https://example.com/a ，联系 <负责人>。", outgoing);
+  assert.match(drawn, /^<h3>场地<\/h3>/, "a text's first level stands under the page's title");
+  assert.match(drawn, /<td><em>120<\/em><\/td>/);
+  assert.match(drawn, /<li>门\s*<ul>\s*<li>东门<\/li>/);
+  assert.match(drawn, /<button [^>]*data-cognia-action="link" data-id="m2">秋季安排<\/button>/);
+  assert.match(drawn, /<span class="cognia-lost"[^>]*>旧稿<\/span>/);
+  assert.match(drawn, /<a class="cognia-link" href="https:\/\/example\.com\/a"/);
+  assert.ok(drawn.includes("联系 &lt;负责人&gt;。"));
 });
 
 test("Cognia reader URL-encodes revision query values and localizes assistant surface_title", async () => {

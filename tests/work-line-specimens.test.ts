@@ -4,6 +4,7 @@ import { createWorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkLineSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { renderCardResult } from "../apps/workbench/dist/work-line-parts.js";
 
 // 事项线的部件在组件板上的标本：/__ui/catalog/work-line。第 32 批定样（docs/design/work-line-32，方案 E）起的头，
 // 第 36A 批按底栏第十三版（specs/screen-polish 第九节、docs/design/screen-polish/helm.html 第 34 屏）换成两栏的对话：对话栏
@@ -259,3 +260,16 @@ test("CSS Anchor Positioning in the workbench stylesheet only ever applies where
   }
   assert.doesNotMatch(withoutAnchorSupports, /\b(?:anchor-name|position-anchor)\s*:|\banchor\(/u, "no CSS Anchor property or function leaks outside @supports (anchor-name: ...)");
 });
+
+test("a finished event's result goes to its one other place in one press, and to one of several through the menu", () => runWithLocale("zh", () => {
+  const shelf = { station: "platform.shelf", title: "置物架", icon: "bookmark" }, cards = { station: "cards", title: "卡片夹", icon: "file" }, notes = { station: "notes", title: "笔记", icon: "file" };
+  const card = (targets: (typeof shelf)[], placed?: string) => renderCardResult({ id: "event", preview: "", open: true, shelf: placed ? "done" : "", placed, targets, choosing: true });
+  const stations = (html: string) => [...html.matchAll(/ data-event-receive="([^"]*)"/gu)].map(match => match[1]);
+  const two = card([shelf, cards]);
+  assert.deepEqual(stations(two), ["platform.shelf", "cards"]);
+  assert.doesNotMatch(two, /data-event-receive-more|data-event-receive-menu/u, "one choice needs no menu");
+  assert.match(bare(card([shelf, cards], "cards")), /data-event-receive="cards"[^>]*disabled|disabled[^>]*data-event-receive="cards"/u, "once placed it cannot be placed twice");
+  const three = card([shelf, cards, notes]);
+  assert.match(three, /data-event-receive-more="event"/u);
+  assert.match(three, /data-event-receive-menu="event"[\s\S]*data-event-receive="cards"[\s\S]*data-event-receive="notes"/u);
+}));

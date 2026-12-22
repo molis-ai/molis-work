@@ -1,4 +1,4 @@
-import { createSaveWatcher, type SaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
+import { createSaveWatcher, fieldAfterSave, type SaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { pageTail } from "./page.js";
 import type { PagesPage } from "./page.js";
 import type { ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -9,6 +9,7 @@ import { renderList } from "./list.js";
 import { noteFailure, showNote } from "./notes.js";
 import { keepDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { closeCreate, closeMore, closeMove, markSelected, publishContext, publishTools, reportFocus, sendPanel, syncEditorChrome } from "./context.js";
+import { leaveDocument, retrySave } from "./leaving.js";
 import { materializeShared, readTeamPage } from "./shared.js";
 import type { PagesAiResult } from "../schema-attrs.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -25,7 +26,7 @@ function saveWatcherOf(page: PagesPage): SaveWatcher {
       words: { unsaved: uiText.text("pages.status.unsaved"), saving: uiText.text("pages.status.saving"), saved: uiText.text("pages.status.saved"),
         failed: uiText.text("pages.error.save"), retry: uiText.text("pages.action.retry") },
       save: () => page.writing ?? Promise.resolve(),
-      retry: () => saveQuietly(page),
+      retry: () => void retrySave(page),
     });
     saveWatchers.set(page, watcher);
   }
@@ -174,7 +175,7 @@ export function remember(page: PagesPage, record: PagesRecord) {
   }
   page.unshowable = unsupported;
   syncEditability(page);
-  if (page.titleInput.value !== record.title) {
+  if (page.titleInput.value.trim() !== record.title) {
     const { selectionStart, selectionEnd, selectionDirection } = page.titleInput;
     page.titleInput.value = record.title;
     if (document.activeElement === page.titleInput && selectionStart != null && selectionEnd != null) {
@@ -266,7 +267,7 @@ export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): P
     page.filling = true;
     try { page.Editor.absorb(page.editor, draft.body, saved.body); } finally { page.filling = false; }
   }
-  if (page.titleInput.value === draft.title) page.titleInput.value = saved.title;
+  page.titleInput.value = fieldAfterSave(page.titleInput.value, draft.title, saved.title);
   page.sel = saved;
   if (page.pendingGoalId === saved.goal_id) page.pendingGoalId = undefined;
   page.titleEl.textContent = page.titleInput.value || uiText.text("pages.doc.untitled");
@@ -292,7 +293,8 @@ export function enqueueSave(page: PagesPage, draft: Draft): Promise<PagesRecord>
     }
     const sending = page.sel?.id === draft.id ? draftOf(page) ?? draft : draft;
     const goalId = page.sel?.id === draft.id ? page.pendingGoalId : undefined;
-    const titleChanged = sending.title !== sending.baseTitle;
+    // The space kept in the box while the next word is on its way is not a change to send.
+    const titleChanged = sending.title.trim() !== sending.baseTitle;
     const edited = sending.body === sending.base ? null : page.Editor.editedBlocks(sending.body, sending.base);
     if (goalId === undefined && !titleChanged && edited === null && page.sel?.id === sending.id) {
       setDraftKept(page, true);
@@ -425,11 +427,16 @@ export async function save(page: PagesPage): Promise<PagesRecord | null> {
 
 /** A save nobody waits for. Why it was refused stays on the note line until one goes through. */
 export function saveQuietly(page: PagesPage) {
-  void save(page).catch((error) => {
-    const note = noteFailure(page, error, uiText.text("pages.error.save"));
-    if (note) note.dataset.autosaveFailure = "true";
-  });
+  void save(page).catch((error) => noteSaveFailure(page, error));
 }
+
+export function noteSaveFailure(page: PagesPage, error: unknown) {
+  const note = noteFailure(page, error, uiText.text("pages.error.save"));
+  if (note) note.dataset.autosaveFailure = "true";
+}
+
+/** Whether the open document holds words that are not stored and that this page can store. */
+export const hasUnsaved = (page: PagesPage) => Boolean(page.sel && (page.saveTimer || page.dirty) && !page.unshowable && !page.roomReadOnly);
 
 /** A goal choice flushes typing immediately, so its response acknowledges the same draft. */
 export function queueSave(page: PagesPage, goalId?: string) {
@@ -458,6 +465,13 @@ function revealEditor(page: PagesPage) {
   syncEditorChrome(page);
 }
 
+/** Puts a record in the editor, after what was there has been left. */
+export function showDocument(page: PagesPage, record: PagesRecord) {
+  fillEditor(page, record);
+  page.dirty = false;
+  page.editRev += 1;
+}
+
 export async function openDocument(page: PagesPage, record: PagesRecord | null | undefined, current = () => true): Promise<boolean> {
   if (!record || !current()) return false;
   const seq = ++page.selectionSeq;
@@ -466,11 +480,8 @@ export async function openDocument(page: PagesPage, record: PagesRecord | null |
     revealEditor(page);
     return true;
   }
-  if (page.sel && (page.saveTimer || page.dirty)) await persist(page);
-  if (seq !== page.selectionSeq || !current()) return false;
-  fillEditor(page, record);
-  page.dirty = false;
-  page.editRev += 1;
+  if (!await leaveDocument(page) || seq !== page.selectionSeq || !current()) return false;
+  showDocument(page, record);
   return true;
 }
 
@@ -498,16 +509,23 @@ function outputDraft(page: PagesPage) {
   return draft && { title: draft.title || uiText.text("pages.doc.untitled"), body: draft.body };
 }
 
-export function exportDocument(page: PagesPage, format: string) {
+/** The open document as a file: what is on the page now, stored or not. */
+export function documentFile(page: PagesPage, format: string) {
   const draft = outputDraft(page);
-  if (!draft) return;
+  if (!draft) return null;
   const { title, body } = draft;
   const markdown = format === "md";
   const content = markdown ? "# " + title + "\n\n" + page.Editor.toMarkdown(body) : htmlDocument(page, title, body);
   const blob = new Blob([content], { type: markdown ? "text/markdown;charset=utf-8" : "text/html;charset=utf-8" });
-  const name = safeName(title) + (markdown ? ".md" : ".html");
+  return { blob, title, name: safeName(title) + (markdown ? ".md" : ".html"), format: markdown ? "Markdown" : uiText.text("pages.export.web") };
+}
+
+export function exportDocument(page: PagesPage, wanted: string) {
+  const file = documentFile(page, wanted);
+  if (!file) return;
+  const { blob, title, name, format } = file;
   void page.host.download(blob, name).then(() => {
-    placed({ verb: "exported", title, file: { name, format: markdown ? "Markdown" : uiText.text("pages.export.web") } });
+    placed({ verb: "exported", title, file: { name, format } });
   }).catch((error: unknown) => noteFailure(page, error, uiText.text("pages.error.save")));
 }
 
@@ -521,8 +539,7 @@ export function printDocument(page: PagesPage) {
 /** Makes a document (blank, from a template, in a folder, from a text) and opens it with its title selected. */
 export async function createPage(page: PagesPage, body?: Record<string, unknown>, current = () => true) {
   const epoch = page.editorEpoch;
-  if (page.sel && (page.saveTimer || page.dirty)) await persist(page);
-  if (page.editorEpoch !== epoch || !current()) return;
+  if (!await leaveDocument(page) || page.editorEpoch !== epoch || !current()) return;
   const payload = await page.api<DocumentAnswer>("POST", "", body || {});
   storeDocument(page, payload.document); placed({ verb: "created", title: payload.document.title || uiText.text("pages.doc.untitled"), object: { kind: "pages_document", id: payload.document.id } });
   // The create is accepted. A later list/read/save failure must not turn its receipt into a new create attempt.
@@ -596,22 +613,16 @@ export function bindDocument(page: PagesPage) {
     page.openingId = id;
     const seq = ++page.selectionSeq;
     void (async () => {
-      if (page.sel && (page.saveTimer || page.dirty)) await persist(page);
-      if (seq !== page.selectionSeq) return;
-      const payload = await page.api<DocumentAnswer>("GET", pageTail(id)).catch(async error => {
+      const { document } = await page.api<DocumentAnswer>("GET", pageTail(id)).catch(async error => {
         if (statusOf(error) !== 404 || !page.host.realtime) throw error;
         return { document: await readTeamPage(page, id) };
       });
-      if (seq !== page.selectionSeq) return;
-      // Reading the destination can take time. The still-visible draft may have changed meanwhile.
-      if (page.sel && (page.saveTimer || page.dirty)) await persist(page);
-      if (seq !== page.selectionSeq) return;
-      fillEditor(page, payload.document);
-      page.dirty = false;
-      page.editRev += 1;
-      showNote(page, "", false);
+      // The document now open stays editable while the other one is read, so it is stored and left only once that one is here.
+      if (seq !== page.selectionSeq || !await leaveDocument(page) || seq !== page.selectionSeq) return;
+      showDocument(page, document);
     })().catch((error: unknown) => {
       if (seq !== page.selectionSeq) return;
+      // Only reading the document asked for gets here: a save of the one being left has its own question.
       const status = statusOf(error);
       if (status === 404 || status === 403) bench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
       if (!page.sel && (!detail?.quiet || status === 403)) { bench.setAttribute("data-expanded", "true"); page.workspace.hidden = false; page.workspace.dataset.missing = ""; page.titleEl.textContent = uiText.text("pages.doc.name"); }
@@ -624,7 +635,10 @@ export function bindDocument(page: PagesPage) {
   });
   saveOnDraftFlush(
     document,
-    () => (page.sel && (page.saveTimer || page.dirty) && !page.unshowable && !page.roomReadOnly ? persist(page) : null),
+    () => (hasUnsaved(page) ? persist(page) : null),
     page.lifetime?.signal,
   );
+  window.addEventListener?.("beforeunload", (event) => {
+    if (hasUnsaved(page)) { event.preventDefault(); event.returnValue = ""; }
+  }, { signal: page.lifetime?.signal });
 }

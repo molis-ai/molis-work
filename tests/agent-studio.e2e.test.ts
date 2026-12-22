@@ -38,6 +38,8 @@ import {
   ensureSystemAgentService,
   homePrompts,
   molisWorkHostProjectReference,
+  PLUGIN_INSTALL_PERMISSIONS,
+  pluginInstallActions,
   PluginPackageStore,
 } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
@@ -117,7 +119,7 @@ export default function mount(host) {
   const list = document.createElement("ul");
   list.id = "sandbox-note-list";
   const render = async () => {
-    const rows = await host.invokeAction("studio_notes.list", {});
+    const rows = await host.invokeAction({ capability_id: "studio_notes.list" }, {});
     list.replaceChildren(...rows.map(text => {
       const li = document.createElement("li");
       li.textContent = String(text);
@@ -125,7 +127,7 @@ export default function mount(host) {
     }));
   };
   btn.addEventListener("click", async () => {
-    await host.invokeAction("studio_notes.add", { text: "from live preview" });
+    await host.invokeAction({ capability_id: "studio_notes.add" }, { text: "from live preview" });
     await render();
   });
   wrap.append(btn, list);
@@ -645,7 +647,154 @@ test("Studio preview mounts only the default function exported by client.mjs", a
     defaultObject: await preview("export default { mount };"),
   }, {
     defaultFunction: { ready: "mounted", text: "Called" },
-    namedFunction: { ready: "loaded", text: "" },
-    defaultObject: { ready: "loaded", text: "" },
+    namedFunction: { ready: undefined, text: "" },
+    defaultObject: { ready: undefined, text: "" },
   });
+});
+
+/** A page as Studio's own instructions ask for it: words from `locales/`, first draw from `host.view.initial`, a reread on refresh. */
+const PARITY_CLIENT = `
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+const ADD = { capability_id: "studio_parity.add" };
+export default async function mount(host) {
+  const { root } = host;
+  const outcome = work => work().then(value => ({ value }), error => ({ code: error.code, message: error.message }));
+  const list = document.createElement("ul"), add = document.createElement("button");
+  const draw = page => list.replaceChildren(...page.data.rows.map(text => Object.assign(document.createElement("li"), { textContent: text })));
+  draw(host.view.initial);
+  add.textContent = t.text("parity.add");
+  add.addEventListener("click", async () => {
+    await host.invokeAction(ADD, { text: "from the page" });
+    draw(await host.view.readData({ signal: host.scope.signal }));
+    host.showToast(t.text("parity.saved"), { tone: "success" });
+    root.dataset.added = "true";
+  });
+  host.onRefresh(async event => {
+    draw(await host.view.readData({ signal: event.signal }));
+    (globalThis.refreshes ??= []).push({ keys: Object.keys(event).sort(), trigger: event.trigger, topics: event.target?.topics, live: event.signal.aborted === false });
+  });
+  globalThis.seen = {
+    title: t.text("parity.add"), initial: host.view.initial.data, mount: host.mount, scope: host.scope.alive, invoke: typeof host.invoke,
+    request: typeof globalThis.molisWorkRequest, own: await host.actionAvailability(ADD),
+    bareName: await outcome(() => host.invokeAction("studio_parity.list", {})),
+    otherOwner: await outcome(() => host.invokeAction({ ...ADD, provider_id: "someone-else" }, { text: "refused" })),
+  };
+  root.replaceChildren(add, list);
+}
+`;
+const PARITY_SOURCE = `
+export default { start(context) {
+  const db = context.services.database;
+  return {
+    views: [{ descriptor: { contribution_id: "CONTRIBUTION", kind: "primary-page", label: "Parity", slots: [],
+      surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] } }],
+    actions: [
+      { capability_id: "studio_parity.add", version: 1, async handle(caller, input) {
+        await db.transaction(caller.beforeEffect, tx => { tx.run("INSERT INTO studio_notes (text) VALUES (?)", [input.text]); });
+        return { added: input.text };
+      } },
+      { capability_id: "studio_parity.list", version: 1, handle: () => ({ rows: db.all("SELECT text FROM studio_notes ORDER BY id").map(row => String(row.text)) }) },
+    ],
+  };
+} };
+`;
+
+test("Studio preview runs a page on the installed page's own host: words, first data, refresh, toast and refusals match", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { projectId, homeDirectory, databasePath, localHost, navigate, command, sessionId, origin, waitFor, evaluate } = browser;
+  assert.ok(projectId && localHost);
+  const actions = bindActionClient(localHost.homeActionClient(), homePersonCaller);
+  const studio = pinProvider(pluginStudioActions, PLUGIN_STUDIO_PROVIDER_ID);
+  const { draft } = await actions.invoke(studio.create, { title: "Parity" });
+  const { build_uuid, plugin_uuid } = draft;
+  const root = new StudioDrafts(homeDirectory, () => partitionRoot(realpathSync(homeDirectory), PERSONAL_SPACE_PROJECT_ID)).folders(build_uuid).draft;
+  const contribution = plugin_uuid + ".main", notes = makeStudioNotesManifest(plugin_uuid);
+  const rename = (id: string) => ({ "studio_notes.add": "studio_parity.add", "studio_notes.list": "studio_parity.list" })[id];
+  const rows = { type: "object", properties: { rows: { type: "array", items: { type: "string" } } }, required: ["rows"] };
+  await writeFile(join(root, "manifest.json"), JSON.stringify({
+    ...notes, name: "Parity",
+    actions: notes.actions.flatMap(item => {
+      const capability_id = rename(item.capability_id);
+      return capability_id ? [{ ...item, capability_id, action: { ...item.action, ...(capability_id.endsWith("list") ? { output_schema: rows } : {}) } }] : [];
+    }),
+    ui: {
+      contributions: [contribution], locales: { default: "en", available: ["en"], text_prefix: "parity" },
+      views: [{ view_id: "main", slot: "stage", title: "Parity", contribution_id: contribution, stage_data: { action: "studio_parity.list" } }],
+    },
+  }));
+  await writeFile(join(root, "locales/en.json"), JSON.stringify({ format_version: 1, owner: plugin_uuid, locale: "en",
+    messages: { "parity.add": "Add a parity note", "parity.saved": "Parity note saved" } }));
+  await writeFile(join(root, "src/index.ts"), PARITY_SOURCE.replace("CONTRIBUTION", contribution));
+  await writeFile(join(root, "src/client.ts"), PARITY_CLIENT);
+  const build = await actions.invoke(studio.build, { build_uuid });
+  assert.ok(build.ok, JSON.stringify(build.errors));
+
+  type Page = Awaited<ReturnType<typeof pluginFrameBrowser>>;
+  /** What the page itself saw, before and after its own write, and after a write that came from elsewhere. */
+  const walk = async (page: Page, elsewhere: () => Promise<unknown>) => {
+    await page.waitFor("Boolean(globalThis.seen) && document.querySelector('ul')?.isConnected", WAIT_MS);
+    const seen = await page.evaluate("globalThis.seen");
+    await page.evaluate("document.querySelector('button').click()");
+    await page.waitFor("Boolean(document.querySelector('[data-added]'))", WAIT_MS);
+    await waitFor("document.body.textContent.includes('Parity note saved')", WAIT_MS);
+    const own = await page.evaluate("({ rows: [...document.querySelectorAll('li')].map(row => row.textContent), refreshes: globalThis.refreshes ?? [] })");
+    await elsewhere();
+    await page.waitFor("globalThis.refreshes?.length > 0", WAIT_MS);
+    return { seen, own, after: await page.evaluate("({ rows: [...document.querySelectorAll('li')].map(row => row.textContent), refreshes: globalThis.refreshes })") };
+  };
+
+  const result = await actions.invoke(studio.sandboxPreview, { build_uuid });
+  assert.ok(result.ok && result.preview_url, JSON.stringify(result.problems));
+  const previewPage = await pluginFrameBrowser(t, browser, "studio-sandbox", undefined, "[data-studio-sandbox-frame]");
+  await navigate(() => command("Page.navigate", { url: origin + result.preview_url }, sessionId));
+  await waitFor("document.body.dataset.studioSandboxReady || document.body.dataset.studioSandboxError", WAIT_MS);
+  assert.equal(await evaluate("document.body.dataset.studioSandboxError ?? null"), null);
+  const preview = await walk(previewPage, () => actions.invoke(studio.sandboxInvoke, { build_uuid, capability_id: "studio_parity.add", input: { text: "from elsewhere" } }));
+
+  const { bundle } = await actions.invoke(studio.package, { build_uuid });
+  const project = localHost.actionClient(molisWorkHostProjectReference({ projectId, databasePath }));
+  const installer = { ...person(projectId), permissions: PLUGIN_INSTALL_PERMISSIONS,
+    user_action: { source: "management" as const, conversation_ref: "studio-parity:install", message_ref: "studio-parity:confirm" } };
+  const { preview_id } = await project.invoke(installer, { capability_id: pluginInstallActions.preview.capability_id }, { bundle }) as { preview_id: string };
+  await project.invoke(installer, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id, consent: true });
+  const installedPage = await pluginFrameBrowser(t, browser, plugin_uuid);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${plugin_uuid}` }, sessionId));
+  const base = person(projectId), caller = { ...base, permissions: [...(base.permissions ?? []), "notes:read", "notes:write"] };
+  const installed = await walk(installedPage, async () => operate(project, caller, await operationsOf(project, caller, plugin_uuid), "notes.add", { text: "from elsewhere" }));
+
+  assert.deepEqual(preview, installed);
+  assert.partialDeepStrictEqual(preview, {
+    seen: { title: "Add a parity note", initial: { rows: [] }, scope: true, invoke: "undefined", own: { available: true }, bareName: { code: "actions.input_invalid" }, otherOwner: { code: "actions.forbidden" } },
+    own: { rows: ["from the page"], refreshes: [] },
+    after: { rows: ["from the page", "from elsewhere"], refreshes: [{ keys: ["signal", "target", "trigger"], trigger: "invalidated", topics: ["self"], live: true }] },
+  });
+});
+
+test("Studio preview says why a page could not open, in the person's language", async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { localHost, homeDirectory, navigate, command, sessionId, origin, waitFor, evaluate } = browser;
+  assert.ok(localHost);
+  const actions = bindActionClient(localHost.homeActionClient(), homePersonCaller);
+  const studio = pinProvider(pluginStudioActions, PLUGIN_STUDIO_PROVIDER_ID);
+  const { draft: { build_uuid } } = await actions.invoke(studio.create, { title: "Broken page" });
+  const client = join(new StudioDrafts(homeDirectory, () => partitionRoot(homeDirectory, PERSONAL_SPACE_PROJECT_ID)).folders(build_uuid).draft, "src/client.ts");
+  const shown = async (source: string, locale: string) => {
+    await writeFile(client, source);
+    const build = await actions.invoke(studio.build, { build_uuid });
+    assert.ok(build.ok, JSON.stringify(build.errors));
+    const { preview_url } = await actions.invoke(studio.sandboxPreview, { build_uuid });
+    await command("Network.setCookie", { url: origin, name: "molis_work_locale", value: locale }, sessionId);
+    await navigate(() => command("Page.navigate", { url: origin + preview_url }, sessionId));
+    await waitFor("document.querySelector('[data-studio-sandbox-error]')?.checkVisibility()", WAIT_MS);
+    return evaluate<string>("document.querySelector('[data-studio-sandbox-error]').innerText");
+  };
+  const mounting = await shown("export default function mount() { throw new Error('No rows for the chart'); }", "zh");
+  assert.match(mounting, /这个页面没能在预览里打开/u);
+  assert.match(mounting, /No rows for the chart/u);
+  // A module that fails while it loads never reaches its mount function; the reason is still its own.
+  const loading = await shown("throw new Error('Top level failure');\nexport default function mount() {}", "en");
+  assert.match(loading, /couldn’t open in the preview/u);
+  assert.match(loading, /Top level failure/u);
 });

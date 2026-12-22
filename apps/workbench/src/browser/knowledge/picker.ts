@@ -217,6 +217,8 @@ export function bindKnowledgePicker(): void {
   const chosen = new Map<string, Picked>();
   /** The live reference a listed folder file was taken as, by its id. */
   const fileRefs = new Map<string, string>();
+  /** Ticked files still being read for this request: the choice is whole only once each is in it or refused. */
+  let reading = 0;
   const prefix = () => document.body.dataset.routePrefix || "";
   const $ = <T extends HTMLElement>(name: string) => dialog!.querySelector<T>(`[data-knowledge-picker-${name}]`)!;
   const answer = (outcome: Outcome, items: Picked[] = []) => {
@@ -291,7 +293,7 @@ export function bindKnowledgePicker(): void {
 
   async function takeFile(row: Row, box: HTMLInputElement): Promise<void> {
     const owner = asked;
-    box.disabled = true;
+    box.disabled = true; reading += 1; paintChosen();
     try {
       const read = await request()<{ read_revision: string; title: string }>(prefix() + "/api/materials/read",
         { body: { ref: { subject: { kind: FILE, id: row.file }, pin: { mode: "current", read_revision: "size:0" } }, mode: "head" }, fallback: uiText.text("workbench.side-panel-files.file-could-not-be-read") });
@@ -299,7 +301,7 @@ export function bindKnowledgePicker(): void {
       const ref: MaterialRef = { subject: { kind: FILE, id: row.file! }, pin: { mode: "current", read_revision: read.read_revision } };
       if (choose({ ref, title: row.title })) fileRefs.set(row.file!, keyOf(ref)); else box.checked = false;
     } catch (error) { if (owner && asked === owner) { box.checked = false; $("status").setAttribute("role", "alert"); request().show($("status"), error); } }
-    finally { box.disabled = false; }
+    finally { box.disabled = false; if (asked === owner) { reading -= 1; paintChosen(); } }
   }
 
   const tick = (row: Row, box: HTMLInputElement) => {
@@ -319,7 +321,7 @@ export function bindKnowledgePicker(): void {
       chosen.delete(key); for (const [file, ref] of fileRefs) if (ref === key) fileRefs.delete(file); draw(rows);
     })));
     $("count").textContent = chosen.size ? uiText.text("workbench.picker.count-selected", { count: chosen.size }) : "";
-    $<HTMLButtonElement>("confirm").disabled = (!chosen.size && !asked?.selected?.length) || (asked?.max !== undefined && chosen.size > asked.max);
+    $<HTMLButtonElement>("confirm").disabled = reading > 0 || (!chosen.size && !asked?.selected?.length) || (asked?.max !== undefined && chosen.size > asked.max);
   }
 
   document.addEventListener("molis-work:knowledge-pick", event => {
@@ -338,7 +340,7 @@ export function bindKnowledgePicker(): void {
       kind: () => void load(), source: () => draw(rows),
       back: () => { const was = viewing; hidePreview(); dialog?.querySelector<HTMLElement>(`[data-knowledge-picker-open="${CSS.escape(was)}"]`)?.focus(); },
     });
-    asked = detail; rows = []; phase = "loading"; lastQueryKey = "";
+    asked = detail; rows = []; phase = "loading"; lastQueryKey = ""; reading = 0;
     chosen.clear(); fileRefs.clear(); hidePreview();
     for (const item of detail.selected ?? []) {
       chosen.set(keyOf(item.ref), { ref: item.ref, title: item.title });

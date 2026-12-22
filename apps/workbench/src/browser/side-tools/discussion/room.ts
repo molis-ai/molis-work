@@ -77,13 +77,9 @@ export const imApi = <T>(path: string, body?: unknown) =>
 type Draft = Pick<DiscussionState, "subjects"> & { text: string };
 
 export function createDrafts(state: DiscussionState) {
+  // A project has one room, so its draft is known while that room is still opening.
   const draftKey = (threadId = state.target.threadId) =>
-    "molis.discussion.draft:" +
-    (projectId() || "home") +
-    ":" +
-    (state.room?.id || "pending") +
-    ":" +
-    (threadId || "main");
+    "molis.discussion.draft:" + (projectId() || "home") + ":" + (threadId || "main");
   const readDraft = (key = draftKey()): Draft => {
     const empty: Draft = { text: "", subjects: [] };
     try {
@@ -288,7 +284,12 @@ async function bootRoom(
     ops.closeEvents();
     resetStateForProject(state, ops.clearSubmissions);
   }
-  state.projectId = pid;
+  if (state.projectId !== pid) {
+    state.projectId = pid;
+    // Typing starts before the room answers, so the saved words and objects are in place first.
+    state.subjects = readDraft().subjects;
+    view.paintDraft();
+  }
   if (state.booted && state.room) return true;
   if (state.booting) return state.booting;
   state.booting = (async () => {
@@ -304,7 +305,6 @@ async function bootRoom(
         const opened = await imApi<{ room: ImRoom | null }>("/projects/" + encodeURIComponent(pid) + "/room", {});
         state.room = opened?.room || null;
         if (state.room) {
-          state.subjects = readDraft().subjects;
           await ops.refreshRoom();
           ops.subscribe();
         } else view.paintAll();

@@ -131,15 +131,15 @@ function sourceAccounts(page: FeedPage, status: (area: ParentNode | null, messag
     const picker = q<HTMLElement>("[data-feed-account-picker]", region); if (picker) picker.hidden = true;
     status(region, "");
     try {
-      const outcome = await host.connectionNeed(place, { kind: "slot", slot_id: slot.slot_id, record_key: slot.record_key }, { signal: page.signal() }); check();
-      if (outcome.status !== "connected") { if (picker) picker.hidden = false; status(region, uiText.text("feed.sources.choose-account-source-saves-once")); return; }
-      const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(slot.record_key) + "/sync", "POST", {}); check();
-      await changed();
+      const outcome = await host.connectionNeed(place, { kind: "slot", slot_id: slot.slot_id, record_key: slot.record_key }, { signal: page.signal() });
+      if (outcome.status !== "connected") { check(); if (picker) picker.hidden = false; status(region, uiText.text("feed.sources.choose-account-source-saves-once")); return; }
+      // The account is connected: the source's first pull is owed wherever the person is by now.
+      const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(slot.record_key) + "/sync", "POST", {});
+      await page.reread(check, changed());
       showSyncResult(host, result);
     } catch (error) {
-      try { check(); } catch { return; }
       if ((error as Error).name === "AbortError") return;
-      if (picker) picker.hidden = false; place.remove(); status(region, error);
+      page.failed(check, error, () => { if (picker) picker.hidden = false; place.remove(); status(region, error); });
     }
   };
   return { loadChoice, added: (id: string) => void added.add(id) };
@@ -234,9 +234,10 @@ export function feedSources(page: FeedPage) {
   const run = async (button: HTMLButtonElement, work: () => Promise<void>) => {
     const operation = beginSourceOperation(page, button); if (!operation) return;
     const check = page.guard(), { area, release } = operation;
-    try { await work(); check(); }
-    catch (error) { try { check(); if (!status(area, error)) page.error(error); } catch { /* The source or mount changed. */ } }
-    finally { try { check(); release(); } catch { /* No old-finally DOM writes. */ } }
+    try { await work(); }
+    catch (error) { page.failed(check, error, () => { if (!status(area, error)) page.error(error); }); }
+    // A view that was left has already let the form go (beginSourceOperation).
+    finally { if (page.holds(check)) release(); }
   };
   const changed = (id?: string) => id ? page.refreshSubject("source", id) : page.refresh();
   /**
@@ -281,21 +282,25 @@ export function feedSources(page: FeedPage) {
       const body = account ? { service: account, ...(option ? { integration_id: option.value } : {}), name: field(form, "[data-feed-account-name]") }
         : kind === "web_query" ? { kind, name, query: field(form, '[data-feed-source-value="web_query"]') }
         : { kind: "configured", name, integration_id: kind.split(":")[1], values, preset_id: panel && field(panel, "[data-feed-preset-id]") || undefined };
-      let id = form.dataset.createdSourceId;
-      if (!id) { const result = await page.api<SourceAnswer>(account ? "/sources/accounts" : "/sources", "POST", body); id = result.source.source_id; form.dataset.createdSourceId = id; if (account) added(id); else show("setup", kind); }
+      // Read as pressed: the person may have moved on before the second write is sent.
       const minutes = Number(field(form, "[data-feed-create-frequency]"));
+      let id = form.dataset.createdSourceId;
+      if (!id) { const result = await page.api<SourceAnswer>(account ? "/sources/accounts" : "/sources", "POST", body); id = result.source.source_id; form.dataset.createdSourceId = id; if (account) added(id); else if (page.holds(check)) show("setup", kind); }
       if (minutes) try { await page.api("/sources/" + encodeURIComponent(id) + "/schedule", "PUT", { mode: "interval", enabled: true, interval_minutes: minutes }); }
       catch (error) {
-        check();
         const code = String(error && typeof error === "object" && "code" in error ? error.code : "");
         const uncertain = SCHEDULE_MAY_HAVE_LANDED.has(code);
-        await changed(id); check();
-        status(form, error)?.prepend(uiText.text(uncertain ? "feed.sources.source-added" : "feed.sources.source-added-pull-schedule-wasn-t-saved"), " ");
+        const lead = uiText.text(uncertain ? "feed.sources.source-added" : "feed.sources.source-added-pull-schedule-wasn-t-saved");
+        await page.reread(check, changed(id));
+        page.failed(check, error, () => status(form, error)?.prepend(lead, " "), lead);
         return;
       }
-      await changed(id); page.select(id, "open", account ? "settings" : "messages");
-      host.openView({ surface: "workbench", id, panel: account ? "settings" : "messages", intent: "open" });
       form.reset(); delete form.dataset.createdSourceId;
+      await page.reread(check, changed(id));
+      // A person who moved on stays where they are and is told; one still here is taken to the source.
+      if (!page.holds(check)) { host.showToast(uiText.text("feed.sources.source-added")); return; }
+      page.select(id, "open", account ? "settings" : "messages");
+      host.openView({ surface: "workbench", id, panel: account ? "settings" : "messages", intent: "open" });
     });
   });
   /**
@@ -310,24 +315,34 @@ export function feedSources(page: FeedPage) {
   const saveSettings = async (button: HTMLButtonElement) => {
     const area = button.closest<HTMLElement>("[data-source-settings]"), id = button.dataset.sourceId!;
     if (!area) return;
-    const edits = settingsEdits(area);
+    const edits = settingsEdits(area), check = page.guard();
+    // Both parts are read as pressed: the person may have moved on before the second is sent.
+    const frequency = field(area, SCHEDULE_FIELDS);
     if (edits.details) {
       const read = (name: string) => field(area, '[data-source-config-field="' + name + '"]');
       const name = q<HTMLInputElement>('[data-source-config-field="name"]', area);
       try {
         await page.api("/sources/" + encodeURIComponent(id), "PATCH", { name: name && edited(name) ? name.value : undefined, description: read("description"), scope: read("scope") || undefined,
           values: q("[data-source-value]", area) ? Object.fromEntries(all<HTMLInputElement>("[data-source-value]", area).map(input => [input.dataset.sourceConfigField!, input.value])) : undefined });
-      } catch (error) { status(area, error)?.prepend(uiText.text(edits.schedule ? "feed.sources.settings-not-saved" : "feed.sources.details-not-saved"), " "); return; }
-      markSaved(area, DETAIL_FIELDS);
+      } catch (error) {
+        const lead = uiText.text(edits.schedule ? "feed.sources.settings-not-saved" : "feed.sources.details-not-saved");
+        page.failed(check, error, () => status(area, error)?.prepend(lead, " "), lead);
+        return;
+      }
+      // Only the fields still on show are marked: what was typed after moving on and back is not saved yet.
+      if (page.holds(check)) markSaved(area, DETAIL_FIELDS);
     }
     if (edits.schedule) {
-      const frequency = field(area, SCHEDULE_FIELDS);
       try { await page.api("/sources/" + encodeURIComponent(id) + "/schedule", "PUT", frequency === "manual" ? { mode: "manual" } : { mode: "interval", enabled: true, interval_minutes: Number(frequency) }); }
-      catch (error) { reflectSettingsEdits(area); status(area, error)?.prepend(uiText.text(edits.details ? "feed.sources.details-saved-schedule-not-saved" : "feed.sources.schedule-not-saved"), " "); return; }
-      markSaved(area, SCHEDULE_FIELDS);
+      catch (error) {
+        const lead = uiText.text(edits.details ? "feed.sources.details-saved-schedule-not-saved" : "feed.sources.schedule-not-saved");
+        page.failed(check, error, () => { reflectSettingsEdits(area); status(area, error)?.prepend(lead, " "); }, lead);
+        return;
+      }
+      if (page.holds(check)) markSaved(area, SCHEDULE_FIELDS);
     }
-    status(area, "");
-    await changed(id);
+    if (page.holds(check)) status(area, "");
+    await page.reread(check, changed(id));
     host.showToast(uiText.text("feed.sources.source-settings-saved"));
   };
   const click = async (target: Element, event: MouseEvent): Promise<boolean> => {
@@ -359,10 +374,11 @@ export function feedSources(page: FeedPage) {
     const runtime = target.closest<HTMLButtonElement>("[data-source-runtime-action],[data-feed-source-sync]");
     if (runtime) {
       await run(runtime, async () => {
+        const check = page.guard();
         const action = runtime.dataset.sourceRuntimeAction || "sync";
         const id = runtime.dataset.sourceId || runtime.dataset.feedSourceSync!;
-        const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(id) + "/" + action, "POST", {});
-        await changed(action === "sync" ? undefined : id);
+        const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(id) + "/" + action, "POST", runtime.hasAttribute("data-source-retry-set-aside") ? { retry_set_aside: true } : {});
+        await page.reread(check, changed(action === "sync" ? undefined : id));
         if (action === "sync") showSyncResult(host, result);
         else host.showToast(uiText.text(action === "pause" ? "feed.sources.source-paused-messages-history-retained" : action === "resume" ? "feed.sources.source-resumed" : "feed.sources.account-disconnected-no-further-pulls-will-run"));
       });
@@ -374,8 +390,10 @@ export function feedSources(page: FeedPage) {
       const local = remove.dataset.sourceDelete === "delete_local_history";
       if (local) { const check = page.guard(); const yes = await host.confirm({ title: uiText.text("feed.sources.delete-source-together-its-local-messages-materials-inbox"),
         confirmLabel: uiText.text("feed.ui.delete-local-history-too"), tone: "danger" }); check(); if (!yes) return; }
+      const check = page.guard();
       await page.api("/sources/" + encodeURIComponent(remove.dataset.sourceId!), "DELETE", { history_decision: remove.dataset.sourceDelete });
-      await changed(remove.dataset.sourceId); show("messages");
+      await page.reread(check, changed(remove.dataset.sourceId));
+      if (page.holds(check)) show("messages");
       if (!local) host.showToast(uiText.text("feed.sources.source-deleted-history-kept"));
     }); return true; }
     return false;

@@ -1,5 +1,5 @@
 import { splitDimensions, splitTreeFits, TAB_SASH_HALF, TAB_SASH_INSET } from "../../tab-split-drop.js";
-import { isCurrentTabWorkspace } from "../../tab-workspace-ops.js";
+import { readTabWorkspace } from "../../tab-workspace-ops.js";
 import type { LayoutNode, Pane, Tab, Workspace } from "./ports.js";
 
 interface SplitLeaf {
@@ -706,7 +706,7 @@ export function createPanes(workspace: PanesWorkspace) {
       persist();
       return true;
     },
-    isCurrent: isCurrentTabWorkspace,
+    readSaved: readTabWorkspace,
     findSplit: findSplitNode,
     layoutSplits,
     collectMounted: () => collectMountedOf(workspace),

@@ -17,10 +17,25 @@ export interface FeedPage {
   all<T extends HTMLElement = HTMLElement>(selector: string, within?: ParentNode): T[];
   listen<K extends keyof HTMLElementEventMap>(type: K, handler: (event: HTMLElementEventMap[K]) => void): void;
   guard(): () => void;
+  /** Whether the view a guard was taken from is still the one on show. */
+  holds(check: () => void): boolean;
   change(): void;
   signal(): AbortSignal;
   pending(cleanup: () => void): () => void;
+  /**
+   * A GET reads for the view that asks: browsing away cancels it, and a late answer is refused. A write is the person's and not the view's:
+   * browsing never cancels it, it answers wherever they are by then, and the caller asks `holds` before drawing on what it left.
+   */
   api<T = Record<string, unknown>>(path: string, method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown): Promise<T>;
+  /** One request that goes with the mount and not with the view: a write, or a read that is a step of one. */
+  send<T = Record<string, unknown>>(path: string, method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown): Promise<T>;
+  /** The read after a write. A newer view takes it over without stopping the caller, so the write is still told. */
+  reread(check: () => void, read: Promise<void>): Promise<void>;
+  /**
+   * How a write that did not get through is told: `inPlace` while the person is still where they pressed it. After they moved on it is a
+   * toast, led by `lead`, and what is on screen now is read again (the Host does not echo a page's own command back to it).
+   */
+  failed(check: () => void, error: unknown, inPlace: () => void, lead?: string): void;
   selection: string;
   panel: string;
   /** What the person has chosen for this surface's list: every read of the page carries it. */
@@ -51,13 +66,24 @@ export default function feedClient(host: FeedHost): void {
       const original = epoch, signal = drawingSignal;
       return () => { scope.assertCurrent(); signal?.throwIfAborted(); if (!scope.visible || !root.isConnected || original !== epoch) throw new DOMException("View changed", "AbortError"); };
     },
+    holds: check => { try { check(); return true; } catch { return false; } },
     change: () => { epoch++; drawingSignal = undefined; reads.abort(); for (const cleanup of [...pending]) cleanup(); reads = new AbortController(); },
     signal: () => drawingSignal ? AbortSignal.any([reads.signal, drawingSignal]) : reads.signal,
     pending: cleanup => { let alive = true; const finish = () => { if (!alive) return; alive = false; pending.delete(finish); cleanup(); }; pending.add(finish); return finish; },
     api: async <T>(path: string, method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE" = "GET", body?: unknown): Promise<T> => {
+      if (method !== "GET") return page.send<T>(path, method, body);
       const check = page.guard();
-      const result = await molisWorkRequest<T>(host.pluginRoute(path), { method, body, scope, signal: page.signal() }); check();
+      const result = await molisWorkRequest<T>(host.pluginRoute(path), { scope, signal: page.signal() }); check();
       return result;
+    },
+    send: <T>(path: string, method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE" = "GET", body?: unknown): Promise<T> =>
+      molisWorkRequest<T>(host.pluginRoute(path), { method, body, scope }),
+    reread: (check, read) => read.catch(error => { if (page.holds(check)) throw error; page.error(error); }),
+    failed: (check, error, inPlace, lead) => {
+      if (page.holds(check)) { inPlace(); return; }
+      if (!scope.alive || error instanceof DOMException && error.name === "AbortError") return;
+      host.showToast((lead ? lead + " " : "") + molisWorkRequest.text(error), true);
+      void page.refresh().catch(page.error);
     },
     refreshSubject: (kind, id) => page.refresh({ trigger: "invalidated", target: { subjects: [{ kind, id }] }, signal: page.signal() }),
     flushMessages: () => {},

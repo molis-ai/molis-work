@@ -10,7 +10,7 @@ import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { listCatalogPartitions, listProjectRoots, matchesPartitionPattern, PARTITION_PATTERN, partitionOfRelativePath, PROJECTS_DIRECTORY } from "@molis-ai/molis-work-module-projects";
 import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import {
-  ASSET_BLOBS_DIRECTORY, acquireStorageOwner, assertStorageOwner, atomicWriteFileSync, backupSnapshotSqlite, inspectEvidenceContentSnapshot,
+  ASSET_BLOBS_DIRECTORY, ATOMIC_WRITE_STAGING_NAME, acquireStorageOwner, assertStorageOwner, atomicWriteFileSync, backupSnapshotSqlite, inspectEvidenceContentSnapshot,
   inspectSealedSecretsSnapshot, isSnapshotSqlite, readSqliteStore, readStorageSpace, releaseHeldHomeSqlite,
   snapshotFileDigest, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
@@ -93,7 +93,8 @@ const preserved = (p: string) => {
 };
 const skipped = (p: string) => {
   const folded = within(p);
-  return folded !== null && SKIPPED_PATTERNS.some(pattern => pattern.test(folded));
+  // Writes still being staged, and one a process ended in the middle of: the file it was for is there as it was.
+  return folded !== null && (SKIPPED_PATTERNS.some(pattern => pattern.test(folded)) || ATOMIC_WRITE_STAGING_NAME.test(path.posix.basename(folded)));
 };
 const kept = (p: string) => !p.split("/").some((_, index, parts) => {
   const prefix = parts.slice(0, index + 1).join("/");

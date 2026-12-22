@@ -1,6 +1,6 @@
 import {
   MCP_SERVER_INFO as SERVER_INFO,
-  createActionMcpPorts, isRuntimeContextMcpTool, MOLIS_WORK_ACTION_TOOL_PREFIX, molisWorkActionToolName,
+  changesRuntimeConnection, createActionMcpPorts, isRuntimeContextMcpTool, MOLIS_WORK_ACTION_TOOL_PREFIX, molisWorkActionToolName,
   type McpToolCallContext, type McpToolResult, type McpRuntimeContextPorts,
 } from "@molis-ai/molis-work-app-mcp";
 import { ActionError, bindActionClient, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionClient, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -17,6 +17,7 @@ import {
   isPlatformMcpTool, mcpErrors, mcpResidentUnavailable, requireMcpRuntimeContextHost, runtimeConnectionIdentity, runtimeSessionActor,
   type AssembledMcpCatalog,
 } from "./mcp-authority.js";
+import { McpConnectionGate } from "./mcp-connection-gate.js";
 import { forwardMcpContext, frozenRuntimeHost, localMcpContextTools, lookupContextTool, type ContextCacheUpdate } from "./mcp-context-gateway.js";
 import { callMcpV1Tool, ensureMcpRequestResident, handleLocalMcpRequest, mcpFailureWords, mcpRequestSignal, mcpResidentManagement } from "./mcp-request-lifetime.js";
 import { waitForAttempt, type EnsureMcpResidentHost } from "./mcp-resident-start.js";
@@ -46,9 +47,14 @@ interface McpCatalogCache {
   readonly audience: MolisWorkMcpAudience;
   readonly connection: MolisWorkRuntimeConnection | null;
   readonly host: MolisWorkRuntimeContextHost | null;
-  readonly catalog: AssembledMcpCatalog;
-  readonly instanceId?: string;
+  readonly catalog: LoadedMcpCatalog;
 }
+
+/** A catalog with the resident instance it was read from: a call made from it goes to that instance or is refused. */
+type LoadedMcpCatalog = AssembledMcpCatalog & { readonly instanceId?: string; readonly actionServiceError?: ActionError };
+
+/** What a request needs of its session's connection: to change it, to have it restored first, or nothing (listing the projects). */
+type ConnectionNeed = "change" | "restored" | "none";
 
 interface McpServerInternals {
   readonly audience: MolisWorkMcpAudience;
@@ -67,7 +73,7 @@ interface McpServerInternals {
   notifyToolsChanged(): void;
   clearResidentAccount(reason?: unknown): void;
   connectedResident(signal: AbortSignal): Promise<ResidentAccountConnection>;
-  restoreBoundSessionConnection(callContext?: McpToolCallContext): Promise<void>;
+  onConnection<T>(callContext: McpToolCallContext, need: ConnectionNeed, run: () => Promise<T>): Promise<T>;
   forwardContext(operation: "tool" | "restore" | "alias", context: McpToolCallContext, tool?: { name: string; arguments: Record<string, unknown> }): Promise<string | null>;
 }
 
@@ -80,6 +86,7 @@ export class LocalMcpServer {
   private catalogCache?: McpCatalogCache;
   private currentRuntimeHost: MolisWorkRuntimeContextHost | null = null;
   private transportLifetime = new AbortController();
+  private readonly connectionGate = new McpConnectionGate();
   private readonly contextTools: ReturnType<typeof localMcpContextTools>;
   private readonly linkPanelSession: ReturnType<typeof createRuntimePanelSessionLinker>;
   private readonly localHost: MolisWorkLocalHost;
@@ -188,7 +195,7 @@ export class LocalMcpServer {
       notifyToolsChanged: () => self.notifyToolsChanged(),
       clearResidentAccount: reason => self.clearResidentAccount(reason),
       connectedResident: signal => self.connectedResident(signal),
-      restoreBoundSessionConnection: ctx => self.restoreBoundSessionConnection(ctx),
+      onConnection: (ctx, need, run) => self.onConnection(ctx, need, run),
       forwardContext: (op, ctx, tool) => self.forwardContext(op, ctx, tool),
     };
   }
@@ -210,8 +217,26 @@ export class LocalMcpServer {
     return coalesceResidentAccount(this.internals(), signal);
   }
 
-  private async restoreBoundSessionConnection(callContext: McpToolCallContext = EMPTY_TOOL_CALL_CONTEXT): Promise<void> {
-    if (this.audience !== "runtime" || this.connectionState.explicit || !this.runtimeContextHost?.homeDirectory) return;
+  /**
+   * Runs one request on the project connection of its session. A tool that changes the connection has it alone; so has a call whose session's
+   * connection is not the one held, until it is restored. Everything else shares it.
+   */
+  private async onConnection<T>(callContext: McpToolCallContext, need: ConnectionNeed, run: () => Promise<T>): Promise<T> {
+    const session = need === "restored" && this.audience === "runtime" && !this.connectionState.explicit && this.runtimeContextHost?.homeDirectory
+      ? requireMcpRuntimeContextHost(this, callContext).runtimeContext : null;
+    const use = await this.connectionGate.enter(() => need === "change" || (session !== null && !this.connectionState.holds(session)), mcpRequestSignal(this.transportLifetime.signal));
+    try {
+      if (need === "restored" && use.alone) {
+        try { await this.restoreBoundSessionConnection(callContext); }
+        catch (error) { if (!this.actionServiceUrl || !mcpResidentUnavailable(error)) throw error; }
+        use.share();
+      }
+      return await run();
+    } finally { use.leave(); }
+  }
+
+  private async restoreBoundSessionConnection(callContext: McpToolCallContext): Promise<void> {
+    if (!this.runtimeContextHost?.homeDirectory) return;
     const host = requireMcpRuntimeContextHost(this, callContext);
     if (this.runtimeConnection && this.connectionState.observe(host.runtimeContext) === "current") return;
     if (this.actionServiceUrl) { await this.forwardContext("restore", callContext); return; }
@@ -246,7 +271,7 @@ export class LocalMcpServer {
         checkCurrent: () => { signal.throwIfAborted(); if (this.runtimeContextHost !== host) throw mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" }); },
         updateCache: (update: ContextCacheUpdate) => {
           this.catalogCache = undefined;
-          if (update.kind === "clear") this.connectionState.clear(update.clearRefresh);
+          if (update.kind === "clear") this.connectionState.clear(cacheContext, update.clearRefresh);
           else if (update.kind === "accept") this.connectionState.accept(update.connection, cacheContext);
         },
       });
@@ -267,7 +292,8 @@ export class LocalMcpServer {
   async handleMessage(message: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown> | null> {
     return handleLocalMcpRequest(message, signal, {
       tools: async context => {
-        const { tools, actionServiceError } = await loadMcpCatalog(this.internals(), context);
+        const state = this.internals();
+        const { tools, actionServiceError } = await state.onConnection(context, "restored", () => loadMcpCatalog(state, context));
         return actionServiceError?.code === "mcp.personal_confirmation_pending"
           ? { tools, _meta: { "molis-work/personal-access": { code: actionServiceError.code, message: localizeWebErrorMessage(actionServiceError, "common.error.forbidden", lastUsedLocale(this.runtimeContextHost?.homeDirectory ?? resolveConfiguredHome())) } } }
           : { tools };
@@ -377,10 +403,8 @@ async function buildAuthorizedActions(
 
 async function loadMcpCatalog(
   state: McpServerInternals,
-  callContext: McpToolCallContext = EMPTY_TOOL_CALL_CONTEXT,
-): Promise<AssembledMcpCatalog & { actionServiceError?: ActionError }> {
-  try { await state.restoreBoundSessionConnection(callContext); }
-  catch (error) { if (!state.actionServiceUrl || !mcpResidentUnavailable(error)) throw error; }
+  callContext: McpToolCallContext,
+): Promise<LoadedMcpCatalog> {
   const audience = state.audience, connection = state.runtimeConnection, host = state.runtimeContextHost;
   let discovered: readonly ActionView[];
   let localGrants: ActionCallContext["allowed_actions"];
@@ -414,10 +438,11 @@ async function loadMcpCatalog(
       entries: catalog.entries.filter(entry => platformAvailable(entry.definition.name)),
     };
   }
+  const loaded = { ...catalog, instanceId };
   state.catalogCache = state.audience === audience && state.runtimeConnection === connection && state.runtimeContextHost === host
-    ? { audience, connection, host, catalog, instanceId }
+    ? { audience, connection, host, catalog: loaded }
     : undefined;
-  return catalog;
+  return loaded;
 }
 
 async function dispatchMcpToolResult(
@@ -428,6 +453,16 @@ async function dispatchMcpToolResult(
 ): Promise<string | McpToolResult> {
   mcpRequestSignal(state.transportLifetime.signal).throwIfAborted();
   if (state.ensureResident) assertMcpStartInput(state.audience, name, arguments_);
+  const need = changesRuntimeConnection(name) ? "change" : isRuntimeContextMcpTool(name) ? "none" : "restored";
+  return state.onConnection(callContext, need, () => runMcpTool(state, name, arguments_, callContext));
+}
+
+async function runMcpTool(
+  state: McpServerInternals,
+  name: string,
+  arguments_: Record<string, unknown>,
+  callContext: McpToolCallContext,
+): Promise<string | McpToolResult> {
   if (state.actionServiceUrl && isRuntimeContextMcpTool(name)) {
     assertMcpToolAllowed({ audience: state.audience, connectionState: state.connectionState, runtimeConnection: state.runtimeConnection, runtimeContextHost: state.runtimeContextHost }, name, callContext);
     const result = await state.forwardContext("tool", callContext, { name, arguments: arguments_ });
@@ -435,23 +470,18 @@ async function dispatchMcpToolResult(
     return result;
   }
   const managementTool = !!state.ensureResident && state.audience === "management" && isPlatformMcpTool(name) && !isRuntimeContextMcpTool(name);
-  if (!managementTool && !isRuntimeContextMcpTool(name) && state.audience === "runtime") {
-    try { await state.restoreBoundSessionConnection(callContext); }
-    catch (error) { if (!state.actionServiceUrl || !mcpResidentUnavailable(error)) throw error; }
-  }
   const cached = !managementTool && !isRuntimeContextMcpTool(name) && state.catalogCache
     && state.catalogCache.audience === state.audience
     && state.catalogCache.connection === state.runtimeConnection
     && state.catalogCache.host === state.runtimeContextHost
     ? state.catalogCache : undefined;
   const cachedEntry = cached ? findAssembledMcpTool(cached.catalog, name) : undefined;
-  const fromCache = Boolean(cachedEntry);
-  const catalog: AssembledMcpCatalog & { actionServiceError?: ActionError } = managementTool || isRuntimeContextMcpTool(name)
+  const catalog: LoadedMcpCatalog = managementTool || isRuntimeContextMcpTool(name)
     ? assembleMcpCatalog({ audience: state.audience, actions: [], actionToolName: molisWorkActionToolName })
-    : fromCache ? cached!.catalog : await loadMcpCatalog(state, callContext);
+    : cachedEntry ? cached!.catalog : await loadMcpCatalog(state, callContext);
   if (catalog.actionServiceError && !isRuntimeContextMcpTool(name) && !(state.audience === "management" && isPlatformMcpTool(name))) throw catalog.actionServiceError;
   const connection = state.runtimeConnection;
-  const checkTool = async (current: AssembledMcpCatalog, pinned?: ActionReference) => {
+  const checkTool = async (current: LoadedMcpCatalog, pinned?: ActionReference) => {
     const auth = { audience: state.audience, connectionState: state.connectionState, runtimeConnection: state.runtimeConnection, runtimeContextHost: state.runtimeContextHost };
     if (connection && name.startsWith(MOLIS_WORK_ACTION_TOOL_PREFIX) && (pinned || !findAssembledMcpTool(current, name))) {
       const check = () => {
@@ -459,7 +489,7 @@ async function dispatchMcpToolResult(
         assertMcpProjectConnected(auth, callContext);
       };
       check();
-      const actions = await buildAuthorizedActions(state, callContext, undefined, fromCache ? cached!.instanceId : state.catalogCache?.instanceId);
+      const actions = await buildAuthorizedActions(state, callContext, undefined, current.instanceId);
       if (actions.service instanceof LocalActionGatewayClient) await actions.service.refuseUnlistedTool(actions.context, name, pinned);
       else await refuseUnlistedMcpTool(state.localHost, actions.context, molisWorkHostProjectReference(connection), name, pinned, check);
       check();
@@ -472,7 +502,7 @@ async function dispatchMcpToolResult(
   const entry = cachedEntry ?? findAssembledMcpTool(catalog, name);
   if (!entry) throw mcpErrors.tool_unknown("Unknown MCP method", { key: "common.error.not-found" });
   if (entry.source === "action") {
-    return invokeAssembledAction(state, name, arguments_, callContext, entry.action, connection, fromCache ? cached!.instanceId : state.catalogCache?.instanceId, checkTool);
+    return invokeAssembledAction(state, name, arguments_, callContext, entry.action, connection, catalog.instanceId, checkTool);
   }
   const contextHandler = lookupContextTool(state.contextTools, name);
   if (contextHandler) {
@@ -503,7 +533,7 @@ async function invokeAssembledAction(
   listed: AssembledMcpCatalog["entries"][number]["action"],
   connection: MolisWorkRuntimeConnection | null,
   instanceId: string | undefined,
-  checkTool: (current: AssembledMcpCatalog, pinned?: ActionReference) => Promise<void>,
+  checkTool: (current: LoadedMcpCatalog, pinned?: ActionReference) => Promise<void>,
 ): Promise<string | McpToolResult> {
   if (state.runtimeConnection !== connection) throw mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" });
   const runtimeCall = state.runtimeContextHost ? callContext : undefined;

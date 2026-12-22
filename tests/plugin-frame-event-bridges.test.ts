@@ -7,6 +7,7 @@ import { dialogsClient } from "../plugins/native/goals/src/browser/dialogs.js";
 import { lifecycleClient } from "../plugins/native/goals/src/browser/lifecycle.js";
 import { renderSourceWorkbench } from "../plugins/native/feed/src/browser/workbench.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { handoffPageFiles } from "../apps/workbench/src/browser/plugin-frame/native-files.js";
 import type { FrameDown, FrameHost, FramePack, FrameScope, FrameSurfaceBridge, FrameSurfaceBridgeConfig, FrameUp } from "../apps/workbench/src/browser/plugin-frame/types.js";
 import { chinesePagePacks, installPageClientText, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
@@ -285,6 +286,7 @@ test("PR-49 S4-2-P1-13: Feed source detail button uses data-open-source-record i
       enabled: true,
       item_count: 0,
       ignored_count: 0,
+      set_aside: 0,
       scope_label: "All",
       scope_options: [],
       schedule: { mode: "manual", enabled: true },
@@ -728,4 +730,31 @@ test("B-07 S-30: child startChild installs surfaceBridge only when configured, e
   bridged.port.dispatchEvent(Object.assign(new Event("message"), { data: { type: "dispose" } }));
   assert.equal(await pendingOnDispose, null);
   assert.equal(bridged.realm.molisShelfSettingsBridge, undefined);
+});
+
+test("PG-113 a page registers an operation on its files with the Host before the shell is asked, and a refused registration asks nothing of it", async t => {
+  const steps: unknown[] = [], posted: Array<{ id: number; error?: string }> = [];
+  let register = async () => ({});
+  const before = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { configurable: true, writable: true,
+    value: { frameElement: null, __TAURI__: { core: { invoke: async (name: string) => { steps.push(name); } } } } });
+  Object.assign(globalThis, { molisWorkRequest: async (path: string, options: { body: unknown; headers: unknown }) => { steps.push([path, options.body, options.headers]); return register(); } });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, "molisWorkRequest");
+    if (before) Object.defineProperty(globalThis, "window", before); else Reflect.deleteProperty(globalThis, "window");
+  });
+  let current = true;
+  const scope = { alive: true, assertCurrent() { if (!current) throw new Error("View closed"); } } as unknown as FrameScope;
+  const port = { postMessage: (message: { id: number; error?: string }) => { posted.push(message); } } as unknown as MessagePort;
+  const drag = (id: number) => handoffPageFiles(port, scope, "page-1", path => `/projects/p1${path}`, { type: "native-files", id, operation: "drag", paths: ["b.txt", "a.txt"], itemIds: ["one"] }, () => true);
+  const registration = ["/projects/p1/api/host/plugin-page-files", { operation: "drag", paths: ["b.txt", "a.txt"] }, { "x-molis-plugin-page": "page-1" }];
+  await drag(1);
+  assert.deepEqual(steps.splice(0), [registration, "files_drag_out"]);
+  register = async () => { throw new Error("Refused"); };
+  await drag(2);
+  assert.deepEqual(steps.splice(0), [registration]);
+  register = async () => { current = false; return {}; };
+  await drag(3);
+  assert.deepEqual(steps.splice(0), [registration], "a page that closed meanwhile starts nothing");
+  assert.deepEqual(posted.map(message => [message.id, message.error]), [[1, undefined], [2, "Refused"], [3, "View closed"]]);
 });

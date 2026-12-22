@@ -800,3 +800,61 @@ test("D0117 source history removes signals, revisions and events atomically and 
     assert.equal(signals.events.list(DEMO_PROJECT_ID, other.source_id).length, 1);
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
+
+test("RSS entries past one pull's limit are read by later pulls, and no validator of a partial read answers 304 over them", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-rss-catch-up-"));
+  const databasePath = join(directory, "molis-work.sqlite");
+  const oldHome = process.env.MOLIS_WORK_HOME;
+  const oldBackend = process.env.MOLIS_WORK_SECRET_BACKEND;
+  process.env.MOLIS_WORK_HOME = join(directory, "home");
+  process.env.MOLIS_WORK_SECRET_BACKEND = "file";
+  resetSecretStoreCache();
+  try {
+    seedDemoBoard(databasePath);
+    const store = new LocalProjectDatabase(databasePath);
+    try {
+      let published = 30;
+      const validators: (string | null)[] = [];
+      // The newest entry first, one validator per state of the feed.
+      const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => createTestSourcePull({ async fetch(_input, init) {
+        const etag = `"${published}"`, asked = new Headers(init?.headers).get("if-none-match");
+        validators.push(asked);
+        if (asked === etag) return new Response(null, { status: 304, headers: { etag } });
+        const entries = Array.from({ length: published }, (_, index) => `<item><guid>https://example.com/p/${published - index}</guid>
+          <title>Entry ${published - index}</title><link>https://example.com/p/${published - index}</link><description>Summary.</description></item>`).join("");
+        return new Response(`<?xml version="1.0"?><rss version="2.0"><channel><title>Busy</title>${entries}</channel></rss>`,
+          { status: 200, headers: { "content-type": "application/rss+xml", etag } });
+      } }));
+      const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
+      let pulls = 0;
+      const pull = () => service.sync(source.source_id, { idempotencyKey: `rss-catch-up-${++pulls}` });
+      const titles = () => service.feed.snapshot(DEMO_PROJECT_ID, { limit: 200, offset: 0 }).feed_items
+        .filter(item => item.source_id === source.source_id).map(item => Number(item.title.slice("Entry ".length))).sort((a, b) => a - b);
+      const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index);
+
+      // A new subscription starts with the newest twenty; what was older is not owed.
+      assert.equal((await pull()).created, 20);
+      assert.equal((await pull()).run.empty, true);
+      assert.deepEqual(titles(), range(11, 30));
+
+      // Forty-five more arrive at once, and five after the first pull of them.
+      published = 75;
+      const first = await pull();
+      assert.deepEqual([first.created, first.run.outcome], [20, "partial"]);
+      published = 80;
+      assert.equal((await pull()).created, 20);
+      const last = await pull();
+      assert.deepEqual([last.created, last.run.outcome], [10, "completed"]);
+      assert.deepEqual(titles(), range(11, 80));
+      assert.equal((await pull()).run.empty, true);
+      assert.deepEqual(validators, [null, '"30"', '"30"', null, null, '"80"']);
+    } finally {
+      store.close();
+    }
+  } finally {
+    resetSecretStoreCache();
+    if (oldHome === undefined) delete process.env.MOLIS_WORK_HOME; else process.env.MOLIS_WORK_HOME = oldHome;
+    if (oldBackend === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = oldBackend;
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

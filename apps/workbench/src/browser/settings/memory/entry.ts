@@ -1,5 +1,5 @@
 import { localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { dispatch, invalidateRead, itemEditor, load, mutation, readPage, readPairs, run } from "./editors.js";
+import { dispatch, invalidateRead, itemEditor, load, mutation, openEditor, readPage, readPairs, run } from "./editors.js";
 import {
   button,
   createMemoryApi,
@@ -12,7 +12,7 @@ import {
   showFailure,
   type MemoryPage,
 } from "./model.js";
-import { bindPreferences, paint, paintItems, paintPairs } from "./render.js";
+import { bindPreferences, paint, paintPairs } from "./render.js";
 
 function showInvalidTarget(root: HTMLElement) {
   const part = memoryParts(root);
@@ -98,7 +98,7 @@ function bindSession(page: MemoryPage) {
 function bindBatchAndTransfer(page: MemoryPage) {
   const { part, root, api, state } = page;
   const { selected, batchPositions } = state;
-  part("selection-reset").addEventListener("click", () => { selected.clear(); paintItems(page); });
+  part("selection-reset").addEventListener("click", () => { selected.clear(); page.paint(); });
   root.querySelectorAll<HTMLButtonElement>("[data-memory-batch-action]").forEach((node) =>
     node.addEventListener("click", async () => {
       const action = node.dataset.memoryBatchAction as "disable" | "remove";
@@ -161,10 +161,8 @@ export function bindControls(page: MemoryPage) {
   part("reload").addEventListener("click", () => { void (state.session ? load(page) : readPage(page)); });
   part("add").addEventListener("click", () => {
     const slot = part("new");
-    const editor = itemEditor(page, null);
-    slot.replaceChildren(editor);
-    slot.hidden = false;
-    editor.querySelector("textarea")!.focus();
+    if (slot.hidden) openEditor(page, slot, (editor) => itemEditor(page, editor, null));
+    else slot.querySelector("textarea")!.focus();
   });
   part("upkeep-run").addEventListener("click", () => run(page, api.upkeep, "workbench.settings-memory.tidied-see-recent-changes"));
   part("clear").addEventListener("click", async () => {
@@ -188,13 +186,14 @@ function watchPage(page: MemoryPage) {
   const { signal } = listening;
   const reloadIfIdle = () => {
     if (!root.isConnected) return listening.abort();
-    if (state.busy || state.reading || root.querySelector("dialog[open], textarea, .memory-editor-slot:not([hidden]):not(:empty)")) {
+    if (state.busy || state.reading || root.querySelector("dialog[open]")) {
       staleElsewhere = true;
       return;
     }
     staleElsewhere = false;
     load(page).catch(fail);
   };
+  page.settled = () => { if (staleElsewhere) reloadIfIdle(); };
   document.addEventListener("molis-work:memory-changed", reloadIfIdle, { signal });
   let hiddenAt = 0;
   document.addEventListener("visibilitychange", () => {

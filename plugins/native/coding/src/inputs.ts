@@ -13,10 +13,25 @@ export const CODING_INPUTS_SCHEMA_SQL=`
  CREATE TABLE IF NOT EXISTS coding_input_versions (
   session_id TEXT PRIMARY KEY, revision INTEGER NOT NULL CHECK(revision>0)
  );
-
-
-
+ -- Messages newer words displaced from a session's draft before they were known to have been sent. This Home's own, like
+ -- coding_next_configuration: not among the synced tables, and without a foreign key, so a session row a sync restore rewrites keeps them.
+ CREATE TABLE IF NOT EXISTS coding_held_messages (
+  session_id TEXT NOT NULL, message_id TEXT NOT NULL, text TEXT NOT NULL, input_id TEXT, PRIMARY KEY(session_id,message_id)
+ );
 `;
+
+/** `id`: the send's request id, when it had one. `input`: the identity the session's record shows that send under, once it was given one. */
+export interface CodingHeldMessage { readonly id: string; readonly text: string; readonly input?: string }
+type HeldChange = { readonly keep: CodingHeldMessage } | { readonly drop: string };
+
+export function codingHeldChange(value: unknown): HeldChange | undefined {
+  if (value === undefined) return undefined;
+  const { keep, drop } = (value ?? {}) as { keep?: Partial<Record<keyof CodingHeldMessage, unknown>>; drop?: unknown };
+  if (typeof drop === "string" && drop && keep === undefined) return { drop };
+  if (drop === undefined && typeof keep?.id === "string" && keep.id && typeof keep.text === "string" && (keep.input === undefined || typeof keep.input === "string"))
+    return { keep: { id: keep.id, text: keep.text, ...(keep.input === undefined ? {} : { input: keep.input }) } };
+  throw errors.inputs_invalid("Invalid held message", { key: "common.error.invalid" });
+}
 
 export function validateCodingInputs(draft:unknown,questions:unknown):{draft:string;question_drafts:Record<string,unknown>}{
  if(typeof draft!=='string'||!questions||typeof questions!=='object'||Array.isArray(questions))
@@ -60,6 +75,9 @@ export interface CodingInputStore {
   read(sessionId: string): CodingInputs;
   /** Last-write-wins for local draft saves (D6 / S-117): advances the monotonic clock and returns the overwritten state for one-click undo. */
   write(beforeEffect: () => Promise<void>, sessionId: string, expected: unknown, patch: { draft?: unknown; question_drafts?: unknown }): Promise<CodingInputsWriteResult>;
+  /** The held messages, oldest first. Changing them leaves the draft and its clock alone. */
+  held(sessionId: string): CodingHeldMessage[];
+  changeHeld(beforeEffect: () => Promise<void>, sessionId: string, change: HeldChange): Promise<void>;
   /** An accepted run clears only the exact revision it started with. */
   clearIfUnchanged(beforeEffect: () => Promise<void>, sessionId: string, expected: number): Promise<boolean>;
 }
@@ -68,6 +86,13 @@ export function createCodingInputs(db: PluginDatabase): CodingInputStore {
   return {
     read: sessionId => readInputs(db, sessionId),
     write: (beforeEffect, sessionId, expected, patch) => db.transaction(beforeEffect, tx => writeInputsIn(tx, sessionId, expected, patch)),
+    held: sessionId => db.all("SELECT message_id,text,input_id FROM coding_held_messages WHERE session_id=? ORDER BY rowid", [sessionId])
+      .map(row => ({ id: String(row.message_id), text: String(row.text), ...(row.input_id === null ? {} : { input: String(row.input_id) }) })),
+    changeHeld: (beforeEffect, sessionId, change) => db.transaction(beforeEffect, tx => {
+      if ("drop" in change) tx.run("DELETE FROM coding_held_messages WHERE session_id=? AND message_id=?", [sessionId, change.drop]);
+      else tx.run("INSERT INTO coding_held_messages VALUES (?,?,?,?) ON CONFLICT(session_id,message_id) DO UPDATE SET text=excluded.text,input_id=excluded.input_id",
+        [sessionId, change.keep.id, change.keep.text, change.keep.input ?? null]);
+    }),
     clearIfUnchanged: (beforeEffect, sessionId, expected) => db.transaction(beforeEffect, tx => {
       const current = readInputs(tx, sessionId);
       if (!Number.isSafeInteger(expected) || expected < 0 || !Number.isSafeInteger(expected + 1)) throw errors.inputs_invalid("Invalid draft revision", { key: "common.error.invalid" });

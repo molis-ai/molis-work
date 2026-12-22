@@ -58,7 +58,7 @@ function bindStorage(port: MessagePort, config: FrameConfig): (area: "localStora
   };
 }
 
-function installFrameFailures(copy: (text: string) => Promise<void>) {
+export function installFrameFailures(copy: (text: string) => Promise<void>) {
   const view = createUiFailureView({
     createElement: tag => document.createElement(tag), readText: uiText.text, copy,
     setTimeout: (callback, ms) => setTimeout(callback, ms), clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>),

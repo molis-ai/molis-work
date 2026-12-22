@@ -16,6 +16,9 @@ test("S-14 PG-113 a page's files reach the shell only as relative paths with the
   Object.defineProperty(globalThis, "window", { configurable: true, writable: true,
     value: { frameElement: null, __TAURI__: { core: { invoke: async (name: string, input: Record<string, unknown>) => { invoked.push([name, input]); } } } } });
   t.after(() => { if (before) Object.defineProperty(globalThis, "window", before); else Reflect.deleteProperty(globalThis, "window"); });
+  // The page registers the files with the Host first (`tests/desktop-entry-failures.test.ts` and `tests/plugin-frame-event-bridges.test.ts`).
+  Object.assign(globalThis, { molisWorkRequest: async () => ({}) });
+  t.after(() => { Reflect.deleteProperty(globalThis, "molisWorkRequest"); });
   const posted: Array<{ id: number; error?: string }> = [];
   const port = { postMessage: (message: { id: number; error?: string }) => { posted.push(message); } } as unknown as MessagePort;
   const scope = { alive: true, assertCurrent() {} } as unknown as FrameScope;

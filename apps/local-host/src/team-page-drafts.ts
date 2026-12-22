@@ -233,6 +233,16 @@ export function teamPageDraft(home: string, owner: Owner, body: Record<string, u
   });
 }
 
+/** The messages a composer draft's owner holds beside it, as stored. */
+export function heldDraftTexts(raw: unknown): string[] {
+  const held: unknown = JSON.parse(String(raw));
+  if (!Array.isArray(held)) throw new Error("TEAM_DRAFT_UNREADABLE");
+  return held.map(one => {
+    if (!isRecord(one) || typeof one.text !== "string") throw new Error("TEAM_DRAFT_UNREADABLE");
+    return one.text;
+  });
+}
+
 export function recoverPageDrafts(db: PartitionLibrary["reader"]): TeamDraft[] {
   if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='team_page_drafts'").get()) return [];
   const result = recoverRoomDrafts(db);
@@ -247,6 +257,11 @@ export function recoverPageDrafts(db: PartitionLibrary["reader"]): TeamDraft[] {
       }
     };
     if (typeof row.value !== "string") throw new Error("TEAM_DRAFT_UNREADABLE");
+    // A new conversation's held messages (the workbench's assistant/drafts.ts) are whole texts the person wrote.
+    if (row.plugin === "assistant" && String(row.key).endsWith(":held")) {
+      heldDraftTexts(row.value).forEach((text, index) => add(String(index), text, ""));
+      continue;
+    }
     if (typeof row.typed_base === "string") { add(null, row.value, row.typed_base); continue; }
     if (typeof row.typed_fields !== "string") continue;
     const fields = formFields(String(row.key), row.value);

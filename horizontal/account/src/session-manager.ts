@@ -24,6 +24,7 @@ import {
   type AccountLogoutResult,
   type AccountLogoutScope,
   type AccountRefreshJob,
+  type AccountRefreshWaiter,
   type AccountSessionManager,
   type AccountSessionManagerPorts,
   type AccountSessionState,
@@ -54,7 +55,6 @@ interface EndingLogin {
   readonly keyDigest: string;
   readonly snapshot?: ActiveAccount;
   readonly rotation?: AccountRefreshJob;
-  readonly participants: Set<AccountCallControl>;
   promise?: Promise<AccountLogoutResult>;
 }
 interface SessionCtx {
@@ -89,7 +89,7 @@ const SENSITIVE_OPS = new Set([
   "changePassword",
 ]);
 
-const readOnlyControl = (control: AccountCallControl): AccountCallControl => {
+const readOnlyControl = <T extends AccountCallControl>(control: T): Omit<T, "beforeEffect"> => {
   if (control.beforeEffect === undefined) return control;
   const { beforeEffect: _ignored, ...rest } = control;
   return rest;
@@ -130,7 +130,7 @@ function track<T>(ctx: SessionCtx, operation: Promise<T>): Promise<T> {
   return operation;
 }
 
-function guard(ctx: SessionCtx, control: AccountCallControl, epoch = ctx.state.epoch): AccountCallControl {
+function guard(ctx: SessionCtx, control: AccountCallControl, epoch = ctx.state.epoch): AccountRefreshWaiter {
   const signal = AbortSignal.any([
     ctx.state.controller.signal,
     ctx.lifetime.signal,
@@ -141,6 +141,10 @@ function guard(ctx: SessionCtx, control: AccountCallControl, epoch = ctx.state.e
     beforeEffect: control.beforeEffect,
     assertCurrent: () => {
       checkAccountControl(control);
+      ctx.state.assertEpoch(epoch);
+    },
+    authority: () => {
+      (control.authority ?? control.assertCurrent)();
       ctx.state.assertEpoch(epoch);
     },
   };
@@ -174,8 +178,6 @@ function active(ctx: SessionCtx): ActiveAccount {
 }
 
 async function rotate(ctx: SessionCtx, job: AccountRefreshJob, epoch: number): Promise<void> {
-  job.assertParticipant();
-  ctx.state.assertEpoch(epoch);
   ctx.state.write({ state: "REFRESHING", user: job.base.user, session: job.base.tokens.session });
   try {
     const result = await privateAccountRequest(
@@ -194,14 +196,14 @@ async function rotate(ctx: SessionCtx, job: AccountRefreshJob, epoch: number): P
       throw accountFail.forbidden("Account refresh changed its login");
     }
     ctx.state.assertEpoch(epoch);
-    job.assertParticipant();
+    if (!job.authorized()) throw accountFail.cancelled("Account refresh has no authorized request");
     ctx.state.write({ state: "ACTIVE", user: job.base.user, tokens: job.produced });
   } catch (error) {
     if (
       !ctx.state.closed &&
       ctx.state.epoch === epoch &&
       errorCode(error) === "account.login_required" &&
-      job.hasActiveParticipant()
+      job.authorized()
     ) {
       expire(ctx, job.base.user, job.base.tokens.session);
     }
@@ -209,11 +211,11 @@ async function rotate(ctx: SessionCtx, job: AccountRefreshJob, epoch: number): P
   }
 }
 
-async function refresh(ctx: SessionCtx, control: AccountCallControl): Promise<void> {
+async function refresh(ctx: SessionCtx, control: AccountRefreshWaiter): Promise<void> {
   if (ctx.rotation) return ctx.rotation.wait(control);
+  checkAccountControl(control);
   const job = createRefreshJob(active(ctx));
   const epoch = ctx.state.epoch;
-  job.participants.add(control);
   ctx.rotation = job;
   job.promise = track(
     ctx,
@@ -224,7 +226,7 @@ async function refresh(ctx: SessionCtx, control: AccountCallControl): Promise<vo
   return job.wait(control);
 }
 
-async function fresh(ctx: SessionCtx, control: AccountCallControl, rejectedToken?: string): Promise<ActiveAccount> {
+async function fresh(ctx: SessionCtx, control: AccountRefreshWaiter, rejectedToken?: string): Promise<ActiveAccount> {
   checkAccountControl(control);
   ctx.state.load();
   if (!ctx.rotation) {
@@ -243,7 +245,7 @@ async function fresh(ctx: SessionCtx, control: AccountCallControl, rejectedToken
 
 async function verified(
   ctx: SessionCtx,
-  control: AccountCallControl,
+  control: AccountRefreshWaiter,
 ): Promise<Extract<AccountView, { state: "AUTHENTICATED" }>> {
   const readControl = readOnlyControl(control);
   await fresh(ctx, readControl);
@@ -503,7 +505,6 @@ async function runLogout(
       keyDigest,
       snapshot: saved.state === "ACTIVE" ? saved : ctx.rotation?.base,
       rotation: ctx.rotation,
-      participants: new Set(),
     };
     ctx.login?.controller.abort();
     ctx.login = undefined;
@@ -516,7 +517,7 @@ async function runLogout(
       throw error;
     });
   }
-  return raceWithControl(currentEnding.participants, currentEnding.promise, control);
+  return raceWithControl(currentEnding.promise, control);
 }
 
 async function runInvoke(

@@ -32,8 +32,7 @@ test("RAC-191 Todo activation carries its organizer role and prompt body into th
     definitions: [probe], handlers: [{ ...probe, handle(context) { captured = context.host_plugin; return true; } }] });
   const definition = createTodoPlugin(), start = definition.start;
   const contexts: PluginStartContext[] = [];
-  // Only the observation action is added: the real Todo start and its Agent declaration run unchanged.
-  definition.manifest = { ...definition.manifest, capabilities: { ...definition.manifest.capabilities } };
+  // The real Todo start and its Agent declaration run unchanged.
   definition.start = context => { contexts.push(context); return start(context); };
   const ports = { store, ...openProjectVersionStores(store), projectId: PERSONAL_SPACE_PROJECT_ID, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: home, actions,
     escapeHtml: String, translate: (value: string) => value };

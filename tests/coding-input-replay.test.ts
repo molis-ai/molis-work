@@ -72,7 +72,7 @@ async function pageWithLostReply(t: TestContext, origin: string, project: string
   vm.runInContext(pageTextScript("zh", "coding"), context);
   const factory = vm.runInContext("(" + receiptScript + ")", context) as (ports: object) => InputReceipts;
   // No fresh session read reaches the page before the person retries.
-  const ui = factory({ api: (path: string, method: "POST", body: object) => request(prefix + path, { method, body }), refresh() {}, show() {} });
+  const ui = factory({ api: (path: string, method: "POST", body: object) => request(prefix + path, { method, body }), refresh() {}, show() {}, identified() {} });
   return { ui, attempts };
 }
 

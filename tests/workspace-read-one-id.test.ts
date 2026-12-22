@@ -341,8 +341,7 @@ test("a Home that installed Git and Coding before the read permission existed mo
       actions: (manifest.actions ?? []).map(({ action, ...rest }) => {
         const { required_actions: _required, ...kept } = action;
         return { ...rest, action: { ...kept, permissions: action.permissions.filter(permission => permission !== "workspace:read") } };
-      }),
-      capabilities: { ...manifest.capabilities} };
+      }) };
     // The Home outlives the process: the same records, read by the next start of the Host.
     const records = new MemoryPluginRuntimeRepository();
     // Coding declares presentations (batch 15); a real Host checks them against its action directory, which is not what this test is about.

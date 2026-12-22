@@ -111,7 +111,8 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
     // A start the platform refused (a structured refusal, such as the registry refusing the actions) leaves the installation off again, not
     // crashed, so the person can switch it on once more; a start the plugin's own entrypoint failed stays crashed, and its recovery budget
     // and quarantine decide from there.
-    const failure = new ActionError(state.code ?? 'actions.plugin_unavailable', 'Plugin failed to start on enable', { text_key: 'workbench.installed.error.enable-failed' });
+    const failure = new ActionError(state.code ?? 'actions.plugin_unavailable', 'Plugin failed to start on enable',
+      { text_key: state.status === 'blocked' && state.text_key ? state.text_key : 'workbench.installed.error.enable-failed' });
     c.recoveryErrors.set(pluginId, failure);
     const entrypointCrashed = platform.runtime.get(record.install_id)?.last_error_code === 'plugin.executor_failed';
     if (!entrypointCrashed && c.recordFor(pluginId)) {

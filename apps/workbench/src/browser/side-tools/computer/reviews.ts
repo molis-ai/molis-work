@@ -14,26 +14,26 @@ interface ComputerReviews {
 export function bindComputerReviews({ state, visible, sayError, routePrefix, approval }: ComputerReviews) {
   const deciding = new Set<string>();
   let lastMode: ComputerControlMode = "idle",
-    lastWork: string | null = null,
+    lastSession: string | null = null,
     reviewRead = 0;
   let reviewing: string | null = null,
     reviewMode: string | null = null,
     reviewVersion: string | null = null;
   const follow = () => {
     const mode = state()?.control?.mode || "idle",
-      work = state()?.control?.work_id || null;
-    if (mode === "assistant" && (lastMode !== "assistant" || work !== lastWork) && !visible())
+      session = state()?.control?.session_id || null;
+    if (mode === "assistant" && (lastMode !== "assistant" || session !== lastSession) && !visible())
       document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "computer" } }));
-    if (mode !== lastMode || work !== lastWork || !reviewRead) void readReviews();
+    if (mode !== lastMode || session !== lastSession || !reviewRead) void readReviews();
     lastMode = mode;
-    lastWork = work;
+    lastSession = session;
   };
   const readReviews = async () => {
     const read = ++reviewRead;
     let rows;
     try {
       // Only the round holding the computer, so another project's round never shows its card here.
-      const holder = state()?.control?.work_id;
+      const holder = state()?.control?.session_id;
       const result = await molisWorkRequest<{ reviews: AgentReviewRow[] }>(
         routePrefix + "/api/agent/reviews?status=pending" + (holder ? "&run_session_id=" + encodeURIComponent(holder) : ""),
       );

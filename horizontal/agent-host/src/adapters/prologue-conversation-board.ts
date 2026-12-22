@@ -153,6 +153,8 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
   const unfinished = (board: Board) => board.nodes.some(node => !ENDED_CELL.includes(node.state));
   /** Conversations being ended: what they had in hand is dropped, not done, whoever syncs their project cell meanwhile. */
   const closing = new Set<string>();
+  /** The queued round a conversation's start took out of the queue, by its wait, until a round of it is accepted. */
+  const taken = new Map<string, string>();
 
   /**
    * End a cell the App keeps (a conversation's cell on the project board), retrying the board's own version races. One that
@@ -286,11 +288,19 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       await project.sync(projectId, session);
       return { board: ref, cell, target: { board: projectRef.id, node: target.id, title: target.title } };
     },
-    /** The cell a queued round waits in, by its wait; none once given up or for another conversation. */
-    async queuedCell(session: string, waitId: string): Promise<string | undefined> {
-      const scope = (await scopesOf((await indexOf(session)).owner.project_id))[session];
-      return scope?.queue?.wait_id === waitId ? scope.queue.cell : undefined;
+    /**
+     * A start takes the round the person queued out of the queue (its cell is settled, its wait goes with it), so nothing starts it a
+     * second time. False when it is not there to take: given up, already started, or another conversation's. The same start may ask
+     * again after the runtime refused it before a run existed; `queueStarted` ends that.
+     */
+    async takeQueued(session: string, waitId: string, person: string, note: string): Promise<boolean> {
+      if (taken.get(session) === waitId) return true;
+      if (!await project.release((await indexOf(session)).owner.project_id, { wait_id: waitId, session }, person, note)) return false;
+      taken.set(session, waitId);
+      return true;
     },
+    /** A round of this conversation was accepted: what a start took out of the queue is used up. */
+    queueStarted(session: string): void { taken.delete(session); },
     /** The queue's wait is armed: it is what the person gives up later. */
     async armed(session: string, waitId: string): Promise<AgentProjectConversation | undefined> {
       const projectId = (await indexOf(session)).owner.project_id;
@@ -302,22 +312,35 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       });
       return (await project.read(projectId)).items.find(item => item.session_id === session);
     },
-    /** A queued round given up (by its wait, or by its cell before the wait was armed): its cell is cancelled, and the wait on it with it. */
-    async release(projectId: string, by: { wait_id: string } | { session: string; cell: string }, person: string, note: string): Promise<void> {
-      const held = await scopesOf(projectId);
-      const session = "wait_id" in by ? Object.keys(held).find(one => held[one]!.queue?.wait_id === by.wait_id) : by.session;
-      const cell = session && ("wait_id" in by ? held[session]!.queue!.cell : by.cell);
-      if (!session || !cell) return;
-      const ref = await conversation(session), node = runtime.boards.get(ref).nodes.find(one => one.id === cell);
-      if (node && !ENDED_CELL.includes(node.state)) await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: cell, by: undefined,
-        human: { kind: "human", id: person }, override: true, note, atMs: Date.now(), to: "cancelled" });
-      await serial(projectId, async () => {
-        const now = await scopesOf(projectId), scope = now[session];
-        if (scope?.queue?.cell !== cell) return;
-        delete scope.queue;
+    /**
+     * A queued round leaves the queue, given up or taken by its start (by its wait, or by its cell before the wait was armed): its cell
+     * is cancelled, and the wait on it with it. One after another in the project, so of two who want it only the first has it: false
+     * when it was not in the queue any more, or its conversation had ended.
+     */
+    async release(projectId: string, by: { wait_id: string; session?: string } | { session: string; cell: string }, person: string, note: string): Promise<boolean> {
+      const left = await serial(projectId, async () => {
+        const held = await scopesOf(projectId);
+        const session = by.session ?? Object.keys(held).find(one => held[one]!.queue?.wait_id === (by as { wait_id: string }).wait_id);
+        const queue = session === undefined ? undefined : held[session]?.queue;
+        if (!session || !queue || ("cell" in by ? queue.cell !== by.cell : queue.wait_id !== by.wait_id)) return undefined;
+        const ref = await conversation(session);
+        let open = false;
+        for (let tries = 0; ; tries++) {
+          const board = runtime.boards.get(ref), node = board.nodes.find(one => one.id === queue.cell);
+          if (!node || ENDED_CELL.includes(node.state)) break;
+          try {
+            await runtime.boards.report({ ref, expectedVersion: board.version, nodeId: queue.cell, by: undefined, human: { kind: "human", id: person }, override: true, note, atMs: Date.now(), to: "cancelled" });
+            open = true;
+            break;
+          } catch (error) { if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) throw error; }
+        }
+        const now = await scopesOf(projectId);
+        delete now[session]?.queue;
         await persist(projectId, now);
+        return { session, open };
       });
-      await project.sync(projectId, session);
+      if (left) await project.sync(projectId, left.session);
+      return left?.open ?? false;
     },
   };
 

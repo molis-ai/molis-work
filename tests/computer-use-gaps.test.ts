@@ -566,7 +566,7 @@ test("RAC-910 RAC-911: the Host puts a record on the Shelf only through Shelf's 
   });
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    void handleComputerHttp(request, response, url, { records, shelf, settings: new ComputerSettings(home), helper: {} as never, desk: {} as never })
+    void handleComputerHttp(request, response, url, { records, shelf, settings: new ComputerSettings(home), helper: {} as never, desk: {} as never, endRound: async () => {} })
       .then(handled => { if (!handled) { response.writeHead(404); response.end(); } });
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -714,7 +714,7 @@ test("P1-11: computer-http sanitizes helper permission failures, preserves Actio
   });
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    void handleComputerHttp(request, response, url, { records, shelf, settings, helper: helper as never, desk: {} as never })
+    void handleComputerHttp(request, response, url, { records, shelf, settings, helper: helper as never, desk: {} as never, endRound: async () => {} })
       .then(handled => { if (!handled) { response.writeHead(404); response.end(); } });
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));

@@ -57,6 +57,21 @@ test("D6 Cognia local edits save over the latest and return previous for undo", 
   assert.equal(current.material.body, "Second edit body"); assert.equal(current.material.revision, 3);
 });
 
+test("D6 Cognia merges what was saved since the writer read it, and keeps both sides of a line both changed", async t => {
+  const f = await fixture(t), update = (input: Record<string, unknown>) => f.bound.invoke(actions.updateMaterial, input as never);
+  const { domain } = await f.bound.invoke(actions.createDomain, { name: "Shared" });
+  const { material } = await f.bound.invoke(actions.createMaterial, { title: "Plan", body: "one\r\ntwo\r\n" });
+  const read = { title: material.title, body: material.body, domain_id: null };
+  await update({ id: material.id, title: "Plan B", body: "one\r\ntwo\r\nfrom elsewhere\r\n", domain_id: domain.id });
+  // The sheet holds "\n" for every line break; the title and the domain were not touched there.
+  const merged = await update({ id: material.id, title: "Plan", body: "one mine\ntwo\n", domain_id: null, read });
+  assert.deepEqual([merged.material.title, merged.material.body, merged.material.domain_id], ["Plan B", "one mine\ntwo\nfrom elsewhere\n", domain.id]);
+  assert.equal(merged.previous.title, "Plan B");
+  const both = await update({ id: material.id, title: "Mine", body: "one again\ntwo\n", domain_id: null, read });
+  assert.equal(both.material.title, "Mine");
+  assert.equal(both.material.body, "one again\none mine\ntwo\nfrom elsewhere\n");
+});
+
 test("BCDR-01 Cognia publishes the material to the view and search, and a domain change only to the view", async t => {
   const f = await fixture(t);
   await f.read();

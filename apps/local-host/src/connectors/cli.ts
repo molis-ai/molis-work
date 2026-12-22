@@ -182,16 +182,53 @@ function clean(raw: string): string {
   return redactSecrets(plain).replace(TEST_SECRET_TOKEN, "[REDACTED TOKEN]").slice(-32_768);
 }
 
+const RESOURCE_KINDS: readonly unknown[] = ["doc", "docx", "sheet", "bitable", "mindnote", "slides", "wiki", "file", "folder", "shortcut"];
+/** Page cursors and Feishu/Lark document ids: their names end in `token`, and they grant nothing by themselves. */
+const REFERENCE_FIELDS: Readonly<Record<string, (owner: Readonly<Record<string, unknown>>) => boolean>> = {
+  page_token: () => true, next_page_token: () => true,
+  file_token: () => true, folder_token: () => true, obj_token: () => true,
+  node_token: () => true, parent_node_token: () => true, origin_node_token: () => true,
+  // These names alone could hold a credential, so the fields beside them must say what they point at.
+  parent_token: owner => RESOURCE_KINDS.includes(owner.type),
+  target_token: owner => RESOURCE_KINDS.includes(owner.target_type),
+  token: owner => RESOURCE_KINDS.includes(owner.type)
+    || (typeof owner.width === "number" && typeof owner.height === "number")
+    || (typeof owner.offset_ratio_x === "number" && typeof owner.offset_ratio_y === "number"),
+};
+/** Feishu's own user, tenant and app access tokens, refused under any name. */
+const FEISHU_ACCESS_TOKEN = /^[uta]-[\w.~+/-]{8,}/u;
+
+/** C-02: only an exact known name holding a plain string passes; every other field stays under the redactor's credential names. */
+function isReferenceField(owner: Readonly<Record<string, unknown>>, key: string): boolean {
+  const value = owner[key];
+  return Object.hasOwn(REFERENCE_FIELDS, key) && REFERENCE_FIELDS[key]!(owner)
+    && typeof value === "string" && !FEISHU_ACCESS_TOKEN.test(value.trim());
+}
+
+/** The same data with cursors and document ids moved to unnamed list entries, so their values are still searched for token shapes. */
+function withoutReferenceNames(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutReferenceNames);
+  if (!value || typeof value !== "object") return value;
+  const owner = value as Record<string, unknown>, references: unknown[] = [], rest: Array<[string, unknown]> = [];
+  for (const [key, field] of Object.entries(owner)) {
+    if (isReferenceField(owner, key)) references.push(field);
+    else rest.push([key, withoutReferenceNames(field)]);
+  }
+  return references.length ? [Object.fromEntries(rest), references] : Object.fromEntries(rest);
+}
+
 function safeValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(safeValue);
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([key]) => !/(?:token|secret|password|credential|authorization|api.?key)/iu.test(key)).map(([key, val]) => [key, safeValue(val)]));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([key]) => isReferenceField(value as Record<string, unknown>, key) || !/(?:token|secret|password|credential|authorization|api.?key)/iu.test(key)).map(([key, val]) => [key, safeValue(val)]));
   return typeof value === "string" ? clean(value) : value;
 }
 
 /** The client holds its own credentials. Refuse echoed secrets before releasing any service data. */
 function readData(raw: string, call: CliCall): unknown {
-  if (call.echoed(raw) || containsSecret(raw)) throw new ConnectorCliError("CLI response contains credentials", { key: "common.error.invalid" });
-  try { return safeValue(JSON.parse(raw)); } catch { return clean(raw); }
+  const data = parseJson(raw);
+  if (call.echoed(raw) || containsSecret(data === undefined ? raw : JSON.stringify(withoutReferenceNames(data))))
+    throw new ConnectorCliError("CLI response contains credentials", { key: "common.error.invalid" });
+  return data === undefined ? clean(raw) : safeValue(data);
 }
 
 /** C-06 inheritable environment in the person's home directory, never in the Molis Home. */

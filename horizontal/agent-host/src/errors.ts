@@ -54,6 +54,8 @@ export const agentErrors = defineErrorCodes("agent", {
   pinned_revision_mismatch: "conflict",
   /** The person cannot settle this unfinished operation the way they asked: the message says why. */
   recovery_refused: "conflict",
+  /** The queued round asked to start is no longer in the queue: the person gave it up, or a round already started for it. */
+  queue_given_up: "conflict",
   review_already_decided: "invalid",
   review_not_approved: "invalid",
   review_not_permitted: "forbidden",

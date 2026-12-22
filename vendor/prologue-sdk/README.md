@@ -1,6 +1,17 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `400809db58`（2026-12-21，子任务名额、补答和结果唤醒）
+## 当前包 · 官方 main `f7d3651244`（2026-12-22，长查询可压缩，放不下的历史先压缩再发送）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,005,120 字节**，SHA-256 为 `93732b3b78be7206622193faed21f1e62de3223d247d319bc513b96cd6fc51fd`。官方提交为 `f7d36512441283cc32fcb84278d260c9ae8f9974`，树为 `19dc0c6e7ad82a85d7dd6ba1f368d52210f34eec`。用户于 2026-12-22 同意合并 #268 并换包。相对 `400809db58` 多四个首父提交：
+
+- [#268](https://github.com/molis-ai/molis-prologue/pull/268)：可重读的只读调用失败时，不再让同一步的其他结果全部留在上下文里。历史一开始就超过窗口时，装了摘要器的一轮先压缩再第一次发送。
+- [#267](https://github.com/molis-ai/molis-prologue/pull/267)：MCP 登录换取和刷新令牌只走 Host 的网络，去掉 `NodeMcpAuthOptions.host`。
+- [#266](https://github.com/molis-ai/molis-prologue/pull/266)：只有公网单播地址算公开地址，夹带内网地址的 6to4、Teredo 等不再放行。198.18/15 仍放行。
+- [#265](https://github.com/molis-ai/molis-prologue/pull/265)：网页搜索、超时等待和严格度排序各留一条路径，行为不变。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 200 个 Prologue 提交。上一份 `400809db58` 包（2,008,107 字节）可按 Git blob `d2502cc4e7dec0a15e5a2d08008d580c773f44f0` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `400809db58`（2026-12-21，子任务名额、补答和结果唤醒）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **2,008,107 字节**，SHA-256 为 `9fce79bf77cd80814ccee47194f5d8163a4f257cc8793b562cca5fbcd274c7ca`。官方提交为 `400809db58c8e7ebf5a210e8262ad117d3575415`，树为 `cd351ca8ae3bc6cae79afe66487dec15c4c15d3d`。对应 [Prologue #264](https://github.com/molis-ai/molis-prologue/pull/264)，保留 #263 的运行时命令沙箱授权。
 

@@ -2,19 +2,20 @@ import { refusalWords, savedRefusal, savedRefusalWords, type SavedRefusal } from
 import { originalRunEvents } from "./prologue-model-switch.js";
 import { canonicalCallerOpening, childGeneration, type ChildAttemptOpening, type ChildOpeningFact, type SessionIndexStore } from "./prologue-session-index.js";
 import { projectPeerNotice } from "./prologue-recovery.js";
+import { projectHostInput } from "./prologue-inputs.js";
 import { answerProblems } from "./prologue-questions.js";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { projectInputReceipts, type ModelEvent, type Runtime, type Session, type SubagentHandle, isTerminalEventType, type SubagentStartedObserver, type ExactRef } from "@prologue/sdk";
 import type { AgentRunRef, AgentSubagentConversation, AgentSubagentRequestResult, AgentSubagentsCapability, AgentFrozenSubagentRole, AgentSubagentAttemptSummary, AgentSubagentRetrySource, AgentSubagentView, AgentStartExecution, AgentUsageCoverage, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
-import { applyRunEvent, emptyPrologueStreamState, type PrologueStreamState } from "./prologue-stream.js";
+import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent, type PrologueStreamState } from "./prologue-stream.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { PrologueRuntimePort } from "./prologue-node-kit.js";
 import { planPrefix } from "./prologue-confirmed-plan.js";
 import { isDeepStrictEqual } from "node:util";
 import { MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { hostSupplement, supplementContext, supplementIdentity, type SupplementContext } from "../material-instructions.js";
+import { hostSupplement, supplementContext, supplementIdentity, type NoteFacts, type SupplementContext } from "../material-instructions.js";
 import type { MaterialDispatch, SelectPrompt } from "../model-dispatch.js";
 
 /** Whether a step is still at the generation a scope names (it has not changed hands, been cancelled or retried since). */
@@ -76,7 +77,7 @@ function recoveredAnswerOrigin(event: ModelEvent) {
   }
 }
 
-async function readConversationAttempt(runtime: Runtime, session: Session, { ref: attempt, events }: PrologueSubagentProjection["attempts"][number], person: string | undefined, task: string | undefined, display?: string) {
+async function readConversationAttempt(runtime: Runtime, session: Session, visible: (event: ModelEvent) => PrologueEvent, { ref: attempt, events }: PrologueSubagentProjection["attempts"][number], person: string | undefined, task: string | undefined, display?: string) {
   const latest = emptyPrologueStreamState();
   const messages: AgentSubagentConversation["messages"] = [];
   const canonical = canonicalCallerOpening(events);
@@ -88,7 +89,7 @@ async function readConversationAttempt(runtime: Runtime, session: Session, { ref
     // A recovered answer's model handoff is question data. The original Pending retains the answer.
     const answer = recoveredAnswerOrigin(event);
     if (answer && (await runtime.effects.pendings.readByOrigin({ session: session.ref.id, run: answer.run })).some(pending => settledQuestionKey(pending) === answer.key)) continue;
-    applyRunEvent(latest, projectPeerNotice(runtime, session.ref, event), null);
+    applyRunEvent(latest, visible(event), null);
     if (event === opening) openingTurn = latest.turns.at(-1)?.turn_id;
   }
   const ref = { session_id: session.ref.id, run_id: attempt.id };
@@ -133,6 +134,8 @@ function subagentConversation(
     if (child.state === "reconcile-required") { await runtime.sessions.inspectRecovery(child.session); child = owned(run, id); }
     const { session, view, attempts, personOpenings, retryOpenings } = await project(run, child);
     const messages: AgentSubagentConversation["messages"] = [];
+    // The notes a subtask is given are kept with its parent's session (`steerNotice`).
+    const visible = (event: ModelEvent) => projectHostInput(hooks.inputs, run.session_id, projectPeerNotice(runtime, session.ref, event));
     let latest = emptyPrologueStreamState();
     for (const attempt of attempts) {
       const person = attempt === attempts[0] ? undefined : personOpenings?.[attempt.ref.id];
@@ -142,7 +145,7 @@ function subagentConversation(
       // Show the proven delegation and feedback only after matching the exact SDK opening. Keep the
       // Host's retry protocol and evidence frame out of the person's chat, even after reopening.
       const display = retry?.kind === "retry" ? [base, retry.reason].filter(Boolean).join("\n\n") : undefined;
-      const projected = await readConversationAttempt(runtime, session, attempt, person, task, display);
+      const projected = await readConversationAttempt(runtime, session, visible, attempt, person, task, display);
       latest = projected.latest;
       for (const turn of projected.messages) messages.push(turn);
     }
@@ -301,6 +304,8 @@ interface PrologueSubagentProvenance {
 }
 
 export interface PrologueSubagentHooks {
+  /** The Host's record of what it told each session's rounds and their subtasks. */
+  inputs: Pick<SessionIndexStore, "supplement">;
   unconfirmedQueues?: WeakSet<SubagentHandle>;
   waitingForSlot?(session: string): boolean;
   defaultMaxTurns?: number;
@@ -451,7 +456,7 @@ function childView(
 export function createPrologueSubagents(
   runtime: Runtime,
   provenanceOf: (run: AgentRunRef) => Promise<PrologueSubagentProvenance>,
-  hooks: PrologueSubagentHooks = {},
+  hooks: PrologueSubagentHooks,
 ): NonNullable<PrologueRuntimePort["subagents"]> {
   const owned = (run: AgentRunRef) => runtime.subagents.list().filter(child => child.parentSession.id === run.session_id && child.parentRun.id === run.run_id);
   const defaultMaxTurns = hooks.defaultMaxTurns ?? DEFAULT_ASSISTANT_BUDGETS.childTurns;
@@ -558,14 +563,14 @@ export async function stageSupplement(store: SessionIndexStore, session: string,
 type NoticeControl = { steer(input: { source: "app"; text: string; key: string }): Promise<{ steerId: string }> };
 
 /**
- * An internal notification is an app input, subject to the same acceptance and dispatch rules as a supplement. A platform reminder
- * keeps which one it is and its facts with the Host's record of the input, for the run view. Answers the id the round took it under.
+ * An internal notification is an app input, subject to the same acceptance and dispatch rules as a supplement. Which note it is and its
+ * facts stay with the Host's record of the input, for the run view. Answers the id the round took it under.
  */
 export function steerNotice(store: SessionIndexStore, session: string, control: NoticeControl, check: () => void) {
-  return async (text: string, prompt: OwnedPrompt, reminder?: SupplementContext["reminder"]) => {
+  return async (text: string, prompt: OwnedPrompt, facts: NoteFacts) => {
     const input = hostSupplement({ text }, [prompt, MATERIALS_NOTICE]);
     const key = input.key!;
-    await stageSupplement(store, session, supplementIdentity(key, text), { ...supplementContext(input)!, ...(reminder ? { reminder: structuredClone(reminder) } : {}) }, check);
+    await stageSupplement(store, session, supplementIdentity(key, text), { ...supplementContext(input)!, ...structuredClone(facts) }, check);
     check();
     return (await control.steer({ source: "app", text, key })).steerId;
   };

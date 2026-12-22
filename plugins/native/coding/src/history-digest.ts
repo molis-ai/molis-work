@@ -1,6 +1,7 @@
 import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import type { AgentDraftTextResult, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { CodingDraftResult } from "./route-actions.js";
 import { personalSupplement, roundTaskText, type CodingRunView } from "./rounds.js";
 import { planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingRefusalText } from "./words.js";
@@ -239,7 +240,7 @@ export interface HistoryDigest extends MaterialText {
  * (a summary, or a failure such as the timeout) and before anything is recorded: a call withdrawn meanwhile (cancelled,
  * revoked, stopped) ends there instead of falling back to the record-based digest and going on to start the round.
  */
-export async function writeHistoryDigest(runs: readonly CodingRunView[], task: MaterialText, draft: (material: string) => Promise<AgentDraftTextResult>,
+export async function writeHistoryDigest(runs: readonly CodingRunView[], task: MaterialText, draft: (material: string) => Promise<CodingDraftResult>,
   beforeWrite: () => Promise<void>, recordUsage: (usage: { input: number; output: number }) => void): Promise<HistoryDigest> {
   // Keep the visible account (also the seed for a future summary) free of injected evidence.
   // The actual dispatch retains complete quoted material and its original attribution.
@@ -250,7 +251,7 @@ export async function writeHistoryDigest(runs: readonly CodingRunView[], task: M
     return { account: account.text, rounds: runs.length, ...withDigest(sent, task) };
   };
   const fromRecords = (error: unknown): HistoryDigest => ({ ...told(recordsAccount), source: "records", truncated: false, problem: codingRefusalText(error, "coding.error.digest-failed") });
-  let answer: AgentDraftTextResult | undefined, failure: unknown;
+  let answer: CodingDraftResult | undefined, failure: unknown;
   try { answer = await draft(historySummaryMaterial(runs)); } catch (error) { failure = error; }
   await beforeWrite();
   if (!answer) return fromRecords(failure);

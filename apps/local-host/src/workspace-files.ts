@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
+import type { WorkspaceFileCheck } from "@molis-ai/molis-work-service-materials";
 import { parseFilePath, type WorkspaceFileQuery, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 
 /** Optional host path authorization passed by the Host so every workspace read/list/window/check enforces UPS `C-03` before opening disk entries. */
@@ -57,11 +58,6 @@ function authorizeResolved(resolved: ResolvedTarget, workspaceId: string, option
   if (options?.authorizePath?.(resolved.path, workspaceId) === false) return "denied";
   return resolved.kind;
 }
-
-export type WorkspaceFileCheck =
-  | { outcome: "file"; size: number; fingerprint: string | null }
-  | { outcome: "changed" }
-  | { outcome: "missing" } | { outcome: "denied" } | { outcome: "unsupported" };
 
 /**
  * Whether a file is there, its size, and with `hash` its fingerprint, under the checks `readWorkspaceFile` makes (the folder's real path,

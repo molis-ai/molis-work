@@ -1,0 +1,15 @@
+export {
+  attachConversationFile, attachmentFilesByOwner, attachmentInfo, CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES,
+  forgetInstallationAttachments, forgetOwnedAttachments, holdsConversationAttachment, keepConversationFile, keepServiceMaterial,
+  readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult, type KeptAttachment,
+} from "./material-attachments.js";
+export {
+  extractHomeMaterial, extractMaterial, materialImageTextAvailable, materialOcrLanguages, readMaterialHtml, readMaterialUploads,
+  readsWholeByKind, readWholeMaterial, runMaterialWorker,
+} from "./material-extraction.js";
+export {
+  MATERIAL_RECENT_USES_SCHEMA_SQL, MaterialRecentUses, ORIGINAL_FILES_HOME_TABLES, readMaterialOrigins, readOriginalFile, readOriginalRange,
+  registerOriginalFile, releaseOriginalFile, type MaterialRecentCaller, type WorkspaceFileCheck,
+} from "./material-origins.js";
+export { readMaterialLocalPage, readMaterialSource, type MaterialSiteReader } from "./material-source-providers.js";
+export { isMaterialFailure } from "./material-text-core.js";

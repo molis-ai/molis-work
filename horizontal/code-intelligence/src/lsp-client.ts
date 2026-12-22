@@ -10,6 +10,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import path from "node:path";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { OWN_PROCESS_GROUP, signalProgram } from "@molis-ai/molis-work-host-base";
 import type { WorkspaceDocumentSymbol } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { AgentWriteCheckCause, AgentWriteChecks, AgentWriteCheckError } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -87,7 +88,7 @@ export function startLanguageServer(spec: LanguageServerSpec, options: { readonl
    * programs see it.
    */
   const env = hostChildEnvironment(process.env);
-  const child = spawn(spec.command, [...(spec.args ?? [])], { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"], env });
+  const child = spawn(spec.command, [...(spec.args ?? [])], { ...OWN_PROCESS_GROUP, cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"], env });
   return connectLanguageServer(child, options.timeoutMs);
 }
 
@@ -105,7 +106,7 @@ export function connectLanguageServer(child: ChildProcess, timeoutMs?: number): 
     alive = false;
     buffer = Buffer.alloc(0);
     failAll(new Error(reason));
-    try { child.kill("SIGKILL"); } catch { /* process already gone */ }
+    signalProgram(child, "SIGKILL");
   };
   const send = (message: unknown) => {
     if (!alive) throw new Error("the language server is not running");
@@ -219,7 +220,7 @@ export function connectLanguageServer(child: ChildProcess, timeoutMs?: number): 
       ]);
       try { send({ method: "exit", params: null }); } catch { /* already gone */ }
       const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
-      const killed = setTimeout(() => { alive = false; child.kill("SIGKILL"); }, 1_000);
+      const killed = setTimeout(() => { alive = false; signalProgram(child, "SIGKILL"); }, 1_000);
       await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 1_500))]);
       clearTimeout(killed);
       alive = false;

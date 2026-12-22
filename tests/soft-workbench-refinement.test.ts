@@ -135,19 +135,24 @@ test("the floating directory fades one glass layer and only fresh text and direc
 
 // VUX-27: an edge that fades is the one shared overflow fade, shown only where there is more; no surface keeps a fixed
 // gradient mask of its own (Workflows' chain had one, faded even when the chain fit). An icon drawn as a mask is not a fade.
-// The guard's expected change (decision 104 ②): the sheet that reaches the bottom bar fades into the same ground just above
-// it, its paper and what is on it, and only while it reaches the bar (`data-at-foot`, or the one page that fills the stage).
-const FOOT_FADE = /^html body\.immersive-workbench:not\(\.arrival-page\) \.immersive-workspace\[data-workspace\]>\.immersive-plugin-stage :is\(\.tab-pane\[data-at-foot\]>\.tab-pane-body,\.tab-workspace-exclusive\)(?:::before|>\*)$/;
+// The guard's expected change (decisions 104 ② and 110 ⑤): what stands on the window's one ground goes out just above the bar, and
+// what scrolls in a card of the right column over the padding at its foot. Three rules of the frame, and no other.
+const FRAME = String.raw`^html body\.immersive-workbench:not\(\.arrival-page\) `;
+const FOOT_FADE = [
+  String.raw`\.immersive-workspace\[data-workspace\]>\.immersive-plugin-stage :is\(\.tab-pane-body,\.tab-workspace-exclusive\)>\*$`,
+  String.raw`\.workbench-directory>\*$`,
+  String.raw`\.mw-side-column>\.mw-side-block>\.mw-side-block__body:not\(:has\(textarea,\[contenteditable\],iframe\)\)$`,
+].map(rule => new RegExp(FRAME + rule));
 test("a gradient mask is only the shared overflow fade", () => {
   let feet = 0;
   for (const [name, css] of sheets()) {
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])(?:-webkit-)?mask(?:-image)?\s*:\s*([^;}]+)/g)) {
       if (!/gradient\(/.test(match[2]!)) continue;
-      if (name === "workbench" && FOOT_FADE.test(match[1]!.trim())) { feet += 1; continue; }
+      if (name === "workbench" && FOOT_FADE.some(rule => rule.test(match[1]!.trim()))) { feet += 1; continue; }
       assert.match(match[1]!.trim(), /^\[data-overflow-fade\]\[data-more\]$/, `${name}: ${match[1]!.trim().slice(-100)} masks with a gradient of its own`);
     }
   }
-  assert.equal(feet, 2, "the foot fade is the sheet's ground and what is on it, and nothing else");
+  assert.equal(feet, 3, "the page, the directory and a card's own scroller, and nothing else");
 });
 
 // specs/visual-ui-experience §composer-mentions (VUX-16): one intrinsic sizing. A field that grows with what is written

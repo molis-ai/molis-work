@@ -47,7 +47,7 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 
 发布 PR 一次做完：改全部载体 → 把 CHANGELOG 的 `[Unreleased]` 改成 `[<版本>] - <日期>` 并另起一个空的 `[Unreleased]` → 写 `docs/releases/v<版本>.md` → 过检查清单 → 合并后在合并提交上打 tag `v<版本>`，再在这个 tag 上手动运行发布工作流（`release-macos.yml` 只有 `workflow_dispatch`；选 tag 运行才会做 `--tag` 核对并发布 GitHub Release，选分支只构建并上传构建产物）。
 
-**同一个版本号会对应不同的构建。** main 上每个提交都叫最近一次发布的版本；安装器遇到版本相同、内容不同时会原子刷新（`docs/installation.md`「安装边界」），每次安装的 `release.json` 记下 `content_digest`（`apps/local-host/src/installer/home-release.ts`）。所以不是从 tag 构建的安装，只说「某提交的构建」，在记录里写提交与 `content_digest`，不说成某个版本。
+**同一个版本号会对应不同的构建。** main 上每个提交都叫最近一次发布的版本；安装器遇到版本相同、内容不同时会原子刷新（`docs/installation.md`「安装边界」），每次安装的 `release.json` 记下 `content_digest`（`horizontal/installer/src/home-release.ts`）。所以不是从 tag 构建的安装，只说「某提交的构建」，在记录里写提交与 `content_digest`，不说成某个版本。
 
 ## 4. 每次发布的材料
 

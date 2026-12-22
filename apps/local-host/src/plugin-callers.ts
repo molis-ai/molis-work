@@ -1,4 +1,4 @@
-import { type ActionCallContext, type ActionMetadata, actionReachesAudience, type ActionReference, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionMetadata, actionReachesAudience, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { capability, type EffectClass, type PermissionRevokedEvent, type PermissionScope, permissionScopeKey, type PermissionScopeKey, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -6,7 +6,6 @@ import { pluginErrors, type PluginInstanceRecord, type PluginManifest, type Plug
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { PLUGIN_CONTEXT_ITEM_IDS, pluginContextPermission } from "@molis-ai/molis-work-contracts/platform/plugin-context";
-import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestion, AgentQuestionProblem, InteractionRequestResult } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";
 import { hostErrors, hostLog, readText } from "@molis-ai/molis-work-host-base";
@@ -278,12 +277,6 @@ export function withPluginInteraction(body: unknown): unknown {
   // The questions refused, when the plugin sends them back, let each line name the limit it crossed.
   const asked = Array.isArray(details.questions) && details.questions.every(isQuestion) ? details.questions : [];
   return { ...body, details: { ...details, errors: questionErrors(details.problems, readText, asked) } };
-}
-
-/** In-process plugins can reuse their request while the action client is still looking up the provider. */
-export function snapshotDraftInput<T>(reference: ActionReference, input: T): T {
-  if (reference.capability_id !== agentHostCapabilities.draftText.capability_id || !isRecord(input)) return input;
-  return { ...input, ...(isRecord(input.output) && { output: structuredClone(input.output) }) };
 }
 
 // The SDK supports primitive enum members. JSON Schema also permits arrays and objects, compared by value.

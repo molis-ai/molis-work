@@ -3,12 +3,11 @@ import assert from "node:assert/strict";
 import { randomBytes, createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, stat, mkdir, writeFile } from "node:fs/promises";
 import http, { type IncomingHttpHeaders, type Server } from "node:http";
-import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
-import { accountSessionForHost, createMolisWorkLocalHost, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller, accountSessionForHost, createMolisWorkLocalHost, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
 import type { AccountView, SessionView, UserView } from "@molis-ai/molis-work-contracts/services/account";
 import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
 import m_account_billing_assert from 'node:assert/strict';
@@ -21,8 +20,9 @@ import { mkdtemp as m_installation_confirmation_mkdtemp, rm as m_installation_co
 import { tmpdir as m_installation_confirmation_tmpdir } from "node:os";
 import { join as m_installation_confirmation_join } from "node:path";
 import m_installation_confirmation_test from "node:test";
-import { handleLocalRuntimeSettingsHttp, MolisWorkWebServiceManager, RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
+import { handleLocalRuntimeSettingsHttp } from "@molis-ai/molis-work-app-local-host";
 import { accountRefreshFixture, fakeCore } from "./fixtures/account-refresh.js";
+import { reserveLoopbackPort } from "../scripts/account-test-port.mjs";
 
 interface Reply { status: number; headers: IncomingHttpHeaders; body: Record<string, unknown>; text: string }
 function request(origin: string, path: string, headers: Record<string, string> = {}, body?: string, method = "GET"): Promise<Reply> {
@@ -40,13 +40,6 @@ function request(origin: string, path: string, headers: Record<string, string> =
     outgoing.on("error", reject);
     outgoing.end(body);
   });
-}
-async function freePort(): Promise<number> {
-  const socket = net.createServer();
-  await new Promise<void>((resolve, reject) => { socket.once("error", reject); socket.listen(0, "127.0.0.1", resolve); });
-  const address = socket.address(); assert.ok(address && typeof address === "object");
-  await new Promise<void>((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
-  return address.port;
 }
 const closeWeb = (server: Server) => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 function deferred<T>() {
@@ -102,7 +95,8 @@ function assertAuthenticated(reply: Reply, account: Identity) {
 
 async function fixture(t: TestContext, configure: (origin: string) => WebServerOptions["account"] = () => ({ environment: undefined }),
   assertAccountCurrent?: WebServerOptions["assertAccountCurrent"], isNativeAccountRequest?: WebServerOptions["isNativeAccountRequest"]) {
-  const home = await mkdtemp(join(tmpdir(), "account-host-")), port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const home = await mkdtemp(join(tmpdir(), "account-host-")), reserved = await reserveLoopbackPort(), { origin } = reserved;
+  t.after(reserved.release);
   let host = createMolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const control = randomBytes(32).toString("hex"), account = configure(origin);
   // Exercise the production HTTP core for an already selected synthetic Home.
@@ -117,7 +111,7 @@ async function fixture(t: TestContext, configure: (origin: string) => WebServerO
   const open = async () => {
     const server = factory({ homeDirectory: home, localHost: host, controlToken: control, account, assertAccountCurrent, isNativeAccountRequest });
     servers.push(server);
-    await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", resolve); });
+    await reserved.listen(server);
     return server;
   };
   const server = await open();
@@ -698,8 +692,8 @@ for (const kind of ["runtime", "service"] as const) {
   m_installation_confirmation_test(`ASR ${kind} confirmation delayed before routing cannot borrow a later A login`, async t => {
     const area = await m_installation_confirmation_mkdtemp(m_installation_confirmation_join(m_installation_confirmation_tmpdir(), "installation-call-authority-"));
     const installation = m_installation_confirmation_join(area, "installation"), userHome = m_installation_confirmation_join(area, "user");
-    const runtime = new RuntimeIntegrationService({ homeDirectory: installation, userHomeDirectory: userHome, pathEnvironment: "" });
-    const service = new MolisWorkWebServiceManager({ homeDirectory: installation, userHomeDirectory: userHome, platform: "linux" });
+    const runtime = hostInstaller.runtimeIntegrations({ homeDirectory: installation, userHomeDirectory: userHome, pathEnvironment: "" });
+    const service = hostInstaller.webService({ homeDirectory: installation, userHomeDirectory: userHome, platform: "linux" });
     const plan = kind === "runtime" ? await runtime.prepare("codex", "connect") : await service.prepare("stop");
     const path = kind === "runtime" ? "/api/settings/runtimes/codex/confirm" : "/api/settings/web-service/confirm";
     const input = { plan_id: plan.plan_id, decision: "declined" as const };

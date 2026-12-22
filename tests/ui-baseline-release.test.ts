@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { installMolisWorkHome } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
 
 // FSS-59: a real release, from this checkout into a temporary Home, read by a process with nothing but that release. Before the fix both routes answered 404: Local
 // Host looked for `../../../packages/design-system/fonts/…`, and a release has no `packages/` (the system fonts come first, so nobody saw it).
@@ -51,7 +51,7 @@ const TEXT_PROBE = `
 test("FSS-59 in a clean release the baseline files are readable and both offline fonts answer 200", { timeout: 300_000 }, async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "molis-baseline-release-"));
   try {
-    const { release_directory: release } = await installMolisWorkHome({ homeDirectory: path.join(directory, ".molis-work"), sourceDirectory: ROOT, version: "0.1.0-ui-baseline-test" });
+    const { release_directory: release } = await hostInstaller.installHome({ homeDirectory: path.join(directory, ".molis-work"), sourceDirectory: ROOT, version: "0.1.0-ui-baseline-test" });
     for (const file of ["registry.json", "ui-spec.json", "skins/pure-studio.json", "fonts/system-sans.json"]) {
       assert.ok((await stat(path.join(release, DESIGN_SYSTEM, "resources", file))).isFile(), file);
     }

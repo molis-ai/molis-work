@@ -1,15 +1,19 @@
 import { strToU8, zipSync, type Zippable } from "fflate";
-import type { PptRecord } from "./contract.js";
+import type { PptFixedDeck, PptFixedSlide, PptPictureType } from "./contract.js";
+import { chartWords } from "./words.js";
+import { CANVAS, chartColors, chartMarks, chartSentence, slideBoxes, type Box, type ChartMark, type ChartWords } from "./visuals.js";
 import { activeUiIntlLocale, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * A real PowerPoint file (Office Open XML) from a saved deck: one 16:9 slide per page with its title, bullets and
- * speaker notes, in the deck's colours. It opens in PowerPoint, Keynote, WPS and LibreOffice; nothing leaves this
- * computer. Only what the deck holds is written: no images, charts or master editing (specs/archive/work-placement §9).
+ * speaker notes, in the deck's colours, and its picture and chart where the preview shows them. It opens in PowerPoint, Keynote, WPS and
+ * LibreOffice; nothing leaves this computer. A chart is drawn with shapes from the figures the deck holds, so it looks the same everywhere
+ * and never changes; where the figures came from is not written.
  */
 export const PPTX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
-type Deck = Pick<PptRecord, "title" | "description" | "color_primary" | "color_background" | "color_text" | "slides" | "updated_at">;
+/** A slide may still name itself; the file does not write that. */
+type Deck = Omit<PptFixedDeck, "slides"> & { readonly slides: readonly (PptFixedSlide & { readonly id?: string; readonly order?: number })[]; readonly updated_at: string };
 
 const NS = {
   a: "http://schemas.openxmlformats.org/drawingml/2006/main",
@@ -19,7 +23,7 @@ const NS = {
   ct: "http://schemas.openxmlformats.org/package/2006/content-types",
 };
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
-const W = 12192000, H = 6858000;
+const W = 12192000, H = 6858000, PIXEL = W / CANVAS.width;
 
 // eslint-disable-next-line no-control-regex
 const clean = (value: string): string => value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/gu, "");
@@ -44,9 +48,40 @@ function rels(entries: readonly { id: string; type: string; target: string }[]):
 const run = (text: string, size: number, color: string, bold = false) =>
   `<a:r><a:rPr${lang()} sz="${size}"${bold ? ' b="1"' : ""} dirty="0"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/></a:rPr><a:t>${esc(text)}</a:t></a:r>`;
 
-function slideXml(deck: Deck, index: number): string {
+const EXTENSIONS: Readonly<Record<PptPictureType, string>> = { "image/png": "png", "image/jpeg": "jpeg", "image/gif": "gif" };
+/** A place on the slide. A group also says the space its shapes are placed in, which is the slide itself. */
+function frame({ x, y, width, height }: Box, group = false): string {
+  const at = `x="${Math.round(x * PIXEL)}" y="${Math.round(y * PIXEL)}"`, size = `cx="${Math.round(width * PIXEL)}" cy="${Math.round(height * PIXEL)}"`;
+  return `<a:xfrm><a:off ${at}/><a:ext ${size}/>${group ? `<a:chOff ${at}/><a:chExt ${size}/>` : ""}</a:xfrm>`;
+}
+
+function pictureXml(image: NonNullable<PptFixedSlide["image"]>, box: Box): string {
+  return `<p:pic><p:nvPicPr><p:cNvPr id="5" name="Picture" descr="${esc(image.alt)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`
+    + `<p:blipFill><a:blip r:embed="rId3"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${frame(box)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
+}
+
+const ALIGN = { start: "l", middle: "ctr", end: "r" } as const;
+
+/** One bar or line of text of a chart, as a shape of its own. */
+function markXml(mark: ChartMark, at: Box, id: number, colors: ReturnType<typeof chartColors>): string {
+  const box = { ...mark, x: at.x + mark.x, y: at.y + mark.y }, color = colors[mark.tone].slice(1).toUpperCase();
+  const shape = (name: string, properties: string, fill: string, body: string) => `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name} ${id}"/><p:cNvSpPr${properties}/><p:nvPr/></p:nvSpPr>`
+    + `<p:spPr>${frame(box)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${fill}</p:spPr><p:txBody>${body}</p:txBody></p:sp>`;
+  if (mark.kind === "bar") return shape("Bar", "", `<a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:ln><a:noFill/></a:ln>`, `<a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr${lang()}/></a:p>`);
+  return shape("Text", ' txBox="1"', "<a:noFill/>", `<a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p><a:pPr algn="${ALIGN[mark.align]}"/>${run(mark.text, mark.size * 100, color, mark.bold)}</a:p>`);
+}
+
+function chartXml(deck: Deck, chart: NonNullable<PptFixedSlide["chart"]>, box: Box, words: ChartWords): string {
+  const colors = chartColors(deck);
+  return `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="6" name="Chart" descr="${esc(chartSentence(chart, words))}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>`
+    + `<p:grpSpPr>${frame(box, true)}</p:grpSpPr>`
+    + chartMarks(chart, box, words).map((mark, index) => markXml(mark, box, 10 + index, colors)).join("") + "</p:grpSp>";
+}
+
+function slideXml(deck: Deck, index: number, named: () => ChartWords): string {
   const slide = deck.slides[index]!;
-  const { primary, background, text } = palette(deck);
+  const { primary, background, text } = palette(deck), words = slide.bullets.length > 0 || index === 0 && Boolean(deck.description);
+  const boxes = slideBoxes(slide, words), seen = Boolean(boxes.image || boxes.chart);
   const title = slide.title || (index === 0 ? deck.title : "");
   const bullets = slide.bullets.length ? slide.bullets.map(bullet => `<a:p><a:pPr marL="342900" indent="-342900"><a:buFont typeface="Arial"/><a:buChar char="•"/></a:pPr>${run(bullet, 2400, text)}</a:p>`).join("")
     : index === 0 && deck.description ? `<a:p><a:pPr marL="0" indent="0"><a:buNone/></a:pPr>${run(deck.description, 2400, text)}</a:p>` : `<a:p><a:endParaRPr${lang()} sz="2400"/></a:p>`;
@@ -56,8 +91,9 @@ function slideXml(deck: Deck, index: number): string {
     + `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Accent"/><p:cNvSpPr/><p:nvPr userDrawn="1"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${Math.round(W * 0.006)}" cy="${H}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="${primary}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr${lang()}/></a:p></p:txBody></p:sp>`
     + `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Title ${index + 1}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="838200" y="457200"/><a:ext cx="10515600" cy="1143000"/></a:xfrm></p:spPr>`
     + `<p:txBody><a:bodyPr anchor="b"><a:normAutofit/></a:bodyPr><a:lstStyle/><a:p>${title ? run(title, 4000, text, true) : `<a:endParaRPr${lang()} sz="4000"/>`}</a:p></p:txBody></p:sp>`
-    + `<p:sp><p:nvSpPr><p:cNvPr id="4" name="Content ${index + 1}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="838200" y="1828800"/><a:ext cx="10515600" cy="4351338"/></a:xfrm></p:spPr>`
-    + `<p:txBody><a:bodyPr><a:normAutofit/></a:bodyPr><a:lstStyle/>${bullets}</p:txBody></p:sp>`
+    + (seen && !words ? "" : `<p:sp><p:nvSpPr><p:cNvPr id="4" name="Content ${index + 1}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr>`
+      + `<p:spPr>${seen ? frame(boxes.words) : '<a:xfrm><a:off x="838200" y="1828800"/><a:ext cx="10515600" cy="4351338"/></a:xfrm>'}</p:spPr><p:txBody><a:bodyPr><a:normAutofit/></a:bodyPr><a:lstStyle/>${bullets}</p:txBody></p:sp>`)
+    + (slide.image && boxes.image ? pictureXml(slide.image, boxes.image) : "") + (slide.chart && boxes.chart ? chartXml(deck, slide.chart, boxes.chart, named()) : "")
     + `</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
 }
 
@@ -108,8 +144,8 @@ function notesMaster(): string {
     + `<p:notesStyle>${level(1200, false)}</p:notesStyle></p:notesMaster>`;
 }
 
-/** The complete .pptx package bytes. Deterministic for the same saved deck. */
-export function buildPptx(deck: Deck): Uint8Array {
+/** The complete .pptx package bytes. Deterministic for the same saved deck in the same language. */
+export function buildPptx(deck: Deck, words?: ChartWords): Uint8Array {
   const count = deck.slides.length;
   const { primary, background, text } = palette(deck);
   const slides = Array.from({ length: count }, (_, index) => index + 1);
@@ -117,6 +153,7 @@ export function buildPptx(deck: Deck): Uint8Array {
   const modified = esc(parsedModified);
   const files: Record<string, string> = {
     "[Content_Types].xml": XML + `<Types xmlns="${NS.ct}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>`
+      + [...new Set(deck.slides.flatMap(({ image }) => image ? [image.media_type] : []))].map(type => `<Default Extension="${EXTENSIONS[type]}" ContentType="${type}"/>`).join("")
       + `<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>`
       + `<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>`
       + `<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>`
@@ -161,15 +198,22 @@ export function buildPptx(deck: Deck): Uint8Array {
     "ppt/theme/theme1.xml": theme("Molis", primary, text, background),
     "ppt/theme/theme2.xml": theme("Molis Notes", primary, "000000", "FFFFFF"),
   };
+  const media: Record<string, Uint8Array> = {};
   for (const n of slides) {
-    files[`ppt/slides/slide${n}.xml`] = slideXml(deck, n - 1);
-    files[`ppt/slides/_rels/slide${n}.xml.rels`] = rels([{ id: "rId1", type: "slideLayout", target: "../slideLayouts/slideLayout1.xml" }, { id: "rId2", type: "notesSlide", target: `../notesSlides/notesSlide${n}.xml` }]);
+    const { image } = deck.slides[n - 1]!, picture = image && `image${n}.${EXTENSIONS[image.media_type]}`;
+    if (image) media[`ppt/media/${picture}`] = Buffer.from(image.data, "base64");
+    files[`ppt/slides/slide${n}.xml`] = slideXml(deck, n - 1, () => words ?? chartWords());
+    files[`ppt/slides/_rels/slide${n}.xml.rels`] = rels([{ id: "rId1", type: "slideLayout", target: "../slideLayouts/slideLayout1.xml" }, { id: "rId2", type: "notesSlide", target: `../notesSlides/notesSlide${n}.xml` },
+      ...(picture ? [{ id: "rId3", type: "image", target: `../media/${picture}` }] : [])]);
     files[`ppt/notesSlides/notesSlide${n}.xml`] = notesXml(deck, n - 1);
     files[`ppt/notesSlides/_rels/notesSlide${n}.xml.rels`] = rels([{ id: "rId1", type: "notesMaster", target: "../notesMasters/notesMaster1.xml" }, { id: "rId2", type: "slide", target: `../slides/slide${n}.xml` }]);
   }
   // [Content_Types].xml first, as Office expects; a fixed timestamp keeps the bytes stable for the same deck.
   const zippable: Zippable = {};
-  for (const [name, body] of Object.entries(files)) zippable[name] = [strToU8(body), { mtime: new Date("2026-01-01T00:00:00Z") }];
+  const mtime = new Date("2026-01-01T00:00:00Z");
+  for (const [name, body] of Object.entries(files)) zippable[name] = [strToU8(body), { mtime }];
+  // Pictures are packed already.
+  for (const [name, bytes] of Object.entries(media)) zippable[name] = [bytes, { mtime, level: 0 }];
   return zipSync(zippable);
 }
 

@@ -2,7 +2,7 @@ import type { SpaceSyncPolicy, SyncQuotaStatus } from '@molis-ai/molis-work-cont
 import { ActionError, platformErrorKind } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SyncBlobReference, SyncContentCodec, SyncEvent, SyncLocalProtection, SyncMutation, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { MAX_TIMER_MS } from '@molis-ai/molis-work-contracts/platform/timer';
-import { rollbackPreservingError } from '@molis-ai/molis-work-storage';
+import { homeTransaction } from '@molis-ai/molis-work-storage';
 import { createSyncBodySerialization, syncFailureCode, type SqliteReplica } from '@molis-ai/molis-work-sync-journal';
 import { blobReference, blobTransfer, decodeContent, type BlobChannel } from './blob-transfer.js';
 import { pinSyncProtection, withSyncDatabase } from './database.js';
@@ -94,8 +94,7 @@ export function syncItemFailures(home: string, authorize: () => void, protection
     save(namespace: string, key: string, direction: 'upload' | 'download', error: unknown, event?: SyncEvent, automatic = false) {
       pin(namespace);
       db(c => {
-        c.exec('BEGIN IMMEDIATE');
-        try {
+        homeTransaction(c, () => {
           const reason = protection ? 'sync.asset_unavailable' : syncFailureCode(error, 'sync.asset_invalid');
           const revision = event?.revision ?? 0;
           const delaysRetry = automatic && !(error instanceof ActionError && (error.details?.sync_resume === true || error.details?.sync_waiting === true));
@@ -105,19 +104,16 @@ export function syncItemFailures(home: string, authorize: () => void, protection
           c.prepare('INSERT INTO sync_failures(namespace,key,direction,event,reason,revision,automatic,attempts,next_retry_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(namespace,key,direction) DO UPDATE SET event=excluded.event,reason=excluded.reason,revision=excluded.revision,automatic=excluded.automatic,attempts=excluded.attempts,next_retry_at=excluded.next_retry_at WHERE excluded.revision>=sync_failures.revision').run(namespace, key, direction, event ? serialization.write(event, binding(namespace, key), 'deferred_event') : null, reason, revision, automatic ? 1 : 0, attempts, next);
           if (event) advance(c, namespace, event.revision);
           authorize();
-          c.exec('COMMIT');
-        } catch (err) { rollbackPreservingError(err, () => c.exec('ROLLBACK')); throw err; }
+        }, 'Sync');
       });
     },
     acknowledge(namespace: string, event: SyncEvent) {
       db(c => {
-        c.exec('BEGIN IMMEDIATE');
-        try {
+        homeTransaction(c, () => {
           advance(c, namespace, event.revision);
           c.prepare('DELETE FROM sync_failures WHERE namespace=? AND key=? AND revision<=?').run(namespace, event.key, event.revision);
           authorize();
-          c.exec('COMMIT');
-        } catch (err) { rollbackPreservingError(err, () => c.exec('ROLLBACK')); throw err; }
+        }, 'Sync');
       });
     },
     event: (namespace: string, key: string) => {

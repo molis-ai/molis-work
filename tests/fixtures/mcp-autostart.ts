@@ -6,13 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TestContext } from "node:test";
-import { changeMcpClientCredential, installMolisWorkHome } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, hostInstaller } from "@molis-ai/molis-work-app-local-host";
 import { isolatedMcpResident, waitUntil } from "./isolated-mcp-resident.js";
 import { installedAccountAuth } from "./installed-account.js";
 
 export { waitUntil } from "./isolated-mcp-resident.js";
 
-export async function installedMcpHome(t: TestContext, install = installMolisWorkHome) {
+export async function installedMcpHome(t: TestContext, install = hostInstaller.installHome) {
   const root = await mkdtemp(join(tmpdir(), "mcp-autostart-")), home = join(root, "home");
   const clients = new Set<ReturnType<typeof rawMcp>>();
   let cleanupHost = async () => {}, cleanupCandidates = async () => {};

@@ -5,7 +5,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { materialOwner } from "../apps/local-host/dist/connectors/action-account.js";
-import { readConversationAttachment } from "../apps/local-host/dist/material-attachments.js";
+import { readConversationAttachment } from "@molis-ai/molis-work-service-materials";
 import { completeApiOAuth, startApiOAuth } from "../apps/local-host/dist/connectors/oauth.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome } from "./fixtures/test-home.js";

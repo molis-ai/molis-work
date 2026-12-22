@@ -13,7 +13,7 @@ import { PLUGIN_VCS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/p
 import { CODING_GOAL_CONTEXT_TYPE, CODING_PLAN_TYPE, CODING_CHANGESET_TYPE, CODING_DIAGRAM_TYPE, CODING_REPORT_TYPE, CODING_ARTIFACT_SCHEMA_VERSIONS } from "./artifacts.js";
 import { CODING_RUN_UPDATED_EVENT, CODING_FILE_CHANGED_EVENT, CODING_PREFERENCE_EVENT, CODING_WORKSPACE_INVALIDATED_EVENT, codingSync } from "./events.js";
 import { codingAgentManifest, type CodingRoleId } from "./roles.js";
-import { CODING_ACTIONS, codingOnboardingTake, codingCreateSessionAction } from "./route-actions.js";
+import { CODING_ACTIONS, codingOnboardingTake, codingCreateSessionAction, codingWriteDraft } from "./route-actions.js";
 import { codingExecutorActions } from "./executor-actions.js";
 import { codingArtifactPreview } from "./report.js";
 import { codingBackgroundTasks, CODING_DATABASE, toDirectoryEntries, type CodingSessionStore } from "./store.js";
@@ -187,7 +187,7 @@ export const codingManifest: PluginManifest = {
     { permission: "workspace:read", reason: "读取已关联项目目录里的目录与文本，用于任务中 @ 提到的文件与目录", reason_text: { key: "coding.permission.workspace-read.reason" } },
     { permission: "materials:read", reason: "把你贴进来的图片存成这次对话的附件，随本轮发给模型", reason_text: { key: "coding.permission.materials-read.reason" } },
     { permission: "model:read", reason: "读取全局模型设置里可用的模型，供每一轮选用；不发起模型请求", reason_text: { key: "coding.permission.model-read.reason" } },
-    // The round's model call is the Agent runtime's; `model:invoke` covers only Coding's three drafts (`agent.draft-text`): the
+    // The round's model call is the Agent runtime's; `model:invoke` covers only Coding's three drafts (`coding.drafts.write`): the
     // commit message, the digest of earlier rounds and the title of an untitled session. Turned off, only those three stop (PG-035).
     { permission: "model:invoke", reason: "可选：起草提交说明与历史摘要，并给未命名的会话起标题", reason_text: { key: "coding.permission.model-invoke.reason" } },
   ],
@@ -243,7 +243,7 @@ export const codingManifest: PluginManifest = {
   // Redeemed by this Runtime instance and bound to the person who owns the sessions; their routes forward to them.
   presentation: codingPresentation,
   // 可承接上手材料 (batch12-design §7): onboarding hands Coding the person's code folder through this action, never by name.
-  actions: [{ ...memoryLearningActions.run, action: { ...memoryLearningActions.run.action, owner_only: true } }, ...CODING_ACTIONS, ...codingPresentationActions, ...Object.values(codingExecutorActions), codingOnboardingTake, codingArtifactPreview, codingResultDocument, codingBackgroundTasks, codingWorkEventsAction],
+  actions: [{ ...memoryLearningActions.run, action: { ...memoryLearningActions.run.action, owner_only: true } }, ...CODING_ACTIONS, ...codingPresentationActions, ...Object.values(codingExecutorActions), codingOnboardingTake, codingWriteDraft, codingArtifactPreview, codingResultDocument, codingBackgroundTasks, codingWorkEventsAction],
   routes: [
     { route_id: "coding.read-subtask-conversation", method: "GET", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/conversation" },
     { route_id: "coding.wait-subtask-conversation", method: "GET", path: "/sessions/:sessionId/runs/:runId/subagents/:childId/conversation/live" },

@@ -58,7 +58,11 @@ export function pagePresentation(scope: FrameScope, frame: HTMLIFrameElement, ro
       detail.page_id = pageId;
       window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail }));
     } else if (message.name === "placement-result") window.dispatchEvent(new CustomEvent("molis:placement-result", { detail }));
-    else if (message.name === "placement-request" && gesture()) window.dispatchEvent(new CustomEvent("molis:placement-request", { detail }));
+    else if (message.name === "placement-request" && gesture()) {
+      // Whose page asked is the port's to say, never the page's.
+      detail.plugin_id = pack.plugin_id;
+      window.dispatchEvent(new CustomEvent("molis:placement-request", { detail }));
+    }
     else if (message.name === "acceptance-review-requested" && gesture()) {
       const subject = detail.subject as { provider_id?: unknown; subject?: { kind?: unknown; id?: unknown } } | undefined;
       if (subject && subject.provider_id === pack.plugin_id && typeof subject.subject?.kind === "string" && typeof subject.subject?.id === "string") {

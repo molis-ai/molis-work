@@ -4,12 +4,10 @@ import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type {
   PluginVcsDirectory, PluginVcsFile, PluginVcsReviewedFile, PluginVcsRunResult, PluginVcsScratch, PluginVcsScratchIndex,
 } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { platformClient } from "@molis-ai/molis-work-plugin-runtime";
-import { activePermissionService } from "./permission-host.js";
 import {
   DERIVED_NAME, VCS_GIT_PREFIX, VCS_LIMITS, type VcsPlan, checkIndexInfo, planVcsRun, validRemoteName, validRepoPath, validScratchName, vcsErrors,
 } from "./plugin-vcs-arguments.js";
@@ -22,6 +20,7 @@ import {
   exactKeys, gitIndexEntries, gitObjectFormat, gitPinnedRemote, gitRemotes, isVettingCurrent, plain, probeGit, recheckVcsPlace,
   resolveVcsPlace, reusableVetting, topLevelOnlyVetting, vcsEnvironment, vetPlace, withVettingEffect,
 } from "./plugin-vcs-process.js";
+import { credentialPathForbidden } from "./workspace-path-permission.js";
 
 /** The presets the plugin may name; it never writes configuration itself. */
 function presetsOf(value: unknown): { hooks: boolean; filters: boolean; pinned: string | undefined } {
@@ -306,29 +305,7 @@ export async function readVcsFile(core: VcsRuntimeCore, call: VcsCall, input: un
   const file = input.path;
   if (typeof file !== "string" || !validRepoPath(file)) throw vcsErrors.path_invalid("Invalid repository-relative path", { key: "workbench.plugin-vcs.error.repository-path" });
   if (isCredentialPlaceFile(place, file)) {
-    throw new ActionError("actions.forbidden", "Credential file cannot be read", {
-      kind: "forbidden",
-      text_key: "workbench.agent-host.error.folder-unauthorized",
-      details: { floor: "C-03" },
-    });
-  }
-  const permissions = core.options.home ? activePermissionService(core.options.home) : undefined;
-  if (permissions && place.workspace_id && call.project_id) {
-    const decision = permissions.check({
-      scope: { kind: "partition", partitionId: call.project_id },
-      subject: { kind: "plugin", pluginUuid: core.options.plugin_id },
-      caller: { principal: { kind: "plugin", plugin_uuid: core.options.plugin_id }, project_id: call.project_id },
-      capability: capability.dirRead(place.workspace_id),
-      effect: "read",
-      resourcePath: path.join(place.root, file),
-    });
-    if (decision.verdict === "deny" && decision.floorId === "C-03") {
-      throw new ActionError("actions.forbidden", "Credential file cannot be read", {
-        kind: "forbidden",
-        text_key: "workbench.agent-host.error.folder-unauthorized",
-        details: { floor: "C-03" },
-      });
-    }
+    throw credentialPathForbidden("workbench.agent-host.error.folder-unauthorized");
   }
   await core.gate(call);
   return Object.freeze(await readPlaceFile(place.root, file, maxBytes));

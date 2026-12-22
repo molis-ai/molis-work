@@ -12,7 +12,7 @@ import { type PluginRouteRouter, type PluginSupervisorState, routeRefusal } from
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { recordedCallIdField } from "./native-plugin-http.js";
 import { restoredPlatformRefusal } from "./extension-host/extension-host.js";
-import { offeredOriginalFile } from "./material-origins.js";
+import { offeredOriginalFile } from "./material-entry.js";
 import { commandFromPluginPage, offerRoutedMaterialLink, offerRoutedNamedSkills, offerRoutedOriginalFile, offerRoutedOriginalInput } from "./plugin-actions-client.js";
 import { withPluginInteraction } from "./plugin-callers.js";
 import type { PluginPageAuthority } from "./plugin-page-authority.js";

@@ -28,7 +28,8 @@ export function createFormPlugin(): PluginDefinition {
       ...createPartitionStores(database, db => new FormStore(db, partition), { label: "form" }),
     };
     const model = context.services?.model;
-    const ports: FormActionPorts = { ...stores, fixed,
+    const directory = context.services?.actions?.directory;
+    const ports: FormActionPorts = { ...stores, fixed, ...(directory ? { directory } : {}),
       modelAvailability: () => modelAvailabilityOf(model, "No text model for drafting questions"),
       ...(model ? { complete: async (prompt, { beforeDispatch, ...request }) => {
         await beforeDispatch();
@@ -59,6 +60,10 @@ function formRoutes(context: PluginStartContext) {
     route(formActions.close, "form.close", identified),
     route(formActions.importAnswers, "form.answers.import", identified),
     route(formActions.csv, "form.csv", request => ({ ...id(request), dataset: request.query.dataset === "true" })),
+    route(formActions.table, "form.table", id),
+    route(formActions.linkTable, "form.table.link", identified),
+    route(formActions.makeTable, "form.table.new", identified),
+    route(formActions.fillTable, "form.table.fill", identified),
     route(formActions.fillPage, "form.fillpage", id),
   ];
 }

@@ -223,7 +223,7 @@ export function searchRevisionOf(parts: readonly string[]): string {
 // ── workflow-content.ts ──
 
 /** Content handoffs are one explicit workflow protocol, not a claim that every action returns text. */
-export type WorkflowContentRole = "list" | "read" | "receive" | "create";
+export type WorkflowContentRole = "list" | "read" | "receive" | "create" | "append" | "summary" | "pictures";
 export interface WorkflowContentStation {
   readonly id: string;
   readonly title: string;
@@ -253,10 +253,10 @@ export type WorkflowStartPosition = Pick<WorkflowStartItem, "at" | "item_id">;
 /** The version each role of the protocol is at now; a station declares every role at this version (the platform refuses another).
  * Until the first external install (contract phase one, `docs/system/CONTRACT-CHANGES.md` §3) a role changes shape at its current number;
  * after it, only by raising its own number here, so a saved reference to an older one stays pinned and reports why. */
-export const WORKFLOW_CONTENT_VERSIONS = { list: 1, read: 1, receive: 1, create: 1 } as const;
+export const WORKFLOW_CONTENT_VERSIONS = { list: 1, read: 1, receive: 1, create: 1, append: 1, summary: 1, pictures: 1 } as const;
 
 /** The version each role's output format is at, maintained apart from the role's protocol number above. */
-export const WORKFLOW_CONTENT_OUTPUT_VERSIONS = { list: 1, read: 1, receive: 1, create: 1 } as const;
+export const WORKFLOW_CONTENT_OUTPUT_VERSIONS = { list: 1, read: 1, receive: 1, create: 1, append: 1, summary: 1, pictures: 1 } as const;
 
 export interface WorkflowReceiveInput extends WorkflowPayload {
   /** One delivery. A receiver makes one object for a request id and returns that same object when the id arrives again (a retry
@@ -264,6 +264,40 @@ export interface WorkflowReceiveInput extends WorkflowPayload {
    * read from the trusted call context (`caller.audience`), never from this input. 1 to 160 characters. */
   readonly request_id: string;
 }
+
+/** One column of the rows handed over: `key` says which one it is whatever it is called, `title` is its name now. */
+export interface WorkflowAppendColumn { readonly key: string; readonly title: string;
+  /** Filled in when the item has this column; without it, a column the item lacks is added. */
+  readonly optional?: boolean }
+/**
+ * Rows for an item the station already has. Each row says which thing it is (`key`): a row whose key the item holds is left out, so the same
+ * delivery may be sent again, and one missed while the station was away can be made up later. What the item holds stays as it is.
+ */
+export interface WorkflowAppendInput {
+  readonly item_id: string;
+  readonly columns: readonly WorkflowAppendColumn[];
+  /** Cells in the order of `columns`. */
+  readonly rows: readonly { readonly key: string; readonly cells: readonly string[] }[];
+}
+export interface WorkflowAppendResult extends WorkflowItemRef { readonly added: number; readonly skipped: number }
+
+/** Which table to add up, and by which of its columns (`key`) to group. Without `by` only the columns and the whole are answered. */
+export interface WorkflowSummaryInput extends PageRequest { readonly item_id: string; readonly by?: string }
+/** `numeric`: the column can be added up. */
+export interface WorkflowSummaryColumn { readonly key: string; readonly title: string; readonly numeric: boolean }
+/** What each numeric column adds up to, as an exact decimal; null when no cell of it holds a number. */
+export interface WorkflowSummaryFigures { readonly row_count: number; readonly sums: readonly { readonly key: string; readonly sum: string | null }[] }
+/** A table's own figures, worked out by its owner in code. Groups come in the order the table first says each value. */
+export interface WorkflowSummary extends WorkflowSummaryFigures {
+  readonly title: string;
+  readonly columns: readonly WorkflowSummaryColumn[];
+  readonly groups: Page<WorkflowSummaryFigures & { readonly value: string }> | null;
+}
+
+/** One picture an item holds itself: its words and its bytes as Base64. */
+export interface WorkflowPicture { readonly alt: string; readonly media_type: string; readonly data: string }
+/** `linked`: how many more the item only shows from a web address. They are not fetched. */
+export interface WorkflowPictures { readonly title: string; readonly pictures: readonly WorkflowPicture[]; readonly linked: number }
 
 const workflowText = { type: "string" } as const;
 const workflowNullableText = { type: ["string", "null"] } as const;
@@ -273,11 +307,21 @@ const startItem: ActionSchema = object({ item_id: { type: "string", minLength: 1
 const requestId = { type: "string", minLength: 1, maxLength: 160 } as const;
 const payloadProperties = { title: workflowText, body: workflowText, url: workflowNullableText, source: workflowNullableText, source_ref: ACTION_SUBJECT_SCHEMA } as const;
 const payload: ActionSchema = object(payloadProperties, ["title", "body"]);
+const figures = { row_count: { type: "integer", minimum: 0 }, sums: { type: "array", items: object({ key: { type: "string", minLength: 1 }, sum: workflowNullableText }) } } as const;
 export const WORKFLOW_CONTENT_SCHEMAS = {
   list: { input: inputSchemaFor<PageRequest>()(object(PAGE_REQUEST_PROPERTIES, [])), output: object({ items: { type: "array", items: startItem }, next_cursor: NEXT_CURSOR_SCHEMA }) },
   read: { input: inputSchemaFor<{ item_id: string }>()(object({ item_id: { type: "string", minLength: 1 } })), output: payload },
   receive: { input: inputSchemaFor<WorkflowReceiveInput>()(object({ ...payloadProperties, request_id: requestId }, ["title", "body", "request_id"])), output: item },
   create: { input: inputSchemaFor<WorkflowCreateInput>()(object({ title: workflowText, request_id: requestId }, ["title"])), output: item },
+  append: { input: inputSchemaFor<WorkflowAppendInput>()(object({ item_id: { type: "string", minLength: 1 },
+    columns: { type: "array", minItems: 1, items: object({ key: { type: "string", minLength: 1 }, title: workflowText, optional: { type: "boolean" } }, ["key", "title"]) },
+    rows: { type: "array", items: object({ key: { type: "string", minLength: 1, maxLength: 200 }, cells: { type: "array", items: workflowText } }) } })),
+  output: object({ subject: ACTION_SUBJECT_SCHEMA, title: workflowText, added: { type: "integer", minimum: 0 }, skipped: { type: "integer", minimum: 0 } }) as ActionSchema },
+  summary: { input: inputSchemaFor<WorkflowSummaryInput>()(object({ item_id: { type: "string", minLength: 1 }, by: { type: "string", minLength: 1 }, ...PAGE_REQUEST_PROPERTIES }, ["item_id"])),
+    output: object({ title: workflowText, columns: { type: "array", items: object({ key: { type: "string", minLength: 1 }, title: workflowText, numeric: { type: "boolean" } }) }, ...figures,
+      groups: { anyOf: [{ type: "null" }, object({ items: { type: "array", items: object({ value: workflowText, ...figures }) }, next_cursor: NEXT_CURSOR_SCHEMA })] } }) as ActionSchema },
+  pictures: { input: inputSchemaFor<{ item_id: string }>()(object({ item_id: { type: "string", minLength: 1 } })),
+    output: object({ title: workflowText, pictures: { type: "array", items: object({ alt: workflowText, media_type: workflowText, data: workflowText }) }, linked: { type: "integer", minimum: 0 } }) as ActionSchema },
 } as const;
 
 export interface WorkflowContentActions {
@@ -285,6 +329,9 @@ export interface WorkflowContentActions {
   readonly read: ActionDefinition<{ item_id: string }, WorkflowPayload>;
   readonly receive: ActionDefinition<WorkflowReceiveInput, WorkflowItemRef>;
   readonly create?: ActionDefinition<WorkflowCreateInput, WorkflowItemRef>;
+  readonly append?: ActionDefinition<WorkflowAppendInput, WorkflowAppendResult>;
+  readonly summary?: ActionDefinition<WorkflowSummaryInput, WorkflowSummary>;
+  readonly pictures?: ActionDefinition<{ item_id: string }, WorkflowPictures>;
 }
 /** A station that only starts a run (the 成果库: its versions are read, never written by a workflow). */
 export type WorkflowSourceContentActions = Omit<WorkflowContentActions, "receive">;
@@ -294,18 +341,28 @@ export type WorkflowSourceContentActions = Omit<WorkflowContentActions, "receive
  */
 export type WorkflowStationCreate = boolean | { readonly title: string; readonly title_text?: TextRef };
 interface WorkflowStationSpec { id: string; title: string; icon: string; create?: WorkflowStationCreate; subject_kind: string;
+  /** The station's items are tables: it takes rows for one it already has. */
+  append?: true;
+  /** The station's items are tables: it adds one up, whole or by one of its columns. */
+  summary?: true;
+  /** The station's items can hold pictures: it hands out the ones in an item. */
+  pictures?: true;
   read_permissions: readonly string[]; write_permissions: readonly string[];
   /** `concurrent` for a station whose receive waits for a model (the next-step judgment) after saving: it then runs beside the project's queue. */
   receive_scheduling?: "concurrent" }
 
-const ROLE_TITLE = { list: "List available content", read: "Read content", receive: "Receive content", create: "Create blank content" } as const;
+const ROLE_TITLE = { list: "List available content", read: "Read content", receive: "Receive content", create: "Create blank content", append: "Append rows", summary: "Add up a table", pictures: "Read the pictures in an item" } as const;
 const ROLE_SUMMARY = {
   list: "List all content this provider offers for workflow handoff.",
   read: "Read existing content for a workflow by its exact reference.",
   receive: "Write incoming workflow content at the receiving station.",
   create: "Create empty content for the workflow at this station.",
+  append: "Add rows to an item this station already has. Match columns by key or title, and add required columns it lacks. Skip a row whose key is already there.",
+  summary: "Count a table's rows and add up its number columns exactly, without a model. With by, a column key, also page through the same figures for each value of that column.",
+  pictures: "Read the pictures an item holds, as Base64 with their captions. Pictures shown from a web address are only counted.",
 } as const;
-const isQueryRole = (role: WorkflowContentRole) => role === "read" || role === "list";
+/** The roles that only read; every other one writes at its station. */
+export const isWorkflowQueryRole = (role: WorkflowContentRole): boolean => role === "read" || role === "list" || role === "summary" || role === "pictures";
 
 /** Input types follow their role; each output format has its own independently maintained version. */
 function roleTypes(role: WorkflowContentRole) {
@@ -331,13 +388,14 @@ function roleIntake(station: WorkflowStationSpec, role: WorkflowContentRole): Ac
 /** One role of one station, at the role's current version. Every station gets its roles from here, so a version moves for all of them at once. */
 function defineRole<I, O>(station: WorkflowStationSpec & { receive?: boolean }, role: WorkflowContentRole): ActionDefinition<I, O> {
   const intake = roleIntake(station, role);
-  const query = isQueryRole(role);
+  const query = isWorkflowQueryRole(role);
   return {
     capability_id: `${station.id}.content.${role}`, operation: query ? "query" : "command",
     action: { title: `${station.title} · ${ROLE_TITLE[role]}`, description: ROLE_SUMMARY[role],
       kind: query ? "query" : "operation", effect: query ? "read" : "local_write", scope: "project",
       ...(role === "receive" && station.receive_scheduling ? { scheduling: station.receive_scheduling } : {}),
-      audiences: ["user", "agent", "workflow", "mcp"], subject_kinds: [station.subject_kind],
+      // Picture bytes are for the plugin that places them: a model would only be handed long Base64.
+      audiences: role === "pictures" ? ["user", "workflow"] : ["user", "agent", "workflow", "mcp"], subject_kinds: [station.subject_kind],
       permissions: query ? station.read_permissions : station.write_permissions,
       input_schema: WORKFLOW_CONTENT_SCHEMAS[role].input, output_schema: WORKFLOW_CONTENT_SCHEMAS[role].output,
       ...roleTypes(role), workflow_content: roleStation(station, role), ...(intake ? { intake } : {}),
@@ -356,7 +414,10 @@ export function defineWorkflowContentActions(station: WorkflowStationSpec & { re
 export function defineWorkflowContentActions(station: WorkflowStationSpec & { receive?: boolean }): WorkflowContentActions | WorkflowSourceContentActions {
   return { list: defineRole(station, "list"), read: defineRole(station, "read"),
     ...(station.receive === false ? {} : { receive: defineRole<WorkflowReceiveInput, WorkflowItemRef>(station, "receive") }),
-    ...(station.create ? { create: defineRole<WorkflowCreateInput, WorkflowItemRef>(station, "create") } : {}) };
+    ...(station.create ? { create: defineRole<WorkflowCreateInput, WorkflowItemRef>(station, "create") } : {}),
+    ...(station.append ? { append: defineRole<WorkflowAppendInput, WorkflowAppendResult>(station, "append") } : {}),
+    ...(station.summary ? { summary: defineRole<WorkflowSummaryInput, WorkflowSummary>(station, "summary") } : {}),
+    ...(station.pictures ? { pictures: defineRole<{ item_id: string }, WorkflowPictures>(station, "pictures") } : {}) };
 }
 
 export interface WorkflowContentHandlers {
@@ -364,6 +425,9 @@ export interface WorkflowContentHandlers {
   read(input: { item_id: string }, caller: ActionExecutionContext): WorkflowPayload | Promise<WorkflowPayload>;
   receive?(input: WorkflowReceiveInput, caller: ActionExecutionContext): WorkflowItemRef | Promise<WorkflowItemRef>;
   create?(input: WorkflowCreateInput, caller: ActionExecutionContext): WorkflowItemRef | Promise<WorkflowItemRef>;
+  append?(input: WorkflowAppendInput, caller: ActionExecutionContext): WorkflowAppendResult | Promise<WorkflowAppendResult>;
+  summary?(input: WorkflowSummaryInput, caller: ActionExecutionContext): WorkflowSummary | Promise<WorkflowSummary>;
+  pictures?(input: { item_id: string }, caller: ActionExecutionContext): WorkflowPictures | Promise<WorkflowPictures>;
 }
 function bindRole<I, O>(definition: ActionDefinition<I, O>, handler: ((input: I, caller: ActionExecutionContext) => O | Promise<O>) | undefined): ActionHandlerBinding {
   if (!handler) throw new Error(`Missing workflow content handler for ${definition.capability_id}`);
@@ -372,5 +436,8 @@ function bindRole<I, O>(definition: ActionDefinition<I, O>, handler: ((input: I,
 export function bindWorkflowContentHandlers(definitions: WorkflowContentActions | WorkflowSourceContentActions, handlers: WorkflowContentHandlers): ActionHandlerBinding[] {
   const receive = "receive" in definitions ? definitions.receive : undefined;
   return [bindRole(definitions.list, handlers.list), bindRole(definitions.read, handlers.read),
-    ...(receive ? [bindRole(receive, handlers.receive)] : []), ...(definitions.create ? [bindRole(definitions.create, handlers.create)] : [])];
+    ...(receive ? [bindRole(receive, handlers.receive)] : []), ...(definitions.create ? [bindRole(definitions.create, handlers.create)] : []),
+    ...("append" in definitions && definitions.append ? [bindRole(definitions.append, handlers.append)] : []),
+    ...("summary" in definitions && definitions.summary ? [bindRole(definitions.summary, handlers.summary)] : []),
+    ...("pictures" in definitions && definitions.pictures ? [bindRole(definitions.pictures, handlers.pictures)] : [])];
 }

@@ -202,7 +202,7 @@ function refusedDeclaration(issue: RegExp) {
 }
 
 test("W4-6-01 receive has a flat input and a required request id; an old-shape receive is refused", () => {
-  assert.deepEqual(WORKFLOW_CONTENT_VERSIONS, { list: 1, read: 1, receive: 1, create: 1 });
+  assert.deepEqual(WORKFLOW_CONTENT_VERSIONS, { list: 1, read: 1, receive: 1, create: 1, append: 1, summary: 1, pictures: 1 });
   const stations = defineWorkflowContentActions({ id: "unknown-drafts", title: "未知草稿", icon: "note", create: true, subject_kind: "unknown_draft",
     read_permissions: ["drafts:read"], write_permissions: ["drafts:write"] });
   assert.equal(stations.receive.action.input_type, "molis.workflow.content.receive.input.v1");

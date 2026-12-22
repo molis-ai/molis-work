@@ -9,33 +9,30 @@ import { DatabaseSync } from "node:sqlite";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, installHostUiText, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent, AGENT_RUNTIME_CAPABILITIES, type AgentDraftTextRequest, type AgentDraftTextResult, type AgentRunView, type AgentRuntimeCapabilityMatrix, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, AGENT_RUNTIME_CAPABILITIES, type AgentRunView, type AgentRuntimeCapabilityMatrix, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { codingManifest, sessionTitleFor } from "@molis-ai/molis-work-plugin-coding";
 import { codingLibrary, codingSessions, noEffect } from "./fixtures/coding-sessions.js";
-import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { draftModel, type DraftReply } from "./fixtures/draft-model.js";
 
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
-const titleDraft = (title: string): AgentDraftTextResult => ({ value: { title }, text: "unused original text", truncated: false, usage: null });
+const titleDraft = (title: string): DraftReply => ({ value: { title } });
 const FIRST = "## 修复 `login` 重试\nnpm test 现在是失败的。请找出原因并修复，细节在下面……";
 
 /**
  * A project with one session, started by its round route the way the page, a queued round or a delegation's first round starts it.
  * The model answers the title draft with `reply`; `gate` holds that answer until the test releases it.
  */
-async function harness(title: string | null, reply: AgentDraftTextResult, gate: Promise<void> = Promise.resolve()) {
+async function harness(title: string | null, reply: DraftReply, gate: Promise<void> = Promise.resolve()) {
   const root = mkdtempSync(join(tmpdir(), "coding-session-title-")), dbPath = join(root, "board.db");
-  await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
+  const asked = Promise.withResolvers<void>(), cleanup: Array<() => unknown> = [];
+  const drafts = await draftModel({ after: fn => cleanup.push(fn) }, root, async () => { asked.resolve(); await gate; return reply; });
+  seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   const sessions = codingSessions(root, DEMO_PROJECT_ID);
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: title ?? "", untitled: title === null, runtime_id: "prologue", at: new Date().toISOString() });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", new Date().toISOString());
-  const runs: AgentRunView[] = [], drafts: AgentDraftTextRequest[] = [], asked = Promise.withResolvers<void>();
+  const runs: AgentRunView[] = [];
   const actions = pluginActions(store, DEMO_PROJECT_ID);
-  actions.registry.registerProvider({ provider: { provider_id: "agent-fixture", title: "Agent", kind: "system" }, definitions: [agent.draftText],
-    handlers: [{ ...agent.draftText, handle: async (_caller, input) => {
-      drafts.push(structuredClone(input as AgentDraftTextRequest)); asked.resolve(); await gate;
-      return reply;
-    } }] });
   const host = { store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
@@ -55,7 +52,7 @@ async function harness(title: string | null, reply: AgentDraftTextResult, gate: 
       throw new Error(`Unexpected capability ${definition.capability_id}`);
     } },
   };
-  const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host, [agent.draftText])).catch(error => { response.writeHead(500); response.end(String(error)); }); });
+  const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host)).catch(error => { response.writeHead(500); response.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const call = async (path: string, method: string, body?: unknown) => {
@@ -63,13 +60,13 @@ async function harness(title: string | null, reply: AgentDraftTextResult, gate: 
     return { status: result.status, body: await result.json() };
   };
   const send = (task: string) => call("/sessions/app/runs", "POST", { task, intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" });
-  const titled = () => drafts.filter(draft => draft.prompt === "coding.session-title");
+  const titled = () => drafts.filter(draft => draft.fields.includes("title"));
   /** Waits until the session's title is no longer `from`, or `ms` passes; returns what it is then. */
-  const titleAfter = async (from: string, ms = 5_000) => {
+  const titleAfter = async (from: string, ms = 20_000) => {
     for (const end = Date.now() + ms; Date.now() < end && sessions.get(DEMO_PROJECT_ID, "app").title === from;) await new Promise(resolve => setTimeout(resolve, 20));
     return sessions.get(DEMO_PROJECT_ID, "app").title;
   };
-  const close = async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); };
+  const close = async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); for (const done of cleanup.reverse()) await done(); rmSync(root, { recursive: true, force: true }); };
   return { sessions, call, send, titled, titleAfter, asked: asked.promise, close };
 }
 
@@ -89,6 +86,7 @@ test("a title explicitly matching the Chinese placeholder remains the person's o
   const h = await harness("新编码会话", titleDraft("unwanted"));
   try {
     assert.equal((await h.send(FIRST)).status, 200);
+    assert.equal(await h.titleAfter("新编码会话", 1_000), "新编码会话");
     assert.equal(h.sessions.get(DEMO_PROJECT_ID, "app").untitled, false);
     assert.equal(h.titled().length, 0);
   } finally { await h.close(); }
@@ -103,22 +101,20 @@ test("decision 91: once a round starts, Coding itself names an untitled session 
     assert.equal(await h.titleAfter(""), "修复登录重试导致的测试失败", "the title field of the model's answer, whole");
     assert.equal(h.sessions.get(DEMO_PROJECT_ID, "app").untitled, false);
     assert.equal(h.titled().length, 1);
-    const output = h.titled()[0]!.output;
-    assert.ok(typeof output === "object" && output.name);
-    assert.deepEqual(output.schema.required, ["title"]);
+    assert.deepEqual(h.titled()[0]!.fields, ["title"]);
     assert.equal(h.titled()[0]!.material, FIRST.trim(), "the person's request reaches the model whole: nothing cut, no Markdown stripped");
-    assert.deepEqual(h.titled()[0]!.model_selection, { provider_id: "p", model_id: "m" }, "named by the model the round runs on");
+    assert.equal(h.titled()[0]!.model, "m", "named by the model the round runs on");
   } finally { await h.close(); }
 });
 
 for (const truncated of [false, true]) test(`an invalid title keeps the reply in the round with truncated=${truncated} and leaves the session unnamed`, { timeout: 30_000 }, async () => {
   const text = truncated ? '{"title":"修复登录' : '模型的建议：\n{"title":"修复登录重试"}\n仅供参考。';
-  const h = await harness(null, { text, truncated, json_invalid: true, usage: null });
+  const h = await harness(null, { text, ...(truncated ? { truncated } : {}) });
   try {
     assert.equal((await h.send(FIRST)).status, 200);
     await h.asked;
     let round;
-    for (const end = Date.now() + 5_000; Date.now() < end;) {
+    for (const end = Date.now() + 20_000; Date.now() < end;) {
       const read = await h.call("/sessions/app?window=20", "GET");
       assert.equal(read.status, 200);
       round = read.body.runs[0]?.round;
@@ -137,7 +133,7 @@ test("decision 91: a session the person named keeps its name, before the round a
   const named = await harness("我自己起的名字", titleDraft("不该用到"));
   try {
     assert.equal((await named.send(FIRST)).status, 200);
-    assert.equal(await named.titleAfter("我自己起的名字", 300), "我自己起的名字");
+    assert.equal(await named.titleAfter("我自己起的名字", 1_000), "我自己起的名字");
     assert.equal(named.titled().length, 0, "no title is drafted for a named session");
   } finally { await named.close(); }
 
@@ -148,7 +144,7 @@ test("decision 91: a session the person named keeps its name, before the round a
     await racing.asked;
     await racing.sessions.rename(noEffect, DEMO_PROJECT_ID, "app", "写的时候改的名字", new Date().toISOString());
     gate.resolve();
-    assert.equal(await racing.titleAfter("写的时候改的名字", 300), "写的时候改的名字", "a rename while the model wrote is not overwritten");
+    assert.equal(await racing.titleAfter("写的时候改的名字", 2_000), "写的时候改的名字", "a rename while the model wrote is not overwritten");
   } finally { gate.resolve(); await racing.close(); }
 });
 

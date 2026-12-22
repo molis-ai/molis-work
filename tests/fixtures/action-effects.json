@@ -140,7 +140,6 @@
     "ppt.delete",
     "risk.review.cancel",
     "risk.status.set",
-    "schedule.reminders.delete",
     "schedule.tasks.delete",
     "sessions.control.answer",
     "sessions.control.message.check",

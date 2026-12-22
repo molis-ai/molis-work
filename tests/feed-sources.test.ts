@@ -21,7 +21,7 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { createLocalFeedSourceService, createLocalFeedApplication, createLocalFeedSourceScheduler } from "./fixtures/feed-library.js";
+import { createLocalFeedSourceService, createLocalFeedApplication, pullLocalDueSource } from "./fixtures/feed-library.js";
 import { readFeedFrame } from "./workbench-renderer-fixture.js";
 import { renderSourceWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
 import { feedRunsOverview } from "@molis-ai/molis-work-plugin-feed";
@@ -403,7 +403,7 @@ test("RSS parse failures immediately create a configuration recovery reference",
   }
 });
 
-test("source scheduler persists the next run, collapses missed slots, and prevents overlapping pulls", async () => {
+test("a timed pull spends its slot, goes on from the next interval however late it came, and leaves a paused source alone", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-scheduler-"));
   const databasePath = join(directory, "molis-work.sqlite");
   try {
@@ -427,39 +427,19 @@ test("source scheduler persists the next run, collapses missed slots, and preven
       const overview = feedRunsOverview(service.feed, DEMO_PROJECT_ID, { now: now.toISOString(), upcoming_until: "2026-08-30T10:00:00.000Z", expired_after: null });
       assert.deepEqual(overview.upcoming.map(run => [run.open?.id, run.due_at, run.needs]), [[source.source_id, "2026-08-30T09:15:00.000Z", ["network"]]], "RES-03 the next pull, needing the network");
 
-      let dispatches = 0;
-      let release!: () => void;
-      const gate = new Promise<void>((resolve) => { release = resolve; });
       const keys: string[] = [];
-      const scheduler = createLocalFeedSourceScheduler(store.db, DEMO_PROJECT_ID, async (_candidate, key) => {
-        dispatches += 1;
-        keys.push(key);
-        await gate;
-      }, () => now);
       now = new Date("2026-08-30T09:15:00.000Z");
-      const firstTick = scheduler.tick(now);
-      await new Promise((resolve) => setImmediate(resolve));
-      const overlapping = await scheduler.tick(now);
-      assert.equal(overlapping.skipped, 1);
-      assert.equal(dispatches, 1);
-      release();
-      const completed = await firstTick;
-      assert.equal(completed.completed, 1);
+      assert.equal(await pullLocalDueSource(store.db, DEMO_PROJECT_ID, source.source_id, async (_candidate, key) => { keys.push(key); }, () => now), "completed");
       assert.match(keys[0]!, /^scheduled-[a-f0-9]{32}$/);
-      const afterFirst = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id);
-      assert.equal(afterFirst.schedule.mode === "interval" ? afterFirst.schedule.next_pull_at : null, "2026-08-30T09:30:00.000Z");
-
-      // User 12-06 §5.3 ("错过的定时任务不补"): after a sleep, missed slots are skipped without pulling or queueing for catch-up,
-      // and the schedule advances straight to the next future interval.
-      now = new Date("2026-08-30T10:20:00.000Z");
-      const catchup = await scheduler.tick(now);
-      assert.equal(catchup.due, 1);
-      assert.equal(catchup.skipped, 1);
-      assert.equal(dispatches, 1, "sleep recovery makes no pull of its own, for none of the missed slots");
-      const afterCatchup = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id);
-      assert.equal(afterCatchup.schedule.mode === "interval" ? afterCatchup.schedule.next_pull_at : null, "2026-08-30T10:30:00.000Z");
-      await scheduler.tick(now);
-      assert.equal(dispatches, 1, "still no pull before the next scheduled slot");
+      const next = () => { const { schedule } = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id); return schedule.mode === "interval" ? schedule.next_pull_at : null; };
+      assert.equal(next(), "2026-08-30T09:30:00.000Z");
+      // User 12-06 §5.3 ("错过的定时任务不补"): the platform wakes it at an interval that did come, not for the ones before it.
+      now = new Date("2026-08-30T10:31:00.000Z");
+      assert.equal(await pullLocalDueSource(store.db, DEMO_PROJECT_ID, source.source_id, async (_candidate, key) => { keys.push(key); }, () => now), "completed");
+      assert.deepEqual([keys.length, next()], [2, "2026-08-30T10:45:00.000Z"]);
+      service.setEnabled(source.source_id, false);
+      assert.equal(await pullLocalDueSource(store.db, DEMO_PROJECT_ID, source.source_id, async (_candidate, key) => { keys.push(key); }, () => now), "skipped", "a paused source is not pulled");
+      assert.equal(keys.length, 2);
     } finally {
       store.close();
     }
@@ -480,11 +460,9 @@ test("non-retryable scheduled source failures create one actionable Inbox refere
       const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
       service.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
       now = new Date("2026-08-30T09:05:00.000Z");
-      const scheduler = createLocalFeedSourceScheduler(store.db, DEMO_PROJECT_ID, async () => {
+      assert.equal(await pullLocalDueSource(store.db, DEMO_PROJECT_ID, source.source_id, async () => {
         throw Object.assign(new Error("需要重新授权"), { code: "connector.needs_auth" });
-      }, () => now);
-      const result = await scheduler.tick(now);
-      assert.equal(result.failed, 1);
+      }, () => now), "failed");
       const fault = service.feed.snapshot(DEMO_PROJECT_ID).attention_entries.find(
         (entry) => entry.subject_type === "source_fault" && entry.subject_id === source.source_id,
       );

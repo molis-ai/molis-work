@@ -70,7 +70,7 @@ test("UPP-31 batch 108: a wake that fails keeps its entry and is tried again lat
   const due = openDueRegistry(home, { now: () => now });
   const woken: string[] = [], failures: string[] = [];
   let failing = true;
-  const timer = new DueTimer(due, { now: () => now, failed: entry => { failures.push(entry.entry_key); },
+  const timer = new DueTimer(due, { now: () => now, failed: entry => { failures.push(entry!.entry_key); },
     wake: async entry => { woken.push(entry.entry_key); if (failing) throw new Error("the instance did not start"); } });
   try {
     due.register(A, { entry_key: "remind:1", due_at: "2026-11-24T09:59:00.000Z" });
@@ -758,7 +758,7 @@ test("UPP-31 AP-08 DueTimer.close stops remaining wakes, drain settles in-flight
     const wakeEntered = Promise.withResolvers<void>(), releaseWake = Promise.withResolvers<void>();
     const timer = new DueTimer(due, {
       now: () => now,
-      failed: entry => { failures.push(entry.entry_key); },
+      failed: entry => { failures.push(entry!.entry_key); },
       wake: async entry => {
         woken.push(entry.entry_key);
         if (entry.entry_key === "r1") { wakeEntered.resolve(); await releaseWake.promise; }
@@ -783,7 +783,7 @@ test("UPP-31 AP-08 DueTimer.close stops remaining wakes, drain settles in-flight
     const wakeEntered = Promise.withResolvers<void>(), releaseWake = Promise.withResolvers<void>();
     const timer = new DueTimer(due, {
       now: () => now,
-      failed: entry => { failures.push(entry.entry_key); },
+      failed: entry => { failures.push(entry!.entry_key); },
       wake: async () => { wakeEntered.resolve(); await releaseWake.promise; },
     });
     const firing = timer.fire();

@@ -743,6 +743,7 @@
     "workbench.catalog-board.ds.pfb-danger-confirm": "确认删除",
     "workbench.catalog-board.ds.pfb-danger-title": "彻底删除示例项目？",
     "workbench.catalog-board.ds.pfb-date-aria": "日期示例",
+    "workbench.catalog-board.ds.pfb-spec-repeat": "重复：待办、日历、定时共用的一个编辑器",
     "workbench.catalog-board.ds.pfb-opt-fail": "模拟失败（自动回滚 + Toast）",
     "workbench.catalog-board.ds.pfb-opt-ok": "正常切换（成功保持）",
     "workbench.catalog-board.ds.pfb-ring-next": "切换状态",

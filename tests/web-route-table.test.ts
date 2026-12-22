@@ -154,7 +154,6 @@ const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: `/api/stage/${builtinPluginUuid("inbox")}` },
   { method: "GET", path: "/api/home/dock-judgment" },
   { method: "GET", path: "/api/home/actions/choices" },
-  { method: "GET", path: "/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/list" },
   { method: "GET", path: "/api/feed" },
   // Feed's positive paths are its Runtime route and the shell's stage (FI-7); the short route above is only the removed edge.
   { method: "GET", path: "/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot" },

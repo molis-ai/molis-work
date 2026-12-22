@@ -93,7 +93,9 @@ function buildHandoffChoices(
 
 export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel: HTMLElement,
   switchTo: (id: string | null) => Promise<void>, reload: () => Promise<void>, error: (cause: unknown) => void, signal?: AbortSignal,
-  flight?: { begin(source: string): void; end(source: string, succeeded: boolean): boolean }) {
+  flight?: { begin(source: string): void; end(source: string, succeeded: boolean): boolean },
+  /** Brings a closed column into view for the choice, and returns what puts it away again. */
+  reveal?: () => (() => void) | undefined) {
   const names: Record<AssistantHandoffFact["kind"], string> = {
     request: say("workbench.handoff.request"), later: say("workbench.handoff.later"), history: say("workbench.handoff.history"), decision: say("workbench.handoff.decision"),
     file: say("workbench.handoff.file"), todo: say("workbench.handoff.todo"), correction: say("workbench.handoff.correction"),
@@ -105,22 +107,27 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
   const reason = el("span", "", say("workbench.handoff.full"));
   const box = el("section", "assistant-handoff");
   box.setAttribute("aria-label", say("workbench.handoff.pick"));
-  let id: string | undefined, active = false, project: string | undefined, stamp = "";
+  let putAway: (() => void) | undefined, wasMax = false, id: string | undefined, active = false, project: string | undefined, stamp = "";
   const showChecks = createHandoffChecks(api, say, reload, error, () => id);
   const place = () => {
     const split = active && panel.dataset.layout === "split";
     side.toggleAttribute("data-handoff", split);
     open.hidden = reason.hidden = active;
-    if (!active) { box.remove(); reason.hidden = !end.hasAttribute("data-full"); return; }
+    if (!active) { putAway = undefined; box.remove(); reason.hidden = !end.hasAttribute("data-full"); return; }
     const target = split ? side : end;
+    // The column can be closed on the way in: when the choice moves there, and when the sheet it stands in is maximized.
+    const max = panel.hasAttribute("data-max"), entered = box.parentElement !== target || max !== wasMax;
+    wasMax = max;
+    if (!entered) return;
     if (box.parentElement !== target) target.append(box);
+    if (split) putAway = reveal?.() ?? putAway;
   };
   if (!signal?.aborted) {
     const layout = new MutationObserver(place);
     layout.observe(panel, { attributes: true, attributeFilter: ["data-layout"] });
     signal?.addEventListener("abort", () => layout.disconnect(), { once: true });
   }
-  const close = () => { active = false; place(); open.focus({ preventScroll: true }); };
+  const close = () => { const back = putAway; active = false; place(); back?.(); open.focus({ preventScroll: true }); };
   open.onclick = () => previewHandoff();
   async function previewHandoff(changed = false) {
     const source = id;

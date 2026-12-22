@@ -4,7 +4,7 @@ import { parseClockTime } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DraftStore, FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { addLocalDays, escapeHtml as esc, icon, listArg, localDate, renderAlert, renderBadge, renderButton, renderCalendar,
   renderCollapsible, renderEmpty, renderFrame, renderInput, renderMenu, renderMenuItem, renderPopover, renderSeverityGrid,
-  renderStatusMark, renderTextarea, renderToggle, renderField, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
+  renderStatusMark, renderTextarea, renderToggle, renderField, tryUiText, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { RISK_LEVELS, RISK_STATUSES, riskSeverity, type RiskEvent, type RiskLevel, type RiskLink, type RiskRecord, type RiskRow, type RiskStatus } from "../model.js";
 import type { RiskReview } from "../actions.js";
 
@@ -123,7 +123,7 @@ const EVENT_WORD = {
   unlinked: "risk.event.unlinked",
   updated: "risk.event.updated",
 } as const;
-const REVIEW_WORD = { scheduled: "risk.review.scheduled", paused: "risk.review.paused", done: "risk.review.done" } as const;
+const REVIEW_WORD = { scheduled: "risk.review.scheduled", running: "risk.review.running", paused: "risk.review.paused", done: "risk.review.done" } as const;
 const PRESET_WORD = { 3: "risk.review.in-3", 7: "risk.review.in-7", 14: "risk.review.in-14" } as const;
 
 export const statusLabel = (status: RiskStatus) => globalThis.t.text(STATUS_WORD[status]);
@@ -326,8 +326,9 @@ export function renderOverview(page: RiskPage): string {
 
 // --- Scheduled review & calendar helpers --------------------------------------------------------------------------------------
 
-/** A scheduled review waits for its time, as an enabled task does in Schedule: a still ring (`ready`), never a running one. */
-const REVIEW_MARK: Record<RiskReview["state"], { tone: "progress" | "hold" | "done"; state: "ready" | "paused" | "done" }> = {
+/** A scheduled review waits for its time, as an enabled task does in Schedule: a still ring (`ready`). Only one at work now turns. */
+const REVIEW_MARK: Record<RiskReview["state"], { tone: "progress" | "hold" | "done"; state: "ready" | "running" | "paused" | "done" }> = {
+  running: { tone: "progress", state: "running" },
   scheduled: { tone: "progress", state: "ready" }, paused: { tone: "hold", state: "paused" }, done: { tone: "done", state: "done" },
 };
 /** The presets the schedule popover offers, in days from now; the round runs at nine in the morning, local time. */
@@ -413,11 +414,14 @@ function reviewPicker(page: RiskPage, review: RiskReview | null): string {
 }
 
 function reviewOutcome(review: RiskReview): string {
-  // A round that did not finish is said apart from one that found nothing new (RISK-08).
-  if (review.failure) return renderAlert({ tone: "danger", title: globalThis.t.text("risk.review.failed"), body: review.failure });
-  if (!review.result) return review.last_run_at ? `<p class="rk-muted">${esc(globalThis.t.text("risk.review.no-result"))}</p>` : "";
-  const mark = renderBadge({ label: globalThis.t.text(review.result.important ? "risk.review.important" : "risk.review.quiet"), tone: review.result.important ? "warning" : "neutral" });
-  return `<div class="rk-result" data-rk-result><div class="rk-result__head"><span class="rk-label">${esc(globalThis.t.text("risk.review.result", { when: when(review.result.at) }))}</span>${mark}</div>${prose(review.result.text)}</div>`;
+  const open = review.work_id ? renderButton({ label: globalThis.t.text("risk.review.open"), variant: "ghost", size: "sm", icon: "message", attrs: { "data-rk-work": review.work_id } }) : "";
+  if (review.state === "running") return open;
+  if (review.failed) {
+    const why = review.problem ? tryUiText(review.problem.text_key, review.problem.text_args) : undefined;
+    return `${renderAlert({ tone: "danger", title: globalThis.t.text("risk.review.failed"), ...(why ? { body: why } : {}) })}${open}`;
+  }
+  if (!review.result) return review.last_run_at ? `<p class="rk-muted">${esc(globalThis.t.text("risk.review.no-result"))}</p>${open}` : "";
+  return `<div class="rk-result" data-rk-result><div class="rk-result__head"><span class="rk-label">${esc(globalThis.t.text("risk.review.result", { when: when(review.result.at) }))}</span>${open}</div>${prose(review.result.text)}</div>`;
 }
 
 function reviewControls(page: RiskPage, review: RiskReview | null, risk: RiskRecord): string {

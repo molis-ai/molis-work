@@ -873,17 +873,6 @@
     "code": "actions.missing",
     "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
-  "GET <project>/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/list": {
-    "status": 200,
-    "type": "application/json",
-    "keys": [
-      "alarm_total",
-      "jobs",
-      "next_cursor",
-      "operations",
-      "tasks"
-    ]
-  },
   "GET <project>/api/feed": {
     "status": 404,
     "type": "application/json",

@@ -2,7 +2,7 @@
   "name": "@molis-ai/molis-work-plugin-schedule",
   "version": "0.0.0",
   "private": true,
-  "description": "Protected first-party Schedule conversation tasks, alarm list, and pause.",
+  "description": "What is set to run on time: one table of tasks for the Assistant and other plugins' timed operations.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
@@ -20,14 +20,14 @@
     }
   },
   "files": [
-    "prompts",
+    
     "locales",
     "dist",
     "README.md"
   ],
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && esbuild src/browser/factory.ts --bundle --format=esm --platform=browser --minify --charset=utf8 --outfile=dist/client.mjs && node ../../../packages/plugin-sdk/tooling/build-native-markdown.mjs prompts",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && esbuild src/browser/factory.ts --bundle --format=esm --platform=browser --minify --charset=utf8 --outfile=dist/client.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.browser.json"
   },
   "dependencies": {
@@ -38,7 +38,6 @@
     "maturity": "slice",
     "capabilities": [
       "schedule.ui-contribution.v1",
-      "schedule.http-routes.v1",
       "schedule.conversation-tasks.v1",
       "schedule.actions.v1"
     ],

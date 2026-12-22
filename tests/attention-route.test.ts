@@ -237,8 +237,7 @@ test("WLN-27 the attention stream says changed once on opening and on each chang
   assert.equal(listening, 0, "a page that goes stops hearing");
 });
 
-// WLN-27: a plugin's transaction that changes no row is no change (Schedule reconciles every five seconds; each word was one
-// more read of every open page). A transaction that writes a row is one.
+// WLN-27: a plugin's transaction that changes no row is no change (each word is one more read of every open page). A transaction that writes a row is one.
 test("WLN-27 a plugin library transaction says changed only when it changed a row", async t => {
   const root = await mkdtemp(join(tmpdir(), "wln27-library-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -250,10 +249,10 @@ test("WLN-27 a plugin library transaction says changed only when it changed a ro
   const stop = onAttentionChange(DEMO_PROJECT_ID, () => { heard++; });
   t.after(stop);
   const settle = () => new Promise<void>(resolve => setImmediate(resolve));
-  await library.client.transaction(async () => {}, tx => tx.run("UPDATE schedule_operations SET record_json=record_json WHERE id=?", ["no-such-operation"]));
+  await library.client.transaction(async () => {}, tx => tx.run("UPDATE schedule_tasks SET title=title WHERE task_id=?", ["no-such-task"]));
   await settle();
   assert.equal(heard, 0, "a transaction that touched no row");
-  await library.client.transaction(async () => {}, tx => tx.run("INSERT INTO schedule_operations(id, job_id, record_json) VALUES (?, ?, ?)", ["wln27", "wln27-job", "{}"]));
+  await library.client.transaction(async () => {}, tx => tx.run("INSERT INTO schedule_tasks(task_id, title, instructions, run_at, enabled, created_at, updated_at) VALUES (?, 't', 'i', '2027-01-01T00:00:00.000Z', 0, '', '')", ["wln27"]));
   await settle();
   assert.equal(heard, 1, "a transaction that wrote a row");
 });

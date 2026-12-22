@@ -104,6 +104,8 @@
     "shelf.subject.unavailable": "无法读取文字：提取服务不可用。",
     "shelf.subject.no-text": "无法读取文字：文件中没有可提取的文字。",
     "shelf.subject.locked-pdf": "无法读取文字：PDF 已加密。",
+    "shelf.subject.locked-office": "无法读取文字：文件设了密码或保护。",
+    "shelf.subject.office-too-old": "无法读取文字：文件是 Office 97 以前的格式。",
     "shelf.subject.extraction-failed": "无法读取文字：提取器未能解析这份副本。",
     "shelf.edit.json-buffer-limit": "保存编辑时需将正文编码成 JSON。这份内容超过本机请求缓冲区的 {bytes} 字节容量。",
     "shelf.preview.empty-file": "这份文件是空的。",

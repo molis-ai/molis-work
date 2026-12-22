@@ -14,6 +14,7 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { extractHomeMaterial, readWholeMaterial, runMaterialWorker } from "./material-extraction.js";
 import { activationPartition } from "./directory-access.js";
+import { isCompoundFile } from "./office-binary/compound-file.js";
 import { extractOoxmlText, OoxmlExtractionError } from "./ooxml-extract.js";
 
 /**
@@ -80,7 +81,8 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
   const max = OFFICE_ARCHIVE_LIMITS.maxExpandedBytes;
   if (office) {
     let body: string;
-    if (office === "xlsx" || office === "pptx") {
+    // A newer file with a password is a compound file, not an archive; the worker says so.
+    if ((office === "xlsx" || office === "pptx") && !isCompoundFile(bytes)) {
       try {
         body = extractOoxmlText(bytes, office, { ...(signal ? { signal } : {}) });
       } catch (error) {

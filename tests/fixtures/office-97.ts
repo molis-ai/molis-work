@@ -102,21 +102,57 @@ export function deck(saves: Array<Record<number, Buffer>>, token = 0xe391c05f): 
   return compoundFile({ "PowerPoint Document": stream, "Current User": Buffer.concat([u16(0, 0x0ff6), u32(24, 20, token, edit), Buffer.alloc(12)]) });
 }
 
-/** A Word document with one section of body text in the given pieces, narrow ones in Windows-1252. */
-export function wordPieces(pieces: Array<{ text: string; wide: boolean }>, options: { ident?: number; version?: number; flags?: number } = {}): Buffer {
+/** One Word property: its code and its operand. */
+export const sprm = (code: number, ...operand: number[]): Buffer => Buffer.concat([u16(code), Buffer.from(operand)]);
+interface WordRun { length: number; list?: Buffer }
+interface WordOptions { ident?: number; version?: number; flags?: number; lists?: Buffer[]; characters?: WordRun[]; paragraphs?: WordRun[]; data?: Buffer }
+
+/** A page of properties for runs that follow each other from `start`. */
+function propertyPage(start: number, runs: readonly WordRun[], width: number, encode: (list: Buffer) => Buffer): Buffer {
+  const page = Buffer.alloc(SECTOR);
+  let from = start, free = SECTOR - 2;
+  page[SECTOR - 1] = runs.length;
+  runs.forEach((run, index) => {
+    page.writeUInt32LE(from, index * 4);
+    page.writeUInt32LE(from += run.length, index * 4 + 4);
+    if (!run.list) return;
+    const entry = encode(run.list);
+    free = (free - entry.length) & ~1;
+    entry.copy(page, free);
+    page[(runs.length + 1) * 4 + index * width] = free / 2;
+  });
+  return page;
+}
+
+/**
+ * A Word document whose body is the given pieces, narrow ones in Windows-1252. `change` is what a fast save writes beside a piece and
+ * `lists` the properties it can refer to; `characters` and `paragraphs` format the text of narrow pieces from the first character on.
+ */
+export function wordPieces(pieces: Array<{ text: string; wide: boolean; change?: number }>, options: WordOptions = {}): Buffer {
   const encoded = pieces.map(piece => piece.wide ? Buffer.from(piece.text, "utf16le") : Buffer.from([...piece.text].map(char => char === "’" ? 0x92 : char === "€" ? 0x80 : char.charCodeAt(0))));
-  const main = Buffer.alloc(1024), places: Buffer[] = [], positions = [0];
+  const main = Buffer.alloc(4 * SECTOR), places: Buffer[] = [], positions = [0];
   let at = main.length;
   pieces.forEach((piece, index) => {
-    places.push(u16(0), u32(piece.wide ? at : (at * 2 | 0x40000000)), u16(0));
+    places.push(u16(0), u32(piece.wide ? at : (at * 2 | 0x40000000)), u16(piece.change ?? 0));
     positions.push(positions[index]! + piece.text.length);
     at += encoded[index]!.length;
   });
-  const plc = Buffer.concat([u32(...positions), ...places]), table = Buffer.concat([Buffer.from([2]), u32(plc.length), plc]);
+  const plc = Buffer.concat([u32(...positions), ...places]);
+  const clx = Buffer.concat([...(options.lists ?? []).flatMap(list => [Buffer.from([1]), u16(list.length), list]), Buffer.from([2]), u32(plc.length), plc]);
   main.writeUInt16LE(options.ident ?? 0xa5ec, 0);
   main.writeUInt16LE(options.version ?? 0xc1, 2);
   main.writeUInt16LE(options.flags ?? 0, 0x0a);
   main.writeUInt32LE(positions.at(-1)!, 0x4c);
-  main.writeUInt32LE(table.length, 0x1a6);
-  return compoundFile({ WordDocument: Buffer.concat([main, ...encoded]), "0Table": table });
+  main.writeUInt32LE(clx.length, 0x1a6);
+  const tables = [clx];
+  const format = (runs: readonly WordRun[] | undefined, location: number, number: number, width: number, encode: (list: Buffer) => Buffer) => {
+    if (!runs) return;
+    propertyPage(main.length, runs, width, encode).copy(main, number * SECTOR);
+    main.writeUInt32LE(Buffer.concat(tables).length, location);
+    main.writeUInt32LE(12, location + 4);
+    tables.push(u32(main.length, at, number));
+  };
+  format(options.characters, 0xfa, 2, 1, list => Buffer.concat([Buffer.from([list.length]), list]));
+  format(options.paragraphs, 0x102, 3, 13, list => Buffer.concat([Buffer.from([0, Math.ceil(list.length / 2) + 1]), u16(0), list, Buffer.alloc(list.length % 2)]));
+  return compoundFile({ WordDocument: Buffer.concat([main, ...encoded]), "0Table": Buffer.concat(tables), ...(options.data ? { Data: options.data } : {}) });
 }

@@ -40,7 +40,7 @@ function* leaves(data: Buffer, depth = 0): Generator<PptRecord> {
 }
 
 /** Where each numbered object is. Every save adds an edit that points back to the one before; the latest place counts. */
-function persistedObjects(stream: Buffer, latestEdit: number): { document: number; places: Map<number, number> } {
+function persistedObjects(stream: Buffer, latestEdit: number, spend: (bytes: number) => void): { document: number; places: Map<number, number> } {
   const places = new Map<number, number>();
   let document: number | undefined;
   for (let at = latestEdit, before = stream.length; at;) {
@@ -51,6 +51,7 @@ function persistedObjects(stream: Buffer, latestEdit: number): { document: numbe
     document ??= edit.data.readUInt32LE(16);
     const directory = recordAt(stream, edit.data.readUInt32LE(12));
     if (directory.type !== RECORD.persistDirectory) throw badDocument("PowerPoint object directory is missing");
+    spend(2 * HEADER + edit.data.length + directory.data.length);
     for (let entry = 0; entry + 4 <= directory.data.length;) {
       const packed = directory.data.readUInt32LE(entry), first = packed & 0xfffff, count = packed >>> 20;
       entry += 4;
@@ -125,24 +126,25 @@ export function extractPowerPoint(stream: StreamReader, deck: Buffer, budget: Ou
   const user = stream("Current User");
   if (!user) throw badDocument("PowerPoint file has no current user stream");
   if (user.readUInt32LE(12) === ENCRYPTED) throw lockedDocument("PowerPoint file is encrypted");
-  const spend = readingAllowance(deck), { document, places } = persistedObjects(deck, user.readUInt32LE(16));
-  const object = (persist: number): PptRecord => {
+  const spend = readingAllowance(deck), { document, places } = persistedObjects(deck, user.readUInt32LE(16), spend);
+  const object = (persist: number): PptRecord | undefined => {
     const place = places.get(persist);
-    if (place === undefined) throw badDocument("PowerPoint object is missing");
+    if (place === undefined) return undefined;
     const record = recordAt(deck, place);
     spend(HEADER + record.data.length);
     return record;
   };
   const root = object(document);
-  if (root.type !== RECORD.document) throw badDocument("PowerPoint document is missing");
+  if (root?.type !== RECORD.document) throw badDocument("PowerPoint document is missing");
 
   const notes = new Map<number, string[]>();
   for (const { persist } of listed(root, 2, budget)) {
-    const records = [...leaves(object(persist).data)], facts = records.find(record => record.type === RECORD.notesFacts);
+    const page = object(persist), records = page ? [...leaves(page.data)] : [], facts = records.find(record => record.type === RECORD.notesFacts);
     if (facts) notes.set(facts.data.readUInt32LE(0), textBlocks(records, budget));
   }
   return listed(root, 0, budget).flatMap(({ persist, slideId, outline }, index) => {
-    const lines = [...textBlocks(leaves(object(persist).data), budget, outline), ...notes.get(slideId) ?? []].map(plainText).filter(Boolean);
+    // A slide the file no longer holds still has the text the list kept for it.
+    const slide = object(persist), lines = [...slide ? textBlocks(leaves(slide.data), budget, outline) : outline, ...notes.get(slideId) ?? []].map(plainText).filter(Boolean);
     return lines.length ? [`## Slide ${index + 1}\n${lines.join("\n")}`] : [];
   }).join("\n\n");
 }

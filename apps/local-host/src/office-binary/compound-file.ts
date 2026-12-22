@@ -10,12 +10,12 @@ const MINI_SECTOR = 64;
 const ENTRY = 128;
 
 export const badDocument = (message: string) => materialErrors.invalid_document(message, { key: "workbench.material.error.bad-document" });
-export const lockedDocument = (message: string) => materialErrors.invalid_document(message, { key: "workbench.material.error.office-locked" });
-export const tooOldDocument = (message: string) => materialErrors.invalid_document(message, { key: "workbench.material.error.office-too-old" });
+export const lockedDocument = (message: string) => materialErrors.locked_office(message, { key: "workbench.material.error.office-locked" });
+export const tooOldDocument = (message: string) => materialErrors.office_too_old(message, { key: "workbench.material.error.office-too-old" });
 
 export const isCompoundFile = (bytes: Uint8Array): boolean => SIGNATURE.equals(bytes.subarray(0, SIGNATURE.length));
 
-/** The content of one stream at the top of the file, or undefined when there is none of that name. */
+/** The content of one stream at the top of the file, or undefined when there is none of that name, whatever its case. */
 export type StreamReader = (name: string) => Buffer | undefined;
 
 /**
@@ -66,12 +66,12 @@ export function openCompoundFile(bytes: Buffer): StreamReader {
     seen.add(id);
     const nameEnd = at + Math.min(64, Math.max(2, directory.readUInt16LE(at + 64))) - 2;
     if (directory[at + 66] === 2) {
-      streams.set(directory.toString("utf16le", at, nameEnd), { start: directory.readUInt32LE(at + 116), length: directory.readUInt32LE(at + 120) });
+      streams.set(directory.toString("utf16le", at, nameEnd).toUpperCase(), { start: directory.readUInt32LE(at + 116), length: directory.readUInt32LE(at + 120) });
     }
     pending.push(directory.readUInt32LE(at + 68), directory.readUInt32LE(at + 72));
   }
   return name => {
-    const stream = streams.get(name);
+    const stream = streams.get(name.toUpperCase());
     return stream && (stream.length < miniLimit ? readMini(stream.start) : read(stream.start)).subarray(0, stream.length);
   };
 }

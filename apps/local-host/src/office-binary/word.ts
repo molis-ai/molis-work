@@ -4,13 +4,25 @@ import { badDocument, lockedDocument, tooOldDocument, type StreamReader } from "
 /** Offsets into the File Information Block, and the paragraph and character properties read here ([MS-DOC] 2.5, 2.6). */
 const FIB = { ident: 0, version: 2, flags: 0x0a, lengths: 0x4c, characterPages: 0xfa, paragraphPages: 0x102, pieces: 0x1a2 } as const;
 const WORD_97 = 0xa5ec, WORD_95 = 0xa5dc;
-const SPRM = { deleted: 0x0800, inTable: 0x2416, rowEnd: 0x2417, hugeParagraph: [0x6645, 0x6646], tableDefinition: 0xd608, changeTabs: 0xc615 } as const;
+const SPRM = {
+  deleted: 0x0800, special: 0x0855, inTable: 0x2416, rowEnd: 0x2417, tableDefinition: 0xd608, changeTabs: 0xc615,
+  /** Each points to more properties in the Data stream. */
+  elsewhere: [0x6645, 0x6646, 0x646b] as readonly number[],
+} as const;
+/** A piece with a single property names it by a short number of its own ([MS-DOC] 2.9.215, Prm0). */
+const SHORT_DELETED = 0x41;
 /** Operand bytes by the operation's top three bits; 6 is counted by its own first byte. */
 const OPERAND_BYTES = [1, 1, 2, 4, 2, 2, 0, 3];
 const PAGE = 512;
 
 interface Run { from: number; to: number }
-interface Paragraph extends Run { heading: number; inTable: boolean; rowEnd: boolean }
+/** Text that is not the document's words: struck out by change tracking, or characters that only stand for something. */
+interface MarkedRun extends Run { deleted: boolean }
+interface TableFacts { inTable?: boolean; rowEnd?: boolean }
+interface Paragraph extends Run, TableFacts { heading: number }
+
+/** On, by itself (1) or against its style (0x81). 0 is off and 0x80 is whatever the style says, which never deletes text. */
+const isOn = (value: number | undefined): boolean => value === 1 || value === 0x81;
 
 const slice = (buffer: Buffer, start: number, length: number): Buffer => {
   if (start + length > buffer.length) throw badDocument("Word table is outside its stream");
@@ -43,44 +55,68 @@ function* formattedRuns(main: Buffer, table: Buffer, location: number, width: nu
   }
 }
 
-const byStart = (a: Run, b: Run) => a.from - b.from;
-
-/** Text struck out by change tracking is still in the file. It is no longer what the document says. */
-function deletedRuns(main: Buffer, table: Buffer): Run[] {
-  const deleted: Run[] = [];
-  for (const { from, to, page, at } of formattedRuns(main, table, FIB.characterPages, 1)) {
-    if (!at) continue;
-    for (const { code, operand } of operations(page.subarray(at + 1, at + 1 + page[at]!))) {
-      if (code === SPRM.deleted && operand[0]) deleted.push({ from, to });
-    }
-  }
-  return deleted.sort(byStart);
+/** Runs in the order of the file, none reaching into the next: a real file's never do. */
+function inOrder<R extends Run>(runs: R[]): R[] {
+  let end = 0;
+  return runs.sort((a, b) => a.from - b.from).filter(run => {
+    run.from = Math.max(run.from, end);
+    end = Math.max(run.to, end);
+    return run.to > run.from;
+  });
 }
 
-function paragraphs(main: Buffer, table: Buffer, data: Buffer | undefined): Paragraph[] {
-  const found: Paragraph[] = [];
+const deletesText = (list: Buffer): boolean => [...operations(list)].some(({ code, operand }) => code === SPRM.deleted && isOn(operand[0]));
+
+function markedRuns(main: Buffer, table: Buffer): MarkedRun[] {
+  const marked: MarkedRun[] = [];
+  for (const { from, to, page, at } of formattedRuns(main, table, FIB.characterPages, 1)) {
+    if (!at) continue;
+    const list = page.subarray(at + 1, at + 1 + page[at]!), deleted = deletesText(list);
+    if (deleted || [...operations(list)].some(({ code, operand }) => code === SPRM.special && isOn(operand[0]))) marked.push({ from, to, deleted });
+  }
+  return inOrder(marked);
+}
+
+function readTableFacts(list: Buffer, facts: TableFacts, elsewhere: (start: number) => TableFacts): void {
+  for (const { code, operand } of operations(list)) {
+    if (code === SPRM.inTable) facts.inTable = operand[0] === 1;
+    else if (code === SPRM.rowEnd) facts.rowEnd = operand[0] === 1;
+    else if (SPRM.elsewhere.includes(code) && operand.length === 4) Object.assign(facts, elsewhere(operand.readUInt32LE(0)));
+  }
+}
+
+/**
+ * A wide row's properties outgrow the page and are kept in the Data stream, where one place can point on to another. Each place is
+ * read once. One that is outside the stream, or past what the stream can hold, says nothing: only the table's layout depends on it.
+ */
+function dataTableFacts(data: Buffer): (start: number) => TableFacts {
+  const known = new Map<number, TableFacts>();
+  let left = data.length;
+  const read = (start: number): TableFacts => {
+    let facts = known.get(start);
+    if (facts) return facts;
+    known.set(start, facts = {});
+    const length = start + 2 <= data.length ? data.readUInt16LE(start) : 0;
+    left -= length + 2;
+    if (length && left >= 0 && start + 2 + length <= data.length) readTableFacts(data.subarray(start + 2, start + 2 + length), facts, read);
+    return facts;
+  };
+  return read;
+}
+
+function paragraphRuns(main: Buffer, table: Buffer, data: Buffer): Paragraph[] {
+  const found: Paragraph[] = [], elsewhere = dataTableFacts(data);
   for (const { from, to, page, at } of formattedRuns(main, table, FIB.paragraphPages, 13)) {
-    const paragraph: Paragraph = { from, to, heading: 0, inTable: false, rowEnd: false };
+    const paragraph: Paragraph = { from, to, heading: 0 };
     found.push(paragraph);
     if (!at) continue;
     const properties = page[at] ? page.subarray(at + 1, at + page[at]! * 2) : page.subarray(at + 2, at + 2 + page[at + 1]! * 2);
     // Styles 1 to 9 are Word's own Heading 1 to Heading 9 in every document.
     const style = properties.length >= 2 ? properties.readUInt16LE(0) : 0;
     if (style <= 9) paragraph.heading = Math.min(style, 6);
-    const apply = (list: Buffer, nested: boolean): void => {
-      for (const { code, operand } of operations(list)) {
-        if (code === SPRM.inTable) paragraph.inTable = operand[0] === 1;
-        else if (code === SPRM.rowEnd) paragraph.rowEnd = operand[0] === 1;
-        else if (!nested && data && (SPRM.hugeParagraph as readonly number[]).includes(code)) {
-          // The properties of a wide table's row outgrow the page and are kept in the Data stream.
-          const start = operand.readUInt32LE(0);
-          apply(slice(data, start + 2, data.readUInt16LE(start)), true);
-        }
-      }
-    };
-    apply(properties.subarray(2), false);
+    readTableFacts(properties.subarray(2), paragraph, elsewhere);
   }
-  return found.sort(byStart);
+  return inOrder(found);
 }
 
 /** The first run that ends after `offset`. */
@@ -93,23 +129,27 @@ function runFrom(runs: readonly Run[], offset: number): number {
   return low;
 }
 
-interface Piece { start: number; end: number; offset: number; wide: boolean }
+interface Piece { start: number; end: number; offset: number; wide: boolean; deleted: boolean }
 
 /** The document's text is kept in pieces, in reading order, each at its own place in the stream. */
 function textPieces(main: Buffer, table: Buffer): Piece[] {
-  const clx = slice(table, main.readUInt32LE(FIB.pieces), main.readUInt32LE(FIB.pieces + 4));
+  const clx = slice(table, main.readUInt32LE(FIB.pieces), main.readUInt32LE(FIB.pieces + 4)), listDeletes: boolean[] = [];
   let at = 0;
-  while (clx[at] === 1) at += 3 + clx.readUInt16LE(at + 1);
+  for (; clx[at] === 1; at += 3 + clx.readUInt16LE(at + 1)) listDeletes.push(deletesText(clx.subarray(at + 3, at + 3 + clx.readUInt16LE(at + 1))));
   if (clx[at] !== 2) throw badDocument("Word document has no piece table");
   const plc = slice(clx, at + 5, clx.readUInt32LE(at + 1)), count = Math.floor((plc.length - 4) / 12);
   return Array.from({ length: count }, (_, index) => {
-    const place = plc.readUInt32LE((count + 1) * 4 + index * 8 + 2), narrow = (place & 0x40000000) !== 0;
+    const entry = (count + 1) * 4 + index * 8, place = plc.readUInt32LE(entry + 2), narrow = (place & 0x40000000) !== 0;
+    // A fast save writes a change beside the piece, as one property or as the number of a list before the table.
+    const change = plc.readUInt16LE(entry + 6);
     return { start: plc.readUInt32LE(index * 4), end: plc.readUInt32LE(index * 4 + 4),
-      offset: narrow ? (place & 0x3fffffff) >>> 1 : place & 0x3fffffff, wide: !narrow };
+      offset: narrow ? (place & 0x3fffffff) >>> 1 : place & 0x3fffffff, wide: !narrow,
+      deleted: change & 1 ? listDeletes[change >> 1] === true : (change >> 1 & 0x7f) === SHORT_DELETED && isOn(change >> 8) };
   });
 }
 
-const tableCell = (text: string) => text.trim().replace(/\s*\n\s*/gu, " ").replaceAll("|", "\\|");
+const oneLine = (text: string) => text.split("\n").map(line => line.trim()).filter(Boolean).join(" ");
+const tableCell = (text: string) => oneLine(text).replaceAll("|", "\\|");
 
 /** Collects blocks of Markdown from Word's text, whose control characters mark paragraphs, cells and fields. */
 class WordBlocks {
@@ -145,7 +185,6 @@ class WordBlocks {
 
   /** The end of the body, or of the notes or text boxes kept after it. */
   finish(): void {
-    if (this.row.length) this.endCell(true);
     this.endParagraph(0);
     this.fields = [];
     this.instructions = 0;
@@ -157,19 +196,26 @@ class WordBlocks {
   }
 
   private endCell(rowEnd: boolean): void {
-    if (!rowEnd) this.row.push(tableCell(this.text));
-    else if (this.row.length) { this.rows.push(this.row); this.row = []; }
+    if (!rowEnd || this.text.trim()) this.row.push(tableCell(this.text));
     this.text = "";
+    if (rowEnd) this.endRow();
+  }
+
+  private endRow(): void {
+    if (this.row.length) this.rows.push(this.row);
+    this.row = [];
   }
 
   private endParagraph(heading: number): void {
+    // Text after a table whose last row did not say it ended.
+    this.endRow();
     if (this.rows.length) {
       const [head, ...rest] = this.rows.map(row => `| ${row.join(" | ")} |`);
       this.blocks.push([head, `|${" --- |".repeat(this.rows[0]!.length)}`, ...rest].join("\n"));
       this.rows = [];
     }
     const text = this.text.trim();
-    if (text) this.blocks.push(heading ? `${"#".repeat(heading)} ${text.replace(/\s*\n\s*/gu, " ")}` : text);
+    if (text) this.blocks.push(heading ? `${"#".repeat(heading)} ${oneLine(text)}` : text);
     this.text = "";
   }
 }
@@ -183,8 +229,8 @@ export function extractWord(stream: StreamReader, main: Buffer, budget: OutputBu
   const table = stream(flags & 0x200 ? "1Table" : "0Table");
   if (!table) throw badDocument("Word document has no table stream");
 
-  const pieces = textPieces(main, table), deleted = deletedRuns(main, table);
-  const blocks = new WordBlocks(paragraphs(main, table, stream("Data")));
+  const pieces = textPieces(main, table), marked = markedRuns(main, table);
+  const blocks = new WordBlocks(paragraphRuns(main, table, stream("Data") ?? Buffer.alloc(0)));
   const decoder = new TextDecoder("windows-1252");
   const [body, footnotes, headers, , comments, endnotes, textBoxes] = Array.from({ length: 7 }, (_, index) => main.readUInt32LE(FIB.lengths + index * 4));
   let position = 0;
@@ -193,20 +239,24 @@ export function extractWord(stream: StreamReader, main: Buffer, budget: OutputBu
     if (!shown || !length) continue;
     for (const piece of pieces) {
       const from = Math.max(piece.start, start), count = Math.min(piece.end, end) - from;
-      if (count <= 0) continue;
+      if (count <= 0 || piece.deleted) continue;
       budget.consume(count);
       const unit = piece.wide ? 2 : 1, offset = piece.offset + (from - piece.start) * unit;
       const bytes = slice(main, offset, count * unit), text = piece.wide ? bytes.toString("utf16le") : decoder.decode(bytes);
-      const add = (first: number, last: number) => {
-        for (const token of text.slice(first, last).matchAll(/[^\u0000-\u001f]+|[\u0000-\u001f]/gu)) blocks.add(token[0], offset + (first + token.index) * unit);
+      // In a marked run only the control characters count: a printable one there stands for a symbol or bounds a tag.
+      const add = (first: number, last: number, marks = false) => {
+        for (const token of text.slice(first, last).matchAll(/[^\u0000-\u001f]+|[\u0000-\u001f]/gu)) {
+          if (!marks || token[0] < " ") blocks.add(token[0], offset + (first + token.index) * unit);
+        }
       };
-      let kept = 0;
-      for (let index = runFrom(deleted, offset); index < deleted.length && deleted[index]!.from < offset + bytes.length; index += 1) {
-        const gone = deleted[index]!;
-        add(kept, Math.max(kept, Math.floor((gone.from - offset) / unit)));
-        kept = Math.max(kept, Math.ceil((gone.to - offset) / unit));
+      let next = 0;
+      for (let index = runFrom(marked, offset); index < marked.length && marked[index]!.from < offset + bytes.length; index += 1) {
+        const run = marked[index]!, first = Math.max(next, Math.floor((run.from - offset) / unit)), last = Math.min(count, Math.ceil((run.to - offset) / unit));
+        add(next, first);
+        if (!run.deleted) add(first, last, true);
+        next = Math.max(next, last);
       }
-      add(kept, count);
+      add(next, count);
     }
     blocks.finish();
   }

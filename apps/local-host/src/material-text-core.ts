@@ -41,8 +41,10 @@ export const materialErrors = defineErrorCodes("material", {
   invalid_limits: "invalid",
   invalid_pdf: "invalid",
   invalid_result: "upstream",
+  locked_office: "invalid",
   locked_pdf: "invalid",
   native_unavailable: "unavailable",
+  office_too_old: "invalid",
   output_too_large: "too_large",
   redirect: "invalid",
   timeout: "upstream",
@@ -58,9 +60,14 @@ export function isMaterialFailure(error: unknown): error is ActionError {
   return typeof code === "string" && code.startsWith("material.");
 }
 
-/** Workers return the refusal words, never a parser message or file contents. The caller owns the extraction failure code. */
-export function materialWorkerRefusal(error: unknown): { text: ActionErrorText } {
-  return { text: isMaterialFailure(error) && error.text_key ? { key: error.text_key, args: error.text_args }
+/**
+ * Workers return the refusal words, never a parser message or file contents. The caller owns the extraction failure code, except for
+ * the two Office refusals each reader answers in its own words: the person can take the password off, or save a newer format.
+ */
+export interface MaterialWorkerRefusal { text: ActionErrorText; reason?: "locked_office" | "office_too_old" }
+export function materialWorkerRefusal(error: unknown): MaterialWorkerRefusal {
+  const code = isMaterialFailure(error) ? error.code : undefined;
+  return { ...(code === "material.locked_office" ? { reason: "locked_office" } : code === "material.office_too_old" ? { reason: "office_too_old" } : {}), text: isMaterialFailure(error) && error.text_key ? { key: error.text_key, args: error.text_args }
     : { key: "workbench.material-native.error.extraction-failed" } };
 }
 

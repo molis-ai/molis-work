@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createMaterialExtractor } from "../apps/local-host/src/material-extraction.js";
 import { extractBinaryOffice } from "../apps/local-host/src/office-binary/index.js";
-import { biff, biffText, bytesOf, compoundFile, deck, office97, pptAtom, pptContainer, wordPieces, workbook, type Office97Sample } from "./fixtures/office-97.js";
+import { biff, biffText, bytesOf, compoundFile, deck, office97, pptAtom, pptContainer, sprm, wordPieces, workbook, type Office97Sample } from "./fixtures/office-97.js";
 import { odt, pptx, rtf, wordDocument, xlsx } from "./fixtures/office-files.js";
 
 const { u16, u32 } = bytesOf;
 const BAD = "workbench.material.error.bad-document", LOCKED = "workbench.material.error.office-locked";
 const TOO_OLD = "workbench.material.error.office-too-old", TOO_LARGE = "workbench.material.error.split";
-const refuses = (bytes: Buffer, text_key: string, limit?: number) =>
-  assert.throws(() => extractBinaryOffice(bytes, limit), { code: text_key === TOO_LARGE ? "material.too_large" : "material.invalid_document", text_key });
+const CODES: Record<string, string> = { [BAD]: "material.invalid_document", [LOCKED]: "material.locked_office", [TOO_OLD]: "material.office_too_old", [TOO_LARGE]: "material.too_large" };
+const refuses = (bytes: Buffer, text_key: string, limit?: number) => assert.throws(() => extractBinaryOffice(bytes, limit), { code: CODES[text_key], text_key });
 
 test("a Word 97 document gives its headings, table, links' words and footnote, without what tracked changes deleted", () => {
   assert.equal(extractBinaryOffice(office97("report.doc")), [
@@ -44,6 +44,39 @@ test("Word text in narrow and wide pieces reads as one text", () => {
     "It’s €5 café ，合计五元\n\nSecond");
   // A field inside another field's code is code too; an unfinished one does not swallow the notes after the body.
   assert.equal(extractBinaryOffice(wordPieces([{ text: "a\u0013IF \u0013PAGE\u00141\u0015 x\u0014shown\u0015b\r", wide: false }])), "ashownb");
+});
+
+test("text a fast save or a style marks as deleted is told from text that only follows its style", () => {
+  // Beside a piece: property 0x41 with its value, or an odd number for a list kept before the pieces.
+  const short = (value: number) => 0x41 << 1 | value << 8;
+  assert.equal(extractBinaryOffice(wordPieces([{ text: "kept ", wide: false }, { text: "struck ", wide: false, change: short(1) }, { text: "也删了", wide: true, change: 1 },
+    { text: "as styled ", wide: false, change: short(0x80) }, { text: "bold ", wide: false, change: 3 }, { text: "end\r", wide: false }],
+  { lists: [sprm(0x0800, 1), sprm(0x0835, 1)] })), "kept as styled bold end");
+  assert.equal(extractBinaryOffice(wordPieces([{ text: "one two three four\r", wide: false }], { characters: [{ length: 4 }, { length: 4, list: sprm(0x0800, 0x81) },
+    { length: 6, list: sprm(0x0800, 0x80) }, { length: 5, list: sprm(0x0800, 0) }] })), "one three four");
+});
+
+test("characters that only stand for a symbol or bound a tag are not read as words; fields among them still are fields", () => {
+  const special = sprm(0x0855, 1), symbol = Buffer.concat([special, sprm(0x6a09, 0, 0, 0xfe, 0xf0)]);
+  assert.equal(extractBinaryOffice(wordPieces([{ text: "( agree <name> \u0013PAGE\u00147\u0015 f(x)\r", wide: false }], { characters: [{ length: 1, list: symbol }, { length: 7 },
+    { length: 1, list: special }, { length: 4 }, { length: 1, list: special }, { length: 1 }, { length: 1, list: special }, { length: 4 }, { length: 1, list: special }, { length: 1 },
+    { length: 1, list: special }, { length: 6 }] })), "agree name 7 f(x)");
+});
+
+test("a table keeps its place and rows when a wide row's properties are in the Data stream, or do not say the row ended", () => {
+  const cell = sprm(0x2416, 1), text = "a\u0007b\u0007\u0007c\u0007d\u0007\u0007after\r", runs = (end: Buffer) => [{ length: 2, list: cell }, { length: 2, list: cell },
+    { length: 1, list: end }, { length: 2, list: cell }, { length: 2, list: cell }, { length: 1, list: end }, { length: 6 }];
+  const table = "| a | b |\n| --- | --- |\n| c | d |\n\nafter", read = (end: Buffer, data?: Buffer) => extractBinaryOffice(wordPieces([{ text, wide: false }], { paragraphs: runs(end), data }));
+  const stored = (list: Buffer) => Buffer.concat([u16(list.length), list]), end = Buffer.concat([cell, sprm(0x2417, 1)]);
+  assert.equal(read(end), table);
+  assert.equal(read(sprm(0x6646, 0, 0, 0, 0), stored(end)), table);
+  // One place may point on to another, and a place that points to itself ends there.
+  const second = stored(sprm(0x646b, 8, 0, 0, 0));
+  assert.equal(read(sprm(0x6646, 0, 0, 0, 0), Buffer.concat([second, stored(end)])), table);
+  for (const lost of [read(sprm(0x6646, 0, 0, 0, 0), stored(sprm(0x646b, 0, 0, 0, 0))), read(sprm(0x646b, 0xff, 0xff, 0, 0), stored(end)), read(cell)]) {
+    assert.match(lost, /^\| a \| b \|.*\| c \| d \|/u, "every cell is there");
+    assert.ok(lost.endsWith("\n\nafter"), "the text after the table stays after it");
+  }
 });
 
 test("an Excel 97 workbook gives each sheet's rows with dates, errors and formula results", () => {
@@ -114,6 +147,10 @@ test("a PowerPoint 97 deck gives each slide's text and its notes, under the slid
   const second = { 3: slide(box(pptAtom(0x0f9e, u32(0)), header, wide("改过的\u000b两行"))) };
   assert.equal(extractBinaryOffice(deck([first, second])), "## Slide 1\n第二张先放\n改过的\n两行\n\n## Slide 2\nOutline body\n第  页备注 *",
     "the latest save counts; only the slide number's own mark is dropped");
+
+  // A slide or a page of notes the file no longer holds does not cost the rest of the deck.
+  const gaps = pptContainer(0x03e8, [pptContainer(0x0ff0, [listed(2, 256), header, wide("只剩大纲"), listed(3, 257)], 0), pptContainer(0x0ff0, [listed(8, 0)], 2)]);
+  assert.equal(extractBinaryOffice(deck([{ 1: gaps, 3: slide(box(header, wide("还在"))) }])), "## Slide 1\n只剩大纲\n\n## Slide 2\n还在");
 });
 
 test("a locked or older file says so, and one that holds no document is refused", () => {
@@ -123,8 +160,16 @@ test("a locked or older file says so, and one that holds no document is refused"
   refuses(compoundFile({ EncryptionInfo: Buffer.alloc(64), EncryptedPackage: Buffer.alloc(64) }), LOCKED);
   refuses(wordPieces([{ text: "1995\r", wide: false }], { ident: 0xa5dc, version: 0x68 }), TOO_OLD);
   refuses(compoundFile({ Book: Buffer.concat([biff(0x0809, u16(0x0500, 5, 0, 0)), biff(0x000a)]) }), TOO_OLD);
+  refuses(compoundFile({ PP40: Buffer.alloc(64) }), TOO_OLD);
   refuses(compoundFile({ Unrelated: Buffer.from("not a document") }), BAD);
   refuses(compoundFile({}), BAD);
+});
+
+test("a stream is found whatever the case of its name", () => {
+  const book = workbook([], [{ name: "S", cells: [biff(0x0204, u16(0, 0, 0), biffText("大小写"))] }]);
+  const directory = 512 * (book.readUInt32LE(48) + 1);
+  book.write("WORKBOOK", directory + 128, "utf16le");
+  assert.equal(extractBinaryOffice(book), "# S\n大小写");
 });
 
 test("an embedded document is not taken for the file's own", () => {
@@ -151,6 +196,22 @@ test("hostile files stop: chains that loop, parts that overlap and text that mul
   assert.equal(extractBinaryOffice(fanOut).length, 500 * 4001 + 3, "within the limit the same file is read");
 });
 
+test("long runs of spaces and brackets are read in the time their length takes", () => {
+  const spaces = " ".repeat(300_000);
+  assert.equal(extractBinaryOffice(wordPieces([{ text: `a${spaces}b\u0007\u0007`, wide: false }], { paragraphs: [{ length: spaces.length + 3, list: sprm(0x2416, 1) }, { length: 1, list: Buffer.concat([sprm(0x2416, 1), sprm(0x2417, 1)]) }] })),
+    `| a${spaces}b |\n| --- |`);
+  const format = "[".repeat(60_000), parts = [Buffer.concat([u16(164), biffText(format.slice(0, 8000))]), ...Array.from({ length: 6 }, () => Buffer.concat([Buffer.from([0]), Buffer.from("[".repeat(8000))]))];
+  parts[0]!.writeUInt16LE(56_000, 2);
+  const cells = Array.from({ length: 200 }, (_, row) => biff(0x027e, u16(row, 0, row), u32(5 << 2 | 2)));
+  const text = extractBinaryOffice(workbook([biff(0x041e, parts[0]!), ...parts.slice(1).map(part => biff(0x003c, part)), ...cells.map(() => biff(0x00e0, u16(0, 164), Buffer.alloc(16)))], [{ name: "S", cells }]));
+  assert.equal(text, `# S\n${"5\n".repeat(200).trim()}`);
+  // Saves that all name one long directory would have it read again each time.
+  const objects = Object.fromEntries(Array.from({ length: 300 }, (_, index) => [index + 1, pptContainer(0x03e8, [])]));
+  const shared = deck([objects, ...Array.from({ length: 100 }, () => ({ 1: pptContainer(0x03e8, []) }))]), long = shared.indexOf(u16(0, 0x1772));
+  for (let at = shared.indexOf(u16(0, 0x0ff5)); at >= 0; at = shared.indexOf(u16(0, 0x0ff5), at + 1)) shared.writeUInt32LE(long - 512, at + 20);
+  refuses(shared, BAD);
+});
+
 test("a damaged file is read or refused, never an unknown failure", () => {
   let seed = 1244;
   const random = (below: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return Math.floor(seed / 2 ** 32 * below); };
@@ -159,7 +220,7 @@ test("a damaged file is read or refused, never an unknown failure", () => {
     try { outcomes.add(typeof extractBinaryOffice(bytes, 4_000_000)); }
     catch (error) {
       const { code, text_key } = error as { code?: string; text_key?: string };
-      assert.ok(code?.startsWith("material.") && text_key, `${label}: ${String(error)}`);
+      assert.ok(code && code.startsWith("material.") && text_key, `${label}: ${String(error)}`);
       outcomes.add(code);
     }
   };
@@ -191,7 +252,7 @@ test("the extractor reads old Office files in its worker, by what they hold and 
   assert.match((await read("旧文.docx", office97("report.doc"))).text, /一万二元/u);
   assert.match((await read("制度.odt", odt("值班", "夜班轮换"))).text, /夜班轮换/u);
 
-  await assert.rejects(read("加密.docx", compoundFile({ EncryptedPackage: Buffer.alloc(64) })), { code: "material.extraction_failed", text_key: LOCKED });
+  await assert.rejects(read("加密.docx", compoundFile({ EncryptedPackage: Buffer.alloc(64) })), { code: "material.locked_office", text_key: LOCKED });
   await assert.rejects(read("网页.xls", Buffer.from("<html><table><tr><td>1</td></tr></table></html>")), { text_key: BAD });
   const stopped = new AbortController(), reading = extract({ file_name: "停.doc", bytes: office97("long.doc") }, { signal: stopped.signal });
   stopped.abort();

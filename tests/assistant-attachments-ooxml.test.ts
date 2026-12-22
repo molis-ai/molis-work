@@ -493,6 +493,7 @@ test("Office 97, OpenDocument and RTF files attach with their text; a locked or 
   }
   const { u16 } = bytesOf, blobs = join(home, "conversation-attachments", "blobs");
   for (const [name, bytes, text_key] of [
+    ["加密.xlsx", compoundFile({ EncryptedPackage: Buffer.alloc(65) }), "workbench.material.error.office-locked"],
     ["加密.doc", compoundFile({ EncryptedPackage: Buffer.alloc(64) }), "workbench.material.error.office-locked"],
     ["九五.xls", compoundFile({ Book: Buffer.concat([biff(0x0809, u16(0x0500, 5, 0, 0)), biff(0x000a)]) }), "workbench.material.error.office-too-old"],
     ["坏了.ppt", Buffer.from("not a deck"), "workbench.assistant.error.file-unreadable"],

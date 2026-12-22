@@ -17,7 +17,7 @@ import { ARTIFACT_PRODUCER, ArtifactsModule, artifactsActions, artifactAnalysisC
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { documentImportConnections, documentImportOffers, importLocalArtifactDocument } from "../apps/local-host/dist/artifact-document-import.js";
 import { pageText } from "./fixtures/page-text.js";
-import { office97 } from "./fixtures/office-97.js";
+import { compoundFile, office97 } from "./fixtures/office-97.js";
 import { blankPng, epub, odt, pptx, rtf, wordDocument, xlsx } from "./fixtures/office-files.js";
 import { GoalProjectApplication, boardSnapshot, seedBoard } from "./fixtures/goal-application.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -654,6 +654,10 @@ test("PMAT-47 Office, OpenDocument, EPUB and RTF files are read as Markdown; an 
     const old = await imported(filename, mime, office97(sample));
     assert.match(old.content, words);
     assert.deepEqual(old.warnings, []);
+  }
+  for (const [filename, stream, key] of [["加密.xlsx", "EncryptedPackage", "workbench.import.warning-office-locked"], ["九五.ppt", "PP40", "workbench.import.warning-office-too-old"]] as const) {
+    const refused = await imported(filename, "application/octet-stream", compoundFile({ [stream]: Buffer.alloc(64) }));
+    assert.deepEqual(refused, { content: "", warnings: [{ owner: "workbench", key }] });
   }
   // A blank image has nothing to recognize; where the macOS helper is missing the import says that instead. Either way the
   // original is kept with no text and the warning says what agents can see.

@@ -122,6 +122,8 @@
     "shelf.subject.unavailable": "Cannot read as text because the extraction service is unavailable.",
     "shelf.subject.no-text": "Cannot read as text because the file has no extractable text.",
     "shelf.subject.locked-pdf": "Cannot read as text because the PDF is encrypted.",
+    "shelf.subject.locked-office": "Text unavailable: the file has a password or protection.",
+    "shelf.subject.office-too-old": "Text unavailable: the file’s format is older than Office 97.",
     "shelf.subject.extraction-failed": "Cannot read as text because the extractor could not parse this copy.",
     "shelf.edit.json-buffer-limit": "Editing requires the text and its JSON encoding to fit the local request buffer of {bytes} bytes.",
     "shelf.preview.empty-file": "This file is empty.",

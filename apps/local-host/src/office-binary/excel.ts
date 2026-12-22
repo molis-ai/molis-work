@@ -89,6 +89,8 @@ const twoDigits = (value: number) => String(value).padStart(2, "0");
 
 /** Elapsed hours, a date, or neither: what a number format makes of its number. The format's letters are Excel's own syntax. */
 function dateKind(format: string): "date" | "elapsed" | undefined {
+  // Excel takes no format longer than this.
+  if (format.length > 255) return undefined;
   const section = format.replace(/"[^"]*"|\\.|[_*]./gu, "").split(";")[0]!;
   if (/\[[hms]+\]/iu.test(section)) return "elapsed";
   return /[ymdhs]/iu.test(section.replace(/\[[^\]]*\]/gu, "")) ? "date" : undefined;
@@ -142,10 +144,8 @@ function readGlobals(book: Buffer, spend: (bytes: number) => void): Workbook {
       for (let left = data.readUInt32LE(4); left > 0 && !reader.done; left -= 1) strings.push(normalizeCellText(reader.read(true)));
     }
   }
-  const kinds = cellFormats.map(id => {
-    const format = formats.get(id);
-    return format !== undefined ? dateKind(format) : id === ELAPSED_HOURS ? "elapsed" : isBuiltInDate(id) ? "date" : undefined;
-  });
+  const custom = new Map([...formats].map(([id, format]) => [id, dateKind(format)]));
+  const kinds = cellFormats.map(id => custom.has(id) ? custom.get(id) : id === ELAPSED_HOURS ? "elapsed" : isBuiltInDate(id) ? "date" : undefined);
   return {
     sheets, strings,
     number(value, cellFormat) {

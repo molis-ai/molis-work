@@ -1,7 +1,7 @@
 import { OFFICE_ARCHIVE_LIMITS } from "../directory-access.js";
 import { isMaterialFailure, materialErrors } from "../material-text-core.js";
 import { OoxmlExtractionError, OutputBudget } from "../ooxml-archive.js";
-import { badDocument, lockedDocument, openCompoundFile } from "./compound-file.js";
+import { badDocument, lockedDocument, openCompoundFile, tooOldDocument } from "./compound-file.js";
 import { extractExcel } from "./excel.js";
 import { extractPowerPoint } from "./powerpoint.js";
 import { extractWord } from "./word.js";
@@ -17,9 +17,10 @@ export function extractBinaryOffice(bytes: Buffer, maxCharacters: number = OFFIC
     if (word) return extractWord(stream, word, budget);
     if (book) return extractExcel(book, budget).trim();
     if (deck) return extractPowerPoint(stream, deck, budget);
-    // Excel 5 and 95 name their stream differently; a newer file with a password is wrapped in a compound file.
+    // Excel 5 and 95 and PowerPoint 95 name their streams differently; a newer file with a password is wrapped in a compound file.
     const old = stream("Book");
     if (old) return extractExcel(old, budget).trim();
+    if (stream("PP40")) throw tooOldDocument("PowerPoint file predates PowerPoint 97");
     if (stream("EncryptedPackage")) throw lockedDocument("Office document is encrypted");
     throw badDocument("Compound file holds no Office document");
   } catch (error) {

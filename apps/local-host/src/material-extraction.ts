@@ -22,7 +22,7 @@ import type { PdfWorkerIssue, RawPdfExtraction } from "./material-pdf-worker.js"
 import {
   boundedMaterialText, decodeMaterialText, extractMaterialHtml, extractMaterialTextRaw,
   isMaterialFailure, materialErrors, materialFailure, materialWorkerRefusal,
-  type RawMaterialTextExtraction, type TextWorkerIssue,
+  type MaterialWorkerRefusal, type RawMaterialTextExtraction, type TextWorkerIssue,
 } from "./material-text-core.js";
 
 export {
@@ -58,10 +58,11 @@ export async function runMaterialWorker<T>(module: MaterialWorker, data: unknown
   try {
     return await new Promise<T>((resolve, reject) => {
       abort = () => reject(options.signal!.reason);
-      worker.once("message", (message: { result?: T; text?: ActionErrorText; passwordRequired?: boolean }) => {
+      worker.once("message", (message: { result?: T; passwordRequired?: boolean } & Partial<MaterialWorkerRefusal>) => {
         if (options.signal?.aborted) { reject(options.signal.reason); return; }
         if (message.result !== undefined) resolve(message.result);
         else if (module === "material-pdf-worker.js" && message.passwordRequired) reject(materialErrors.locked_pdf("PDF requires a password", { key: "workbench.material-native.error.locked-pdf" }));
+        else if (message.reason && message.text) reject(materialErrors[message.reason](`Refused in ${module}`, message.text));
         else reject(materialErrors.extraction_failed(`Extraction failed in ${module}`, message.text ?? { key: "workbench.material-native.error.extraction-failed" }));
       });
       worker.once("error", error => {

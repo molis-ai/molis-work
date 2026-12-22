@@ -152,6 +152,10 @@ test("an unreadable document explains why in the active language, without return
     assert.equal((await read(broken, fail)).content, ja.messages["shelf.subject.extraction-failed"]);
     const locked = await read(broken, async () => { throw new ActionError("material.locked_pdf", "private parser diagnostics", { text_key: "" }); });
     assert.equal(locked.content, ja.messages["shelf.subject.locked-pdf"]);
+    for (const [code, key] of [["material.locked_office", "shelf.subject.locked-office"], ["material.office_too_old", "shelf.subject.office-too-old"]] as const) {
+      const refused = await read({ ...broken, kind: "file", name: "report.doc", mime: "application/msword" }, async () => { throw new ActionError(code, "private parser diagnostics", { text_key: "" }); });
+      assert.equal(refused.content, ja.messages[key]);
+    }
     const empty = await read(broken, async () => ({ text: "", pages: [], extractor: "pdf-text",
       coverage: { status: "insufficient", processed_pages: 1, total_pages: 1, issues: [] } }));
     assert.equal(empty.content, ja.messages["shelf.subject.no-text"]);

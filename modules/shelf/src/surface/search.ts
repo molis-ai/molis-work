@@ -156,6 +156,12 @@ async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, docum
     if (error instanceof ActionError && error.code === "material.locked_pdf") {
       return { text: tryUiText("shelf.subject.locked-pdf") ?? "无法读取文字：PDF 已加密。" };
     }
+    if (error instanceof ActionError && error.code === "material.locked_office") {
+      return { text: tryUiText("shelf.subject.locked-office") ?? "无法读取文字：文件设了密码或保护。" };
+    }
+    if (error instanceof ActionError && error.code === "material.office_too_old") {
+      return { text: tryUiText("shelf.subject.office-too-old") ?? "无法读取文字：文件是 Office 97 以前的格式。" };
+    }
     return { text: tryUiText("shelf.subject.extraction-failed") ?? "无法读取文字：提取器未能解析这份副本。" };
   }
 }

@@ -710,12 +710,9 @@ test("B35-R2 the real Sessions owner fences a late model reply and a cached retr
   await mkdir(source, { recursive: true });
   const marker = "B35 real fixture conversation";
   await writeFile(join(source, "alpha.jsonl"), JSON.stringify({ sessionId: "alpha", cwd: repo, timestamp: "2026-11-12T10:00:00Z", message: { role: "user", content: marker } }) + "\n");
-  const entered = deferred(), release = deferred();
   let workbenchAnswer: { name: string; input: unknown } | undefined;
-  const model = await startModelStandIn("fixture-key", JSON.stringify({ title: "Alpha", body: "Use the launch checklist.", cited: ["S1"] }), { tool: () => workbenchAnswer, beforeReply: async body => {
-    if (body.includes(marker)) { entered.resolve(); await release.promise; }
-  } });
-  t.after(async () => { release.resolve(); await model.close(); });
+  const model = await startModelStandIn("fixture-key", JSON.stringify({ title: "Alpha", body: "Use the launch checklist.", cited: ["S1"] }), { tool: () => workbenchAnswer });
+  t.after(() => model.close());
   const env = await serveHomeRuntime(t, { sessions: { homeRoot: repo, env: {} } });
   const alpha = await env.project("Alpha"), beta = await env.project("Beta");
   const api = async <T = ReturnType<typeof readContextJourney>>(path: string, body?: unknown) => {

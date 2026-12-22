@@ -69,6 +69,8 @@ test("a citation is a number that opens the version it names and stays with its 
   assert.ok(drawn.includes("没有来源 [S2]"));
   assert.match(drawn, /<ol>\s*<li>一<\/li>\s*<li>二<\/li>\s*<\/ol>/);
   assert.ok(renderMarkdown("`[S1]` 写成代码", [], references).includes("<code>[S1]</code>"), "in code it is code");
+  assert.match(renderMarkdown("宽 1.4 米 [S1]。\n\n[S1]: 数据来自规范", [], references), /data-cite="1"[\s\S]*data-cite="1"[^>]*>1<\/button>: 数据来自规范/, "a list of sources under the answer stays, and its marks still open them");
+  assert.match(renderMarkdown("[见 [S1]](图.md)", [{ target: "图.md", label: "图", status: "resolved", material_id: "m2" }], references), /^<p><button [^>]*data-id="m2">见 \[S1\]<\/button><\/p>$/, "a link holds no second control");
 });
 
 test("a material reads as every text on the platform does: tables, nested lists, emphasis, wiki links in place, and nothing it says is lost", async () => {

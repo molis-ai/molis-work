@@ -83,8 +83,10 @@ test("a person's own words are shown as they typed them: nothing in them is read
   assert.equal(drawn("Use a <textarea> here\n\nSecond <!-- not hidden -->"), "<p>Use a &lt;textarea&gt; here</p>\n<p>Second &lt;!-- not hidden --&gt;</p>");
   assert.equal(drawn("<script>alert(1)</script>\n<img src=x onerror=alert(1)>"), "<p>&lt;script&gt;alert(1)&lt;/script&gt;\n&lt;img src=x onerror=alert(1)&gt;</p>");
   assert.match(drawn("![receipt](https://example.com/r.png) [me](mailto:bob@example.com) [no](javascript:alert(1))"),
-    /^<p><a href="https:\/\/example\.com\/r\.png"[^>]*>receipt<\/a> <a href="mailto:bob@example\.com"[^>]*>me<\/a> <a>no<\/a><\/p>$/u);
+    /^<p>!<a href="https:\/\/example\.com\/r\.png"[^>]*>receipt<\/a> <a href="mailto:bob@example\.com"[^>]*>me<\/a> <a>no<\/a><\/p>$/u);
   assert.match(drawn("- [x] **done**\n\n| a |\n|---|\n| `<b>` |"), /☑ <strong>done<\/strong>[\s\S]*<td><code>&lt;b&gt;<\/code><\/td>/u, "Markdown reads as everywhere else");
+  assert.equal(drawn("Great![1] and 注意![见附录], a!![b]"), "<p>Great![1] and 注意![见附录], a!![b]</p>", "a mark they typed is never taken for a picture's");
+  assert.match(drawn("[1]: 数据来自规范\n\n宽 1.4 米 [1]"), /<p>\[1\]: 数据来自规范<\/p>\s*<p>宽 1\.4 米 \[1\]<\/p>/u, "a line naming a source is not taken away as another's address");
   assert.doesNotMatch(renderRichText("[me](mailto:bob@example.com)"), /mailto/u, "text from elsewhere still opens only the web");
   for (const source of ["Call <your name> today", "<!-- kept -->\n\n![a](https://example.com/a.png)", "[me](mailto:bob@example.com) <b onclick=x>b</b>", "wait! [x](https://example.com) !important"])
     assert.equal(withInertTemplateDom(() => renderBrowserRichText(source, { as_written: true })), drawn(source), source);
@@ -98,6 +100,10 @@ test("a page that knows where links lead draws them, wiki links too, on both sid
   assert.equal(drawn("[**x**](javascript:alert(1)) https://example.com/a"), '<p><i data-to="javascript:alert(1)"><strong>x</strong></i> <i data-to="https://example.com/a">https://example.com/a</i></p>');
   assert.equal(drawn("`[[code]]` [[]] [[open\nnext]] [[a]"), "<p><code>[[code]]</code> [[]] [[open\nnext]] [[a]</p>");
   assert.match(drawn("| [[a]] |\n|---|\n| b |"), /<th><i data-to="a">a<\/i><\/th>/u);
+  assert.match(drawn("| a | b |\n|---|---|\n| [[m|the map]] | kept |\n| [[n\\|the note]] | `[[x|y]]` |"),
+    /<td><i data-to="m">the map<\/i><\/td>\s*<td>kept<\/td>[\s\S]*<td><i data-to="n">the note<\/i><\/td>\s*<td><code>\[\[x\|y\]\]<\/code><\/td>/u, "the bar inside a link ends no cell");
+  assert.equal(drawn("![a *plan*](p.png) Great![1] [x]() [see [[plan]]](q) [![seal](s.png)](r) ![no [link](l) in it](t.png)"),
+    '<p><i data-to="p.png">a <em>plan</em></i> Great![1] <i data-to="">x</i> <i data-to="q">see [[plan]]</i> <i data-to="r">seal</i> no link in it</p>', "a picture is a link to it, and links do not nest");
   assert.ok(asked.includes("javascript:alert(1)"), "the page sees what the text says and decides");
   assert.equal(renderRichText("[[plan]]"), "<p>[[plan]]</p>", "elsewhere it is text");
 });

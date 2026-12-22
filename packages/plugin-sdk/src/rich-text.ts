@@ -22,15 +22,11 @@ type Tokenizer = (effects: { enter(type: string): void; exit(type: string): void
 type State = (code: number | null) => State | undefined;
 const construct = (tokenize: Tokenizer) => ({ tokenize });
 const OPEN = 91, CLOSE = 93, MARK = 33;
+/** The bar inside `[[target|words]]` rides through the parser as this noncharacter: a table would end its cell there. */
+const HELD_BAR = "\uFDD0";
 
-/** The mark that makes a link a picture is dropped: the picture's link stays, under its words. */
-const PICTURE_MARK = { text: { [MARK]: construct((effects, ok, nok) => code => {
-  effects.enter("pictureMark"); effects.consume(code); effects.exit("pictureMark");
-  return next => next === OPEN ? ok(next) : nok(next);
-}) } } as unknown as SyntaxExtension;
-
-/** `[[target]]` and `[[target|words]]`, on one line. */
-const WIKI_LINK = { text: { [OPEN]: construct((effects, ok, nok) => {
+/** `[[target]]`, `[[target|words]]` and the embed `![[target]]`, on one line. */
+const wikiLink = construct((effects, ok, nok) => {
   let filled = false;
   const inside: State = code => {
     if (code === null || code < -2 || code === OPEN || code === CLOSE && !filled) return nok(code);
@@ -39,16 +35,37 @@ const WIKI_LINK = { text: { [OPEN]: construct((effects, ok, nok) => {
     filled = true;
     return inside;
   };
-  return code => { effects.enter("wikiLink"); effects.consume(code); return second => { if (second !== OPEN) return nok(second); effects.consume(second); return inside; }; };
-}) } } as unknown as SyntaxExtension;
+  const second: State = code => { if (code !== OPEN) return nok(code); effects.consume(code); return inside; };
+  const first: State = code => { if (code !== OPEN) return nok(code); effects.consume(code); return second; };
+  return code => { effects.enter("wikiLink"); if (code === OPEN) return first(code); effects.consume(code); return first; };
+});
+const WIKI_LINK = { text: { [OPEN]: wikiLink, [MARK]: wikiLink } } as unknown as SyntaxExtension;
 const WIKI_HTML = { exit: { wikiLink(this: Compiling, token: Token) {
-  const [target, words] = this.sliceSerialize(token).slice(2, -2).split("|");
+  const [target, words] = this.sliceSerialize(token).replace(/^!?\[\[|\]\]$/g, "").split(/\\?\uFDD0/u);
   this.tag(`<a href="${this.encode(target!)}">`); this.raw(this.encode(words || target!)); this.tag("</a>");
 } } } as unknown as HtmlExtension;
 type Compiling = { sliceSerialize(token: Token): string; encode(value: string): string; tag(html: string): void; raw(html: string): void };
 
-/** Nothing is read as HTML and no picture is drawn: a person's `<your name>` is what they typed, not a tag (`RichTextOptions.as_written`). */
-const AS_WRITTEN = [{ disable: { null: ["htmlFlow", "htmlText", "labelStartImage"] } }, PICTURE_MARK];
+/**
+ * A page that draws its links gets a picture as a link to it, under its words. Links do not nest: a picture or a wiki link inside another
+ * link leaves only what it says.
+ */
+function picturesAsLinks(events: readonly Event[]): void {
+  const open: { token: { type: string }; holds: boolean }[] = [];
+  for (const [kind, event] of events) {
+    const token = event as { type: string };
+    if (token.type === "wikiLink" && open.length) token.type = "data";
+    if (token.type !== "link" && token.type !== "image") continue;
+    if (kind === "enter") { open.push({ token, holds: false }); continue; }
+    const { holds } = open.pop()!, outer = open.at(-1);
+    if (outer) outer.holds = true;
+    else if (!holds) token.type = "link";
+  }
+}
+
+/** Nothing is read as HTML or as the address of another line's `[words]`: a person's `<your name>` or `[1]: see below` is what they typed (`RichTextOptions.as_written`). */
+const AS_WRITTEN = { disable: { null: ["htmlFlow", "htmlText", "definition"] } };
+const NO_PICTURES = { disable: { null: ["labelStartImage"] } };
 
 /**
  * The code a fenced block holds, exactly as written: each line's own text and line ending, without the container prefixes and fence
@@ -120,11 +137,14 @@ const TASK_BOXES = {
 
 /** Intermediate parser output only. Each target applies its own content sanitizer. */
 function markdown(value: string, { as_written, links }: { as_written?: boolean; links?: boolean } = {}): string {
-  const source = value.replace(LEADING_INVISIBLE_PATTERN, "");
-  if (!source.trim()) return "";
-  const events = postprocess(parse({ extensions: [...SYNTAX, ...(as_written ? AS_WRITTEN : []), ...(links ? [WIKI_LINK] : [])] }).document().write(preprocess()(source, undefined, true)));
+  const text = value.replace(LEADING_INVISIBLE_PATTERN, "");
+  if (!text.trim()) return "";
+  const source = links ? text.replace(/\[\[[^[\]\n]+\]\]/g, link => link.replaceAll("|", HELD_BAR)) : text;
+  const extensions = [...SYNTAX, ...(as_written ? [AS_WRITTEN, ...(links ? [] : [NO_PICTURES])] : []), ...(links ? [WIKI_LINK] : [])];
+  const events = postprocess(parse({ extensions }).document().write(preprocess()(source, undefined, true)));
+  if (links) picturesAsLinks(events);
   const html = compile({ allowDangerousHtml: true, allowDangerousProtocol: links, htmlExtensions: [gfmHtml(), TASK_BOXES, WIKI_HTML, richHtml(fencedSources(events, source))] })(events);
-  return html;
+  return links ? html.replace(/<img src="[^"]*" alt="([^"]*)"[^>]*>/g, "$1").replaceAll(HELD_BAR, "|") : html;
 }
 
 /** Raw intermediate Markdown parser used to build the shared unprivileged frame runtime; callers must sanitize its output. */
@@ -135,8 +155,8 @@ export interface RichTextOptions {
   /** The person's own words (a note): angle brackets and pictures stay as they typed them, and a mail address can be a link. */
   readonly as_written?: boolean;
   /**
-   * Draws the text's links, for a page that knows where they lead: a Markdown link, an address written out and `[[target]]` or
-   * `[[target|words]]`, which only then are links. `target` is what the text says, unchecked; `words` is cleaned HTML. The answer goes in as it is.
+   * Draws the text's links, for a page that knows where they lead: a Markdown link or picture, an address written out and `[[target]]`
+   * or `[[target|words]]`, which only then are links. `target` is what the text says, unchecked; `words` is cleaned HTML. The answer goes in as it is.
    */
   readonly link?: (target: string, words: string) => string;
   /** A link to a line of one of these sources (`citationOf`) is drawn as the words it supports and their marker. */
@@ -223,7 +243,7 @@ export function renderRichText(value: string | null | undefined, options: RichTe
   if (!source.trim()) return "";
   try {
     const { citations, link } = options, cleaned = sanitizeRichHtml(markdown(source, { as_written: options.as_written, links: Boolean(link) }), options);
-    const html = link ? cleaned.replace(/<a data-mw-link="([^"]*)">([\s\S]*?)<\/a>/g, (_whole, target: string, words: string) => link(decodeTextEntities(target), words)) : cleaned;
+    const html = link ? cleaned.replace(/<a data-mw-link(?:="([^"]*)")?>([\s\S]*?)<\/a>/g, (_whole, target: string | undefined, words: string) => link(decodeTextEntities(target ?? ""), words)) : cleaned;
     return citations ? html.replace(/<a data-mw-cite="(\d+):(\d+)">([\s\S]*?)<\/a>/g, (_whole, index: string, line: string, claim: string) => {
       const cited = { index: Number(index), line: Number(line) };
       return citationHtml(claim, cited, citations.label(cited));

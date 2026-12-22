@@ -23,13 +23,13 @@ export const renderLink = (link: Link | undefined, label: string): string => dra
 /** The renderer writes an address encoded; a material's links keep it as it was typed. */
 const address = (target: string): string => { try { return decodeURIComponent(target); } catch { return target; } };
 
-/** `[S1]` in the words becomes the number that opens the version it names; one in code or without a source stays as written. */
+/** `[S1]` in the words becomes the number that opens the version it names; one in code, in a link or without a source stays as written. */
 function cite(html: string, references: readonly Reference[]): string {
-  let code = 0;
+  let kept = 0;
   return html.split(/(<[^>]*>)/).map(part => {
-    if (part.startsWith("<")) { if (/^<\/?code\b/.test(part)) code += part[1] === "/" ? -1 : 1; return part; }
+    if (part.startsWith("<")) { if (/^<\/?(?:code|a|button)\b/.test(part)) kept += part[1] === "/" ? -1 : 1; return part; }
     // A citation stays with the words it supports: no space before it and no line of its own.
-    return code ? part : part.replace(/\s*\[S(\d+)\]/g, (written, number: string) => {
+    return kept ? part : part.replace(/\s*\[S(\d+)\]/g, (written, number: string) => {
       const reference = references.find(candidate => candidate.label === "S" + number);
       return reference ? `\u2060<button type="button" class="cognia-cite" data-cognia-action="reference" data-cite="${esc(number)}" data-id="${esc(reference.material_id)}" data-revision="${reference.revision}" title="${esc(reference.title)}" aria-label="${esc(uiText.text("cognia.reading.cite", { number, title: reference.title }))}">${esc(number)}</button>` : written;
     });
@@ -49,8 +49,9 @@ export function renderBody(body: string, flags: AnswerFlags, references: readonl
  * above, so a text's own first level starts at `h3`.
  */
 export function renderMarkdown(body: string, outgoing: readonly Link[] = [], references: readonly Reference[] = []): string {
+  const known = new Map(outgoing.map(link => [address(link.target), link]));
   const html = renderRichText(body, { as_written: true, link(target, words) {
-    const link = outgoing.find(candidate => address(candidate.target) === address(target));
+    const link = known.get(address(target));
     return drawLink(link ?? (SAFE_EXTERNAL_LINK.test(target) ? { target, label: target, status: "external" } : undefined), words);
   } });
   return cite(html.replace(/<(\/?)h([1-6])>/g, (_tag, end: string, level: string) => `<${end}h${Math.min(6, Number(level) + 2)}>`), references);

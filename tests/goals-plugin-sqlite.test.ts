@@ -35,9 +35,9 @@ test("RAC-790 the handle exists only inside the window of one synchronous call: 
 
     assert.throws(() => sqlite.read(database, async () => 1 as never), code("goals.storage.async_body"));
     assert.equal(count(sqlite, database), 0, "an async body does not leave its window open");
-    await assert.rejects(database.transaction(noop, transaction => sqlite.write(transaction, (async () => {
+    await assert.rejects(database.transaction(transaction => sqlite.write(transaction, (async () => {
       sqlite.prepare("INSERT INTO notes (id, body) VALUES (?, ?)").run("late", "x");
-    }) as never)), code("goals.storage.async_body"));
+    }) as never), { before: noop }), code("goals.storage.async_body"));
     assert.equal(count(sqlite, database), 0, "the transaction an async body was in is rolled back");
 
     assert.throws(() => sqlite.read(database, () => { throw new Error("boom"); }), /boom/u);
@@ -50,19 +50,19 @@ test("RAC-791 a write window runs the statements in the platform's transaction, 
   const sqlite = new PluginSqlite();
   const insert = (id: string) => sqlite.prepare("INSERT INTO notes (id, body, blob) VALUES (?, ?, ?)").run(id, `${id}-body`, id === "bytes" ? new Uint8Array([1, 2]) : null);
   try {
-    const written = await database.transaction(noop, transaction => sqlite.write(transaction, () => {
+    const written = await database.transaction(transaction => sqlite.write(transaction, () => {
       assert.equal(insert("outer").changes, 1);
       assert.equal(sqlite.transaction(() => { insert("inner"); return "kept"; }).immediate(), "kept");
       assert.throws(() => sqlite.transaction(() => { insert("lost"); throw new Error("inner failed"); })(), /inner failed/u);
       insert("bytes");
       assert.deepEqual(plain(sqlite.prepare("SELECT id FROM notes ORDER BY id").all()), [{ id: "bytes" }, { id: "inner" }, { id: "outer" }], "reads in the window see its own writes");
       return sqlite.prepare("DELETE FROM notes WHERE id = ?").run("outer").changes;
-    }));
+    }), { before: noop });
     assert.equal(written, 1);
     assert.equal(sqlite.read(database, () => sqlite.prepare("SELECT id FROM notes ORDER BY id").all().length), 2, "inner and bytes are in, outer is deleted, lost never was");
     assert.equal(sqlite.read(database, () => sqlite.prepare("SELECT id FROM notes WHERE id = ?").get("nobody")), undefined, "no row is undefined, as the connection gave it");
 
-    await assert.rejects(database.transaction(noop, transaction => sqlite.write(transaction, () => { insert("doomed"); throw new Error("whole call failed"); })), /whole call failed/u);
+    await assert.rejects(database.transaction(transaction => sqlite.write(transaction, () => { insert("doomed"); throw new Error("whole call failed"); }), { before: noop }), /whole call failed/u);
     assert.equal(count(sqlite, database), 2, "a throw out of the window rolls the whole call back, the inner savepoints with it");
 
     sqlite.read(database, () => {
@@ -88,7 +88,7 @@ test("RAC-792 the one handle serves both repositories' shapes, and Governance's 
   const governance: GovernanceSqliteDatabase = sqlite;
   const insert = (id: string) => governance.prepare("INSERT INTO notes (id, body) VALUES (?, ?)").run(id, id);
   try {
-    await database.transaction(noop, transaction => sqlite.write(transaction, () => {
+    await database.transaction(transaction => sqlite.write(transaction, () => {
       insert("base");
       assert.equal(governance.savepoint(() => { insert("keep"); return { keep: true, value: "k" }; }), "k");
       assert.equal(governance.savepoint(() => { insert("undo"); return { keep: false, value: "u" }; }), "u");
@@ -99,7 +99,7 @@ test("RAC-792 the one handle serves both repositories' shapes, and Governance's 
         return { keep: true, value: "n" };
       }), "n");
       assert.deepEqual(plain(goals.prepare("SELECT id FROM notes ORDER BY id").all()), [{ id: "base" }, { id: "keep" }, { id: "outer-point" }], "only the kept points are left");
-    }));
+    }), { before: noop });
     assert.equal(count(sqlite, database), 3);
 
     assert.throws(() => sqlite.read(database, () => governance.savepoint(() => ({ keep: true, value: 1 }))), code("goals.storage.read_only"), "a preview needs a write window");

@@ -128,7 +128,7 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
       if (already) return { version: already, ref: assetRefOf(owner, already), created: false };
       await blobs.put({ asset_uuid: versionUuid, owner, object_id: input.object_id, partition_id: partition, media_type: mediaType, content: bytes },
         { ...(scope.signal ? { signal: scope.signal } : {}), beforeEffect });
-      const outcome = await ports.database.transaction(beforeEffect, tx => joinPluginTransaction(ports.database, tx, (_afterCommit, check) => {
+      const outcome = await ports.database.transaction(tx => joinPluginTransaction(ports.database, tx, (_afterCommit, check) => {
         check();
         gate.write(FIXED_VERSION_WRITE_PERMISSION);
         // Another pin of the same content may have committed while these bytes were being kept.

@@ -1,4 +1,4 @@
-import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { liveMarks, mergeLine, mergeLines } from "@molis-ai/molis-work-plugin-sdk";
 import { addDays, cursorKey, finishPage, pageSize, todoErrors, type TodoBatchChange, type TodoCreateInput, type TodoFields, type TodoLinkChange, type TodoLinkInput, type TodoRevertInput } from "./action-schema.js";
@@ -15,7 +15,7 @@ export type { TodoBatchChange, TodoCreateInput, TodoFields, TodoLinkInput } from
 /** Where the actions read and write: reads run on their own; a write waits for the call's authority and is one transaction. */
 export interface TodoStores {
   read<T>(run: (store: TodoStore) => T): T;
-  write<T>(caller: ActionExecutionContext, run: (store: TodoStore) => T): Promise<T>;
+  write<T>(run: (store: TodoStore) => T): Promise<T>;
 }
 
 type ViewRow = Pick<ItemRow, keyof Omit<ViewItem, "waiting"> | "waiting_json">;

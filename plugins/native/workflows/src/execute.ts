@@ -112,7 +112,7 @@ const materialsOf = (run: WorkflowRun, uses: readonly StepValue[], titleOf: Exec
 export function createExecutor(ports: ExecutionPorts) {
   /** One saved change of a run, computed from the run as it is stored: a stop, or an answer of the person, that came first is kept. */
   const save = async (control: PluginExecutionControl, run: WorkflowRun, next: WorkflowRun): Promise<WorkflowRun> => {
-    const saved = await ports.write({ beforeEffect: async () => { await control.beforeEffect?.(); } }, (store: WorkflowsStore) => { control.assert_authority_current?.(); control.signal?.throwIfAborted(); return store.saveRun(run, next); });
+    const saved = await ports.write((store: WorkflowsStore) => { control.signal?.throwIfAborted(); return store.saveRun(run, next); });
     ports.moved(saved);
     return saved;
   };

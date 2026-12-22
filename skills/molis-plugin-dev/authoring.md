@@ -47,7 +47,7 @@ update(input: ItemUpdate): Item { /* input.title is string | undefined */ }
 // actions.ts
 const updateItem = createActionDefinition<InferActionInput<typeof updateInput>, { item: Item }>("example.items.update", "local_write",
   { title: "Change an item", description: "…", audiences: ["user", "agent"], permissions: ["example:write"], subject_kinds: ["item"], input_schema: updateInput, output_schema });
-bindActionHandler(updateItem, async (input, caller) => { await caller.beforeEffect(); return { item: store.update(input) }; });
+bindActionHandler(updateItem, input => stores.write(store => ({ item: store.update(input) })));
 ```
 
 The list below is guidance, except where it says what the platform checks.

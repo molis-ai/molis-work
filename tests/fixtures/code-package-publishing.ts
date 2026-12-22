@@ -10,7 +10,7 @@ export const packageNotePermissions = ["storage:private", "artifact:write", "not
 const id = (name: string) => `${PACKAGE_PLUGIN_ID}.${name}`;
 export const packageNotes = { save: id("save"), list: id("list"), pin: id("pin"), compare: id("compare"), resume: id("continue") };
 
-const save = `await services.database.transaction(caller.beforeEffect, tx => {
+const save = `await services.database.transaction(tx => {
     tx.run("INSERT INTO notes (id, text) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET text = excluded.text", [input.id, input.text]); });
   return { id: input.id };`;
 const pin = `const note = services.database.get("SELECT text FROM notes WHERE id = ?", [input.subject_id]);
@@ -20,7 +20,7 @@ const pin = `const note = services.database.get("SELECT text FROM notes WHERE id
 const preview = `const content = await services.fixedVersions.readJson(input.artifact.version_uuid, type);
   return { subject: { kind: "artifact", id: input.artifact.version_uuid }, revision: String(input.artifact.version), title: input.artifact.title, media_type: "text/plain", encoding: "utf8", data: content.text, truncated: false };`;
 const resume = `const content = await services.fixedVersions.readJson(input.artifact.version_uuid, type), id = input.request_id;
-  await services.database.transaction(caller.beforeEffect, tx => { tx.run("INSERT OR IGNORE INTO notes (id, text) VALUES (?, ?)", [id, content.text]); });
+  await services.database.transaction(tx => { tx.run("INSERT OR IGNORE INTO notes (id, text) VALUES (?, ?)", [id, content.text]); });
   return { open: { surface: context.plugin_id, id, title: input.artifact.title } };`;
 
 const compare = `const note = services.database.get("SELECT text FROM notes WHERE id = ?", [input.artifact.origin.subject.id]);

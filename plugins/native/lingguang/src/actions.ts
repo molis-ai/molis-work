@@ -164,7 +164,7 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
       return { title, body };
     }),
     preview: spark => ({ media_type: "text/plain", text: spark.body }),
-    save: ({ title, body }, caller, copyId) => ports.write(caller, store => {
+    save: ({ title, body }, _caller, copyId) => ports.write(store => {
       const spark = store.create({ title, body, request_id: "publish:" + copyId });
       return { surface: LINGGUANG_PLUGIN_ID, id: spark.id, title: spark.title || tryUiText("lingguang.untitled") || "" };
     }),
@@ -172,28 +172,28 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
   return [
     ...publication,
     bindActionHandler(lingguangActions.placementExport, input => ports.read(store => store.exportRecord(input.subject.id))),
-    bindActionHandler(lingguangActions.placementPut, (input, caller) => {
+    bindActionHandler(lingguangActions.placementPut, (input) => {
       if (input.kind !== "lingguang_spark") throw lingguangErrors.invalid("Lingguang placement only accepts sparks", { key: "lingguang.error.sparks-only" });
-      return ports.write(caller, store => {
+      return ports.write(store => {
         const spark = store.putRecord(input.record, input.request_id, input.target_id);
         return { subject: { kind: "lingguang_spark", id: spark.id }, project_id: spark.project_id, revision: store.exportRecord(spark.id).revision };
       });
     }),
-    bindActionHandler(lingguangActions.placementRemove, (input, caller) => ports.write(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
+    bindActionHandler(lingguangActions.placementRemove, (input) => ports.write(store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
     bindActionHandler(lingguangActions.list, input => ports.read(store => store.listPage(input))),
     bindActionHandler(lingguangActions.get, input => ports.read(store => ({ spark: store.get(input.id) }))),
     bindActionHandler(lingguangActions.fragmentOffers, input => ({ offers: prepareLingguangFragmentOffers(input) })),
     bindReading(lingguangActions.readFile, ports.readFile),
     bindReading(lingguangActions.readSource, ports.readSource),
-    bindActionHandler(lingguangActions.create, (input, caller) => ports.write(caller, store => ({ spark: store.create(input) }))),
-    bindActionHandler(lingguangActions.update, (input, caller) => ports.write(caller, store => {
+    bindActionHandler(lingguangActions.create, (input) => ports.write(store => ({ spark: store.create(input) }))),
+    bindActionHandler(lingguangActions.update, (input) => ports.write(store => {
       const previous = store.get(input.id);
       const spark = store.update(input.id, input);
       return { spark, previous };
     })),
-    bindActionHandler(lingguangActions.discard, (input, caller) => ports.write(caller, store => { store.discard(input.ids, input.expected_updated_at); return { ok: true }; })),
-    bindActionHandler(lingguangActions.revert, (input, caller) => ports.write(caller, store => { store.discard([input.id], { [input.id]: input.expected_updated_at }); return { ok: true }; })),
-    bindActionHandler(lingguangActions.openConversation, (input, caller) => ports.write(caller, store => store.openConversation(input.spark_ids))),
+    bindActionHandler(lingguangActions.discard, (input) => ports.write(store => { store.discard(input.ids, input.expected_updated_at); return { ok: true }; })),
+    bindActionHandler(lingguangActions.revert, (input) => ports.write(store => { store.discard([input.id], { [input.id]: input.expected_updated_at }); return { ok: true }; })),
+    bindActionHandler(lingguangActions.openConversation, (input) => ports.write(store => store.openConversation(input.spark_ids))),
     bindActionHandler(lingguangActions.getConversation, input => ports.read(store => store.conversation(input.id))),
     bindActionHandler(lingguangActions.message, async (input, caller) => {
       const snapshot = ports.read(store => store.conversation(input.id));
@@ -214,7 +214,7 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
         ...(caller.on_progress ? { onText: (delta: string) => caller.on_progress!({ stage: "writing", progress: 0, text_delta: delta }) } : {}) });
       caller.signal?.throwIfAborted();
       if (!reply.text.trim()) throw lingguangErrors.empty_reply("The model returned an empty reply", { key: "lingguang.error.empty-reply" });
-      return ports.write(caller, store => {
+      return ports.write(store => {
         reply.validateResult();
         const saved = store.addReply(input.id, input.body, reply.text, reply.truncated);
         return reply.truncated ? { ...saved, truncated: true as const } : saved;

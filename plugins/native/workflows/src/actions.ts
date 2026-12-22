@@ -130,8 +130,6 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     inScope(caller);
     return handle(input, caller, ports.reach(controlOf(caller)));
   });
-  const commit = <T>(caller: ActionExecutionContext, change: (store: WorkflowsStore) => T): Promise<T> =>
-    ports.write(caller, store => { caller.assert_authority_current?.(); caller.signal?.throwIfAborted(); return change(store); });
 
   /** The run as it really stands: one that says it runs, with nothing carrying it on here, was interrupted. */
   const standing = (store: WorkflowsStore, runId: string): WorkflowRun => {
@@ -159,14 +157,14 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     catch (error) { return [[step.step_id, refusalReason(asCodedError(error), "workflows.step.action-unavailable")]]; }
   }));
 
-  const undo = async (input: InferActionInput<typeof undoInput>, caller: ActionExecutionContext, reach: ActionReach): Promise<RunView> => {
+  const undo = async (input: InferActionInput<typeof undoInput>, reach: ActionReach): Promise<RunView> => {
     const find = (stored: WorkflowRun) => stored.steps.findIndex(step => step.step_id === input.step);
     const asked = ports.read(store => { store.assertOwnRun(input.id); return store.run(input.id); }), declared = asked.steps[find(asked)]?.undo;
     if (!declared) throw workflowsErrors.invalid("Step has no undo command", { key: "workflows.error.undo-none" });
     if (!await reach.find(declared.reference)) throw workflowsErrors.unavailable("Step undo command is unavailable", { key: "workflows.error.undo-unavailable" });
     await reach.check(declared.reference as Required<ActionReference>, declared.input);
     // Marked before it is sent, so of two presses one sends; the mark stays when nobody said what came of it, and only `again` sends once more.
-    const change = (next: (step: RunStep) => RunStep) => commit(caller, store => {
+    const change = (next: (step: RunStep) => RunStep) => ports.write(store => {
       const stored = store.run(input.id), index = find(stored);
       return store.saveRun(stored, { ...stored, steps: stored.steps.map((step, at) => at === index ? next(step) : step) });
     });
@@ -184,7 +182,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     ...workflowPublication.bind(ports.fixedVersions, {
       snapshot: workflowId => ports.read(store => { const { title, steps: definition } = store.get(workflowId); return { title, steps: definition }; }),
       preview: ({ title, steps: definition }) => ({ media_type: "text/plain", text: [title, ...definition.map(stepTitle)].join("\n") }),
-      save: (definition, caller, copyId) => commit(caller, store => {
+      save: (definition, _caller, copyId) => ports.write(store => {
         const made = store.create({ title: definition.title, steps: withFreshIds(parseSteps(definition.steps)) }, copyId);
         return { surface: WORKFLOWS_PLUGIN_ID, id: made.workflow_id, title: made.title };
       }),
@@ -210,36 +208,36 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       return { items: page.items, next_cursor: page.next_cursor };
     }),
     bind(workflowsActions.judgments, async (input, _caller, reach) => choicePage(judgeRulesOf(await reach.discover()), input, one => [one.title, one.action.provider_id, one.action.capability_id])),
-    bind(workflowsActions.create, async (input, caller) => {
+    bind(workflowsActions.create, async input => {
       const definition = parseSteps(input.steps ?? []);
-      return { workflow: await commit(caller, store => store.create({ title: input.title ?? "", steps: definition })) };
+      return { workflow: await ports.write(store => store.create({ title: input.title ?? "", steps: definition })) };
     }),
-    bind(workflowsActions.update, async (input, caller) => {
+    bind(workflowsActions.update, async input => {
       const definition = input.steps === undefined ? undefined : parseSteps(input.steps);
-      return commit(caller, store => {
+      return ports.write(store => {
         const previous = input.revision === undefined ? undefined : store.get(input.id);
         const saved = store.update(input.id, { ...(input.title === undefined ? {} : { title: input.title }), ...(definition ? { steps: definition } : {}) });
         return { workflow: saved, ...(previous && input.revision !== previous.revision ? { previous } : {}) };
       });
     }),
-    bind(workflowsActions.delete, async (input, caller) => { await commit(caller, store => store.delete(input.id)); return { ok: true as const }; }),
+    bind(workflowsActions.delete, async input => { await ports.write(store => store.delete(input.id)); return { ok: true as const }; }),
     bind(workflowsActions.runs, async input => ports.read(store => {
       const page = store.runsPage(input.id, input);
       return { ...page, items: page.items.map(item => item.state === "running" ? { ...item, state: standing(store, item.run_id).state } : item) };
     })),
     bind(workflowsActions.run, async input => view(ports.read(store => standing(store, input.id)))),
-    bind(workflowsActions.start, async (input, caller, reach) => {
+    bind(workflowsActions.start, async (input, _caller, reach) => {
       const found = ports.read(store => store.get(input.id));
       if (!found.steps.length) throw workflowsErrors.not_ready("Workflow has no steps", { key: "workflows.run.need-step" });
       const abilities = abilitiesOf(await reach.discover());
       found.steps.forEach((step, index) => assertReady(found.steps, index, step.type === "ability"
         ? abilities.find(one => one.action.capability_id === step.action.capability_id && one.action.provider_id === step.action.provider_id) : undefined));
-      const started = await commit(caller, store => store.startRun(found));
+      const started = await ports.write(store => store.startRun(found));
       await carryOn(started);
       return view(started);
     }),
-    bind(workflowsActions.answer, async (input, caller) => {
-      const answered = await commit(caller, store => {
+    bind(workflowsActions.answer, async input => {
+      const answered = await ports.write(store => {
         store.assertOwnRun(input.id);
         const stored = standing(store, input.id), at = new Date().toISOString();
         if (input.answer === "read") {
@@ -284,15 +282,15 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       if (sent.state === "running") await carryOn(sent);
       return view(sent);
     }),
-    bind(workflowsActions.stop, async (input, caller, reach) => {
-      const { before, stopped } = await commit(caller, store => { store.assertOwnRun(input.id); return { before: store.run(input.id), stopped: store.stopRun(input.id) }; });
+    bind(workflowsActions.stop, async (input, _caller, reach) => {
+      const { before, stopped } = await ports.write(store => { store.assertOwnRun(input.id); return { before: store.run(input.id), stopped: store.stopRun(input.id) }; });
       active.get(input.id)?.abort(new ActionError("actions.cancelled", "Workflow run stopped", { text_key: "workflows.error.run-cancelled" }));
       // The role doing a step stops with the run. Its conversation stays, and a stop that does not reach it leaves the run stopped all the same.
       const working = OPEN_RUN_STATES.includes(before.state) ? before.steps[currentStep(before)]?.conversation : undefined;
       if (working) await reach.invoke(assistantHandedActions.stop, { work_id: working }).catch(() => undefined);
       return view(stopped);
     }),
-    bind(workflowsActions.undoStep, undo),
+    bind(workflowsActions.undoStep, (input, _caller, reach) => undo(input, reach)),
     bind(workflowsActions.usages, async input => ({ usages: ports.read(store => store.list()).flatMap(flow => usagesOf(flow, input.action)) })),
     ...createWorkflowsSearchHandlers(projectId, ports.read, stepTitle, standing),
   ];

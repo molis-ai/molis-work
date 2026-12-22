@@ -35,7 +35,7 @@ function fixture() {
     definitions: JELLY_ACTIONS,
     handlers: createJellyActionHandlers({
       read: run => run(store),
-      write: async (ctx, run) => { await ctx.beforeEffect(); return runAtomic(() => run(store)); },
+      write: async run => runAtomic(() => run(store)),
     }, { invalidate() {} }),
   });
   return { store, service, bound: bindActionClient(service, () => caller), close() { dispose(); db.close(); } };

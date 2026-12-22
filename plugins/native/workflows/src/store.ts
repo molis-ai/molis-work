@@ -1,6 +1,5 @@
 import { PAGE_REQUEST_PROPERTIES, compareTupleKeys, finishMappedPage, pageOutputSchema, pageWindow } from "@molis-ai/molis-work-plugin-sdk";
-import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PartitionPluginDatabaseDeclaration, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { workflowsErrors } from "./errors.js";
 import { newRun, nextUpdatedAt, OPEN_RUN_STATES, stoppedRun, type RunState, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
@@ -61,10 +60,10 @@ export interface WorkflowsSql {
   run(sql: string, parameters?: readonly WorkflowsSqlValue[]): { changes: number | bigint };
 }
 
-/** Where the actions read and write: reads run on their own; a write waits for the call's authority. */
+/** Where the actions read and write: reads run on their own; each write is one transaction the platform rechecks the call for. */
 export interface WorkflowsStores {
   read<T>(run: (store: WorkflowsStore) => T): T;
-  write<T>(caller: Pick<ActionExecutionContext, "beforeEffect">, run: (store: WorkflowsStore) => T): Promise<T>;
+  write<T>(run: (store: WorkflowsStore) => T, options?: PluginWriteOptions): Promise<T>;
 }
 
 interface WorkflowRow { workflow_id: string; title: string; steps_json: string; revision: number; created_at: string; updated_at: string }

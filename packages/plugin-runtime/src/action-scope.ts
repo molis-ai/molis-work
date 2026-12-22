@@ -125,7 +125,7 @@ const place = (begun: number | undefined) => begun ?? running.getStore()?.begun 
 export interface PluginRouteCall {
   readonly route_id: string;
   readonly instance?: PluginInstance;
-  readonly caller?: { readonly locale?: string; readonly signal?: AbortSignal };
+  readonly caller?: { readonly locale?: string; readonly signal?: AbortSignal; readonly beforeEffect?: () => Promise<void> };
   readonly parent?: PluginInvocationScope;
 }
 const routes = new AsyncLocalStorage<PluginRouteCall>();
@@ -350,7 +350,7 @@ export function currentPluginAction(): PluginActionScope | undefined {
 /**
  * Asked by a service right before it writes for a Plugin: the original caller of the action that code runs for must still be
  * current, its call not cancelled and its authority not revoked or moved to another provider. The answer is synchronous, so
- * nothing runs between it and the write; a `beforeEffect` the Plugin hands the service only waits, and the Plugin passes no
+ * nothing runs between it and the write; what may take time was waited for before it (`awaitPluginEffect`), and the Plugin passes no
  * caller of its own. `instance` is the instance the service writes for: inside another installation's action, that action's caller
  * never asked this one to write, so the write is refused. Inside a job
  * (`runInPluginJob`) the job's own checks are asked. Outside every action and job (`start`, a route, a timer set up there) there is
@@ -365,6 +365,18 @@ export function assertPluginActionCurrent(instance: PluginInstance, destination?
   if (!reportStorage && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "A read-only scene cannot write business records", { text_key: "common.error.forbidden" });
   assertCapturedPluginActionCurrent(scope, instance);
   markPluginActionChecked(scope);
+}
+
+/**
+ * Waited by a service right before it writes for a Plugin, ahead of `assertPluginActionCurrent`: the running call's own `beforeEffect`,
+ * which may ask what only an asynchronous check can (a remote grant, a discussion's members). Inside an action it is the action's; on a
+ * page's route outside every action, the request's. A scene callback waits for its own (`pluginSceneEffectPassed`), a job's checks are
+ * all synchronous, and elsewhere there is no caller to ask.
+ */
+export async function awaitPluginEffect(): Promise<void> {
+  const scope = running.getStore(), route = routes.getStore();
+  if (scope) { if ("definition" in scope) await scope.caller.beforeEffect(); }
+  else if (route && !ended.has(route)) await route.caller?.beforeEffect?.();
 }
 
 /**

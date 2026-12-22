@@ -23,21 +23,18 @@ function refreshMetadata<I, O>(definition: ActionDefinition<I, O>, metadata: Pic
   return { ...definition, action: { ...definition.action, ...metadata } };
 }
 
-function notify(stores: PptStores, caller: ActionExecutionContext, targetId: string, topics: readonly InvalidateTopic[] = indexedTopics): void {
-  if (!stores.ui || caller.signal?.aborted) return;
-  // The notice comes after the commit: once the caller's access has ended it is skipped, and the write and its result stand.
-  try {
-    caller.assert_authority_current?.();
-    stores.ui.invalidate({ topics, subjects: [{ kind: PPT_SUBJECT_KIND, id: targetId }] });
-  } catch { /* No notice for a caller whose access ended. */ }
+function notify(stores: PptStores, targetId: string, topics: readonly InvalidateTopic[] = indexedTopics): void {
+  // The notice comes after the commit: once the caller's access has ended the Host refuses it, and the write and its result stand.
+  try { stores.ui?.invalidate({ topics, subjects: [{ kind: PPT_SUBJECT_KIND, id: targetId }] }); }
+  catch { /* No notice for a caller whose access ended. */ }
 }
 
 /** Each of these commands affects one root object. Only a successful commit publishes the recorded change. */
 function notifyingWrite(stores: PptStores, topics: readonly InvalidateTopic[] = indexedTopics): PptStores["write"] {
-  return async (caller, run) => {
+  return async run => {
     let changedId: string | undefined;
-    const result = await stores.write(caller, store => run(store.recording(changed => { changedId = changed; })));
-    if (changedId !== undefined) notify(stores, caller, changedId, topics);
+    const result = await stores.write(store => run(store.recording(changed => { changedId = changed; })));
+    if (changedId !== undefined) notify(stores, changedId, topics);
     return result;
   };
 }
@@ -115,12 +112,12 @@ export function createPptContentHandlers(stores: PptStores): ActionHandlerBindin
   return bindWorkflowContentHandlers(pptContentActions, {
     list: (request, caller) => stores.read(store => workflowStartPage(store.list().map(deck => ({ item_id: deck.id, title: deckTitle(deck.title), caption: t.text("ppt.slides.count", { count: deck.slides.length }), at: deck.updated_at })), request, 100, caller)),
     read: ({ item_id }) => stores.read(store => { const deck = store.fixed(item_id); return { title: deckTitle(deck.title), body: pptMarkdown(deck), source: t.text("ppt.create.kind-title") }; }),
-    receive: ({ title, body, request_id }, caller) => receive(caller, store => {
+    receive: ({ title, body, request_id }) => receive(store => {
       const outline = slidesFromMarkdown(body, title);
       const deck = store.receive(request_id, outline.title, outline.slides);
       return { subject: { kind: PPT_SUBJECT_KIND, id: deck.id }, title: deckTitle(deck.title) };
     }),
-    create: ({ title, request_id }, caller) => stores.write(caller, store => { const deck = store.createOnce(title, request_id); return { subject: { kind: PPT_SUBJECT_KIND, id: deck.id }, title: deckTitle(deck.title) }; }),
+    create: ({ title, request_id }) => stores.write(store => { const deck = store.createOnce(title, request_id); return { subject: { kind: PPT_SUBJECT_KIND, id: deck.id }, title: deckTitle(deck.title) }; }),
   });
 }
 
@@ -355,13 +352,12 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
   const pin = async ({ subject_id: targetId, read_version: seen }: InferActionInput<typeof pinInput>, caller: ActionExecutionContext): Promise<ArtifactPinResult> => {
     callerProject(caller);
     if (!fixed) throw pptErrors.unavailable("Cannot pin a presentation without the fixed version service", { key: "ppt.error.fixed-unavailable" });
-    await caller.beforeEffect();
     const { presentation, content } = ports.read(store => ({ presentation: store.get(targetId), content: store.fixed(targetId) }));
     if (seen !== undefined && presentation.version !== seen) throw pptErrors.seen_changed("The deck changed after the caller read it", { key: "ppt.error.seen-changed" });
     const { version: pinned, created } = await fixed.fix({ object_kind: PPT_SUBJECT_KIND, object_id: targetId, source_revision: String(presentation.version),
       artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION,
       title: presentation.title, content: { json: content } });
-    if (created) notify(ports, caller, targetId, ["self"]);
+    if (created) notify(ports, targetId, ["self"]);
     return { artifact: { version_uuid: pinned.version_uuid }, ordinal: pinned.ordinal, recovered: !created };
   };
   const changedWrite = notifyingWrite(ports);
@@ -389,19 +385,19 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     }),
     withAuthority(pptActions.get, ({ id: deckId }) => ({ presentation: ports.read(store => store.get(deckId)),
       fixed_ordinal: fixed?.latest(PPT_SUBJECT_KIND, [deckId]).get(deckId)?.ordinal ?? 0 })),
-    withAuthority(pptActions.create, (input, caller) => ports.write(caller, store => ({ presentation: store.create(input) }))),
-    withAuthority(pptActions.update, (input, caller) => changedWrite(caller, store => ({ presentation: store.update(input.id, input) }))),
-    withAuthority(pptActions.delete, (input, caller) => changedWrite(caller, store => { store.delete(input.id); return { ok: true }; })),
+    withAuthority(pptActions.create, (input) => ports.write(store => ({ presentation: store.create(input) }))),
+    withAuthority(pptActions.update, (input) => changedWrite(store => ({ presentation: store.update(input.id, input) }))),
+    withAuthority(pptActions.delete, (input) => changedWrite(store => { store.delete(input.id); return { ok: true }; })),
     withAuthority(pptActions.export, input => ports.read(store => {
       const presentation = exportedDeck(deckContent(store.get(input.id)), store.fixed(input.id));
       return { filename: deckTitle(presentation.title).replace(/[\\/:*?"<>|\x00-\x1f]/g, "_") + ".json", mime_type: "application/json" as const, content: JSON.stringify(presentation, null, 2) };
     })),
     withAuthority(pptActions.artifactPin, pin, publishable),
-    bindArtifactContinue(pptActions.artifactContinue, [PPT_ARTIFACT_TYPE_ID], (artifact, caller, value, requestId) => {
+    bindArtifactContinue(pptActions.artifactContinue, [PPT_ARTIFACT_TYPE_ID], (artifact, _caller, value, requestId) => {
       if (!isFixedArtifact(artifact))
         throw pptErrors.invalid("Continuing a presentation requires a fixed version", { key: "ppt.error.fixed-required" });
       const deck = fixedDeckContent(value);
-      return changedWrite(caller, store => {
+      return changedWrite(store => {
         const copy = store.copyDeck(deck, requestId, artifact.version_uuid);
         return { surface: PPT_PLUGIN_ID, id: copy.id, title: copy.title };
       });
@@ -419,13 +415,13 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       if (!ports.readPictures) throw new ActionError("actions.unavailable", "No document hands out its pictures", { text_key: "ppt.image.no-documents" });
       return ports.readPictures(page_id, page_source);
     }),
-    withAuthority(pptActions.addImage, (input, caller) => changedWrite(caller, store => ({ presentation: store.addPicture(input.id, input.slide_id, input.data_base64, input.alt ?? "") }))),
+    withAuthority(pptActions.addImage, (input) => changedWrite(store => ({ presentation: store.addPicture(input.id, input.slide_id, input.data_base64, input.alt ?? "") }))),
     withAuthority(pptActions.readImage, input => ports.read(store => { const { media_type, data } = store.picture(input.id, input.image_id); return { media_type, data_base64: data }; })),
     withAuthority(pptActions.chartTables, (input, caller) => listed(ports.listTables, input, caller, t.text("ppt.chart.no-tables"), t.text("ppt.chart.tables-unreadable"))),
     withAuthority(pptActions.readChart, (input, caller) => charts().read(input, caller.signal)),
     withAuthority(pptActions.setChart, async ({ id: deckId, slide_id, title, ...choice }, caller) => {
       const { chart } = await charts().read(choice, caller.signal);
-      return changedWrite(caller, store => ({ presentation: store.setCharts(deckId, new Map([[slide_id, { chart: titled(chart!, title?.trim() || defaultChartTitle(chart!)) }]])) }));
+      return changedWrite(store => ({ presentation: store.setCharts(deckId, new Map([[slide_id, { chart: titled(chart!, title?.trim() || defaultChartTitle(chart!)) }]])) }));
     }),
     withAuthority(pptActions.checkCharts, async ({ id: deckId }, caller) => {
       const slides = ports.read(store => store.get(deckId)).slides.flatMap(({ id, chart }) => chart ? [{ id, chart }] : []);
@@ -445,12 +441,12 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
         // The same figures read again leave the slide, and what is fixed from it, as they are.
         if (!sameFigures(now, chart)) fresh.set(id, { chart: titled(now, chart.title), expected: chart });
       }
-      return fresh.size ? changedWrite(caller, store => ({ presentation: store.setCharts(deckId, fresh) })) : { presentation: deck };
+      return fresh.size ? changedWrite(store => ({ presentation: store.setCharts(deckId, fresh) })) : { presentation: deck };
     }),
     withAuthority(pptActions.outline, async (input, caller) => {
       const { asked, source } = await prepareOutline(input, caller);
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
-      return ports.write(caller, store => applyOutline(store, input, asked, slidesFromMarkdown(source)));
+      return ports.write(store => applyOutline(store, input, asked, slidesFromMarkdown(source)));
     }),
     withAuthority(pptActions.outlineAi, async (input, caller) => {
       const { asked, source } = await prepareOutline(input, caller);
@@ -459,7 +455,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       const result = await ports.complete({ prompt_id: "ppt.draft-outline", data: "", materials: { source: input.page_id === undefined ? "text" : "page", text: source } },
         { output: OUTLINE_OUTPUT, signal: caller.signal, beforeDispatch: caller.beforeEffect });
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
-      return ports.write(caller, store => {
+      return ports.write(store => {
         result.validateResult();
         // An outline that does not fit is refused with the whole answer kept; one cut short says so (the shared error words), not a bad format.
         if (result.json_invalid) throw pptErrors.invalid(result.truncated ? "The slide outline reached the model output limit." : "The model returned an invalid slide outline.",
@@ -469,14 +465,14 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       });
     }, caller => actionAvailabilityForCaller(caller, modelAvailability())),
     withAuthority(pptActions.placementExport, input => ports.read(store => store.exportRecord(input.subject.id))),
-    withAuthority(pptActions.placementPut, (input, caller) => {
+    withAuthority(pptActions.placementPut, (input) => {
       if (input.kind !== PPT_SUBJECT_KIND) throw pptErrors.invalid("Placement expected a presentation", { key: "common.error.invalid" });
-      return changedWrite(caller, store => {
+      return changedWrite(store => {
         const presentation = store.putRecord(input.record, input.request_id, input.target_id);
         return { subject: { kind: PPT_SUBJECT_KIND, id: presentation.id }, project_id: presentation.project_id, revision: String(presentation.version) };
       });
     }),
-    withAuthority(pptActions.placementRemove, (input, caller) => changedWrite(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
+    withAuthority(pptActions.placementRemove, (input) => changedWrite(store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
     bindDirectoryListHandler(pptActions.directoryList, () => ports.read(store => [{
       // The page keeps sub-second edits in order; the search listing rounds to seconds.
       rows: collectPagesSync(cursor => store.listPage({ cursor })).map(deck => ({ id: deck.id, title: deckTitle(deck.title), kind: PPT_SUBJECT_KIND })),

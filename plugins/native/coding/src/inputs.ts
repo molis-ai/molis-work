@@ -85,21 +85,21 @@ export interface CodingInputStore {
 export function createCodingInputs(db: PluginDatabase): CodingInputStore {
   return {
     read: sessionId => readInputs(db, sessionId),
-    write: (beforeEffect, sessionId, expected, patch) => db.transaction(beforeEffect, tx => writeInputsIn(tx, sessionId, expected, patch)),
+    write: (beforeEffect, sessionId, expected, patch) => db.transaction(tx => writeInputsIn(tx, sessionId, expected, patch), { before: beforeEffect }),
     held: sessionId => db.all("SELECT message_id,text,input_id FROM coding_held_messages WHERE session_id=? ORDER BY rowid", [sessionId])
       .map(row => ({ id: String(row.message_id), text: String(row.text), ...(row.input_id === null ? {} : { input: String(row.input_id) }) })),
-    changeHeld: (beforeEffect, sessionId, change) => db.transaction(beforeEffect, tx => {
+    changeHeld: (beforeEffect, sessionId, change) => db.transaction(tx => {
       if ("drop" in change) tx.run("DELETE FROM coding_held_messages WHERE session_id=? AND message_id=?", [sessionId, change.drop]);
       else tx.run("INSERT INTO coding_held_messages VALUES (?,?,?,?) ON CONFLICT(session_id,message_id) DO UPDATE SET text=excluded.text,input_id=excluded.input_id",
         [sessionId, change.keep.id, change.keep.text, change.keep.input ?? null]);
-    }),
-    clearIfUnchanged: (beforeEffect, sessionId, expected) => db.transaction(beforeEffect, tx => {
+    }, { before: beforeEffect }),
+    clearIfUnchanged: (beforeEffect, sessionId, expected) => db.transaction(tx => {
       const current = readInputs(tx, sessionId);
       if (!Number.isSafeInteger(expected) || expected < 0 || !Number.isSafeInteger(expected + 1)) throw errors.inputs_invalid("Invalid draft revision", { key: "common.error.invalid" });
       if (current.revision !== expected || !current.draft) return false;
       tx.run("UPDATE coding_inputs SET draft='',revision=? WHERE session_id=?", [expected + 1, sessionId]);
       tx.run("INSERT INTO coding_input_versions VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision", [sessionId, expected + 1]);
       return true;
-    }),
+    }, { before: beforeEffect }),
   };
 }

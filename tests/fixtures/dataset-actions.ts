@@ -3,7 +3,7 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import { datasetManifest, createDatasetActionHandlers, createDatasetContentHandlers, DATASET_ACTION_PERMISSIONS, type DatasetStore, type DatasetActionPorts, type DatasetStores } from "@molis-ai/molis-work-plugin-dataset";
 
 export function datasetTestPorts(store: DatasetStore, projectId: string, options: Partial<Omit<DatasetActionPorts, "read" | "write">> = {}) {
-  const stores: DatasetStores = { read: run => run(store), async write(caller, run) { await caller.beforeEffect(); return run(store); } };
+  const stores: DatasetStores = { read: run => run(store), write: async run => run(store) };
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: datasetManifest.plugin_uuid, title: "Dataset", kind: "plugin", project_id: projectId }, definitions: datasetManifest.actions!,
     handlers: [...createDatasetActionHandlers({ ...stores, modelAvailability: () => options.complete ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先配置文字模型" }, ...options }),

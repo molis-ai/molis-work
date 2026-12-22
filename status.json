@@ -1,6 +1,6 @@
 {
   "revision": "8909783813d33a1713aa363ef0d005dfed21707b",
-  "generatedAt": "2026-12-22T13:46:57Z",
+  "generatedAt": "2026-12-22T13:49:36Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10146,6 +10146,10 @@
     {
       "number": 3715,
       "title": "思考选「关闭」时真的关掉（DeepSeek），并换包到 Prologue #269"
+    },
+    {
+      "number": 3718,
+      "title": "平台收敛 · 保存成果只留 artifacts.pin 一条路"
     }
   ]
 }

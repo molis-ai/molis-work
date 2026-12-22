@@ -542,3 +542,59 @@ test("保存并检查只跳过当前已验证通过的供应商：仅保存过�
     });
   } finally { await standIn.close(); }
 });
+
+test("仅保存修改或新增启用模型后使 modelCheckRevision 失效，随后保存并检查不会静默跳过", async () => {
+  const standIn = await startModelStandIn(goodKey);
+  try {
+    await withHost(async ({ save, providers }) => {
+      // 1. Verify provider with model-a.
+      const initial = await save("p", form(standIn.baseUrl, [{ model_id: "model-a", enabled: true }], { api_key: goodKey, check_connection: true }));
+      assert.equal(initial.status, 200, initial.text);
+      assert.equal(initial.json.checked, true);
+      assert.equal(standIn.requests.length, 1);
+      assert.equal((await providers()).health[0]?.last_check?.current, true);
+
+      // 2. Plain Save renames model-a -> nonexistent-xyz: last_check.current immediately becomes false.
+      const plainRename = await save("p", form(standIn.baseUrl, [{ model_id: "nonexistent-xyz", enabled: true }], { check_connection: false }));
+      assert.equal(plainRename.status, 200, plainRename.text);
+      assert.equal(plainRename.json.checked, false);
+      assert.equal(standIn.requests.length, 1);
+      assert.equal((await providers()).health[0]?.last_check?.current, false, "plain-Save model rename invalidates last_check.current");
+
+      // 3. Subsequent Save & Check without further edits MUST probe nonexistent-xyz instead of skipping.
+      const checkAfterRename = await save("p", form(standIn.baseUrl, [{ model_id: "nonexistent-xyz", enabled: true }], { check_connection: true }));
+      assert.equal(checkAfterRename.status, 200, checkAfterRename.text);
+      assert.equal(checkAfterRename.json.checked, true, "Save & Check runs after plain-Save model rename");
+      assert.equal(standIn.requests.length, 2);
+      assert.equal(standIn.requests[1]!.model, "nonexistent-xyz");
+      assert.equal((await providers()).health[0]?.last_check?.current, true);
+
+      // 4. Plain Save adds enabled model-b: last_check.current becomes false and Save & Check runs.
+      const twoEnabled = [{ model_id: "nonexistent-xyz", enabled: true }, { model_id: "model-b", enabled: true }];
+      const plainAdd = await save("p", form(standIn.baseUrl, twoEnabled, { check_connection: false }));
+      assert.equal(plainAdd.status, 200, plainAdd.text);
+      assert.equal(plainAdd.json.checked, false);
+      assert.equal((await providers()).health[0]?.last_check?.current, false, "plain-Save adding an enabled model invalidates last_check.current");
+
+      const checkAfterAdd = await save("p", form(standIn.baseUrl, twoEnabled, { check_connection: true }));
+      assert.equal(checkAfterAdd.status, 200, checkAfterAdd.text);
+      assert.equal(checkAfterAdd.json.checked, true, "Save & Check runs after plain-Save model addition");
+      assert.equal(standIn.requests.length, 3);
+      assert.equal((await providers()).health[0]?.last_check?.current, true);
+
+      // 5. Plain Save disabling model-b preserves last_check.current, while re-enabling it via plain Save invalidates again.
+      const plainDisable = await save("p", form(standIn.baseUrl, [{ model_id: "nonexistent-xyz", enabled: true }, { model_id: "model-b", enabled: false }], { check_connection: false }));
+      assert.equal(plainDisable.status, 200, plainDisable.text);
+      assert.equal((await providers()).health[0]?.last_check?.current, true, "disabling an already-verified model keeps last_check.current");
+
+      const plainReenable = await save("p", form(standIn.baseUrl, twoEnabled, { check_connection: false }));
+      assert.equal(plainReenable.status, 200, plainReenable.text);
+      assert.equal((await providers()).health[0]?.last_check?.current, false, "plain-Save re-enabling a disabled model invalidates last_check.current");
+
+      const checkAfterReenable = await save("p", form(standIn.baseUrl, twoEnabled, { check_connection: true }));
+      assert.equal(checkAfterReenable.status, 200, checkAfterReenable.text);
+      assert.equal(checkAfterReenable.json.checked, true);
+      assert.equal(standIn.requests.length, 4);
+    });
+  } finally { await standIn.close(); }
+});

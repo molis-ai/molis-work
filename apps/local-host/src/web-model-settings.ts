@@ -5,7 +5,7 @@ import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/pl
 import { webEffectControl } from "./authorization-settings-control.js";
 import { withConnectorConnections } from "./connectors/store.js";
 import {
-  captureModelProviderRevisions, commitModelProvider, fetchModelsForSettings, modelCheckReason, modelCheckTarget,
+  captureModelProviderRevisions, carryModelCheck, commitModelProvider, fetchModelsForSettings, modelCheckReason, modelCheckTarget,
   modelListKey, modelPriceChoices, modelSetupOffer, planConnectionCheck, readModelListBody, rememberModelCheck,
   removeModelProvider, verifyModelConnection, withModelChecks, type ModelProviderSave,
 } from "./model-provider-setup.js";
@@ -152,14 +152,20 @@ async function handleModelProviderSave(
     await verifyModelConnection(selection, { ...(homeDirectory ? { home: homeDirectory } : {}), signal: control.signal });
   }
   const commitSave = selection ? { ...save, ...revisions } : save;
-  const result = await withCatalog({ homeDirectory }, (catalog) => {
+  const { previous, result } = await withCatalog({ homeDirectory }, (catalog) => {
     control.assertCurrent();
-    return commitModelProvider(catalog, homeDirectory, commitSave);
+    return {
+      previous: catalog.models.get(providerId),
+      result: commitModelProvider(catalog, homeDirectory, commitSave),
+    };
   });
   // The check passed for exactly what was just written: remember it against that version of the provider and its key.
   // The commit has just written the key's connection; its version is read right after, with nothing awaited in between.
   control.assertCurrent();
-  if (selection && homeDirectory) rememberModelCheck(homeDirectory, result.provider, modelCheckTarget(homeDirectory, result.provider), "connected");
+  if (homeDirectory) {
+    if (selection) rememberModelCheck(homeDirectory, result.provider, modelCheckTarget(homeDirectory, result.provider), "connected");
+    else carryModelCheck(homeDirectory, previous, result.provider);
+  }
   const [health] = result.health ? withModelChecks(homeDirectory, [result.provider], [result.health]) : [];
   const connectionUpdatedAt = result.provider.credential_ref ? connectionUpdatedAtByRef(homeDirectory).get(result.provider.credential_ref) : undefined;
   const provider = connectionUpdatedAt ? { ...result.provider, connection_updated_at: connectionUpdatedAt } : result.provider;

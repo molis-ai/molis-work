@@ -13,8 +13,6 @@ const SHELF_API: &str = "/api/platform/shelf";
 const ORIGINAL_PATH_HEADER: &str = "sec-molis-work-original-path";
 const FILE_MAX_BYTES: u64 = 32 * 1024 * 1024;
 const FOLDER_MAX_BYTES: u64 = 32 * 1024 * 1024;
-/// The Shelf's own limit for one folder (`SHELF_FOLDER_MAX_ENTRIES`, modules/shelf/src/admissions.ts).
-const FOLDER_MAX_ENTRIES: usize = 10_000;
 const FOLDER_MIME: &str = "inode/directory";
 pub(crate) const ORIGINAL_NOT_REGISTERED_CODE: &str = "original-not-registered";
 
@@ -184,30 +182,93 @@ fn finish_capture(
 }
 
 pub fn admit_file(path: &Path) -> Result<AdmitReceipt, String> {
-    admit(path, LargeFolder::Refused)
-}
-
-/// For a place that works from the name alone: a folder too large to copy is kept by its name, as a large file is.
-pub fn admit_by_name(path: &Path) -> Result<AdmitReceipt, String> {
-    admit(path, LargeFolder::ByName)
-}
-
-/// What becomes of a folder the Shelf cannot copy. Dropped on the Shelf itself it is refused: the person would take it for a copy.
-#[derive(Clone, Copy, PartialEq)]
-enum LargeFolder {
-    Refused,
-    ByName,
-}
-
-fn admit(path: &Path, large_folder: LargeFolder) -> Result<AdmitReceipt, String> {
     admit_file_with(
         path,
         &crate::web_service::molis_work_home(),
-        large_folder,
         |target, body, original| {
             post_json_offering(target, body, original).and_then(parse_admit_receipt)
         },
     )
+}
+
+/// For a place that works from the name alone: what the Shelf cannot copy (a folder too large, an empty file, one that cannot be read) is
+/// kept there by its name, and its row noted in `named`. Dropped on the Shelf itself it is refused, since the person would take it for a copy.
+pub fn admit_by_name(path: &Path, named: &mut Vec<String>) -> Result<AdmitReceipt, String> {
+    admit_by_name_with(
+        path,
+        &crate::web_service::molis_work_home(),
+        named,
+        |target, body, original| {
+            post_json_offering(target, body, original).and_then(parse_admit_receipt)
+        },
+    )
+}
+
+fn admit_by_name_with<F>(
+    path: &Path,
+    molis_home: &Path,
+    named: &mut Vec<String>,
+    mut send: F,
+) -> Result<AdmitReceipt, String>
+where
+    F: FnMut(&str, &serde_json::Value, Option<&str>) -> Result<AdmitReceipt, String>,
+{
+    let refused = match admit_file_with(path, molis_home, &mut send) {
+        Ok(receipt) => return Ok(receipt),
+        Err(refused) => refused,
+    };
+    let (Ok(real), Some(name)) = (
+        fs::canonicalize(path),
+        path.file_name().and_then(|name| name.to_str()),
+    ) else {
+        return Err(refused);
+    };
+    let sensitive = is_credential_path(name) || holds_credential(&real, molis_home)?;
+    let mime = if real.is_dir() {
+        FOLDER_MIME
+    } else {
+        mime_for(name)
+    };
+    let receipt =
+        send_reference_only(name, mime, 0, sensitive, None, &mut send).map_err(|_| refused)?;
+    named.push(receipt.item_id.clone());
+    Ok(receipt)
+}
+
+/// C-03: whether a file, or anything in a folder at any depth, is a credential by its name. All of it is looked through and nothing opened,
+/// so the answer does not depend on what comes first. Molis Work Home, and a folder that holds it, is refused.
+fn holds_credential(real: &Path, molis_home: &Path) -> Result<bool, String> {
+    if fs::canonicalize(molis_home).is_ok_and(|home| home.starts_with(real)) {
+        return Err(blocked_home_err());
+    }
+    let judge = |path: &Path| match sensitive_path_reason(path, molis_home) {
+        Some(SensitivePathReason::MolisHome) => Err(blocked_home_err()),
+        Some(SensitivePathReason::Credential) => Ok(true),
+        None => Ok(false),
+    };
+    if judge(real)? {
+        return Ok(true);
+    }
+    let mut folders = vec![real.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        // One that cannot be listed was judged by its own name, with the folder it is in.
+        for child in fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let Ok(kind) = child.file_type() else {
+                continue;
+            };
+            // As when copying: a link leads out of the folder or into a cycle.
+            if kind.is_symlink() {
+                continue;
+            }
+            if judge(&child.path())? {
+                return Ok(true);
+            }
+            if kind.is_dir() {
+                folders.push(child.path());
+            }
+        }
+    }
+    Ok(false)
 }
 
 fn read_file_err() -> String {
@@ -221,12 +282,7 @@ fn blocked_home_err() -> String {
 /// Stat before read (L5 / D12): files larger than `FILE_MAX_BYTES` are admitted as a reference
 /// without reading file bytes into RAM. Credential paths (C-03 / D12) are still admitted with
 /// `sensitive: true` so plugins and AI cannot read their contents; Molis Work Home is refused.
-fn admit_file_with<F>(
-    path: &Path,
-    molis_home: &Path,
-    large_folder: LargeFolder,
-    mut send: F,
-) -> Result<AdmitReceipt, String>
+fn admit_file_with<F>(path: &Path, molis_home: &Path, mut send: F) -> Result<AdmitReceipt, String>
 where
     F: FnMut(&str, &serde_json::Value, Option<&str>) -> Result<AdmitReceipt, String>,
 {
@@ -243,9 +299,7 @@ where
         read_file_err()
     })?;
     if meta.is_dir() {
-        return admit_folder_with(&real, molis_home, large_folder, |target, body| {
-            send(target, body, None)
-        });
+        return admit_folder_with(&real, molis_home, |target, body| send(target, body, None));
     }
     if !meta.is_file() {
         return Err(read_file_err());
@@ -391,36 +445,21 @@ where
     send(&format!("{SHELF_API}/items"), &body, original.as_deref())
 }
 
-/// Why a folder was not read to its end.
-#[derive(Debug, PartialEq)]
-enum Unread {
-    TooLarge,
-    Failed(String),
-}
-
-impl From<String> for Unread {
-    fn from(reason: String) -> Self {
-        Unread::Failed(reason)
+fn folder_entries(
+    root: &Path,
+    molis_home: &Path,
+) -> Result<(Vec<serde_json::Value>, bool), String> {
+    fn folder_too_large() -> String {
+        text(words::SHELF_FOLDER_OVER_32_MB_SPLIT).into()
     }
-}
-
-#[derive(Debug, PartialEq)]
-struct FolderRead {
-    entries: Result<Vec<serde_json::Value>, Unread>,
-    /// Whether anything seen in it so far looks like a credential.
-    sensitive: bool,
-}
-
-fn folder_entries(root: &Path, molis_home: &Path, most_entries: usize) -> FolderRead {
     fn walk(
         root: &Path,
         at: &Path,
         molis_home: &Path,
-        most_entries: usize,
         entries: &mut Vec<serde_json::Value>,
         size: &mut u64,
         has_sensitive: &mut bool,
-    ) -> Result<(), Unread> {
+    ) -> Result<(), String> {
         let mut children = fs::read_dir(at)
             .map_err(|error| {
                 eprintln!("shelf_http::folder_entries read_dir error: {error}");
@@ -444,25 +483,14 @@ fn folder_entries(root: &Path, molis_home: &Path, most_entries: usize) -> Folder
             }
             if let Ok(real) = fs::canonicalize(&file) {
                 match sensitive_path_reason(&real, molis_home) {
-                    Some(SensitivePathReason::MolisHome) => return Err(blocked_home_err().into()),
+                    Some(SensitivePathReason::MolisHome) => return Err(blocked_home_err()),
                     Some(SensitivePathReason::Credential) => *has_sensitive = true,
                     None => {}
                 }
             }
             if kind.is_dir() {
-                walk(
-                    root,
-                    &file,
-                    molis_home,
-                    most_entries,
-                    entries,
-                    size,
-                    has_sensitive,
-                )?;
+                walk(root, &file, molis_home, entries, size, has_sensitive)?;
             } else if kind.is_file() {
-                if entries.len() == most_entries {
-                    return Err(Unread::TooLarge);
-                }
                 let file_len = entry
                     .metadata()
                     .map_err(|error| {
@@ -472,7 +500,7 @@ fn folder_entries(root: &Path, molis_home: &Path, most_entries: usize) -> Folder
                     .len();
                 let next_size = size.saturating_add(file_len);
                 if next_size > FOLDER_MAX_BYTES {
-                    return Err(Unread::TooLarge);
+                    return Err(folder_too_large());
                 }
                 let budget = FOLDER_MAX_BYTES - *size;
                 let opened = fs::File::open(&file).map_err(|error| {
@@ -488,7 +516,7 @@ fn folder_entries(root: &Path, molis_home: &Path, most_entries: usize) -> Folder
                         read_file_err()
                     })?;
                 if bytes.len() as u64 > budget {
-                    return Err(Unread::TooLarge);
+                    return Err(folder_too_large());
                 }
                 *size = size.saturating_add(bytes.len() as u64);
                 let relative = file
@@ -507,31 +535,22 @@ fn folder_entries(root: &Path, molis_home: &Path, most_entries: usize) -> Folder
         Ok(())
     }
     let mut entries = Vec::new();
-    let mut sensitive = matches!(
+    let mut has_sensitive = matches!(
         sensitive_path_reason(root, molis_home),
         Some(SensitivePathReason::Credential)
     );
-    let read = walk(
+    walk(
         root,
         root,
         molis_home,
-        most_entries,
         &mut entries,
         &mut 0,
-        &mut sensitive,
-    );
-    FolderRead {
-        entries: read.map(|()| entries),
-        sensitive,
-    }
+        &mut has_sensitive,
+    )?;
+    Ok((entries, has_sensitive))
 }
 
-fn admit_folder_with<F>(
-    path: &Path,
-    molis_home: &Path,
-    large_folder: LargeFolder,
-    mut send: F,
-) -> Result<AdmitReceipt, String>
+fn admit_folder_with<F>(path: &Path, molis_home: &Path, mut send: F) -> Result<AdmitReceipt, String>
 where
     F: FnMut(&str, &serde_json::Value) -> Result<AdmitReceipt, String>,
 {
@@ -539,32 +558,9 @@ where
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| text(words::SHELF_FOLDER_NAME_ISNT_VALID))?;
-    let by_name = large_folder == LargeFolder::ByName;
-    // By name, a folder with too many files or none is kept too; otherwise the Shelf says itself why it takes neither.
-    let most_entries = if by_name {
-        FOLDER_MAX_ENTRIES
-    } else {
-        usize::MAX
-    };
-    let FolderRead { entries, sensitive } = folder_entries(path, molis_home, most_entries);
-    let entries = match entries {
-        Ok(entries) if !(by_name && entries.is_empty()) => entries,
-        Ok(_) | Err(Unread::TooLarge) if by_name => {
-            return send_reference_only(
-                name,
-                FOLDER_MIME,
-                0,
-                sensitive,
-                None,
-                &mut |target: &str, body: &serde_json::Value, _: Option<&str>| send(target, body),
-            );
-        }
-        Ok(entries) => entries,
-        Err(Unread::TooLarge) => return Err(text(words::SHELF_FOLDER_OVER_32_MB_SPLIT).into()),
-        Err(Unread::Failed(reason)) => return Err(reason),
-    };
+    let (entries, has_sensitive) = folder_entries(path, molis_home)?;
     let mut body = serde_json::json!({"name": name, "entries": entries});
-    if sensitive {
+    if has_sensitive {
         body["sensitive"] = serde_json::Value::Bool(true);
     }
     send(&format!("{SHELF_API}/folders"), &body)
@@ -844,9 +840,8 @@ fn encode_base64(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        admit_file_with, encode_base64, finish_capture, folder_entries, http_payload,
-        notify_admissions, parse_admit_receipt, percent_encode_path, AdmitReceipt, FolderRead,
-        LargeFolder, Unread,
+        admit_by_name_with, encode_base64, finish_capture, folder_entries, http_payload,
+        notify_admissions, parse_admit_receipt, percent_encode_path, AdmitReceipt, FOLDER_MIME,
     };
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -1107,14 +1102,14 @@ mod tests {
 
         let molis_home = temp.0.join("__unused_molis_home__");
         assert_eq!(
-            folder_entries(&temp.0, &molis_home, usize::MAX),
-            FolderRead {
-                entries: Ok(vec![
+            folder_entries(&temp.0, &molis_home).unwrap(),
+            (
+                vec![
                     serde_json::json!({"relative": "first file.txt", "bytes_base64": "aGVsbG8=", "mime": "text/plain"}),
                     serde_json::json!({"relative": "中文目录/deep/note.md", "bytes_base64": "IyBub3RlCg==", "mime": "text/markdown"}),
-                ]),
-                sensitive: false,
-            }
+                ],
+                false
+            )
         );
     }
 
@@ -1135,13 +1130,13 @@ mod tests {
 
         let molis_home = temp.0.join("__unused_molis_home__");
         assert_eq!(
-            folder_entries(&source, &molis_home, usize::MAX),
-            FolderRead {
-                entries: Ok(vec![
+            folder_entries(&source, &molis_home).unwrap(),
+            (
+                vec![
                     serde_json::json!({"relative": "kept.txt", "bytes_base64": "aGVsbG8=", "mime": "text/plain"}),
-                ]),
-                sensitive: false,
-            }
+                ],
+                false
+            )
         );
         assert_eq!(
             fs::read(outside.join("private.txt")).unwrap(),
@@ -1159,10 +1154,8 @@ mod tests {
             .set_len(32 * 1024 * 1024)
             .unwrap();
         let molis_home = temp.0.join("__unused_molis_home__");
-        let error = admit_file_with(&temp.0, &molis_home, LargeFolder::Refused, |_, _, _| {
-            unreachable!("the limit applies to the combined folder size")
-        })
-        .unwrap_err();
+        let error = folder_entries(&temp.0, &molis_home)
+            .expect_err("the limit applies to the combined folder size");
         assert_eq!(
             error,
             "这个文件夹超过 32 MB，拆成小一点的文件夹再放进来吧。"
@@ -1170,59 +1163,64 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_the_shelf_cannot_copy_is_kept_by_its_name_for_a_place_that_needs_only_that() {
+    fn what_the_shelf_cannot_copy_is_kept_by_its_name_for_a_place_that_needs_only_that() {
         let temp = TestDirectory::new();
         let folder = temp.0.join("布展素材");
         fs::create_dir(&folder).unwrap();
-        let molis_home = temp.0.join("__unused_molis_home__");
-        let kept = |folder: &Path| {
-            let mut sent = None;
-            admit_file_with(
-                folder,
-                &molis_home,
-                LargeFolder::ByName,
-                |target, body, original| {
-                    assert!(original.is_none());
-                    sent = Some((target.to_string(), body.clone()));
-                    Ok(AdmitReceipt {
-                        item_id: "item_1".into(),
-                        original_registered: None,
-                    })
-                },
+        let molis_home = temp.0.join("molis-home");
+        fs::create_dir(&molis_home).unwrap();
+        // The Shelf answers as the Host does: it takes neither an empty folder nor an empty file.
+        let kept = |path: &Path| {
+            let (mut sent, mut named) = (Vec::new(), Vec::new());
+            let answer = admit_by_name_with(path, &molis_home, &mut named, |target, body, _| {
+                sent.push(body.clone());
+                if body["entries"] == serde_json::json!([]) || body["bytes_base64"] == "" {
+                    return Err("空的".into());
+                }
+                Ok(AdmitReceipt {
+                    item_id: target.into(),
+                    original_registered: None,
+                })
+            });
+            (
+                answer.map(|_| sent.pop().unwrap()),
+                named == ["/api/platform/shelf/items"],
             )
-            .unwrap();
-            sent.unwrap()
         };
-        let by_name = |sensitive: bool| {
-            let mut body = serde_json::json!({"filename": "布展素材", "reference_only": true, "size_bytes": 0, "mime": "inode/directory"});
+        let by_name = |name: &str, mime: &str, sensitive: bool| {
+            let mut body = serde_json::json!({"filename": name, "reference_only": true, "size_bytes": 0, "mime": mime});
             if sensitive {
                 body["sensitive"] = true.into();
             }
-            ("/api/platform/shelf/items".to_string(), body)
+            (Ok(body), true)
         };
-        assert_eq!(kept(&folder), by_name(false), "nothing in it to copy");
+        assert_eq!(kept(&folder), by_name("布展素材", FOLDER_MIME, false));
+        let empty = temp.0.join("会议.md");
+        fs::write(&empty, b"").unwrap();
+        assert_eq!(kept(&empty), by_name("会议.md", "text/markdown", false));
 
         fs::write(folder.join("a.txt"), b"x").unwrap();
+        let (copied, named) = kept(&folder);
         assert_eq!(
-            kept(&folder).0,
-            "/api/platform/shelf/folders",
+            copied.unwrap()["entries"][0]["relative"],
+            "a.txt",
             "one that fits is copied as before"
         );
-        fs::File::create(folder.join("z-large.bin"))
+        assert!(!named);
+
+        fs::File::create(folder.join("b-large.bin"))
             .unwrap()
             .set_len(32 * 1024 * 1024)
             .unwrap();
-        assert_eq!(kept(&folder), by_name(false));
-        fs::write(folder.join(".env"), b"TOKEN=1").unwrap();
+        assert_eq!(kept(&folder), by_name("布展素材", FOLDER_MIME, false));
+        // C-03: after the file that made it too large, and deep in it, a credential still marks the folder.
+        fs::create_dir_all(folder.join("infra/keys")).unwrap();
+        fs::write(folder.join("infra/keys/id_rsa"), b"-").unwrap();
+        assert_eq!(kept(&folder), by_name("布展素材", FOLDER_MIME, true));
         assert_eq!(
-            kept(&folder),
-            by_name(true),
-            "C-03: a credential seen in it still marks it"
-        );
-        assert_eq!(
-            folder_entries(&folder, &molis_home, 1).entries,
-            Err(Unread::TooLarge),
-            "too many files is too large as well"
+            kept(&temp.0).0,
+            Err(super::blocked_home_err()),
+            "a folder that holds Molis Work Home"
         );
     }
 
@@ -1283,22 +1281,17 @@ mod tests {
             .unwrap();
 
         let mut sent: Option<(String, serde_json::Value, Option<String>)> = None;
-        let receipt = super::admit_file_with(
-            &big,
-            &molis_home,
-            super::LargeFolder::Refused,
-            |target, body, original| {
-                sent = Some((
-                    target.to_string(),
-                    body.clone(),
-                    original.map(str::to_owned),
-                ));
-                Ok(super::AdmitReceipt {
-                    item_id: "item_ref_1".into(),
-                    original_registered: Some(true),
-                })
-            },
-        )
+        let receipt = super::admit_file_with(&big, &molis_home, |target, body, original| {
+            sent = Some((
+                target.to_string(),
+                body.clone(),
+                original.map(str::to_owned),
+            ));
+            Ok(super::AdmitReceipt {
+                item_id: "item_ref_1".into(),
+                original_registered: Some(true),
+            })
+        })
         .expect("large file should be admitted as reference");
 
         assert_eq!(receipt.item_id, "item_ref_1");
@@ -1336,15 +1329,10 @@ mod tests {
         let token = molis_home.join("config").join("web-control-token");
         std::fs::write(&token, b"top-secret-control-token").unwrap();
         let mut called = false;
-        assert!(super::admit_file_with(
-            &token,
-            &molis_home,
-            super::LargeFolder::Refused,
-            |_, _, _| {
-                called = true;
-                unreachable!();
-            }
-        )
+        assert!(super::admit_file_with(&token, &molis_home, |_, _, _| {
+            called = true;
+            unreachable!();
+        })
         .is_err());
         assert!(!called, "Molis Home file must never be sent");
 
@@ -1357,18 +1345,13 @@ mod tests {
         ] {
             std::fs::write(&path, b"SECRET=1").unwrap();
             let mut captured = None;
-            super::admit_file_with(
-                &path,
-                &molis_home,
-                super::LargeFolder::Refused,
-                |_, body, _| {
-                    captured = Some(body.clone());
-                    Ok(super::AdmitReceipt {
-                        item_id: "item_sens".into(),
-                        original_registered: Some(true),
-                    })
-                },
-            )
+            super::admit_file_with(&path, &molis_home, |_, body, _| {
+                captured = Some(body.clone());
+                Ok(super::AdmitReceipt {
+                    item_id: "item_sens".into(),
+                    original_registered: Some(true),
+                })
+            })
             .expect("credential file should be admitted with sensitive flag");
             let body = captured.unwrap();
             assert_eq!(
@@ -1386,18 +1369,13 @@ mod tests {
             .set_len(40 * 1024 * 1024)
             .unwrap();
         let mut captured_huge = None;
-        super::admit_file_with(
-            &huge_env,
-            &molis_home,
-            super::LargeFolder::Refused,
-            |_, body, _| {
-                captured_huge = Some(body.clone());
-                Ok(super::AdmitReceipt {
-                    item_id: "item_huge_sens".into(),
-                    original_registered: Some(true),
-                })
-            },
-        )
+        super::admit_file_with(&huge_env, &molis_home, |_, body, _| {
+            captured_huge = Some(body.clone());
+            Ok(super::AdmitReceipt {
+                item_id: "item_huge_sens".into(),
+                original_registered: Some(true),
+            })
+        })
         .expect("huge sensitive file should be admitted as sensitive reference");
         let huge_body = captured_huge.unwrap();
         assert_eq!(huge_body["reference_only"], true);
@@ -1411,18 +1389,13 @@ mod tests {
         ] {
             std::fs::write(&path, b"EXAMPLE=1").unwrap();
             let mut captured = None;
-            super::admit_file_with(
-                &path,
-                &molis_home,
-                super::LargeFolder::Refused,
-                |_, body, _| {
-                    captured = Some(body.clone());
-                    Ok(super::AdmitReceipt {
-                        item_id: "item_plain".into(),
-                        original_registered: Some(true),
-                    })
-                },
-            )
+            super::admit_file_with(&path, &molis_home, |_, body, _| {
+                captured = Some(body.clone());
+                Ok(super::AdmitReceipt {
+                    item_id: "item_plain".into(),
+                    original_registered: Some(true),
+                })
+            })
             .expect("plain file should be admitted");
             let body = captured.unwrap();
             assert!(
@@ -1435,36 +1408,26 @@ mod tests {
         // Folder containing `.env` is admitted with `sensitive: true`.
         let mut folder_body = None;
         assert!(
-            super::admit_file_with(
-                &project_dir,
-                &molis_home,
-                super::LargeFolder::Refused,
-                |target, body, _| {
-                    assert_eq!(target, "/api/platform/shelf/folders");
-                    folder_body = Some(body.clone());
-                    Ok(super::AdmitReceipt {
-                        item_id: "item_folder".into(),
-                        original_registered: None,
-                    })
-                }
-            )
-            .is_err(),
-            "folder exceeding 32 MiB must be refused"
-        );
-        std::fs::remove_file(&huge_env).unwrap();
-        super::admit_file_with(
-            &project_dir,
-            &molis_home,
-            super::LargeFolder::Refused,
-            |target, body, _| {
+            super::admit_file_with(&project_dir, &molis_home, |target, body, _| {
                 assert_eq!(target, "/api/platform/shelf/folders");
                 folder_body = Some(body.clone());
                 Ok(super::AdmitReceipt {
                     item_id: "item_folder".into(),
                     original_registered: None,
                 })
-            },
-        )
+            })
+            .is_err(),
+            "folder exceeding 32 MiB must be refused"
+        );
+        std::fs::remove_file(&huge_env).unwrap();
+        super::admit_file_with(&project_dir, &molis_home, |target, body, _| {
+            assert_eq!(target, "/api/platform/shelf/folders");
+            folder_body = Some(body.clone());
+            Ok(super::AdmitReceipt {
+                item_id: "item_folder".into(),
+                original_registered: None,
+            })
+        })
         .expect("folder under 32 MiB should be admitted");
         assert_eq!(folder_body.unwrap()["sensitive"], true);
 
@@ -1560,12 +1523,13 @@ mod tests {
         std::fs::write(gnupg.join("secring.gpg"), b"secret-ring").expect("write secring.gpg");
         std::fs::write(gnupg.join("trustdb.gpg"), b"trust-db").expect("write trustdb.gpg");
         let molis_home = std::path::Path::new("/tmp/molis-nonexistent-home-pr26");
-        let read = super::folder_entries(&dir, molis_home, usize::MAX);
+        let result = super::folder_entries(&dir, molis_home);
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(read.entries.expect("folder_entries succeeds").len(), 2);
+        let (entries, has_sensitive) = result.expect("folder_entries succeeds");
+        assert_eq!(entries.len(), 2);
         assert!(
-            read.sensitive,
-            "nested .gnupg folder must flag the folder sensitive"
+            has_sensitive,
+            "nested .gnupg folder must flag has_sensitive"
         );
     }
 }

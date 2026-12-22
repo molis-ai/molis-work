@@ -621,6 +621,7 @@ fn deliver(
     from: Option<Point>,
 ) {
     let dropped = staged.is_empty();
+    let mut named = Vec::new();
     // Without the workbench on screen (it is still starting, or could not) there is no message box: keep the drop.
     let destination = match destination {
         Destination::Assistant if main_space(app).is_none() => Destination::Shelf,
@@ -632,7 +633,7 @@ fn deliver(
         let made = vec![hand_over::hand_over(place, &Handed::Words(words))];
         let place = place.clone();
         return on_main(app, move |app| {
-            show_made(app, place, made, &[], false, None)
+            show_made(app, place, made, &[], (false, 0), None)
         });
     }
     if destination == Destination::Assistant && dropped && !cargo.has_file() {
@@ -643,8 +644,10 @@ fn deliver(
         }
     }
     let (ids, problem) = if dropped {
-        let by_name = matches!(&destination, Destination::Plugin(place) if place.name_only);
-        let (ids, feedback) = admit_cargo(cargo, by_name);
+        let (ids, feedback) = match &destination {
+            Destination::Plugin(place) if place.name_only => admit_named(cargo, &mut named),
+            _ => admit_cargo(cargo),
+        };
         let mut problem = None;
         feedback.notify(|message, _, _, _| problem = Some(message.to_string()));
         (ids, problem)
@@ -664,8 +667,19 @@ fn deliver(
         Destination::Plugin(place) => {
             // The file stays on the Shelf, where what was made of it finds it again.
             let made = hand_over::hand_over_files(&place, &ids);
+            // A row that is only a name was made for this place. Where the place did not take it, left there it would pass for a copy.
+            let unwanted: Vec<_> = made
+                .iter()
+                .zip(&ids)
+                .filter(|(answer, id)| answer.is_err() && named.contains(id))
+                .map(|(_, id)| id.clone())
+                .collect();
+            if !unwanted.is_empty() {
+                take_back(app, &unwanted);
+            }
+            let gone = unwanted.len();
             on_main(app, move |app| {
-                show_made(app, place, made, &ids, dropped, problem)
+                show_made(app, place, made, &ids, (dropped, gone), problem)
             });
         }
         Destination::Assistant => {
@@ -724,20 +738,22 @@ fn show_done(place: &str, problem: Option<String>, undo: Option<Work>) {
     });
 }
 
-/// What became of a drop on a plugin's place. `ids` are the files on the Shelf, `dropped` when this drop put them there; `problem` is
-/// what never got that far.
+/// What became of a drop on a plugin's place. `ids` are the files on the Shelf, `dropped` when this drop put them there and `gone` how many
+/// of them left again; `problem` is what never got that far.
 fn show_made(
     app: &AppHandle,
     place: Arc<Place>,
     answers: Vec<Result<Made, String>>,
     ids: &[String],
-    dropped: bool,
+    (dropped, gone): (bool, usize),
     problem: Option<String>,
 ) {
     let outcome = hand_over::outcome(answers, ids, dropped);
     let mut said: Vec<String> = problem.into_iter().chain(outcome.said).collect();
-    if outcome.count_refused {
-        let count = outcome.refused.to_string();
+    // What is gone from the Shelf again is not counted as left there; its reason is said above.
+    let left = outcome.refused.saturating_sub(gone);
+    if outcome.count_refused && left > 0 {
+        let count = left.to_string();
         said.push(text_with(
             words::SHELF_DROP_LEFT_COUNT,
             &[("count", &count)],
@@ -745,10 +761,10 @@ fn show_made(
     }
     let said = said.join("\n");
     if outcome.made == 0 {
-        let title = if ids.is_empty() {
-            text(words::SHELF_DROP_FAILED).to_string()
-        } else {
+        let title = if ids.len() > gone {
             text_with(words::SHELF_DROP_LEFT_ON_SHELF, &[("place", &place.title)])
+        } else {
+            text(words::SHELF_DROP_FAILED).to_string()
         };
         return show_problem(title, said);
     }
@@ -866,22 +882,34 @@ fn refresh_shelf(app: &AppHandle, ids: &[String], flight: Option<(Point, String)
     ));
 }
 
-/// Returns the shelf item ids the drop produced, in drop order, and what to say about the rest. `by_name`: it goes on to a place that needs
-/// only the name, so a folder too large to copy is kept by its name instead of refused.
-fn admit_cargo(cargo: &Cargo, by_name: bool) -> (Vec<String>, shelf_http::AdmissionFeedback) {
+/// Returns the shelf item ids the drop produced, in drop order, and what to say about the rest.
+fn admit_cargo(cargo: &Cargo) -> (Vec<String>, shelf_http::AdmissionFeedback) {
     if !cargo.files.is_empty() {
-        let admit = if by_name {
-            shelf_http::admit_by_name
-        } else {
-            shelf_http::admit_file
-        };
-        return shelf_http::collect_admissions(cargo.files.iter().map(|path| admit(path)));
+        return shelf_http::collect_admissions(
+            cargo.files.iter().map(|path| shelf_http::admit_file(path)),
+        );
     }
     if let Some((bytes, extension)) = &cargo.image {
         let name = format!("image.{extension}");
         return shelf_http::collect_admissions([shelf_http::admit_bytes(&name, bytes, None)]);
     }
     shelf_http::collect_admissions(cargo.words().map(shelf_http::admit_text))
+}
+
+/// The same for a place that needs only the name. `named` gets the rows that hold nothing else.
+fn admit_named(
+    cargo: &Cargo,
+    named: &mut Vec<String>,
+) -> (Vec<String>, shelf_http::AdmissionFeedback) {
+    if cargo.files.is_empty() {
+        return admit_cargo(cargo);
+    }
+    shelf_http::collect_admissions(
+        cargo
+            .files
+            .iter()
+            .map(|path| shelf_http::admit_by_name(path, named)),
+    )
 }
 
 fn apply_frame(host: &Host, frame: WheelFrame) {

@@ -1,6 +1,6 @@
 {
   "revision": "ab5eec23a08c4d5ea949a58de4618b6bb742a107",
-  "generatedAt": "2026-12-22T06:31:15Z",
+  "generatedAt": "2026-12-22T06:41:48Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10260,6 +10260,10 @@
     {
       "number": 3695,
       "title": "fix(host): 停止本机程序时，连它起的进程一起结束"
+    },
+    {
+      "number": 3696,
+      "title": "test: 五个测试文件共用占住端口的助手，修掉 EADDRINUSE 偶发失败"
     }
   ]
 }

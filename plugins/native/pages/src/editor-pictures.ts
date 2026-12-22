@@ -46,13 +46,20 @@ export function onPictureArrived(listen: (ref: string) => void): () => void {
  * words beside it are never kept waiting and neither a save nor a shared room carries them. What arrives from another place is left as it came.
  */
 export const carriedPicturesPlugin = (pictures: PagesPictures) => new Plugin({
-  appendTransaction(transactions, _before, state) {
+  appendTransaction(transactions, before, state) {
     if (!transactions.some(tr => tr.docChanged) || transactions.some(tr => tr.getMeta("pages-absorbed-blocks"))) return null;
-    const tr = state.tr;
+    const tr = state.tr, put = new Set<string>();
     state.doc.descendants((node, pos) => {
-      if (node.type.name === "image" && dataPicture(node.attrs.src)) tr.setNodeAttribute(pos, "src", pictures.carry(node.attrs.src));
+      if (node.type.name !== "image" || !dataPicture(node.attrs.src)) return;
+      const ref = pictures.carry(node.attrs.src);
+      put.add(ref);
+      tr.setNodeAttribute(pos, "src", ref);
     });
-    return tr.docChanged ? tr : null;
+    if (!put.size) return null;
+    // One that stood here without its bytes and is now put in again, whole, can be drawn and sent where it already stands.
+    const again = shownPictures(before.doc).filter(ref => put.has(ref));
+    if (again.length) queueMicrotask(() => again.forEach(pictureArrived));
+    return tr;
   },
 });
 

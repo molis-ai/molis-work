@@ -1,6 +1,6 @@
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { RealtimeRoom } from "@molis-ai/molis-work-plugin-sdk/realtime-room";
-import { pictureArrived } from "./editor-pictures.js";
+import { onPictureArrived, pictureArrived } from "./editor-pictures.js";
 import type { PagesPictures } from "./editor-pictures.js";
 import { dataPicture, isPictureRef } from "./picture-refs.js";
 
@@ -27,7 +27,7 @@ export function createRoomPictures(room: Pick<RealtimeRoom, "submit">, pictures:
   /** Complete before the room was ready: which of them this library lacks is asked once. One taken out of the text is kept too, since an undo can bring it back. */
   const early = new Map<string, string>();
   const acknowledged = new Map<string, () => void>();
-  /** Not in this library, so not ours to send. */
+  /** Not in this library, so not ours to send until it arrives. */
   const elsewhere = new Set<string>();
   let ready = false, writable = false, closed = false, sending = false;
 
@@ -59,6 +59,7 @@ export function createRoomPictures(room: Pick<RealtimeRoom, "submit">, pictures:
     } finally { sending = false; }
   }
   const offer = () => { if (ready && writable && !closed) void send().catch(() => { /* The room closed or took no more; opening it again resumes. */ }); };
+  const stopArrivals = onPictureArrived(ref => { if (elsewhere.delete(ref)) offer(); });
 
   return {
     /** A part from the log, sent by anyone. */
@@ -89,6 +90,6 @@ export function createRoomPictures(room: Pick<RealtimeRoom, "submit">, pictures:
       offer();
     },
     changed: offer,
-    close() { closed = true; for (const done of acknowledged.values()) done(); acknowledged.clear(); early.clear(); partial.clear(); },
+    close() { closed = true; stopArrivals(); for (const done of acknowledged.values()) done(); acknowledged.clear(); early.clear(); partial.clear(); },
   };
 }

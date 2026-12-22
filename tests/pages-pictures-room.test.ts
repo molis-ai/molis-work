@@ -7,7 +7,7 @@ import { EditorState } from "prosemirror-state";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import { pictureSources } from "../plugins/native/pages/src/picture-refs.js";
 import { sha256OfBase64 } from "../plugins/native/pages/src/picture-digest.js";
-import { carriedPicturesPlugin, type PagesPictures } from "../plugins/native/pages/src/editor-pictures.js";
+import { carriedPicturesPlugin, onPictureArrived, pictureArrived, type PagesPictures } from "../plugins/native/pages/src/editor-pictures.js";
 import { insertImage } from "../plugins/native/pages/src/commands.js";
 import { pagesSchema } from "../plugins/native/pages/src/schema.js";
 import { readSharedPage } from "../plugins/native/pages/src/realtime-join.js";
@@ -70,12 +70,21 @@ test("a picture reaches everyone in a shared document through the room, in parts
   open.forEach(room => room.changed());
   await settle();
   assert.equal(bob.library.get(lateRef), late);
+  // Pasted by reference alone, nobody here has it; copied again with its bytes, it reaches everyone after all.
+  const missed = dataUrl(noisePng(20, "missed")), missedRef = refOf(noisePng(20, "missed")), sent = log.length;
+  shown.push(missedRef);
+  open.forEach(room => room.changed());
+  await settle();
+  assert.equal(log.length, sent);
+  await alice.pictures.add(missed); pictureArrived(missedRef);
+  await settle();
+  assert.equal(bob.library.get(missedRef), missed);
   // Taken out of the text before someone joins, it is still theirs: an undo by another member brings it back without sending it again.
   shown.length = 0;
   const dora = member();
   join(dora.pictures).opened(true);
   await settle();
-  assert.deepEqual([...dora.library.keys()].sort(), [ref, lateRef].sort());
+  assert.deepEqual([...dora.library.keys()].sort(), [ref, lateRef, missedRef].sort());
   open.forEach(room => room.close());
 });
 
@@ -99,7 +108,7 @@ test("the page's own digest of a picture is the library's, whatever its length",
   for (const spare of ["iVBORw0KGg", "AAAAA", "/+8"]) assert.equal(sha256OfBase64(spare), createHash("sha256").update(Buffer.from(spare, "base64")).digest("hex"), spare);
 });
 
-test("a picture stands in the document by its reference from the edit that adds it, and undo and redo treat that as one step", () => {
+test("a picture stands in the document by its reference from the edit that adds it, and undo and redo treat that as one step", async t => {
   const src = dataUrl(noisePng(12)), ref = refOf(noisePng(12)), { pictures } = member(), carried: string[] = [];
   let state = EditorState.create({ schema: pagesSchema, doc: pagesSchema.node("doc", null, [pagesSchema.node("paragraph")]),
     plugins: [history({ newGroupDelay: 0 }), carriedPicturesPlugin({ ...pictures, carry: given => { carried.push(given); return ref; } })] });
@@ -113,4 +122,12 @@ test("a picture stands in the document by its reference from the edit that adds 
   undo(state, act); assert.deepEqual([state.doc.textContent, shown()], ["前", []]);
   redo(state, act); assert.deepEqual(shown(), [ref]);
   undo(state, act); undo(state, act); assert.equal(state.doc.textContent, "");
+
+  // Put in again while it stands there without its bytes, it is announced, so the place that could not draw it does.
+  Object.assign(globalThis, { document: new EventTarget() });
+  t.after(() => { Reflect.deleteProperty(globalThis, "document"); });
+  const arrived: string[] = [], stop = onPictureArrived(found => { arrived.push(found); });
+  act(insertImage(state, src)!); await setImmediate(); assert.deepEqual(arrived, []);
+  act(insertImage(state, src)!); await setImmediate(); assert.deepEqual(arrived, [ref]);
+  stop();
 });

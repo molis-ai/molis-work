@@ -616,7 +616,7 @@ export function imageNodeView(node: Node, view: EditorView, getPos: () => number
     syncCaption();
     read();
   };
-  const stopArrivals = onPictureArrived(ref => { if (ref === shown) { shown = undefined; paint(); } });
+  const stopArrivals = onPictureArrived(ref => { if (ref === shown && !media.querySelector("img")?.naturalWidth) { shown = undefined; paint(); } });
   handle.addEventListener("mousedown", keepFocus);
   let stopDrag: (() => void) | undefined;
   handle.addEventListener("pointerdown", (event) => {

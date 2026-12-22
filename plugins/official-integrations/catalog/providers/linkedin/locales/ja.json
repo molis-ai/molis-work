@@ -15,6 +15,7 @@
     "linkedin.setup.open-linkedin-developer-dashboard": "LinkedIn 開発者ダッシュボードを開く",
     "linkedin.permission.network.reason": "LinkedIn のプロフィールを読み取り、確認を得て全体公開で投稿します",
     "linkedin.permission.connections.reason": "選択したアカウントでリクエストした操作を実行します",
-    "linkedin.permission.secret.reason": "安全に保存された LinkedIn の接続資格情報を使用します"
+    "linkedin.permission.secret.reason": "安全に保存された LinkedIn の接続資格情報を使用します",
+    "linkedin.does.writes": "投稿"
   }
 }

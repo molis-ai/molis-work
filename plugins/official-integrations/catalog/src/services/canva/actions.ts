@@ -15,7 +15,7 @@ function metadata({ id, title, created_at, updated_at, page_count }: InferAction
 const search = serviceAction("canva.design.search", {
   title: "Find Canva designs", description: "Find Canva designs by keyword or list accessible designs.",
   title_text: { key: "canva.design.search" }, description_text: { key: "canva.design.search.description" },
-  account, effect: "read", input: objectSchema({ query: str, cursor }, []),
+  account, effect: "read", finds: true, input: objectSchema({ query: str, cursor }, []),
   output: objectSchema({ items: arraySchema(design), next_cursor: cursor }),
 }, async ({ query }, { request, cursor }) => {
   const continuation = cursor.read();

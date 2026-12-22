@@ -143,7 +143,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     const bound=await addProjectFolder(directoriesWebOf(request),projects[0],workspace);
     const workspaceId=bound.workspace_id;
     assert.ok((await request(a+'/state')).body.workspaces.some((item:{workspace_id:string})=>item.workspace_id===workspaceId),'Coding offers the added input');
-    const mcpInput={expected_version:0,label:'HTTP fixture',transport:'http',endpoint:'http://127.0.0.1:1/mcp',enabled:true,timeout_ms:1000,auth:{kind:'none'}};
+    const mcpInput={expected_version:0,label:'HTTP fixture',transport:'http',endpoint:'http://127.0.0.1:1/mcp',enabled:true,connect_timeout_ms:1000, idle_timeout_ms:1000,auth:{kind:'none'}};
     assert.equal((await request(a+'/mcp','POST',mcpInput,false)).status,403);
     assert.equal((await request(a+'/mcp','POST',{...mcpInput,transport:'stdio',workspace_id:'other-project',executable:process.execPath,argv:[]})).status,400);
     const mcp=await request(a+'/mcp','POST',mcpInput);assert.equal(mcp.status,200,JSON.stringify(mcp.body));

@@ -89,6 +89,8 @@ export interface PluginInstallPorts {
   runHomeInstallation?<Result>(operation: (assertOpen: () => void) => Promise<Result>): Promise<Result>;
   presentationCatalog?(projectId: string | null): Promise<SurfaceInstallCatalog>;
   assertIntegrationsFree?(manifest: PluginManifest): Promise<void>;
+  /** The name of the plugin that already holds an ID this Manifest declares, asked by the same rule that refused it. */
+  integrationHolder?(manifest: PluginManifest): string | undefined;
   installed(projectId: string, keptFor?: string): Promise<InstalledPluginEntry[]>;
   offers?(projectId: string, reference: { capability_id: string }, pluginId: string): boolean;
   /** The name of an installed plugin that offers the capability wherever it is on, so the person is told which one to switch on. */
@@ -465,7 +467,8 @@ function installedPluginViewsFor(ports: PluginInstallPorts, entries: InstalledPl
       const code = (error as { code?: unknown } | null)?.code;
       return { ...entry, manifest: undefined, recoveryCode: typeof code === "string" ? code : "plugin.package_invalid" };
     }
-  }), ports.ledger, entry => manifestWordResolver(entry.localePacks ?? null, targetLocale));
+  }), ports.ledger, entry => manifestWordResolver(entry.localePacks ?? null, targetLocale),
+    manifest => ports.integrationHolder?.(manifest));
 }
 
 export class PluginInstallService {

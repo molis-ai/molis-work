@@ -125,7 +125,6 @@ export const SETTINGS_STYLES = `
   .settings-connection-result, .settings-connection-tool { grid-column: 1 / -1; min-width: 0; }
   .settings-connection-output { max-height: 360px; max-width: 100%; overflow: auto; padding: 16px; border: 1px solid var(--line); border-radius: 8px; font: 12px/1.6 var(--font-mono, monospace); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--rail); }
   .settings-connection-tool > summary { cursor: pointer; font-size: 13px; }
-  .settings-connector-subgroup h3 { margin: 0 0 12px; color: var(--muted); font-size: 12px; font-weight: var(--weight-title, 600); letter-spacing: -.01em; }
   .settings-connector-mark {
     width: 40px;
     height: 40px;
@@ -529,7 +528,7 @@ export const PROJECT_GUIDANCE_SETTINGS_STYLES = `
   .guidance-inactive-list { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 12px; }
   .guidance-inactive-list li { padding-top: 12px; border-top: 1px solid var(--line); }
   .guidance-inactive-list p { margin: 0; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
-  .guidance-inactive-list button { margin-top: 8px; }
+  .guidance-inactive-list .guidance-entry-actions { margin-top: 8px; align-items: center; }
   .guidance-history { margin-top: 48px; border-top: 1px solid var(--line-strong); }
   .guidance-history > summary { min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 16px; color: var(--ink); font-size: 13px; font-weight: 400; cursor: pointer; list-style: none; }
   .guidance-history > summary::-webkit-details-marker { display: none; }
@@ -567,7 +566,7 @@ export const PROJECT_GUIDANCE_SETTINGS_STYLES = `
     .guidance-aside { grid-template-columns: 1fr; gap: 0; }
     .guidance-entry-actions .mw-btn { min-height: 44px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; }
     .guidance-entry-actions { gap: 4px; }
-    .guidance-inactive-list button { margin-top: 4px; }
+    .guidance-inactive-list .guidance-entry-actions { margin-top: 4px; }
     .guidance-history-entry > summary { min-height: 44px; }
     .guidance-history-row { grid-template-columns: 76px minmax(0, 1fr); }
     .guidance-history-row time { grid-column: 2; }

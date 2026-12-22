@@ -25,7 +25,6 @@ import { PERSONAL_SPACE_PROJECT_ID } from "../apps/local-host/src/personal-space
 import { installedPluginSkillRoots } from "../apps/local-host/src/character-import-discovery.ts";
 import { scanRuntime } from "../apps/local-host/src/character-import-discovery.ts";
 import { CharacterScan } from "../apps/local-host/src/character-import-discovery.ts";
-import { onboardingTextModelMissing } from "../apps/local-host/src/configured-text-port.ts";
 import { readFileSync } from "node:fs";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -149,8 +148,6 @@ test("PR-21 local-host root-a/b helpers localize user-facing strings without CJK
 
       const html = extractMaterialText(Buffer.from("<p>hi</p>"), "html", false, { maxBytes: 1000, maxCharacters: 1000, maxTextBytes: 1000, maxPages: 1 });
       assert.ok(html.coverage.issues.includes(expected["workbench.material.issue.html-visible-only"]));
-
-      assert.equal(onboardingTextModelMissing(), expected["workbench.context-onboarding.text-model-missing"]);
 
       const warnings: string[] = [];
       installedPluginSkillRoots({ runtime: "cursor", root: dir, text: () => null, entries: () => [], warn: m => warnings.push(m) });

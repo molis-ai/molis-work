@@ -1,13 +1,13 @@
-import { format, t as uiText, listArg, renderBadge, renderSwitch as toggle, renderCard, renderRadioGroup, renderSettingRow, renderStatusMark, type MwStatusTone, type StateRingState, icon as designIcon, renderPluginIconImg, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { type ConnectorConnectionStatus, type ConnectorAddressFacts, type ConnectorConnectionView, CONNECTOR_USES } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { escapeHtml, format, t as uiText, listArg, renderBadge, renderSwitch as toggle, renderCard, renderRadioGroup, renderSettingRow, renderStatusMark, type MwStatusTone, type StateRingState, icon as designIcon, renderPluginIconImg, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { ConnectorConnectionStatus, ConnectorAddressFacts, ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { credentialInputs, recommendedMethod, type ConnectorPrimitives, connectorCardText, connectorName, CONNECTOR_SOURCE_MAX_CHARS, CONNECTOR_SUMMARY_MAX_CHARS, connectorPurpose, renderConnectorConnect, renderConnectorWays, renderConnectorRequest } from "./settings-connector-guide.js";
 import type { ConnectorSettingsCardView, ConnectorSettingsConnection, MolisWorkSettingsView } from "./settings-view.js";
-import { CONNECTOR_DISPLAY_GROUPS } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { renderFunctionsSettings } from "./judgment-rules/ui.js";
 import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { renderToggleGroup } from "@molis-ai/molis-work-design-system";
-import { connectorMarkFallback, renderConnectionItem, renderConnectionProgress, renderConnectionUseMatrix, type ConnectionUseCell } from "./service-connection-parts.js";
+import { connectorMarkFallback, renderConnectionProgress } from "./service-connection-parts.js";
+import { checkable, connectionLineState, renderConnectionBox, renderConnectionLine, renderJudgmentSentence, renderWebSearchSentence } from "./settings-connection-lines.js";
 import { renderPluginSlots } from "./settings-plugins.js";
+import { WEB_SEARCH_BUILTIN_SOURCE } from "@molis-ai/molis-work-contracts/services/web-search";
 import { RuntimePluginDirectory } from "./plugin-catalog.js";
 
 /** Kept in the existing connection detail; the four dimensions are never collapsed into one success badge. */
@@ -87,10 +87,6 @@ function abilities(card: ConnectorSettingsCardView | undefined, connection: Conn
 function manageable(connection: ConnectorSettingsConnection): { project: boolean; own: boolean } {
   const project = Boolean(connection.project_id);
   return { project, own: !project && (connection.source !== "external" || connection.auth_method === "cli") };
-}
-
-function checkable(connection: ConnectorSettingsConnection, card: ConnectorSettingsCardView | undefined): boolean {
-  return Boolean(connection.project_id) || !connection.confirmation && connection.state !== "disconnected" && card?.declared_by !== null;
 }
 
 function scopeAttrs(connection: ConnectorSettingsConnection, p: Primitives): string {
@@ -228,52 +224,15 @@ function mcpPermissions(connection: ConnectorSettingsConnection, e: Primitives["
   </details>`;
 }
 
-/** The service row's one state: the worst that needs the person first, else connected and as whom, else how it can be connected. */
-export function serviceState(card: ConnectorSettingsCardView, connections: readonly ConnectorSettingsConnection[], p: Primitives): string {
-  const { escapeHtml: e } = p;
-  const tag = (tone: string, ring: string, label: string) => `<span class="settings-state settings-state--${tone}" data-connector-state data-mw-state="${ring}">${e(label)}</span>`;
-  const live = connections.filter(connection => connection.state !== "disconnected"), on = live.filter(connection => connection.enabled !== false);
-  if (on.some(connection => connection.confirmation)) return tag("warning", "reauth", uiText.text("workbench.settings-connector-account.confirm-required"));
-  if (on.some(connection => connection.state === "reauth_required")) return tag("warning", "reauth", uiText.text("workbench.settings-connector-account.reauthorization-required"));
-  if (on.some(connection => limitedUntil(connection))) return tag("warning", "retrying", uiText.text("workbench.settings-connector-account.rate-limited"));
-  if (on.some(connection => connection.status?.connectivity.state === "failed")) return tag("danger", "failed", uiText.text("workbench.settings-connector-account.check-failed"));
-  if (on.length === 1) return tag("success", "connected", uiText.text("workbench.settings-connector-account.connected-account", { account: on[0]!.account_label || on[0]!.display_name }));
-  if (on.length) return tag("success", "connected", uiText.text("workbench.settings-connector-account.count-count-connected", { count: on.length }));
-  if (live.length) return tag("neutral", "disabled", uiText.text("workbench.settings-connector-account.switched-off"));
-  if (card.availability === "placeholder") return tag("neutral", "unavailable", uiText.text("workbench.settings-connector-account.not-available-yet"));
-  return recommendedMethod(card) ? tag("neutral", "disconnected", uiText.text("workbench.settings-connector-account.disconnected-2")) : tag("neutral", "unavailable", uiText.text("workbench.settings-connector-account.not-one-click-yet"));
-}
-
 /** Connections listed for a service first: those that need the person, then those in use, then stopped and disconnected ones. */
 export function connectionOrder(connection: Pick<ConnectorConnectionView, "state" | "enabled">): number {
   return connection.state === "reauth_required" ? 0 : connection.state === "disconnected" ? 3 : connection.enabled === false ? 2 : 1;
 }
 
-const GROUP_WORD = {
-  models: "workbench.settings-connectors.models",
-  code: "workbench.settings-connectors.code-projects",
-  mail: "workbench.settings-connectors.mail-calendar",
-  docs: "workbench.settings-connectors.documents-notes",
-  chat: "workbench.settings-connectors.messages",
-  design: "workbench.settings-connectors.design",
-  crm: "workbench.settings-connectors.customers-sales",
-  search: "workbench.settings-connectors.web-search",
-} as const satisfies { [G in (typeof CONNECTOR_DISPLAY_GROUPS)[number] as G["id"]]: G["title"] };
-
-const USE_WORD = {
-  source_pull: "workbench.connection-uses.source-pull",
-  document_import: "workbench.connection-uses.document-import",
-  assistant_read: "workbench.connection-uses.assistant-read",
-  web_search: "workbench.connection-uses.web-search",
-  category: "workbench.connection-uses.category",
-} as const;
-
 /**
- * 设置 › 服务连接, plan A of the service-connection decision (specs/assistant-service-connections §13.1, 2026-11-04): one column of
- * services grouped by what they are for; a press on a row opens it in place (`renderConnectionItem`), with the service's accounts —
- * four plain rows each — or its one way to connect, and a folded 高级 at the bottom for an own app, addresses, other ways, permission
- * names and diagnostics. The page program is `CONNECTORS_SETTINGS_CLIENT_SCRIPT`; what the parts do in place is
- * src/browser/service-connection-item.ts.
+ * 设置 › 外部连接. The page itself is `settings-connection-lines.ts`: lines, two sentences and one box. A service's accounts, names,
+ * permissions and diagnostics are in its dialog, opened from a line's 「⋯」; a service with no account yet has its way to connect under
+ * the box. The page program is src/browser/settings/connectors/.
  */
 interface ConnectorsSettingsPrimitives {
   readText(text: string, values?: Record<string, string | number>): string;
@@ -281,13 +240,6 @@ interface ConnectorsSettingsPrimitives {
   icon(name: "link" | "mail" | "back" | "tree"): string;
   /** Where the docs page that lists every outbound network class is read, in the interface language; no link without it. */
   networkDocHref?: string;
-  /** 网页搜索, one section of this page (batch 113), drawn by `settings-web-search.ts`. */
-  webSearch?: string;
-}
-
-function displayGroup(card: ConnectorSettingsCardView): string {
-  if (card.ui_kind && CONNECTOR_DISPLAY_GROUPS.some(group => group.id === card.ui_kind)) return card.ui_kind;
-  return CONNECTOR_DISPLAY_GROUPS.find(group => group.directory.some(id => id === card.group_id))!.id;
 }
 
 export function renderConnectorMark(connectorId: string, escapeHtml: ConnectorsSettingsPrimitives["escapeHtml"], card?: Pick<ConnectorSettingsCardView, "ui_kind" | "mark_uri">): string {
@@ -323,9 +275,9 @@ function renderAdvanced(body: string, _p: ConnectorsSettingsPrimitives): string 
   return body.trim() ? `<details class="mw-collapsible settings-connector-advanced" data-slot="collapsible" data-connector-advanced><summary>${uiText("workbench.settings-connectors.advanced")}</summary><div class="mw-collapsible__body">${body}</div></details>` : "";
 }
 
-/** A service's open part: what it is, its accounts, the way to connect it (or one more account), what to do next, and 高级. */
-function renderServiceBody(card: ConnectorSettingsCardView, connections: readonly ConnectorSettingsConnection[], view: Pick<MolisWorkSettingsView, "functions_settings">, plugins: RuntimePluginDirectory, p: ConnectorsSettingsPrimitives): string {
-  const { readText, escapeHtml: e } = p;
+/** A service's own part: where it comes from, its accounts, the way to connect it (or one more account), what to do next, and 高级. */
+function renderServiceBody(card: ConnectorSettingsCardView, connections: readonly ConnectorSettingsConnection[], plugins: RuntimePluginDirectory, judgment: string, p: ConnectorsSettingsPrimitives): string {
+  const { escapeHtml: e } = p;
   // null is the platform's own; an object names the declaring package; undefined means nothing said where the service comes from, so
   // no source line is shown rather than a trust label the page cannot back.
   const source = card.declared_by === null ? uiText.text("workbench.settings-connectors.molis-work-built")
@@ -339,91 +291,61 @@ function renderServiceBody(card: ConnectorSettingsCardView, connections: readonl
     ${source === undefined ? "" : `<p class="settings-connector-source"><small data-connector-source>${e(uiText.text("workbench.settings-connectors.package", { package: source }))}</small></p>`}
     <div class="settings-connector-feedback" data-connector-feedback tabindex="-1" hidden></div>
     ${connections.map(connection => renderConnectionAccount(connection, card, p, connections.filter(other => other !== connection && other.state === "connected" && other.enabled !== false && !other.project_id && other.auth_method === connection.auth_method))).join("")}
-    ${card.ui_kind === "models" && card.declared_by === null && view.functions_settings ? renderFunctionsSettings({ ...view.functions_settings, embedded: true, primitives: { escape: e, text: readText } }) : ""}
     ${add}
+    ${card.ui_kind === "models" && card.declared_by === null ? judgment : ""}
     ${renderNextSteps(card, connections, plugins, p)}
     ${renderAdvanced(connections.map(connection => renderConnectionManage(connection, card, p)).join("") + renderConnectorWays(card, p), p)}
   </div>`;
 }
 
-/**
- * 按用途 (§13.7 ①B): the services that can do something for the person, one column per use, each cell from the directory's `uses` —
- * what the services' declarations say, never a list kept here. A service with an enabled account can do it now; one without, once
- * connected. A service not in yet has no row: there is nothing to connect.
- */
-function renderUseView(cards: readonly ConnectorSettingsCardView[], escapeHtml: ConnectorsSettingsPrimitives["escapeHtml"]): string {
-  const order = (card: ConnectorSettingsCardView) => CONNECTOR_DISPLAY_GROUPS.findIndex(group => group.id === displayGroup(card));
-  const rows = cards.map((card, index) => ({ card, index })).filter(({ card }) => card.uses?.length && card.availability !== "placeholder")
-    .sort((a, b) => Number(Boolean(b.card.ready_uses?.length)) - Number(Boolean(a.card.ready_uses?.length)) || order(a.card) - order(b.card) || a.index - b.index)
-    .map(({ card }) => {
-      return { id: card.connector_id, mark: renderConnectorMark(card.connector_id, escapeHtml, card), name: connectorName(card),
-        cells: Object.fromEntries<ConnectionUseCell>(card.uses!.map(use => [use, card.ready_uses?.includes(use) ? "ready" : "connect"])) };
-    });
-  if (!rows.length) return "";
-  const uses = CONNECTOR_USES.map(id => ({ id, label: uiText.text(USE_WORD[id]) }));
-  return `<div class="settings-connector-uses" data-connectors-uses hidden><p class="settings-connector-uses__lead">${uiText("workbench.connection-uses.lead")}</p>${renderConnectionUseMatrix({
-    label: uiText.text("workbench.connection-uses.by-use"), uses, rows, connectHref: id => `#connector-${id}`,
-  })}</div>`;
+/** A dialog that holds forms of its own, so its shell is not one. */
+function renderPanelDialog(options: { id: string; title: string; body: string; attrs: string }): string {
+  const e = escapeHtml, close = renderButton({ label: uiText.text("common.control.close"), variant: "ghost", size: "icon", icon: "x", iconOnly: true, className: "mw-dialog__close", attrs: { "data-source-dialog-close": true } });
+  return `<dialog class="mw-dialog connection-detail" data-slot="dialog" aria-labelledby="${e(options.id)}" ${options.attrs}><div class="mw-form mw-dialog__shell">
+    <header class="mw-form__header"><div><h2 id="${e(options.id)}">${e(options.title)}</h2></div>${close}</header><div class="mw-form__body">${options.body}</div></div></dialog>`;
 }
 
 export function renderConnectorsSettings(
-  view: Pick<MolisWorkSettingsView, "connectors" | "connector_connections" | "connector_setup" | "capabilities" | "functions_settings" | "plugin_slots" | "context_project" | "plugin_directory">,
+  view: Pick<MolisWorkSettingsView, "connectors" | "connector_connections" | "connector_setup" | "capabilities" | "functions_settings" | "plugin_slots" | "context_project" | "plugin_directory" | "web_search">,
   primitives: ConnectorsSettingsPrimitives,
 ): string {
-  const { readText, escapeHtml } = primitives;
+  const { readText, escapeHtml: e } = primitives;
   const cards = view.connectors ?? [];
   if (view.connector_setup !== undefined) return renderConnectorRequest(view.connector_setup, cards, primitives);
   const connections = [...view.connector_connections ?? []].sort((a, b) => connectionOrder(a) - connectionOrder(b));
   const plugins = new RuntimePluginDirectory(view.plugin_directory);
+  const cardOf = (serviceId: string) => cards.find(card => card.connector_id === serviceId);
   const of = (serviceId: string) => connections.filter(connection => connection.service_id === serviceId);
-  // Within a group: services that have an account first, then those that connect now, then those not in yet.
-  const rank = (card: ConnectorSettingsCardView) => of(card.connector_id).some(connection => connection.state !== "disconnected") ? 0 : card.availability === "placeholder" ? 2 : 1;
-  const item = (card: ConnectorSettingsCardView) => {
-    const purpose = connectorPurpose(card, readText);
-    return renderConnectionItem({
-      id: `connector-${card.connector_id}`, mark: renderConnectorMark(card.connector_id, escapeHtml, card),
-      // A package writes the row's words: the row shows them within their limits, cut in whole characters; the search reads them whole.
-      name: connectorName(card), caption: connectorCardText(purpose, CONNECTOR_SUMMARY_MAX_CHARS),
-      state: serviceState(card, of(card.connector_id), primitives), body: renderServiceBody(card, of(card.connector_id), view, plugins, primitives),
-      attrs: { "data-connector-item": card.connector_id, "data-connector-search": `${card.title} ${card.connector_id} ${purpose}`.toLowerCase() },
-    }, readText);
-  };
-  const useView = renderUseView(cards, escapeHtml);
-  const viewSwitch = useView ? renderToggleGroup({ label: uiText.text("workbench.connection-uses.view"), className: "settings-connector-view", items: [
-    { value: "service", label: uiText.text("workbench.connection-uses.by-service"), current: true, attrs: { "data-connectors-view": "service" } },
-    { value: "use", label: uiText.text("workbench.connection-uses.by-use"), attrs: { "data-connectors-view": "use" } },
-  ] }) : "";
-  const groups = CONNECTOR_DISPLAY_GROUPS.map(group => {
-    const rows = cards.filter(card => displayGroup(card) === group.id).map((card, index) => ({ card, index })).sort((a, b) => rank(a.card) - rank(b.card) || a.index - b.index);
-    return rows.length ? `<section class="settings-connector-subgroup" data-connector-subgroup="${group.id}"><h3>${uiText(GROUP_WORD[group.id])}</h3>${rows.map(row => item(row.card)).join("")}</section>` : "";
-  }).join("");
-  // A connection whose service is no longer declared (its package was removed) has no way to connect left: its row opens on the account
-  // and what can still be done with it.
-  const orphans = connections.filter(connection => !cards.some(card => card.connector_id === connection.service_id));
-  const orphanGroup = orphans.length ? `<section class="settings-connector-subgroup" data-connector-subgroup="orphan"><h3>${uiText("workbench.settings-connectors.no-longer-catalog")}</h3>${orphans.map(connection => renderConnectionItem({
-    id: `connection-${connection.connection_id}`, mark: renderConnectorMark(connection.service_id, escapeHtml), name: connection.display_name,
-    caption: uiText.text("workbench.settings-connectors.plugin-that-provided-gone-connection-remains-can-be"), state: `<span class="settings-state settings-state--neutral" data-connector-state data-mw-state="unavailable">${escapeHtml(uiText.text("workbench.settings-connectors.not-catalog"))}</span>`,
-    // Not a service the page can open or connect: no `data-connector-item`, no service panel, only this account and what can be done with it.
+  const lines = connections.map(connection => ({ connection, card: cardOf(connection.service_id) }))
+    .map((line, index) => ({ ...line, index, need: connectionLineState(line.connection, line.card).need }))
+    .sort((a, b) => Number(b.need) - Number(a.need) || a.index - b.index)
+    .map(({ connection, card }) => renderConnectionLine(connection, card)).join("");
+  const judgmentSettings = view.functions_settings, judgment = renderJudgmentSentence(judgmentSettings);
+  const connected = new Set(connections.map(connection => connection.service_id));
+  const item = (card: ConnectorSettingsCardView) => `data-connector-item="${e(card.connector_id)}"`;
+  const dialogs = cards.filter(card => connected.has(card.connector_id)).map(card => renderPanelDialog({ id: `connector-${card.connector_id}`, title: connectorName(card),
+    body: renderServiceBody(card, of(card.connector_id), plugins, judgment, primitives), attrs: item(card) })).join("");
+  // A connection whose service is no longer declared (its package was removed) has no way to connect left, only this account and what can
+  // still be done with it.
+  const orphans = connections.filter(connection => !cardOf(connection.service_id)).map(connection => renderPanelDialog({ id: `connection-${connection.connection_id}`, title: connection.display_name,
     body: `<div class="settings-connector-panel">${renderConnectionAccount(connection, undefined, primitives)}${renderAdvanced(renderConnectionManage(connection, undefined, primitives), primitives)}</div>`,
-    attrs: { "data-connector-orphan": connection.connection_id, "data-connector-search": `${connection.display_name} ${connection.service_id}`.toLowerCase() },
-  }, readText)).join("")}</section>` : "";
-  // Under the heading, like the MCP page's link to the external-tools page: a footnote below the whole catalog is rarely seen.
-  const networkDoc = primitives.networkDocHref ? `<p data-network-doc>${uiText("workbench.settings-connectors.everywhere-molis-work-goes-online-itself-models-search")}<a href="${escapeHtml(primitives.networkDocHref)}" target="_blank" rel="noopener noreferrer">${uiText("workbench.settings-connectors.where-molis-work-connects")}</a></p>` : "";
-  return `<section class="settings-document" aria-labelledby="settings-title" data-connectors-settings>
-    <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-connectors.service-connections")}</h1></div><p>${uiText("workbench.settings-connectors.connect-apps-use-bring-work-tools-into-molis")}</p>${networkDoc}</header>
-    <div class="settings-body">
-      <div class="settings-connector-catalog" data-connectors-list>
-        <div class="settings-connector-tools"><label class="settings-connector-field settings-connector-search" data-connectors-by-service><span>${uiText("workbench.settings-connectors.search-services")}</span><input class="mw-input" type="search" data-connectors-search placeholder="${uiText("workbench.settings-connectors.search-gmail-notion-feishu")}"></label>${viewSwitch}</div>
-        <div class="settings-connector-catalog" data-connectors-by-service>
-          <p class="settings-connector-empty" data-connectors-no-results role="status" hidden><span>${uiText("workbench.settings-connectors.no-service-matches-try-another-word")}</span><button type="button" class="mw-btn mw-btn--secondary" data-connectors-reset>${uiText("workbench.settings-connectors.clear-search")}</button></p>
-          ${groups}${orphanGroup}
-        </div>
-        ${useView}
-      </div>
-      ${primitives.webSearch ?? ""}
-      ${renderPluginSlots(view, cards, connections, { readText, escapeHtml, mark: serviceId => renderConnectorMark(serviceId, escapeHtml, cards.find(card => card.connector_id === serviceId)) })}
-      ${CLIENT_TEMPLATES(primitives)}
+    attrs: `data-connector-orphan="${e(connection.connection_id)}"` })).join("");
+  const flows = cards.filter(card => !connected.has(card.connector_id)).map(card =>
+    `<section class="connection-flow" ${item(card)} hidden><h2 tabindex="-1">${e(connectorName(card))}</h2><p>${e(connectorCardText(connectorPurpose(card, readText), CONNECTOR_SUMMARY_MAX_CHARS))}</p>${renderServiceBody(card, [], plugins, judgment, primitives)}</section>`).join("");
+  const slots = renderPluginSlots(view, cards, connections, { readText, escapeHtml: e, mark: serviceId => renderConnectorMark(serviceId, e, cardOf(serviceId)) });
+  const networkDoc = primitives.networkDocHref ? `<p data-network-doc>${uiText("workbench.settings-connectors.everywhere-molis-work-goes-online-itself-models-search")}<a href="${e(primitives.networkDocHref)}" target="_blank" rel="noopener noreferrer">${uiText("workbench.settings-connectors.where-molis-work-connects")}</a></p>` : "";
+  return `<section class="settings-document connection-page" aria-labelledby="settings-title" data-connectors-settings>
+    <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-connectors.service-connections")}</h1></div>${networkDoc}</header>
+    <div class="settings-body" data-connectors-list>
+      ${lines ? `<ul class="connection-lines">${lines}</ul>` : `<p class="connection-say">${uiText(view.web_search?.default_source === WEB_SEARCH_BUILTIN_SOURCE && !view.web_search.default_unusable ? "workbench.connection-lines.none-yet" : "workbench.connection-lines.none-yet-plain")}</p>`}
+      ${slots ? `<p class="connection-say connection-say--quiet">${uiText("workbench.connection-lines.plugins-choose", { count: view.plugin_slots?.length ?? 0 })}<button class="connection-say__link" type="button" data-source-dialog-open="slots">${uiText("workbench.connection-lines.plugins-look")}</button></p>` : ""}
+      <div class="connection-says">${judgment}${renderWebSearchSentence(view.web_search, cards)}</div>
+      ${renderConnectionBox(cards, connected, flows)}
     </div>
+    ${dialogs}${orphans}
+    ${judgmentSettings ? renderPanelDialog({ id: "source-dialog-judgment", title: uiText.text("workbench.settings-ui.account-judgment-rules"), attrs: 'data-source-dialog="judgment"', body: renderFunctionsSettings({ ...judgmentSettings, embedded: true, primitives: { escape: e, text: readText } }) }) : ""}
+    ${slots ? renderPanelDialog({ id: "source-dialog-slots", title: uiText.text("workbench.settings-plugin-slots.accounts-plugins-use"), attrs: 'data-source-dialog="slots"', body: slots }) : ""}
+    ${CLIENT_TEMPLATES(primitives)}
   </section>`;
 }
 

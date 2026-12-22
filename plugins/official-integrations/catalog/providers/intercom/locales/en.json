@@ -27,6 +27,9 @@
     "intercom.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "intercom.permission.secret.reason": "Use your securely stored Intercom connection credentials",
     "intercom.conversation.search": "Search conversations",
-    "intercom.conversation.search.description": "Find Intercom conversations by subject, message word or state."
+    "intercom.conversation.search.description": "Find Intercom conversations by subject, message word or state.",
+    "intercom.does.things": "customer conversations and contacts",
+    "intercom.does.writes": "replying, closing or reopening",
+    "intercom.does.watches": "customer conversations"
   }
 }

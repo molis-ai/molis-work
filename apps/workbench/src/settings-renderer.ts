@@ -1,5 +1,5 @@
 import { renderKitSettings, renderPromptSettings, renderMemorySettings, renderWorkRecordsSettings, renderEvaluationSettings } from "./settings-capability-tabs.js";
-import { renderWebSearchSection, renderRuntimeSettings } from "./settings-runtimes.js";
+import { renderRuntimeSettings } from "./settings-runtimes.js";
 import { renderModelSettingsDocument } from "./settings-models.js";
 import { ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge } from "./document-shell.js";
 import { renderLanguageHead } from "./language-resource.js";
@@ -80,9 +80,8 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   runtimes: ({ view, primitives }) => renderRuntimeSettings(view, primitives),
   library: ({ capabilities }) => capabilities?.library() ?? "",
   "judgment-rules": ({ primitives: { readText, escapeHtml } }) => renderFunctionsWorkbench({ primitives: { escape: escapeHtml, text: readText } }),
-  // 服务连接, with 网页搜索 as one of its sections.
   connectors: ({ view, primitives: { readText, escapeHtml, icon } }) => renderConnectorsSettings(view, { readText, escapeHtml, icon,
-    networkDocHref: NETWORK_DOC_HREF, webSearch: renderWebSearchSection(view.web_search) }),
+    networkDocHref: NETWORK_DOC_HREF }),
   authorizations: ({ view, contextProject }) => renderAuthorizationSettings(view.projects, contextProject?.project_id ?? null, view.show_project_approval_rules),
   history: ({ capabilities }) => capabilities?.history() ?? "",
   projects: ({ view, primitives }) => renderProjectSettings(view, primitives),

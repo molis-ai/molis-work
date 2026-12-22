@@ -20,6 +20,8 @@
     "wechat.member.read": "Look up a WeCom member",
     "wechat.member.read.help": "Look up a member by user ID within the WeCom application's visibility range.",
     "wechat.message.send": "Send a WeCom app message",
-    "wechat.message.send.help": "Send text to WeCom users by ID. Check invaliduser and unlicenseduser for recipients who were skipped."
+    "wechat.message.send.help": "Send text to WeCom users by ID. Check invaliduser and unlicenseduser for recipients who were skipped.",
+    "wechat.does.things": "member profiles",
+    "wechat.does.writes": "sending messages"
   }
 }

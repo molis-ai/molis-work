@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import {
-  ActionError, READ_ONLY_EFFECTS, SUBJECT_STATE_TYPE, actionErrorFromAvailability, actionReachesAudience, delegationPersonEntry,
+  ActionError, READ_ONLY_EFFECTS, SUBJECT_STATE_TYPE, actionErrorFromAvailability, actionReachesAudience, actionReachesSession, delegationPersonEntry,
   isReadOnlyEffects, narrowAllowedEffects, requireSynchronous,
   type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding,
   type ActionInputAuthority, type ActionProvider, type ActionReference, type ActionSceneBinding, type ActionSceneDefinition,
@@ -122,7 +122,7 @@ export function callerSees(c: ActionCallContext): (descriptor: HostCapabilityDes
 
 export function visibleAction(d: ActionDefinition, provider: ActionProvider, c: ActionCallContext): boolean {
   return (!c.query_only || (d.operation === "query" && d.action.effect === "read" && d.action.execution?.cost !== "metered")) && !!c.actor_id && (!provider.project_id || provider.project_id === c.project_id)
-    && actionReachesAudience(d.action, c.audience) && (pluginPrincipalCall(c) || d.action.permissions.every(p => c.permissions.includes(p)))
+    && actionReachesSession(d.action, c) && actionReachesAudience(d.action, c.audience) && (pluginPrincipalCall(c) || d.action.permissions.every(p => c.permissions.includes(p)))
     && (!c.allowed_actions || allowedAction(c.allowed_actions, d, provider));
 }
 

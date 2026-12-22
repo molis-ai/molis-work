@@ -21,6 +21,8 @@
     "figma.comment.list": "读取 Figma 评论",
     "figma.comment.list.description": "查看 Figma 文件上的评论。",
     "figma.comment.create": "发表 Figma 评论",
-    "figma.comment.create.help": "在指定的 Figma 文件上发表评论。"
+    "figma.comment.create.help": "在指定的 Figma 文件上发表评论。",
+    "figma.does.things": "设计稿和评论",
+    "figma.does.writes": "评论"
   }
 }

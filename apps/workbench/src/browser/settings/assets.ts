@@ -5,7 +5,6 @@ export const settingsEntries = {
   assistant: "assistant/entry",
   prompts: "prompts",
   diagnostics: "diagnostics",
-  webSearch: "web-search",
   plugins: "plugins/entry",
   guidance: "project/guidance",
   project: "project/entry",

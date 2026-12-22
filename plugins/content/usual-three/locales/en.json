@@ -1,0 +1,20 @@
+{
+  "format_version": 1,
+  "owner": "0703d68c-0142-494e-aff9-f44cd9b7cb65",
+  "locale": "en",
+  "messages": {
+    "usual-three.title": "The usual three",
+    "usual-three.audience": "Anyone who wants to start before deciding what the space is for",
+    "usual-three.work": "Opens Pages, Todo and Jelly for writing, keeping track of what to do and planning time.",
+    "usual-three.inputs": "Nothing to prepare",
+    "usual-three.outputs": "A space with the three plugins open",
+    "usual-three.first-result": "A document to keep writing in",
+    "usual-three.plugin.pages": "Pages",
+    "usual-three.plugin.todo": "Todo",
+    "usual-three.plugin.jelly": "Jelly",
+    "usual-three.step": "Open the three",
+    "usual-three.task.title": "Start the first thing",
+    "usual-three.task.input": "Help me sort out what I need to do today and put it on one page.",
+    "usual-three.task.location": "A new document in Pages"
+  }
+}

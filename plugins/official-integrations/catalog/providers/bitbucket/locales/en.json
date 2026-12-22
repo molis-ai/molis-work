@@ -24,6 +24,8 @@
     "bitbucket.pull.read": "Bitbucket · Read a pull request",
     "bitbucket.pull.read.help": "Read a Bitbucket pull request with its description and comments.",
     "bitbucket.pull.comment": "Bitbucket · Comment on a pull request",
-    "bitbucket.pull.comment.help": "Post a comment on the specified Bitbucket pull request."
+    "bitbucket.pull.comment.help": "Post a comment on the specified Bitbucket pull request.",
+    "bitbucket.does.things": "PRs",
+    "bitbucket.does.writes": "commenting on PRs"
   }
 }

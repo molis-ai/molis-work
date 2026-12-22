@@ -116,6 +116,7 @@ test("SPC-04/ONB-22/23: memory adoption preserves per-plugin inheritance and und
     home: env.home,
     locale: () => "zh-CN",
     access: async () => { throw new Error("should not reach access"); },
+    packs: () => [],
     projectExists: async () => false,
     ensureProject: async () => { throw new Error("should not reach ensureProject"); },
     notify: () => {},

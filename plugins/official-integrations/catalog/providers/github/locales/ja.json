@@ -65,6 +65,9 @@
     "github.research.package-label": "パッケージ：{package}",
     "github.research.revision-of": "改訂元：{revision}",
     "github.research.none": "なし",
-    "github.research.open-report": "パッケージレポートを開く"
+    "github.research.open-report": "パッケージレポートを開く",
+    "github.does.things": "Issue・PR・リポジトリのファイル",
+    "github.does.writes": "Issue の作成・コメント・クローズ・再オープン",
+    "github.does.watches": "通知"
   }
 }

@@ -23,7 +23,7 @@ import { bytesIn } from "./directory-access.js";
 import { readHostEndpoint } from "./host-endpoint.js";
 import { probeMcpResident, probeMcpResidentReport } from "./mcp-resident-start.js";
 import { homeRestored } from "./partition-plugin-host.js";
-import { resolveConfiguredHome } from "./product-home.js";
+import { HOME_CREDENTIAL_PATHS, resolveConfiguredHome } from "./product-home.js";
 import { RESIDENT_HOST_URL_ENV, postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
 import { requestAbortSignal, sendLocalGatewayJson, sendLocalWebRefusal } from "./web-http.js";
 
@@ -46,8 +46,7 @@ const MANIFEST = "manifest.json", DATA = "data", KIND = "molis-work-home-snapsho
 
 const PRESERVED_PATHS = new Set([
   // C-02: keys, tokens, sign-ins (MCP client credentials are sealed in `security/secrets.json` and travel with it).
-  "agent-runtime/storage.key", "security/secrets.key", "config/native-session-token", "config/web-control-token",
-  "config/casebook.json", "browser/profile",
+  ...HOME_CREDENTIAL_PATHS,
   // Rebuilt, reinstalled, or runtime-only.
   "logs", "agent-runtime/logs", "run", "bin", "releases", "backups", "browser/downloads", "browser/uploads",
   "config/installation.json", "config/web-service.json", "config/uninstall.json",

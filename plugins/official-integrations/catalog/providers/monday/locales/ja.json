@@ -24,6 +24,9 @@
     "monday.task.search": "monday · アイテムを検索",
     "monday.task.search.help": "指定した monday ボードでアイテムを名前で検索します。",
     "monday.task.read": "monday · アイテムを読む",
-    "monday.task.read.help": "ID を指定して monday のアイテムと更新内容を読み取ります。"
+    "monday.task.read.help": "ID を指定して monday のアイテムと更新内容を読み取ります。",
+    "monday.does.things": "タスク",
+    "monday.does.writes": "作成・変更・コメント",
+    "monday.does.watches": "タスクの更新"
   }
 }

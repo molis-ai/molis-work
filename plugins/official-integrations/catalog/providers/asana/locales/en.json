@@ -24,6 +24,9 @@
     "asana.task.update": "Asana · Edit a task",
     "asana.task.update.help": "Edit one Asana task's name, completion, assignee or due date.",
     "asana.task.comment": "Asana · Comment on a task",
-    "asana.task.comment.help": "Post a comment to one Asana task."
+    "asana.task.comment.help": "Post a comment to one Asana task.",
+    "asana.does.things": "tasks",
+    "asana.does.writes": "creating, changing or commenting",
+    "asana.does.watches": "task updates"
   }
 }

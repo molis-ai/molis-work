@@ -24,6 +24,9 @@
     "google-calendar.setup.get-a-token-in-oauth-playground": "在 OAuth Playground 获取令牌",
     "google-calendar.permission.network.reason": "读取 Google 日历日程，经授权后新建和修改日程",
     "google-calendar.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
-    "google-calendar.permission.secret.reason": "使用已安全保存的 Google Calendar 连接凭据"
+    "google-calendar.permission.secret.reason": "使用已安全保存的 Google Calendar 连接凭据",
+    "google-calendar.does.things": "日程",
+    "google-calendar.does.writes": "建、改日程",
+    "google-calendar.does.watches": "日程和会议"
   }
 }

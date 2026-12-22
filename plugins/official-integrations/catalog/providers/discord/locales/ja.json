@@ -19,6 +19,9 @@
     "discord.channel.messages": "Discord のチャンネルのメッセージを読む",
     "discord.channel.messages.description": "Discord の履歴を読むにはボットにメッセージ履歴の閲覧権限が必要です。本文の取得には Message Content インテントも必要です。",
     "discord.message.send": "Discord にメッセージを送信",
-    "discord.message.send.help": "チャンネルにテキストを送信します。履歴の閲覧権限がある場合は message_reference.message_id で返信先を指定できます。"
+    "discord.message.send.help": "チャンネルにテキストを送信します。履歴の閲覧権限がある場合は message_reference.message_id で返信先を指定できます。",
+    "discord.does.things": "チャンネルとメッセージ",
+    "discord.does.writes": "メッセージの送信",
+    "discord.does.watches": "サーバー一覧"
   }
 }

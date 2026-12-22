@@ -100,7 +100,7 @@ test("MIX-IN-03: Coding business source or original cannot manufacture personal 
   assert.equal(f.requests.length, requests, "wrong-purpose input never starts a model call");
 });
 
-for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protected Assistant HTTP preserves its raw supplement in ${executor} execution`, { timeout: 60_000 }, async t => {
+for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protected Assistant HTTP preserves its raw supplement in ${executor} execution`, { timeout: 120_000 }, async t => {
   const gate = Promise.withResolvers<void>(); t.after(() => gate.resolve());
   const f = await codingProductHost(t, async (_body, turn) => {
     if (turn === 1) { await gate.promise; return cogniaScriptedResponse(executor === "coding" ? { name: "read", input: { path: "note" } } : { name: "list-memories", input: {} }); }

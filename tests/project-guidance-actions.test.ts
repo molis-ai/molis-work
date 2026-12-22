@@ -149,6 +149,11 @@ test("S-project-guidance: the Assistant, an Agent or a workflow only proposes, M
     assert.equal((await read()).proposals.length, 0);
     await assert.rejects(actions.invoke(agent, g.propose, { action: "restore", guidance_id: accepted.entry!.guidance_id, idempotency_key: "p3" }),
       { code: "projects.guidance.already_active" }, "a proposal that could not apply is refused when proposed");
+    const late = await actions.invoke(agent, g.propose, { action: "deactivate", guidance_id: accepted.entry!.guidance_id, idempotency_key: "p4" });
+    await actions.invoke(person, g.update, { action: "deactivate", guidance_id: accepted.entry!.guidance_id, idempotency_key: "off-first" });
+    const settled = await actions.invoke(person, g.decide, { proposal_id: late.proposal.proposal_id, decision: "accept" });
+    assert.deepEqual([settled.applied, settled.entry?.active], [null, false], "accepting what the person already did settles the proposal and offers no undo");
+    assert.equal((await read()).proposals.length, 0);
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

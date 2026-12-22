@@ -93,7 +93,7 @@ test("chooser, settings, and workbench keep titles pinned and scroll only the co
 test("feed stage search keeps a single frame", () => {
   const workbench = renderMolisWorkWorkbenchWithPluginStylesheets();
   assert.match(workbench, /:not\(\[data-mw-plain-input\]\)/);
-  assert.match(workbench, /\.feed-search-row \{[^}]*box-shadow: inset 0 0 0 1px var\(--line\)/);
+  assert.match(workbench, /\.feed-search-row \{[^}]*background: var\(--control-fill\)/);
   assert.match(workbench, /\.feed-search-row \.feed-stage-search \{[^}]*border: 0;/);
   assert.match(workbench, /\.feed-search-row \.feed-stage-search input \{[^}]*border: 0; appearance: none; -webkit-appearance: none; background: transparent; box-shadow: none; outline: 0;/);
   assert.doesNotMatch(workbench, /\.feed-stage-search input \{[^}]*border: 1px solid/);

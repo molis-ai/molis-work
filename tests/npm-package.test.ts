@@ -36,7 +36,8 @@ async function tryAuthorProject(source: string, temporary: string, archive: stri
 }
 
 test("npm staging packs workspace assets without host binaries or modifying the source manifest", async () => {
-  const { createMolisWorkNpmPackageDirectory, PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host");
+  const { createMolisWorkNpmPackageDirectory } = await import("@molis-ai/molis-work-service-installer");
+  const { PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host");
   const { SHIPPED_REGISTRATIONS } = await import("./fixtures/shipped-registrations.js");
   const temporary = await mkdtemp(path.join(tmpdir(), "molis-work-npm-package-test-"));
   const source = process.cwd();

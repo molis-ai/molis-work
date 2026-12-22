@@ -20,7 +20,7 @@ export { manifestAdvisories, type ManifestAdvisory } from "./manifest-advisories
 export { bindPresentationOverviewHandler, collectPages, collectPagesSync, compareTupleKeys, finishCursorPage, finishMappedPage, pageByKey, pageInOrder, pageOutputSchema, pageSize, pageWindow, PAGE_REQUEST_PROPERTIES, parseJsonTupleCursor, readPages, readPresentationOverview, workflowListCursor, workflowStartPage, type JsonTupleField, type JsonTupleValues, type TupleKeyPart } from "./pagination.js";
 export { PARTITION_SCHEMA_LIMITS, partitionSchemaProblems } from "./database-declarations.js";
 export { pageCaller, pageCursor } from "./pagination.js";
-export { addLocalDays, firstDayOfWeek, localDate, parseClockTime } from "./local-date.js";
+export { addLocalDays, firstDayOfWeek, localDate } from "./local-date.js";
 /** The calendar arithmetic of a repeat rule: which dates it falls on, and when it next comes up. */
 export { clockInstant, moveRecurrence, nextRecurrenceDates, nextRecurrenceTimes, recurrenceDates, recurrenceIncludes, recurrenceProblem, sameRecurrenceDays,
   type RecurrenceDate, type RecurrenceProblem, type RecurrenceTime } from "./recurrence.js";
@@ -73,6 +73,7 @@ export { mergeLines, mergeLine, liveMarks, type LineMergeInput, type LineMergeRe
 export { actionCardView, actionCardStatus, actionCardRunInFlight, trackActionCardRun, cardSubject, draftActionCard, runActionCard, dismissActionCard, sweepActionCard, type ActionCard, type ActionCardStatus, type ActionCardPorts, type ActionCardRefusal, type CardStore, type CardAuthority } from "./action-cards.js";
 export { cardInputValues, instantIn, isTimeZone, wallClockIn, OFFSET_TIMESTAMP_FORMAT, zonedTimestamp, zonedParts } from "./card-values.js";
 /** The rules of a question set and its answer, for a plugin that asks without an Agent run; the same verdicts as the Agent runtime's. */
+export { decimalSum, isDecimal } from "./decimal.js";
 export { questionProblems, questionSetFlaw } from "./question-rules.js";
 export { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
 export { definePublishedKind, publishedCopyId } from "./published-kind.js";

@@ -176,7 +176,7 @@ export const datasetActions = {
   placementRemove: tableChange(defineObjectRemoveAction("dataset.placement.remove", ["dataset"], "数据表", write)),
 };
 /** A table is a workflow content station: it hands its CSV on, and makes a new table from CSV it receives (a form's responses). */
-const contentActions = defineWorkflowContentActions({ id: "dataset", title: "数据表", icon: "database", create: { title: "数据表", title_text: { key: "dataset.create.kind-title" } }, subject_kind: "dataset", append: true,
+const contentActions = defineWorkflowContentActions({ id: "dataset", title: "数据表", icon: "database", create: { title: "数据表", title_text: { key: "dataset.create.kind-title" } }, subject_kind: "dataset", append: true, summary: true,
   read_permissions: ["dataset:read"], write_permissions: ["dataset:read", "dataset:write"] });
 export const datasetContentActions = { ...contentActions, create: tableChange(contentActions.create!, "subject.id"), receive: tableChange(contentActions.receive, "subject.id"), append: tableChange(contentActions.append!, "subject.id") };
 export const DATASET_ACTION_PERMISSIONS = [...new Set(Object.values(datasetActions).flatMap(d => d.action.permissions))];
@@ -310,6 +310,12 @@ export function createDatasetContentHandlers(stores: DatasetStores): ActionHandl
     append: ({ item_id, columns, rows }, caller) => write(caller, store => {
       const { dataset, row_ids } = store.receiveRows(item_id, columns, rows);
       return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title, added: row_ids.length, skipped: rows.length - row_ids.length };
+    }),
+    summary: ({ item_id, by, ...page }) => read(store => {
+      const { columns, row_count, title } = store.table(item_id), { totals, groups } = store.summary(item_id, { group_by: by, ...page });
+      const sums = (totals: readonly DatasetTotal[]) => totals.map(({ column_id, sum }) => ({ key: column_id, sum }));
+      return { title: datasetDisplayTitle({ title }), columns: columns.map(({ id, name, type }) => ({ key: id, title: name, numeric: type === "number" })), row_count, sums: sums(totals),
+        groups: groups && { ...groups, items: groups.items.map(({ value, row_count, totals }) => ({ value, row_count, sums: sums(totals) })) } };
     }),
     create: ({ title, request_id }, caller) => write(caller, store => { const dataset = store.createOnce(title, request_id); return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title }; }),
   });

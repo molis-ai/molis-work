@@ -8,7 +8,7 @@ import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-ker
 import { assertCapturedPluginActionCurrent, currentPluginAction, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, pluginHoldsNow, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import { assertPluginConsentActionEntry } from "./installed-plugin-consent-actions.js";
 import { type HostActionClient, resolveForCall } from "./local-host-project-line.js";
-import { artifactReadCallers, carriedPermissions, carries, routedPluginCaller, snapshotDraftInput } from "./plugin-callers.js";
+import { artifactReadCallers, carriedPermissions, carries, routedPluginCaller } from "./plugin-callers.js";
 
 /** Resolve the provider from this caller's real project directory, then pin that exact owner for the invocation. */
 export async function pluginActionProvider(client: HostActionClient, caller: ActionCallContext, reference: ActionReference): Promise<string> {
@@ -144,12 +144,11 @@ export function pluginActionDependencies(context: PluginStartContext, manifest: 
     },
     invoke: async <Output>(reference: ActionReference, input: unknown, control?: PluginExecutionControl) => {
       const { caller, check } = invocation(control), referenceValue = checkedReference(reference);
-      const request = snapshotDraftInput(referenceValue, input);
       const view = await pluginActionView(options.client, caller, referenceValue); check(referenceValue);
       // It stays up for as long as this call runs, whoever else uses it.
       const peer = view.provider.plugin_id && view.provider.plugin_id !== manifest.plugin_uuid ? await options.startPeer?.(view.provider.plugin_id) : undefined;
       try {
-        const result = await options.client.invoke(caller, { ...referenceValue, provider_id: view.provider.provider_id }, request);
+        const result = await options.client.invoke(caller, { ...referenceValue, provider_id: view.provider.provider_id }, input);
         check(referenceValue); return result as Output;
       } finally { peer?.release(); }
     },

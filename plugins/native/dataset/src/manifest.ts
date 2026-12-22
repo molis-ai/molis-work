@@ -102,6 +102,7 @@ const ACTION_TEXT = {
   "dataset.content.read": ["dataset.cap.content-read.title", "dataset.cap.content-read.description"],
   "dataset.content.receive": ["dataset.cap.content-receive.title", "dataset.cap.content-receive.description"],
   "dataset.content.append": ["dataset.cap.content-append.title", "dataset.cap.content-append.description"],
+  "dataset.content.summary": ["dataset.cap.content-summary.title", "dataset.cap.content-summary.description"],
   "dataset.content.create": ["dataset.cap.content-create.title", "dataset.cap.content-create.description"],
 } as const;
 

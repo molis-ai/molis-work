@@ -75,7 +75,6 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
   - `platform/composer` schemas are compared verbatim by the SDK (`S-composer-source-call`).
   - `SyncReplicaAdapter.hasProjectChanges(projectId)` returns read-only unsettled state (returning unavailable/unsupported when attribution is unknown, never `false`). `SyncReplicaAdapter.locate(key)` returns local navigation only (same-origin, never remote auth/paths).
   - `SyncRoundSummary` (format 1) and `SpaceSyncProgress` are read-only hints, never receive receipts. `ProjectReplicaDefinition.beforeClear` validates inside the transaction before clearing rows.
-  - `AgentDraftTextRequest` (`services/agent-host`) uses Host/Prologue structured output (Decision Q7) and retains paid text with `json_invalid` when no valid structured value is returned (Decision 70).
   - `PluginModelClient` copies `images` before waiting, keeps real receipts in `execution`, and binds `validateResult()` to the calling action and `beforeEffect()`.
   - `agent.subagents.list.v1` separates raw `task` from `continuation_task`. `agent.session.{lifecycle.read,archive,unarchive}.v1` take a strict `[AgentSessionRef]` and derive ownership from Host authentication.
   - `subject_state_capture` / `provideSubjectState` and `disposeDispatch` stay in-process and never serialize into requests or history.

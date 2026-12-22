@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
-import { accountSessionForHost, createMolisWorkLocalHost, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller, accountSessionForHost, createMolisWorkLocalHost, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
 import type { AccountView, SessionView, UserView } from "@molis-ai/molis-work-contracts/services/account";
 import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
 import m_account_billing_assert from 'node:assert/strict';
@@ -20,7 +20,7 @@ import { mkdtemp as m_installation_confirmation_mkdtemp, rm as m_installation_co
 import { tmpdir as m_installation_confirmation_tmpdir } from "node:os";
 import { join as m_installation_confirmation_join } from "node:path";
 import m_installation_confirmation_test from "node:test";
-import { handleLocalRuntimeSettingsHttp, MolisWorkWebServiceManager, RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
+import { handleLocalRuntimeSettingsHttp } from "@molis-ai/molis-work-app-local-host";
 import { accountRefreshFixture, fakeCore } from "./fixtures/account-refresh.js";
 import { reserveLoopbackPort } from "../scripts/account-test-port.mjs";
 
@@ -692,8 +692,8 @@ for (const kind of ["runtime", "service"] as const) {
   m_installation_confirmation_test(`ASR ${kind} confirmation delayed before routing cannot borrow a later A login`, async t => {
     const area = await m_installation_confirmation_mkdtemp(m_installation_confirmation_join(m_installation_confirmation_tmpdir(), "installation-call-authority-"));
     const installation = m_installation_confirmation_join(area, "installation"), userHome = m_installation_confirmation_join(area, "user");
-    const runtime = new RuntimeIntegrationService({ homeDirectory: installation, userHomeDirectory: userHome, pathEnvironment: "" });
-    const service = new MolisWorkWebServiceManager({ homeDirectory: installation, userHomeDirectory: userHome, platform: "linux" });
+    const runtime = hostInstaller.runtimeIntegrations({ homeDirectory: installation, userHomeDirectory: userHome, pathEnvironment: "" });
+    const service = hostInstaller.webService({ homeDirectory: installation, userHomeDirectory: userHome, platform: "linux" });
     const plan = kind === "runtime" ? await runtime.prepare("codex", "connect") : await service.prepare("stop");
     const path = kind === "runtime" ? "/api/settings/runtimes/codex/confirm" : "/api/settings/web-service/confirm";
     const input = { plan_id: plan.plan_id, decision: "declined" as const };

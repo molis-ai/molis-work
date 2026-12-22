@@ -3,7 +3,7 @@ import { bindActionHandler, type ActionHandlerBinding } from "@molis-ai/molis-wo
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { recurrenceReadAction, type RecurrenceReading } from "@molis-ai/molis-work-contracts/platform/recurrence";
-import { assertJsonMatches, parseClockTime, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
+import { assertJsonMatches, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { RECURRENCE_READ } from "./agent-definitions/system-prompts.js";
 import { hostTextGeneration, hostTextOrigin, observeHostTextUsage, textModelRequired, type HostTextGeneration } from "./host-complete-text.js";
@@ -13,7 +13,7 @@ const UNREAD: RecurrenceReading = { rule: null, time: null, unclear: null };
 /** The answer as the editor may use it: a rule of the wrong shape, one no date meets, or a time no clock shows is a sentence that was not understood. */
 function readingOf(value: unknown, start: string): RecurrenceReading {
   try { assertJsonMatches(recurrenceReadAction.action.output_schema as unknown as JsonSchema, value, (_kind, reason) => { throw new TypeError(reason); }); } catch { return UNREAD; }
-  const reading = value as RecurrenceReading, time = reading.time === null ? null : parseClockTime(reading.time);
+  const reading = value as RecurrenceReading, time = reading.time !== null && /^([01]?\d|2[0-3]):[0-5]\d$/u.test(reading.time) ? reading.time.padStart(5, "0") : null;
   return (reading.rule && recurrenceProblem(reading.rule, start)) || (reading.time !== null && time === null) ? { ...UNREAD, unclear: reading.unclear } : { ...reading, time };
 }
 

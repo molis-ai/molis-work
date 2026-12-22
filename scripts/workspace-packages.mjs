@@ -156,6 +156,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-service-browser",
       "@molis-ai/molis-work-service-computer",
+      "@molis-ai/molis-work-service-installer",
       "@molis-ai/molis-work-service-materials",
       "@molis-ai/molis-work-module-sync-replication",
       "@molis-ai/molis-work-service-prompts",
@@ -412,6 +413,19 @@ export const WORKSPACE_PACKAGES = [
     extraDependencies: {
       "@prologue/sdk": "file:../../vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz"
     }
+  }),
+  // 62-4B-2e: installing and refreshing a Home's program, connecting coding tools, the web entry's background service, uninstalling and the
+  // distribution packages; what they need of the Host is one port, handed over in apps/local-host/src/host-installer.ts.
+  entry("horizontal/installer", "@molis-ai/molis-work-contracts/platform/app-host", {
+    maturity: "production",
+    extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-host-base",
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-service-account",
+      "@molis-ai/molis-work-service-memory",
+      "@molis-ai/molis-work-service-runtime-host",
+      "@molis-ai/molis-work-storage"
+    ]
   }),
   // 62-4B-2e: reading materials (files, pages, conversation attachments, original files, origins); the materials pane's actions, what the
   // Host's own entry vouches for and the installed site readers stay with the Host, the native helper in apps/local-host/native/materials.

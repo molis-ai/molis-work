@@ -1,4 +1,4 @@
-import type { UiPageWorkspaces, UiPageReviews, UiPluginClientHost, UiPageMessage, UiSideContext } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageNetwork, UiPageWorkspaces, UiPageReviews, UiPluginClientHost, UiPageMessage, UiSideContext } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { CodingHost } from "./main/helpers.js";
 import { mountCoding } from "./main/mount.js";
 import { renderCodingSettings } from "./settings/document.js";
@@ -28,6 +28,7 @@ export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh
   readonly workspaces: UiPageWorkspaces;
   readonly invokeAction: CodingHost["invokeAction"];
   readonly reviews: UiPageReviews<Element>;
+  readonly network: UiPageNetwork<Element>;
   readonly view: CodingHost["view"];
   readonly drafts: CodingHost["drafts"];
   readonly returns: CodingHost["returns"];
@@ -54,7 +55,7 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
     { runIds: refs.map(ref => ref.run_id), sessionId, workspaceId, ...query }, { signal: control?.signal });
   mountCoding({ ...lent, onRefresh: host.onRefresh, runs: host.runs, boards: host.boards, messages: host.messages, view: host.view, interaction: host.interaction, receipts: host.receipts, drafts: host.drafts, returns: host.returns,
     revealTask: () => { if (matchMedia("(max-width: 600px)").matches) host.hideDirectory?.(); },
-    showReviews,
+    showReviews, showNetwork: (element, session) => host.network.show(element, session),
     addWorkspace: (workspacePath: string) => host.workspaces.add(workspacePath),
     readInstructions: () => host.workspaces.readInstructions(),
     selectWorkspace: async () => undefined, invokeAction: host.invokeAction,

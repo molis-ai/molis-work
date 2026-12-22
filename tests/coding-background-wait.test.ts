@@ -75,7 +75,7 @@ test("a round leaves a long command running in the background and parks on it: n
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const reviews: any[] = [];
   const open = async () => {
-    const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+    const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) });
     const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "c1a0b6d8-33e8-4b16-a3c5-f3bc9184b287", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
     const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);

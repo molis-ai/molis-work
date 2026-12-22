@@ -338,6 +338,7 @@ async function continueSubagentAttempt(
       authority.finish();
       if (state.liveSessions.get(child.session.id) === newRunId) state.liveSessions.delete(child.session.id);
       state.activeRuns.delete(newRunId);
+      deps.options.reviewQueue?.releaseRun(newRunId);
       state.runRefs.delete(newRunId);
       state.runRoots.delete(newRunId);
       childController?.abort(); state.actionControllers.delete(newRunId);

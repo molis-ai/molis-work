@@ -1,6 +1,5 @@
 import { PAGE_REQUEST_PROPERTIES, compareTupleKeys, finishMappedPage, pageOutputSchema, pageWindow } from "@molis-ai/molis-work-plugin-sdk";
-import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PartitionPluginDatabaseDeclaration, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   type Workflow,
   type WorkflowChain,
@@ -127,10 +126,10 @@ export interface WorkflowsSql {
   run(sql: string, parameters?: readonly WorkflowsSqlValue[]): { changes: number | bigint };
 }
 
-/** Where the actions read and write: reads run on their own; a write waits for the call's authority. */
+/** Where the actions read and write: reads run on their own; each write is one transaction the platform rechecks the call for. */
 export interface WorkflowsStores {
   read<T>(run: (store: WorkflowsStore) => T): T;
-  write<T>(caller: ActionExecutionContext, run: (store: WorkflowsStore) => T): Promise<T>;
+  write<T>(run: (store: WorkflowsStore) => T, options?: PluginWriteOptions): Promise<T>;
 }
 
 /** One partition's workflows: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */

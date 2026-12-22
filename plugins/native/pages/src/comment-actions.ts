@@ -40,7 +40,7 @@ export const pagesCommentActions = {
 export function createPagesCommentHandlers(stores: PagesStores): ActionHandlerBinding[] {
   return [
     bindActionHandler(pagesCommentActions.list, input => stores.read(store => store.comments.list(input.page_id, input))),
-    bindActionHandler(pagesCommentActions.append, (input, caller) => stores.write(caller, store => ({ thread: store.comments.append(input) }))),
+    bindActionHandler(pagesCommentActions.append, (input) => stores.write(store => ({ thread: store.comments.append(input) }))),
     bindActionHandler(pagesCommentActions.context, (input) => stores.read(store => {
       const page = store.get(input.subject_id);
       const found = store.comments.get(input.subject_id, input.thread_id);
@@ -58,7 +58,7 @@ export function createPagesCommentHandlers(stores: PagesStores): ActionHandlerBi
       const delivery = caller.assistant_reply;
       if (!delivery || delivery.target.provider_id !== "94020ba8-1177-4976-a21a-f2ee58b702e2" || delivery.target.subject_kind !== "pages_document"
         || delivery.target.subject_id !== input.subject_id || delivery.target.thread_id !== input.thread_id) throw new ActionError("actions.forbidden", "Assistant delivery does not match the requested thread", { text_key: "common.error.forbidden" });
-      return stores.write(caller, store => ({ thread: store.comments.reply(input.subject_id, input.thread_id, {
+      return stores.write(store => ({ thread: store.comments.reply(input.subject_id, input.thread_id, {
         message_id: randomUUID(), author: "assistant", body: delivery.body, reply_to: delivery.message_id,
         request_id: delivery.request_id, work_id: delivery.work_id, run_id: delivery.run_id, created_at: new Date().toISOString(),
       }) }));
@@ -135,7 +135,7 @@ export function createPagesLandingHandlers(actions: ReturnType<typeof definePage
   const land = async (input: PagesLanding, caller: ActionExecutionContext) => {
     callerProject(caller);
     // Cancelled or no longer allowed: nothing is written. The read, the check and the write are one step.
-    return stores.write(caller, store => {
+    return stores.write(store => {
       const before = store.get(input.id);
       // The document changed after the landing was read: its positions no longer point where the person chose, and the
       // newer text is someone's work. Land at the end instead (a replace becomes an insert), so both are kept.
@@ -155,7 +155,7 @@ export function createPagesLandingHandlers(actions: ReturnType<typeof definePage
     bindActionHandler(actions.quote, (input, caller) => land({ ...input, mode: "quote" }, caller)),
     bindActionHandler(actions.append, ({ id, text, source }, caller) => {
       callerProject(caller);
-      return stores.write(caller, store => {
+      return stores.write(store => {
         const before = store.get(id), end = documentEnd(before.body), at = { id, text, expected_version: before.version, anchor: end, head: end };
         const document = store.update(id, { body: landPagesText(before.body, source ? { ...at, source, mode: "quote" } : { ...at, mode: "insert" }) as PagesRecord["body"] });
         return { document, change_id: store.keepChange(before, document) };

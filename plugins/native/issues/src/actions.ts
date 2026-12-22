@@ -409,7 +409,7 @@ export function issueActionHandlers(store: IssueStore, currentPage: () => Promis
     bindActionHandler(issuesActions.nameDraft, ({ draft_id }, caller) => captures.name(draft_id, caller, model)),
     bindActionHandler(issuesActions.suggestName, async (input, caller) => (await nameIssue(model, "issue-edit", editing(input), caller.signal)).naming),
     bindActionHandler(issuesActions.capture, (input, caller) => captures.capture(input, caller)),
-    bindActionHandler(issuesActions.discard, (input, caller) => store.discard(input, caller)),
+    bindActionHandler(issuesActions.discard, input => store.discard(input)),
     bindActionHandler(issuesActions.list, input => store.list(input)),
     // Issues has no closed state. The owner's list contains every remaining issue.
     bindDirectoryListHandler(issuesActions.directoryList, () => [{
@@ -423,7 +423,7 @@ export function issueActionHandlers(store: IssueStore, currentPage: () => Promis
     }),
     bindActionHandler(issuesActions.read, input => store.read(input.id)),
     bindActionHandler(issuesActions.create, async (input, caller) => store.create(input, caller, await currentPage())),
-    bindActionHandler(issuesActions.update, (input, caller) => store.update(input, caller)),
-    bindActionHandler(issuesActions.delete, (input, caller) => store.delete(input, caller)),
+    bindActionHandler(issuesActions.update, input => store.update(input)),
+    bindActionHandler(issuesActions.delete, input => store.delete(input)),
   ];
 }

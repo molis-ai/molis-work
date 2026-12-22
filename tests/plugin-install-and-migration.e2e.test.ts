@@ -91,7 +91,7 @@ export default {
           capability_id: "classic.notes.save",
           version: 1,
           async handle(caller, input) {
-            await db.transaction(caller.beforeEffect, tx => {
+            await db.transaction(tx => {
               tx.run("INSERT OR REPLACE INTO notes (id, body) VALUES (?, ?)", [input.id, input.body]);
             });
             await ownerFiles.write(writer => {
@@ -195,7 +195,7 @@ export default {
             const rows = reader ? reader.all("SELECT id, body FROM notes ORDER BY id") : [];
             const raw = predecessor.files?.read("exports/latest.txt") ?? null;
             const file = raw ? new TextDecoder().decode(raw) : null;
-            await db.transaction(caller.beforeEffect, tx => {
+            await db.transaction(tx => {
               for (const row of rows) {
                 tx.run("INSERT OR REPLACE INTO migrated_notes (id, body, source_file) VALUES (?, ?, ?)", [String(row.id), String(row.body), file ?? ""]);
               }

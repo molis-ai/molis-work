@@ -956,7 +956,7 @@ test("BL-partition-library-old-open: openPartitionPluginDatabase pools under its
     return { opened, borrowed: borrowed! };
   };
   const first = capture();
-  await first.opened.client.transaction(async () => {}, tx => tx.run("INSERT INTO todos (id) VALUES (?)", ["t-1"]));
+  await first.opened.client.transaction(tx => tx.run("INSERT INTO todos (id) VALUES (?)", ["t-1"]));
   first.opened.close();
   // Pooled connection stays open until idle or releaseHeldHomeSqlite, and is shared on immediate reopen.
   const second = capture();

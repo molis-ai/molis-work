@@ -39,9 +39,9 @@ async function fixture(t: TestContext, hold = false, interaction: "input" | "rev
     prompt_bodies: bodiesOf([agentPrompt("reader", "Return only a concise answer from the supplied task.", { layer: "role" })]),
     async start(value) {
       contexts.set(value.project_id!, value);
-      return { actions: [run, serial, denied, query].map(action => ({ ...action, async handle(caller, given) {
+      return { actions: [run, serial, denied, query].map(action => ({ ...action, async handle(_caller, given) {
         const result = await (borrowed ?? value.services!.agents!).run(given as PluginAgentRunInput);
-        if (result.phase === "completed") await value.services!.database!.transaction(caller.beforeEffect, tx => tx.run("INSERT INTO awaited_agent_results VALUES (?)", [result.text]));
+        if (result.phase === "completed") await value.services!.database!.transaction(tx => tx.run("INSERT INTO awaited_agent_results VALUES (?)", [result.text]));
         return result;
       } })) };
     },

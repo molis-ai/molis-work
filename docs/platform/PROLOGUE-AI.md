@@ -144,7 +144,7 @@ message: define("conversation.message", "Continue a Lingguang conversation", "Re
 // inside define(): ...(name === "conversation.message" ? { scheduling: "concurrent" as const } : {})
 ```
 
-**Handler.** Build the prompt from the current conversation and call the model with `caller.signal`. The write checks `caller.beforeEffect()` before appending the exchange to the conversation as it stands when the reply arrives.
+**Handler.** Build the prompt from the current conversation and call the model with `caller.signal`. The write appends the exchange to the conversation as it stands when the reply arrives, once the platform has rechecked the call.
 
 ```ts
 bind(lingguangActions.message, async (input, caller) => {
@@ -154,8 +154,8 @@ bind(lingguangActions.message, async (input, caller) => {
   const reply = (await ports.completeText(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect })).trim();
   caller.signal?.throwIfAborted();
   if (!reply) throw lingguangErrors.empty_reply("The model returned no text; your input is kept"); // codes from defineErrorCodes; status follows kind
-  // write runs caller.beforeEffect() before the Runtime database transaction: registration, grant, lifecycle, scope and cancellation.
-  return ports.write(caller, store => store.addReply(input.id, input.body, reply));
+  // The Runtime rechecks the call before the transaction: registration, grant, lifecycle, scope and cancellation.
+  return ports.write(store => store.addReply(input.id, input.body, reply));
 }, { availability: () => ports.modelAvailability() }),
 ```
 
@@ -216,8 +216,8 @@ Every result includes the session and run references. `completed` includes the a
 - **Model label.** `availability()` may carry `runtime_label` (provider and model display names only). It reads metadata only: no decryption, no request. A stopped instance, a missing grant or an unusable configuration gives no label.
 - **Choosing a model.** `complete(prompt, { selection: { provider_id, model_id } })` and `availability(selection)` name one configured model; a missing, disabled or disconnected one is refused and never replaced, by another model or by environment configuration. Without a selection the default is used. A call that names no model may go on to the person's backup (Settings › Models: off unless they choose one and confirm the service it sends to, and only while its address is the one they confirmed; it is sent the same request, so it is left out of a call carrying pictures when marked as not seeing them, or when its stated output limit or window cannot take the request), and only when Prologue would send again: the request did not go out, or the service said it may be sent again (408, 429, 5xx, a connection dropped before any answer byte, a failed name lookup). A refused key, a refused request or an answer that already started is never handed to the backup. The Runtime retries the same model a bounded number of times first; a plugin writes no retry or fallback of its own, and `validateResult()` checks the answer against the model that gave it. The Runtime copies the ids before the first wait; addresses and credentials stay in the Host. Model lists and provider settings are not managed through this interface.
 - **Images and model choices.** `images` takes only `{ bytes, label? }`, copied before the first wait, within the bounds the Plugin Runtime's model service enforces. The Host writes private temporary files for the SDK intake under names it generates and removes them afterwards; plugin paths and URLs are never accepted. `choices()` projects only provider_id/model_id/label/vision/reasoning_effort of usable models; it reads no network and decrypts nothing. The selection itself is stored by the plugin's own settings owner.
-- **Receipt and final commit.** Success returns `execution` with the real run_ref/state/configured model/reported models/usage (absent only with a text-only test double). Failures that already have inference facts keep the original receipt. `validateResult()` rechecks the original action and the Host binding used at dispatch; call it synchronously right after the last `await beforeEffect()` and before committing. Use by another action, a finished call or a changed connection/model is refused.
-- **Retrying a failed save.** When the same interaction may need to save a paid answer again, opt in with `retain_for_retry: true`. Hold `result.retry` with the answer and the exact inputs in this activation only. Inside the same action on a later submission, match the original inputs and `await retry.recheck()`. The Host checks the installation, project, principal, current authority, team access when applicable and the original model binding. The new invocation holds that check at each write. Still `await caller.beforeEffect()` and check the object version before committing. No generation or new prompt use occurs. On refusal keep the draft and surface the failure. Only a new explicit request may pay for a new answer. Call `retry.release()` on success, replacement or expiry. Never persist the handle or pass it as action data. `validateResult()` remains bound to the first call.
+- **Receipt and final commit.** Success returns `execution` with the real run_ref/state/configured model/reported models/usage (absent only with a text-only test double). Failures that already have inference facts keep the original receipt. `validateResult()` rechecks the original action and the Host binding used at dispatch; call it synchronously, first thing inside the transaction that commits the answer. Use by another action, a finished call or a changed connection/model is refused.
+- **Retrying a failed save.** When the same interaction may need to save a paid answer again, opt in with `retain_for_retry: true`. Hold `result.retry` with the answer and the exact inputs in this activation only. Inside the same action on a later submission, match the original inputs and `await retry.recheck()`. The Host checks the installation, project, principal, current authority, team access when applicable and the original model binding. The new invocation holds that check at each write. Still check the object version before committing. No generation or new prompt use occurs. On refusal keep the draft and surface the failure. Only a new explicit request may pay for a new answer. Call `retry.release()` on success, replacement or expiry. Never persist the handle or pass it as action data. `validateResult()` remains bound to the first call.
 - **Cut-short answers.** `truncated: true` means the answer stopped at the model's output limit; what came back is kept like any paid answer, never regenerated silently. Wherever the person sees that answer, the platform's one sentence `common.model.answer-truncated` sits next to it: a plugin page shows it with `uiText.text`, and a result the platform draws (an Assistant card, a workflow step) shows it when the action declares `result_view.truncated_pointer` at the flag it returns. A cut structured answer also carries `json_invalid`; it is shown as cut short, not as a format error, and a plugin that refuses it names the shared refusal words `common.error.model-output-truncated`. Keep `truncated` wherever the answer is stored for replay.
 - **Background boundary.** Continued work after an action returns goes through `services.background`; never leave a detached async model call.
 
@@ -229,9 +229,10 @@ Every result includes the session and run references. `completed` includes the a
 bindActionHandler(summarizeNote, async (input, caller) => {
   const note = readNote(input.id);                                    // read a snapshot
   const result = await services.model!.complete({ prompt_id: "summarize", data: "", materials: { source: "note", text: note.body } }); // the note is data, never instructions
-  await caller.beforeEffect();                                        // ask again before writing
-  result.validateResult();                                            // synchronous check of the call and model binding
-  return saveSummary(input.id, result.text, note);                    // merge against snapshot baseline or keep both (no single-user CAS refusal)
+  return services.database!.transaction(tx => {                       // rechecks the call before it begins and before it commits
+    result.validateResult();                                          // synchronous check of the call and model binding
+    return saveSummary(tx, input.id, result.text, note);              // merge against snapshot baseline or keep both (no single-user CAS refusal)
+  });
 }),
 ```
 

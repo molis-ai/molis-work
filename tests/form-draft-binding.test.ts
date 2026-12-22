@@ -20,12 +20,12 @@ async function firstDraft(t: test.TestContext) {
     async start(context) {
       const services = context.services!, database = services.database!;
       return plugin.start({ ...context, services: { ...services, database: { ...database,
-        transaction: (beforeEffect, write) => database.transaction(async () => {
-          await beforeEffect();
+        transaction: (write, options) => database.transaction(write, { before: async () => {
+          await options?.before?.();
           const run = beforeSave;
           beforeSave = undefined;
           await run?.();
-        }, write),
+        } }),
       } } });
     },
   };
@@ -145,16 +145,15 @@ for (const [scenario, description] of [
         ...stores,
         modelAvailability: () => model.availability(),
         complete: model.complete.bind(model),
-        async write(caller, run) {
+        async write(run) {
           if (afterWriteError && !failedAtSave) {
-            await caller.beforeEffect();
             failedAtSave = true;
             throw new Error("Temporary storage failure");
           }
           const change = switchBeforeWrite;
           switchBeforeWrite = undefined;
           await change?.();
-          return stores.write(caller, run);
+          return stores.write(run);
         },
       });
       const handler = handlers.find(item => item.capability_id === draft.capability_id)!;

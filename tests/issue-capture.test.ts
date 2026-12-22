@@ -95,16 +95,13 @@ test("ISSUE-38 discard takes back only a record nobody changed since it was made
   const fresh = await store.create({ title: "刚记录", type: "bug", description: "原文" }, caller);
   assert.equal(typeof fresh.creation_token, "string");
   assert.ok(fresh.creation_token!.length >= 32);
-  await assert.rejects(store.discard({ id: fresh.id, creation_token: "forged-token" }, caller), { code: "actions.missing", text_key: "issues.error.undo-token-invalid" });
-  assert.deepEqual(await store.discard({ id: fresh.id, creation_token: fresh.creation_token! }, caller), { id: fresh.id, discarded: true });
-  await assert.rejects(store.discard({ id: fresh.id, creation_token: fresh.creation_token! }, caller), { code: "actions.missing" });
+  await assert.rejects(store.discard({ id: fresh.id, creation_token: "forged-token" }), { code: "actions.missing", text_key: "issues.error.undo-token-invalid" });
+  assert.deepEqual(await store.discard({ id: fresh.id, creation_token: fresh.creation_token! }), { id: fresh.id, discarded: true });
+  await assert.rejects(store.discard({ id: fresh.id, creation_token: fresh.creation_token! }), { code: "actions.missing" });
   const edited = await store.create({ title: "后来改过", type: "bug", description: "原文" }, caller);
-  const changed = await store.update({ id: edited.id, title: "改过的标题" }, caller);
-  await assert.rejects(store.discard({ id: edited.id, creation_token: edited.creation_token! }, caller), { code: "actions.conflict", text_key: "issues.error.undo-edited" });
+  const changed = await store.update({ id: edited.id, title: "改过的标题" });
+  await assert.rejects(store.discard({ id: edited.id, creation_token: edited.creation_token! }), { code: "actions.conflict", text_key: "issues.error.undo-edited" });
   assert.deepEqual(store.read(edited.id), changed);
-  const blocked = await store.create({ title: "撤权后", type: "bug", description: "原文" }, caller);
-  await assert.rejects(store.discard({ id: blocked.id, creation_token: blocked.creation_token! }, { ...caller, beforeEffect: async () => { throw new Error("revoked"); } }), /revoked/);
-  assert.equal(store.read(blocked.id).version, 1);
   // Both ways of making a record say how it is taken back via one-time creation_token (Decision 88 / Ruling 28 D1, C-08).
   for (const definition of [issuesActions.capture, issuesActions.create]) {
     assert.deepEqual(definition.action.undo, { capability_id: "issues.discard", input: { id: "id", creation_token: "creation_token" } });

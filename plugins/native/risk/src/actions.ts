@@ -3,7 +3,7 @@ import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platfo
 import { arraySchema as array, bindDirectoryListHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, createActionDefinition,
   isActionError, nullableSchema, objectSchema as object, pageCaller, subjectContextPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_SUBJECT_SCHEMA, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
-  type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema,
+  type ActionCallContext, type ActionHandlerBinding, type ActionReference, type ActionSchema,
   type ActionSubject, type ActionSubjectContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
@@ -108,7 +108,7 @@ export interface RiskLinkCandidate { kind: string; id: string; label: string; pl
 /** What the actions need of the plugin's start: its store for reads and for one transaction per write, and the readers of other kinds. */
 export interface RiskActionPorts {
   read<T>(run: (store: RiskStore) => T): T;
-  write<T>(caller: ActionExecutionContext, run: (store: RiskStore, transaction: PluginDatabaseTransaction) => T): Promise<T>;
+  write<T>(run: (store: RiskStore, transaction: PluginDatabaseTransaction) => T): Promise<T>;
   readSubject(subject: ActionSubject, caller: ActionCallContext): Promise<ActionSubjectContext>;
   /** Another plugin's or a platform service's action as the caller: Schedule's for a risk's reviews, search for the link pickers. */
   schedule<Output>(reference: ActionReference, input: unknown): Promise<Output>;
@@ -250,31 +250,28 @@ function createRiskReviewHandlers(ports: RiskReviewPorts): ActionHandlerBinding[
         throw error;
       }
     }),
-    bindActionHandler(riskReviewActions.schedule, async ({ risk_id, at, focus }, caller) => oneAtATime(risk_id, async () => {
+    bindActionHandler(riskReviewActions.schedule, async ({ risk_id, at, focus }) => oneAtATime(risk_id, async () => {
       const risk = ports.read(store => store.get(risk_id));
       if (risk.status === "closed") throw riskErrors.closed("The risk is closed; a review needs it reopened", { key: "risk.error.closed-review" });
       const words = focus?.trim() || risk.statement.trim() || risk.title;
       // The review task carries the risk's whole title; Schedule shortens it only where it shows it.
       const fields = { title: risk.title, instructions: words, at, subject: { kind: RISK_KIND, id: risk_id } };
       const task = await reviewTask(ports, risk_id);
-      await caller.beforeEffect();
       if (task) await ask(ports, SCHEDULE_TASKS.update, { task_id: task.id, ...fields });
       else await ask(ports, SCHEDULE_TASKS.create, fields);
       const review = await current(risk_id);
       if (!review) throw riskErrors.review_unavailable("The scheduler no longer has the review", { key: "risk.error.review-missing" });
       return { risk_id, review };
     })),
-    bindActionHandler(riskReviewActions.enabled, async ({ risk_id, enabled }, caller) => oneAtATime(risk_id, async () => {
+    bindActionHandler(riskReviewActions.enabled, async ({ risk_id, enabled }) => oneAtATime(risk_id, async () => {
       const found = await existing(risk_id);
-      await caller.beforeEffect();
       await ask(ports, SCHEDULE_TASKS.enabled, { id: found.task_id, enabled });
       return { risk_id, review: (await current(risk_id)) ?? found };
     })),
-    bindActionHandler(riskReviewActions.cancel, async ({ risk_id }, caller) => oneAtATime(risk_id, async () => {
+    bindActionHandler(riskReviewActions.cancel, async ({ risk_id }) => oneAtATime(risk_id, async () => {
       ports.read(store => store.get(risk_id));
       const found = await current(risk_id);
       if (!found) return { risk_id, cancelled: false };
-      await caller.beforeEffect();
       await ask(ports, SCHEDULE_TASKS.delete, { id: found.task_id });
       return { risk_id, cancelled: true };
     })),
@@ -304,13 +301,13 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
     bindActionHandler(riskActions.get, ({ risk_id }) => read(store => ({ risk: store.get(risk_id), links: store.links(risk_id), events: store.events(risk_id) }))),
     bindActionHandler(riskActions.create, async ({ links, ...fields }, caller) => {
       for (const linked of links ?? []) await checkSubject(linked, caller);
-      return write(caller, (store, tx) => ({ risk: store.create(tx, { ...fields, treatment: fields.treatment ?? "", owner_name: fields.owner_name ?? null,
+      return write((store, tx) => ({ risk: store.create(tx, { ...fields, treatment: fields.treatment ?? "", owner_name: fields.owner_name ?? null,
         links: links ?? [] }, caller.actor_id, ports.now()) }));
     }),
-    bindActionHandler(riskActions.update, ({ risk_id, ...changes }, caller) => write(caller, (store, tx) => ({
+    bindActionHandler(riskActions.update, ({ risk_id, ...changes }, caller) => write((store, tx) => ({
       risk: store.update(tx, risk_id, changes, caller.actor_id, ports.now()) }))),
     bindActionHandler(riskActions.setStatus, async ({ risk_id, status: next, note }, caller) => {
-      const risk = await write(caller, (store, tx) => store.setStatus(tx, risk_id, next, note ?? null, caller.actor_id, ports.now()));
+      const risk = await write((store, tx) => store.setStatus(tx, risk_id, next, note ?? null, caller.actor_id, ports.now()));
       // The close commits first. Schedule access and deletion are separate checks under the same caller.
       const left = risk.status === "closed" ? await deleteRiskReviews(ports, risk_id) : undefined;
       return { risk, ...(left ? { review_left: left } : {}) };
@@ -319,13 +316,13 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
       if (linked.kind === RISK_KIND && linked.id === risk_id) throw riskErrors.invalid("A risk cannot link to itself", { key: "risk.error.link-self" });
       read(store => store.get(risk_id));
       await checkSubject(linked, caller);
-      return write(caller, (store, tx) => { store.link(tx, risk_id, linked, caller.actor_id, ports.now()); return { risk_id, links: store.links(risk_id, tx) }; });
+      return write((store, tx) => { store.link(tx, risk_id, linked, caller.actor_id, ports.now()); return { risk_id, links: store.links(risk_id, tx) }; });
     }),
-    bindActionHandler(riskActions.removeLink, ({ risk_id, subject: linked }, caller) => write(caller, (store, tx) => {
+    bindActionHandler(riskActions.removeLink, ({ risk_id, subject: linked }, caller) => write((store, tx) => {
       store.unlink(tx, risk_id, linked, caller.actor_id, ports.now());
       return { risk_id, links: store.links(risk_id, tx) };
     })),
-    bindActionHandler(riskActions.addNote, ({ risk_id, text: note }, caller) => write(caller, (store, tx) => ({ risk_id, event: store.addNote(tx, risk_id, note, caller.actor_id, ports.now()) }))),
+    bindActionHandler(riskActions.addNote, ({ risk_id, text: note }, caller) => write((store, tx) => ({ risk_id, event: store.addNote(tx, risk_id, note, caller.actor_id, ports.now()) }))),
     // The pickers search as the person: a page's own call of search only sees the sources this plugin may read, the person sees all.
     bindActionHandler(riskActions.findLinks, async ({ query, kinds, cursor, page_size }) => {
       // search.query accepts at most 50 hits per call. Its cursor exposes every subsequent match.

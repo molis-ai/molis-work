@@ -81,7 +81,7 @@ export default {
           capability_id: "studio_notes.add",
           version: 1,
           async handle(caller, input) {
-            await db.transaction(caller.beforeEffect, tx => {
+            await db.transaction(tx => {
               tx.run("INSERT INTO studio_notes (text) VALUES (?)", [input.text]);
             });
             context.services.ui?.invalidate({ topics: ["home"], reason: "note added" });
@@ -690,7 +690,7 @@ export default { start(context) {
       surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] } }],
     actions: [
       { capability_id: "studio_parity.add", version: 1, async handle(caller, input) {
-        await db.transaction(caller.beforeEffect, tx => { tx.run("INSERT INTO studio_notes (text) VALUES (?)", [input.text]); });
+        await db.transaction(tx => { tx.run("INSERT INTO studio_notes (text) VALUES (?)", [input.text]); });
         return { added: input.text };
       } },
       { capability_id: "studio_parity.list", version: 1, handle: () => ({ rows: db.all("SELECT text FROM studio_notes ORDER BY id").map(row => String(row.text)) }) },

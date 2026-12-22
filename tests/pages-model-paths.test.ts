@@ -29,10 +29,10 @@ async function generationAtSave(t: test.TestContext) {
           pause = true;
           return reply;
         } },
-        database: { ...database, transaction: (beforeEffect, write) => database.transaction(async () => {
-          await beforeEffect();
+        database: { ...database, transaction: (write, options) => database.transaction(write, { before: async () => {
+          await options?.before?.();
           if (pause) { pause = false; atSave.resolve(database); await resume.promise; }
-        }, write) },
+        } }) },
       } });
     },
   };
@@ -58,7 +58,7 @@ for (const state of ["running", "edited"] as const) {
       assert.ok(first && first.status === "running");
       assert.deepEqual(await documents(), []);
       // Another instance has its own attempt map. Recover the expired lease without making the first call wait three minutes.
-      const next = await db.transaction(async () => {}, tx => {
+      const next = await db.transaction(tx => {
         const other = new PagesStore(tx, project_id);
         assert.equal(other.recoverExpiredGenerations(Date.parse(first.updated_at) + 181_000), 1);
         return other.beginGeneration(first);
@@ -71,7 +71,7 @@ for (const state of ["running", "edited"] as const) {
         assert.deepEqual(await receipt(), next);
         assert.deepEqual(await documents(), []);
       } else {
-        const saved = await db.transaction(async () => {}, tx => new PagesStore(tx, project_id).completeGeneration(next,
+        const saved = await db.transaction(tx => new PagesStore(tx, project_id).completeGeneration(next,
           { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "New answer" }] }] }));
         const { document } = await client.invoke(actions.update, { id: saved.id, title: "Approved", markdown: "Launch on Monday." });
         assert.equal(document.version, saved.version + 1);

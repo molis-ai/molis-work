@@ -176,9 +176,9 @@ test("W5-01-IMGPORT-03: project deletion cancels admission before any job or pro
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const f = await imageRuntimeFixture(t, { context: context => {
     const database = context.services!.database!;
-    return { ...context, services: { ...context.services!, database: { ...database, async transaction(beforeEffect, write) {
+    return { ...context, services: { ...context.services!, database: { ...database, async transaction(write, options) {
       if (pause) { pause = false; entered.resolve(); await release.promise; }
-      return database.transaction(beforeEffect, write);
+      return database.transaction(write, options);
     } } } };
   } });
   const { connection } = await f.connection(), input = { request_id: "admitting", connection_id: connection.id, prompt: "固定项目" };

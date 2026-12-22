@@ -396,7 +396,7 @@ test("P1-91: Dataset surfaces truncated: true and refuses to add a column when a
   let writes = 0;
   const generateAi = createDatasetActionHandlers({
     read: run => run(store),
-    write: async (_caller, run) => { writes++; return run(store); },
+    write: async run => { writes++; return run(store); },
     modelAvailability: () => ({ available: true }),
     complete: async () => ({ text: raw, value: { name: "截止" }, truncated: true }),
   }).find(binding => binding.capability_id === actions.generateAi.capability_id)!;
@@ -1314,7 +1314,7 @@ test("PR-41 / P0-31: Dataset generateAi invokes reply.validateResult inside writ
   const store = openDatasetStore(home, "p1");
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   const read = <T>(fn: (s: typeof store) => T) => fn(store);
-  const write = async <T>(_caller: unknown, fn: (s: typeof store) => T): Promise<T> => fn(store);
+  const write = async <T>(fn: (s: typeof store) => T): Promise<T> => fn(store);
   const { dataset } = { dataset: store.create({ title: "T" }) };
   const initialColumns = dataset.columns.length;
   let validated = 0;

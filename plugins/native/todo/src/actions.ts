@@ -256,7 +256,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
   const publication = todoPublication.bind(ports.fixedVersions!, {
     snapshot: (itemId, caller) => read(store => publishedTodo(store.get(itemId, todoAccess(caller)))),
     preview: todo => ({ media_type: "text/plain", text: [todo.title, todo.notes, todo.status, todo.important ? "★" : "", todo.due_date, todo.due_time, todo.planned_date, todo.waiting?.who, todo.waiting?.what, todo.waiting?.follow_up_on].filter(Boolean).join("\n") }),
-    save: (snapshot, caller, copyId) => write(caller, store => {
+    save: (snapshot, caller, copyId) => write(store => {
       const { item } = store.create({ ...publishedTodo(snapshot), request_id: "publish:" + copyId }, todoAccess(caller));
       return { surface: TODO_PLUGIN_ID, id: item.id, title: item.title };
     }),
@@ -278,24 +278,24 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
         related: store.relatedStatuses([...entry.links.filter(link => link.kind === "todo").map(link => link.subject.id), ...backlinks.map(link => link.item_id)]), backlinks };
     })),
     bindActionHandler(todoActions.fragmentOffers, input => ({ offers: prepareTodoFragmentOffers(input) })),
-    bindActionHandler(todoActions.create, (input, caller) => write(caller, store => store.create(input, todoAccess(caller)))),
-    bindActionHandler(todoActions.update, (input, caller) => write(caller, store => {
+    bindActionHandler(todoActions.create, (input, caller) => write(store => store.create(input, todoAccess(caller)))),
+    bindActionHandler(todoActions.update, (input, caller) => write(store => {
       const { id: target, read_revision, read_title, read_notes, ...patch } = input;
       return store.update(target, patch, todoAccess(caller), null, read_revision === undefined ? undefined : { revision: read_revision, title: read_title, notes: read_notes });
     })),
-    bindActionHandler(todoActions.status, (input, caller) => write(caller, store => store.setStatus(input.id, input.status, todoAccess(caller)))),
-    bindActionHandler(todoActions.archive, (input, caller) => write(caller, store => store.setArchived(input.id, input.archived, todoAccess(caller)))),
-    bindActionHandler(todoActions.remove, (input, caller) => deleteItem(caller, store => { store.delete(input.id, todoAccess(caller)); return { deleted: true as const, id: input.id }; })),
-    bindActionHandler(todoActions.batch, (input, caller) => write(caller, store => store.batch(input.ids, input.change, todoAccess(caller)))),
-    bindActionHandler(todoActions.revert, (input, caller) => write(caller, store => store.revert(input, todoAccess(caller)))),
-    bindActionHandler(todoActions.link, (input, caller) => write(caller, store => store.link(input.id, { add: input.add, remove_link_id: input.remove_link_id }, todoAccess(caller)))),
+    bindActionHandler(todoActions.status, (input, caller) => write(store => store.setStatus(input.id, input.status, todoAccess(caller)))),
+    bindActionHandler(todoActions.archive, (input, caller) => write(store => store.setArchived(input.id, input.archived, todoAccess(caller)))),
+    bindActionHandler(todoActions.remove, (input, caller) => deleteItem(store => { store.delete(input.id, todoAccess(caller)); return { deleted: true as const, id: input.id }; })),
+    bindActionHandler(todoActions.batch, (input, caller) => write(store => store.batch(input.ids, input.change, todoAccess(caller)))),
+    bindActionHandler(todoActions.revert, (input, caller) => write(store => store.revert(input, todoAccess(caller)))),
+    bindActionHandler(todoActions.link, (input, caller) => write(store => store.link(input.id, { add: input.add, remove_link_id: input.remove_link_id }, todoAccess(caller)))),
     bindActionHandler(todoActions.dueReminders, (input, caller) => read(store => store.dueReminders(todoAccess(caller), ports.now?.(), input))),
-    bindActionHandler(todoActions.acknowledgeReminder, (input, caller) => write(caller, store => ({ item: store.acknowledgeReminder(input.id, input.remind_at, todoAccess(caller)) }))),
+    bindActionHandler(todoActions.acknowledgeReminder, (input, caller) => write(store => ({ item: store.acknowledgeReminder(input.id, input.remind_at, todoAccess(caller)) }))),
     bindActionHandler(todoActions.placementExport, input => read(store => input.subject.kind === TODO_BATCH_SUBJECT_KIND ? new TodoOrganizer(store).exportBatch(input.subject.id) : store.exportRecord(input.subject.id))),
     bindActionHandler(todoActions.placementPut, (input, caller) => {
       if (input.kind !== TODO_SUBJECT_KIND && input.kind !== TODO_BATCH_SUBJECT_KIND) throw todoErrors.invalid("Unsupported to-do placement kind", { key: "common.error.invalid" });
       const project_id = caller.project_id ?? PERSONAL_SPACE_PROJECT_ID;
-      return write(caller, store => {
+      return write(store => {
         if (input.kind === TODO_BATCH_SUBJECT_KIND) {
           const batch = new TodoOrganizer(store).putBatch(input.record, input.request_id, input.target_id);
           return { subject: { kind: TODO_BATCH_SUBJECT_KIND, id: batch.batch_id }, project_id, revision: String(batch.revision) };
@@ -304,7 +304,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
         return { subject: { kind: TODO_SUBJECT_KIND, id: item.id }, project_id, revision: String(item.revision) };
       });
     }),
-    bindActionHandler(todoActions.placementRemove, (input, caller) => write(caller, store => ({ subject: input.subject, removed: input.subject.kind === TODO_BATCH_SUBJECT_KIND ? new TodoOrganizer(store).removeCarriedBatch(input.subject.id, input.revision) : store.removeCarried(input.subject.id, input.revision) }))),
+    bindActionHandler(todoActions.placementRemove, (input) => write(store => ({ subject: input.subject, removed: input.subject.kind === TODO_BATCH_SUBJECT_KIND ? new TodoOrganizer(store).removeCarriedBatch(input.subject.id, input.revision) : store.removeCarried(input.subject.id, input.revision) }))),
     bindActionHandler(todoWorkEventsAction, (window, caller) => {
       assertWorkEventWindow(window);
       return { source: { surface: TODO_PLUGIN_ID, title: uiText.text("todo.page.title"), icon: "list" }, events: read(store => todoWorkEvents(store, readerAccess(caller), (ports.now ?? (() => new Date()))())) };

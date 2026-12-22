@@ -52,7 +52,7 @@ async function execute(cmd, services, caller) {
   try {
     const db = services.database, files = services.ownerFiles, materials = services.materials;
     if (cmd.op === 'db.read') return db.all('SELECT text FROM notes ORDER BY id');
-    if (cmd.op === 'db.write') return await db.transaction(() => caller.beforeEffect(), tx =>
+    if (cmd.op === 'db.write') return await db.transaction(tx =>
       (cmd.statements ?? [{ sql: 'INSERT INTO notes(text) VALUES (?)', parameters: [cmd.text] }]).map(s => ({ changes: Number(tx.run(s.sql, s.parameters).changes) })));
     if (cmd.op === 'files.read') { const bytes = files.read(cmd.path ?? 'notes.txt'); return bytes && { data_base64: Buffer.from(bytes).toString('base64') }; }
     if (cmd.op === 'files.write') {

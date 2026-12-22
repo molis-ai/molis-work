@@ -194,8 +194,8 @@ export function createInboxPlugin(): PluginDefinition {
     const sceneRuntime = createInboxSceneRuntime({ projectId, scenes, judgments,
       bindings: {
         get: () => bindings.get(INBOX_NEXT_SCENE_ID),
-        save: async (caller, binding, options) => {
-          const changed = await database.transaction(() => caller.beforeEffect(), tx => {
+        save: async (_caller, binding, options) => {
+          const changed = await database.transaction(tx => {
             const store = new InboxSceneBindings(sqlOf(tx)), current = store.get(binding.scene_id);
             if (current && (options?.expected_revision === undefined || options.expected_revision === current.revision)
               && current.binding_id === binding.binding_id && current.scene_version === binding.scene_version && current.project_id === binding.project_id
@@ -215,7 +215,7 @@ export function createInboxPlugin(): PluginDefinition {
       recordEvent: async (caller, judgment) => {
         // The ledger has already committed this recommendation. The journal below owns a separate transaction.
         invalidate(["self", "home"], [judgment.subject.id]);
-        await database.transaction(() => caller.beforeEffect(), tx => {
+        await database.transaction(tx => {
           tx.journal!.appendEvent({ eventId: `event-${randomUUID()}`, actorId: caller.audit_actor_id ?? caller.actor_id, type: "judgment_completed", objectType: "judgment",
             objectId: judgment.judgment_id, reason: judgment.outcome, payload: { judgment_id: judgment.judgment_id }, at: judgment.created_at });
         });
@@ -271,7 +271,7 @@ export function createInboxPlugin(): PluginDefinition {
       listEntries,
       entry: key => entryOrUndefined(() => recordOf(entryOf(key))),
       stageSubjects,
-      setStatus: async (entryKey, status, caller, seenRevision) => {
+      setStatus: async (entryKey, status, seenRevision) => {
         const entry = entryOf(entryKey);
         // Reopening is admission too: an ignored item's entries stay closed until the person restores the item, and only Feed can say so.
         if (isActiveInboxStatus(status) && isInboxFeedItem(entry)) {
@@ -279,7 +279,6 @@ export function createInboxPlugin(): PluginDefinition {
             .catch(error => { if (isFeedMissingError(error)) throw inboxErrors.invalid("Feed is unavailable for the reopen check", { key: "inbox.error.reopen-unavailable" }); throw error; });
           if (!admission.admissible) throw inboxErrors.invalid("Cannot reopen an ignored Feed item", { key: "inbox.error.restore-message" });
         }
-        await caller.beforeEffect();
         const current = entryOf(entryKey);
         const saved = await attention.setStatus({ owner_plugin_uuid: current.owner_plugin_uuid, entry_id: current.entry_id }, status, seenRevision ?? current.revision)
           .catch((error: unknown) => { throw asInbox(error); });

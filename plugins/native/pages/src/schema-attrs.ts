@@ -1,5 +1,6 @@
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PagesBody } from "./contract.js";
+import { MAX_PICTURE_BYTES, dataPicture, isPictureRef } from "./picture-refs.js";
 import type { DOMOutputSpec, Node } from "prosemirror-model";
 
 /**
@@ -187,18 +188,14 @@ const HAS_SCHEME = /^[a-z][\w+.-]*:/iu;
 const BARE_DOMAIN = /^[\w-]+(\.[\w-]+)+([/?#].*)?$/u;
 
 const IMAGE_EXT = /\.(?:png|jpe?g|gif|webp|svg|avif)(?:$|[?#])/iu;
-const DATA_IMAGE = /^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/]+={0,2}$/iu;
-const MAX_DATA_URL = 1_500_000;
 const MIN_IMAGE_WIDTH = 120;
 const MAX_IMAGE_WIDTH = 1600;
 
-/** An https image address, or a small png/jpeg/gif/webp data URL. Scripts and svg data stay empty. */
+/** An https image address, a picture the library keeps, or a png/jpeg/gif/webp carried whole. Scripts and svg data stay empty. */
 export function safePagesImageSrc(value: unknown): string {
   const raw = String(value ?? "").trim();
-  if (raw.startsWith("data:")) {
-    if (raw.length > MAX_DATA_URL || !DATA_IMAGE.test(raw)) return "";
-    return raw;
-  }
+  if (isPictureRef(raw)) return raw;
+  if (raw.startsWith("data:")) return dataPicture(raw) ? raw : "";
   const href = safePagesHref(raw);
   if (!href.startsWith("https:")) return "";
   try {
@@ -209,13 +206,9 @@ export function safePagesImageSrc(value: unknown): string {
   }
 }
 
-/** A local picture whose data URL stays inside the image size limit. */
+/** A local picture of a kind and size a document can hold. */
 export function acceptedImageFile(file: { type: string; size: number }): boolean {
-  const type = file.type.trim().toLowerCase();
-  if (!/^image\/(?:png|jpeg|gif|webp)$/u.test(type)) return false;
-  if (!Number.isFinite(file.size) || file.size <= 0) return false;
-  const encoded = `data:${type};base64,`.length + Math.ceil(file.size / 3) * 4;
-  return encoded <= MAX_DATA_URL;
+  return /^image\/(?:png|jpeg|gif|webp)$/u.test(file.type.trim().toLowerCase()) && file.size > 0 && file.size <= MAX_PICTURE_BYTES;
 }
 
 /** A picture caption as the person typed it; only the blank ends are dropped. */
@@ -232,6 +225,7 @@ export function safePagesImageWidth(value: unknown): number {
 
 /** File name shown when an image has no separate caption. */
 export function imageAlt(src: string): string {
+  if (isPictureRef(src) || src.startsWith("data:")) return readPagesText("pages.media.image", "Image");
   try {
     const name = decodeURIComponent(new URL(src).pathname.split("/").pop() || "");
     return name || src;

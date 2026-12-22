@@ -59,9 +59,10 @@ export function fixedPagesContent(record: PagesFixedContent): PagesFixedContent 
 export async function promotePagesDocument(stores: PagesStores, fixed: PluginFixedVersionsClient, id: string, caller: ActionExecutionContext,
   goalId?: string): Promise<PagesPinResult> {
   const goal = goalId === undefined ? undefined : normalizeGoalId(goalId);
-  const current = stores.read(store => store.get(id));
+  // A version is read where this library is not (another space, another device), so it holds its pictures whole.
+  const { current, whole } = stores.read(store => ({ current: store.get(id), whole: store.whole(id) }));
   // Where this device stands in a shared room is not what the document says: kept, the same text would pin again each time someone typed.
-  const content = fixedPagesContent(current);
+  const content = fixedPagesContent(whole);
   const pinned = await fixed.fix({ object_kind: PAGES_SUBJECT_KIND, object_id: id, artifact_type_id: PAGES_ARTIFACT_TYPE_ID,
     schema_version: PAGES_ARTIFACT_SCHEMA_VERSION, title: current.title, content: { json: content }, source_revision: String(current.version) });
   // Attach goal_id only after the fixed version commits so a failed/cancelled/revoked fix leaves the document untouched.

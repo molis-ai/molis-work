@@ -1,5 +1,5 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { closeEditor, documentFile, draftOf, hasUnsaved, loadList, noteSaveFailure, persist, placed, showDocument, storeDocument } from "./document.js";
+import { closeEditor, draftFile, draftOf, hasUnsaved, loadList, noteSaveFailure, persist, placed, showDocument, storeDocument } from "./document.js";
 import { required, statusOf } from "./dom.js";
 import type { DocumentAnswer, Draft, PagesRecord } from "./dom.js";
 import { pageTail } from "./page.js";
@@ -41,7 +41,7 @@ async function askLeaving(page: PagesPage, error: unknown): Promise<{ readonly l
   let made: PagesRecord | undefined;
   const kept = await page.host.confirmBox(dialog, keep, async () => {
     if (deleted) { made = await keepAsNew(page, draft, requestId); return; }
-    const { blob, name } = documentFile(page, "md")!;
+    const { blob, name } = (await draftFile(page))!;
     await page.host.download(blob, name);
   });
   return { left: kept || dialog.returnValue === "discard", made };

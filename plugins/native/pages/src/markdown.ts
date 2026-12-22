@@ -1,4 +1,5 @@
 import { Fragment, Mark, Node, Slice } from "prosemirror-model";
+import { isPictureRef } from "./picture-refs.js";
 import { bookmarkLabel, cardText, imageAlt, readPagesText as localized, safePagesBookmarkTitle, safePagesHref, safePagesImageSrc, safePagesLanguage, safePagesTone } from "./schema-attrs.js";
 import { pagesSchema, safePagesHeadingLevel } from "./schema.js";
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
@@ -70,7 +71,7 @@ function blockToMarkdown(node: Node, indent: number, localImages: boolean): stri
   if (name === "image") {
     const src = safePagesImageSrc(node.attrs.src);
     const alt = String(node.attrs.alt || localized("pages.media.image", "Image"));
-    return indentLines(!src || (src.startsWith("data:") && !localImages) ? `![${alt}]` : `![${alt}](${src})`, indent);
+    return indentLines(!src || isPictureRef(src) || (src.startsWith("data:") && !localImages) ? `![${alt}]` : `![${alt}](${src})`, indent);
   }
   if (name === "bookmark") {
     const href = safePagesHref(node.attrs.href);

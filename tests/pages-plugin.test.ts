@@ -3032,9 +3032,7 @@ test("本机图片只收 png jpeg gif webp，过大的文件不读", () => {
   assert.equal(acceptedImageFile({ type: "image/svg+xml", size: 32 }), false);
   assert.equal(acceptedImageFile({ type: "image/png", size: 0 }), false);
   assert.equal(acceptedImageFile({ type: "", size: 32 }), false);
-  const prefix = "data:image/png;base64,".length;
-  const groups = Math.floor((1_500_000 - prefix) / 4);
-  const maxBytes = groups * 3;
+  const maxBytes = 32 * 1024 * 1024;
   assert.equal(acceptedImageFile({ type: "image/png", size: maxBytes }), true);
   assert.equal(acceptedImageFile({ type: "image/png", size: maxBytes + 1 }), false);
 });
@@ -3043,7 +3041,7 @@ test("剪贴板图片能嵌进文档，脚本和超大图不会", () => {
   const png = "data:image/png;base64,iVBORw0KGgo=";
   assert.equal(safePagesImageSrc(png), png);
   assert.equal(safePagesImageSrc("data:image/svg+xml;base64,PHN2Zw=="), "");
-  assert.equal(safePagesImageSrc(`data:image/png;base64,${"a".repeat(1_500_000)}`), "");
+  assert.equal(safePagesImageSrc(`data:image/png;base64,${"a".repeat(45_000_000)}`), "");
   assert.equal(safePagesImageSrc("javascript:alert(1)"), "");
 
   const empty = EditorState.create({

@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { openPagesStore } from "./fixtures/plugin-home-stores.js";
+import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+import { mkdir, writeFile } from "node:fs/promises";
+import { setTimeout } from "node:timers/promises";
+
+const chrome = sharedGoalChrome();
+/** Pictures drawn in the document: their real width, or 0 while one is not on show. */
+const widths = "[...document.querySelectorAll('.ProseMirror .pages-image')].map(img => img.naturalWidth || 0)";
+const drawn = (count: number, side: number) => `JSON.stringify(${widths}) === '${JSON.stringify(Array(count).fill(side))}'`;
+
+test("Pages: large pictures are drawn in the document itself, also after it is opened again, and go out in every file", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  await browser.setViewport(1440, 1050);
+  const { projectId, homeDirectory, command, sessionId, origin } = browser;
+  const id = builtinPluginUuid("pages"), frame = await pluginFrameBrowser(t, browser, id);
+  const read = () => { const store = openPagesStore(homeDirectory, projectId!); try { return store.get(doc.id); } finally { store.close(); } };
+  const opened = openPagesStore(homeDirectory, projectId!);
+  const doc = (() => { try { return opened.create({ title: "场地资料", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "平面图" }] }, { type: "paragraph" }] } }); } finally { opened.close(); } })();
+  const open = async () => {
+    await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${id}&openItem=${doc.id}` }, sessionId));
+    await frame.waitFor("document.querySelector('[data-pages-editor] .ProseMirror')?.textContent.includes('平面图')");
+  };
+  await open();
+  await frame.click(".ProseMirror > p:last-of-type");
+  // Noise does not compress: each file is about 3 MB, and one of them alone was once too much for a whole document.
+  await frame.evaluate(`(async () => {
+    window.sizes = [];
+    for (let n = 0; n < 2; n += 1) {
+      const canvas = Object.assign(document.createElement("canvas"), { width: 1000, height: 1000 }), paint = canvas.getContext("2d");
+      const pixels = paint.createImageData(1000, 1000);
+      for (let at = 0; at < pixels.data.length; at += 65536) crypto.getRandomValues(pixels.data.subarray(at, Math.min(at + 65536, pixels.data.length)));
+      for (let at = 3; at < pixels.data.length; at += 4) pixels.data[at] = 255;
+      paint.putImageData(pixels, 0, 0);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png")), data = new DataTransfer();
+      window.sizes.push(blob.size);
+      data.items.add(new File([blob], "图" + n + ".png", { type: "image/png" }));
+      document.querySelector(".ProseMirror").dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      const until = Date.now() + 15000;
+      while (document.querySelectorAll(".ProseMirror .pages-image").length <= n && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  })()`, 60_000);
+  for (const size of await frame.evaluate<number[]>("window.sizes")) assert.ok(size > 2_900_000);
+  await frame.waitFor(drawn(2, 1000));
+  await frame.waitFor("[undefined, 'saved'].includes(document.querySelector('[data-pages-editor-status]').dataset.mwState)");
+  const saved = JSON.stringify(read().body);
+  assert.equal(saved.match(/picture:[0-9a-f]{64}/gu)?.length, 2);
+  assert.ok(saved.length < 5_000, "what is saved is the text and two references");
+
+  await open();
+  await frame.waitFor(drawn(2, 1000));
+  assert.doesNotMatch(await frame.evaluate<string>("document.querySelector('.ProseMirror').innerText"), /picture:/u, "the person sees pictures, never a reference");
+  // Narrower, renamed or captioned, the same picture stays on show.
+  await frame.evaluate("window.first = document.querySelector('.ProseMirror img')");
+  await frame.click(".ProseMirror .pages-image-frame img");
+  await frame.waitFor("document.querySelector('.pages-image-frame.is-selected .pages-image-caption:not([hidden])')");
+  await frame.click(".pages-image-frame.is-selected .pages-image-caption");
+  await command("Input.insertText", { text: "北门" }, sessionId);
+  await frame.waitFor("document.querySelector('.pages-image-caption').value === '北门'");
+  assert.equal(await frame.evaluate("window.first === document.querySelector('.ProseMirror img') && window.first.naturalWidth"), 1000);
+
+  await browser.evaluate(`(() => {
+    const create = URL.createObjectURL, files = new Map();
+    URL.createObjectURL = blob => { const url = create(blob); files.set(url, blob); return url; };
+    document.addEventListener("click", event => {
+      const file = event.target.closest("a[download]");
+      if (!file) return;
+      event.preventDefault();
+      window.exported = files.get(file.href).text();
+    }, true);
+    document.addEventListener("load", event => {
+      const frame = event.target;
+      if (!frame.matches?.("iframe[aria-hidden=true][srcdoc]")) return;
+      frame.contentWindow.print = () => { window.printed = [...frame.contentDocument.images].map(img => img.naturalWidth); };
+    }, true);
+  })()`);
+  // The workbench acts for a press only within a few seconds of it. On a machine too busy to read the pictures by then, the page asks for one more.
+  const press = async (button: string, done: string) => {
+    for (let time = 0; time < 2; time += 1) {
+      await frame.click("[data-pages-more]");
+      await frame.click(button);
+      for (const until = Date.now() + 15_000; Date.now() < until; await setTimeout(100)) {
+        if (await browser.evaluate<boolean>(`!!${done}`)) return;
+        if (time === 0 && await frame.evaluate<boolean>("document.querySelector('[data-pages-note]')?.textContent.includes('再点一次')")) break;
+      }
+    }
+    assert.fail(`${button} gave nothing. The page says: ` + await frame.evaluate("document.querySelector('[data-pages-note]')?.textContent"));
+  };
+  for (const format of ["html", "md"]) {
+    await browser.evaluate("window.exported = null");
+    await press(`[data-pages-export=${format}]`, "window.exported");
+    assert.deepEqual(await browser.evaluate("window.exported.then(text => [text.match(/data:image\\/png;base64,/g)?.length, text.includes('picture:')])"), [2, false], format);
+  }
+  await press("[data-pages-print]", "window.printed");
+  assert.deepEqual(await browser.evaluate("window.printed"), [1000, 1000]);
+  await browser.evaluate("dispatchEvent(new Event('afterprint'))");
+
+  // Copied, a selected picture carries itself, so it also pastes where this library is not.
+  const copied = await frame.evaluate<[string, boolean]>(`(async () => {
+    const editor = document.querySelector(".ProseMirror"), until = Date.now() + 10000;
+    for (;;) {
+      const data = new DataTransfer();
+      editor.dispatchEvent(new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true }));
+      const img = new DOMParser().parseFromString(data.getData("text/html"), "text/html").querySelector("img");
+      if (img?.getAttribute("src") || Date.now() > until) return [img?.dataset.pagesPicture ?? "", Boolean(img?.getAttribute("src")?.startsWith("data:image/png;base64,"))];
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  })()`, 20_000);
+  assert.match(copied[0], /^picture:/u);
+  assert.equal(copied[1], true);
+
+  if (shouldSaveReviewScreenshots()) {
+    const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
+    await mkdir(reviewEvidenceUrl(), { recursive: true });
+    await writeFile(reviewEvidenceUrl("pages-pictures.png"), Buffer.from(shot.data, "base64"));
+  }
+
+  // A picture whose bytes are not here says so in its place; the rest of the document is unharmed.
+  const store = openPagesStore(homeDirectory, projectId!);
+  try { store.update(doc.id, { body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "平面图" }] }, { type: "image", attrs: { src: "picture:" + "0".repeat(64), alt: "缺" } }] } }); } finally { store.close(); }
+  await open();
+  await frame.waitFor("document.querySelector('.ProseMirror .pages-image.is-broken')?.textContent.length > 4");
+});

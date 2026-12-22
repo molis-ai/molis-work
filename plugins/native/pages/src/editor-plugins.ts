@@ -7,7 +7,9 @@ import { dropSelectedBlock, hoverKey, hoveredGroup } from "./editor-block-menu.j
 import { blockPos, commitGap, deleteSpan, replaceSpanWithNodes } from "./commands.js";
 import { overlayRoot, readPagesImage, t } from "./editor-ui.js";
 import type { Translate } from "./editor-ui.js";
-import { acceptedImageFile, toneFromCssColor } from "./schema-attrs.js";
+import { picturesFor, pictureArrived } from "./editor-pictures.js";
+import { dataPicture, isPictureRef } from "./picture-refs.js";
+import { toneFromCssColor } from "./schema-attrs.js";
 import { nodesInSpan } from "./reorder.js";
 import { markdownLooksStructured } from "./written-markdown.js";
 import { nodesForSpanPaste, nodesToMarkdown, pasteHtml, pasteMarkdown, pastePlain, pasteUrl } from "./markdown.js";
@@ -44,7 +46,8 @@ function leafFromDom(node: globalThis.Node): PasteLeaf | string | null {
   return {
     tag,
     href: el.getAttribute("href") ?? undefined,
-    src: el.getAttribute("src") ?? undefined,
+    // A picture copied from a document carries its reference and, for another space, itself (`keepPastedPictures`).
+    src: el.getAttribute("data-pages-picture") ?? el.getAttribute("src") ?? undefined,
     ...(ink ? { ink } : {}),
     ...(wash ? { wash } : {}),
     ...(el.hasAttribute("data-pages-bookmark") ? { bookmark: true } : {}),
@@ -96,6 +99,7 @@ export function handlePaste(current: EditorView, event: ClipboardEvent): boolean
     if (rich) {
       event.preventDefault();
       current.dispatch(rich.scrollIntoView());
+      keepPastedPictures(current, body);
       return true;
     }
   }
@@ -106,11 +110,20 @@ export function handlePaste(current: EditorView, event: ClipboardEvent): boolean
   return true;
 }
 
+/** The pictures a pasted document passage brought along: kept here too, in case it came from another space. */
+function keepPastedPictures(view: EditorView, body: HTMLElement): void {
+  const pictures = picturesFor(view);
+  if (!pictures) return;
+  for (const img of body.querySelectorAll("img[data-pages-picture][src]")) {
+    const src = img.getAttribute("src")!;
+    if (isPictureRef(img.getAttribute("data-pages-picture")) && dataPicture(src)) pictures.add(src).then(pictureArrived, error => pictures.failed(error));
+  }
+}
+
 export function handleDrop(current: EditorView, event: DragEvent): boolean {
   const file = clipboardImage(event.dataTransfer);
   if (!file) return false;
   event.preventDefault();
-  if (!acceptedImageFile(file)) return true;
   const point = current.posAtCoords({ left: event.clientX, top: event.clientY });
   if (point) {
     const selection = TextSelection.near(current.state.doc.resolve(point.pos));

@@ -48,6 +48,9 @@ export const ACTION_TEXT = {
   "pages.templates.default": ["pages.cap.templates-default.title", "pages.cap.templates-default.description"],
   "pages.get": ["pages.cap.get.title", "pages.cap.get.description"],
   "pages.create": ["pages.cap.create.title", "pages.cap.create.description"],
+  "pages.pictures.add": ["pages.cap.pictures-add.title", "pages.cap.pictures-add.description"],
+  "pages.pictures.get": ["pages.cap.pictures-get.title", "pages.cap.pictures-get.description"],
+  "pages.pictures.missing": ["pages.cap.pictures-missing.title", "pages.cap.pictures-missing.description"],
   "pages.discard": ["pages.cap.discard.title", "pages.cap.discard.description"],
   "pages.update": ["pages.cap.update.title", "pages.cap.update.description"],
   "pages.revert": ["pages.cap.revert.title", "pages.cap.revert.description"],
@@ -135,6 +138,8 @@ export const PAGES_DEFAULT_TEMPLATE = "default_template";
 const PAGES_BODY_BYTES = 1_000_000;
 /** L5-16. The larger document envelope covers UTF-8, block identities and edited_blocks, or base64 files for import. */
 const PAGES_DOCUMENT_BYTES = 15_000_000;
+/** L5-16. One picture (`MAX_PICTURE_BYTES`) as Base64 in its JSON envelope. */
+const PAGES_PICTURE_BYTES = 45_000_000;
 
 export const pagesManifest: PluginManifest = {
   prompts: pagesPrompts,
@@ -160,6 +165,9 @@ export const pagesManifest: PluginManifest = {
     { route_id: "pages.folders.get", method: "GET", path: "/pages/folders/:id" },
     { route_id: "pages.templates", method: "GET", path: "/pages/templates" },
     { route_id: "pages.templates.default", method: "POST", path: "/pages/templates/default", max_body_bytes: PAGES_BODY_BYTES },
+    { route_id: "pages.pictures.add", method: "POST", path: "/pages/pictures", max_body_bytes: PAGES_PICTURE_BYTES },
+    { route_id: "pages.pictures.missing", method: "POST", path: "/pages/pictures/missing", max_body_bytes: PAGES_DOCUMENT_BYTES },
+    { route_id: "pages.pictures.get", method: "GET", path: "/pages/pictures/:id" },
     { route_id: "pages.create", method: "POST", path: "/pages", max_body_bytes: PAGES_DOCUMENT_BYTES },
     { route_id: "pages.import.preview", method: "POST", path: "/pages/import/preview", max_body_bytes: PAGES_DOCUMENT_BYTES },
     { route_id: "pages.import", method: "POST", path: "/pages/import", max_body_bytes: PAGES_DOCUMENT_BYTES },

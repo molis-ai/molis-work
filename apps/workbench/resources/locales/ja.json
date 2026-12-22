@@ -13708,8 +13708,6 @@
     "workbench.code-package.problem.svg-invalid": "SVG アイコンが不正であるか、安全な図形が含まれていません（C-05）。",
     "workbench.context-onboarding.adopted-source-header": "元のタイトル：{title}\n\n出典：{path} · バージョン {version}",
     "workbench.context-onboarding.adopted-source-link": "[{label}] [{title}]({link}) · {path} · バージョン {version}",
-    "workbench.context-onboarding.scope.mailbox-fallback": "メールボックス",
-    "workbench.context-onboarding.scope.mail-window": "{label}（直近 {days} 日）",
     "workbench.context-onboarding.source.browser-file": "web-content.md",
     "workbench.context-onboarding.secret-hold.by-content": "機密情報の可能性（{names}）を検出しました。元の値をモデルへ送らないよう既定で保留しています。",
     "workbench.context-onboarding.secret-hold.by-content-more": "{names} など {count} 件の機密情報の可能性を検出しました。元の値をモデルへ送らないよう既定で保留しています。",

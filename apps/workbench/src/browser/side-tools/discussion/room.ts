@@ -9,7 +9,15 @@ import type {
   ImThreadState,
 } from "@molis-ai/molis-work-contracts/services/im";
 import type { Reading } from "./reading.js";
+import type { Drafts } from "./drafts.js";
 import type { DiscussionView } from "./view.js";
+
+/** The message a draft answers. `state` is absent until its words have been read with today's access. */
+export type Quote = { id: string; sequence: number } & (
+  | { state?: undefined }
+  | { state: "gone" }
+  | { state: "read"; author: string; body: string }
+);
 
 export interface DiscussionState {
   projectId: string;
@@ -37,8 +45,10 @@ export interface DiscussionState {
   stale: boolean;
   locate: string;
   sourceMessage: ImMessage | null;
-  quote: { id: string; author: string; body: string } | null;
+  quote: Quote | null;
   subjects: (ActionSubject & { label: string })[];
+  /** Attached objects seen with today's access, by kind and id: the name they go by now, or "" when not found. */
+  checked: Map<string, string>;
   dockedRight: boolean;
   bottomActive: boolean;
   error: string | { cause: unknown };
@@ -68,6 +78,7 @@ export function createState(): DiscussionState {
     sourceMessage: null,
     quote: null,
     subjects: [],
+    checked: new Map(),
     dockedRight: false,
     bottomActive: false,
     error: "",
@@ -94,82 +105,6 @@ export const imApi = <T>(path: string, body?: unknown) =>
 /** One conversation as one member sees it: account, project, room and topic. */
 export const conversationKey = (state: DiscussionState) =>
   JSON.stringify([projectId(), state.member?.id ?? "", state.room?.id ?? "", state.target.threadId]);
-
-type Draft = Pick<DiscussionState, "subjects"> & { text: string };
-
-export function createDrafts(state: DiscussionState) {
-  // A project has one room, so its draft is known while that room is still opening.
-  const draftKey = (threadId = state.target.threadId) =>
-    "molis.discussion.draft:" + (projectId() || "home") + ":" + (threadId || "main");
-  const readDraft = (key = draftKey()): Draft => {
-    const empty: Draft = { text: "", subjects: [] };
-    try {
-      const raw = localStorage.getItem(key);
-      if (!raw) return empty;
-      const value = JSON.parse(raw);
-      return typeof value?.text === "string" &&
-        Array.isArray(value.subjects) &&
-        value.subjects.every(
-          (s: Draft["subjects"][number]) =>
-            typeof s?.id === "string" && typeof s.kind === "string" && typeof s.label === "string",
-        )
-        ? value
-        : empty;
-    } catch {
-      return empty;
-    }
-  };
-  const submissionKey = (key: string) => key + ":submission:" + state.member?.id;
-  const writeDraft = (text: string, key = draftKey(), subjects?: Draft["subjects"]) => {
-    try {
-      const previous = readDraft(key);
-      // A late write from the bottom editor belongs to the topic it was bound to.
-      const attached = subjects ?? (key === draftKey() ? state.subjects : previous.subjects);
-      if (previous.text.trim() !== text.trim() || JSON.stringify(previous.subjects) !== JSON.stringify(attached))
-        localStorage.removeItem(submissionKey(key));
-      if (text || attached.length) localStorage.setItem(key, JSON.stringify({ text, subjects: attached }));
-      else localStorage.removeItem(key);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  const syncDockDraft = (key: string, text: string, kept: boolean) => {
-    const input = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
-    if (input?.dataset.draftFor !== key) return;
-    if (input.value !== text) input.value = text;
-    input.toggleAttribute("data-draft-kept", kept);
-  };
-  const draftAdapter = (threadId?: string) => {
-    const key = draftKey(threadId);
-    return {
-      read: async () => readDraft(key).text,
-      write: async (text: string) => {
-        const kept = writeDraft(text, key);
-        syncDockDraft(key, text, kept);
-        if (!kept) throw Error(globalThis.t.text("workbench.discussion.request-failed"));
-      },
-      sent: async () => {
-        /* sendMessage clears only the acknowledged draft. */
-      },
-    };
-  };
-  document.addEventListener("molis-work:draft-flush", () => {
-    const input = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
-    if (state.dockedRight && !state.bottomActive && input?.dataset.draftFor === draftKey()) {
-      input.toggleAttribute("data-draft-kept", writeDraft(input.value, input.dataset.draftFor));
-    }
-  });
-  const saveSubjects = () => {
-    const key = draftKey();
-    const input = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
-    const text = input?.dataset.draftFor === key ? input.value : readDraft(key).text;
-    const kept = writeDraft(text, key);
-    if (input?.dataset.draftFor === key) input.toggleAttribute("data-draft-kept", kept);
-  };
-  return { draftKey, submissionKey, readDraft, writeDraft, draftAdapter, syncDockDraft, saveSubjects };
-}
-export type Drafts = ReturnType<typeof createDrafts>;
 
 function highlightMessage(id: string): void {
   for (const node of document.querySelectorAll<HTMLElement>(
@@ -198,7 +133,9 @@ function forgetRoom(state: DiscussionState): void {
   state.locate = "";
   state.messages = [];
   state.sourceMessage = null;
-  state.quote = null;
+  // The draft still answers that message. Its words are read again if access returns.
+  if (state.quote) state.quote = { id: state.quote.id, sequence: state.quote.sequence };
+  state.checked.clear();
   for (const input of document.querySelectorAll<HTMLInputElement>(
     "[data-discussion-search], [data-discussion-dock-search]",
   )) {
@@ -207,16 +144,16 @@ function forgetRoom(state: DiscussionState): void {
   }
 }
 
-function resetStateForProject(state: DiscussionState, clearSubmissions: () => void): void {
+function resetStateForProject(state: DiscussionState): void {
   forgetRoom(state);
   state.booting = null;
   state.member = null;
   state.room = null;
   state.target = { kind: "main", threadId: "" };
   state.subjects = [];
+  state.quote = null;
   state.error = "";
   state.retryRefresh = null;
-  clearSubmissions();
 }
 
 function openRoomEventStream(roomId: string, scheduleRefresh: () => void): { close(): void } {
@@ -246,7 +183,7 @@ function openRoomEventStream(roomId: string, scheduleRefresh: () => void): { clo
   return src;
 }
 
-const accessEnded = (error: unknown) =>
+export const accessEnded = (error: unknown) =>
   [401, 403].includes((error as { status?: number } | null)?.status ?? 0);
 const pageReader = (path: string) => (before: number | null) =>
   imApi<ImMessagePage>(
@@ -324,6 +261,7 @@ async function fetchRoomMessages(
     if (replace || locate) reading.arrive(missing ? "" : locate);
     reading.count();
     view.paintAll();
+    view.checkAttached();
     if (locate && !missing) highlightMessage(locate);
   } catch (error) {
     if (current()) throw error;
@@ -332,10 +270,9 @@ async function fetchRoomMessages(
 
 async function bootRoom(
   state: DiscussionState,
-  readDraft: Drafts["readDraft"],
+  loadDraft: () => void,
   view: DiscussionView,
   ops: {
-    clearSubmissions: () => void;
     closeEvents: () => void;
     refreshRoom: () => Promise<void>;
     subscribe: () => void;
@@ -350,7 +287,7 @@ async function bootRoom(
   }
   if (state.projectId && state.projectId !== pid) {
     ops.closeEvents();
-    resetStateForProject(state, ops.clearSubmissions);
+    resetStateForProject(state);
     // Nothing of the project just left stays on screen while the next one opens.
     ops.left();
     view.paintAll();
@@ -358,7 +295,7 @@ async function bootRoom(
   if (state.projectId !== pid) {
     state.projectId = pid;
     // Typing starts before the room answers, so the saved words and objects are in place first.
-    state.subjects = readDraft().subjects;
+    loadDraft();
     view.paintDraft();
   }
   if (state.booted && state.room) return true;
@@ -400,10 +337,9 @@ async function bootRoom(
 
 export function createRoom(
   state: DiscussionState,
-  { draftKey, readDraft }: Drafts,
+  drafts: Drafts,
   view: DiscussionView,
   reading: Reading,
-  clearSubmissions: () => void,
 ) {
   const { setError, paintAll } = view;
   let events: { close(): void } | null = null,
@@ -536,8 +472,7 @@ export function createRoom(
     else await runCoalescedRefresh();
   };
   const ensureReady = () =>
-    bootRoom(state, readDraft, view, {
-      clearSubmissions,
+    bootRoom(state, drafts.load, view, {
       closeEvents,
       refreshRoom,
       subscribe,
@@ -561,8 +496,7 @@ export function createRoom(
     }
     const target = state.target;
     if (changed) {
-      state.subjects = readDraft().subjects;
-      state.quote = null;
+      drafts.load();
       state.messages = [];
       state.loaded = false;
       state.older = false;
@@ -580,11 +514,11 @@ export function createRoom(
     }
   };
   const reloadAfterSend = () => {
-    const key = draftKey(),
+    const key = conversationKey(state),
       loading = refreshMessages(),
       request = state.seq;
     void loading.catch((error) => {
-      if (key !== draftKey() || request !== state.seq) return;
+      if (key !== conversationKey(state) || request !== state.seq) return;
       if (accessEnded(error)) readFailed(error);
       else setError(globalThis.t.text("workbench.discussion.sent-refresh-failed"), reloadAfterSend);
     });
@@ -603,127 +537,3 @@ export function createRoom(
   };
 }
 export type Room = ReturnType<typeof createRoom>;
-
-type SendResult = { state: "sent" } | { state: "failed"; message: string };
-interface Submission {
-  signature: string;
-  id: string;
-  pending?: Promise<SendResult> | null;
-}
-
-export function createSender(
-  state: DiscussionState,
-  drafts: Drafts,
-  view: DiscussionView,
-  reading: Reading,
-  roomSession: Room,
-) {
-  const { draftKey, submissionKey, readDraft, writeDraft, syncDockDraft } = drafts;
-  const { setError, paintAll } = view;
-  const { ensureReady, reloadAfterSend, roomPath } = roomSession;
-  const submissions = new Map<string, Submission>();
-  const savedSubmission = (key: string): Pick<Submission, "signature" | "id"> | null => {
-    try {
-      return JSON.parse(localStorage.getItem(key) ?? "null");
-    } catch {
-      return null;
-    }
-  };
-  const sendMessage = async (messageText: string): Promise<SendResult> => {
-    const body = String(messageText || "").trim();
-    const target = state.target,
-      thread = target.threadId,
-      room = state.room?.id,
-      project = projectId();
-    const quote = state.quote,
-      subjects = state.subjects.slice();
-    if (!body && !state.subjects.length)
-      return { state: "failed", message: globalThis.t.text("workbench.discussion.write-placeholder") };
-    if (!(await ensureReady()) || !state.room)
-      return {
-        state: "failed",
-        message:
-          typeof state.error === "object"
-            ? errorText(state.error.cause)
-            : state.error || globalThis.t.text("workbench.discussion.request-failed"),
-      };
-    if (project !== projectId() || thread !== state.target.threadId || (room && room !== state.room.id))
-      return { state: "failed", message: globalThis.t.text("workbench.discussion.request-failed") };
-    const key = draftKey();
-    const payload = {
-      body,
-      ...(quote ? { quote_id: quote.id } : {}),
-      ...(subjects.length ? { subjects: subjects.map((s) => ({ kind: s.kind, id: s.id })) } : {}),
-    };
-    const signature = JSON.stringify(payload),
-      receiptKey = submissionKey(key);
-    let entry = submissions.get(receiptKey);
-    if (entry?.signature !== signature) {
-      const saved = savedSubmission(receiptKey);
-      const id =
-        saved?.signature === signature && typeof saved.id === "string" && saved.id ? saved.id : crypto.randomUUID();
-      entry = { signature, id };
-      submissions.set(receiptKey, entry);
-    }
-    if (entry.pending) return entry.pending;
-    const kept = writeDraft(messageText, key, subjects);
-    syncDockDraft(key, messageText, kept);
-    try {
-      localStorage.setItem(receiptKey, JSON.stringify({ signature, id: entry.id }));
-    } catch {
-      /* in-memory id still shared */
-    }
-    const staying = reading.staying();
-    entry.pending = (async (): Promise<SendResult> => {
-      try {
-        await imApi(roomPath() + "/messages", { ...payload, client_id: entry.id });
-      } catch (error) {
-        const message = errorText(error);
-        if (target === state.target && key === draftKey() && submissions.get(receiptKey) === entry)
-          setError({ cause: error });
-        return { state: "failed", message };
-      }
-      if (submissions.get(receiptKey) !== entry) return { state: "sent" };
-      submissions.delete(receiptKey);
-      const unsent = (items: DiscussionState["subjects"]) =>
-        items.filter((item) => !subjects.some((sent) => sent.kind === item.kind && sent.id === item.id));
-      const saved = savedSubmission(receiptKey);
-      if (saved?.id === entry.id) {
-        try {
-          localStorage.removeItem(receiptKey);
-        } catch {
-          /* confirmed send stays confirmed */
-        }
-      }
-      if (!saved || saved.id === entry.id) {
-        const draft = readDraft(key);
-        const text = draft.text === messageText ? "" : draft.text;
-        const keptNext = writeDraft(text, key, unsent(draft.subjects));
-        const dock = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
-        if (dock?.value === messageText) syncDockDraft(key, "", keptNext);
-      }
-      if (key === draftKey()) {
-        if (state.quote === quote) state.quote = null;
-        state.subjects = unsent(state.subjects);
-        if (target === state.target) {
-          setError("");
-          state.locate = "";
-          // Their message is in: take them to it, unless they have gone on reading somewhere else meanwhile.
-          if (staying()) {
-            reading.end();
-            state.stale ||= state.before !== null;
-            state.before = null;
-          }
-        }
-        paintAll();
-        if (!state.locate) reloadAfterSend();
-      }
-      return { state: "sent" };
-    })().finally(() => {
-      entry.pending = null;
-    });
-    return entry.pending;
-  };
-  return { sendMessage, clearSubmissions: () => submissions.clear() };
-}
-export type Sender = ReturnType<typeof createSender>;

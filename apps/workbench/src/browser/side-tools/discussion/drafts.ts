@@ -1,0 +1,267 @@
+import { imApi, projectId, type DiscussionState, type Quote } from "./room.js";
+import type { ImMessagePage } from "@molis-ai/molis-work-contracts/services/im";
+
+type Range = [start: number, end: number, direction: "forward" | "backward" | "none"];
+
+/** What the person is writing in one conversation. The quote is kept by identity and read again; its words are not stored. */
+export interface Draft {
+  text: string;
+  subjects: DiscussionState["subjects"];
+  quote: { id: string; sequence: number } | null;
+  range: Range | null;
+  /** The send these very contents were refused under. Any change drops it; sending them unchanged goes under it again. */
+  sent: string;
+}
+
+const EMPTY: Draft = { text: "", subjects: [], quote: null, range: null, sent: "" };
+
+function parse(raw: string | null): Draft {
+  try {
+    const value = JSON.parse(raw ?? "null") as Partial<Draft> | null;
+    if (typeof value?.text !== "string") return EMPTY;
+    const { quote, range } = value;
+    const subjects = Array.isArray(value.subjects)
+      ? value.subjects.filter(
+          (s) => typeof s?.id === "string" && typeof s.kind === "string" && typeof s.label === "string",
+        )
+      : [];
+    return {
+      text: value.text,
+      subjects,
+      quote: typeof quote?.id === "string" && Number.isFinite(quote.sequence) ? quote : null,
+      range: Array.isArray(range) && range.length === 3 ? range : null,
+      sent: typeof value.sent === "string" ? value.sent : "",
+    };
+  } catch {
+    return EMPTY;
+  }
+}
+
+/** Storage that refuses costs nothing in this window: what it did not take is held here and still wins over an older copy. */
+export function createStore() {
+  const held = new Map<string, string>();
+  return {
+    read(key: string): string | null {
+      const here = held.get(key);
+      if (here !== undefined) return here || null;
+      try {
+        return localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    /** Whether it will still be there after the window closes. */
+    write(key: string, value: string): boolean {
+      try {
+        if (value) localStorage.setItem(key, value);
+        else localStorage.removeItem(key);
+        held.delete(key);
+        return true;
+      } catch {
+        held.set(key, value);
+        return false;
+      }
+    },
+    onlyHere: (key: string) => Boolean(held.get(key)),
+  };
+}
+
+const dockField = () => document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
+const bottomField = () =>
+  document.querySelector<HTMLTextAreaElement>(
+    "[data-assistant-island][data-receiver=discussion] [data-assistant-composer] .mw-composer__input",
+  );
+
+/** Drafts are kept per account (`account-transition.ts` scopes the storage), project and conversation. */
+export function createDrafts(state: DiscussionState, changed: () => void) {
+  const store = createStore();
+  // A project has one room, so its draft is known while that room is still opening.
+  const draftKey = (threadId = state.target.threadId) =>
+    "molis.discussion.draft:" + (projectId() || "home") + ":" + (threadId || "main");
+  const readDraft = (key = draftKey()): Draft => parse(store.read(key));
+
+  /** The box the person writes this conversation in now. */
+  const fieldFor = (key: string) => {
+    if (state.bottomActive) return key === draftKey() ? bottomField() : null;
+    const dock = dockField();
+    return dock?.dataset.draftFor === key ? dock : null;
+  };
+  const showKept = (key: string) => {
+    const kept = !store.onlyHere(key),
+      dock = dockField();
+    if (dock?.dataset.draftFor === key) dock.toggleAttribute("data-draft-kept", kept);
+    if (state.bottomActive && key === draftKey()) bottomField()?.toggleAttribute("data-draft-kept", kept);
+  };
+  const save = (key: string, change: Partial<Draft>) => {
+    const before = readDraft(key),
+      next = { ...before, ...change };
+    const content = (draft: Draft) => JSON.stringify([draft.text, draft.quote?.id, draft.subjects.map((s) => [s.kind, s.id])]);
+    if (change.sent === undefined && content(before) !== content(next)) next.sent = "";
+    const was = store.onlyHere(key);
+    store.write(key, next.text || next.quote || next.subjects.length ? JSON.stringify(next) : "");
+    showKept(key);
+    if (was !== store.onlyHere(key)) changed();
+  };
+  const rangeOf = (key: string, text: string): Range | null => {
+    const field = fieldFor(key);
+    return field?.value === text ? [field.selectionStart, field.selectionEnd, field.selectionDirection] : null;
+  };
+  const writeText = (text: string, key = draftKey()) => save(key, { text, range: rangeOf(key, text) });
+
+  const show = (field: HTMLTextAreaElement, draft: Draft) => {
+    if (field.value !== draft.text) field.value = draft.text;
+    if (draft.range) field.setSelectionRange(...draft.range);
+    window.molisFit?.(field);
+  };
+  /** Puts the open conversation's draft into the box on the right. */
+  const showInDock = () => {
+    const dock = dockField(),
+      key = draftKey();
+    if (!dock || dock.dataset.draftFor === key) return;
+    dock.dataset.draftFor = key;
+    show(dock, readDraft(key));
+    showKept(key);
+  };
+  /** Takes up what was attached to the open conversation's draft. */
+  const load = () => {
+    const { subjects, quote } = readDraft();
+    state.subjects = subjects.slice();
+    state.quote = quote;
+  };
+  const saveAttached = () => {
+    const quote = state.quote && { id: state.quote.id, sequence: state.quote.sequence };
+    save(draftKey(), { subjects: state.subjects, quote });
+  };
+  /** The draft has gone out under its own receipt: the box is free for the next one, unless it already holds other words. */
+  const clear = (key: string, text: string) => {
+    const kept = readDraft(key).text;
+    save(key, kept.trim() === text.trim() ? EMPTY : { quote: null, subjects: [] });
+    if (key === draftKey()) load();
+    const dock = dockField();
+    if (dock?.dataset.draftFor === key && dock.value === text) show(dock, EMPTY);
+  };
+  /** Gives a refused message back to be changed or sent again. False when the person has begun another one. */
+  const giveBack = (key: string, draft: Draft): boolean => {
+    const now = readDraft(key),
+      field = fieldFor(key);
+    if (now.text.trim() || now.quote || now.subjects.length || field?.value.trim()) return false;
+    save(key, draft);
+    if (key === draftKey()) load();
+    const dock = dockField();
+    if (dock?.dataset.draftFor === key) show(dock, draft);
+    if (field && field !== dock) {
+      show(field, draft);
+      // The bottom composer learns of words it did not see typed the way it learns of typing.
+      field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    }
+    return true;
+  };
+
+  const draftAdapter = (threadId?: string) => {
+    const key = draftKey(threadId);
+    return {
+      read: async () => {
+        queueMicrotask(() => showKept(key));
+        return readDraft(key).text;
+      },
+      // Storage that refuses is said beside the messages, the same in both places, with a way to copy the words.
+      write: async (text: string) => {
+        writeText(text, key);
+        const dock = dockField();
+        if (dock?.dataset.draftFor === key && dock.value !== text) show(dock, { ...EMPTY, text });
+      },
+      sent: async () => {
+        /* Sending clears the draft itself. */
+      },
+    };
+  };
+
+  const keepCaret = () => {
+    const key = draftKey(),
+      draft = readDraft(key),
+      range = draft.text ? rangeOf(key, draft.text) : null;
+    if (range && JSON.stringify(range) !== JSON.stringify(draft.range)) save(key, { range });
+  };
+  document.addEventListener("selectionchange", () => {
+    if (document.activeElement === fieldFor(draftKey())) keepCaret();
+  });
+  document.addEventListener(
+    "molis-work:composer-draft-restored",
+    (event) => {
+      const { text, range } = readDraft(),
+        field = state.bottomActive ? bottomField() : null;
+      if (range && field && event.target === field && field.value === text) field.setSelectionRange(...range);
+    },
+    true,
+  );
+  document.addEventListener("molis-work:draft-flush", () => {
+    const dock = dockField();
+    if (state.dockedRight && !state.bottomActive && dock?.dataset.draftFor === draftKey()) writeText(dock.value);
+  });
+
+  return {
+    store,
+    draftKey,
+    readDraft,
+    writeText,
+    draftAdapter,
+    showInDock,
+    load,
+    saveAttached,
+    clear,
+    giveBack,
+    /** The open conversation's words will not outlive this window. */
+    onlyHere: () => store.onlyHere(draftKey()),
+    saveAgain: () => {
+      save(draftKey(), {});
+      changed();
+    },
+    text: () => fieldFor(draftKey())?.value || readDraft().text,
+  };
+}
+export type Drafts = ReturnType<typeof createDrafts>;
+
+type Search = (query: string) => Promise<{ items: { kind: string; id: string; label: string }[] } | undefined>;
+
+/**
+ * What a restored draft refers to is read again with today's access before any of it is shown: the quoted message by its place
+ * in the conversation, an object through the same search it was picked from.
+ */
+export function createAttachedCheck(state: DiscussionState, roomPath: () => string, search: Search, paint: () => void) {
+  const asking = new Set<unknown>();
+  const once = async (what: object, run: () => Promise<void>) => {
+    if (asking.has(what)) return;
+    asking.add(what);
+    try {
+      await run();
+      paint();
+    } catch {
+      /* Still said to be unread, and asked again with the next refresh. */
+    } finally {
+      asking.delete(what);
+    }
+  };
+  const readQuote = async (quote: Quote) => {
+    const found =
+      state.messages.find((message) => message.id === quote.id) ??
+      (
+        await imApi<ImMessagePage>(roomPath() + "/messages?limit=1&before=" + (quote.sequence + 1))
+      ).messages.find((message) => message.id === quote.id);
+    if (state.quote !== quote) return;
+    state.quote = found
+      ? { ...quote, state: "read", author: found.author?.display_name || "", body: found.body || "" }
+      : { ...quote, state: "gone" };
+  };
+  return () => {
+    const { quote } = state;
+    if (quote && !quote.state) void once(quote, () => readQuote(quote));
+    for (const subject of state.subjects) {
+      const key = subject.kind + ":" + subject.id;
+      if (!state.checked.get(key))
+        void once(subject, async () => {
+          const answer = await search(subject.label);
+          if (answer) state.checked.set(key, answer.items.find((s) => s.kind + ":" + s.id === key)?.label ?? "");
+        });
+    }
+  };
+}

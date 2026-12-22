@@ -1,16 +1,15 @@
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ImThread } from "@molis-ai/molis-work-contracts/services/im";
 import { createReading, type Reading } from "./reading.js";
+import { createDrafts, type Drafts } from "./drafts.js";
+import { createOutgoing, createSender, type Sender } from "./outgoing.js";
 import {
-  createDrafts,
   createRoom,
-  createSender,
   createState,
   imApi,
   projectId,
   type DiscussionState,
-  type Drafts,
   type Room,
-  type Sender,
 } from "./room.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 import {
@@ -27,7 +26,7 @@ declare global {
 
 function bindDockComposer(
   state: DiscussionState,
-  { draftKey, writeDraft }: Drafts,
+  { draftKey, writeText }: Drafts,
   setError: DiscussionView["setError"],
   sendMessage: Sender["sendMessage"],
 ): void {
@@ -35,15 +34,13 @@ function bindDockComposer(
   const dockInput = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
   if (!dockForm || !dockInput || dockForm.dataset.bound) return;
   dockForm.dataset.bound = "1";
-  let lastCompositionEnd = 0;
-  dockInput.addEventListener("compositionend", () => {
-    lastCompositionEnd = Date.now();
-  });
-  dockInput.addEventListener("input", () => {
-    dockInput.toggleAttribute("data-draft-kept", writeDraft(dockInput.value));
-  });
+  // The same rule as the bottom's box: the Enter that picks a word in an input method sends nothing.
+  const ime = createImeGuard();
+  ime.bind(dockInput);
+  let taking = false;
+  dockInput.addEventListener("input", () => writeText(dockInput.value));
   dockInput.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.keyCode === 229 || Date.now() - lastCompositionEnd < 500) return;
+    if (ime.isActive(event)) return;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       dockForm.requestSubmit();
@@ -54,10 +51,17 @@ function bindDockComposer(
     const text = dockInput.value,
       target = state.target,
       key = draftKey();
-    if (!text.trim() && !state.subjects.length) return;
-    const out = await sendMessage(text);
-    if (out.state === "failed" && !state.error && state.target === target && draftKey() === key)
-      setError(globalThis.t.text("workbench.discussion.request-failed"));
+    // Pressed again before the room has opened: still the same message.
+    if (taking || (!text.trim() && !state.subjects.length)) return;
+    taking = true;
+    let taken = false;
+    const out = await sendMessage(text, () => {
+      taken = true;
+      taking = false;
+    });
+    if (taken) return;
+    taking = false;
+    if (out.state === "failed" && !state.error && state.target === target && draftKey() === key) setError(out.message);
   });
 }
 
@@ -105,6 +109,7 @@ function createBindings(
       btn.dataset.bound = "1";
       btn.addEventListener("click", () => {
         state.quote = null;
+        drafts.saveAttached();
         paintAll();
       });
     }
@@ -186,13 +191,13 @@ function createBindings(
       });
     }
     bindDockComposer(state, drafts, setError, sendMessage);
-    bindObjectDialog(state, drafts.saveSubjects, view, ensureReady);
+    bindObjectDialog(state, drafts.saveAttached, view, ensureReady);
   };
 }
 
 function createDiscussion(discussionObjects?: DiscussionObjects) {
   const state = createState();
-  const drafts = createDrafts(state);
+  const drafts = createDrafts(state, () => view.paintNotices());
   const reading = createReading(state, {
     changed: () => {
       view.paintTopics();
@@ -207,12 +212,14 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     {
       reread: () => room.reread(),
       selectTarget: (id) => room.selectTarget(id),
+      roomPath: () => room.roomPath(),
+      settle: () => sender.settle,
     },
     reading,
     discussionObjects,
   );
-  const room = createRoom(state, drafts, view, reading, () => sender.clearSubmissions());
-  const sender = createSender(state, drafts, view, reading, room);
+  const room = createRoom(state, drafts, view, reading);
+  const sender = createSender(state, drafts, createOutgoing(state), view, reading, room);
   const bindDom = createBindings(state, drafts, view, room, reading, sender);
   const { draftKey, draftAdapter } = drafts;
   const { ensureReady, selectTarget, refreshMessages, closeEvents } = room;

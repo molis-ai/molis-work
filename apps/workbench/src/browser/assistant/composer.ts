@@ -152,12 +152,15 @@ export function createComposer(options: Options) {
       return { state: "failed", message: error.message, recovery: stepOf(error) ?? undefined, feedback: error.feedback, unreadable: (error.body?.details?.unreadable || []).flatMap(one => positions.has(one.material_id) ? [{ index: positions.get(one.material_id)!, reason: one.reason }] : []) };
     });
   };
-  const sendNow = async (sent: ComposerSubmission): Promise<ComposerOutcome> => {
+  const sendNow = async (sent: ComposerSubmission, _signal?: AbortSignal, acknowledge?: () => void): Promise<ComposerOutcome> => {
     if (display.discussionMode) {
+      // The discussion takes the message over at once and says what becomes of it, so the box is free for the next one.
+      let held = true;
+      const release = () => { if (held) { held = false; editorState.sending -= 1; setTimeout(syncComposer, 0); } };
       editorState.sending += 1;
-      try { return await globalThis.molisWorkDiscussion!.send(sent.text); }
+      try { return await globalThis.molisWorkDiscussion!.send(sent.text, () => { acknowledge?.(); release(); }); }
       catch (error) { const coded = error as { text_key?: string; text_args?: Record<string, string | number> } | null; return { state: "failed", message: coded?.text_key ? readText(coded.text_key, coded.text_args) : readText("workbench.discussion.request-failed") }; }
-      finally { editorState.sending -= 1; setTimeout(syncComposer, 0); }
+      finally { release(); }
     }
     const id = session.curId, projectOnce = editorState.itemScopeDismissed && session.currentWorkItem, mine = { text: sent.text, mount: mountedFor }, before = id ? drafts.draftFor(id).prepare!(sent.text) : undefined;
     editorState.sending += 1; if (id) drafts.going.set(id, mine);

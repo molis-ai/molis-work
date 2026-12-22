@@ -257,13 +257,21 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       before = row && rows[rows.indexOf(row) - 1];
     return Boolean(before && before.getBoundingClientRect().top >= stream.getBoundingClientRect().bottom);
   };
+  /** A search hit can lie past messages the person has not reached: the first of them is above the view. */
+  const unreadAbove = (stream: HTMLElement) => {
+    const first = atLatest() && owner(stream)?.state === "detached" ? unread()[0] : undefined,
+      row = first && rowOf(stream, first.id);
+    return Boolean(row && row.getBoundingClientRect().bottom <= stream.getBoundingClientRect().top);
+  };
   function paintLatest() {
     const stream = shown,
       button = stream && streams.get(stream);
     if (!stream || !button) return;
+    const above = unreadAbove(stream);
     button.hidden =
-      !state.messages.length || (atLatest() && (owner(stream)?.state !== "detached" || toBottom(stream) <= 1));
-    const text = unreadBelow(stream)
+      !state.messages.length ||
+      (!above && atLatest() && (owner(stream)?.state !== "detached" || toBottom(stream) <= 1));
+    const text = above || unreadBelow(stream)
       ? globalThis.t.text("workbench.discussion.unread-count", { count: unread().length })
       : globalThis.t.text("workbench.discussion.back-latest");
     if (button.textContent !== text) button.textContent = text;
@@ -420,8 +428,15 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
   };
   // A card, an image or a translation changes a row's height after it was drawn. The browser's own anchoring is off here
   // (this module owns every shift, see `micro-rules.ts`), so the line being read is put back before the frame is shown.
-  const measured = new WeakSet<HTMLElement>();
+  const measured = new WeakSet<HTMLElement>(),
+    widths = new WeakMap<Element, number>();
   const sizes = new ResizeObserver((entries) => {
+    // A row that changed width was laid out again, by a dragged edge say. Nobody opened anything in it.
+    const opened = new Set<Element>();
+    for (const { target, contentRect } of entries) {
+      if (widths.get(target) === contentRect.width) opened.add(target);
+      widths.set(target, contentRect.width);
+    }
     if (!shown || key !== conversationKey(state)) return;
     const view = shown.getBoundingClientRect(),
       row = document.activeElement?.closest<HTMLElement>("[data-message]"),
@@ -429,13 +444,13 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       focused = box && box.bottom > view.top && box.top < view.bottom;
     if (owner(shown)?.state === "following") {
       // Opening a card at the end is reading that card, not waiting for what comes after it.
-      if (focused && entries.some((entry) => entry.target === row)) {
+      if (focused && opened.has(row!)) {
         owner(shown)?.release();
         here = measure(shown);
       } else if (document.visibilityState !== "hidden") owner(shown)?.pin();
     }
     // While a row in view has the focus, the card that grows keeps that row in place itself (`project-position.ts`).
-    else if (here && !focused) put(shown, here);
+    else if (here && (!focused || !opened.size)) put(shown, here);
     paintLatest();
   });
   const watch = (stream: HTMLElement | null, latest: HTMLElement | null) => {
@@ -451,7 +466,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       if (state.before !== null) {
         end();
         actions.openLatest();
-      } else if (unreadApart(stream)) {
+      } else if (unreadAbove(stream) || unreadApart(stream)) {
         remark(true);
         drawDivider(stream);
         landUnread(stream);

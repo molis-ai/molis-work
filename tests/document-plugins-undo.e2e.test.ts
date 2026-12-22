@@ -41,8 +41,12 @@ test("a removed slide, a removed question, a removed column or row and a merged 
     const { presentation } = await web.post<{ presentation: PptRecord }>(decks, { title: "Review" });
     await web.post(`${decks}/${presentation.id}`, { slides: ["One", "Two", "Three"].map(title => ({ title, bullets: [title + " a", title + " b"], notes: title + " notes" })) });
     const { presentation: other } = await web.post<{ presentation: PptRecord }>(decks, { title: "Other" });
-    const slides = async () => (await web.get<{ presentation: PptRecord }>(`${decks}/${presentation.id}`)).presentation.slides.map(({ id, title, bullets, notes }) => ({ id, title, bullets, notes }));
+    const slides = async () => (await web.get<{ presentation: PptRecord }>(`${decks}/${presentation.id}`)).presentation.slides.map(({ id, title, bullets, notes, image }) => ({ id, title, bullets, notes, image }));
+    // The picture goes with the slide and has to come back with it.
+    await web.post(`${decks}/${presentation.id}/images`, { slide_id: (await slides())[1]!.id, alt: "Moon",
+      data_base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" });
     const all = await slides();
+    assert.equal(all[1]!.image?.alt, "Moon");
     const { click, waitFor, evaluate } = await pluginFrameBrowser(t, browser, PPT_PLUGIN_ID);
     await open(PPT_PLUGIN_ID);
     await click(`[data-ppt-id="${presentation.id}"]`);

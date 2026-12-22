@@ -744,8 +744,8 @@ test("the program copies of an installation killed midway go with the next insta
   await withTemporaryDirectory(async directory => {
     const sourceDirectory = await fixtureSource(directory, "1.0.0"), homeDirectory = join(directory, "home"), releases = join(homeDirectory, "releases");
     const options = { sourceDirectory, homeDirectory };
-    const child = `import { installMolisWorkHome } from ${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-app-local-host"))};
-      await installMolisWorkHome({ ...${JSON.stringify(options)}, beforeStep(step) { if (step === "before_activate_release") process.kill(process.pid, "SIGKILL"); }});`;
+    const child = `import { hostInstaller } from ${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-app-local-host"))};
+      await hostInstaller.installHome({ ...${JSON.stringify(options)}, beforeStep(step) { if (step === "before_activate_release") process.kill(process.pid, "SIGKILL"); }});`;
     await assert.rejects(execFileAsync(process.execPath, ["--input-type=module", "-e", child]), { signal: "SIGKILL" });
     const [staged] = await readdir(releases);
     assert.match(staged!, /^\.staging-molis-work-1\.0\.0-[0-9a-f-]{36}$/u);
@@ -758,11 +758,11 @@ test("the program copies of an installation killed midway go with the next insta
     for (const name of foreign) await mkdir(join(releases, name));
     await symlink(outside, join(releases, `.staging-molis-work-2.0.0-${id}`));
 
-    const installed = await installMolisWorkHome(options);
+    const installed = await hostInstaller.installHome(options);
     assert.deepEqual(installed.removed_paths.sort(), [join(releases, staged!), join(releases, `molis-work-0.9.0.backup-${id}`)].sort());
     assert.deepEqual((await readdir(releases)).sort(), [...foreign, `.staging-molis-work-2.0.0-${id}`, "molis-work-1.0.0"].sort());
     assert.equal(await readFile(join(outside, "kept.txt"), "utf8"), "not ours", "nothing is deleted through a link");
-    assert.deepEqual((await installMolisWorkHome(options)).removed_paths, []);
+    assert.deepEqual((await hostInstaller.installHome(options)).removed_paths, []);
   });
 });
 

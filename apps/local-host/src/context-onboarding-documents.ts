@@ -3,7 +3,7 @@ import { SECRET_TOKEN_PATTERNS } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { selectedMailbox } from "./connectors/oauth.js";
+import { selectedMailbox } from "./onboarding-sign-in.js";
 import { readsWholeByKind, readWholeMaterial } from "@molis-ai/molis-work-service-materials";
 import { includedContextFiles, sessionKeyOf } from "./context-onboarding-sources.js";
 import {

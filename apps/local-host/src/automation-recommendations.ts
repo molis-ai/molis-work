@@ -14,7 +14,7 @@ import {
   changeOfferRecord, offersQuiet, readOfferRecord, setOffersQuiet,
   type AutomationRecommender, type AutomationScanPorts, type OfferedItem,
 } from "./automation-recommender/index.js";
-import { listConnectorSettingsCards } from "./connectors/directory.js";
+import { listConnectorSettingsCards } from "@molis-ai/molis-work-service-connectors";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import { bindLocalWebAction } from "./local-web-actions.js";
 import type { OnboardingTaker } from "./onboarding.js";

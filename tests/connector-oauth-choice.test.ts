@@ -7,9 +7,8 @@ import test from "node:test";
 import { createCatalogProvider, catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { startService } from "./fixtures/integration-plugins.js";
-import { readConnectorAccount } from "../apps/local-host/dist/connectors/actions.js";
-import { cliConnectionApi, connectCli } from "../apps/local-host/dist/connectors/cli.js";
-import { listConnectorSettingsCards } from "../apps/local-host/dist/connectors/directory.js";
+import { cliConnectionApi, readConnectorAccount } from "@molis-ai/molis-work-service-connectors/testing";
+import { connectCli, listConnectorSettingsCards } from "@molis-ai/molis-work-service-connectors";
 import { renderConnectorsSettings } from "../apps/workbench/dist/settings-connectors.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -83,7 +82,7 @@ else if (args[0] === "api" && args[1] === "GET") {
   assert.equal(synced.ok, false);
   if (!synced.ok) assert.equal(synced.failure, "configuration");
   const { homeIntegrationRegistry } = await import("@molis-ai/molis-work-app-local-host");
-  const { withAccount, resolveApiConnection } = await import("../apps/local-host/dist/connectors/access.js");
+  const { withAccount, resolveApiConnection } = await import("@molis-ai/molis-work-service-connectors");
   const providerRead = (await homeIntegrationRegistry(directory)).accountRead("documents", "feishu-documents");
   const access = await resolveApiConnection(directory, connection.connection_id, connectorControl(), "feishu");
   const document = await withAccount(directory, providerRead.service.declaration, { kind: "document_import", access },

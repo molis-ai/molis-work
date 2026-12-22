@@ -189,7 +189,12 @@ function checkNoRootSource(repositoryRoot) {
   return fs.existsSync(path.join(repositoryRoot, "src")) ? ["root src/ is retired; put code in a workspace package"] : [];
 }
 
-const HOST_INTEGRATION_FREE_DIRECTORIES = ["apps/local-host/src", "apps/workbench/src"];
+/** The Host and the packages split out of it (62-4B-2): what holds for its files holds for theirs (user decision 2026-12-22). */
+const HOST_SOURCE_DIRECTORIES = [
+  "apps/local-host/src", "packages/host-base/src", "horizontal/browser/src", "horizontal/computer/src", "horizontal/materials/src",
+  "horizontal/installer/src", "horizontal/connectors/src",
+];
+const HOST_INTEGRATION_FREE_DIRECTORIES = [...HOST_SOURCE_DIRECTORIES, "apps/workbench/src"];
 const INTEGRATION_PACKAGE_PREFIX = "@molis-ai/molis-work-integration-";
 
 export function checkMigratedIntegrationOwnership(repositoryRoot) {
@@ -419,7 +424,7 @@ export function checkPackageBoundaries(repositoryRoot) {
     ...dependencyGraph.errors,
     ...actionContractCycleProblems(repositoryRoot),
     // The package whose parts are still to become packages of their own (62-4B-2).
-    ...sourceImportCycleProblems(repositoryRoot, "apps/local-host/src"),
+    ...HOST_SOURCE_DIRECTORIES.flatMap(directory => sourceImportCycleProblems(repositoryRoot, directory)),
     ...checkLayerExceptionsInUse(sourceImports.edges, dependencyGraph.edges),
     ...rootSource.map((message) => `[root-source] ${message}`),
     ...migratedIntegrationOwnership.errors.map((message) => `[integration-owner] ${message}`),

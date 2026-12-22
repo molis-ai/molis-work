@@ -13,7 +13,7 @@ import { homeIntegrationRegistry, effectivePluginManifests, installedPluginDecla
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
-import { uninstallConnectionServices } from "../apps/local-host/dist/connectors/oauth.js";
+import { uninstallConnectionServices } from "@molis-ai/molis-work-service-connectors";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";

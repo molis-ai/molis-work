@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
-import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { runActionTool } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
-import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
 import { feedbackFor } from "../horizontal/agent-host/dist/gateway-prompts.js";
 import { agentPrompt, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";

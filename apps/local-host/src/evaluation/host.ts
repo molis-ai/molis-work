@@ -30,7 +30,7 @@ import { resolveConfiguredHome } from "../product-home.js";
 import { PRODUCT_VERSION } from "../product-version.js";
 import { WORK_RECORDS_PRIORITY, projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import type { HostPersonEntry } from "../project-host-ports.js";
-import { homeBinding } from "../home-tables.js";
+import { homeBinding } from "@molis-ai/molis-work-host-base";
 import type { RoomModel } from "./room.js";
 
 export const evaluationHostErrors = defineErrorCodes("evaluation_host", {

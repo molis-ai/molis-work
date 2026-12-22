@@ -13,7 +13,7 @@ import type { PluginPlatformHome } from "./home-side.js";
 import { pluginPackageText } from "./ui-text-provider.js";
 import { installedLocalePacks } from "./installed-code-definition.js";
 import { bindAgentDisplayWords } from "./agent-definitions/display-words.js";
-import { dropHomeTable, existingHomeTable, homeSlot, homeTable } from "./home-tables.js";
+import { dropHomeTable, existingHomeTable, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 
 /** An installId identifies one plugin UUID. Even content declaring nothing can become the newest one still running. */
 type Hold = { pendingGeneration?: string };

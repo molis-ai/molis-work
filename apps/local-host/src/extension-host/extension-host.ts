@@ -10,11 +10,10 @@ import { resolve } from "node:path";
 import { MessageChannel, Worker, type MessagePort } from "node:worker_threads";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { dropHomeTable, existingHomeTable, homeSlot, homeTable, hostLog } from "@molis-ai/molis-work-host-base";
 import { platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { catalogWorkspaceRoots } from "../catalog-lookup.js";
-import { dropHomeTable, existingHomeTable, homeSlot, homeTable } from "../home-tables.js";
 import {
   EXTENSION_HOST_SILENCE_MS, hostUiTextBridge, PluginChannel, pluginStopped, restoredPlatformRefusal,
   type ExtensionHostPlugin,

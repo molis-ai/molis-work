@@ -10,7 +10,7 @@ import type {
   ContextualCandidate, ContextualDraft, ContextualJudgeRequest, ContextualJudgeResponse, SurfaceFocus, SurfaceLanding,
 } from "@molis-ai/molis-work-contracts/services/contextual";
 import { searchActions, type SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
-import { activeLocale, readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
+import { activeLocale, homeSlot, homeTable, readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { contextualCandidates, judgmentFraming, PLACE, UNSURE_KEY, UNSURE_OPTION, type JudgmentWording } from "./ranking.js";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
@@ -24,7 +24,6 @@ import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system
 import { directEligible } from "../assistant/assistant-round-actions.js";
 import { draftIntake, draftPorts, draftSeveral, type DraftInput, type DraftMaterial, type DraftPorts, type DraftTarget } from "../drafting/draft-service.js";
 import { typeSafeSource } from "../configured-models.js";
-import { homeSlot, homeTable } from "../home-tables.js";
 import { hostTextGeneration } from "../host-complete-text.js";
 import { hostJudgment } from "../model-draft.js";
 import { modelRoundLocale } from "../product-home.js";

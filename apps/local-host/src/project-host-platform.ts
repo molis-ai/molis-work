@@ -25,8 +25,8 @@ import type { AutomationRecommender } from "./automation-recommender/index.js";
 import { hostBlueprints } from "./blueprint-http.js";
 import { commandTierProvider } from "./board-permission.js";
 import { computerHolderFor } from "./computer/computer-http.js";
-import { connectorAccountActionProvider } from "./connectors/actions.js";
-import type { ConnectorMcpDirectory, ProjectMcpManagementPort } from "./connectors/outbound-mcp.js";
+import { type ConnectorMcpDirectory, type ProjectMcpManagementPort } from "@molis-ai/molis-work-service-connectors";
+import { connectionsActionProvider } from "./connector-actions.js";
 import { contextOnboardingProvider } from "./context-onboarding-service.js";
 import { stateMachineRegistryProvider } from "./effective-plugin-manifests.js";
 import { hostOverviewSource } from "./home-overview.js";
@@ -192,7 +192,7 @@ export function buildHostPlatformProviders(parts: {
       skillCatalogProviderFor(home, plugins, options.systemSkillsDirectory, options.completeText),
       pluginConsentProvider(new HomeConsentLedger(home), home),
       pluginInstallProviderFor(home, plugins, options.completeText, options.systemSkillsDirectory, localHost.permissions!.service),
-      withConnectorsKitReport(connectorAccountActionProvider(home, (...args) => connectorMcp()!.remember(...args), projectMcp,
+      withConnectorsKitReport(connectionsActionProvider(home, (...args) => connectorMcp()!.remember(...args), projectMcp,
         caller => localHost.inspectActions(caller, host.projects().find(project => project.project_id === caller.project_id)),
         caller => caller.project_id ? localHost.actionClient(host.projects().find(project => project.project_id === caller.project_id)!) : localHost.homeActionClient(), {
           manifest: (installId, pluginId, projectId) => installedPluginManifestFor(installId, pluginId, localHost.shelf,

@@ -9,7 +9,12 @@ import { join } from "node:path";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, bindActionClient, presentActionResult, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionCardView, draftActionCard, runActionCard, type ActionCard, type ActionCardPorts } from "@molis-ai/molis-work-plugin-sdk";
-import { assistantCardHtml, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { assistantCardHtml } from "@molis-ai/molis-work-app-local-host";
+import {
+  connectorMcpResourceCapabilityId, createConnectorMcpDirectory, createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability,
+  withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
+import { mcpInputContract, mcpModelToolDescription, mcpToolDescription } from "@molis-ai/molis-work-service-connectors/testing";
 import { readText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { pluginInteraction } from "../apps/local-host/dist/plugin-agent-service.js";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
@@ -18,7 +23,6 @@ import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/m
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { MolisWorkLocalHost } from "../apps/local-host/dist/project-host.js";
 import type { MolisWorkProjectRuntime } from "../apps/local-host/dist/project-host-options.js";
-import { connectorMcpResourceCapabilityId, createConnectorMcpDirectory, createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability, mcpInputContract, mcpModelToolDescription, mcpToolDescription } from "../apps/local-host/dist/connectors/outbound-mcp.js";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mcpToolTarget } from "../horizontal/agent-host/dist/review-decisions.js";

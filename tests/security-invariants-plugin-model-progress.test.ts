@@ -11,7 +11,7 @@ import { switchServicesTo } from "./fixtures/runtime-grants.js";
 import m_plugin_model_metadata_assert from "node:assert/strict";
 import m_plugin_model_metadata_test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";

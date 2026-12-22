@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { assistantServiceFor, ensureSystemAgentService, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { connectorMcpResourceCapabilityId, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { evaluationActions, EVALUATION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { localizeCallRecords, resolveActionLibraryWords } from "../apps/local-host/dist/action-words.js";
 import { assistantPanelActions } from "../apps/local-host/dist/assistant/assistant-http.js";
-import { connectorMcpResourceCapabilityId } from "../apps/local-host/dist/connectors/outbound-mcp.js";
 import { SYSTEM_LIBRARY_WORDS } from "../apps/local-host/dist/system-action-words.js";
 import { callerPlugin, startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome, testProjectReference } from "./fixtures/test-home.js";

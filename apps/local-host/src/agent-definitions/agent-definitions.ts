@@ -6,14 +6,13 @@ import { PROMPT_BASELINE, PromptRegister } from "@molis-ai/molis-work-service-pr
 import { AgentDeclarations, notRunning, SkillCaseStore, SkillSettingsStore } from "./skill-settings.js";
 import type { AgentManifest, AgentSkillDeclaration, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { OwnedPrompt, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { hostLog, readWorkbenchText, activeLocale } from "@molis-ai/molis-work-host-base";
+import { activeLocale, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { cloneAgentRegistration, promptWords, agentDisplayModel } from "./display-words.js";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import type {
   AgentDefinitionRegistration, AgentDefinitionSource, AgentRoleRegistration, AgentRoleView, AgentDefinitionsDiagnostics,
   AgentSkillRegistration, AgentSkillView,
 } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable } from "../home-tables.js";
 
 /** The Home SQLite handle, as the storage package opens it (the App boundary does not import `node:sqlite`). */
 type DatabaseSync = ReturnType<typeof openHomeBlockDatabase>;

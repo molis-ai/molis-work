@@ -266,6 +266,21 @@ test("PA-24 (§4.3): a round continued after a switched one resolves the model t
   assert.equal((await reopened.readSession(f.session)).runs.length, rounds, "and no round was started");
 });
 
+test("a round tells a marked OpenAI-compatible model that thinking is off, and does not tell the model it switches to", { timeout: 30_000 }, async t => {
+  const answered = Promise.withResolvers<void>();
+  const chat = { protocol: "openai-compatible", endpoint: "https://1.1.1.3/v1/chat/completions" };
+  const f = await fixture(t, { small: model("small", { ...chat, thinking_off: true }), plain: model("plain", chat) }, async (_body, nth) => {
+    if (nth === 1) { await answered.promise; return openaiSse("", { name: "read", input: { path: "notes.md" } }); }
+    return openaiSse("CHANGELOG.md");
+  });
+  const handle = await f.start();
+  for (let i = 0; i < 200 && f.requests.length < 1; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  await f.adapter.control(handle.ref, { kind: "switch-model", provider_id: "p", model_id: "plain" });
+  answered.resolve();
+  assert.equal((await f.settle(handle.ref)).phase, "completed");
+  assert.deepEqual(f.requests.map(request => [request.body.model, request.body.thinking]), [["small", { type: "disabled" }], ["plain", undefined]]);
+});
+
 test("PA-24 / D-53: an OpenAI-compatible round with thinking degrades cleanly to reasoning_effort and switches mid-turn to OpenAI-compatible or Anthropic models", { timeout: 30_000 }, async t => {
   const answered = Promise.withResolvers<void>();
   const models: Record<string, PrologueModelConfiguration> = {

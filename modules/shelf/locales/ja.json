@@ -104,6 +104,8 @@
     "shelf.subject.unavailable": "抽出サービスを利用できないため、テキストを読み取れません。",
     "shelf.subject.no-text": "ファイルに抽出できる文字がないため、テキストを読み取れません。",
     "shelf.subject.locked-pdf": "PDF が暗号化されているため、テキストを読み取れません。",
+    "shelf.subject.locked-office": "テキストを読み取れません：ファイルにパスワードまたは保護が設定されています。",
+    "shelf.subject.office-too-old": "テキストを読み取れません：Office 97 より前の形式のファイルです。",
     "shelf.subject.extraction-failed": "コピーの解析に失敗したため、テキストを読み取れません。",
     "shelf.edit.json-buffer-limit": "編集を保存するには、本文を含む JSON がローカルのリクエストバッファー（{bytes} バイト）に収まる必要があります。",
     "shelf.preview.empty-file": "このファイルは空です。",

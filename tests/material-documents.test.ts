@@ -123,8 +123,9 @@ test("decoded archive text also obeys the aggregate output bound without returni
   await assert.rejects(readMaterialDocuments([{ file_name: "expanded.zip", bytes }]), { code: "material.extraction_failed", text_key: "workbench.material.error.text-size" });
 });
 
-test("contextFileSkip allows OOXML .xlsx and .pptx files while marking legacy .xls unreadable", () => {
+test("contextFileSkip takes Office files old and new, and marks the ones without a reader unreadable", () => {
   assert.equal(contextFileSkip("report.xlsx"), null);
   assert.equal(contextFileSkip("slides.pptx"), null);
-  assert.equal(contextFileSkip("legacy.xls"), "unreadable");
+  assert.equal(contextFileSkip("budget.xls"), null);
+  assert.equal(contextFileSkip("budget.numbers"), "unreadable");
 });

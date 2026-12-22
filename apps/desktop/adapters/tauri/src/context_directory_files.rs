@@ -922,7 +922,7 @@ mod tests {
             "demo.mp4",
             "bundle.zip",
             "app.wasm",
-            "old.xls",
+            "budget.numbers",
             "credentials.json",
             "service-account-prod.json",
             "service_account.json",

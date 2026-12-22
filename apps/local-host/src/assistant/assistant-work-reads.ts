@@ -650,7 +650,7 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     const mayAsk = sdk_subtasks && "children" in sdk_subtasks && sdk_subtasks.children.some(child =>
       !child.queued && (child.state === "running" || child.state === "reconcile-required"));
     if (latest?.phase === "completed" && (mayAsk || state === "waiting-input" || delegated.some(child => child.state === "waiting-input" || child.state === "needs-check"))) {
-      const questions = await link.delegations.questions(work, latest.started_at);
+      const questions = await link.delegations.questions(work);
       if (questions.length) latest.awaiting_input = [...latest.awaiting_input, ...questions];
     }
     if (sdk_subtasks && "children" in sdk_subtasks) {

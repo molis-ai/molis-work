@@ -5,7 +5,7 @@ import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materi
 import { inflateRawSync } from "node:zlib";
 import { unzipSync, zipSync } from "fflate";
 import mammoth from "mammoth";
-import type { MaterialDocument, MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
+import type { MaterialDocument, MaterialBytes } from "@molis-ai/molis-work-contracts/services/materials";
 import { decodeMaterialText, isMaterialFailure, materialErrors } from "./material-text-core.js";
 
 export type DocumentWorkerWarning =
@@ -175,7 +175,7 @@ function unpackArchive(data: Buffer, source: string, budget: ImportBudget): Arra
   }
 }
 
-export async function parseMaterialDocuments(sources: readonly MaterialSource[]): Promise<RawMaterialDocumentBatch> {
+export async function parseMaterialDocuments(sources: readonly MaterialBytes[]): Promise<RawMaterialDocumentBatch> {
   let archiveOutputBytes = 0;
   const result: RawMaterialDocumentBatch = { documents: [], warnings: [] };
   const budget: ImportBudget = { expandedBytes: 0, entries: 0 };

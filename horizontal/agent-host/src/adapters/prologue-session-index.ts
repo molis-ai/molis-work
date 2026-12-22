@@ -21,6 +21,8 @@ export const SESSION_INDEX_SCHEMA = 1;
 /** A generation fact from the SDK's new-child observer; no text or extra owner. */
 export interface ChildOpeningFact {
   parent_run: string;
+  /** Stamp of the original Work grant, retained even after the SDK starts the child. */
+  reservation?: string;
   session: ExactRef<"session">;
   run: ExactRef<"run">;
   format: "caller-only-v2";
@@ -29,9 +31,10 @@ export interface ChildOpeningFact {
 /** One attested opening for a continued child. The exact SDK input and its evidence stay together.
  * A request source never proves personal authorship. */
 export interface ChildAttemptOpening {
-  kind: "retry" | "continue" | "resume-answer";
+  reservation?: string;
+  kind: "retry" | "continue" | "resume-answer" | "dispatch";
   text: string;
-  source: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSubagentRetrySource;
+  source?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSubagentRetrySource;
   reason?: string;
   task_spans?: readonly import("../model-dispatch.js").MaterialSpan[];
 }

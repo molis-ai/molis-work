@@ -20,7 +20,7 @@ import type {
 } from "./contract.js";
 import { sha256 } from "./copy-tree.js";
 import { shelfErrors } from "./errors.js";
-import type { ShelfGarbageCollectionResult } from "./file-gc.js";
+import { clearFormerJobFolders, type ShelfGarbageCollectionResult } from "./file-gc.js";
 import { cancelShelfJob, runShelfJob } from "./jobs.js";
 import { normalizeShelfSettings } from "./settings.js";
 import { createShelfCatalog, shelfHomeReplica, type ShelfSyncOptions } from "./sync.js";
@@ -91,7 +91,7 @@ export class ShelfService {
   async admitUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return (await this.captureUrl(url, control)).item; }
   captureUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfWebsiteReceipt> { return captureUrlCopy(this.access, this.materials, url, control); }
   async initialize(): Promise<void> {
-    await this.access.files.write((writer) => { initializeShelfFiles(writer, this.access.from(writer)); this.access.collectLocal(writer); });
+    await this.access.files.write((writer) => { initializeShelfFiles(writer, this.access.from(writer)); clearFormerJobFolders(writer); this.access.collectLocal(writer); });
   }
   async collectGarbage(): Promise<ShelfGarbageCollectionResult> {
     const local = await this.access.files.write((writer) => this.access.collectLocal(writer));
@@ -139,7 +139,7 @@ function assertSyncIdle(catalog: CatalogFile, key: string, root: string): void {
 }
 
 export function openShelfReplica(root: string, sync: ShelfSyncOptions) {
-  const catalog = createShelfCatalog(sync, (value, key) => assertSyncIdle(value, key, root), root);
+  const catalog = createShelfCatalog(sync, root, (value, key) => assertSyncIdle(value, key, root));
   if (!catalog.replica) throw shelfErrors.invalid("No Shelf replica for this Home", { key: "common.error.invalid" });
   return shelfHomeReplica(catalog.replica, catalog.collect);
 }

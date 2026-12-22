@@ -57,15 +57,15 @@ export class AssistantOutcomes {
   constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "permissionTransitions" | "raiseNotice" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
 
   async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string; workspace_id?: string;
-    answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
+    answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer): Promise<AssistantWorkView> {
     if (input.text !== undefined && typeof input.text !== "string") throw assistantErrors.invalid("Answer must be text", { key: "common.error.invalid" });
     const work = this.store.get(this.actorId, workId);
     const entry = this.store.permissionTransitions.holdWorkInput(workId);
-    try { return await this.answerOriginal(work, input, caller, entry, execution); }
+    try { return await this.answerOriginal(work, input, caller, entry, execution, fromParent); }
     finally { entry.release(); }
   }
 
-  private async answerOriginal(work: StoredWork, input: Parameters<AssistantOutcomes["answer"]>[1], caller: AssistantCaller | AssistantRoundControl, entry: ReturnType<AssistantStore["permissionTransitions"]["holdWorkInput"]>, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
+  private async answerOriginal(work: StoredWork, input: Parameters<AssistantOutcomes["answer"]>[1], caller: AssistantCaller | AssistantRoundControl, entry: ReturnType<AssistantStore["permissionTransitions"]["holdWorkInput"]>, execution?: AssistantAnswerExecution, fromParent?: Parameters<AssistantOutcomes["answer"]>[4]): Promise<AssistantWorkView> {
     const workId = work.work_id;
     const host = await this.ports.host();
     const assertLifetime = await holdAssistantWorkLifetime(host, work);
@@ -128,7 +128,7 @@ export class AssistantOutcomes {
     folder?.assertCurrent();
     const sendAnswer = () => adapter.control(run.ref, { kind: "answer", pending_id: input.pending_id,
       ...(input.pending_revision !== undefined ? { pending_revision: input.pending_revision } : question.pending_revision !== undefined ? { pending_revision: question.pending_revision } : {}),
-      ...(input.text !== undefined ? { text: input.text } : {}), ...(answers ? { answers } : {}) });
+      ...(input.text !== undefined ? { text: input.text } : {}), ...(answers ? { answers } : {}) }, fromParent);
     if (commitChoice && adapter.withEffect) await adapter.withEffect({ beforeEffect, assert_current: () => { assertCurrent(); commitChoice!(); } }, sendAnswer);
     else await inAssistantWorkEffect(adapter, { beforeEffect, assertCurrent }, sendAnswer);
     execution?.accepted();
@@ -179,7 +179,7 @@ export class AssistantOutcomes {
       if (!queued || session.latest_run?.ref.run_id !== runId || (receipt && receipt !== queued.input_id)) return;
       receipt = queued.input_id;
       await this.link.dispatch(work, "", [], null, undefined, "host", undefined, beforeEffect, assertCurrent, {
-        byHost: true, event: { source: "parked-answer" }, resume_answer: { run_id: runId, pending_id: pendingId, queued_input_id: receipt },
+        byHost: true, ...(fromParent ? { parent_answer: true } : {}), event: { source: "parked-answer" }, resume_answer: { run_id: runId, pending_id: pendingId, queued_input_id: receipt },
         ...(caller.reply_locale ? { reply_locale: caller.reply_locale } : {}),
       });
     }, async () => adapter.recovery?.inspect(sessionRef(work)));

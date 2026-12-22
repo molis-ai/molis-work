@@ -1,0 +1,66 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { DatasetRowsPage, DatasetTable } from "../contract.js";
+import { datasetUrl } from "./page.js";
+import type { DatasetPage, Totals } from "./types.js";
+
+/** Rows on one page: what a screen scrolls through in a few turns, and few enough fields for typing to stay immediate in a table of any length. */
+const PAGE_ROWS = 50;
+
+/** Reading the open table a page at a time, and the figures that cover all of it. */
+export function installRows(page: DatasetPage): void {
+  const { el, s, scope } = page;
+
+  page.readRows = async (id, place = {}, query = "", signal) => {
+    const search = new URLSearchParams({ page_size: String(place.size ?? PAGE_ROWS) });
+    if (place.last) search.set("last", "true");
+    else if (place.cursor) search.set("cursor", place.cursor);
+    if (query) search.set("query", query);
+    const { dataset, items, ...at } = await page.request<DatasetRowsPage & { dataset: DatasetTable }>("GET", datasetUrl(page, id, "/rows?" + search), undefined, signal);
+    return { ...dataset, rows: items, at };
+  };
+
+  // With room for the rows removed and not confirmed: whether they are still there is part of the answer.
+  page.readAgain = (signal) => {
+    const { id, at, rows } = s.selected!;
+    return page.readRows(id, { cursor: at.cursor, size: Math.max(PAGE_ROWS, rows.length + s.removedRows.size) }, s.query, signal);
+  };
+
+  page.turnTo = async (place, query = s.query) => {
+    const seq = ++s.pageSeq, epoch = s.editorSeq, id = s.selected?.id;
+    const current = () => scope.alive && seq === s.pageSeq && epoch === s.editorSeq && s.selected?.id === id;
+    if (!id) return false;
+    // What is typed while the page is on its way is stored before that page takes its place.
+    for (;;) {
+      await page.save();
+      if (!current()) return false;
+      const next = await page.readRows(id, place, query);
+      if (!current()) return false;
+      if (page.unsaved() || s.saveRun) continue;
+      s.query = query;
+      s.read = next;
+      page.remember(next, true);
+      return true;
+    }
+  };
+
+  let asked = 0;
+  page.loadTotals = async (more = false) => {
+    const table = s.selected, seq = ++asked;
+    if (!table?.columns.length) { s.totals = null; return; }
+    const search = new URLSearchParams();
+    const by = s.grouped ? el.groupBy.value : "";
+    if (by) search.set("group_by", by);
+    const shown = s.totals?.groups;
+    if (by && more && shown?.next_cursor) search.set("cursor", shown.next_cursor);
+    let next: Totals;
+    try { next = await page.request<Totals>("GET", datasetUrl(page, table.id, "/summary?" + search)); }
+    catch (error) {
+      // A column removed or a table left meanwhile has no figures; anything else is said, with the table still usable.
+      if (seq === asked && s.selected?.id === table.id && !isAbort(error)) page.showFailure(error);
+      return;
+    }
+    if (!scope.alive || seq !== asked || s.selected?.id !== table.id) return;
+    s.totals = more && shown && next.groups ? { ...next, groups: { ...next.groups, items: [...shown.items, ...next.groups.items] } } : next;
+    page.renderTotals();
+  };
+}

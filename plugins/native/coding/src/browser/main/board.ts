@@ -4,7 +4,7 @@ import { followConversationBoard, t as uiText, type ConversationBoardState } fro
 import type { BoardAnswer, BoardAsk } from "../workbench.js";
 import { subtaskDescription } from "../subagents.js";
 import { sessionTitle } from "../dom.js";
-import { boardActions, boardHtml, glanceHtml, paintBoard, type OpenedStages } from "../task-lines.js";
+import { boardActions, boardHtml, childIdOf, glanceHtml, paintBoard, type OpenedStages } from "../task-lines.js";
 import { loadEarlier, readCurrent } from "./read.js";
 import type { Page } from "./page.js";
 import { status } from "./helpers.js";
@@ -73,6 +73,16 @@ export function stopBoard(page: Page) {
   s.board = null;
 }
 
+/** After a reply ends its stream no longer carries child results. A handback can leave the task
+ * running under the parent, so compare the holder and generation too. Only a session read can
+ * confirm how the child ended. A title edit or another command receipt needs no such read. */
+function childSteps(state: ConversationBoardState) {
+  return state.kind === "loading" ? undefined : state.view?.tasks.flatMap(task => {
+    const child = childIdOf(task);
+    return child ? [[task.id, child, task.generation, task.state, task.attempt?.run_id, !!task.returned_by]] : [];
+  });
+}
+
 /** Follows the board of the session on show; asked again for the same session it goes on as it is. */
 export function followBoard(page: Page, { runtime_id, runtime_session_id: session_id }: SessionData["session"]) {
   const { host, lifetime, s } = page;
@@ -80,7 +90,14 @@ export function followBoard(page: Page, { runtime_id, runtime_session_id: sessio
   stopBoard(page);
   const board: BoardFollow = { session: { runtime_id, session_id }, state: { kind: "loading" }, opened: {}, quiet: false, readAgain: () => undefined, stop: () => undefined };
   s.board = board;
-  const followed = followConversationBoard(host.boards, board.session, state => { board.state = state; if (s.board === board) drawBoard(page); });
+  const followed = followConversationBoard(host.boards, board.session, state => {
+    if (s.board !== board) return;
+    const before = board.state;
+    board.state = state;
+    drawBoard(page);
+    if (state.kind === "board" && !state.offline && s.subagentGroups.some(group => group.children.some(child => child.state === "running"))
+      && JSON.stringify(childSteps(before) ?? []) !== JSON.stringify(childSteps(state))) void readCurrent(page);
+  });
   Object.assign(board, followed);
   tellColumn(page);
 }
@@ -107,7 +124,7 @@ async function loadRound(page: Page, run: string) {
 export async function openTask(page: Page, id: string): Promise<void> {
   const { s } = page, task = tasksOf(page).find(one => one.id === id), session = s.current;
   if (!task || !boardVerified(page)) return;
-  const { holder, attempt } = task, child = holder?.kind === "session" && holder.relation === "subtask" ? holder.subagent_id : undefined;
+  const { holder, attempt } = task, child = childIdOf(task);
   const parentOf = () => s.subagentGroups.find(group => group.children.some(one => one.subagent_id === child))?.run_id;
   if (child) {
     // The board hears of a subtask before the page's last read of its session can: read again, then look in the rounds not loaded yet.

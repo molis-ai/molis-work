@@ -11,6 +11,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createExtractablePdf, hashBytes } from "@molis-ai/molis-work-module-shelf";
 import { shelfActions as a, shelfAiPorts, shelfStorePorts, SHELF_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-shelf/surface";
+import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { shelfStoreProvider, openTestShelfStore } from "./shelf-direct-actions.js";
 import { extractMaterial } from "../apps/local-host/src/material-extraction.js";
 import { materialImageTextAvailable, materialOcrLanguages } from "../apps/local-host/src/material-extraction.js";
@@ -20,8 +21,8 @@ const caller: ActionCallContext = { actor_id: "owner", project_id: null, audienc
 const pdf = createExtractablePdf("Preserve the original PDF and this preview.");
 
 for (const stop of ["cancel", "revoke", "withdraw", "copy-change", "job-cancel"] as const) {
-  // SLIM-10: only a withdrawal stops the commit. A copy changed meanwhile keeps the result, read from the input staged when the run started.
-  const title = stop === "copy-change" ? "Shelf keeps the extraction of the staged copy when the copy changes during Host extraction, and can recover"
+  // SLIM-10: only a withdrawal stops the commit. A copy changed meanwhile keeps the result, read from the version the run started with.
+  const title = stop === "copy-change" ? "Shelf keeps the extraction of the copy the run opened when that copy changes during Host extraction, and can recover"
     : `Shelf ${stop} during Host extraction cannot commit an output or failure result and can recover`;
   test(title, { timeout: 20_000 }, async () => {
     const home = await mkdtemp(join(tmpdir(), "shelf-extraction-")), controller = new AbortController();
@@ -65,17 +66,12 @@ for (const stop of ["cancel", "revoke", "withdraw", "copy-change", "job-cancel"]
       if (stop === "copy-change") {
         const kept = await pending as { job: { status: string }; result?: { preview_text?: string } };
         assert.equal(kept.job.status, "succeeded");
-        assert.match(kept.result!.preview_text!, /Preserve the original PDF/, "the result is the staged copy's text");
+        assert.match(kept.result!.preview_text!, /Preserve the original PDF/, "the result is the text of the copy the run opened");
         assert.doesNotMatch(kept.result!.preview_text!, /Edited while reading/);
       } else {
         await rejected;
         assert.deepEqual((await store.snapshot()).results, before);
-        const jobDir = join(home, "plugin-files", "system.shelf", "jobs", job.job_id);
-        if (stop === "job-cancel") {
-          assert.equal(existsSync(jobDir), false, "explicit job cancellation removes the job directory and its frozen inputs");
-        } else {
-          assert.deepEqual(await readdir(join(jobDir, "output")), []);
-        }
+        assert.deepEqual((await readdir(join(home, "plugin-files", "system.shelf", "files"))).sort(), [item.item_id, fast.item.item_id].sort(), "nothing of the stopped run was filed");
       }
       assert.deepEqual((await store.snapshot()).running_jobs, []);
       if (stop === "copy-change") await writeFile(copy, pdf);
@@ -158,7 +154,7 @@ try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWi
     execFileSync("swift", [fixture, join(home, "source.png")], { timeout: 30_000 });
     const bytes = readFileSync(join(home, "source.png"));
     for (const languages of [["en-US"], ["zh-Hans"], ["zh-Hans", "en-US"], [french]]) {
-      const result = await extractMaterial({ file_name: "scan.png", bytes }, { ocrLanguages: languages });
+      const result = await extractMaterial({ file_name: "scan.png", blob: blobFromBytes(bytes) }, { ocrLanguages: languages });
       if (languages.some(language => language === "en-US")) assert.match(result.text, /Shared Material Reader/);
       if (languages.includes(french)) assert.ok(result.text.includes("Crème brûlée"), result.text);
       if (languages.some(language => language === "zh-Hans")) assert.match(result.text, /材料提取/);
@@ -175,13 +171,13 @@ test("Shelf retains 32 MiB admissions while the common extractor keeps its small
   const large = Buffer.concat([pdf.subarray(0, split), Buffer.alloc(26 * 1024 * 1024, 32), pdf.subarray(split)]);
   const store = openTestShelfStore(home, { extract: extractMaterial });
   try {
-    await assert.rejects(extractMaterial({ file_name: "large.pdf", bytes: large }), { code: "material.invalid_data" });
+    await assert.rejects(extractMaterial({ file_name: "large.pdf", blob: blobFromBytes(large) }), { code: "material.invalid_data" });
     const item = await store.admitFile({ filename: "large.pdf", bytes: large });
     assert.match(item.preview_text!, /Preserve the original PDF/);
     assert.equal(item.size_bytes, large.length);
     assert.equal(hashBytes(store.readFile(item.item_id).bytes), hashBytes(large));
     await assert.rejects(store.admitFile({ filename: "too-large.pdf", bytes: Buffer.alloc(32 * 1024 * 1024 + 1) }), { code: "shelf.too_large" });
-    await assert.rejects(extractMaterial({ file_name: "test.pdf", bytes: pdf }, { limits: { maxBytes: 32 * 1024 * 1024 + 1 } }), { code: "material.invalid_limits" });
+    await assert.rejects(extractMaterial({ file_name: "test.pdf", blob: blobFromBytes(pdf) }, { limits: { maxBytes: 32 * 1024 * 1024 + 1 } }), { code: "material.invalid_limits" });
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 

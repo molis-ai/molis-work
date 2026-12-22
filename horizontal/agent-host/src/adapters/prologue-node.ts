@@ -461,6 +461,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   runtime = await createNodeRuntime(options, effects, (task, signal) => dispatchGuards.exit(() => schedule.run(task, signal)), () => surfaceHost, {
     selectPrompt,
     forRun: runId => state.dispatchChecks.get(runId),
+    beforeChildDispatch: async child => state.childSlots.get(child.session.id)?.enter(),
     onAdmitted: async request => {
       const { parentRunId, parentSessionId, childSessionId, node } = request;
       await state.childAdmissions.get(parentRunId)?.(request);
@@ -546,7 +547,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const closeBoardFollowing = onFailureClose(async () => stopFollowing());
   if (options.reviewQueue) registerStepPause({ runtime, index, conversationBoards, state, queue: options.reviewQueue });
   const workGraphs = createWorkGraphs(runtime, index, conversationBoards);
-  // A part's round that ended while the Host stopped before its step's end was written: its step ends now (§6.0n).
+  // Recover the owner’s own steps now. Cross-session work waits for its owner to recheck the assignment (§6.0n).
   await workGraphs.reconcile();
   const { messages, waitsPort, stepBoards } = createNodeCoordination(runtime, index, state, conversationBoards, roundNetwork.leavesOffline);
   const closeMessages = onFailureClose(() => messages.close());
@@ -578,6 +579,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       state.actionControllers.clear();
       await closeNodeResources(closeSurfaces, [closeMemoryAuthority, closeEffects, closeMcp, closeInference, closeStepBoards, closeBoardFollowing, closeMessages, closeChecks, closeNetwork,
         closeReviews, closeCheckpoints, closePluginOperations, closeDelegations, closeRoundResources, closeRuntime]);
+      for (const slot of state.childSlots.values()) slot.release();
+      state.childSlots.clear();
     } });
 
   checkGoal = goalVerifier({ runtimeId: PROLOGUE_RUNTIME_ID, readBoard: session => conversationBoards.read(session), readView: session => port.conversationBoard!.read(session),

@@ -107,7 +107,13 @@ export const PPT_STYLES = `
   .ppt-card h2, .ppt-card li, .ppt-card-notes { overflow-wrap: anywhere; }
   /* A slide with something to see is laid out by place, the same places the PowerPoint file has. */
   .has-visuals { position: relative; }
-  .ppt-card.has-visuals { justify-content: flex-start; overflow: hidden; ul { font-size: 12px; line-height: 1.5; } }
+  /* On a card it is the stage made small, its words too: a narrow card would otherwise put the title under the picture. */
+  .ppt-card.has-visuals {
+    container-type: inline-size; min-height: 0; padding: 0; overflow: hidden;
+    > small { position: absolute; left: 6.9%; top: 4%; font-size: max(8px, 1.8cqi); line-height: 1; }
+    > h2 { position: absolute; left: 6.9%; top: 9%; width: 86%; max-height: 16%; overflow: hidden; font-size: 3.2cqi; line-height: 1.2; }
+    > ul { padding-inline-start: 2.6cqi; font-size: 2.1cqi; line-height: 1.6; }
+  }
   .ppt-placed { position: absolute; margin: 0; overflow: hidden; }
   .ppt-picture { object-fit: contain; }
   .ppt-chart svg { display: block; width: 100%; height: 100%; font-family: inherit; }

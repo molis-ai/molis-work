@@ -126,6 +126,11 @@ test("a picture comes from a document or this computer, shows on the card and on
   await frame.click("[data-ppt-chart-dialog] [type=submit]");
   await frame.waitFor("document.querySelector('.ppt-card .ppt-chart svg') && document.querySelector('[data-ppt-chart-state=current]')");
   await shot("slide");
+  // However narrow the card, the title is above what is seen, as on stage.
+  await b.setViewport(1024, 800);
+  assert.equal(await frame.evaluate(`(() => { const card = document.querySelector(".ppt-card"), title = card.querySelector("h2").getBoundingClientRect();
+    return [...card.querySelectorAll(".ppt-placed")].filter(node => node.getBoundingClientRect().top < title.bottom - 1).length; })()`), 0);
+  await b.setViewport(1440, 900);
   assert.equal((await deck()).slides[0]!.image!.alt, "河岸月色，朝东");
   await frame.click("[data-ppt-present]");
   await frame.waitFor("document.querySelector('.ppt-present-slide .ppt-picture')?.naturalWidth === 640 && document.querySelector('.ppt-present-slide .ppt-chart svg')");

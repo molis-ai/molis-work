@@ -12,7 +12,8 @@ import { activeUiIntlLocale, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/
  */
 export const PPTX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
-type Deck = PptFixedDeck & { readonly updated_at: string };
+/** A slide may still name itself; the file does not write that. */
+type Deck = Omit<PptFixedDeck, "slides"> & { readonly slides: readonly (PptFixedSlide & { readonly id?: string; readonly order?: number })[]; readonly updated_at: string };
 
 const NS = {
   a: "http://schemas.openxmlformats.org/drawingml/2006/main",

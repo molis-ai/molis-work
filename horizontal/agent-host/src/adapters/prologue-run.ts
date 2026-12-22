@@ -136,6 +136,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   readonly childRoles: Map<string, ChildRole>; readonly childMaterials: ChildMaterials; readonly childDispatches: ChildDispatches;
   readonly childRoots: PrologueSubagentRoot[]; readonly runTools: string[];
   readonly isRevoked: () => boolean;
+  readonly usePolicy: (id: string, assertCurrent: () => void) => void;
   readonly childScope: (enter: () => void) => void;
   readonly character: { ref: ExactRef<"character"> }; readonly textResources: Array<{ ref: ExactRef<"resource">; as: "original" }>;
   readonly tools: DynamicTool[];
@@ -169,7 +170,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       ...(childRoots.length ? { workspaces: childRoots.map(({ id, rootRef }) => ({ id, rootRef })), requireWorkspace: true, parentReads: true } : {}),
       ...(input.childSlot && { admission: "app" as const, dispatchAs: DELEGATION_TOOLS.start, childScope: parts.childScope }),
       onStarted: watchChild(deps, input, index, parts.attemptIndex, {
-        roles: childRoles, materials: parts.childMaterials, dispatches: parts.childDispatches, roots: childRoots, root, work: parts.work, isRevoked: parts.isRevoked,
+        roles: childRoles, materials: parts.childMaterials, dispatches: parts.childDispatches, roots: childRoots, root, work: parts.work, isRevoked: parts.isRevoked, usePolicy: parts.usePolicy,
       }),
     } } : parts.runTools.includes(DELEGATION_TOOLS.start) ? {
       // Keep the SDK's pre-pruning argument check even when this Character has no native child role.
@@ -341,7 +342,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     return exactPermissions.values();
   };
   try {
-    const mcp = input.mcp_tools?.length || input.mcp_sources?.length ? roundMcp(runtime, deps.mcpLibrary, index.owner, input) : undefined;
+    const mcp = input.mcp_tools?.length || input.mcp_sources?.length ? roundMcp(runtime, deps.mcpLibrary, index.owner, input, deps.network) : undefined;
     // The Skills the round picks for itself get a share of this model's window as their text budget (D-15), not a fixed count.
     const windowTokens = input.provenance.frozen.model_context?.window_tokens;
     if (windowTokens) for (const client of new Set([input.action_gateway?.client, input.actions?.client])) client?.budgetSkills?.(skillAutoChars(windowTokens));
@@ -390,7 +391,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const resolveCheck = await roundChecks(deps, input, index);
     const bindActions = !reach.bare && (!!input.actions || !!input.action_gateway || state.actionToolSessions.has(input.session_id) || hasExtensionTools);
     // The gateway also declares, on its capability tools, the capabilities this round has found (prologue-gateway-declared.ts).
-    const dynamicTools = bindActions ? bindRoundTools(actionTools!.tools, actionTools!.executors, parameterBranches, deps.options.toolAttempt) : undefined;
+    const dynamicTools = bindActions ? bindRoundTools(actionTools!.tools, actionTools!.executors, parameterBranches, deps.network.attempt) : undefined;
     // A pure inference round in a session an earlier round gave actions clears the session's tools: it is given none.
     const clearTools = reach.bare && state.actionToolSessions.has(input.session_id);
     const session = ref === undefined ? undefined : await runtime.sessions.open(ref, dynamicTools ? { tools: dynamicTools } : clearTools ? { tools: [] } : undefined);
@@ -540,7 +541,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         compactionConnection,
         childScope: enter => deps.dispatchGuards.run({ ...dispatchGuard, assertCurrent: assertChild,
           prepareDispatch: () => prepare(assertChild), beforeEffect: async () => (await prepare(assertChild))() }, enter),
-        attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, childRoots, isRevoked: () => revoked, ...prepared, work, reader, readOpening, submitResult, textResources: materials.textResources, binding, referenceKinds,
+        attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, childRoots, isRevoked: () => revoked, usePolicy: (id, assert) => { appliedPolicies.set(id, assert); }, ...prepared, work, reader, readOpening, submitResult, textResources: materials.textResources, binding, referenceKinds,
         ...(resolveCheck ? { resolveCheck } : {}),
         ...(modelIdleMs === undefined ? {} : { modelIdleMs }),
         repeatNotice: switches.repeat_notice,

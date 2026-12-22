@@ -137,7 +137,10 @@ test("matrix-05 in-scope cross-capability defaults across all 5 EffectClasses an
   assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.action("other.send"), effect: "external_send" }).verdict, "prompt");
   assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.action("other.delete"), effect: "destructive" }).verdict, "prompt");
 
-  // Commands inside a project folder prompt under cautious tier and allow via tier_default under workspace-auto.
+  // Commands inside a project folder: efficient by default (user 2026-12-21), prompt under the cautious tier, allow via tier_default under workspace-auto.
+  const byDefault = service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.exec("git"), effect: "exec" });
+  assert.deepEqual(byDefault, { verdict: "allow", via: "tier_default" }, "a project whose person never chose is efficient, and names no grant");
+  await service.setProjectTrustTier(HUMAN_A, "proj-a", "cautious");
   assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.exec("git"), effect: "exec" }).verdict, "prompt");
   await service.setProjectTrustTier(HUMAN_A, "proj-a", "workspace-auto");
   const tiered = service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.exec("git"), effect: "exec" });

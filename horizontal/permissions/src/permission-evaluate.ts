@@ -396,11 +396,12 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   const touchesFolder = request.resourcePath !== undefined || capability.startsWith("dir:") || capability.startsWith("exec:");
   if ((effect === "read" || effect === "local_write") && !touchesFolder && defaults) return { verdict: "allow", via: "scope_default" };
   // 4. A command inside a project folder: the efficient workspace lets it through, the cautious tier asks (the tier governs commands only).
+  // Efficient is the default (user 2026-12-21): only the person's stored `cautious` turns it off.
   if (partition !== undefined && touchesFolder && effect === "exec") {
     const tier = grants.find(scopeKey, spaceSubjectKey(partition), capabilities.workspaceAuto);
     // An outside MCP server reads and writes through its own tools, never this machine's project folders by the trust tier.
     // The tier's own grant is the answer's source, so an automatic answer records it and stops when the person turns the tier off (105-1a).
-    if (tier.allow && !tier.deny && defaults && request.subject.kind !== "mcp") return { verdict: "allow", grantId: tier.allow.grantId, via: "tier_default" };
+    if (!tier.deny && defaults && request.subject.kind !== "mcp") return { verdict: "allow", ...(tier.allow ? { grantId: tier.allow.grantId } : {}), via: "tier_default" };
   }
   if (effect === "read" && defaults) return { verdict: "allow", via: "scope_default" };
   // 5. External or destructive (C-08), and anything not let through above, asks: "allow, lasting" first.

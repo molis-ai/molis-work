@@ -1,4 +1,4 @@
-import { pushUniqueReceipt } from "./prologue-common.js";
+import { pushUniqueReceipt, stopSdkRun } from "./prologue-common.js";
 import { appliedSupplements, steerNotice, childGrant, verifySubagentStart, type PrologueSubagentRoot } from "./prologue-subagents.js";
 import { canonicalCallerOpening, SESSION_INDEX_SCHEMA, type SessionIndex } from "./prologue-session-index.js";
 import { isTerminalEventType, type ExactRef, type Runtime, type DynamicTool, type SubagentHandle, prepareSkillIntent, type Skill } from "@prologue/sdk";
@@ -64,6 +64,8 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
   readonly roots: PrologueSubagentRoot[];
   readonly root: { ref: ExactRef<"authorized-root"> } | undefined;
   readonly isRevoked: () => boolean;
+  /** Holds a rule the child used on the round itself: every later dispatch of either checks it. */
+  readonly usePolicy: (id: string, assertCurrent: () => void) => void;
 }) {
   const { runtime, state } = deps;
   return async (observed: Parameters<NonNullable<NonNullable<Parameters<Runtime["startAgentRun"]>[0]["subagents"]>["onStarted"]>>[0]) => {
@@ -94,7 +96,10 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
       if (children.isRevoked() || input.revocationSignal?.aborted) throw agentErrors.review_not_permitted("Run authority revoked", { key: "workbench.prologue.error.run-revoked" });
       requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
     };
+    // What the person allowed answers a sub-task as it answers its conversation (user 2026-12-21): the parent's checks hold every rule it uses, and
+    // withdrawing one stops it.
     state.activeRuns.set(observed.run.ref.id, { selectPrompt: dispatch?.select, live: () => ["prepared", "running"].includes(observed.run.state), policy: observed.policy,
+      stop: () => stopSdkRun(observed.run), usePolicy: children.usePolicy,
       ...(parentWork ? { work: parentWork, workSelection: parentWork.permission.mode !== "original" } : {}),
       assertAuthority, steer: steerNotice(deps.index, input.session_id, observed.control, assertAuthority) });
     let endedDone = false;
@@ -106,6 +111,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
         queueMicrotask(() => { unsubEnded?.(); });
       }
       state.activeRuns.delete(observed.run.ref.id);
+      deps.options.reviewQueue?.releaseRun(observed.run.ref.id);
       if (state.liveSessions.get(observed.childSession.ref.id) === observed.run.ref.id) state.liveSessions.delete(observed.childSession.ref.id);
       state.runRefs.delete(observed.run.ref.id);
       state.runRoots.delete(observed.run.ref.id);
@@ -159,12 +165,15 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
     if (!children.roots.length && !operatesInMain && !input.action_gateway) return;
     const granted = children.roots.length ? children.roots.find(root => root.id === observed.workspace!.id)! : operatesInMain ? { rootRef: children.root!.ref, path: input.root_path! } : undefined;
     const childRun = { session_id: observed.childSession.ref.id, run_id: observed.run.ref.id };
+    // A child given a directory of its own works in one of the Host's worktrees of the default directory; one in the main folder works where the round does.
+    const directories = input.provenance.frozen.directories;
+    const childDirectories = directories && granted && children.roots.length ? { ...directories, execution: { kind: "worktree" as const, worktree_id: observed.workspace!.id } } : directories;
     await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: observed.childSession.ref, title: role.name, owner: index.owner,
       parent_run: { session_id: observed.parentSession.id, run_id: observed.parentRun.id },
       attempts: [{ started_at: new Date().toISOString(), task: caller, run_id: childRun.run_id, ...(granted ? { root_ref: granted.rootRef } : {}),
         frozen: { ...input.provenance.frozen, role_id: role.role_id, execution: role.execution,
           subagent_workspaces: undefined, character: undefined, compaction: undefined, execution_plan: undefined, execution_reminders: undefined,
-          directory: granted ? { canonical_path: granted.path, realpath_verified: true } : undefined,
+          directory: granted ? { canonical_path: granted.path, realpath_verified: true } : undefined, directories: childDirectories,
           host_tools: [...role.host_tools], text_materials: (children.materials.get(role)?.materials ?? []).map(
             ({ material_id, title, delivery }) => ({ material_id, title, delivery })), skills: [], mcp_tools: [], mcp_sources: [], budget: null,
           prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, ...(prompt.owner_id ? { owner_id: prompt.owner_id } : {}), hash: prompt.hash, ...(prompt.user_revision !== undefined ? { user_revision: prompt.user_revision } : {}), layer: prompt.layer ?? "role" })) } }] });
@@ -370,7 +379,7 @@ export function limitRolelessTools(runtime: Runtime, session: string, tools: rea
 }
 
 /** Bind a gateway round's child Session to a gateway of its own before its first model dispatch. */
-export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" | "options" | "index">, ref: ExactRef<"session">,
+export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" | "options" | "index" | "network">, ref: ExactRef<"session">,
   role: NonNullable<PrologueStartInput["subagents"]>[number], gateway: NonNullable<PrologueStartInput["action_gateway"]>, requested: readonly string[], authority: { assertCurrent(): void; stopping(): boolean; work?: PrologueWorkDelegation; windowTokens?: number; selectPrompt?: PrologueStartInput["selectPrompt"] }, promptReader?: DynamicTool) {
   // The child is a round of its own on the parent's model: it gets that window's text budget for the Skills it picks (D-15), counted
   // apart from the parent's. Without a known window there is no budget, and the child reads no Skill of its own choice.
@@ -390,7 +399,7 @@ export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" |
     authority.assertCurrent();
     return page;
   }, ref.id, authority.selectPrompt));
-  const session = await deps.runtime.sessions.open(ref, { tools: [...bindRoundTools(tools.tools, tools.executors, parts.parameterBranches, deps.options.toolAttempt), ...readers] });
+  const session = await deps.runtime.sessions.open(ref, { tools: [...bindRoundTools(tools.tools, tools.executors, parts.parameterBranches, deps.network.attempt), ...readers] });
   if (!session) throw agentErrors.session_unknown("Child session not found", { key: "workbench.agent-host.error.session-missing" });
   deps.state.sessions.set(ref.id, ref);
   deps.state.actionToolSessions.add(ref.id);

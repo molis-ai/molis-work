@@ -33,7 +33,7 @@ test('AC-11: packed SDK: rejected review feedback reaches the next model request
     emit('content_block_stop',{index:0});emit('message_delta',{delta:{stop_reason:round<=3?'tool_use':'end_turn',stop_sequence:null},usage:{output_tokens:10}});emit('message_stop',{});
     return new Response(events.join(''),{headers:{'content-type':'text/event-stream'}});
   });
-  let queue=new AgentReviewQueue({ permissions: testPermissionService() });
+  let queue=new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board"] }) });
   const make=()=>createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'molis.review-feedback.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'test'}),resolveCredential:()=> 'test-only'});
   let adapter=await make();
@@ -65,7 +65,7 @@ test('AC-11: packed SDK: rejected review feedback reaches the next model request
     const steer=completed.turns.find(turn=>turn.kind==='notice' && (turn.steer?.state==='applied' || turn.steer?.state==='read') && turn.notice==='review-declined' && turn.text==='');assert.ok(steer,'SDK keeps the original durable feedback event: '+JSON.stringify(completed.turns));
     await queue.refresh('board');const before=[queue.receipt(first.review_id),queue.receipt(second.review_id)];
     const originalRequests=queue.list('board');
-    await adapter.close();queue=new AgentReviewQueue({ permissions: testPermissionService() });adapter=await make();const restored=await adapter.readSession(session);await queue.refresh('board');
+    await adapter.close();queue=new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board"] }) });adapter=await make();const restored=await adapter.readSession(session);await queue.refresh('board');
     assert.deepEqual(queue.list('board'),originalRequests,'the original request timestamps, deadlines and proposal survive restart');
     assert.deepEqual([queue.receipt(first.review_id),queue.receipt(second.review_id)],before);assert.deepEqual(restored.latest_run?.turns,completed.turns);assert.equal(requests.length,4,'restoration cannot send feedback or execute again');
     assert.equal(await readFile(join(project,'a.ts'),'utf8'),'revised\n');
@@ -90,7 +90,7 @@ test('AC-11: packed SDK: a refused command carries its reason, naming the comman
     emit('content_block_stop',{index:0});emit('message_delta',{delta:{stop_reason:round===1?'tool_use':'end_turn',stop_sequence:null},usage:{output_tokens:10}});emit('message_stop',{});
     return new Response(events.join(''),{headers:{'content-type':'text/event-stream'}});
   });
-  const queue=new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue=new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board"] }) });
   const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'molis.review-command.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'test'}),resolveCredential:()=> 'test-only'});
   try{

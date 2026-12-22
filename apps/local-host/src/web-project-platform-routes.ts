@@ -17,6 +17,7 @@ import { platformSurface } from "@molis-ai/molis-work-ui-host";
 import { handleAcceptanceHttp } from "./acceptance-http.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
 import { handleAgentReviewHttp, handleUnscopedAgentReviews } from "./agent-review-http.js";
+import { AGENT_NETWORK_PATH, handleAgentNetworkHttp } from "./agent-network.js";
 import { assistantWords } from "./assistant/assistant-errors.js";
 import { assistantNotices, assistantServiceFor, handleAssistantHttp, type AssistantHttpPorts } from "./assistant/assistant-http.js";
 import { installedPagesPort } from "./assistant/assistant-http-routes.js";
@@ -421,6 +422,13 @@ export const projectProbeRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
     return true;
   } },
 ];
+
+/** The person's network switches beside a conversation (115-2). */
+export const agentNetworkRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-network", handle: async ({ request, response, url, localHost, options, agentHost, agentReady, serverOptions }) => {
+  if (url.pathname !== AGENT_NETWORK_PATH) return false;
+  await agentReady();
+  return handleAgentNetworkHttp(request, response, url, { host: localHost, projectId: options.projectId, agentHost, assertAccountCurrent: serverOptions.assertAccountCurrent });
+} };
 
 /**
  * The Host's review queue, including a confirm for the round that holds the computer while another project is open.

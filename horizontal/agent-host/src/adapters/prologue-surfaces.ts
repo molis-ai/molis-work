@@ -1,7 +1,7 @@
 import { type ExactRef, type Runtime, type UiAction, type UiExpectedTarget, type UiSurface, createPrologueError, createSurfaceRefusal, isPrologueError, surfaceRefusalOf, type EffectKind, type PolicyRule } from "@prologue/sdk";
 import type { SelectPrompt } from "../model-dispatch.js";
 import { SURFACE_DENIED, SURFACE_FAILURE, SURFACE_BUSY, SURFACE_READONLY } from "../run-prompts.js";
-import { toolReply } from "../gateway-prompts.js";
+import { GATEWAY_FEEDBACK, toolReply } from "../gateway-prompts.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type HostSurfaceAction, type HostSurfaceContext, type HostSurfaceDriver, type HostSurfaceExpectedTarget, type HostSurfacePointerTarget, type HostSurfaceRoundEnd, isHostSurfaceRefusal } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { agentErrors } from "../errors.js";
@@ -335,7 +335,7 @@ function surfaceReviewTarget(binding: SurfaceBinding, expected: UiExpectedTarget
 }
 
 export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: PrologueSurfacePorts,
-  readText: (ref: ExactRef<"resource">) => Promise<string>): PrologueSurfaces {
+  readText: (ref: ExactRef<"resource">) => Promise<string>, networkOpen: (sessionId: string) => boolean): PrologueSurfaces {
   const sessions = new Map<string, SurfaceRound>(), runs = new Map<string, SurfaceRound>();
   const rounds = new Set<SurfaceRound>(), browserOwners = new Map<HostSurfaceDriver, SurfaceBinding>();
   let closed = false;
@@ -343,7 +343,15 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
   const attachDriver = (round: SurfaceRound, driver: HostSurfaceDriver, session: ExactRef<"session">, sessionId: string, selectPrompt?: SelectPrompt) => {
     round.assertCurrent();
     let binding: SurfaceBinding | undefined;
-    binding = createSurfaceBinding(runtime().surfaces, driver, session, sessionId, round, readText, () => {
+    // The browser is the network: each look and act asks the person's switch again (115-2). The desktop's applications follow their own grants.
+    const control: ReviewDecisionControl = driver.kind !== "browser" ? round : {
+      beforeEffect: () => round.beforeEffect(),
+      assertCurrent() {
+        round.assertCurrent();
+        if (!networkOpen(session.id)) throw createPrologueError("EFFECT_NOT_AUTHORIZED", toolReply(GATEWAY_FEEDBACK.networkOff, selectPrompt));
+      },
+    };
+    binding = createSurfaceBinding(runtime().surfaces, driver, session, sessionId, control, readText, () => {
       if (binding && browserOwners.get(driver) === binding) browserOwners.delete(driver);
     }, selectPrompt);
     round.bindings.push(binding);

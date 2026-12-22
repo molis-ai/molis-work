@@ -2,7 +2,7 @@
 
 打开 [index.html](index.html)，点「按批次看」。每一批是一排屏，能前后翻；网址后面加 `#屏名` 直接到那一屏，例如 `index.html#mem-one`。
 
-**已定稿（用户 2026-12-14，[决定 101](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-101)）**：工作台骨架，包括上下分工、选插件、左边的目录、右边的一块块、分区的光影；以及 121-1 的「下一步建议放输入框里」。91-2T 任务板也已定稿（用户 2026-12-15），111-3a 空间、发布与引用已定稿（用户 2026-12-17），116-1 记忆已定稿（用户 2026-12-20），124-1 资料与连接已定稿（用户 2026-12-21）。其余各批以表中标出的确认情况为准，未定稿的在第 ① 步细化后交用户确认。
+**已定稿（用户 2026-12-14，[决定 101](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-101)）**：工作台骨架，包括上下分工、选插件、左边的目录、右边的一块块、分区的光影；以及 121-1 的「下一步建议放输入框里」。91-2T 任务板也已定稿（用户 2026-12-15），111-3a 空间、发布与引用已定稿（用户 2026-12-17），116-1 记忆已定稿（用户 2026-12-20），124-1 资料与连接已定稿（用户 2026-12-21），117-10 助理里的终端已定稿（用户 2026-12-22）。其余各批以表中标出的确认情况为准，未定稿的在第 ① 步细化后交用户确认。
 
 **怎么接着用**：各批开工时从这里对应的一组接着细化，不另起一版。对照实码，补全状态、键盘和三语；要改这里的做法可以改，在该批写清改了什么、为什么。
 
@@ -85,7 +85,8 @@
 | 115-6 外部会话的真实状态（**已确认**，用户 2026-12-21，[说明](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6-sample)，[源码](b-sessions-115.js)） | 接着 115-1 的外部会话、交接和只读来源细化。状态和「恢复、停止、交接」固定在页头。输入框默认给助理，恢复后才改成发给外部工具，随时能切回。没回执先对原记录，不重发。停不了的不放「停止」。交接写一句接着做什么，每一条能回看原话，「并行交接」和「停止并交接」各写清后果，两边的结果分开写。全部是模拟数据 | `ses-idle` `ses-linked` `ses-run` `ses-ask` `ses-lost` `ses-unsent` `ses-stuck` `ses-away` `ses-unknown` `ses-view` `ses-fail` `hand-prep` `hand-pick` `hand-nomodel` `hand-stop` `hand-stuck` `hand-failed` `hand-par` `hand-away` `hand-paste` `hand-took` |
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
 | 116-1 记忆（**已定稿**，用户 2026-12-20；[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-review)） | 分类、卡片、一条条三层；一条只有一份，范围是「到处 / 只在个人空间 / 指定项目（多选）」三选一，多勾一个项目不复制；会过期的单列在「当前例外」并写日期，会变的写「用前先查」，14 天没用的收起来、能放回；归纳出来的挂着依据、一键否掉；改你写的、升成每次都带着、扩到所有项目，都在「整理过的」里一次问一句；同一种改名改了 4 次才来问，记下后起名照做；资料里的话只当资料，要记你点一下；卡和分类同样四样能改，「怎么想起来」是三行单选；键盘：上下走、回车开、X 勾上（动作收进输入框）、/ 找、⌫ 忘掉能撤销；补上正在读、还没有、没读到、翻不了四种状态和「设置 › 记忆」；日文写全 | `knows` `mem-short` `mem-one` `mem-rule` `mem-card` `mem-cat` `mem-dream` `mem-habit` `mem-name` `mem-past` `mem-find` `mem-many` `mem-used` `mem-said` `mem-outside` `mem-inc` `mem-set` `mem-none` `mem-load` `mem-bad` `mem-off` |
-| 117-1 助理（**已确认**，用户 2026-12-20；[怎么做](#assistant-117)，[源码](b-assistant-117.js)） | 自己拆活派人，也能直接 @；「每步先问我」是一张普通的待确认卡；「一直办到完」先写清什么算完，在等别人不算卡住，办到了问收不收；在别处继续分打开、办一部分、整件交出三种；设置三块：认识你、定时简报、主动帮手，都有上限、能先停；安静准备只有一行虚线；终端开在允许的文件夹里，只有你能打字 | `team` `team-at` `ask-step` `ask-held` `goal-set` `as-goal` `goal-wait` `goal-done` `cont` `cont-ok` `cont-fail` `dock` `intro` `intro-done` `briefing` `brief-me` `brief-page` `brief-quiet` `helper` `helper-pause` `helper-full` `offers` `offer-start` `terminal` `term-shelf` `term-nodir` |
+| 117-1 助理（**已确认**，用户 2026-12-20；[怎么做](#assistant-117)，[源码](b-assistant-117.js)） | 自己拆活派人，也能直接 @；「每步先问我」是一张普通的待确认卡；「一直办到完」先写清什么算完，在等别人不算卡住，办到了问收不收；在别处继续分打开、办一部分、整件交出三种；设置三块：认识你、定时简报、主动帮手，都有上限、能先停；安静准备只有一行虚线 | `team` `team-at` `ask-step` `ask-held` `goal-set` `as-goal` `goal-wait` `goal-done` `cont` `cont-ok` `cont-fail` `dock` `intro` `intro-done` `briefing` `brief-me` `brief-page` `brief-quiet` `helper` `helper-pause` `helper-full` `offers` `offer-start` |
+| 117-10 助理里的终端（**已确认**，用户 2026-12-22，[决定 111](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-111)；[怎么做](#terminal-117)，[源码](b-terminal-117.js)） | 对话右上角唤起一个普通终端，开在「任务」「信息」旁边，只有终端本身；你说话时助理才读，读了哪几行写在回话上；只有你能做的一步，助理给命令，你贴过去、按回车 | `term-from` `terminal` `term-ask` `term-pw` `term-done` `term-err` `term-hide` `term-busy` `term-split` `term-narrow` `term-nodir` |
 | 118-1 引导（用户 2026-12-21 确认，[做法](#onboarding-118)） | 七步都在，用不上的自己跳过；右上角随时跳过；最多补两句，一屏看完就用，示例默认不放；摆好后第一件事在输入框里 | `ob-hello` `ob-lang` `ob-look` `welcome` `ob-think` `ob-ask` `ob-fail` `ob-read` `ob-source` `ob-model` `ob-preview` `ob-todos` `ob-feed` `ob-code` `ob-adopt` `ob-partial` `ob-resume` `ob-skipped` `ob-new` `ob-empty` `ob-open` `ob-noperm` `ob-tidy` `ob-tidy-diff` `ob-tidy-chat` `prep` `ob-save` |
 | 119-1 情境与置物架（[已确认](../../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-review)，[做法](#context-shelf)） | 划选条照现行排法，最多 3 个推荐，判断回来只加重、不挪位置；一句话或一次几条建，先说缺什么，也能按原话建；插件页「加一条」里说一句就起草；轻的松手就放加撤销，重的先看样子，放不下就地说原因；置物架写清哪件没用上；轮盘的去处跟着插件变；从别的应用只收东西，不动 AI | `pick` `pick-key` `pick-date` `pick-more` `pick-nomodel` `make` `make-many` `make-page` `make-fail` `drag-light` `drag-no` `drag-heavy` `drag-key` `drop-input` `shelf` `shelf-empty` `shelf-run` `shelf-fail` `shelf-nomodel` `recipe` `recipe-new` `edge` `hotkey` `shelf-set` `service` `service-later` `shortcuts` |
 | 120-1 输入与回执（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/120.md#batch-120-review)） | 原稿中间开始听写，保留光标。转写时又动过稿子，结果单独等你插入。回执就在原话旁，点开追到上一轮或材料，读不到和到限分开处理。 | `mic-first` `voice-denied` `voice` `voice-wait` `voice-fail` `voice-empty` `receipt` `receipt-handoff` `steer` `arrive` `arrive-limit` `arrive-off` `receipt-else` |
@@ -126,14 +127,49 @@
 | 定时简报：分「这个项目／个人空间」两种范围；个人空间只读勾选项目的概况；没装的插件写「没装，不读」；写好以后要不要通知，默认关；去处去掉了「邮箱」 | 52-1 和 D-13 B；发到外面要逐次问，不适合定时；通知按 125-3 默认关 |
 | 简报没有变化时只写一句，不凑三句 | 「只报变化」 |
 | 主动帮手：初版的四样换成 117-5 定的五类（提前准备、等人的事、两边对不上、做完核一遍、可能用得上），各自能关；加三个上限：每天几件、没人回应时自己接着办几次、每天用多少模型；用完了停到明天，不补做；能「先停到今天结束」 | 117-5 的五类、每日预算和勿扰。120-1 的「自己接着办也有上限」说上限在这里定，初版这页里却没有 |
-| 终端：只在允许的文件夹里开，写明可读写；用什么开（这台电脑上找到的工具）自己挑；没有文件夹时先选一个；能带上置物架上的一份；写明只有你能在里面打字 | 117-10：D-10 目录范围、仅限本人、不写死工具；置物架原来的对话终端也收到这里 |
+| 终端：2026-12-22 整组重画，见[117-10 怎么做](#terminal-117) | [决定 111](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-111) |
 
 **定的时候顺便看**
 
 - 「每步先问我」和「一直办到完」都在对话右边「信息」里开（初版的位置），每条对话各管各的。
 - 在别处继续：没有能接的插件时，这个按钮不出现，不做假的成功。
 - 主动帮手备好的东西只放首页「接下来」那一行虚线，点「开始办」前先核对一遍现在的情况（`offer-start`），外发、付钱、删掉找不回的仍走待确认卡。
-- 置物架上「带去终端」的入口属于 119-1 的置物架，这里只画到终端里。
+
+<a id="terminal-117"></a>
+
+## 117-10 怎么做
+
+**已确认（用户 2026-12-22 看原型后定，[决定 111](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-111)）。** 细化在 `b-terminal-117.js`，11 屏，中英日都写了，能真的打字（内容是模拟的）。它取代 117-1 里原来的 3 屏终端。
+
+**一条命令归谁**
+
+| 情况 | 在哪 |
+| --- | --- |
+| 助理在允许范围内自己跑 | 对话里的一件任务，任务板一行，点开看输出 |
+| 要你点头 | 确认卡，同意后还是助理跑 |
+| 只有你能做：输密码、登录、要管理员权限，或者你自己想敲 | 终端 |
+
+**怎么做**
+
+- **唤起**：对话右上角的终端键。再点一下是收起，终端还在。一条对话一个。
+- **样子**：在对话旁边那一栏，和「任务」「信息」并排，页签上带关闭。里面只有终端本身：没有底色、边框、说明，也不画聚焦的圈。提示符是你自己 shell 的样子。这一栏在看终端时最宽到 460。
+- **放不下时**（窗口窄，或右侧开着别的）：和对话在同一块里用「对话｜终端」切换。你说完话自动回到对话。占满整屏的程序嫌窄，就放到分屏，是同一个终端，也能放回去。
+- **助理读**：你在对话里说话时才读，读上次之后新出来的几行。回话上面写「看了终端最近 6 行 · 遮掉 1 处密钥」，点开就是它拿到的样子。它不往里打字，也不因为输出自己动起来。
+- **不让看**：开关在「信息」里，和「每步先问我」「无痕」一起，默认开着。关掉后问起来，它直说看不到，并给一个「让助理看」。
+- **助理请你来**：对话里给出命令和「贴到终端」，任务板那一件标「等你」。贴过去只是放在提示符后面，回车由你按。做完说一声，它读了结果才把这一件标成办完。
+- **提示**：终端里有新结果时，输入框上面的建议换成「好了，接着办」或「这个报错怎么回事？」。
+- **结束**：点页签上的关闭。还有东西在跑时，就地问一句再停。
+- **没有文件夹**：先选一个允许的文件夹，以后都用它。
+
+**试过并放弃的**
+
+| 画法 | 为什么放弃 |
+| --- | --- |
+| 打开前先选工具、看清带过去什么，再启动 Claude Code 或 Codex | 用户：不做上下文代入，终端也不该只开 AI 工具 |
+| 不要终端，让任务的输出区临时能打字 | 要先判断命令是不是在等人回答，做不准 |
+| 终端有浅底和聚焦的圈，下面一行写「助理能看到这里」、开关和「结束」 | 用户要极简，只留终端本身 |
+
+共用部件动了这些：`core.js` 把终端和对话一样看待，焦点在它上面时，说的话仍归原来那一页；`scenes.js` 的建议先问终端有没有新结果；`style.css` 加终端的样子。
 
 <a id="onboarding-118"></a>
 

@@ -47,7 +47,11 @@ test("105-1: a space's command tier saves and undoes at the Host, then follows t
   const auto = '[data-authorization-tier-choice="workspace-auto"]';
   const cautious = '[data-authorization-tier-choice="cautious"]';
   await choose(project_id);
-  await page.wait(`!!document.querySelector('${cautious}[aria-pressed=true]')`);
+  // Never chosen: efficient by default while the sandbox works (115-2), and nothing is stored for it.
+  await page.wait(`!!document.querySelector('${auto}[aria-pressed=true]')`);
+  assert.equal(allowed(), false);
+  await page.click(cautious);
+  await page.wait(`!!document.querySelector('${cautious}[aria-pressed=true]') && !document.querySelector('[data-authorization-tier-status]').hidden`);
   assert.equal(allowed(), false);
   await page.click(auto);
   await page.wait(`!!document.querySelector('${auto}[aria-pressed=true]') && !document.querySelector('[data-authorization-tier-status]').hidden`);

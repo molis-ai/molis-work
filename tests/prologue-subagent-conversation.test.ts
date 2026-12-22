@@ -57,7 +57,7 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  let queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  let queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["p"] }) });
   const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue, questionTypes: ["choice", "number", "reference"],
     ...(checks === undefined ? {} : { checks }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort", context_tokens: WINDOW }), resolveCredential: () => "test-only" });
@@ -71,7 +71,7 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
     }
   };
   return { root, requests, errors, until, get adapter() { return adapter; }, get host() { return host; },
-    async reopen() { await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make(); host = new AgentHost({ reviews: queue, prompts: prompts ?? declaredPrompts, projectGuidance }); host.register(adapter); },
+    async reopen() { await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["p"] }) }); adapter = await make(); host = new AgentHost({ reviews: queue, prompts: prompts ?? declaredPrompts, projectGuidance }); host.register(adapter); },
     async close() { await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(root, { recursive: true, force: true }); } };
 }
 

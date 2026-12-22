@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, sy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { canonicalHomePath, homeKey, realPathThroughExisting } from "@molis-ai/molis-work-storage";
+import { canonicalHomePath, homeKey, isPathInsideRoot, realPathThroughExisting } from "@molis-ai/molis-work-storage";
 
 function folder(t: TestContext): string {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), "molis-real-paths-")));
@@ -62,4 +62,46 @@ test("C-03 the walk a write goes through follows links and throws on anything bu
   assert.equal(realPathThroughExisting(join(root, "link", "new", "file.txt")), join(root, "real", "new", "file.txt"));
   assert.throws(() => realPathThroughExisting(join(root, "file", "below")), { code: "ENOTDIR" });
   assert.throws(() => realPathThroughExisting(join(root, "loop")), { code: "ELOOP" });
+});
+
+test("C-03 dangling symlinks at leaf or parent segments fail closed in canonicalHomePath, realPathThroughExisting, and isPathInsideRoot", t => {
+  const root = folder(t);
+  const partition = join(root, "real", "partition");
+  const outside = join(root, "outside");
+  mkdirSync(partition, { recursive: true });
+  mkdirSync(outside, { recursive: true });
+  writeFileSync(join(outside, "existing-file"), "data");
+
+  // Leaf dangling symlink pointing outside the partition root.
+  const leafLink = join(partition, "dangling-leaf");
+  symlinkSync(join(outside, "authorized_keys"), leafLink);
+
+  // Parent directory dangling symlink pointing outside the partition root.
+  const parentLink = join(partition, "dangling-dir");
+  symlinkSync(join(outside, "missing-dir"), parentLink);
+  const childThroughParentLink = join(parentLink, "nested", "payload.txt");
+
+  // Dangling symlink whose target traverses an existing regular file (ENOTDIR from realpath).
+  const enotdirLink = join(partition, "dangling-enotdir");
+  symlinkSync(join(outside, "existing-file", "child"), enotdirLink);
+
+  // Dangling symlink pointing to a missing path inside the partition root still fails closed.
+  const internalDangling = join(partition, "dangling-internal");
+  symlinkSync(join(partition, "not-yet-created"), internalDangling);
+
+  const forbidden = { code: "actions.forbidden", text_key: "common.error.forbidden" };
+  for (const target of [leafLink, childThroughParentLink, internalDangling]) {
+    assert.throws(() => canonicalHomePath(target), forbidden);
+    assert.throws(() => realPathThroughExisting(target), forbidden);
+    assert.equal(isPathInsideRoot(partition, target), false);
+  }
+  assert.throws(() => canonicalHomePath(enotdirLink), forbidden);
+  assert.throws(() => realPathThroughExisting(enotdirLink), { code: "ENOTDIR" });
+  assert.equal(isPathInsideRoot(partition, enotdirLink), false);
+
+  // A normal non-existent path inside the partition still resolves and passes containment.
+  const normalMissing = join(partition, "future", "file.txt");
+  assert.equal(canonicalHomePath(normalMissing), normalMissing);
+  assert.equal(realPathThroughExisting(normalMissing), normalMissing);
+  assert.equal(isPathInsideRoot(partition, normalMissing), true);
 });

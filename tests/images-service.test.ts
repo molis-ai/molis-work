@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ServerResponse } from "node:http";
 import test from "node:test";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ImagesConnections, ImagesService, imagesActions as actions, imagesManifest, IMAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-images";
 import { imageRuntimeFixture, imageTerminal, imageUntil, imageReply, IMAGE_PNG } from "./fixtures/images-runtime.js";
 import { pagePack } from "./fixtures/page-text.js";

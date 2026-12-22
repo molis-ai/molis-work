@@ -411,6 +411,8 @@ for (const outcome of ["same", "changed", "truncated"] as const) test(`APR-11/13
     await real.queue.respond({ review_id: click.review_id, version: click.reference.version, actor_id: "person", decision: "reject" });
     await real.completed();
     assert.equal(f.frames.some(frame => frame.op === "input.pointer"), false);
+    const step = (await real.adapter.read(real.run.ref)).activity.at(-1)!;
+    assert.deepEqual([step.name, step.state, step.ended_by, step.output], ["surface-act", "failed", "person-declined", ""], "the step says the person declined it, not that it was done (134-2)");
     return;
   }
   await entered.reached;

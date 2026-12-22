@@ -4,9 +4,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createConnectorSourcePort, createHostObservation, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { createConnectorSourcePort, createHostObservation, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { currentObservationSource, readRecords } from "@molis-ai/molis-work-service-observation";
 import { observed } from "./fixtures/observation-block.js";
 

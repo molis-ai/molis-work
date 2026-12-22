@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ArtifactsModule, createArtifactsSchema, type ArtifactsSqliteDatabase } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { importLocalArtifactDocument } from "../apps/local-host/dist/artifact-document-import.js";
 
 test("document import reads only the selected account, preserves provenance and blocks revoked reads", async t => {
@@ -85,7 +85,7 @@ test("document import reads only the selected account, preserves provenance and 
 });
 
 test("an OAuth document retries the entire read once on a structured refusal and never saves a second refusal", async t => {
-  const { startApiOAuth, completeApiOAuth } = await import("@molis-ai/molis-work-app-local-host");
+  const { startApiOAuth, completeApiOAuth } = await import("@molis-ai/molis-work-service-connectors");
   const home = mkdtempSync(join(tmpdir(), "notion-doc-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   await startService(home, "notion");

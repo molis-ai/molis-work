@@ -9,15 +9,18 @@ import { captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { mcpToolTarget } from "@molis-ai/molis-work-service-agent-host";
 import { settleConnectionNotices } from "./assistant/assistant-connection-notices.js";
-import { checkCandidateKey, inspectApiConnection, listConnectorConnectionViews, rememberCandidateCheck, verifyEnabledConnection, type CandidateCheck } from "./connectors/access.js";
-import { connectorManagementActions, connectorUsagesAction, connectorUsagesSwitchAction, controlConnectorConnection, managementErrors } from "./connectors/actions.js";
-import { checkCli, cliAvailability, cliLoginJob, connectCli, connectPreparedCli, inspectCliConnection, preparedCliRequest, startCliLogin, submitLocalMcpSetup } from "./connectors/cli.js";
-import { listConnectorSettingsCards } from "./connectors/directory.js";
-import { captureMcpOperationSource, completeMcpAuthorization, inspectMcpConnection, mcpSourcePin, startMcpConnection, type StartMcpConnectionInput, type StoredMcpConfiguration } from "./connectors/mcp-transport.js";
-import { activateConnectorConnection, ApiOAuthError, cancelConnectorAuthorization, checkConnectorSetupSubmission, completeApiOAuth, connectorAuthorizationEnded, connectorAuthorizationStatus, declaredMethod, isOAuthCallback, mcpEndpointFor, mcpServerFor, oauthEndpointFingerprint, oauthReturnLocation, pollDeviceOAuth, requestedOAuthReturn, saveConnectorAuthorizationPresentation, startApiOAuth, startConnectorSetupSubmission, startDeviceOAuth, type ConnectorActivation, type OAuthConfiguration } from "./connectors/oauth.js";
-import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, EXTERNAL_MCP_PERMISSION, readConnectorMcpSeen, type ConnectorMcpDirectory, type ConnectorMcpTool } from "./connectors/outbound-mcp.js";
-import { normalizeConnectorTokenInput, withConnectorConnections, withConnectorProtocols } from "./connectors/store.js";
-import { connectorMethodsOf } from "./agent-connector-ports.js";
+import {
+  activateConnectorConnection, ApiOAuthError, cancelConnectorAuthorization, type CandidateCheck, captureMcpOperationSource, checkCandidateKey, checkCli,
+  checkConnectorSetupSubmission, cliAvailability, cliLoginJob, completeApiOAuth, completeMcpAuthorization, connectCli, type ConnectorActivation,
+  connectorAuthorizationEnded, connectorAuthorizationStatus, connectorManagementActions, connectorMcpCapabilityId, type ConnectorMcpDirectory,
+  connectorMcpResourceCapabilityId, type ConnectorMcpTool, connectorMethodsOf, connectorUsagesAction, connectorUsagesSwitchAction, connectPreparedCli,
+  controlConnectorConnection, declaredMethod, EXTERNAL_MCP_PERMISSION, inspectApiConnection, inspectCliConnection, inspectMcpConnection, isOAuthCallback,
+  listConnectorConnectionViews, listConnectorSettingsCards, managementErrors, mcpEndpointFor, mcpServerFor, mcpSourcePin, normalizeConnectorTokenInput,
+  type OAuthConfiguration, oauthEndpointFingerprint, pollDeviceOAuth, preparedCliRequest, readConnectorMcpSeen, rememberCandidateCheck,
+  saveConnectorAuthorizationPresentation, startApiOAuth, startCliLogin, startConnectorSetupSubmission, startDeviceOAuth, startMcpConnection,
+  type StartMcpConnectionInput, type StoredMcpConfiguration, submitLocalMcpSetup, verifyEnabledConnection, withConnectorConnections, withConnectorProtocols,
+} from "@molis-ai/molis-work-service-connectors";
+import { oauthReturnLocation, requestedOAuthReturn } from "./onboarding-sign-in.js";
 import { homeIntegrationRegistry, integrationRegistryFor } from "./integration-registry.js";
 import { bindLocalWebActions, localPersonCaller } from "./local-web-actions.js";
 import type { HostPersonEntry } from "./project-host-ports.js";

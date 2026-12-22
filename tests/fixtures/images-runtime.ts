@@ -8,7 +8,12 @@ import type { TestContext } from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { installHostUiText, pluginImageNamespace, pluginPackageText, withConnectorConnections, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, openProjectVersionStores, partitionPluginScope, startPartitionPluginInstance, type PartitionPluginInstance, type PartitionPluginScope, recordInstallConsent, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import {
+  installHostUiText, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, openProjectVersionStores, type PartitionPluginInstance,
+  partitionPluginScope, type PartitionPluginScope, pluginImageNamespace, pluginPackageText, recordInstallConsent, servicePermission,
+  startPartitionPluginInstance,
+} from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./plugin-actions.js";

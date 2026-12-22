@@ -106,8 +106,8 @@ test("RAC-2342: a 成果 the module's actions hand out is a reference to its bod
 });
 
 test("RAC-2342: the Host and workspace plugin packages import no retired 成果库 Plugin code", () => {
-  const importers = readdirSync(new URL("../apps/local-host/src/", import.meta.url), { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".ts")
-    && read(`apps/local-host/src/${file}`).includes("@molis-ai/molis-work-plugin-artifacts"));
+  const importers = ["apps/local-host/src/", "horizontal/connectors/src/"].flatMap(directory => readdirSync(new URL(`../${directory}`, import.meta.url), { recursive: true, encoding: "utf8" })
+    .map(file => directory + file)).filter(file => file.endsWith(".ts") && read(file).includes("@molis-ai/molis-work-plugin-artifacts"));
   assert.deepEqual(importers, []);
   assert.equal(PAGE_REGISTRATIONS.some(entry => entry.package_name === "@molis-ai/molis-work-plugin-artifacts"), false);
 });

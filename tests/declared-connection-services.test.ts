@@ -3,14 +3,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { startService } from "./fixtures/integration-plugins.js";
-import { connectorProtocolSecrets, withConnectorsStore, withConnectorConnections } from "../apps/local-host/dist/connectors/store.js";
-import { homeIntegrationRegistry, startApiOAuth } from "@molis-ai/molis-work-app-local-host";
+import {
+  activeMcpOperation, connectorProtocolSecrets, createConnectorMcpHost, type McpConfiguration, resolveMcpServer, withConnectorsStore,
+} from "@molis-ai/molis-work-service-connectors/testing";
+import { installedAuthPins, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginAuthMethodDeclaration, PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { parsePluginManifest, svgIconToDataUri } from "@molis-ai/molis-work-plugin-sdk";
-import { installedAuthPins } from "../apps/local-host/dist/connectors/service-records.js";
-import { activeMcpOperation, createConnectorMcpHost, resolveMcpServer, type McpConfiguration } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { payloadOf } from "./fixtures/code-package.js";
 import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { integrationCode, integrationPackage } from "./fixtures/home-upgrade-source.js";

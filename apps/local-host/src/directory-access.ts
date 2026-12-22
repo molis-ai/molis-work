@@ -8,8 +8,7 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createPermissionService, PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { homeKey, isPathWithin, readVersionedFile, sqliteStoreLabel, withHomeDatabase, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
-import { hostLog } from "@molis-ai/molis-work-host-base";
-import { homeBinding } from "./home-tables.js";
+import { homeBinding, hostLog } from "@molis-ai/molis-work-host-base";
 
 /**
  * Where a Home's project folders keep their 「只读 / 可读写」 switch (batch 113 D-10): the Home's unified permission service, as

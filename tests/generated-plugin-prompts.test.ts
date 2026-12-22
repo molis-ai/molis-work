@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions-source.js";
 import { instructionPrompt, declarationsOf, bodiesOf, allowedEditor } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";

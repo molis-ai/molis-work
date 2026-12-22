@@ -1,5 +1,4 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 // S-16: the side panel's browser surface follows the Home's site policy — every page-changing action asks the person first.
 import { desktopState, surfaceContext } from "./fixtures/surface-target.js";
@@ -16,7 +15,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, reviewText } fr
 import type { AgentReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 import type { HostSurfaceAction, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { ComputerSettings, computerRoundStop, handleComputerHttp, installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ComputerSettings, computerRoundStop, handleComputerHttp, homePrompts, installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
@@ -105,7 +104,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(body);
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "82822624-1d56-4820-985f-0b476042c6d8", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",

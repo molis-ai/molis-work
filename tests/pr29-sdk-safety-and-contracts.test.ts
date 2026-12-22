@@ -13,7 +13,8 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/html-sanitize";
 import type { PluginManifest, PluginRouteBinding, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { FILE_PREVIEW_CLIENT_SCRIPT, renderFilePreviewHtml } from "@molis-ai/molis-work-design-system";
-import { promptOverrideActions, stdioMcpLaunch } from "@molis-ai/molis-work-app-local-host";
+import { promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
+import { stdioMcpLaunch } from "@molis-ai/molis-work-service-connectors/testing";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { issuesActions } from "@molis-ai/molis-work-plugin-issues";
 import {

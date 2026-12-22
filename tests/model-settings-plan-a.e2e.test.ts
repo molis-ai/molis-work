@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
@@ -140,7 +140,7 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
     await click("[data-model-price] summary");
     await waitFor("document.querySelector('[data-price-amount=input]').checkVisibility()");
     assert.deepEqual(await overflow(), [], `expanded prices fit at ${width} (${lang})`);
-    // The first line stays aligned above the five parameters and their separate price editor.
+    // The first line stays aligned above the six parameters and their separate price editor.
     const row = await evaluate<{ first: number[]; tops: number[]; firstBottom: number; flags: number; flagsTop: number; flagsBottom: number; priceTop: number }>(`(() => {
       const row = document.querySelector('[data-model-row]'), box = (node) => node.getBoundingClientRect();
       const first = [row.querySelector('[data-model-id]'), row.querySelector('[data-model-test]'), row.querySelector('[data-model-remove]'), row.querySelector('[data-model-enabled]').closest('.mw-switch'), row.querySelector('[data-model-options-toggle]')].map(box);
@@ -151,7 +151,7 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
     })()`);
     assert.ok(Math.max(...row.first) - Math.min(...row.first) <= 2, `the model row's first line stays one line at ${width} (${lang}): ${row.first}`);
     assert.ok(Math.max(...row.tops) - Math.min(...row.tops) <= 2, `ID, test and delete share their top edge at ${width} (${lang}): ${row.tops}`);
-    assert.equal(row.flags, 5, "the model controls remain together above the price editor");
+    assert.equal(row.flags, 6, "the model controls remain together above the price editor");
     assert.ok(row.flagsTop >= row.firstBottom - 1, `the secondary settings sit under the first line at ${width} (${lang})`);
     assert.ok(row.priceTop >= row.flagsBottom - 1, `the price editor sits below the model controls at ${width} (${lang})`);
     await evaluate("document.querySelector('.model-list').scrollIntoView({ block: 'start' })");

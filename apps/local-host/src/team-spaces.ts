@@ -15,7 +15,7 @@ import {
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { ASSISTANT_STORE_NAME } from "./assistant/assistant-store.js";
 import { cloudServiceEndpoint, revokeCachedTeamIm, withExistingImCache } from "./cloud-im-client.js";
-import { homeBinding } from "./home-tables.js";
+import { homeBinding } from "@molis-ai/molis-work-host-base";
 import type { PersonalAccountLease, WebAccountSession } from "./personal-auth.js";
 import { personalDocumentOptions } from "./personal-space.js";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";

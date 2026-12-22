@@ -7,7 +7,9 @@ import { createPluginImageGenerationClient, type PluginImageGenerationDispatch, 
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { inferenceServiceUnavailableReason, isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
 import { peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { connectorBindingUseId, forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, withConnectorConnections, withConnectorRequest } from "./connectors/store.js";
+import {
+  connectorBindingUseId, forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, withConnectorConnections, withConnectorRequest,
+} from "@molis-ai/molis-work-service-connectors";
 import type { PluginPlatformHome } from "./home-side.js";
 import { imageModelTemplates } from "./model-provider-store.js";
 import { onPluginAuthorityChanged } from "./permission-host.js";

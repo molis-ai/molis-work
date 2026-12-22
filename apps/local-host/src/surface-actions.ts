@@ -15,7 +15,7 @@ import { homeLayoutActions, surfaceCompositionActions, SURFACES_PROVIDER_ID, typ
 import { attentionSurfaceEntries } from "./attention-reader.js";
 import { createHomeLayouts, createSurfaceCorrections, surfaceCandidates, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import type { PlacementHost } from "./placement-actions.js";
-import { isMcpToolCapability } from "./local-provider-permissions.js";
+import { isMcpToolCapability } from "@molis-ai/molis-work-service-connectors";
 import { installedPluginEntries } from "./installed-stage-identity.js";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
 import { projectPluginPlatform, runningProjectPluginState } from "./project-plugin-state.js";

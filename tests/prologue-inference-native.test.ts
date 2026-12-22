@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions.js";
 import { WORKBENCH_LANGUAGES } from "@molis-ai/molis-work-app-workbench";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";

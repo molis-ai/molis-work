@@ -7,7 +7,8 @@ import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-
 import { ASSUMED_MODEL_WINDOW_TOKENS } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { isValidStoryPoints, type AgentRunRef, type AgentRunView, type AgentStepBoard, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { ensureSystemAgentService, ModelProviderStore, molisWorkHostProjectReference, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, ModelProviderStore, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { createFileSecretStore, LocalSqliteStorage, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import {
   renderCodingRoundMaterials,

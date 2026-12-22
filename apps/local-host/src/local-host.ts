@@ -16,7 +16,7 @@ import { dependencyCaller, verifiedCaller } from "./plugin-callers.js";
 import { HostAvailability } from "./local-host-availability.js";
 import { LocalHostRuntimeBase, normalizeReference, runsBesideLine, type HostActionClient, type HostCapabilityHandler, type HostSceneClient, type LocalHostOptions, type ProjectLine } from "./local-host-project-line.js";
 import { admitSyncCall, callSignal, createSceneClient, createSyncActionClient, hostAuthorityContext, snapshotCaller, type SceneHost, type SyncClientHost } from "./local-host-scenes.js";
-import { isMcpToolCapability } from "./connectors/outbound-mcp.js";
+import { isMcpToolCapability } from "@molis-ai/molis-work-service-connectors";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 

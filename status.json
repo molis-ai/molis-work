@@ -1,9 +1,9 @@
 {
-  "revision": "e3218144feb7aa66d385f739cad66252ec0b04cb",
-  "generatedAt": "2026-12-22T11:43:42Z",
+  "revision": "0e4db979fd09b7c766a85e54c22682d51c92e82c",
+  "generatedAt": "2026-12-22T11:48:07Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 7,
+    "active": 5,
     "next": 4,
     "ready": 8,
     "design": 1,
@@ -15,9 +15,7 @@
       "115-2",
       "115-6",
       "119-3",
-      "125-4",
       "132-2",
-      "133-1",
       "134-2"
     ],
     "next": [
@@ -3516,8 +3514,7 @@
       "waiting": [],
       "partial": [
         "117-2",
-        "124-3",
-        "125-4"
+        "124-3"
       ],
       "externalPrereqs": [],
       "scope": "先迁近期不重写的插件、平台模块和公开合同，重写中的跟着各批走。手册、防回潮检查和冗余清理一起做。"
@@ -6533,7 +6530,7 @@
           "contract": "W0-P",
           "status": "待合入",
           "summary": "113 与 113.1 已合入，创作台已有角色和子代理，助理已有委派。还缺两边共用的 Character 星形派发与 QA 返修助手。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e3218144feb7aa66d385f739cad66252ec0b04cb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-1"
+          "url": "https://github.com/molis-ai/molis-work/blob/0e4db979fd09b7c766a85e54c22682d51c92e82c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-1"
         }
       ]
     },
@@ -6831,7 +6828,7 @@
           "contract": "W0-P",
           "status": "待合入",
           "summary": "按路线书首选 P0-A 的 ReceiptPresenter 回执槽位。助理与 Coding 已共用 host.receipts，可沿用它把系统归因挂到任务格或消息。外部仍等该槽位的公开合同。跨会话保留 origins/inputs 的归因由 120-3 验收。若改走备选，由 assistant 单一负责人给出承接的父 PR，再串行接入。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e3218144feb7aa66d385f739cad66252ec0b04cb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-120-3"
+          "url": "https://github.com/molis-ai/molis-work/blob/0e4db979fd09b7c766a85e54c22682d51c92e82c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-120-3"
         }
       ]
     },
@@ -6929,7 +6926,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "部分可做",
+      "condition": "可开始",
       "group": "ready",
       "prs": [],
       "openPrs": [],
@@ -6937,9 +6934,7 @@
       "who": "",
       "note": "",
       "waiting": [],
-      "partial": [
-        "125-4"
-      ],
+      "partial": [],
       "externalPrereqs": []
     },
     "124-4": {
@@ -7025,7 +7020,7 @@
           "contract": "W0-P",
           "status": "待合入",
           "summary": "通知已有接收动作和铃铛。现行 SDK 会拒绝 Manifest.notifications，仍缺 notifications.channels 与角标声明的合入记录。125-3b 的桌面依赖另计。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e3218144feb7aa66d385f739cad66252ec0b04cb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-125-3"
+          "url": "https://github.com/molis-ai/molis-work/blob/0e4db979fd09b7c766a85e54c22682d51c92e82c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-125-3"
         }
       ]
     },
@@ -7035,19 +7030,17 @@
       "batch": "125",
       "title": "月、季、年重复及日历与调度分工",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "3665"
       ],
-      "openPrs": [
-        "3665"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3665 lane/125-4-recurrence-scheduling",
+      "who": "",
+      "note": "平台重复规则、Jelly 迁移与多选、Schedule 收成纯定时、Feed 与助理跟进迁平台调度",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7095,7 +7088,7 @@
           "contract": "W0-P",
           "status": "待合入",
           "summary": "工作台已有子词包，部分插件自带提示词。外观需要的词典拆域和按包登记提示词仍缺完整交付，宿主和登记测试还从集中清单取数。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e3218144feb7aa66d385f739cad66252ec0b04cb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-126-2"
+          "url": "https://github.com/molis-ai/molis-work/blob/0e4db979fd09b7c766a85e54c22682d51c92e82c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-126-2"
         }
       ]
     },
@@ -7505,19 +7498,17 @@
       "batch": "133",
       "title": "助理最大化对话界面",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "3694"
       ],
-      "openPrs": [
-        "3694"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3694 lane/133-1-assistant-maximized",
+      "who": "",
+      "note": "最大化四种状态已实现，WLN-41～45 有浏览器回归；待本人验收",
       "waiting": [],
       "partial": [],
       "externalPrereqs": [],
@@ -7788,7 +7779,7 @@
           "contract": "W0-P",
           "status": "待合入",
           "summary": "已有 memory_scene 和角色编辑抽屉。仍缺记忆分类、默认卡与读取声明，以及助理允许挂载记忆界面的 AssistantDrawerSlot。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e3218144feb7aa66d385f739cad66252ec0b04cb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-116-3"
+          "url": "https://github.com/molis-ai/molis-work/blob/0e4db979fd09b7c766a85e54c22682d51c92e82c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-116-3"
         }
       ]
     },
@@ -7970,7 +7961,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 125-2、125-3 等 3 项",
+      "condition": "等 125-2、125-3",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -7979,8 +7970,7 @@
       "note": "",
       "waiting": [
         "125-2",
-        "125-3",
-        "125-4"
+        "125-3"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8158,7 +8148,7 @@
           "contract": "W0-P",
           "status": "待合入",
           "summary": "SDK 已有动作卡数据与草拟、执行助手。还缺供宿主消费的声明式 ActionCardDeclaration 合同。后续各类卡与审批界面归本步实现。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e3218144feb7aa66d385f739cad66252ec0b04cb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-121-2"
+          "url": "https://github.com/molis-ai/molis-work/blob/0e4db979fd09b7c766a85e54c22682d51c92e82c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-121-2"
         }
       ]
     },
@@ -8215,7 +8205,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 124-2、124-3 等 5 项",
+      "condition": "等 124-2、124-3 等 4 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -8225,7 +8215,6 @@
       "waiting": [
         "124-2",
         "124-3",
-        "125-4",
         "123-5"
       ],
       "partial": [],
@@ -8234,7 +8223,7 @@
           "contract": "W0-P",
           "status": "待合入",
           "summary": "材料服务已有读与提取接口，Feed 已能转成 Goal。仍缺对插件开放的材料变更订阅 watchChanges 和 S05 晋升声明 promote_target。Cognia、Feed、Goals 的分片顺序见原表。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e3218144feb7aa66d385f739cad66252ec0b04cb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-124-6"
+          "url": "https://github.com/molis-ai/molis-work/blob/0e4db979fd09b7c766a85e54c22682d51c92e82c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-124-6"
         }
       ]
     },
@@ -8367,7 +8356,7 @@
           "contract": "W0-P",
           "status": "待合入",
           "summary": "助理委派和创作台子代理角色均已有实现。与 114-1 共用的星形派发及返修编排仍缺 agent-host 的公共出口。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e3218144feb7aa66d385f739cad66252ec0b04cb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-117-2"
+          "url": "https://github.com/molis-ai/molis-work/blob/0e4db979fd09b7c766a85e54c22682d51c92e82c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-117-2"
         }
       ]
     },
@@ -8525,7 +8514,7 @@
           "contract": "W0-P",
           "status": "待合入",
           "summary": "已有 memory_scene 场景标识。Coding 接通记忆所用的插件分类与默认卡声明仍缺公开合同。与 116-4 的完整联调归 76、90。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e3218144feb7aa66d385f739cad66252ec0b04cb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-115-5"
+          "url": "https://github.com/molis-ai/molis-work/blob/0e4db979fd09b7c766a85e54c22682d51c92e82c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-115-5"
         }
       ]
     },
@@ -8537,7 +8526,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-2、125-4",
+      "condition": "等 117-2",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -8545,8 +8534,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "117-2",
-        "125-4"
+        "117-2"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8625,7 +8613,6 @@
       "partial": [
         "118-5",
         "120-2",
-        "125-4",
         "125-2",
         "124-3",
         "119-3",
@@ -8663,7 +8650,7 @@
           "contract": "W0-P",
           "status": "待合入",
           "summary": "已有同 Home 快照恢复和 Office 解压保护。换机包与创作台分享共用的 archive-safety.ts 仍缺主线交付，其中要覆盖解包路径和解压体积限制。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e3218144feb7aa66d385f739cad66252ec0b04cb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-73-3"
+          "url": "https://github.com/molis-ai/molis-work/blob/0e4db979fd09b7c766a85e54c22682d51c92e82c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-73-3"
         }
       ]
     },
@@ -8691,7 +8678,7 @@
           "contract": "W0-P",
           "status": "待合入",
           "summary": "分享子项 114-5a 与 73-B 要共用归档保护。已有快照和专用解压器，还缺可复用的归档入口。样例可以按路线书逐个拆开。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e3218144feb7aa66d385f739cad66252ec0b04cb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-5"
+          "url": "https://github.com/molis-ai/molis-work/blob/0e4db979fd09b7c766a85e54c22682d51c92e82c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-5"
         }
       ]
     },
@@ -8742,7 +8729,7 @@
           "contract": "W0-P",
           "status": "待合入",
           "summary": "已有输入回执、动作卡助手和主线存储。长跑验收卡接入需要回执、声明式卡片和主线之间的公共合同。120-3、121-2、122-2 的业务实现可另行推进。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e3218144feb7aa66d385f739cad66252ec0b04cb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-115-7"
+          "url": "https://github.com/molis-ai/molis-work/blob/0e4db979fd09b7c766a85e54c22682d51c92e82c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-115-7"
         }
       ]
     },
@@ -8799,7 +8786,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 118-2、117-4 等 3 项",
+      "condition": "等 118-2、117-4",
       "group": "personal",
       "prs": [],
       "openPrs": [],
@@ -8808,8 +8795,7 @@
       "note": "",
       "waiting": [
         "118-2",
-        "117-4",
-        "125-4"
+        "117-4"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8999,7 +8985,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e3218144feb7aa66d385f739cad66252ec0b04cb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/0e4db979fd09b7c766a85e54c22682d51c92e82c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9032,7 +9018,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 117-6、115-6 等 3 项",
+      "condition": "等 117-6、115-6",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9041,8 +9027,7 @@
       "note": "",
       "waiting": [
         "117-6",
-        "115-6",
-        "125-4"
+        "115-6"
       ],
       "partial": [
         "116-4"
@@ -9078,7 +9063,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 119-4、119-5 等 4 项",
+      "condition": "等 119-4、119-5 等 3 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9088,8 +9073,7 @@
       "waiting": [
         "119-4",
         "119-5",
-        "119-6",
-        "125-4"
+        "119-6"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9102,7 +9086,7 @@
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 120-4、114-4 等 4 项",
+      "condition": "等 120-4、114-4 等 3 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9112,8 +9096,7 @@
       "waiting": [
         "120-4",
         "114-4",
-        "114-7",
-        "125-4"
+        "114-7"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9486,7 +9469,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、62-4B-2 等 85 项",
+      "condition": "等 57、62-4B-2 等 84 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9570,7 +9553,6 @@
         "124-7",
         "125-2",
         "125-3",
-        "125-4",
         "125-5",
         "126-2",
         "126-3",

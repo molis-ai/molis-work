@@ -254,12 +254,13 @@ export function removeTodoOverview(db: OverviewRowsWriter, id: string): void {
   overviewRows(db).remove("task", id);
 }
 
-/** What a fallen-due reminder of this partition says (the platform's `onDue`). */
-export function todoDue(entryKey: string, dueAt: string, find: (id: string) => TodoItem | null): PluginDueOutcome {
+/** What a fallen-due reminder of this partition says (the platform's `onDue`). One nudge about several things reminds once, by the first still waiting. */
+export function todoDue(entryKey: string, dueAt: string, store: { find(id: string): TodoItem | null; nudgedTogether(item: TodoItem): readonly string[] }): PluginDueOutcome {
   if (!entryKey.startsWith("task:")) return { reminder: null };
-  const item = find(entryKey.slice("task:".length));
+  const item = store.find(entryKey.slice("task:".length));
   const row = item ? todoOverviewRow(item) : null;
   if (!item || !row?.remind_at || Date.parse(row.remind_at) !== Date.parse(dueAt)) return { reminder: null };
+  if (item.status === "waiting" && item.waiting?.nudged_at && store.nudgedTogether(item)[0] !== item.id) return { reminder: null };
   return { reminder: { title: item.title, open: { surface: TODO_PLUGIN_ID, id: item.id } } };
 }
 

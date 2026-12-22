@@ -6,9 +6,10 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { arraySchema as array, bindDirectoryListHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { format, listArg, recurrenceText, tryUiText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { batchChange, choices, createInput, date, id, instant, isTodoDate, linkChangeInput, linkKind, localDate, open, outcome, pageFields, pageOutput, provenance, relation, repeat, revertInput, revision, status, subject, text, time, todoErrors, todoModelRequired, updateInput, waiting } from "./action-schema.js";
+import { batchChange, choices, createInput, date, id, instant, isTodoDate, itemFields, itemSchema, linkChangeInput, localDate, pageFields, pageOutput, relation, revertInput, revision, status, text, todoErrors, todoModelRequired, updateInput, waiting } from "./action-schema.js";
 import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoEditableField, type TodoItem, type TodoView, type TodoWaitingPerson } from "./contract.js";
 import { createTodoDateHandlers, todoDateActions, type TodoModelCall } from "./date-reading.js";
+import { createTodoNudgeHandlers, todoNudgeActions } from "./nudge.js";
 import { TodoOrganizer, createTodoOrganizeHandlers, todoOnboardingActions, todoOrganizeActions } from "./organize.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./shared.js";
 import { deleteTopics, fromRow, notifyingWrites, typedRows, type ItemRow, type TodoAccess } from "./store-support.js";
@@ -146,15 +147,7 @@ export function todoWorkEvents(store: TodoStore, access: TodoAccess, now: Date):
 }
 
 const viewSchema = choices([["today", "今天"], ["waiting", "等待中"], ["unscheduled", "未安排"], ["upcoming", "即将到期"], ["all", "全部进行中"], ["closed", "已完成或已取消"], ["search", "全部未归档待办"]], "视图");
-const sourceSchema = object({ source_id: id, ...provenance, manually_entered: { type: "boolean" }, title: text, excerpt: text, reason: text, subject: nullable(subject), open: nullable(open), added_at: text });
-const linkSchema = object({ link_id: id, kind: linkKind, subject, title: text, relation: nullable(relation), outcome: nullable(outcome), open: nullable(open), added_at: text });
-const itemFields = {
-  id, title: text, notes: text, status, due_date: nullable(date), due_time: nullable(time), planned_date: nullable(date),
-  remind_at: nullable(instant), reminder_acknowledged_at: nullable(text), important: { type: "boolean" }, waiting: nullable(waiting), repeat: nullable(repeat), sources: array(sourceSchema), links: array(linkSchema),
-  edited_fields: array({ enum: ["title", "notes", "due_date", "due_time", "planned_date", "remind_at", "important", "waiting", "repeat"] }), archived_at: nullable(text), completed_at: nullable(text), created_at: text, updated_at: text, revision,
-  other_title: nullable(text), notes_marks: array(object({ start: { type: "integer", minimum: 0 }, text })),
-};
-const itemSchema = object(itemFields), flagSchema = { enum: ["overdue", "due_today", "planned_past", "planned_today", "stale"] };
+const flagSchema = { enum: ["overdue", "due_today", "planned_past", "planned_today", "stale"] };
 const listedSchema = object({ ...itemFields, flags: array(flagSchema), person: nullable(text) });
 const personSchema = object({ key: text, who: text, contact: waiting.properties.contact, total: { type: "integer", minimum: 1 }, since: nullable(date), nudged_at: nullable(text), follow_up_on: nullable(date) });
 const changeSchema = object({ change_id: id, item_id: id, batch_id: nullable(id), kind: { enum: ["create", "update", "status", "archive", "unarchive", "link", "source", "revert"] },
@@ -164,7 +157,7 @@ const statusChangedSchema = object({ ...changedSchema.properties, next: nullable
 
 export interface TodoListItem extends TodoItem {
   readonly flags: TodoFlag[];
-  /** Whose this is in the waiting view (a key of `people`); null in any other. */
+  /** Whose this is where people are waited on, in the waiting view and in `all` (a key of `people`); null for anything else. */
   readonly person: string | null;
 }
 export interface TodoListResult extends Page<TodoListItem> {
@@ -233,7 +226,7 @@ export const todoActions = {
     "Prepares ready-to-run to-do actions from your selected snippet without creating anything yet."),
 };
 
-export const TODO_ACTIONS: readonly ActionDefinition[] = [...Object.values(todoActions), ...Object.values(todoOrganizeActions), ...Object.values(todoOnboardingActions), ...Object.values(todoDateActions), ...todoPublication.actions];
+export const TODO_ACTIONS: readonly ActionDefinition[] = [...Object.values(todoActions), ...Object.values(todoOrganizeActions), ...Object.values(todoOnboardingActions), ...Object.values(todoDateActions), ...Object.values(todoNudgeActions), ...todoPublication.actions];
 export const TODO_ACTION_PERMISSIONS = [...new Set(TODO_ACTIONS.flatMap(definition => definition.action.permissions))];
 
 const readText = (key: string, values: Record<string, string | number>, fallback: string): string => tryUiText(key, values) ?? fallback;
@@ -331,6 +324,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     }),
     ...createTodoOrganizeHandlers({ read, write, today: ports.today, complete: ports.complete, access: todoAccess, modelAvailability }),
     ...createTodoDateHandlers({ complete: ports.complete, modelAvailability, now: ports.now }),
+    ...createTodoNudgeHandlers({ read, write, complete: ports.complete, modelAvailability, access: todoAccess, today }),
     bindSearchEntriesHandler(todoSearchActions.entries, caller => read(store => store.list(readerAccess(caller)).map((entry): SearchEntry => ({
       subject: { kind: TODO_SUBJECT_KIND, id: entry.id }, revision: String(entry.revision), title: entry.title, summary: searchText(entry.notes, 1000), updated_at: entry.updated_at, content: "context", open: openRef(entry.id),
     })))),

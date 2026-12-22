@@ -13,6 +13,7 @@ export { TODO_BATCH_SUBJECT_KIND, TodoOrganizer, batchText, createTodoOrganizeHa
 export type { TodoApplyResult, TodoCandidateDecision, TodoOrganizePorts } from "./organize.js";
 export { phraseWrittenAt, readDueWhen, organizeParts, organizePrompt, organizeCandidates, passageFound, normalizeForMatch } from "./organize-model.js";
 export type { TodoCandidateDraft, TodoOrganizeMaterial, TodoOrganizeParse, TodoOrganizePiece } from "./organize-model.js";
+export { nudgePrompt, todoNudgeActions, type TodoNudgeDraft } from "./nudge.js";
 export { readQuickDates, resolveTodoDate, todoDateActions, todoDateExpression } from "./date-reading.js";
 export type { TodoDateExpression, TodoDateWhen } from "./date-reading.js";
 export type { TodoQuickPart, TodoQuickRead } from "./shared.js";

@@ -5,6 +5,13 @@ import type { ViewItem } from "./views.js";
 /** The shape of an address, so that a name or a note is never written to; whether it exists only its mail server knows. */
 export const isMailAddress = (value: string): boolean => /^[^\s@<>,;]+@[^\s@<>,;]+$/u.test(value);
 
+/** An address as a contact; an empty one is no contact. */
+export function mailContact(value: string): TodoContact | null {
+  const address = value.trim();
+  if (address && !isMailAddress(address)) throw todoErrors.invalid("Invalid contact address", { key: "todo.error.contact-invalid" });
+  return address ? { channel: "email", address } : null;
+}
+
 const blank = (day: string): TodoWaiting => ({ who: "", what: "", contact: null, since: day, follow_up_on: null, nudged_at: null });
 
 /** A todo that waits says since when, from the day it starts waiting, whoever set the status and however. */
@@ -20,12 +27,7 @@ export function normalizeWaiting(input: NonNullable<TodoFields["waiting"]>, prio
   if (follow !== null && !isDate(follow)) throw todoErrors.invalid("Invalid follow-up date", { key: "todo.error.follow-up-date-invalid" });
   if (!isDate(since)) throw todoErrors.invalid("Invalid date they were asked", { key: "todo.error.since-date-invalid" });
   const who = String(input.who ?? "").trim(), same = prior !== null && prior.who === who;
-  let contact: TodoContact | null = same ? prior.contact : null;
-  if (input.contact !== undefined) {
-    const address = input.contact?.address.trim() ?? "";
-    if (address && !isMailAddress(address)) throw todoErrors.invalid("Invalid contact address", { key: "todo.error.contact-invalid" });
-    contact = address ? { channel: "email", address } : null;
-  }
+  const contact = input.contact !== undefined ? mailContact(input.contact?.address ?? "") : same ? prior.contact : null;
   const nudged = same && (!prior.contact || !contact || prior.contact.address === contact.address) ? prior.nudged_at : null;
   return { who, what: String(input.what ?? "").trim(), contact, since, follow_up_on: follow, nudged_at: nudged };
 }

@@ -52,15 +52,19 @@ export function inView(item: ViewItem, view: ListView, today: string): boolean {
 
 const order = (value: string | null) => value ?? "9999-99-99";
 
-/** The complete ordering travels in the cursor, so removing the last row read does not lose its successors. The waiting view has its own (`viewPage`). */
+/**
+ * The complete ordering travels in the cursor, so removing the last row read does not lose its successors. This is the order of what the person
+ * does themself; what they wait on comes after it in `all`, person by person, as in the waiting view (`waitingKeys`).
+ */
 export function sortKey(view: Exclude<ListView, "waiting">, item: ViewItem): string[] {
   if (view === "archived") return [item.archived_at!, item.created_at, item.id];
   if (view === "closed") return [item.completed_at ?? item.updated_at, item.created_at, item.id];
+  if (view === "all") return ["0", item.important ? "0" : "1", order(item.due_date), order(item.planned_date), item.created_at, item.id];
   if (view === "search") return isActive(item) ? ["0", ...sortKey("all", item)] : ["1", ...sortKey("closed", item)];
   return [item.important ? "0" : "1", order(item.due_date), order(item.planned_date), order(followUpDate(item)), item.created_at, item.id];
 }
 
-function compareKeys(view: ListView, a: readonly string[], b: readonly string[]): number {
+export function compareKeys(view: ListView, a: readonly string[], b: readonly string[]): number {
   for (let i = 0; i < a.length; i++) {
     if (a[i] === b[i]) continue;
     const newestFirst = (i === 0 && (view === "closed" || view === "archived")) || (i === 1 && view === "search" && a[0] === "1");
@@ -70,25 +74,37 @@ function compareKeys(view: ListView, a: readonly string[], b: readonly string[])
   return 0;
 }
 
-export function selectView(items: readonly TodoItem[], view: Exclude<TodoView, "waiting">, today: string): TodoItem[] {
-  return items.filter(item => inView(item, view, today)).sort((a, b) => compareKeys(view, sortKey(view, a), sortKey(view, b)));
+/** Each person's things together, whoever has been waited on longest first and their oldest first. */
+export function waitingKeys(waiting: readonly ViewItem[]): (item: ViewItem) => { key: string[]; person: TodoWaitingPerson } {
+  const people = waitingPeople(waiting);
+  return item => {
+    const person = people.personOf(item);
+    return { key: ["1", order(person.since), person.key, order(item.waiting?.since ?? null), item.created_at, item.id], person };
+  };
+}
+
+export function selectView(items: readonly TodoItem[], view: TodoView, today: string): TodoItem[] {
+  const page = viewPage(items, view, today, { page_size: Math.max(1, items.length) }), byId = new Map(items.map(item => [item.id, item]));
+  return page.items.map(id => byId.get(id)!);
 }
 
 /**
- * One page of a view. The waiting view keeps each person's things together, whoever has been waited on longest first and their oldest first,
- * and says whose each row is; `person` asks for one of them only.
+ * One page of a view. Where people are waited on (the waiting view, and the end of `all`) it also says whose each row is; `person` asks for one
+ * of them only.
  */
 export function viewPage(items: readonly ViewItem[], view: ListView, today: string, request: PageRequest, person?: string) {
   const cursor = cursorKey(request), found = items.filter(item => inView(item, view, today));
-  const people = view === "waiting" ? waitingPeople(found) : null, of = new Map<string, TodoWaitingPerson>();
+  const byPerson = view === "waiting" || view === "all" ? waitingKeys(found.filter(item => item.status === "waiting")) : null, of = new Map<string, TodoWaitingPerson>();
   const keyOf = (item: ViewItem): string[] => {
-    if (view !== "waiting") return sortKey(view, item);
-    const who = people!.personOf(item);
-    of.set(item.id, who);
-    return [order(who.since), who.key, order(item.waiting?.since ?? null), item.created_at, item.id];
+    if (view === "waiting" || (view === "all" && item.status === "waiting")) {
+      const { key, person: who } = byPerson!(item);
+      of.set(item.id, who);
+      return key;
+    }
+    return sortKey(view, item);
   };
   let selected = found.map(keyOf);
-  if (person !== undefined) selected = selected.filter(key => key[1] === person);
+  if (person !== undefined) selected = selected.filter(key => of.get(key.at(-1)!)?.key === person);
   const remaining = cursor ? selected.filter(key => compareKeys(view, key, cursor) > 0) : selected;
   remaining.sort((a, b) => compareKeys(view, a, b));
   const page = finishPage(remaining, pageSize(request), key => key, key => key.at(-1)!);

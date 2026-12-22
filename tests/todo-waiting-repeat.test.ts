@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after } from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions as actions, todoManifest, type TodoListResult } from "@molis-ai/molis-work-plugin-todo";
+import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions as actions, todoDue, todoManifest, todoNudgeActions, type TodoActionPorts, type TodoListResult } from "@molis-ai/molis-work-plugin-todo";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
-import { installTextForTest, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, localDate, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 
@@ -17,14 +18,14 @@ after(installTextForTest({ locale: "zh", packs: [pack("zh"), pack("en")], owners
 // Thursday. Every civil date below is this computer's.
 const local = (date: string, time = "10:20") => new Date(`${date}T${time}:00`);
 
-function fixture(t: { after(fn: () => void): void }, start = local("2026-12-17")) {
+function fixture(t: { after(fn: () => void): void }, start = local("2026-12-17"), complete?: TodoActionPorts["complete"]) {
   const home = mkdtempSync(join(tmpdir(), "todo-waiting-"));
   const clock = { now: start };
   const store = openTodoStore(home, () => clock.now, PERSONAL_SPACE_PROJECT_ID);
   t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
-    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)), now: () => clock.now }) });
+    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)), now: () => clock.now, today: () => localDate(clock.now), ...(complete ? { complete } : {}) }) });
   const as = (audience: ActionCallContext["audience"]) => bindActionClient(service, () => ({ actor_id: audience, project_id: PERSONAL_SPACE_PROJECT_ID, audience,
     principal: simulatedPrincipal(audience), permissions: TODO_ACTION_PERMISSIONS }));
   return { me: as("user"), agent: as("agent"), store, clock };
@@ -34,17 +35,18 @@ type Fixture = ReturnType<typeof fixture>;
 const mail = (address: string) => ({ channel: "email" as const, address });
 const wait = (f: Fixture, title: string, who: string, since: string, more: Record<string, unknown> = {}) =>
   f.me.invoke(actions.create, { title, waiting: { who, what: title, follow_up_on: null, since, ...more } }).then(result => result.item);
-const waitingList = async (f: Fixture): Promise<TodoListResult> => {
+const readAll = async (f: Fixture, view: "waiting" | "all"): Promise<TodoListResult> => {
   const rows = [], people = new Map();
   let cursor: string | null = null, page: TodoListResult;
   do {
-    page = await f.me.invoke(actions.list, { view: "waiting", page_size: 2, ...(cursor ? { cursor } : {}) });
+    page = await f.me.invoke(actions.list, { view, page_size: 2, ...(cursor ? { cursor } : {}) });
     rows.push(...page.items);
     for (const person of page.people) people.set(person.key, person);
     cursor = page.next_cursor;
   } while (cursor !== null);
   return { ...page, items: rows, people: [...people.values()] };
 };
+const waitingList = (f: Fixture) => readAll(f, "waiting");
 
 test("waiting: one person's things stay together across pages, whoever has waited longest first, with their count and first day", async t => {
   const f = fixture(t);
@@ -60,7 +62,12 @@ test("waiting: one person's things stay together across pages, whoever has waite
   const venue = list.people[0]!;
   const theirs = await f.me.invoke(actions.list, { view: "waiting", person: venue.key });
   assert.deepEqual([theirs.total, theirs.items.length], [3, 3]);
-  assert.deepEqual((await f.me.invoke(actions.list, { view: "all" })).items.map(item => item.person), [null, null, null, null, null], "only the waiting view says whose a row is");
+  await f.me.invoke(actions.create, { title: "自己做", due_date: "2026-12-30" });
+  await f.me.invoke(actions.create, { title: "先做这件", due_date: "2026-12-18" });
+  const all = await readAll(f, "all");
+  assert.deepEqual(all.items.map(item => item.title), ["先做这件", "自己做", ...list.items.map(item => item.title)], "all: what the person does first, then the same people in the same order");
+  assert.deepEqual(all.items.map(item => item.person), [null, null, ...list.items.map(item => item.person)]);
+  assert.deepEqual((await f.me.invoke(actions.list, { view: "today" })).items.map(item => item.person), [], "nothing is due today");
 });
 
 test("waiting: two people with one name are told apart by address, and a bare name joins neither", async t => {
@@ -172,4 +179,51 @@ test("repeat: a planned day repeats when nothing is due, several at once undo to
   const stopped = (await f.me.invoke(actions.update, { id: other.id, repeat: null })).item;
   assert.deepEqual([stopped.repeat, stopped.due_date], [null, "2026-12-18"]);
   assert.equal((await f.me.invoke(actions.status, { id: other.id, status: "done" })).next, null);
+});
+
+test("nudge: the letter is written from what each thing says, sends nothing, and an unreadable answer is kept as it came", async t => {
+  const asked: PromptCall[] = [];
+  let answer: Record<string, unknown> = { value: { subject: " 露台\n的两件事 ", letter: "您好，想再确认两件事。\n" }, text: "" };
+  const f = fixture(t, undefined, async prompt => { asked.push(prompt); return answer as never; });
+  const source = { plugin_id: todoManifest.plugin_uuid, label_ref: { owner: todoManifest.plugin_uuid, key: "todo.source.material" }, title: "Re: 露台借用", excerpt: "我们周六用露台，几点能进场？" };
+  const hours = await wait(f, "露台借用时间", "场地方", "2026-12-14", { contact: mail("terrace@venue.example") });
+  const power = (await f.me.invoke(actions.create, { title: "电源在哪一侧", due_date: "2026-12-18", sources: [source], waiting: { who: "场地方", what: "电源位置", follow_up_on: null, since: "2026-12-15" } })).item;
+  const draft = await f.me.invoke(todoNudgeActions.draft, { ids: [hours.id, power.id] });
+  assert.deepEqual(draft, { subject: "露台 的两件事", letter: "您好，想再确认两件事。" });
+  const told = asked[0]!.materials as unknown as { to: string; waiting_on: Record<string, unknown>[] };
+  assert.equal(asked[0]!.prompt_id, "todo.nudge.draft");
+  assert.deepEqual([told.to, told.waiting_on.map(entry => [entry.title, entry.asked_on, entry.days_waited, entry.needed_by, entry.passages])],
+    ["场地方", [["露台借用时间", "2026-12-14", 3, null, []], ["电源在哪一侧", "2026-12-15", 2, "2026-12-18", [{ from: source.title, text: source.excerpt }]]]]);
+  assert.equal((await f.me.invoke(actions.get, { id: hours.id })).item.waiting!.nudged_at, null, "a draft is not a nudge");
+  answer = { value: null, text: "很抱歉，", json_invalid: true };
+  assert.deepEqual(await f.me.invoke(todoNudgeActions.draft, { ids: [hours.id] }), { subject: "", letter: "", raw_reply: "很抱歉，", json_invalid: true });
+  const open = (await f.me.invoke(actions.create, { title: "没在等" })).item;
+  await assert.rejects(f.me.invoke(todoNudgeActions.draft, { ids: [open.id] }), { code: "todo.invalid" });
+  await assert.rejects(fixture(t).me.invoke(todoNudgeActions.draft, { ids: [hours.id] }), { code: "actions.model_required" });
+});
+
+test("nudge: recording it marks everything it asked about, reminds once at nine by whichever is still waiting, and undoes as one", async t => {
+  const f = fixture(t);
+  const hours = await wait(f, "露台借用时间", "场地方", "2026-12-14"), power = await wait(f, "电源在哪一侧", "场地方", "2026-12-15"), other = await wait(f, "发票", "场地方", "2026-12-16");
+  const nine = local("2026-12-19", "09:00").toISOString();
+  const nudged = await f.me.invoke(todoNudgeActions.record, { ids: [hours.id, power.id], follow_up_on: "2026-12-19", address: "terrace@venue.example" });
+  for (const item of nudged.items) assert.deepEqual([item.waiting!.nudged_at, item.waiting!.follow_up_on, item.waiting!.contact, item.remind_at],
+    [f.clock.now.toISOString(), "2026-12-19", mail("terrace@venue.example"), nine]);
+  const [person] = (await waitingList(f)).people;
+  assert.deepEqual([person!.total, person!.nudged_at, person!.follow_up_on], [3, null, "2026-12-19"], "one of the three was not in the letter");
+  await f.me.invoke(todoNudgeActions.record, { ids: [other.id], follow_up_on: null });
+  assert.equal((await waitingList(f)).people[0]!.nudged_at, f.clock.now.toISOString());
+  assert.equal((await f.me.invoke(actions.get, { id: other.id })).item.remind_at, null, "no follow-up asked for, no reminder made");
+
+  assert.equal(todoDue(`task:${hours.id}`, nine, f.store).reminder?.title, "露台借用时间");
+  assert.equal(todoDue(`task:${power.id}`, nine, f.store).reminder, null, "one letter reminds once");
+  await f.me.invoke(actions.status, { id: hours.id, status: "done" });
+  assert.equal(todoDue(`task:${power.id}`, nine, f.store).reminder?.title, "电源在哪一侧", "the other half is still unanswered");
+  await f.me.invoke(actions.status, { id: hours.id, status: "waiting" });
+
+  const again = await f.me.invoke(todoNudgeActions.record, { ids: [hours.id, power.id], follow_up_on: "2026-12-24" });
+  const undone = await f.me.invoke(actions.revert, { batch_id: again.batch_id });
+  assert.deepEqual(undone.items.map(item => [item.waiting!.follow_up_on, item.remind_at]), [["2026-12-19", nine], ["2026-12-19", nine]]);
+  await assert.rejects(f.me.invoke(todoNudgeActions.record, { ids: [hours.id], follow_up_on: "2026-12-17" }), { code: "todo.invalid" }, "a day that is already here cannot be waited for");
+  await assert.rejects(f.me.invoke(todoNudgeActions.record, { ids: [hours.id], follow_up_on: null, address: "场地方" }), { code: "todo.invalid" });
 });

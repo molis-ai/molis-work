@@ -4,11 +4,11 @@ import { renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoItem } from "../contract.js";
 import { showsText } from "../shared.js";
 import { STATUS_RINGS, dateOf, installWorks, paintDraft, renderHistory, renderLinks, renderSources, renderWorks, sourceTitleOf, todayOf } from "./detail-panels.js";
-import { arrive, civil, fitArea, fromLocalInput, isoDay, make, monthDay, toLocalInput, undoOf, weekday, type DetailPayload, type ItemPayload, type ListPayload, type TodoPage } from "./page.js";
+import { arrive, civil, completedNote, fitArea, fromLocalInput, isoDay, make, monthDay, toLocalInput, undoOf, weekday, type DetailPayload, type ItemPayload, type ListPayload, type TodoPage } from "./page.js";
 
 const uiText = globalThis.t;
 
-const DATE_NAMES: Record<string, string> = { due: "todo.prop.due", planned: "todo.prop.planned", remind: "todo.prop.remind", follow: "todo.field.follow-up" };
+const DATE_NAMES: Record<string, string> = { due: "todo.prop.due", planned: "todo.prop.planned", remind: "todo.prop.remind", follow: "todo.field.follow-up", since: "todo.field.since" };
 const plus = (date: string, days: number) => { const at = new Date(`${date}T12:00:00`); at.setDate(at.getDate() + days); return isoDay(at); };
 const nextWeekday = (date: string, day: number, after = false) => plus(date, ((day - new Date(`${date}T12:00:00`).getDay() + 7) % 7) || (after ? 7 : 0));
 const parseClock = parseClockTime;
@@ -18,6 +18,7 @@ function writePopDate(page: TodoPage, name: string, date: string, time: string):
   if (name === "due") { set("due_date", date); set("due_time", date ? time : ""); }
   else if (name === "planned") set("planned_date", date);
   else if (name === "follow") set("waiting.follow_up_on", date, "waiting");
+  else if (name === "since") { if (date) set("waiting.since", date, "waiting"); }
   else set("remind_at", date ? `${date}T${time || "09:00"}` : "");
   page.paintDraft();
 }
@@ -66,6 +67,9 @@ function paintPopDate(page: TodoPage, datePop: HTMLElement, calendar: HTMLElemen
     choice(uiText.text("todo.date.tonight"), today, "20:00");
     choice(uiText.text("todo.date.tomorrow-morning"), plus(today, 1), "09:00");
     if (due && due >= today) choice(uiText.text("todo.date.due-day-morning"), due, "09:00");
+  } else if (name === "since") {
+    choice(uiText.text("todo.date.today"), today);
+    choice(uiText.text("todo.date.yesterday"), plus(today, -1));
   } else {
     if (name !== "follow") choice(uiText.text("todo.date.today"), today);
     choice(uiText.text("todo.date.tomorrow"), plus(today, 1));
@@ -83,7 +87,7 @@ function paintPopDate(page: TodoPage, datePop: HTMLElement, calendar: HTMLElemen
     button.setAttribute("aria-pressed", String(on));
   });
   page.$("[data-todo-remind-hint]").hidden = name !== "remind";
-  page.$("[data-todo-date-clear]").hidden = !date;
+  page.$("[data-todo-date-clear]").hidden = !date || name === "since";
 }
 
 function paintPopLinks(page: TodoPage, host: HTMLElement, linkSearch: HTMLInputElement, nextLinkPage: string | null, loadMore: (cursor: string) => void): void {
@@ -193,7 +197,7 @@ function installPops(page: TodoPage): void {
     const day = target.closest(".mw-calendar__day")?.closest<HTMLElement>("[data-date]");
     if (day) {
       writePopDate(page, name, day.dataset.date ?? "", time);
-      if (name === "planned" || name === "follow") page.closePop(true);
+      if (name === "planned" || name === "follow" || name === "since") page.closePop(true);
       else { paintPopDate(page, datePop, calendar, timeInput, month, name); place(); calendar.querySelector<HTMLElement>("td.is-selected .mw-calendar__day")?.focus({ preventScroll: true }); }
       return true;
     }
@@ -238,10 +242,14 @@ function todoMaterial(page: TodoPage, item: TodoItem) {
   };
 }
 
+/** An address half written is not sent yet: the field says so itself, and the rest of the wait is saved. */
+const addressPatch = (field: HTMLInputElement) => field.validity.valid ? { contact: field.value.trim() ? { channel: "email", address: field.value.trim() } : null } : {};
+
 function patchFromEditor(page: TodoPage): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
   for (const name of page.state.dirtyKeys) {
-    if (name === "waiting") patch.waiting = { who: page.field("waiting.who").value.trim(), what: page.field("waiting.what").value.trim(), follow_up_on: page.field("waiting.follow_up_on").value || null };
+    if (name === "waiting") patch.waiting = { who: page.field("waiting.who").value.trim(), what: page.field("waiting.what").value.trim(), follow_up_on: page.field("waiting.follow_up_on").value || null,
+      ...addressPatch(page.field("waiting.address") as HTMLInputElement), ...(page.field("waiting.since").value ? { since: page.field("waiting.since").value } : {}) };
     else if (name === "important") patch.important = (page.field("important") as HTMLInputElement).checked;
     else if (name === "remind_at") patch.remind_at = fromLocalInput(page.field("remind_at").value);
     else if (name === "title" || name === "notes") patch[name] = page.field(name).value;
@@ -360,6 +368,8 @@ export function installDetail(page: TodoPage): void {
     page.field("waiting.who").value = item.waiting?.who ?? "";
     page.field("waiting.what").value = item.waiting?.what ?? "";
     page.field("waiting.follow_up_on").value = item.waiting?.follow_up_on ?? "";
+    page.field("waiting.since").value = item.waiting?.since ?? "";
+    page.field("waiting.address").value = item.waiting?.contact?.address ?? "";
     titleError(false); fitArea(title); fitArea(notes);
     if (switching) { page.closePop(); page.$<HTMLDetailsElement>("[data-todo-history-fold]").open = false; page.$("[data-todo-scroll]").scrollTop = 0; toast.hidden = true; state.works = []; }
     renderSources(page, item); renderLinks(page, item); renderHistory(page); paintOtherEdits(page); renderWorks(page);
@@ -409,7 +419,7 @@ export function installDetail(page: TodoPage): void {
     renderHistory(page);
   };
   const hideDetail = () => {
-    state.detailTicket++; state.selected = null; page.closePop();
+    state.detailTicket++; state.selected = null; page.closePop(); page.closeSide();
     el.bench.setAttribute("data-expanded", "false"); el.workspace.hidden = true;
     el.rowsEl.querySelectorAll(".is-current").forEach(row => row.classList.remove("is-current"));
     page.publishContext();
@@ -444,7 +454,7 @@ export function installDetail(page: TodoPage): void {
     await page.load();
     if (state.selected?.id === id) await page.openDetail(id, true);
     const titleText = payload.item.title;
-    page.showNote(status === "done" ? uiText.text("todo.note.completed", { title: titleText }) : status === "open" ? uiText.text("todo.note.reopened", { title: titleText }) : uiText.text("todo.note.status-now", { title: titleText, status: page.statusName(status) }), { undo: undoOf(payload) });
+    page.showNote(status === "done" ? completedNote(payload) : status === "open" ? uiText.text("todo.note.reopened", { title: titleText }) : uiText.text("todo.note.status-now", { title: titleText, status: page.statusName(status) }), { undo: undoOf(payload) });
     if (state.selected?.id === id) {
       if (status === "waiting") page.field("waiting.who").focus();
       if (status === "done") arrive(page.$<HTMLElement>('[data-todo-pop-open="status"]'));

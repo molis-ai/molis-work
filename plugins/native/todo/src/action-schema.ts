@@ -89,6 +89,17 @@ export const linkKind = choices([["goal", "Goal"], ["material", "Material"], ["t
 export const relation = choices([["blocked_by", "Blocked by"], ["blocks", "Blocks"], ["split_from", "Split from"], ["merged", "Merged from"], ["related", "Related"]], "Relation");
 export const outcome = choices([["draft", "Draft"], ["done", "Completed action"]], "Outcome status");
 
+/** A todo as every action answers with it. */
+const sourceSchema = object({ source_id: id, ...provenance, manually_entered: { type: "boolean" }, title: text, excerpt: text, reason: text, subject: nullable(subject), open: nullable(open), added_at: text });
+const linkSchema = object({ link_id: id, kind: linkKind, subject, title: text, relation: nullable(relation), outcome: nullable(outcome), open: nullable(open), added_at: text });
+export const itemFields = {
+  id, title: text, notes: text, status, due_date: nullable(date), due_time: nullable(time), planned_date: nullable(date),
+  remind_at: nullable(instant), reminder_acknowledged_at: nullable(text), important: { type: "boolean" }, waiting: nullable(waiting), repeat: nullable(repeat), sources: array(sourceSchema), links: array(linkSchema),
+  edited_fields: array({ enum: ["title", "notes", "due_date", "due_time", "planned_date", "remind_at", "important", "waiting", "repeat"] }), archived_at: nullable(text), completed_at: nullable(text), created_at: text, updated_at: text, revision,
+  other_title: nullable(text), notes_marks: array(object({ start: { type: "integer", minimum: 0 }, text })),
+};
+export const itemSchema = object(itemFields);
+
 /** Editable fields as an agent, a workflow or the page may send them; `important` stays the person's own. */
 const fieldInput = {
   title: { ...text, minLength: 1, title: "Title" },

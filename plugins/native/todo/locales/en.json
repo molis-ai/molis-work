@@ -71,7 +71,7 @@
     "todo.empty.unscheduled-title": "Everything is scheduled",
     "todo.empty.upcoming-text": "Todos with a due date appear here by date.",
     "todo.empty.upcoming-title": "Nothing due in the next 7 days",
-    "todo.empty.waiting-text": "Set a todo to “Waiting on others” and note who and what you’re waiting for.",
+    "todo.empty.waiting-text": "Say “waiting on Chen Mo for the credits” in a conversation, or set a todo to “Waiting on others”, and it shows up here by person.",
     "todo.empty.waiting-title": "Not waiting on anyone",
     "todo.error.conflict": "This todo was just changed elsewhere. What you typed is still here and hasn’t been saved. Copy what you need, then reload.",
     "todo.error.not-open": "Todo didn’t open. Refresh and try again",
@@ -578,6 +578,101 @@
     "todo.context.link-relation-line": "Link: {title} ({relation})",
     "todo.context.link-draft-line": "Link: {title} (draft)",
     "todo.context.link-done-line": "Link: {title} (completed action)",
-    "todo.context.edited-fields-line": "Edited by you: {fields}"
+    "todo.context.edited-fields-line": "Edited by you: {fields}",
+    "todo.context.asked-line": "Asked on: {date}",
+    "todo.context.nudged-line": "Last nudged: {at}",
+    "todo.context.repeat-line": "Repeats: {rule}",
+    "todo.error.since-date-invalid": "Check the date you asked.",
+    "todo.error.contact-invalid": "That does not look like an email address. Check it.",
+    "todo.error.not-waiting": "“{title}” is not waiting on anyone now.",
+    "todo.error.repeat-until-before-start": "The repeat ends before its first date. Change one of them.",
+    "todo.error.repeat-never": "No date ever matches this rule. Change it.",
+    "todo.error.repeat-invalid": "This repeat can’t be used. Choose again.",
+    "todo.field.repeat": "Repeat",
+    "todo.field.address": "Their email address",
+    "todo.field.since": "Asked on",
+    "todo.summary.by-person": "Grouped by person. Days count from when you asked",
+    "todo.section.own": "To do",
+    "todo.section.waiting": "Waiting on others",
+    "todo.closed.see-all": "See everything done",
+    "todo.nudge.change-address": "Change",
+    "todo.person.title": "Waiting on {who}",
+    "todo.person.nobody": "No name yet",
+    "todo.person.by-mail": "Email",
+    "todo.person.count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} thing",
+        "other": "{count} things"
+      }
+    },
+    "todo.person.longest": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "longest {count} day",
+        "other": "longest {count} days"
+      }
+    },
+    "todo.person.nudged": "Nudged {when}",
+    "todo.person.nudged-until": "Nudged {when}. Reminds you {date} if no reply",
+    "todo.person.nudge": "Nudge",
+    "todo.person.nudge-all": "Nudge about all",
+    "todo.person.nudge-again": "Nudge again",
+    "todo.wait.asked": "Asked {date}",
+    "todo.wait.days": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} day",
+        "other": "{count} days"
+      }
+    },
+    "todo.wait.since": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Asked {when} · {count} day",
+        "other": "Asked {when} · {count} days"
+      }
+    },
+    "todo.wait.address-placeholder": "Their email, used when you nudge",
+    "todo.repeat.done": "Done",
+    "todo.repeat.stop": "Don’t repeat",
+    "todo.repeat.none": "Doesn’t repeat",
+    "todo.repeat.change": "Change how it repeats",
+    "todo.note.repeats": "Set: {rule}",
+    "todo.note.repeat-stopped": "No longer repeats. This one stays",
+    "todo.note.completed-next": "Completed “{title}”. Next is {date}",
+    "todo.note.nudged": "Noted: you nudged {who}",
+    "todo.nudge.title": "Nudge",
+    "todo.nudge.to": "To {who}",
+    "todo.nudge.address-placeholder": "Their email",
+    "todo.nudge.items-label": "What this letter asks about",
+    "todo.nudge.subject": "Subject",
+    "todo.nudge.letter": "Letter",
+    "todo.nudge.letter-placeholder": "Write a few lines",
+    "todo.nudge.copy": "Copy to send myself",
+    "todo.nudge.copied": "Copied. Press “I sent it” once it is out",
+    "todo.nudge.sent": "I sent it",
+    "todo.nudge.later": "Not yet",
+    "todo.nudge.follow-before": "If no reply, remind me",
+    "todo.nudge.follow-after": ".",
+    "todo.nudge.follow-label": "When to remind me again",
+    "todo.nudge.follow-tomorrow": "tomorrow ({date})",
+    "todo.nudge.follow-two-days": "in two days ({date})",
+    "todo.nudge.follow-week": "in a week ({date})",
+    "todo.nudge.follow-never": "never",
+    "todo.nudge.drafting": "Drafting… Or just type in the box. Once you type, it stops drafting.",
+    "todo.nudge.no-model": "No model chosen, so no draft. Write it yourself, or choose one and come back.",
+    "todo.nudge.choose-model": "Choose one",
+    "todo.nudge.not-drafted": "The draft did not come through. Write it yourself, or try again.",
+    "todo.nudge.draft-again": "Draft again",
+    "todo.nudge.raw-reply": "See what the model wrote",
+    "todo.nudge.none-left": "Nothing is ticked. Tick what to ask about.",
+    "todo.actions.nudge-draft.title": "Draft a nudge",
+    "todo.actions.nudge-draft.description": "Drafts one short message about everything you wait on from one person; sends and saves nothing.",
+    "todo.actions.nudge-record.title": "Record a nudge",
+    "todo.actions.nudge-record.description": "Records that these were just nudged and when to remind you if there is no reply; sends nothing itself.",
+    "todo.agent-prompt.todo-nudge-draft.title": "Draft a nudge",
+    "todo.agent-prompt.todo-nudge-draft.purpose": "Write one short message about everything you wait on from one person, for you to edit and send",
+    "todo.agent-prompt.todo-nudge-draft.used-by-1": "Todo’s nudge panel"
   }
 }

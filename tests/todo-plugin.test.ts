@@ -256,7 +256,7 @@ test("待办整理师 and both organizing methods are registered with the Host w
   const todo = homeAgentDefinitions(home).registrations().filter(entry => entry.owner_id === "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
   assert.equal(todo.length, 1);
   assert.deepEqual(todo[0]!.roles!.map(role => [role.name, role.execution]), [["待办整理师", "operate"]]);
-  assert.deepEqual(todo[0]!.prompts!.map(prompt => prompt.prompt_id).sort(), ["todo-organizer", "todo.dates.read", "todo.organize.basic", "todo.organize.organizer"]);
+  assert.deepEqual(todo[0]!.prompts!.map(prompt => prompt.prompt_id).sort(), ["todo-organizer", "todo.dates.read", "todo.nudge.draft", "todo.organize.basic", "todo.organize.organizer"]);
   // “整理待办” is offered to other Agents (the Assistant, 待办整理师 as a Character) with business tools only (Decision 70: versionless Skills).
   assert.deepEqual(todo[0]!.methods!.map(method => [method.skill_id, method.tools]), [
     ["todo-organize", ["find-capabilities", "read-capability", "change-capability", "ask-user"]],
@@ -641,6 +641,7 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
       },
       request: async () => ({ item: { id: "t1", title: "Task 1", status: "done" }, change_id: "c1" }),
       load: async () => { loads += 1; if (opts.onLoad) await opts.onLoad(); },
+      rowOf: (id: string) => (page.state as { items: { id: string }[] }).items.find(item => item.id === id),
       openDetail: async () => { detailOpens += 1; },
       showNote: (text: string) => { notes.push(text); },
       showFailure: (err: unknown) => { failures.push(err); },

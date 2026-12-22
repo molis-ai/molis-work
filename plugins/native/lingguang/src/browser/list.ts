@@ -161,13 +161,39 @@ export function installLoad(page: LingguangPage): void {
     el.rowsEl.replaceChildren(box);
   };
 
+  const combineSignals = (first: AbortSignal | undefined, second: AbortSignal): { signal: AbortSignal; dispose(): void } => {
+    if (!first) return { signal: second, dispose() {} };
+    const merged = new AbortController();
+    const abort = () => merged.abort();
+    if (first.aborted || second.aborted) {
+      merged.abort();
+      return { signal: merged.signal, dispose() {} };
+    }
+    first.addEventListener("abort", abort, { once: true });
+    second.addEventListener("abort", abort, { once: true });
+    return {
+      signal: merged.signal,
+      dispose() {
+        first.removeEventListener("abort", abort);
+        second.removeEventListener("abort", abort);
+      },
+    };
+  };
+
   // A selection and a record request for the same spark share the answer, including the editor read.
   let opening: { id: string; place: string; shown: Promise<boolean> } | undefined;
+  page.cancelWanted = () => {
+    s.wantedId = null;
+    s.wantedByLink = false;
+    opening = undefined;
+    page.work.unchoose();
+  };
   page.openWanted = signal => {
     const id = s.wantedId, place = page.host.placeKey;
     if (!id || signal?.aborted) return Promise.resolve(false);
     if (opening?.id === id && opening.place === place) return opening.shown;
-    const current = (): boolean => page.life.alive && !signal?.aborted && opening?.shown === shown && s.wantedId === id && page.host.placeKey === place;
+    const current = (turnSignal?: AbortSignal): boolean =>
+      page.life.alive && !signal?.aborted && !turnSignal?.aborted && opening?.shown === shown && s.wantedId === id && page.host.placeKey === place;
     const unreadable = () => el.workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
     const missing = () => {
       unreadable();
@@ -175,32 +201,40 @@ export function installLoad(page: LingguangPage): void {
       return false;
     };
     const listed = () => s.records.some(item => item.id === id);
-    const shown = Promise.resolve().then(async () => {
-      if (!current()) return false;
-      if (!listed()) {
-        await (s.loadingFor ?? page.loadList().catch(error => {
-          if (current() && s.wantedByLink !== "quiet") page.listFailed(error);
-          throw error;
-        }));
-        if (!current()) return false;
-        if (!listed()) return missing();
+    let outcome = false;
+    const shown = page.work.choose(async choiceSignal => {
+      const merged = combineSignals(signal || undefined, choiceSignal);
+      const turnSignal = merged.signal;
+      try {
+        await Promise.resolve();
+        if (!current(turnSignal)) return;
+        if (!listed()) {
+          await (s.loadingFor ?? page.loadList().catch(error => {
+            if (current(turnSignal) && s.wantedByLink !== "quiet") page.listFailed(error);
+            throw error;
+          }));
+          if (!current(turnSignal)) return;
+          if (!listed()) { outcome = missing(); return; }
+        }
+        if (s.selected?.id === id) { page.resumeEditor(id); outcome = true; return; }
+        if (s.selected && !await page.leaveEditing(turnSignal)) return;
+        if (!current(turnSignal)) return;
+        // Check the place and the selection again before filling the editor, even for a late reply.
+        const { spark } = await request<{ spark: Spark }>("GET", api + "/" + encodeURIComponent(id), undefined, turnSignal);
+        if (!current(turnSignal)) return;
+        if (spark.id !== id || spark.status !== "inbox") { outcome = missing(); return; }
+        page.fillEditor(spark);
+        page.renderList();
+        outcome = true;
+      } catch (error) {
+        if (!current(turnSignal) || isAbort(error)) return;
+        const failure = error as Failure;
+        if (failure.status === 403 || failure.status === 404) unreadable();
+        if (s.wantedByLink !== "quiet") page.showFailure(error);
+      } finally {
+        merged.dispose();
       }
-      if (s.selected?.id === id) { page.resumeEditor(id); return true; }
-      if (s.selected && !await page.leaveEditing()) return false;
-      if (!current()) return false;
-      // Check the place and the selection again before filling the editor, even for a late reply.
-      const { spark } = await request<{ spark: Spark }>("GET", api + "/" + encodeURIComponent(id), undefined, signal || undefined);
-      if (!current()) return false;
-      if (spark.id !== id || spark.status !== "inbox") return missing();
-      page.fillEditor(spark);
-      page.renderList();
-      return true;
-    }).catch((error: Failure) => {
-      if (!current() || isAbort(error)) return false;
-      if (error.status === 403 || error.status === 404) unreadable();
-      if (s.wantedByLink !== "quiet") page.showFailure(error);
-      return false;
-    }).finally(() => {
+    }).then(() => outcome).finally(() => {
       if (opening?.shown !== shown) return;
       opening = undefined;
       s.wantedId = null;

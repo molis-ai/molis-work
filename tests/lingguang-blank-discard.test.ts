@@ -922,3 +922,121 @@ test("P3 Lingguang reverting edits back to the saved copy clears the save line w
     assert.equal(page.calls.filter(c => c.method === "POST" && c.path.endsWith("/sparks/S1")).length, 0);
   } finally { page.restore(); }
 });
+
+test("P2-7a Lingguang serializes concurrent leave paths through work.inTurn and guards page.ask against open dialog", async () => {
+  const page = await mounted([spark("OLD1", "第一条", "原文一"), spark("OLD2", "第二条", "原文二")], {
+    update: () => json({ error: "暂时存不上" }, 503),
+  });
+  const g = globalThis as unknown as { molisWorkRequest?: ((...args: unknown[]) => unknown) & Record<string, unknown> };
+  const savedRequest = g.molisWorkRequest;
+  const shownErrors: string[] = [];
+  try {
+    g.molisWorkRequest = Object.assign(
+      (...args: unknown[]) => savedRequest!(...args),
+      savedRequest,
+      {
+        show(target: { textContent: string }, error: unknown, fallback: string) {
+          const text = error instanceof Error && error.name === "InvalidStateError" ? `InvalidStateError: ${error.message}` : fallback;
+          shownErrors.push(text);
+          target.textContent = text;
+        },
+      },
+    );
+    const dialog = page.part("[data-lingguang-confirm]") as FakeNode & { open?: boolean; returnValue?: string; close?: () => void };
+    dialog.open = false;
+    const confirmText = element(), confirmOk = element();
+    dialog.querySelector = (sel?: string) => sel === "[data-confirm-text]" ? confirmText : sel === "[data-confirm-ok]" ? confirmOk : element();
+    let showModalCalls = 0;
+    let closeModal: ((answer: "ok" | "cancel") => void) | null = null;
+    dialog.close = () => {
+      if (!dialog.open) return;
+      dialog.open = false;
+      dialog.returnValue = "cancel";
+      closeModal = null;
+      void dialog.listeners.close?.({});
+    };
+    dialog.showModal = () => {
+      if (dialog.open) throw new DOMException("Dialog is already open", "InvalidStateError");
+      showModalCalls += 1;
+      dialog.open = true;
+      closeModal = answer => {
+        dialog.open = false;
+        dialog.returnValue = answer;
+        closeModal = null;
+        void dialog.listeners.close?.({});
+      };
+    };
+
+    await page.openRow("OLD1");
+    await page.write({ body: "并发离开未保存" });
+
+    // 1. Trigger back -> save fails -> confirm dialog stays open waiting for user input.
+    const backDone = page.fire(click("[data-lingguang-back]"));
+    await page.elapse();
+    assert.equal(dialog.open, true, "back opened the discard confirmation dialog");
+    assert.equal(showModalCalls, 1);
+    const initialDialogText = confirmText.textContent;
+    const initialNoteText = page.part("[data-lingguang-note]").textContent;
+
+    // 2. While the dialog is open, fire capture, pick (openRow), openWanted (workbenchSelects), and discard-current concurrently.
+    const captureDone = page.fire(click("[data-lingguang-capture]"));
+    const pickDone = page.openRow("OLD2");
+    const openWantedDone = page.workbenchSelects("OLD2");
+    const discardWhileOpen = page.fire(click("[data-lingguang-discard-current]"));
+    await page.elapse();
+
+    assert.equal(showModalCalls, 1, "concurrent leave paths wait in turn and page.ask rejects while dialog.open is true");
+    assert.equal(confirmText.textContent, initialDialogText, "open confirm dialog text must not be overwritten");
+    assert.equal(page.part("[data-lingguang-note]").textContent, initialNoteText, "save failure note must not be overwritten by InvalidStateError");
+    assert.equal(shownErrors.some(msg => msg.includes("InvalidStateError")), false);
+
+    // 3. Confirming back's dialog leaves OLD1 cleanly; queued capture/pick/openWanted then proceed in turn without error.
+    closeModal!("ok");
+    await Promise.all([backDone, captureDone, pickDone, openWantedDone, discardWhileOpen]);
+    await page.elapse();
+    assert.equal(dialog.open, false);
+    assert.equal(shownErrors.some(msg => msg.includes("InvalidStateError")), false);
+    assert.equal(page.context()?.object?.id, "OLD2", "queued openWanted/pick resolves cleanly to OLD2");
+
+    // 4. Two concurrent leaves where the first dialog is cancelled serialize instead of throwing InvalidStateError.
+    await page.write({ body: "取消后再切" });
+    const firstPick = page.openRow("OLD1");
+    await page.elapse();
+    assert.equal(dialog.open, true);
+    const callsBeforeSecond = showModalCalls;
+    const secondBack = page.fire(click("[data-lingguang-back]"));
+    await page.elapse();
+    assert.equal(showModalCalls, callsBeforeSecond, "second leave waits behind the open dialog");
+
+    closeModal!("cancel");
+    await firstPick;
+    await page.elapse();
+    assert.equal(dialog.open, true, "once first dialog closes, queued back opens cleanly");
+    assert.equal(showModalCalls, callsBeforeSecond + 1);
+    closeModal!("ok");
+    await secondBack;
+    await page.elapse();
+    assert.equal(page.editorOpen(), false);
+    assert.equal(shownErrors.some(msg => msg.includes("InvalidStateError")), false);
+
+    // 5. openWanted holding a discard dialog is superseded cleanly by back without InvalidStateError.
+    await page.openRow("OLD1");
+    await page.write({ body: "外链对话框被返回取代" });
+    const linkLeave = page.workbenchSelects("OLD2");
+    await page.elapse();
+    assert.equal(dialog.open, true);
+    const callsBeforeSupersede = showModalCalls;
+    const backSupersedes = page.fire(click("[data-lingguang-back]"));
+    await page.elapse();
+    assert.equal(dialog.open, true, "superseded openWanted closed its dialog so back opened its own cleanly");
+    assert.equal(showModalCalls, callsBeforeSupersede + 1);
+    closeModal!("ok");
+    await Promise.all([linkLeave, backSupersedes]);
+    await page.elapse();
+    assert.equal(page.editorOpen(), false);
+    assert.equal(shownErrors.some(msg => msg.includes("InvalidStateError")), false);
+  } finally {
+    g.molisWorkRequest = savedRequest;
+    page.restore();
+  }
+});

@@ -113,7 +113,7 @@ export interface LingguangPage {
   showChat(on: boolean, several?: boolean): void;
   /** The line that asks what the Assistant should do with this spark. */
   showAsk(open: boolean): void;
-  ask(message: string, okLabel: string): Promise<boolean>;
+  ask(message: string, okLabel: string, signal?: AbortSignal): Promise<boolean>;
   /** Tells the placement bar a spark was made. */
   placed(detail: { verb: string; title: string; object: { kind: string; id: string } }): void;
   // Installed by the editor part.
@@ -124,7 +124,7 @@ export interface LingguangPage {
   closeWorkspace(): void;
   save(): Promise<Spark | null>;
   /** Saves before leaving the editor; on save failure asks the person whether to discard unsaved edits and leave. */
-  leaveEditing(): Promise<boolean>;
+  leaveEditing(signal?: AbortSignal): Promise<boolean>;
   queueSave(): void;
   syncTodo(): void;
   dropBlank(id: string | undefined): Promise<void>;
@@ -141,6 +141,8 @@ export interface LingguangPage {
   /** Paints the picked rows and the bar that acts on them. */
   paintPicks(): void;
   openWanted(signal?: AbortSignal | void): Promise<boolean>;
+  /** Clears any pending link/restore open request and supersedes its in-flight turn. */
+  cancelWanted(): void;
   listFailed(error: unknown): void;
   // Installed by the material part.
   readMaterial(path: string, payload: Record<string, unknown>): Promise<Reading | null>;
@@ -169,19 +171,28 @@ export function textCard(head: string, text: string, className?: string): HTMLEl
 }
 
 /** Opens a modal confirmation/input dialog and resolves when closed or when the view scope ends. */
-export function askDialog<T>(dialog: HTMLDialogElement, life: Scope, result: (accepted: boolean) => T, beforeShow?: () => void): Promise<T> {
-  if (!life.alive) return Promise.resolve(result(false));
+export function askDialog<T>(dialog: HTMLDialogElement, life: Scope, result: (accepted: boolean) => T, beforeShow?: () => void, signal?: AbortSignal): Promise<T> {
+  if (!life.alive || signal?.aborted || dialog.open) return Promise.resolve(result(false));
   dialog.returnValue = "cancel";
   return new Promise<T>((resolve) => {
-    const finish = (accepted: boolean) => {
+    const cleanup = () => {
       dialog.removeEventListener("close", onClose);
       life.signal?.removeEventListener("abort", onAbort);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const finish = (accepted: boolean) => {
+      cleanup();
       resolve(result(accepted));
     };
     const onClose = () => finish(dialog.returnValue === "ok");
-    const onAbort = () => { if (dialog.open) dialog.close(); finish(false); };
+    const onAbort = () => {
+      cleanup();
+      if (dialog.open) dialog.close();
+      resolve(result(false));
+    };
     dialog.addEventListener("close", onClose);
     life.signal?.addEventListener("abort", onAbort, { once: true });
+    signal?.addEventListener("abort", onAbort, { once: true });
     dialog.showModal();
     beforeShow?.();
   });
@@ -245,10 +256,11 @@ export function createPage(host: LingguangHost, life: Scope, workbench: HTMLElem
       el.askForm.hidden = !open;
       el.workbench.querySelector<HTMLElement>("[data-lingguang-ask-toggle]")?.setAttribute("aria-expanded", String(open));
     },
-    ask(message: string, okLabel: string) {
+    ask(message: string, okLabel: string, signal?: AbortSignal) {
+      if (!life.alive || signal?.aborted || el.confirmDialog.open) return Promise.resolve(false);
       required(el.confirmDialog, "[data-confirm-text]").textContent = message;
       required(el.confirmDialog, "[data-confirm-ok]").textContent = okLabel;
-      return askDialog(el.confirmDialog, life, accepted => accepted);
+      return askDialog(el.confirmDialog, life, accepted => accepted, undefined, signal);
     },
     placed(detail: { verb: string; title: string; object: { kind: string; id: string } }) {
       window.dispatchEvent(new CustomEvent("molis:placement-result", { detail }));

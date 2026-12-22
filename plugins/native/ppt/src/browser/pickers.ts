@@ -299,7 +299,7 @@ export async function openChartPicker(page: PptPage): Promise<void> {
  * Shows the figures a fixed version is about to keep, and says when a table has newer ones. `pin` keeps the deck only at the version shown:
  * when it changed elsewhere while the window was open, the window shows it as it is now and asks again.
  */
-export function openFinal(page: PptPage, pin: (seen: number) => Promise<void>): void {
+export function openFinal(page: PptPage, id: string, pin: (seen: number) => Promise<void>): void {
   const picker = openPicker(page, "final", () => true);
   if (!picker) return;
   const { part } = picker, note = part("[data-ppt-final-note]");
@@ -322,6 +322,8 @@ export function openFinal(page: PptPage, pin: (seen: number) => Promise<void>): 
   part<HTMLFormElement>("form").onsubmit = event => {
     event.preventDefault();
     void picker.send(async () => {
+      // Another deck took this one's place behind the window: these figures are not that deck's.
+      if (page.s.selected?.id !== id) return;
       try { await pin(seen); }
       catch (error) {
         if ((error as Failure).code !== "ppt.seen_changed") throw error;

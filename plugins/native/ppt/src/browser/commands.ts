@@ -75,11 +75,12 @@ async function backToList(page: PptPage): Promise<void> {
 
 /** With charts, the person first sees which figures the version keeps; without any there is nothing to ask. */
 async function finalize(page: PptPage): Promise<void> {
-  if (!page.open().slides.some(({ chart }) => chart)) return pinFixed(page);
-  await page.save();
-  // Asked first, so the window can say that a table has newer figures.
+  const { id, slides } = page.open();
+  if (!slides.some(({ chart }) => chart)) return pinFixed(page);
+  // Asked first, so the window can say that a table has newer figures; saved last, so what was typed meanwhile is in the version it shows.
   await page.checkCharts();
-  if (page.s.selected) openFinal(page, seen => pinFixed(page, seen));
+  await page.save();
+  if (page.s.selected?.id === id) openFinal(page, id, seen => pinFixed(page, seen));
 }
 
 /** Takes the picture or the chart off the slide being written, as an edit like any other. */

@@ -174,9 +174,12 @@ test("a deck of many pictures draws its slides once; a photo from this computer 
   await frame.waitFor(`[...document.querySelectorAll(".ppt-card .ppt-picture")].filter(image => image.naturalWidth === 640).length === ${count}`, 20_000);
   // From another deck back to this one: its pictures are read anew, and the cards are drawn once however many arrive after that.
   const { presentation: other } = await b.web.post<{ presentation: { id: string } }>(`/projects/${b.projectId}/api/plugins/${PPT}/ppt`, { title: "另一份" });
+  // It has a picture of its own, so this deck's are let go.
+  const { presentation: { slides: [first] } } = await b.web.get<{ presentation: { slides: { id: string }[] } }>(`/projects/${b.projectId}/api/plugins/${PPT}/ppt/${other.id}`);
+  await b.web.post(`/projects/${b.projectId}/api/plugins/${PPT}/ppt/${other.id}/images`, { slide_id: first!.id, data_base64: picture.split(",")[1], alt: "" });
   const select = async (id: string) => { await frame.waitFor(`document.querySelector('[data-ppt-id="${id}"]')`); await frame.evaluate(`document.querySelector('[data-ppt-id="${id}"]').click()`); };
   await select(other.id);
-  await frame.waitFor("document.querySelector('[data-ppt-title]').value === '另一份'");
+  await frame.waitFor("document.querySelector('[data-ppt-title]').value === '另一份' && document.querySelector('.ppt-card .ppt-picture')?.naturalWidth === 640");
   await frame.evaluate("(() => { window.drawn = 0; new MutationObserver(all => { window.drawn += all.filter(({ addedNodes }) => [...addedNodes].some(node => node.classList?.contains('ppt-preview-item'))).length; }).observe(document.querySelector('[data-ppt-preview]'), { childList: true }); })()");
   await select(b.deckId);
   await frame.waitFor(`window.drawn > 0 && [...document.querySelectorAll(".ppt-card .ppt-picture")].filter(image => image.naturalWidth === 640).length === ${count}`);

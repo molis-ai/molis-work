@@ -35,14 +35,14 @@ test("VUX-07 dragging the side panel keeps crowded tabs accessible without resiz
   await waitFor("document.body.dataset.sideOpen === 'true' && document.querySelector('.side-panel-divider').getClientRects().length");
   const measure = async () => {
     await evaluate(painted);
-    return evaluate<{ tab: number; strip: number; side: number; reachable: boolean; bar: number; x: number; y: number; all: boolean }>(`(() => {
+    return evaluate<{ tab: number; strip: number; side: number; reachable: boolean; bar: number; window: number; x: number; y: number; all: boolean }>(`(() => {
       const width = selector => document.querySelector(selector).getBoundingClientRect().width;
       const r = document.querySelector('.side-panel-divider').getBoundingClientRect();
       const tab = document.querySelector('[data-titlebar-tabs] [data-tab-id][aria-current] .tab-item-trigger');
       const box = tab.getBoundingClientRect();
       const reachable = tab.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
       return { reachable, tab: width('[data-titlebar-tabs] .tab-item[data-tab-kind=item]'), strip: width('[data-titlebar-tabs]'), side: width('[data-side-panel]'),
-        bar: width('.workbench-header'), x: r.x + r.width/2, y: r.y + r.height/2,
+        bar: document.querySelector('.workbench-header').getBoundingClientRect().right, window: innerWidth, x: r.x + r.width/2, y: r.y + r.height/2,
         all: Boolean(document.querySelector('[data-titlebar-tabs] [data-tab-all]').getClientRects().length) };
     })()`);
   };
@@ -56,7 +56,9 @@ test("VUX-07 dragging the side panel keeps crowded tabs accessible without resiz
   const initial = await measure();
   const before = await drag(initial, initial.x + 250);
   const wider = await drag(before, before.x - 560);
-  assert.equal(wider.bar, before.bar);
+  // The cards stand from the top of the window, so the strip ends where they begin (decision 110 ④).
+  assert.equal(wider.window, before.window);
+  for (const at of [before, wider]) assert.ok(at.bar <= at.window - at.side && at.bar > at.window - at.side - 24, JSON.stringify(at));
   assert.ok(wider.side > before.side + 150, JSON.stringify({ before, wider }));
   assert.ok(wider.reachable && wider.tab > 0 && wider.strip > 0, JSON.stringify({ before, wider }));
   const back = await drag(wider, before.x);

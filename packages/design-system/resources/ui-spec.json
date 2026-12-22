@@ -233,7 +233,7 @@
         {"name": "sheet-inset", "type": "length", "varies_by": "none", "locked": {"px": 14}},
         {"name": "ease-swift", "type": "easing", "varies_by": "none"},
         {"name": "code-tab", "type": "number", "varies_by": "none", "locked": {"number": 4}},
-        {"name": "sheet-shadow", "type": "shadow", "varies_by": "none"},
+        {"name": "sheet-shadow", "type": "shadow", "varies_by": "theme"},
         {"name": "press-shade", "type": "color", "varies_by": "theme"},
         {"name": "tip-bg", "type": "color", "varies_by": "none"},
         {"name": "tip-ink", "type": "color", "varies_by": "none"},

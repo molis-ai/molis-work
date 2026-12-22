@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -18,6 +17,7 @@ import {
   sessionsErrors,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { ProgramStopped, runProgram } from "@molis-ai/molis-work-host-base";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { hostSearchPath, LOCAL_SEARCH_PATH_SYNTAX, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import {
@@ -51,40 +51,8 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 // R8 L5-16: execFile buffers the external tool session command's stdout/stderr whole in host memory before parsing.
 const COMMAND_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
-// R8 L5-16: execFile buffers the external tool version probe's stdout/stderr whole in host memory.
+// R8 L5-16: the Host buffers the external tool version probe's stdout/stderr whole in host memory.
 const VERSION_MAX_BUFFER_BYTES = 256 * 1024;
-
-/**
- * `execFile` with stdin closed and no wall-clock timeout: cancellation follows only the caller's `AbortSignal`. Without closing
- * stdin a tool that reads stdin would wait forever; the declared read-only commands are non-interactive.
- */
-function execFileWithClosedStdin(
-  binary: string,
-  argv: readonly string[],
-  options: { maxBuffer: number; cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal; windowsHide: boolean },
-): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-  return new Promise((resolve, reject) => {
-    const child = execFile(binary, [...argv], { ...options, killSignal: "SIGKILL", encoding: "utf8" }, (error, stdout, stderr) => {
-      if (options.signal.aborted) {
-        try { child.kill("SIGKILL"); } catch { /* process may already have exited */ }
-        reject(options.signal.reason ?? error);
-        return;
-      }
-      if (!error) {
-        resolve({ stdout, stderr, exitCode: 0 });
-        return;
-      }
-      const code = (error as { code?: unknown }).code;
-      if (typeof code === "number") {
-        resolve({ stdout, stderr, exitCode: code });
-        return;
-      }
-      reject(error);
-    });
-    child.stdin?.on("error", () => { /* the child may exit before reading its closed stdin */ });
-    child.stdin?.end();
-  });
-}
 
 interface CliProtocolRecord extends ConnectorProtocolConfiguration {
   protocol: "cli";
@@ -203,10 +171,9 @@ async function resolveVerifiedToolBinary(
   if (tool.detect?.version_argv && tool.detect.version_pattern) {
     let versionOut = "";
     try {
-      const res = await execFileWithClosedStdin(realBinary, [...tool.detect.version_argv], {
-        maxBuffer: VERSION_MAX_BUFFER_BYTES, cwd: homeRoot, env: childEnv, signal, windowsHide: true,
-      });
-      versionOut = `${res.stdout}\n${res.stderr}`;
+      const { stdout, stderr } = await runProgram({ program: realBinary, argv: tool.detect.version_argv, cwd: homeRoot, env: childEnv,
+        output_limit: VERSION_MAX_BUFFER_BYTES, signal });
+      versionOut = `${stdout.toString("utf8")}\n${stderr.toString("utf8")}`;
     } catch {
       signal.throwIfAborted();
       throw sourceFailure("version_mismatch", "Cannot read external tool version", false);
@@ -218,33 +185,17 @@ async function resolveVerifiedToolBinary(
   return { binary: realBinary, env: childEnv };
 }
 
-async function runExecFileCapture(
-  binary: string,
-  argv: readonly string[],
-  cwd: string,
-  env: NodeJS.ProcessEnv,
-  signal: AbortSignal,
-): Promise<SessionCommandResult> {
+/** A declared read-only command, its input closed and no deadline of its own: only the caller's signal stops it. */
+async function runSessionCommand(binary: string, argv: readonly string[], cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<SessionCommandResult> {
   signal.throwIfAborted();
   try {
-    const res = await execFileWithClosedStdin(binary, argv, {
-      maxBuffer: COMMAND_MAX_BUFFER_BYTES, cwd, env, signal, windowsHide: true,
-    });
-    return { stdout: res.stdout, stderr: res.stderr, exit_code: res.exitCode };
+    const { exit_code, stdout, stderr } = await runProgram({ program: binary, argv, cwd, env, output_limit: COMMAND_MAX_BUFFER_BYTES, signal });
+    return { stdout: stdout.toString("utf8"), stderr: stderr.toString("utf8"), exit_code };
   } catch (error) {
     signal.throwIfAborted();
-    const err = error as { code?: string | number; stdout?: string; stderr?: string };
-    if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
-      throw sourceFailure("read_error", "External tool output exceeds limit", false, "workbench.sessions.error.command-output-limit");
-    }
-    if (typeof err.code === "number") {
-      return {
-        stdout: typeof err.stdout === "string" ? err.stdout : "",
-        stderr: typeof err.stderr === "string" ? err.stderr : "",
-        exit_code: err.code,
-      };
-    }
-    throw sourceFailure("read_error", "External tool command failed", true);
+    throw error instanceof ProgramStopped
+      ? sourceFailure("read_error", "External tool output exceeds limit", false, "workbench.sessions.error.command-output-limit")
+      : sourceFailure("read_error", "External tool command failed", true);
   }
 }
 
@@ -322,7 +273,7 @@ function createHostConnectionsPort(
           throw sourceFailure("login_expired", "Connection changed during session read", false);
         }
         const { fingerprint } = await readCliIdentity(call, signal, undefined, async args => {
-          const result = await runExecFileCapture(binary, args, cwd, env, signal);
+          const result = await runSessionCommand(binary, args, cwd, env, signal);
           if (result.exit_code !== 0) throw sourceFailure("login_expired", "CLI login expired", false);
           return result.stdout;
         }).catch(error => {
@@ -336,7 +287,7 @@ function createHostConnectionsPort(
       };
 
       await verifyIdentityFingerprint();
-      const cmdRes = await runExecFileCapture(binary, argv, cwd, env, signal);
+      const cmdRes = await runSessionCommand(binary, argv, cwd, env, signal);
       await verifyIdentityFingerprint();
       return cmdRes;
     },
@@ -512,7 +463,7 @@ export function createHostSessionsPorts(
         if (!tool) throw sessionsErrors.source_unsupported("Unknown external session tool", { key: "common.error.unavailable" });
         assertReadOnlyToolArgv(tool, argv);
         const { binary, env } = await resolveVerifiedToolBinary(tool, undefined, homeRoot, await searchPath(), sourceEnv, signal);
-        return runExecFileCapture(binary, argv, homeRoot, env, signal);
+        return runSessionCommand(binary, argv, homeRoot, env, signal);
       },
     },
     protocols: createHostCodexProtocolsPort({

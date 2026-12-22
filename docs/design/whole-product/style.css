@@ -147,7 +147,7 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 .cu{display:inline-block;position:relative;width:2px;height:1.25em;margin:0 1px;vertical-align:-.25em;background:var(--c);border-radius:1px}.cu b{position:absolute;left:0;bottom:calc(100% - 1px);font:500 11px/17px var(--face);padding:0 6px;border-radius:6px 6px 6px 0;background:var(--c);color:#fff;white-space:nowrap}.cu.rt b{left:auto;right:0;border-radius:6px 6px 0 6px}.avs{display:flex;padding:2px 6px;border-radius:99px}.avs .av{box-shadow:0 0 0 2px var(--paper)}.avs .av+.av{margin-left:-6px}.avs:hover{background:var(--hov)}
 /* 选插件 */
 .plg{padding:8px}.plg .tx{height:38px;border-radius:10px}.plg .gh.fx{margin:13px 8px 5px}.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:2px}.tile{display:flex;flex-direction:column;align-items:center;gap:7px;padding:11px 4px 9px;border-radius:12px;min-width:0;color:var(--soft)}.tile span,.pki{width:40px;height:40px;border-radius:11px;display:grid;place-items:center;background:var(--mist);box-shadow:inset 0 0 0 1px var(--rule);color:var(--ink);flex:none}.tile span svg.i{width:19px;height:19px}.tile b{font-size:12.5px;font-weight:500;max-width:100%}.tile:is(:hover,:focus-visible){background:var(--hov);color:var(--ink)}.tile:is(:hover,:focus-visible) span{background:var(--paper)}.pki{width:34px;height:34px;border-radius:10px;margin-right:4px}.pki svg.i{width:16px;height:16px;color:var(--soft)}
-.drop{grid-column:2;grid-row:1;align-self:end;display:none;grid-template-columns:repeat(4,1fr);gap:8px}.dragging .drop{display:grid}.dragging .cap,.dragging .rings{visibility:hidden}.drop div{height:56px;border-radius:16px;box-shadow:inset 0 0 0 1.5px var(--line);background:var(--paper);display:flex;align-items:center;justify-content:center;gap:8px;color:var(--soft);min-width:0}.gl.hot{box-shadow:inset 0 0 0 2px var(--ink);color:var(--ink)}.drop div.hot{box-shadow:inset 0 0 0 2px var(--ink);color:var(--ink);font-weight:600}
+.drop{grid-column:2;grid-row:1;align-self:end;display:none;grid-template-columns:repeat(4,1fr);gap:8px}.dragging .drop{display:grid}.dragging .cap,.dragging .rings{visibility:hidden}.drop div{height:56px;border-radius:16px;box-shadow:inset 0 0 0 1.5px var(--line);background:var(--paper);display:flex;align-items:center;justify-content:center;gap:8px;color:var(--soft);min-width:0}.gl.hot{background:var(--acs);box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--ink)}.drop div.hot{background:var(--acs);box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--ink);font-weight:600}
 /* 从触发的地方长出来 */
 .menu{position:absolute;background:var(--float);border-radius:15px;box-shadow:var(--pop);padding:6px;z-index:50;width:268px;max-height:calc(100% - 120px);overflow:auto}.menu .rw{margin:0;width:100%;min-height:39px;border-radius:10px;font-weight:500}.menu .rw[aria-selected=true],.menu .rw.cur{background:var(--hov)}.menu .rw .r{font-weight:400}.menu .gh{margin:9px 10px 3px}.menu .gh:first-child{margin-top:5px}#mn .rw>svg.i{margin:0 3px}.menu hr{border:0;border-top:1px solid var(--rule);margin:6px 4px}
 .wt{width:420px;padding:0;display:flex;flex-direction:column;max-width:calc(100% - 24px)}.wt .hd{height:48px;padding:0 8px 0 18px}.wt .sc{padding:2px 18px 16px;flex:0 1 auto}.wt .rw{margin:0 -10px;width:calc(100% + 20px)}.ans2{display:grid;gap:8px;margin-top:14px}.op{display:flex;align-items:center;gap:10px;width:100%;border-radius:11px;padding:10px 14px;box-shadow:inset 0 0 0 1px var(--line);font-weight:530}.op:hover{background:var(--mist)}.op.p{background:var(--ink);color:var(--paper);box-shadow:none}.op.p:hover{background:var(--soft)}.op small{display:block;font-size:12.5px;font-weight:400;opacity:.72}kbd{font:500 11px/18px var(--face);min-width:18px;height:18px;border-radius:5px;box-shadow:inset 0 0 0 1px currentColor;text-align:center;flex:none;opacity:.42}
@@ -235,7 +235,7 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 .obdots{display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle}.obdots i{width:5px;height:5px;border-radius:50%;background:var(--low);animation:obp .9s ease-in-out infinite alternate}.obdots i:nth-child(2){animation-delay:.2s}.obdots i:nth-child(3){animation-delay:.4s}.still .obdots i{animation:none}
 .app.phone .oba{grid-template-columns:1fr}.app.phone .oba>.who{display:none}.app.phone .obac{margin-left:0}.app.phone .obat>h1{font-size:20px}
 .obc:is([aria-checked=true],[aria-pressed=true]){background:var(--paper);color:var(--ink);box-shadow:0 0 0 1.5px var(--ink);font-weight:600}
-.obba{display:grid;grid-template-columns:1fr 1fr;gap:12px 20px}.obba .low{margin-bottom:6px}.chip.gone{text-decoration:line-through;opacity:.45}.chip.add{box-shadow:0 0 0 1.5px var(--ink);font-weight:600}.app.phone .obba{grid-template-columns:1fr}
+.obba{display:grid;grid-template-columns:1fr 1fr;gap:12px 20px}.obba .low{margin-bottom:6px}.chip.gone{text-decoration:line-through;opacity:.45}.chip.add{background:var(--acs);box-shadow:none;color:var(--accent);font-weight:600}.app.phone .obba{grid-template-columns:1fr}
 /* 116-1 记忆：勾选圈放在行左边的空处，不推动文字；正在旁边打开的那条用一层浅蓝；能直接改的字点进去才有一圈 */
 .mrow{position:relative;min-height:36px}.mhow{font-weight:450;color:var(--low);margin-right:-10px}.mrow .ck{position:absolute;left:-16px;top:50%;margin-top:-8.5px}.phone .mrow .ck{position:static;margin:0}.mrow.mon{background:var(--acs)}.mrow:focus-visible{background:var(--hov);outline:none;box-shadow:inset 0 0 0 1.5px var(--accent)}
 .msum{font-size:16px;line-height:1.8;outline:none;border-radius:6px;margin:0 -6px;padding:0 6px}.mone{font-size:17px;line-height:1.5;outline:none;border-radius:6px;margin:0 -6px;padding:2px 6px}.msay{outline:none;line-height:1.7;border-radius:6px;margin:0 -6px;padding:2px 6px}:is(.msum,.mone,.msay):focus{box-shadow:0 0 0 1.5px var(--accent)}
@@ -307,3 +307,162 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 .dark .app.bare .main .pn .paper>.ct::before{background-image:radial-gradient(95% 85% at 0% 0%,color-mix(in srgb,#8a5646 34%,transparent),transparent 68%)}
 .ob .oba>h1{font-size:clamp(26px,2.6vw,32px)}.ob .obplan{font-size:15px;line-height:1.95;padding:16px 20px}
 .app.phone .obtop .obl{display:none}.app.phone .obtop .obs1{display:inline}.app.phone .obr2{width:100%}.app.phone .obl2{width:100%}
+
+/* ==== 第五版外壳 · 细线浮卡（2026-12-21） ====
+   每一块都是完整的一张：四边一圈 1px 细线、同一个圆角、同一道往下落的浅影，块与块之间统一 8px。
+   目录直接写在底上，不再和正文连成一片；挨着底栏的那张也收住底边，和右边的块停在同一条线上，底部不再渐隐。
+   data-edge=one 是备选（一整张大卡，里面用细线分格）；data-edge=old 是改之前，只留作对照。 */
+:root{--rad:14px;--gap:8px;--hair:rgb(var(--shade)/.1);--hair2:rgb(var(--shade)/.2);--ground:color-mix(in srgb,var(--ink) 2.2%,var(--paper));--fall:0 1px 2px rgb(var(--shade)/.03),0 12px 24px -16px rgb(var(--shade)/.18)}
+:root.dark{--hair:rgb(255 255 255/.09);--hair2:rgb(255 255 255/.18);--ground:color-mix(in srgb,#000 38%,var(--paper));--fall:0 14px 26px -18px rgb(0 0 0/.85)}
+:root:not([data-edge=old]){
+  --bg:var(--ground);--sheet:0 0 0 1px var(--hair),var(--fall);--card:var(--sheet);--cap:0 0 0 1px var(--hair),var(--fall);--chip:0 0 0 1px var(--hair);--raised:0 0 0 1px var(--hair);
+  & .app,& .app.dside{--bg:var(--ground);--fd:0px}
+  & .app .main .pn .paper{z-index:auto;clip-path:none}
+  & .app .main .pn .paper>.ct,& .app .main .pn .paper.dside>.ct{position:relative;background:var(--paper);border-radius:var(--rad);box-shadow:var(--sheet);overflow:hidden;clip-path:none}
+  & .app .main .pn .paper>.ct::before{content:none}
+  & .app .main:not(.v) .pn .paper,& .app .main.v .pn:last-child .paper{padding-bottom:var(--ftb)}
+  & .app .main .pn .paper>.ct>.sc{padding-bottom:40px;mask-image:linear-gradient(#000 calc(100% - 22px),transparent)}
+  & .app .main .pn .li,& .app .main.v .pn:last-child .li{padding-bottom:0}
+  & .side{gap:var(--gap)}
+  & .fc{border-radius:var(--rad)}
+  /* 分屏时，正在用的那块线深一点 */
+  & .app .main:is(.h,.v) .pn.foc .paper>.ct{box-shadow:0 0 0 1px var(--hair2),var(--fall)}
+  /* 上下分屏：下面那块的页签收进自己的卡里，两块之间也是 8px */
+  & .main.v .pn+.dv+.pn{position:relative}
+  & .main.v .pn+.dv+.pn::before{content:"";position:absolute;inset:var(--gap) var(--gap) var(--ftb);border-radius:var(--rad);background:var(--paper);box-shadow:var(--sheet)}
+  & .main.v .pn.foc.pn:last-child::before{box-shadow:0 0 0 1px var(--hair2),var(--fall)}
+  & .main.v .pn+.dv+.pn .strip{position:relative;height:44px;margin:var(--gap) var(--gap) 0;padding:0 8px;box-shadow:inset 0 -1px var(--hair)}
+  & .main.v .pn+.dv+.pn .strip .tab.cur{background:var(--hov);box-shadow:none}
+  & .app .main.v .pn:last-child .paper>.ct{background:none;box-shadow:none}
+  /* 页签上的叉不带输入框那圈边 */
+  & .tab .tx{background:none;box-shadow:none;padding:0}
+}
+
+/* ==== 共用控件 · 各批定样一起升级（2026-12-21） ==== */
+/* 选中：浅底加一圈细线，不再用一圈白框 */
+.bt[aria-pressed=true],.bt[aria-checked=true],.t5ch[aria-pressed=true],.pk.on{background:var(--hov2);box-shadow:inset 0 0 0 1px var(--hair2);font-weight:600}.bt[aria-pressed=true]:hover{background:color-mix(in srgb,var(--ink) 15%,var(--paper))}
+/* 一列里挑几样：整行能点，勾在右边 */
+.c115stack>.bt[aria-pressed]{box-shadow:none;border-radius:9px;margin:0 -10px;width:calc(100% + 20px)!important;padding-inline:10px;font-weight:500}.c115stack>.bt[aria-pressed]+.bt[aria-pressed]{margin-top:-10px}.c115stack>.bt[aria-pressed]::after{content:"";margin-left:auto;width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--edge);flex:none}.c115stack>.bt[aria-pressed=true]{background:none}.c115stack>.bt[aria-pressed]:hover{background:var(--mist)}.c115stack>.bt[aria-pressed=true]::after{box-shadow:none;background:var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.500 8.300l2.300 2.300 4.700-5'/%3E%3C/svg%3E")}.dark .c115stack>.bt[aria-pressed=true]::after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%231a1b20' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.500 8.300l2.300 2.300 4.700-5'/%3E%3C/svg%3E")}
+/* 下拉、日期、勾选、展开：不用浏览器原来的样子 */
+.app select,.d123 select{appearance:none;-webkit-appearance:none;height:32px;padding:0 28px 0 11px!important;border:0!important;border-radius:9px!important;background:var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23808590' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.500 6.500L8 10l3.500-3.500'/%3E%3C/svg%3E") no-repeat right 8px center/14px!important;box-shadow:0 0 0 1px var(--line);font-size:13px;font-weight:500;color:var(--ink)}.app select:hover{background-color:var(--mist)!important}
+.app :is(select,.tx,.d123 input,.d123 textarea):focus-visible{outline:none;box-shadow:0 0 0 1.5px color-mix(in srgb,var(--accent) 70%,transparent)}
+.app input[type=date]::-webkit-calendar-picker-indicator{opacity:0;width:16px;margin-left:2px;cursor:pointer}.app input[type=date]:is(:hover,:focus)::-webkit-calendar-picker-indicator{opacity:.5}.dark .app input[type=date]{color-scheme:dark}
+.app input[type=checkbox]{appearance:none;-webkit-appearance:none;width:17px;height:17px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--edge);cursor:pointer;margin:0;display:inline-grid;place-items:center}.app input[type=checkbox]:checked{background:var(--ink);box-shadow:none}.app input[type=checkbox]:checked::after{content:"";width:8px;height:4px;border:solid var(--paper);border-width:0 0 1.8px 1.8px;transform:translateY(-1px) rotate(-45deg)}
+.app summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;min-height:30px;font-size:13px;color:var(--soft)}.app summary::-webkit-details-marker{display:none}.app summary::before{content:"";width:5px;height:5px;margin:0 3px 0 2px;border:solid var(--low);border-width:1.5px 1.5px 0 0;transform:rotate(45deg);transition:transform .15s}.app details[open]>summary::before{transform:rotate(135deg)}.app summary:hover{color:var(--ink)}
+/* 菜单打开时停在第一行：浅底加一圈细蓝线，不再套一圈粗蓝框 */
+.menu .rw:focus-visible,.menu .t5main:focus-visible,.wt .rw:focus-visible{outline:none;background:var(--hov2);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 62%,transparent)}
+/* 助理的话下面带的按钮和卡，一律从正文那一列起 */
+.an>:not(.who):not(.b){grid-column:2;min-width:0;max-width:100%}.an>.bt{justify-self:start}
+/* 演示用的控件：只在原型里有，做进产品时不带过去 */
+.app [data-demo]{box-shadow:none;outline:1px dashed var(--edge);outline-offset:-1px;background:none;color:var(--low);font-size:12px;font-weight:450;border-radius:8px}.app label[data-demo]{padding:0 0 0 9px}.app [data-demo] select{box-shadow:none;background-color:transparent!important;color:var(--low);font-size:12px;font-weight:450;height:28px;min-height:28px}
+/* 主线 */
+.lnby{margin:12px 0 4px}.lnbar{display:flex;align-items:center;gap:8px;min-width:0;height:32px;padding:0 11px;border-radius:9px;background:var(--mist);box-shadow:inset 0 0 0 1px var(--hair);font-size:13px}
+/* 讨论 */
+.im-pane article{display:grid;grid-template-columns:24px minmax(0,1fr);column-gap:10px}.im-pane article>*{grid-column:2;min-width:0}.im-pane article>.fx:first-child{grid-column:1/-1;column-gap:10px;min-height:26px}.im-pane .im-av{flex:none}
+/* 引导：一张铺满窗口的纸，四边同样有细线，上面不再空一条深色；暖色微光照旧画在 ::before 上 */
+:root:not([data-edge=old]){
+  & .app.bare{--ftb:var(--gap)}
+  & .app.bare .strip{height:var(--gap)}
+  & .app.bare .main .pn .paper>.ct{z-index:0}
+  & .app.bare .main .pn .paper>.ct::before{content:"";position:absolute;inset:0;z-index:-1;mask-image:none;box-shadow:none;border-radius:inherit}
+  /* 手机上主卡和下面那块对齐，两边都留 8px */
+  & .app.phone .main{margin:0 var(--gap)}
+  & .app.phone .strip{margin-inline:calc(0px - var(--gap))}
+  & .app.phone .side{margin-top:var(--gap)}
+}
+/* 主线表格下面的「添加事项」和表里的字对齐；弹窗标题和下面第一段之间留出空 */
+.lnby~.fx:last-child>.bt.q:first-child{margin-left:-10px}
+.dlg h2+.d123block{margin-top:14px}
+.app summary:has(svg.i)::before{content:none}.app summary>svg.i{width:13px;height:13px;transition:transform .15s}.app details[open]>summary>svg.i:first-child{transform:rotate(90deg)}
+
+/* ==== 第五版外壳 · 右侧浮卡（用户 2026-12-21 第二轮） ====
+   左边的目录、主内容区和底栏是同一块面：不画线、没有影子，分屏之间只留白。底部的渐变整个窗口只有一层，不再每栏各画一截，所以没有接缝。
+   只有右侧栏的一块块是浮卡：四边细线、浅影，停在底栏上方，渐变不盖到它。 */
+:root{--fade:72px;--veil:linear-gradient(transparent,color-mix(in srgb,var(--paper) 18%,transparent) 14px,color-mix(in srgb,var(--paper) 62%,transparent) 36px,color-mix(in srgb,var(--paper) 92%,transparent) 58px,var(--paper) var(--fade));--up:var(--paper)}
+:root.dark{--up:color-mix(in srgb,var(--ink) 3.5%,var(--paper))}
+:root:is([data-edge=flat],[data-edge=short]){
+  --bg:var(--paper);
+  & .app,& .app.dside{--bg:var(--paper)}
+  & .app .main .pn .paper>.ct,& .app .main .pn .paper.dside>.ct,& .app .main:is(.h,.v) .pn.foc .paper>.ct{background:none;box-shadow:none;border-radius:0}
+  & .app .main:not(.v) .pn .paper,& .app .main.v .pn:last-child .paper{padding-bottom:0}
+  /* 挨着底栏的内容一直铺到窗口底，从渐变下面穿过去；最后一行能滚到渐变上面 */
+  & .app .main:not(.v) .pn .paper>.ct>.sc,& .app .main.v .pn:last-child .paper>.ct>.sc{mask-image:none;padding-bottom:calc(var(--ftb) + var(--fade))}
+  & .app .main:not(.v) .pn .li .sc,& .app .main.v .pn:last-child .li .sc{padding-bottom:calc(var(--ftb) + var(--fade))}
+  & .app .win::after{content:"";position:absolute;inset:auto 0 0;height:calc(var(--ftb) + var(--fade) - 14px);background:var(--veil);z-index:1;pointer-events:none}
+  & .side{position:relative;z-index:2}
+  /* 卡抬亮以后，卡里的浅底也跟着往上挪一级，不然引用框和分段会看不见 */
+  & .fc{--paper:var(--up);--mist:color-mix(in srgb,var(--ink) 5%,var(--up));--hov:color-mix(in srgb,var(--ink) 7%,var(--up));--hov2:color-mix(in srgb,var(--ink) 12%,var(--up));background:var(--up);box-shadow:0 0 0 1px var(--hair),0 2px 4px rgb(var(--shade)/.03),0 18px 32px -20px rgb(var(--shade)/.24)}
+  /* 分屏只留白：左右之间多让 20px，上下靠下面那排页签分开 */
+  & .app:not(.phone) .main.h .pn+.dv+.pn{margin-left:20px}
+  & .main.v .pn+.dv+.pn::before{content:none}
+  & .main.v .pn+.dv+.pn .strip{height:46px;margin:0;padding:0 14px;box-shadow:none}
+  & .main.v .pn+.dv+.pn .strip .tab.cur{background:none}
+  & .main.v .pn.foc:last-child .strip .tab.cur{background:var(--paper);box-shadow:var(--chip)}
+  /* 手机上开着下面那块时，上面的正文自己淡掉最后一点 */
+  & .app.phone.sd .main .pn .paper>.ct>.sc{mask-image:linear-gradient(#000 calc(100% - 28px),transparent);padding-bottom:44px}
+  & .app.phone .main{margin:0}& .app.phone .strip{margin-inline:0}
+  /* 引导本来就是一整张，直接铺满 */
+  & .app.bare{--ftb:0px}& .app.bare .strip{height:0}& .app.bare .win::after{content:none}& .app.bare .main .pn .paper>.ct{margin:0;border-radius:0}& .app.bare .main .pn .paper>.ct>.sc{padding-bottom:40px}
+}
+
+/* ==== 第七版外壳 · 定稿（用户 2026-12-21，决定 110） ====
+   在「右侧浮卡」上改三处：两页之间只有中段一小截 56px 的短线，它也是调大小的把手；右侧栏从窗口顶上开始，是整张的浮卡，内容在卡里淡掉；
+   当前页签是一块浅底。整个窗口一片底，没有外框，目录没有灰底。 */
+:root[data-edge=short]{
+  --cut:56px;
+  & .strip .tab.cur{background:var(--hov);box-shadow:none}& .pn:not(.foc) .strip .tab.cur{background:none}
+  & .main.v .pn.foc:last-child .strip .tab.cur{background:var(--hov);box-shadow:none}
+  & .app:not(.phone) .main.h .dv{width:20px;margin:0 -20px 0 0;z-index:3}& .app:not(.phone) .main.h .dv+.pn{margin-left:20px}
+  & .dv::before{content:"";position:absolute;left:50%;top:50%;width:1px;height:var(--cut);margin:calc(var(--cut)/-2) 0 0 -.5px;background:var(--line);transition:opacity .16s}& .dv:hover::before{opacity:0}
+  & .dv::after{left:50%;top:50%;width:3px;height:var(--cut);margin:calc(var(--cut)/-2) 0 0 -1.5px}
+  & .main.v .dv::before{width:var(--cut);height:1px;margin:-.5px 0 0 calc(var(--cut)/-2)}& .main.v .dv::after{width:var(--cut);height:3px;margin:-1.5px 0 0 calc(var(--cut)/-2)}
+  & .app:not(.phone) .side{padding-top:var(--gap)}& .app.sd:not(.phone) .lay{transform:translateX(calc(-1*var(--sw) - 10px))}& .app:not(.phone) .side .fc:not(:has(textarea,input,.fcft,.im-editor))>.sc:last-child{mask-image:linear-gradient(#000 calc(100% - 20px),transparent)}
+}
+
+/* ==== 第五版外壳 · 建议稿（2026-12-21 第三轮） ====
+   主次靠底色分：正文比底亮一级，不画线；目录写在底上，左边的边就是明暗交界；底部整个窗口一层渐变，正文化进底里；右侧栏同一个亮度，加一圈细线。 */
+:root{--base:color-mix(in srgb,var(--ink) 4.5%,var(--paper));--melt:linear-gradient(transparent,color-mix(in srgb,var(--base) 16%,transparent) 14px,color-mix(in srgb,var(--base) 58%,transparent) 38px,color-mix(in srgb,var(--base) 92%,transparent) 62px,var(--base) 78px)}
+:root.dark{--base:color-mix(in srgb,#000 42%,var(--paper))}
+:root[data-edge=lead]{
+  --bg:var(--base);--ground:var(--base);
+  & .app,& .app.dside{--bg:var(--base)}
+  & .app .main .pn .paper>.ct,& .app .main .pn .paper.dside>.ct,& .app .main:is(.h,.v) .pn.foc .paper>.ct{box-shadow:none}
+  & .app:not(.bare) .main:not(.v) .pn .paper,& .app .main.v .pn:last-child .paper{padding-bottom:0}
+  & .app:not(.bare):not(.sd.phone) .main:not(.v) .pn .paper>.ct{border-radius:var(--rad) var(--rad) 0 0}
+  & .app:not(.bare) .main:not(.v) .pn .paper>.ct>.sc,& .app .main.v .pn:last-child .paper>.ct>.sc{mask-image:none;padding-bottom:calc(var(--ftb) + 78px)}
+  & .app .main .pn .li .sc{padding-bottom:calc(var(--ftb) + 78px)}
+  & .app:not(.bare) .win::after{content:"";position:absolute;inset:auto 0 0;height:calc(var(--ftb) + 64px);background:var(--melt);z-index:1;pointer-events:none}
+  & .side{position:relative;z-index:2}
+  & .main.v .pn+.dv+.pn::before{inset:var(--gap) var(--gap) 0;border-radius:var(--rad) var(--rad) 0 0;box-shadow:none}
+  & .main.v .pn.foc.pn:last-child::before{box-shadow:none}
+  & .main.v .pn+.dv+.pn .strip{box-shadow:none}
+  & .main.v .pn:not(.foc):last-child .strip .tab.cur{background:none}
+  & .strip .tab.cur{box-shadow:none}
+  /* 每组页签从自己那块的左边开始；正文左边还有目录时，也对着正文 */
+  & .app:not(.phone) .main.h .pn+.dv+.pn>.strip{padding-left:0}
+  & .ring{box-shadow:none}
+  & .app.phone.sd .main .pn .paper>.ct>.sc{mask-image:linear-gradient(#000 calc(100% - 22px),transparent);padding-bottom:40px}
+}
+
+/* ==== 正文少画线（2026-12-21，和建议稿一起定） ====
+   一屏里只有要你定的那件事套着边。找东西、随手记用浅底；设置和清单靠行间的细线对齐，外面不再套框；
+   已经有结果、只是给你看的，用浅底托住。要填的表单字段和次要按钮照旧有边，看得出能点能填。 */
+.tx.soft{background:var(--mist);box-shadow:none}.tx.soft:hover{background:var(--hov)}.tx.soft:focus{background:var(--paper);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 70%,transparent)}
+.jl{background:var(--mist);box-shadow:none}.jl:focus-within{background:var(--paper);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 70%,transparent)}
+.set,.bare .set{border-radius:0;box-shadow:none;padding:0;background:none}.set>div{min-height:52px}
+.shc{background:var(--mist);box-shadow:none}
+.c115 .df,.df{box-shadow:none}
+.fc .card:not([data-ask]):not(.ntc){background:var(--mist);box-shadow:none}
+/* 对话窗、菜单、弹窗比正文亮一级，里面的浅底也跟着往上挪一级，不然引用框、进度和浅底输入框会看不见 */
+.cv,.menu,.wt,.dlg{--paper:var(--float);--mist:color-mix(in srgb,var(--ink) 5%,var(--float));--hov:color-mix(in srgb,var(--ink) 7%,var(--float));--hov2:color-mix(in srgb,var(--ink) 12%,var(--float))}
+.fc{--mist:color-mix(in srgb,var(--ink) 5%,var(--paper))}
+/* 个人空间第一次进来那一问：一个主按钮，旁边两个文字按钮，不套框 */
+.pbw.card{background:none;box-shadow:none;padding:0;margin:10px 0 26px}.pbw.card .bt:not(.p){background:none;box-shadow:none;color:var(--soft);font-weight:500}.pbw.card .bt:not(.p):hover{background:var(--hov);color:var(--ink)}
+/* 主线 */
+.lnby+.low{margin-top:16px}.tb td>.bt.q.s{margin-left:-10px}.tb+.fx>.bt.q:first-child{margin-left:-10px}
+/* 列表最右边的日期不折行 */
+.lr .tm{white-space:nowrap;min-width:78px;width:auto}
+/* 连接：时间和按钮对齐在同一条右边线上，指到这一行时换成「更多」 */
+.app:not(.phone) .cn .cr{position:relative}.app:not(.phone) .cn .cr:has(.cmb){min-width:28px;justify-content:flex-end}.app:not(.phone) .cn .cmb{position:absolute;right:0;top:-3px}.app:not(.phone) .cn .cr>.low{transition:opacity .15s}.app:not(.phone) .cn:is(:hover,:has(.cmb:focus-visible),:has(.cmb[aria-expanded=true])) .cr:has(.cmb)>.low{opacity:0}
+/* 打开的东西已经不在：和正文同一根中轴，从正文开头写起 */
+.app .t5gone{max-width:var(--mw,680px);margin:0}.app .t5gone .card{background:var(--mist);box-shadow:none}

@@ -74,7 +74,7 @@
   const ruleBody = wide => code(run) + hint(wide
     ? L("固定 node 和 --test。只允许最后一个参数换成 tests/ 下的单个 .test.js 文件。不能换账号、目录或环境，也不能联网。", "Fixed program and flag. Only the last argument may change to one .test.js file under tests/. Same account, folder and environment. No network.", "node と --test は固定。末尾のみ tests/ 内の .test.js 1 件に変更できます。同じアカウント、フォルダ、環境に限り、通信はできません。")
     : L("程序、参数、工作目录和账号必须完全相同。只跑本地测试。", "Exact program, arguments, folder and account. Local tests only.", "実行ファイル、引数、作業フォルダ、アカウントがすべて一致する場合のみ。ローカルテストに限定します。"));
-  const toggle = (id, t, checked) => `<button class="rw" data-a="coding115" data-v="${id}" role="switch" aria-checked="${checked}"><span>${t}</span>${checked ? I("check") : I("x")}</button>`;
+  const toggle = (id, t, checked) => `<button class="rw" data-a="coding115" data-v="${id}" role="switch" aria-checked="${checked}"><span>${t}</span><i class="sw" aria-checked="${checked}" aria-hidden="true"></i></button>`;
   POPS.c115net = () => {
     const x = d();
     const rules = btn("network", I("back") + netName(), "q s") + gh(ruleName()) +
@@ -263,7 +263,7 @@
       const head = hd(id, toolbar());
       const view = body => SUB(id, head + `<div class="sc"><div class="th c115">${body}</div></div>`);
       if (x.load === "empty") return view(`<div class="me">${sideQuestion()}</div>${says(3, answer())}${work()}${aside()}${btn("start", L("交办场次选择", "Request a session picker", "上映回の選択を依頼"))}`);
-      if (!hasData()) return view(status(x.load === "loading" ? "run" : "you", loadingCopy()) + (x.load === "denied" ? "" : btn("start", x.load === "loading" ? L("模拟读取完成", "Simulate arrival", "読み込み完了を再現") : L("重新读取", "Reload", "再読み込み"))));
+      if (!hasData()) return view(status(x.load === "loading" ? "run" : "you", loadingCopy()) + (x.load === "denied" ? "" : btn("start", x.load === "loading" ? L("模拟读取完成", "Simulate arrival", "読み込み完了を再現") : L("重新读取", "Reload", "再読み込み"), "s", x.load === "loading" ? "data-demo" : "")));
       const summary = x.recover ? L("重启后核对了 3 个文件，内容和写入记录一致。已找回测试回执。", "After restart, all three files match their write receipts. The test result was recovered.", "再起動後に 3 ファイルが書き込み記録と一致することを確認し、テスト結果も復元しました。")
         : L("场次选择已加好，东门改为 18:30 开放。满员时还要核对并发报名。", "The picker is in place. The east gate opens at 18:30. The last seat needs a concurrency check.", "上映回の選択を追加し、東門の開場を 18:30 にしました。残り 1 席への同時申込を確認します。");
       const changes = L("3 个文件", "3 files", "3 ファイル");

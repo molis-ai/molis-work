@@ -2,7 +2,7 @@ import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   PLUGIN_REVIEW_PERMISSION_PREFIX,
   type PluginReviewDocument, type PluginReviewExecution, type PluginReviewField, type PluginReviewHandlers, type PluginReviewKindDeclaration, type PluginReviewOutcome,
@@ -21,11 +21,11 @@ import { ownedTextRef, pluginTextOwner, type TextOwner, tryOwnedTextRef } from "
 import { reviewAuthority } from "./plugin-callers.js";
 import { readWorkbenchRef } from "@molis-ai/molis-work-host-base";
 import { readReviewNotice, type ReviewNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { activePermissionService } from "./permission-host.js";
 import { derivedDirectory } from "./plugin-vcs-files.js";
 import { DERIVED_NAME } from "./plugin-vcs-arguments.js";
 import { holdFolders } from "./directory-access.js";
 import { vcsErrors } from "./plugin-vcs-arguments.js";
+import { refusedPluginWorkspacePath, workspacePathForbidden } from "./workspace-path-permission.js";
 
 /** The Agent runtime's reads a `source_run` is resolved and checked with (the same ones the Host's own writer entries used). */
 export type PluginReviewSourceRuntime = Pick<AgentRuntimeAdapter, "readSession" | "read" | "subagents"> & { assertDirectoriesIdle(paths: readonly string[]): Promise<void> };
@@ -175,26 +175,12 @@ async function resolveReviewPlace(
     if (!agentRuntime) throw new ActionError("actions.unavailable", "Runtime unavailable for directory usage checks", { text_key: "common.error.unavailable" });
     await agentRuntime.assertDirectoriesIdle(where.quiet);
   }
-  const permissions = home ? activePermissionService(home) : undefined;
-  if (permissions) {
-    const subject = { kind: "plugin", pluginUuid: manifest.plugin_uuid } as const;
-    const permCaller = { principal: { kind: "plugin", plugin_uuid: manifest.plugin_uuid } as const, project_id: projectId, call_id: params.callId };
-    const checkPath = (resourcePath: string) => {
-      const decision = permissions.check({
-        scope: { kind: "partition", partitionId: projectId },
-        subject,
-        caller: permCaller,
-        capability: capability.dirRead(params.workspaceId),
-        effect: "read",
-        resourcePath,
-      });
-      if (decision.verdict === "deny" && decision.floorId === "C-03") {
-        throw new ActionError("actions.forbidden", "Review target failed the C-03 path check", { text_key: "common.error.path-protected" });
-      }
-    };
-    checkPath(where.workspace.canonical_path);
-    if (params.document.kind === "file-changes") {
-      for (const file of params.document.files) checkPath(path.resolve(where.workspace.canonical_path, file.path));
+  if (home) {
+    const root = where.workspace.canonical_path;
+    const files = params.document.kind === "file-changes" ? params.document.files.map(file => path.resolve(root, file.path)) : [];
+    for (const resourcePath of [root, ...files]) {
+      const refused = refusedPluginWorkspacePath(home, { pluginUuid: manifest.plugin_uuid, projectId, workspaceId: params.workspaceId, resourcePath, callId: params.callId });
+      if (refused) throw workspacePathForbidden(refused, refused.verdict === "deny" && refused.floorId === "C-03" ? "common.error.path-protected" : undefined);
     }
   }
   const source = params.sourceRun ? await resolveSourceRun(runtime.ports(), projectId, params.sourceRun, params.calling, where.workspace) : undefined;

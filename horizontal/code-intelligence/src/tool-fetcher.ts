@@ -13,6 +13,7 @@ import path from "node:path";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { AgentRunCodeIntelligence } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { OWN_PROCESS_GROUP, signalProgram } from "@molis-ai/molis-work-host-base";
 import { CheckCauseError, checkCauseOf, type LanguageServerSpec } from "./lsp-client.js";
 
 /**
@@ -210,9 +211,9 @@ async function npmInstall(input: InstallInput, findProgram: FindProgram): Promis
   await new Promise<void>((resolve, reject) => {
     const child = spawn(npm, ["install", "--prefix", input.destination, "--no-save", "--ignore-scripts", "--no-audit", "--no-fund",
       "--registry", input.registry, `${input.package}@${input.version}`], {
-      cwd: input.destination, stdio: "ignore", env, shell: false,
+      ...OWN_PROCESS_GROUP, cwd: input.destination, stdio: "ignore", env,
     });
-    const stop = () => { child.kill("SIGKILL"); };
+    const stop = () => { signalProgram(child, "SIGKILL"); };
     input.signal.addEventListener("abort", stop, { once: true });
     child.once("error", reject);
     child.once("close", (code) => {

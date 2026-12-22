@@ -689,3 +689,322 @@ test("global-search askRecord cancels superseded same-plugin requests and tab sw
   await flush();
   assert.equal(toasts.length, 1);
 });
+
+test("P1-6 createPanes (!canMove) keeps a multi-tab section claimed and visible when an inactive sibling shares the section, and handles park/unpark and split", () => {
+  type FakeEl = {
+    tag: string;
+    className: string;
+    hidden: boolean;
+    isConnected: boolean;
+    dataset: Record<string, string>;
+    attrs: Record<string, string>;
+    style: Record<string, string>;
+    classList: { toggle(name: string, force?: boolean): boolean; remove(name: string): void; contains(name: string): boolean };
+    parentElement: FakeEl | null;
+    children: FakeEl[];
+    firstElementChild: FakeEl | null;
+    innerHTML: string;
+    setAttribute(name: string, value: string): void;
+    removeAttribute(name: string): void;
+    hasAttribute(name: string): boolean;
+    toggleAttribute(name: string, force?: boolean): boolean;
+    append(...nodes: FakeEl[]): void;
+    replaceChildren(...nodes: FakeEl[]): void;
+    remove(): void;
+    matches(selector: string): boolean;
+    closest(selector: string): FakeEl | null;
+    querySelector(selector: string): FakeEl | null;
+    querySelectorAll(selector: string): FakeEl[];
+    getBoundingClientRect(): { left: number; top: number; right: number; bottom: number; width: number; height: number };
+  };
+
+  const matchOne = (el: FakeEl, sel: string): boolean => {
+    const s = sel.trim();
+    if (s === "[data-tab-pane]") return "tabPane" in el.dataset;
+    if (s === "[data-parked-tab]") return "parkedTab" in el.dataset;
+    if (s === "[data-tab-pane-body]") return "tabPaneBody" in el.dataset;
+    if (s === "[data-tab-strip]") return "tabStrip" in el.dataset;
+    if (s === "[data-pane-tab]") return "paneTab" in el.dataset;
+    if (s === "[data-pane-clone]") return el.hasAttribute("data-pane-clone");
+    if (s === ":not([data-pane-clone])") return !el.hasAttribute("data-pane-clone");
+    if (s === "[data-work-surface]") return "workSurface" in el.dataset;
+    if (s === "[data-surface-stage]") return "surfaceStage" in el.dataset;
+    if (s === "[data-split-id]") return "splitId" in el.dataset;
+    if (s === "*") return true;
+    const paneMatch = s.match(/^\[data-tab-pane="([^"]+)"\]$/);
+    if (paneMatch) return el.dataset.tabPane === paneMatch[1];
+    const splitMatch = s.match(/^\[data-split-id="([^"]+)"\]$/);
+    if (splitMatch) return el.dataset.splitId === splitMatch[1];
+    const surfaceMatch = s.match(/^\[data-work-surface="([^"]+)"\]$/);
+    if (surfaceMatch) return el.dataset.workSurface === surfaceMatch[1];
+    return false;
+  };
+
+  const makeEl = (tag: string, dataset: Record<string, string> = {}): FakeEl => {
+    const classes = new Set<string>();
+    const syncFirst = (node: FakeEl) => { node.firstElementChild = node.children[0] ?? null; };
+    const el: FakeEl = {
+      tag,
+      className: "",
+      hidden: false,
+      isConnected: true,
+      dataset: { ...dataset },
+      attrs: {},
+      style: {},
+      classList: {
+        toggle(name, force) { const on = force ?? !classes.has(name); if (on) classes.add(name); else classes.delete(name); return on; },
+        remove(name) { classes.delete(name); },
+        contains(name) { return classes.has(name); },
+      },
+      parentElement: null,
+      children: [],
+      firstElementChild: null,
+      get innerHTML() { return ""; },
+      set innerHTML(val: string) {
+        if (val.includes("data-tab-pane-body")) {
+          const strip = makeEl("nav", { tabStrip: "" });
+          const body = makeEl("div", { tabPaneBody: "" });
+          el.replaceChildren(strip, body);
+        }
+      },
+      setAttribute(name, value) { el.attrs[name] = value; },
+      removeAttribute(name) { delete el.attrs[name]; },
+      hasAttribute(name) { return Object.hasOwn(el.attrs, name); },
+      toggleAttribute(name, force) { const on = force ?? !Object.hasOwn(el.attrs, name); if (on) el.attrs[name] = ""; else delete el.attrs[name]; return on; },
+      append(...nodes) {
+        for (const node of nodes) {
+          if (node.parentElement) {
+            node.parentElement.children = node.parentElement.children.filter(c => c !== node);
+            syncFirst(node.parentElement);
+          }
+          node.parentElement = el;
+          el.children.push(node);
+        }
+        syncFirst(el);
+      },
+      replaceChildren(...nodes) {
+        for (const old of el.children) old.parentElement = null;
+        el.children = [];
+        el.append(...nodes);
+      },
+      remove() {
+        if (el.parentElement) {
+          el.parentElement.children = el.parentElement.children.filter(c => c !== el);
+          syncFirst(el.parentElement);
+          el.parentElement = null;
+        }
+        el.isConnected = false;
+      },
+      matches(selector) { return selector.split(",").some(part => matchOne(el, part)); },
+      closest(selector) {
+        for (let cur: FakeEl | null = el; cur; cur = cur.parentElement) if (cur.matches(selector)) return cur;
+        return null;
+      },
+      querySelector(selector) { return el.querySelectorAll(selector)[0] ?? null; },
+      querySelectorAll(selector) {
+        const out: FakeEl[] = [];
+        for (const branch of selector.split(",").map(s => s.trim())) {
+          if (branch.startsWith(":scope > ")) {
+            const chain = branch.slice(":scope > ".length).split(" > ").map(s => s.trim());
+            let level = [el];
+            for (const step of chain) level = level.flatMap(parent => parent.children.filter(child => matchOne(child, step)));
+            for (const found of level) if (!out.includes(found)) out.push(found);
+          } else {
+            const chain = branch.split(" > ").map(s => s.trim());
+            const walk = (node: FakeEl) => {
+              for (const child of node.children) {
+                if (chain.length === 1) {
+                  if (matchOne(child, chain[0]!)) out.push(child);
+                } else if (matchOne(child, chain[0]!)) {
+                  let level = [child];
+                  for (const step of chain.slice(1)) level = level.flatMap(p => p.children.filter(c => matchOne(c, step)));
+                  for (const found of level) if (!out.includes(found)) out.push(found);
+                }
+                walk(child);
+              }
+            };
+            walk(el);
+          }
+        }
+        return out;
+      },
+      getBoundingClientRect() { return { left: 0, top: 0, right: 1200, bottom: 800, width: 1200, height: 800 }; },
+    };
+    return el;
+  };
+
+  const docRoot = makeEl("div");
+  const root = makeEl("div");
+  const panesEl = makeEl("div");
+  const pool = makeEl("div");
+  docRoot.append(root);
+  root.append(panesEl);
+
+  const ops = fresh();
+  const state = ops.create();
+  const pane1 = ops.focused(state);
+  const tabA = ops.openPlugin(state, PAGES_PLUGIN_ID);
+  const tabB = ops.openPlugin(state, GOALS_PLUGIN_ID);
+  pane1.activeTabId = tabA.id;
+
+  const section1 = makeEl("section", { tabPane: pane1.id });
+  const strip1 = makeEl("nav", { tabStrip: "" });
+  const body1 = makeEl("div", { tabPaneBody: "" });
+  const nodeA = makeEl("div", { workSurface: PAGES_PLUGIN_ID, paneTab: tabA.id, paneKey: `plugin:${PAGES_PLUGIN_ID}` });
+  const nodeB = makeEl("div", { workSurface: GOALS_PLUGIN_ID, paneTab: tabB.id, paneKey: `plugin:${GOALS_PLUGIN_ID}` });
+  nodeB.hidden = true;
+  body1.append(nodeA, nodeB);
+  section1.append(strip1, body1);
+  panesEl.append(section1);
+
+  const mountedObjects = new WeakMap<FakeEl, { setVisible(shown: boolean): void; dispose(): void }>();
+  mountedObjects.set(nodeA, { setVisible(shown) { nodeA.hidden = !shown; }, dispose() { mountedObjects.delete(nodeA); nodeA.remove(); } });
+  mountedObjects.set(nodeB, { setVisible(shown) { nodeB.hidden = !shown; }, dispose() { mountedObjects.delete(nodeB); nodeB.remove(); } });
+
+  const homeNode = makeEl("div", { workSurface: "home" });
+  homeNode.hidden = true;
+  pool.append(homeNode);
+
+  const doc = {
+    title: "",
+    body: { classList: { contains: () => false }, dataset: {} },
+    addEventListener() {},
+    createElement: (tag: string) => makeEl(tag),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const win = {
+    document: doc,
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    t: { text: pageTextForPacks("en", [shippedPagePack("workbench", "en")]) },
+    sessionStorage: { setItem() {} },
+    localStorage: { setItem() {} },
+  };
+  const { createPanes } = browserModule("shell/tab-workspace-panes", win);
+  const panes = createPanes({
+    root,
+    state,
+    plugins: { directoryOf: () => "plugins", applyPluginDefault() {}, selectItem() {}, reopenRecord() {}, forgetRecord() {}, recordRoot: () => null },
+    clones: {
+      mountedObjects,
+      targetedOpenings: new WeakSet(),
+      mountedHomeClones: new WeakMap(),
+      mountedMaterialsClones: new WeakMap(),
+      ownerOf: (node: FakeEl) => node.dataset.workSurface === "home" ? undefined : node.dataset.workSurface,
+      isFramedSurface: () => false,
+      disposeClone: (node: FakeEl) => { mountedObjects.get(node)?.dispose(); node.remove(); },
+      prunePaneClones() {
+        for (const section of panesEl.querySelectorAll("[data-tab-pane]")) {
+          const pane = state.panes.find(p => p.id === section.dataset.tabPane);
+          const body = section.querySelector("[data-tab-pane-body]");
+          if (!pane || !body) continue;
+          for (const child of [...body.children]) {
+            if (!mountedObjects.has(child)) continue;
+            if (!pane.tabs.some(t => t.id === child.dataset.paneTab)) mountedObjects.get(child)?.dispose();
+          }
+        }
+      },
+      promoteSurvivingClones() {},
+      resolvePaneNode(_pane: Pane, body: FakeEl, tab: Tab | undefined, viewPlugin: string | null, frameKey: string) {
+        if (!tab && viewPlugin === "home") return homeNode;
+        const existing = body.children.find(c => c.dataset.paneTab === frameKey);
+        if (existing) return existing;
+        const freshNode = makeEl("div", { workSurface: tab?.plugin ?? viewPlugin!, paneTab: frameKey });
+        mountedObjects.set(freshNode, { setVisible(shown) { freshNode.hidden = !shown; }, dispose() { mountedObjects.delete(freshNode); freshNode.remove(); } });
+        return freshNode;
+      },
+      mountObject(container: FakeEl, spec: { placeKey: string }, node: FakeEl) {
+        if (node.parentElement !== container) container.append(node);
+        node.dataset.paneTab = spec.placeKey;
+        node.hidden = false;
+      },
+    },
+    windowStorageKey: "w",
+    currentWorkItemId: null,
+    readItemLayouts: () => ({}),
+    openingSource: false,
+    openRecords: {},
+    tabHistory: new Map(),
+    itemsStorageKey: "i",
+    storageKey: "s",
+    unsaved: false,
+    ops,
+    pool,
+    panesEl,
+    exclusiveEl: null,
+    applying: false,
+    applyQueued: false,
+    places: { leaveCoverDirectory() {}, rememberTab() {}, announcePlace() {}, syncHistoryButtons() {}, markCoverOpeners() {}, closeTabBack() {}, coverLabel: () => "" },
+    titlebarStrip: null,
+    strip: { paneMarkup: () => '<nav data-tab-strip></nav><div data-tab-pane-body></div>', renderStrip() {}, tabLabel: (t: Tab) => t.title, markFocus() {}, focusActiveTab() {} },
+    setWorkSurface() {},
+    column: "main",
+    sidePane: null,
+    menus: {},
+    getSurface: () => "",
+    setDirectory() {},
+    personal: false,
+    goneRecord: () => false,
+    showRemoved() {},
+    removedPlugin: () => false,
+    showGone() {},
+    surfaceShows: new Map(),
+    host: {},
+    restoreScroll() {},
+    historyLock: false,
+    rememberScroll() {},
+    systemTabs: { sync() {}, root: () => null },
+    persistHistory() {},
+    pluginRequestedOnLoad: false,
+  });
+
+  assert.equal(panes.canMove, false, "test exercises the WebKit !canMove path");
+
+  // 1. Both nodeA (active) and nodeB (inactive) live in section1: inactive nodeB must NOT hide or park section1.
+  panes.apply();
+  assert.equal(section1.hidden, false, "active multi-tab section stays visible");
+  assert.equal(section1.dataset.tabPane, pane1.id, "active multi-tab section keeps data-tab-pane");
+  assert.equal(section1.dataset.parkedTab, undefined, "active multi-tab section is not parked");
+  assert.equal(nodeA.hidden, false);
+  assert.equal(nodeB.hidden, true);
+
+  // 2. Switch to tabB in the same section: inactive nodeA must NOT hide or park section1.
+  pane1.activeTabId = tabB.id;
+  panes.apply();
+  assert.equal(section1.hidden, false);
+  assert.equal(section1.dataset.tabPane, pane1.id);
+  assert.equal(section1.dataset.parkedTab, undefined);
+  assert.equal(nodeB.hidden, false);
+  assert.equal(nodeA.hidden, true);
+
+  // 3. Switch to Home (neither nodeA nor nodeB is active): section1 parks cleanly and Home renders in a new section.
+  pane1.activeTabId = null;
+  pane1.viewPlugin = "home";
+  panes.apply();
+  assert.equal(section1.hidden, true, "section parks once none of its mounted tabs is active");
+  assert.equal(section1.dataset.tabPane, undefined);
+  assert.ok(section1.dataset.parkedTab);
+  assert.equal(panesEl.querySelectorAll("[data-tab-pane]").length, 1);
+  assert.equal(homeNode.hidden, false);
+
+  // 4. Switch back to tabB: parked section1 is unparked and becomes visible again.
+  pane1.activeTabId = tabB.id;
+  pane1.viewPlugin = null;
+  panes.apply();
+  assert.equal(section1.hidden, false, "unparked section is shown again");
+  assert.equal(section1.dataset.tabPane, pane1.id);
+  assert.equal(section1.dataset.parkedTab, undefined);
+  assert.equal(nodeB.hidden, false);
+
+  // 5. Split tabB out to a new pane2 while nodeA (pane1) and nodeB (pane2, visible) both live in section1:
+  // section1 is claimed once by the visible tab (pane2) and pane1 gets a fresh visible section, leaving zero blank panes.
+  ops.splitPane(state, pane1.id, "right", "move", pane1.id, tabB.id);
+  panes.apply();
+  const pane2 = state.panes.find(p => p.id !== pane1.id)!;
+  assert.equal(panesEl.querySelectorAll("[data-tab-pane]").length, 2, "both split panes have active sections");
+  assert.equal(section1.hidden, false);
+  assert.equal(section1.dataset.tabPane, pane2.id, "shared section is claimed once by the visible dragged tab");
+  assert.equal(section1.dataset.parkedTab, undefined);
+  const pane1Section = panesEl.querySelector(`[data-tab-pane="${pane1.id}"]`);
+  assert.ok(pane1Section && pane1Section !== section1 && !pane1Section.hidden, "remaining pane gets a visible section");
+});

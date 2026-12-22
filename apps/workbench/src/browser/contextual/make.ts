@@ -13,8 +13,9 @@ import { MAKE_STYLES } from "./make-styles.js";
  * the entry needs, and only fills what they have not touched. Nothing is written before the press.
  */
 
-/** One thing about to be made: its draft, what the fields hold now, and which of them the person wrote in. `sent` is the input last tried. */
-interface Row { draft: ContextualDraft; values: Record<string, string>; touched: Set<string>; names: Record<string, string>; keep: boolean; error?: string; sent?: string }
+/** One thing about to be made: its draft, what the fields hold now, and which of them the person wrote in. `sent` is the input last tried;
+ *  `moved` is the field standing in for words written in another entry's first field, until the person writes in it here. */
+interface Row { draft: ContextualDraft; values: Record<string, string>; touched: Set<string>; names: Record<string, string>; keep: boolean; error?: string; sent?: string; moved?: string }
 /** Looking an object up by name, to add the words to or to fill a field with. */
 interface Seek { readonly label: string; readonly hint: string; query: string; found?: Found; ask(query: string, signal: AbortSignal): Promise<Found>; take(target: Target): void }
 
@@ -31,14 +32,30 @@ const incomplete = (row: Row) => row.draft.form.some(item => lacking(row, item))
 /** What the person wrote themselves, to take along when the words go somewhere else. */
 function wroteIn(row: Row): Wrote {
   const lead = row.draft.form[0]?.field;
-  return { fields: Object.fromEntries([...row.touched].map(name => [name, row.values[name] ?? ""])), ...(lead && row.touched.has(lead) ? { lead: row.values[lead] ?? "" } : {}) };
+  return { fields: Object.fromEntries([...row.touched].filter(name => name !== row.moved).map(name => [name, row.values[name] ?? ""])), ...(lead && row.touched.has(lead) ? { lead: row.values[lead] ?? "" } : {}) };
 }
 /** What was written before stays with what is written now, so going to another entry and back loses nothing. */
 const also = (before: Wrote | undefined, now: Wrote): Wrote => ({ ...before, ...now, fields: { ...before?.fields, ...now.fields } });
 function bringIn(wrote: Wrote, row: Row): void {
   const lead = row.draft.form[0]?.field, put = (name: string, value: string) => { row.values[name] = value; row.touched.add(name); };
   for (const { field, kind } of row.draft.form) if (kind !== "object" && wrote.fields[field] !== undefined) put(field, wrote.fields[field]);
-  if (lead && wrote.lead !== undefined && !row.touched.has(lead)) put(lead, wrote.lead);
+  if (lead && wrote.lead !== undefined && !row.touched.has(lead)) { put(lead, wrote.lead); row.moved = lead; }
+}
+/** The model's reading of a row, with everything the person wrote in it. What they wrote in stays on the page even where the model asks for other fields. */
+function reread(before: Row, draft: ContextualDraft, wrote: Wrote | undefined): Row {
+  const after = rowOf(draft), own = [...before.touched].filter(name => name !== before.moved);
+  if (wrote) bringIn(wrote, after);
+  for (const name of own) { after.values[name] = before.values[name]!; after.touched.add(name); }
+  const stays = before.draft.form.filter(({ field }) => own.includes(field) && !draft.form.some(item => item.field === field)).map(item => ({ ...item, value: String(draft.input[item.field] ?? "") }));
+  const first = stays.filter(item => item.field === before.draft.form[0]!.field);
+  if (stays.length) after.draft = { ...draft, form: [...first, ...draft.form, ...stays.filter(item => !first.includes(item))] };
+  after.names = before.names;
+  // A try whose answer may have been lost keeps its request, so the same words are not made twice.
+  if (before.sent !== undefined && "request_id" in before.draft.input) {
+    after.sent = before.sent;
+    after.draft = { ...after.draft, input: { ...after.draft.input, request_id: before.draft.input.request_id } };
+  }
+  return after;
 }
 
 /** The draft's input as the fields now stand; a field left empty is left out. */
@@ -80,14 +97,14 @@ function open(request: MakeRequest): void {
 
   // Which entry makes it: the bar's choice, or one named by its owner's id.
   let choice = "focus" in from ? from.key : "", named = page && { intake_id: page.intake_id, plugin_id: page.plugin_id };
-  let said = page?.text ?? "", rows: Row[] = [], several = false, drafting: AbortController | undefined;
+  let said = page?.text ?? "", rows: Row[] = [], several = false, drafting: AbortController | undefined, read: Drafted | undefined;
   let destinations: Destination[] = [], off: { plugin: string; intake: string; name: string }[] = [], chosenOff: typeof off[number] | undefined;
   let fallback: ContextualDraft["fallback"], failure = "", saving = false, seek: Seek | undefined;
   let wrote = request.wrote, made = false;
 
   const close = (back: "selection" | "focus" | false = "selection") => {
     if (signal.aborted) return;
-    drafting?.abort(); lifetime.abort(); panel.remove(); closeOpen = undefined;
+    stop(); clearTimeout(findTimer); finding?.abort(); lifetime.abort(); panel.remove(); closeOpen = undefined;
     // One being saved answers for itself when it comes back.
     if (!made && !saving) request.unused?.();
     request.back(back);
@@ -105,36 +122,31 @@ function open(request: MakeRequest): void {
   function join(out: Drafted) {
     fallback = out.fallback;
     const next = drafts(out);
-    if (fallback || saving) return;
+    if (fallback) return;
     if (several || rows.length !== 1) {
       if (rows.every(row => row.keep && !row.touched.size)) rows = next.map(rowOf);
       return;
     }
-    const before = rows[0]!, after = rowOf(next[0]!);
-    for (const name of before.touched) { after.values[name] = before.values[name]!; after.touched.add(name); }
-    after.names = before.names;
-    // A try whose answer may have been lost keeps its request, so the same words are not made twice.
-    if (before.sent !== undefined && "request_id" in before.draft.input) {
-      after.sent = before.sent;
-      after.draft = { ...after.draft, input: { ...after.draft.input, request_id: before.draft.input.request_id } };
-    }
-    rows = [after];
+    rows = [reread(rows[0]!, next[0]!, wrote)];
   }
 
+  const stop = () => { drafting?.abort(); drafting = read = undefined; };
   function begin(): AbortController {
-    drafting?.abort();
+    stop();
     fallback = undefined; failure = "";
     return drafting = new AbortController();
   }
 
-  /** What the model makes of the words, on top of what is on the page. */
-  async function read(turn: AbortController, answer: Promise<Drafted>) {
+  /** What the model makes of the words. It joins the page when the page can show it, so a press makes only what was on it. */
+  async function hear(turn: AbortController, answer: Promise<Drafted>) {
     try {
       const out = await answer;
-      if (!turn.signal.aborted) join(out);
-    } catch (error) { if (!turn.signal.aborted) say(error); }
-    if (turn.signal.aborted) return;
-    drafting = undefined;
+      if (turn.signal.aborted) return;
+      read = out;
+    } catch (error) {
+      if (turn.signal.aborted) return;
+      say(error); drafting = undefined;
+    }
     drawLater();
   }
 
@@ -143,7 +155,7 @@ function open(request: MakeRequest): void {
     if (!rows.length) { void draft(); return; }
     const turn = begin();
     draw();
-    void read(turn, api.draft(ask({ complete: true }, newRequestId()), turn.signal));
+    void hear(turn, api.draft(ask({ complete: true }, newRequestId()), turn.signal));
   }
 
   async function draft() {
@@ -162,7 +174,7 @@ function open(request: MakeRequest): void {
       // One named by its owner's id (a plugin just turned on) is a choice like the others from here on.
       if (!choice && first.key) choice = first.key;
       draw(); aim();
-      await read(turn, answer);
+      await hear(turn, answer);
     } catch (error) {
       if (turn.signal.aborted) return;
       say(error);
@@ -176,7 +188,7 @@ function open(request: MakeRequest): void {
   async function make() {
     const chosen = rows.filter(row => row.keep);
     if (saving || !chosen.length || chosen.some(incomplete)) return;
-    saving = true; drafting?.abort(); drafting = undefined; failure = ""; draw();
+    saving = true; stop(); failure = ""; draw();
     try {
       const { made: out } = await api.make(chosen[0]!.draft, chosen.map(sending));
       const left = chosen.filter((row, index) => { row.error = out[index]?.error; return row.error; });
@@ -188,7 +200,7 @@ function open(request: MakeRequest): void {
         for (const token of request.instead ?? []) await api.undo(token).catch(() => { stays = true; });
         const one = chosen[out.indexOf(ready[0]!)]!, words = ready.length > 1 ? one.draft.provider_title : wordsOf(one);
         report({ title: ready.length > 1 ? uiText.text("workbench.make.made-n", { n: ready.length }) : uiText.text("workbench.context-bus.done-verb", { verb: one.draft.title }),
-          detail: [words, stays ? uiText.text("workbench.make.first-stays") : ""].filter(Boolean).join(" · "), made: ready }, ready.length === 1 ? wroteIn(one) : undefined);
+          detail: [words, stays ? uiText.text("workbench.make.first-stays") : ""].filter(Boolean).join(" · "), made: ready }, ready.length !== 1 ? undefined : several ? wroteIn(one) : also(wrote, wroteIn(one)));
       }
       saving = false;
       if (!left.length) { close("focus"); return; }
@@ -301,12 +313,12 @@ function open(request: MakeRequest): void {
 
   function many(): string {
     return `<h3>${uiText("workbench.make.found-n", { n: rows.length })}</h3><div class="mw-make__items">${rows.map((row, at) => {
-      const [lead, ...needs] = row.draft.form, date = needs.find(item => item.kind === "date" && row.values[item.field]);
+      const [lead, ...needs] = row.draft.form, date = needs.find(item => item.kind === "date" && item.state !== "missing" && row.values[item.field]);
       return `<div class="mw-make__item"><input type="checkbox" data-row="${at}" data-keep${row.keep ? " checked" : ""} aria-label="${uiText("workbench.make.include")}">${
         lead ? `<input class="mw-input" data-row="${at}" data-field="${escapeHtml(lead.field)}" aria-label="${escapeHtml(lead.label)}" value="${escapeHtml(row.values[lead.field] ?? "")}">` : ""}${
         date ? `<time>${escapeHtml(globalThis.format.date(row.values[date.field]!, "date"))}</time>` : ""}${
-        // What keeps this one from being made is shown with it.
-        needs.filter(item => lacking(row, item)).map(item => field(row, at, item, false)).join("")}${row.error ? note(escapeHtml(row.error), "error") : ""}</div>`;
+        // What the draft lacks or got wrong stays here once filled in, so it can be corrected.
+        needs.filter(item => item.state === "missing").map(item => field(row, at, item, false)).join("")}${row.error ? note(escapeHtml(row.error), "error") : ""}</div>`;
     }).join("")}</div>`;
   }
 
@@ -379,6 +391,7 @@ function open(request: MakeRequest): void {
   function draw() {
     if (ime.active() || pressing) { owed = true; return; }
     owed = false;
+    if (read) { const out = read; drafting = read = undefined; join(out); }
     const active = panel.contains(document.activeElement) ? document.activeElement as HTMLInputElement : null;
     const at = active?.dataset.field !== undefined ? `[data-row="${active.dataset.row}"][data-field="${CSS.escape(active.dataset.field)}"]`
       : active?.matches("[data-make-say]") ? "[data-make-say]" : active?.matches("[data-make-find]") ? "[data-make-find]" : active?.dataset.make ? `[data-make="${active.dataset.make}"]${active.dataset.key ? `[data-key="${CSS.escape(active.dataset.key)}"]` : ""}` : saving ? "" : parked;
@@ -461,14 +474,14 @@ function open(request: MakeRequest): void {
     if (control.matches("[data-make-find]")) { find(control.value); return; }
     if (control.matches("[data-make-say]")) {
       said = control.value; wrote = undefined;
-      if (rows.length || drafting || failure) { drafting?.abort(); drafting = undefined; rows = []; failure = ""; fallback = undefined; draw(); }
+      if (rows.length || drafting || failure) { stop(); rows = []; failure = ""; fallback = undefined; draw(); }
       else for (const start of panel.querySelectorAll<HTMLButtonElement>("[data-make=draft]")) start.disabled = !said.trim();
       return;
     }
     const row = rows[Number(control.dataset.row)];
     if (!row) return;
     if (control.dataset.keep !== undefined) row.keep = control.checked;
-    else if (control.dataset.field) { row.values[control.dataset.field] = control.value; row.touched.add(control.dataset.field); restand(control, row, row.draft.form.find(item => item.field === control.dataset.field)!); }
+    else if (control.dataset.field) { row.values[control.dataset.field] = control.value; row.touched.add(control.dataset.field); if (row.moved === control.dataset.field) row.moved = undefined; restand(control, row, row.draft.form.find(item => item.field === control.dataset.field)!); }
     panel.querySelector("footer")!.innerHTML = foot();
   }, { signal });
   panel.addEventListener("change", event => {
@@ -477,7 +490,7 @@ function open(request: MakeRequest): void {
     if (!control.value.startsWith("off:")) { go(control.value); return; }
     chosenOff = off.find(item => "off:" + item.plugin === control.value);
     if (rows.length === 1) wrote = also(wrote, wroteIn(rows[0]!));
-    drafting?.abort(); drafting = undefined; rows = []; failure = ""; draw();
+    stop(); rows = []; failure = ""; draw();
   }, { signal });
   panel.addEventListener("focusout", settle, { signal });
   panel.addEventListener("compositionstart", () => ime.start(), { signal });

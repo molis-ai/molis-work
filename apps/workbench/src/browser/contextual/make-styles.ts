@@ -16,8 +16,10 @@ export const MAKE_STYLES = `
   .mw-make__need > .mw-input, .mw-make__need > .mw-date-wrap { justify-self: end; inline-size: min(100%, 190px); }
   .mw-make__need > small { grid-column: 2 / -1; color: var(--muted); font-size: 12px; }
   .mw-make__items { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 8px; }
-  .mw-make__item { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
+  .mw-make__item { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; row-gap: 6px; align-items: center; }
   .mw-make__item > input[type="checkbox"] { margin: 0; accent-color: var(--action); }
+  .mw-make__item > .mw-input:not(:has(+ time)) { grid-column: 2 / -1; }
+  .mw-make__item > .mw-make__need { padding-inline-end: 0; }
   .mw-make__item > time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .mw-make__item > :is(.mw-make__note, .mw-make__need) { grid-column: 2 / -1; }
   .mw-make__note { display: flex; align-items: center; gap: 8px; margin: 0; padding-inline: 2px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }

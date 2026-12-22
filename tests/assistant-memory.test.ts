@@ -712,17 +712,17 @@ test("91-2: only an Assistant dispatch without a character reads the parent's me
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array), body = JSON.parse(raw);
     const title = titleReply(raw);
     if (title) return reply(undefined, title);
-    if (!body.tools.some((tool: { name: string }) => tool.name === "dispatch-subagent")) {
+    if (!body.tools.some((tool: { name: string }) => tool.name === "delegate-work")) {
       children.push(body);
       if (children.length === 1) return reply({ name: "board-wait", input: {} });
       return reply(undefined, "整理好了。");
     }
     parents.push(body);
-    if (parents.length === 1) return reply({ name: "dispatch-subagent", input: { instruction: "整理材料", idempotencyKey: "clone" } });
+    if (parents.length === 1) return reply({ name: "delegate-work", input: { subagent: { instruction: "整理材料", idempotencyKey: "clone" } } });
     if (parents.length === 2) {
       const character = JSON.stringify(body.system).match(/molis-child-[a-f0-9-]+/)?.[0];
       assert.ok(character);
-      return reply({ name: "dispatch-subagent", input: { character, instruction: "检查材料", idempotencyKey: "named" } });
+      return reply({ name: "delegate-work", input: { subagent: { character, instruction: "检查材料", idempotencyKey: "named" } } });
     }
     return reply(undefined, "已完成。");
   });
@@ -765,7 +765,7 @@ test("91-2: only an Assistant dispatch without a character reads the parent's me
     assert.ok(parent.includes("board-wait") && parent.includes("remember"));
     for (const child of children.map(names)) {
       for (const tool of ["board-open", "board-plan", "board-revise"]) assert.ok(child.includes(tool), tool);
-      for (const tool of ["board-wait", "remember", "dispatch-subagent", "await-subagents", "steer-subagent"]) assert.ok(!child.includes(tool), tool);
+      for (const tool of ["board-wait", "remember", "dispatch-subagent", "delegate-work", "await-subagents", "steer-subagent"]) assert.ok(!child.includes(tool), tool);
       assert.deepEqual(child.filter(tool => !parent.includes(tool) && !["board-read", "board-report"].includes(tool)), []);
     }
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }

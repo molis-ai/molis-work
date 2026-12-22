@@ -27,7 +27,7 @@ const CHILD_FACTS = new Set(["subagent-parent-run", "subagent-message", "subagen
 /** Display only: the original SDK ledger and model protocol remain with their owners. */
 export function projectPeerNotice(runtime: Runtime, recipient: ExactRef<"session">, event: PrologueEvent): PrologueEvent {
   if (event.type !== "prompt" || event.role !== "user" || event.source !== "peer") return event;
-  const { reportedChild: _unverified, selfUpdate: _own, ...prompt } = event as Extract<PrologueEvent, { type: "prompt" }>;
+  const { reportedChild: _unverified, reportedRun: _unverifiedRun, selfUpdate: _own, ...prompt } = event as Extract<PrologueEvent, { type: "prompt" }>;
   const unknown = { ...prompt, text: "", notice: "peer-update" as const };
   if (!prompt.injection) return unknown;
   try {
@@ -46,7 +46,8 @@ export function projectPeerNotice(runtime: Runtime, recipient: ExactRef<"session
     const content = contents.length === 1 ? contents[0] : undefined;
     if (!content || !(child.attempts ?? [child.run]).some(run => matches(content, run))) return unknown;
     if (content.kind === "subagent-input") return { ...prompt, text: "", notice: "subagent-input" };
-    return content.summary?.trim() ? { ...prompt, text: content.summary, reportedChild: child.ref.id } : unknown;
+    return content.summary?.trim() ? { ...prompt, text: content.summary, reportedChild: child.ref.id, reportedRun: content.id }
+      : { ...unknown, reportedRun: content.id };
   } catch { return unknown; }
 }
 
@@ -143,7 +144,19 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
     const parkedRuns = parked.map(run => ({ ref: run.ref, pendingId: run.parked!.pending.id }));
     if (mine.length && mine.every(item => parked.some(run => item.id === run.ref.id || item.id === run.parked!.pending.id))) reasons.push(tryUiText("workbench.agent-host.recovery.parked-question") ?? "The previous turn stopped at a question waiting for your answer: answer to continue, or close that turn");
     else if (mine.length) reasons.push(tryUiText("workbench.agent-host.recovery.open-items") ?? "This session still has interrupted execution, waits, or operations with unknown results that need review");
-    if (childrenToReconcile(id).length) reasons.push(tryUiText("workbench.agent-host.recovery.children-pending") ?? "A delegated task was interrupted with results awaiting review: review and close its interrupted turn before starting a new turn");
+    for (const child of childrenToReconcile(id)) {
+      // An intentional park on one open factual question carries no unverified effect. Only the direct
+      // parent that dispatched it may resume its own turn. An orphan or an unknown write still blocks.
+      const own = await runtime.sessions.inspectRecovery(child.session).catch(() => undefined);
+      const turn = own?.runs.length === 1 ? own.runs[0] : undefined;
+      if (turn?.ref.id === child.run.id && turn.canAnswer && turn.parked && !turn.blockers.length
+        && !turn.operations.some(item => item.outcome === "unknown")
+        && runtime.effects.pendings.openOf(child.session.id).some(item => item.ref.id === turn.parked!.pending.id
+          && item.origin?.run === child.run.id && (item.kind === "text" || item.kind === "questionnaire")
+          && item.purpose === "information" && item.questionParent?.session === id)) continue;
+      reasons.push(tryUiText("workbench.agent-host.recovery.children-pending") ?? "A delegated task was interrupted with results awaiting review: review and close its interrupted turn before starting a new turn");
+      break;
+    }
     if (terminal.some(ref => !claimsRun(index, ref.id))) reasons.push(tryUiText("workbench.agent-host.recovery.unindexed-run") ?? "An execution record is missing its start index and needs review");
     return { reasons, parkedRuns };
   };

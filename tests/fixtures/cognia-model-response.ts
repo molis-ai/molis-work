@@ -12,7 +12,7 @@ export function cogniaModelResponse(text: string, outputTokens = 15, stopReason:
 
 type ToolCall = { name: string; input: unknown };
 
-export function cogniaScriptedResponse(tool?: ToolCall | ToolCall[], text = "Done."): Response {
+export function cogniaScriptedResponse(tool?: ToolCall | Array<ToolCall | undefined>, text = "Done."): Response {
   const events: string[] = [];
   const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
   emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });

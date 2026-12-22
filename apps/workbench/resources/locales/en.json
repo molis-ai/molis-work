@@ -14947,7 +14947,7 @@
     "workbench.installer.config.conflict": "An MCP entry with the same name does not belong to Molis Work",
     "workbench.installer.restart.pi-adapter-note": "Pi does not include built-in MCP. Molis Work writes ~/.pi/agent/mcp.json for pi-mcp-adapter. If Molis Work tools do not appear in a new session, run `pi install npm:pi-mcp-adapter` and start a new session.",
     "workbench.installer.restart.new-session": "Start a new {tool} session: {tool} loads MCP servers only at session start, so Molis Work tools will not appear in the current conversation.",
-    "workbench.installer.restart.continue-prompt": "In the new session, say “Continue with Molis Work”. Molis Work lists projects previously used in this directory; you confirm which project each session binds to without saving a default.",
+    "workbench.installer.restart.continue-prompt": "In the new session, say “Continue with Molis Work”. If this directory is linked to one project, the session connects to it; if it is linked to several, you choose. To let the tool read and act on content, first turn on the space under Capabilities › External access.",
     "workbench.installer.runtime.connected": "{tool} is connected to Molis Work. {instructions}",
     "workbench.installer.runtime.removed": "Removed Molis Work integration from {tool}. Other runtime settings were left unchanged.",
     "workbench.installer.runtime.declined": "Did not modify {tool}. {alternative}",

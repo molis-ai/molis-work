@@ -300,7 +300,7 @@ export interface PluginNotificationReceipt {
 }
 
 /**
- * Notifications queued for the project's receiver (`notifications.receive`, D6-2).
+ * Notifications queued for the project's receivers: the plugins with an action whose `intake.accepts` names `{ kind: "notification" }` (D6-2).
  * Partition-DB plugins record pending notification intent in their own WAL DB first, commit, then call `send(input)` post-commit;
  * the platform re-checks authority (`C-09`), enqueues into the project notification queue, and flushes.
  */
@@ -309,7 +309,7 @@ export interface PluginNotificationClient {
 }
 
 /**
- * What the platform sends the receiver action (`notifications.receive` in its Manifest): the notification and the installation that wrote it,
+ * What the platform sends a receiver's action (the one whose `intake.accepts` names `{ kind: "notification" }`): the notification and the installation that wrote it,
  * as the platform recorded them. The receiver reads who is calling from the call (`PLUGIN_NOTIFICATION_DELIVERY_ACTOR`, never from this input).
  */
 export interface PluginNotificationDelivery {

@@ -14030,7 +14030,7 @@
     "workbench.installer.config.conflict": "同名 MCP entry 不属于 Molis Work",
     "workbench.installer.restart.pi-adapter-note": "Pi 本体不内置 MCP。Molis Work 会写入 ~/.pi/agent/mcp.json，供 pi-mcp-adapter 读取。若新 Session 里看不到 Molis Work 工具，先运行 `pi install npm:pi-mcp-adapter` 再开新会话。",
     "workbench.installer.restart.new-session": "请新开一个 {tool} Session：{tool} 只在 Session 启动时读取 MCP 清单，所以当前对话不会动态出现 Molis Work 工具。",
-    "workbench.installer.restart.continue-prompt": "新 Session 可直接复制这句继续：「继续用 Molis Work」。Molis Work 会列出当前目录以前用过的项目；每个 Session 都要由你确认关联哪个项目，不会保存目录默认项目。",
+    "workbench.installer.restart.continue-prompt": "新 Session 可直接复制这句继续：「继续用 Molis Work」。当前目录只关联一个项目时会自动连上，关联了多个就由你选。要让它读取和操作内容，先在「能力 › 对外接入」打开允许的空间。",
     "workbench.installer.runtime.connected": "{tool} 已接入 Molis Work。{instructions}",
     "workbench.installer.runtime.removed": "{tool} 的 Molis Work 接入已移除，其他 Runtime 配置保持不变。",
     "workbench.installer.runtime.declined": "没有修改 {tool}。{alternative}",

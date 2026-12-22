@@ -13880,7 +13880,7 @@
     "workbench.installer.config.conflict": "同名の MCP エントリは Molis Work のものではありません",
     "workbench.installer.restart.pi-adapter-note": "Pi 本体には MCP が組み込まれていません。Molis Work は pi-mcp-adapter 用に ~/.pi/agent/mcp.json を書き込みます。新しいセッションで Molis Work のツールが表示されない場合は、`pi install npm:pi-mcp-adapter` を実行してから新しいセッションを開いてください。",
     "workbench.installer.restart.new-session": "新しい {tool} セッションを開始してください。{tool} はセッション起動時にのみ MCP 一覧を読み込むため、現在の会話には Molis Work のツールが動的に表示されません。",
-    "workbench.installer.restart.continue-prompt": "新しいセッションでは「Molis Work を続ける」と入力して続行できます。現在のディレクトリで以前に使用したプロジェクトが一覧表示され、デフォルトを保存せずにセッションごとに確認します。",
+    "workbench.installer.restart.continue-prompt": "新しいセッションでは「Molis Work を続ける」と入力して続行できます。現在のディレクトリに関連付けたプロジェクトが 1 つなら自動でつながり、複数ある場合は選択します。内容の読み取りや操作を許可するには、先に「機能 › 外部連携」でスペースをオンにしてください。",
     "workbench.installer.runtime.connected": "{tool} を Molis Work に接続しました。{instructions}",
     "workbench.installer.runtime.removed": "{tool} から Molis Work の連携を削除しました。その他のランタイム設定は変更されていません。",
     "workbench.installer.runtime.declined": "{tool} は変更しませんでした。{alternative}",

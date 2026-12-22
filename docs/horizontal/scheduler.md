@@ -9,7 +9,7 @@
 - **The Home's unified due registry (`DueRegistry`) and a single timer (`DueTimer`)**: persisted in the Home block `home` (`<Home>/home/home.db`, see [HOME-DATA.md](../system/HOME-DATA.md)), obeying `L5-12` (`MAX_TIMER_MS = 2 ** 31 - 1`).
 - **The plugin public entry `services.due` + `PluginDefinition.onDue`**:
   - A plugin registers or updates a due entry through `services.due.register({ entry_key, due_at })`, and reads its own due entries with cursor paging through `services.due.list({ cursor, page_size })`.
-  - At the due time the Host, through `PartitionPluginHost`, cold-wakes only the matching `(plugin_uuid, partition_id)` instance and calls `PluginDefinition.onDue(entries, context)`. It does not wake other dormant partitions (`S-partition-wake-scope`). Built-in plugins and externally installed plugins share the same wake path.
+  - At the due time the Host, through `PartitionPluginHost`, cold-wakes only the matching `(plugin_uuid, partition_id)` instance and calls `PluginDefinition.onDue(entry, context)` once for each due entry. It does not wake other dormant partitions (`S-partition-wake-scope`). Built-in plugins and externally installed plugins share the same wake path.
   - Before any write, the `onDue` callback must first call `await context.beforeEffect()` (to keep `C-09`: zero writes after cancel, revoke or disable).
 - **Overview reminder sync**: when a plugin writes `molis_overview_rows.remind_at` in a transaction on its own separate partition database, the platform keeps the matching due registration in sync and, at the due time, wakes only the plugin in that partition.
 

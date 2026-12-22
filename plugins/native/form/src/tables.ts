@@ -71,7 +71,7 @@ export function createFormTables(stores: FormStores, directory: PluginActionDire
   return {
     fill,
     async status(formId, caller) {
-      const { link, waiting } = read(store => ({ link: store.tableLink(formId), waiting: store.waitingAnswers(formId).submissions.length }));
+      const { link, waiting } = read(store => { const link = store.tableLink(formId); return { link, waiting: link ? store.waitingAnswers(formId).submissions.length : 0 }; });
       const available = await stations();
       const tables = (await Promise.all(available.map(async station => (await itemsOf(station, caller))
         .map(item => ({ provider_id: station.provider_id, item_id: item.item_id, title: item.title, provider_title: station.title }))))).flat();
@@ -79,7 +79,7 @@ export function createFormTables(stores: FormStores, directory: PluginActionDire
       return {
         link: link && { ...link, title: shown?.title ?? link.title,
           state: shown ? "ready" : available.some(station => station.provider_id === link.provider_id) ? "missing" : "stopped" },
-        waiting: link ? waiting : 0,
+        waiting,
         tables,
         stations: available.filter(station => station.receives).map(({ station, provider_id, title }) => ({ station, provider_id, title })),
       };

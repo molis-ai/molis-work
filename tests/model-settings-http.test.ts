@@ -22,7 +22,7 @@ test("模型设置经正式 HTTP 保存、验证、重开与隔离，凭据不�
   }
   const secret = "synthetic-model-settings-secret-12345";
   const record = { display_name: "测试模型", base_url: "https://api.minimaxi.com/anthropic", api_format: "anthropic-messages",
-    prompt_cache: "off", enabled: true, models: [{ model_id: "MiniMax-M3", enabled: true, context_tokens: 200000, max_output_tokens: 16384, compact_at_percent: 80, vision: true }] };
+    prompt_cache: "off", enabled: true, models: [{ model_id: "MiniMax-M3", enabled: true, context_tokens: 200000, max_output_tokens: 16384, compact_at_percent: 80, vision: true, thinking_off: true }] };
   try {
     let origin = await start("a");
     const setup = await (await fetch(origin + "/api/settings/models?setup=1")).json() as { templates: Array<{ template_id: string; fills_model: boolean }>; draft?: unknown };
@@ -92,6 +92,8 @@ test("模型设置经正式 HTTP 保存、验证、重开与隔离，凭据不�
     assert.equal(beforeRestart.providers[0].models[0].context_tokens, 200000);
     assert.equal(beforeRestart.providers[0].models[0].max_output_tokens, 16384);
     assert.equal(beforeRestart.providers[0].models[0].compact_at_percent, 80);
+    assert.equal(beforeRestart.providers[0].models[0].thinking_off, true);
+    assert.equal((await mutate({ ...record, models: [{ ...record.models[0], thinking_off: "yes" }] })).status, 400);
     for (const compact_at_percent of [0, 96, 50.5, "80"]) {
       assert.equal((await mutate({ ...record, models: [{ ...record.models[0], compact_at_percent }] })).status, 400, `${compact_at_percent} is refused`);
     }

@@ -1,6 +1,14 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `f7d3651244`（2026-12-22，长查询可压缩，放不下的历史先压缩再发送）
+## 当前包 · 官方 main `f4d2926423`（2026-12-22，OpenAI 兼容协议可以明说关闭思考）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,005,624 字节**，SHA-256 为 `b65468a57b5779c5b3b4c0a4828c79c8d3e6acb943c683cd848c9157dfee6804`。官方提交为 `f4d29264231674f9016d507fa5e504f0fa4253a4`，树为 `8ff0f66c35a99dc6fc7fc527401b677547251c7a`。用户于 2026-12-22 同意合并 #269 并换包。相对 `f7d3651244` 多一个首父提交：
+
+- [#269](https://github.com/molis-ai/molis-prologue/pull/269)：`openai-compatible` 声明 `thinkingOff`，`thinking: "disabled"` 发成 `{ "type": "disabled" }`，`adaptive` 与预算照旧发出前失败，没有设置时请求体不变。`disabled` 只对本次目标有效，不带给备选或换过去的模型。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 201 个 Prologue 提交。上一份 `f7d3651244` 包（2,005,120 字节）可按 Git blob `8af343e1568565239538d62e8fe2657f997b2e3b` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `f7d3651244`（2026-12-22，长查询可压缩，放不下的历史先压缩再发送）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **2,005,120 字节**，SHA-256 为 `93732b3b78be7206622193faed21f1e62de3223d247d319bc513b96cd6fc51fd`。官方提交为 `f7d36512441283cc32fcb84278d260c9ae8f9974`，树为 `19dc0c6e7ad82a85d7dd6ba1f368d52210f34eec`。用户于 2026-12-22 同意合并 #268 并换包。相对 `400809db58` 多四个首父提交：
 

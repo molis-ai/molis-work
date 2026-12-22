@@ -124,7 +124,7 @@ test("only anysearch-transport.ts knows how to reach AnySearch", () => {
       if (entry.isDirectory()) walk(path); else if (/\.(ts|mts)$/u.test(entry.name) && !entry.name.endsWith(".d.ts")) sources.push(path);
     }
   };
-  for (const directory of ["apps/local-host/src", "horizontal/materials/src"]) walk(join(import.meta.dirname, "..", directory));
+  for (const directory of ["apps/local-host/src", "horizontal/materials/src", "horizontal/connectors/src"]) walk(join(import.meta.dirname, "..", directory));
   const owners = sources.filter(file => /api\.anysearch\.com/u.test(readFileSync(file, "utf8")));
   assert.deepEqual(owners.map(file => file.split("/").at(-1)), ["anysearch-transport.ts"],
     "the host name, path and limits of AnySearch are written once");

@@ -19,7 +19,7 @@ import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { purgeAssistantProject } from "./assistant/assistant-action-policy.js";
 import { forgetAutomationOffers, forgetAutomationPreferences } from "./automation-recommender/index.js";
 import { catalogErrors } from "./catalog-lookup.js";
-import { forgetProjectConnectionBindings } from "./connectors/access.js";
+import { forgetProjectConnectionBindings } from "@molis-ai/molis-work-service-connectors";
 import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
 import { HOME_DATABASE_TABLES } from "./home-stores.js";
 import { requireDeletionConfirmed, requiredDeletionIdempotencyKey, requiredOutputFiles } from "./managed-project-deletion.js";

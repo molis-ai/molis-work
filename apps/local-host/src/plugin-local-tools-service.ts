@@ -15,7 +15,7 @@ import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugi
 import { HOST_SEARCH_PATH_ENV } from "@molis-ai/molis-work-service-runtime-host";
 import type { OfferedRoleView } from "./agent-definitions/agent-definitions.js";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
-import { createPluginConnectionsPort } from "./connectors/access.js";
+import { createPluginConnectionsPort } from "@molis-ai/molis-work-service-connectors";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { pluginCatalogFor, type PluginPlatformHome } from "./home-side.js";
 import { hostLog, readText } from "@molis-ai/molis-work-host-base";

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { connectorCliActions, connectorManagementActions, connectorRecordActions, CONNECTOR_RECORDS_READ, withConnectorConnections, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { connectorCliActions, connectorCliActions as m_cli_configuration_connectorCliActions } from "@molis-ai/molis-work-service-connectors/testing";
+import {
+  CONNECTOR_RECORDS_READ, CONNECTOR_RECORDS_READ as m_cli_configuration_CONNECTOR_RECORDS_READ, ConnectorCliError, connectorManagementActions,
+  connectorManagementActions as m_cli_configuration_connectorManagementActions, connectorRecordActions,
+  connectorRecordActions as m_cli_configuration_connectorRecordActions, inspectCliConnection, withConnectorConnections,
+  withConnectorConnections as m_cli_configuration_withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { useLocalVercel } from "./fixtures/connector-local-cli.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
@@ -8,9 +15,7 @@ import m_cli_configuration_assert from "node:assert/strict";
 import m_cli_configuration_test from "node:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { connectorCliActions as m_cli_configuration_connectorCliActions, connectorManagementActions as m_cli_configuration_connectorManagementActions, connectorRecordActions as m_cli_configuration_connectorRecordActions, CONNECTOR_RECORDS_READ as m_cli_configuration_CONNECTOR_RECORDS_READ, withConnectorConnections as m_cli_configuration_withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext as m_cli_configuration_ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ConnectorCliError, inspectCliConnection } from "../apps/local-host/dist/connectors/cli.js";
 import { useLocalCli } from "./fixtures/connector-local-cli.js";
 import { openTestHome as m_cli_configuration_openTestHome } from "./fixtures/test-home.js";
 

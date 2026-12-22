@@ -42,7 +42,7 @@ const hostModule = name => import(pathToFileURL(join(hostDist, name)).href);
 const { readKeptPackage } = await hostModule("plugin-package.js");
 const { tightenServedCss } = await hostModule("served-page-text.js");
 
-const hostPackage = JSON.parse(await readFile(join(root, "apps/local-host/package.json"), "utf8"));
+const connectorsPackage = JSON.parse(await readFile(join(root, "horizontal/connectors/package.json"), "utf8"));
 const listed = [];
 const kept = new Map();
 let builtCount = 0;
@@ -149,9 +149,9 @@ async function writePackage(package_name, definition, code, readLocale, pkgDir, 
   const uuid = manifest.plugin_uuid;
   if (kept.has(uuid)) throw new Error(`${package_name}: duplicate plugin_uuid ${uuid}`);
   for (const service of manifest.connection_services ?? []) for (const method of service.auth.methods) {
-    // C-06: these launch declarations are the programs available at install, all pinned by the Host.
-    if (method.stdio && !/^\d+\.\d+\.\d+$/u.test(hostPackage.dependencies[method.stdio.package] ?? "")) {
-      throw new Error(`${package_name}: the Host must pin ${method.stdio.package} before it can run via stdio`);
+    // C-06: these launch declarations are the programs available at install, all pinned by the package that starts them.
+    if (method.stdio && !/^\d+\.\d+\.\d+$/u.test(connectorsPackage.dependencies[method.stdio.package] ?? "")) {
+      throw new Error(`${package_name}: horizontal/connectors must pin ${method.stdio.package} before it can run via stdio`);
     }
   }
   const bundle = parsePluginPackage({ payload: { manifest, files: await packageFiles(package_name, manifest, definition, code, readLocale, pkgDir, workbench) } });

@@ -26,12 +26,13 @@ import {
   changeOfferRecord, hideAutomationSuggestions, readOfferRecord,
   type AdoptedSkill, type AutomationCandidate, type OfferedItem, type ScanServiceHints,
 } from "./automation-recommender/index.js";
-import { connectorManagementActions, connectorSetupAction } from "./connectors/actions.js";
-import { connectorDirectory, listConnectorSettingsCards } from "./connectors/directory.js";
-import { withConnectorConnections } from "./connectors/store.js";
 import { assertPassiveProjectAvailable } from "./directory-access.js";
 import { hasProtectedWebAction } from "./installed-stage-identity.js";
-import { integrationRegistryFor, type IntegrationDeclarationsView } from "./integration-registry.js";
+import { integrationRegistryFor } from "./integration-registry.js";
+import {
+  connectorDirectory, connectorManagementActions, connectorSetupAction, type IntegrationDeclarationsView, listConnectorSettingsCards,
+  withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
 import { liveObservation } from "./observation-live.js";
 import { onboardingTakers, type OnboardingTaker } from "./onboarding.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";

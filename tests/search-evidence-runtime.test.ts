@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { feedQueryActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
-import { homeConnectorDirectory, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeConnectorDirectory } from "@molis-ai/molis-work-service-connectors";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { rssIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";

@@ -6,7 +6,7 @@ import type { SourcePullMaterial, SourcePullRequest, SourcePullResult } from "@m
 import { isMaterialProxyConfigurationError } from "@molis-ai/molis-work-contracts/services/materials";
 import type { WebSearchQueryResponse, WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
 import { evidenceContentRef, type EvidenceContentStore } from "@molis-ai/molis-work-storage";
-import { runWebSearch, setWebSearchDefault, webSearchSettings } from "./connectors/access.js";
+import { runWebSearch, setWebSearchDefault, webSearchSettings } from "@molis-ai/molis-work-service-connectors";
 import { WEB_SEARCH_MANAGE, WEB_SEARCH_QUERY } from "./local-provider-permissions.js";
 import { readMaterialSource } from "@molis-ai/molis-work-service-materials";
 import { homeSiteReaders } from "./material-site-readers.js";

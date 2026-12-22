@@ -22,12 +22,14 @@ import {
 import { startService, tokenCard } from "./fixtures/integration-plugins.js";
 import { feedManifest, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
 import { renderFeedWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
-import { DEMO_PROJECT_ID, PREINSTALLED_LIST, LocalProjectDatabase, liveHostJudgmentRuleAuthoringCatalog, pagePluginDirectory, pluginPackageText, seedDemoBoard, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import {
+  DEMO_PROJECT_ID, liveHostJudgmentRuleAuthoringCatalog, LocalProjectDatabase, pagePluginDirectory, pluginPackageText, PREINSTALLED_LIST, seedDemoBoard,
+} from "@molis-ai/molis-work-app-local-host";
+import { connectorDirectory, listConnectorSettingsCards, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { connectorAccountActions, readConnectorAccount } from "@molis-ai/molis-work-service-connectors/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { connectorAccountActions, readConnectorAccount } from "../apps/local-host/dist/connectors/actions.js";
-import { connectorDirectory, listConnectorSettingsCards } from "../apps/local-host/dist/connectors/directory.js";
 import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
 import { renderConnectorsSettings } from "../apps/workbench/dist/settings-connectors.js";
 import { renderConnectorRequest } from "../apps/workbench/dist/settings-connector-guide.js";

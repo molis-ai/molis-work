@@ -10,8 +10,7 @@ import { SKILL_EXCERPT_CHARS, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type S
   type SkillCatalogEntry, type SkillCatalogListRequest, type SkillConnectionBinding, type SkillReadRefusal, type SkillResourceContent, type SkillSceneChoice, type SkillSettingsSetRequest, type SkillState } from "@molis-ai/molis-work-contracts/services/skills";
 import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { listConnectorConnectionViews } from "../connectors/access.js";
-import { homeConnectorDirectory } from "../connectors/directory.js";
+import { homeConnectorDirectory, listConnectorConnectionViews } from "@molis-ai/molis-work-service-connectors";
 import { builtinActiveSkillScenes, skillSceneChoicesOf, type ActiveSkillScene } from "../plugin-scenes.js";
 import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { DEFAULT_WEB_LOCALE } from "../web-locale.js";

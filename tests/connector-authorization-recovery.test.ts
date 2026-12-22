@@ -6,9 +6,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createConnectorAuthorizationMonitor } from "../apps/workbench/dist/scripts/connector-replacement.js";
-import { beginConnectorAuthorization, cancelConnectorAuthorization, connectorAuthorizationStatus, finishConnectorAuthorization } from "../apps/local-host/dist/connectors/oauth.js";
-import { startApiOAuth, completeApiOAuth } from "../apps/local-host/dist/connectors/oauth.js";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { beginConnectorAuthorization, finishConnectorAuthorization } from "@molis-ai/molis-work-service-connectors/testing";
+import {
+  cancelConnectorAuthorization, completeApiOAuth, connectorAuthorizationStatus, startApiOAuth, withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
 
 test("authorization receipts survive polling, distinguish denial and expiry, and cannot be overwritten by replay", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-authorization-recovery-"));

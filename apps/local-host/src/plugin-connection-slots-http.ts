@@ -7,13 +7,11 @@ import type { PluginImageTarget, PluginInstanceRecord, PluginManifest } from "@m
 import { isPluginConnectionRecordKey, type MatchedPluginConnectionSlot, PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { UiConnectionNeedTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { checkCandidateKey, rememberCandidateCheck } from "./connectors/access.js";
-import { connectorManagementActions, connectorPluginSlotActions, connectorPluginSlotSwitch, connectorSetupAction } from "./connectors/actions.js";
-import { listConnectorSettingsCards } from "./connectors/directory.js";
-import { activateConnectorConnection } from "./connectors/oauth.js";
-import { lastConnectorCheck, shownState, withConnectorConnections } from "./connectors/store.js";
 import { installedManifestMatches, installedPluginEntries } from "./installed-stage-identity.js";
-import { declaredRequestService } from "./integration-registry.js";
+import {
+  activateConnectorConnection, checkCandidateKey, connectorManagementActions, connectorPluginSlotActions, connectorPluginSlotSwitch, connectorSetupAction,
+  declaredRequestService, lastConnectorCheck, listConnectorSettingsCards, rememberCandidateCheck, shownState, withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { bindLocalWebActions, localWebActionContext } from "./local-web-actions.js";
 import { createPluginImageGenerationPort, imageBaseUrl, imageConnectionSnapshot, imageConnectionViews, pluginImageNamespace } from "./plugin-image-generation-service.js";

@@ -3,14 +3,13 @@ import { type ActionReference, ActionError, type ActionDefinition, type ActionVi
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { connectorRecordActions, connectorManagementActions, type ManagedConnectorView } from "../connectors/actions.js";
+import { connectorManagementActions, connectorRecordActions, listConnectorSettingsCards, type ManagedConnectorView } from "@molis-ai/molis-work-service-connectors";
 import { accountQuestion, homeCategoryAccounts, isAccountQuestionId, withWorkSkillConnections } from "../agent-definitions/skill-catalog.js";
 import { assistantErrors, assistantFailureWords, unavailableWords } from "./assistant-errors.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { connectionNeedHtml, type ConnectionNeedView } from "@molis-ai/molis-work-app-workbench";
 import type { AssistantCard, AssistantWorkConnection, AssistantWorkSurroundings } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { HostPersonEntry } from "../project-host-ports.js";
-import { listConnectorSettingsCards } from "../connectors/directory.js";
 import { localWebActionContext } from "../local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { RUNTIME, workReference } from "./assistant-service-shared.js";

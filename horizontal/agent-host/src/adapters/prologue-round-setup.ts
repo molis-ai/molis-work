@@ -255,9 +255,9 @@ export async function stageMaterials(runtime: Runtime, blocks: ReadonlyArray<{ r
  * continuation's request key when one of its cells may go on now, so the round takes it up; a round of a work's own
  * session stands on the work's root step. A subtask session and a round that does not work on the board stand nowhere.
  */
-export async function roundBinding(deps: RunDeps, index: SessionIndex, session: Session, onBoard: boolean) {
+export async function roundBinding(deps: RunDeps, index: SessionIndex, session: Session, onBoard: boolean, wait?: string) {
   if (index.parent_run || !onBoard) return undefined;
-  return deps.workGraphs.binding(session.ref.id, index.owner.actor_id ?? "user");
+  return deps.workGraphs.binding(session.ref.id, index.owner.actor_id ?? "user", wait);
 }
 
 /**

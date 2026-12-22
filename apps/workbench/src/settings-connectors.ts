@@ -1,6 +1,6 @@
 import { escapeHtml, format, t as uiText, listArg, renderBadge, renderSwitch as toggle, renderCard, renderRadioGroup, renderSettingRow, renderStatusMark, type MwStatusTone, type StateRingState, icon as designIcon, renderPluginIconImg, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ConnectorConnectionStatus, ConnectorAddressFacts, ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { credentialInputs, recommendedMethod, type ConnectorPrimitives, connectorCardText, connectorName, CONNECTOR_SOURCE_MAX_CHARS, connectorPurpose, renderConnectorConnect, renderConnectorWays, renderConnectorRequest } from "./settings-connector-guide.js";
+import { credentialInputs, recommendedMethod, type ConnectorPrimitives, connectorCardText, connectorName, CONNECTOR_SOURCE_MAX_CHARS, CONNECTOR_SUMMARY_MAX_CHARS, connectorPurpose, renderConnectorConnect, renderConnectorWays, renderConnectorRequest } from "./settings-connector-guide.js";
 import type { ConnectorSettingsCardView, ConnectorSettingsConnection, MolisWorkSettingsView } from "./settings-view.js";
 import { renderFunctionsSettings } from "./judgment-rules/ui.js";
 import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -331,17 +331,16 @@ export function renderConnectorsSettings(
     body: `<div class="settings-connector-panel">${renderConnectionAccount(connection, undefined, primitives)}${renderAdvanced(renderConnectionManage(connection, undefined, primitives), primitives)}</div>`,
     attrs: `data-connector-orphan="${e(connection.connection_id)}"` })).join("");
   const flows = cards.filter(card => !connected.has(card.connector_id)).map(card =>
-    `<section class="connection-flow" ${item(card)} hidden><h2 tabindex="-1">${e(connectorName(card))}</h2><p>${e(connectorPurpose(card, readText))}</p>${renderServiceBody(card, [], plugins, judgment, primitives)}</section>`).join("");
+    `<section class="connection-flow" ${item(card)} hidden><h2 tabindex="-1">${e(connectorName(card))}</h2><p>${e(connectorCardText(connectorPurpose(card, readText), CONNECTOR_SUMMARY_MAX_CHARS))}</p>${renderServiceBody(card, [], plugins, judgment, primitives)}</section>`).join("");
   const slots = renderPluginSlots(view, cards, connections, { readText, escapeHtml: e, mark: serviceId => renderConnectorMark(serviceId, e, cardOf(serviceId)) });
-  const networkDoc = primitives.networkDocHref ? `<p class="connection-foot" data-network-doc>${uiText("workbench.settings-connectors.everywhere-molis-work-goes-online-itself-models-search")}<a href="${e(primitives.networkDocHref)}" target="_blank" rel="noopener noreferrer">${uiText("workbench.settings-connectors.where-molis-work-connects")}</a></p>` : "";
+  const networkDoc = primitives.networkDocHref ? `<p data-network-doc>${uiText("workbench.settings-connectors.everywhere-molis-work-goes-online-itself-models-search")}<a href="${e(primitives.networkDocHref)}" target="_blank" rel="noopener noreferrer">${uiText("workbench.settings-connectors.where-molis-work-connects")}</a></p>` : "";
   return `<section class="settings-document connection-page" aria-labelledby="settings-title" data-connectors-settings>
-    <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-connectors.service-connections")}</h1></div></header>
+    <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-connectors.service-connections")}</h1></div>${networkDoc}</header>
     <div class="settings-body" data-connectors-list>
       ${lines ? `<ul class="connection-lines">${lines}</ul>` : `<p class="connection-say">${uiText(view.web_search?.default_source === WEB_SEARCH_BUILTIN_SOURCE && !view.web_search.default_unusable ? "workbench.connection-lines.none-yet" : "workbench.connection-lines.none-yet-plain")}</p>`}
       ${slots ? `<p class="connection-say connection-say--quiet">${uiText("workbench.connection-lines.plugins-choose", { count: view.plugin_slots?.length ?? 0 })}<button class="connection-say__link" type="button" data-source-dialog-open="slots">${uiText("workbench.connection-lines.plugins-look")}</button></p>` : ""}
       <div class="connection-says">${judgment}${renderWebSearchSentence(view.web_search, cards)}</div>
       ${renderConnectionBox(cards, connected, flows)}
-      ${networkDoc}
     </div>
     ${dialogs}${orphans}
     ${judgmentSettings ? renderPanelDialog({ id: "source-dialog-judgment", title: uiText.text("workbench.settings-ui.account-judgment-rules"), attrs: 'data-source-dialog="judgment"', body: renderFunctionsSettings({ ...judgmentSettings, embedded: true, primitives: { escape: e, text: readText } }) }) : ""}

@@ -2,7 +2,7 @@ import { escapeHtml as e, format, renderButton, renderMenuItem, renderSelect, re
 import type { ConnectorDoes } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { MCP_DEFAULT_WAITS } from "@molis-ai/molis-work-contracts/platform/mcp-connection";
 import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchSettingsView, type WebSearchSourceView, type WebSearchUse } from "@molis-ai/molis-work-contracts/services/web-search";
-import { connectorName, recommendedMethod } from "./settings-connector-guide.js";
+import { CONNECTOR_SUMMARY_MAX_CHARS, connectorCardText, connectorName, recommendedMethod } from "./settings-connector-guide.js";
 import type { ConnectorSettingsCardView, ConnectorSettingsConnection, MolisWorkSettingsView } from "./settings-view.js";
 
 /**
@@ -61,7 +61,7 @@ function abilityWords(connection: ConnectorSettingsConnection, card: ConnectorSe
   if (card.declared_by === null) return uiText.text(card.ui_kind === "models" ? "workbench.connection-lines.for-models" : "workbench.connection-lines.for-tools");
   // Signing in through the service's own client only reads (`cli.read`); its actions take an account signed in here.
   if (connection.auth_method === "cli") return uiText.text("workbench.connection-lines.own-client");
-  return doesWords(card.does) || card.card?.purpose || card.summary;
+  return connectorCardText(doesWords(card.does) || card.card?.purpose || card.summary, CONNECTOR_SUMMARY_MAX_CHARS);
 }
 
 export function connectionLineState(connection: ConnectorSettingsConnection, card: ConnectorSettingsCardView | undefined, now = Date.now()): ConnectionLineState {

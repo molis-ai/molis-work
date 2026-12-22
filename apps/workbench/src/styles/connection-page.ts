@@ -9,12 +9,12 @@ export const CONNECTION_PAGE_STYLES = `
   .connection-line__name { display: flex; align-items: baseline; gap: 8px; margin: 0; line-height: 22px; }
   .connection-line__name strong { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 560; }
   .connection-line__name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-  .connection-line__words { margin: 2px 0 0; color: var(--muted); font-size: 13.5px; line-height: 1.65; text-wrap: pretty; overflow-wrap: anywhere; }
+  .connection-line__words { margin: 2px 0 0; color: var(--muted); font-size: 13px; line-height: 1.65; text-wrap: pretty; overflow-wrap: anywhere; }
   .connection-line.is-needed .connection-line__words { color: var(--ink); }
-  .connection-line__side { display: flex; align-items: center; gap: 6px; height: 22px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .connection-line__side { display: flex; align-items: center; gap: 6px; height: 22px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   /* On a line a button is one of its words' height; the page's 40px floor is for the forms in the dialogs. */
   .connection-page .connection-line__side .mw-btn.mw-btn--sm, .connection-page .connection-line__side .connection-line__more.mw-btn { min-height: 30px; height: 30px; }
-  .connection-line__more { opacity: 0; transition: opacity var(--dur-hover, 130ms) ease; }
+  .connection-line__more { opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint); }
   .connection-line:hover .connection-line__more, .connection-line:focus-within .connection-line__more, .connection-line__more[aria-expanded="true"] { opacity: 1; }
   @media (hover: none), (max-width: 720px) { .connection-line__more { opacity: 1; } }
   .connection-line[aria-busy="true"] .connection-line__words { opacity: .6; }
@@ -32,10 +32,10 @@ export const CONNECTION_PAGE_STYLES = `
 
   .connection-says, .connection-says > [data-web-search-settings] { display: grid; gap: 8px; }
   .connection-says { margin: 26px 0; }
-  .connection-say { margin: 0; font-size: 14.5px; line-height: 1.9; text-wrap: pretty; }
-  .connection-say--quiet, .connection-foot { color: var(--muted); font-size: 13px; }
+  .connection-say { margin: 0; font-size: 15px; line-height: 1.9; text-wrap: pretty; }
+  .connection-say--quiet { color: var(--muted); font-size: 13px; }
   .connection-say.is-needed { display: flex; align-items: baseline; gap: 8px; }
-  .connection-say__link { position: relative; min-height: 24px; margin: 0 0 0 10px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13.5px; cursor: pointer; }
+  .connection-say__link { position: relative; min-height: 24px; margin: 0 0 0 10px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
   .connection-say__link:hover { text-decoration: underline; }
   .connection-say__link:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; border-radius: 4px; }
   .connection-say .mw-select-picker { display: inline-block; width: auto; margin: 0 2px; vertical-align: baseline; }
@@ -58,11 +58,10 @@ export const CONNECTION_PAGE_STYLES = `
   .connection-box__go { display: flex; align-items: center; gap: 12px; min-height: 32px; }
   .connection-box__go [data-box-trying]:not([hidden]) { display: flex; align-items: center; gap: 8px; }
   .connection-flow { display: grid; gap: 8px; margin-top: 18px; }
-  .connection-flow > h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  .connection-flow > h2 { margin: 0; font-size: 17px; font-weight: 600; }
   .connection-flow > h2:focus { outline: none; }
-  .connection-flow > p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.65; }
+  .connection-flow > p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.65; }
   .connection-flow[hidden], .connection-box__header[hidden], .connection-box__mcp[hidden] { display: none; }
-  .connection-foot { margin: 40px 0 0; }
   .connection-detail { width: min(680px, calc(100vw - 32px)); }
 
   @media (max-width: 720px) {

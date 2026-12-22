@@ -84,6 +84,32 @@ test("WLN-RETURN-02: each sub-task that finishes hands back once: the work goes 
   assert.doesNotMatch(roundParts(later.at(-1)!).data, /下面这些子任务结束了/, "what was handed back is not told again");
 });
 
+// A part's step can end before its reply can be read. The round that opens then is told to check it, which is no hand-over: only
+// a receipt is. The next round still gets the result, once, whatever the clock says about when the step ended.
+test("a result that could not be read when it came back reaches the next round, exactly once", { timeout: 90_000 }, async t => {
+  const { service, parentId, children, release, later, rounds } = await fixture(t, "unread", ["开头"]);
+  const readPart = service.reads.assistantPart;
+  let unread = true;
+  t.mock.method(service.reads, "assistantPart", async (...args: Parameters<typeof readPart>) => {
+    if (unread && args[0].work_id === children[0]!.work_id) throw new Error("the reply is not readable yet");
+    return readPart.apply(service.reads, args);
+  });
+  release("开头");
+  await until(async () => rounds().length === 2 && (await service.read(parentId)).work.state === "completed", "the first hand-back round");
+  assert.equal(roundMaterial(later[0]!, "handed-back").results[0].state, "needs-check");
+  assert.equal(rounds()[1]!.delivered_delegations, undefined, "a placeholder is not a receipt");
+  await attachedAgain(service, parentId);
+  assert.equal(rounds().length, 2, "a result still unreadable does not wake the work over and over");
+  unread = false;
+  await service.send({ work_id: parentId, text: "开头写好了吗", request_id: "req-unread-ask" }, {});
+  await until(async () => rounds().length === 3 && (await service.read(parentId)).work.state === "completed", "the person's round");
+  assert.match(later[1]!, /「开头」的草稿：三句话/, "the result is handed over once it can be read");
+  assert.equal(rounds()[2]!.delivered_delegations?.length, 1);
+  await service.send({ work_id: parentId, text: "谢谢", request_id: "req-unread-thanks" }, {});
+  await until(async () => rounds().length === 4 && (await service.read(parentId)).work.state === "completed", "the last round");
+  assert.doesNotMatch(roundParts(later[2]!).data, /handed-back/, "and never told again");
+});
+
 // PA-08 (specs/prologue-adoption §5.3): both sub-tasks' results and the person's own round arrive together. Both results
 // land in the same tick; the hand-back they set going is held at its start (the barrier) while the person's round goes in.
 // The parent Session gains one Run, the continuation is taken up once, and the Host coming back starts nothing.

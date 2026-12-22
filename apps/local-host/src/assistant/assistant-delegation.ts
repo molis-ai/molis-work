@@ -53,6 +53,12 @@ const TAKEN_BACK_NOTE = "The user withdrew this subtask back into this work: it 
 /** The latest-ended step of a part's steps. */
 const lastEnded = (steps: readonly AgentBoardCell[]) => steps.filter(step => step.ended_at).sort((a, b) => a.ended_at!.localeCompare(b.ended_at!)).at(-1);
 
+/** What a round keeps to say this ending was handed to it: the attempt, or the step itself when it ended before any attempt. */
+const receiptOf = (step: AgentBoardCell) => step.attempt_run ?? step.node_id;
+
+/** What a round's opening materials say of the endings behind them, by receipt. */
+export interface ToldDelegations { delivered: string[]; unread: string[] }
+
 /** What delegation needs from the Assistant service: its store and the round starts, state reads and checks it already has. */
 export interface DelegationPorts {
   authority: import("./assistant-service-shared.js").AssistantServicePorts["authority"];
@@ -294,21 +300,24 @@ export class AssistantDelegations {
   isHandingBack(parentId: string): boolean { return this.#continuing.has(parentId); }
 
   /** What its sub-tasks handed back since its latest round began, as a material of the round that starts now. */
-  async material(work: StoredWork, checks: Array<() => void>, delivered: string[]): Promise<AgentTextMaterial[]> {
+  async material(work: StoredWork, checks: Array<() => void>, told: ToldDelegations): Promise<AgentTextMaterial[]> {
     if (work.delegated_by || !work.taskboard_id) return [];
-    const host = await this.ports.host(), back = await this.#back(host, work, true);
+    const host = await this.ports.host(), latest = await this.ports.latestRun(host, work), back = await this.#back(host, work, true, latest);
+    // What the round before read by itself is receipted with this round: from here on the rounds alone say what was handed back.
+    told.delivered.push(...this.#readItself(work, latest));
     const native = await this.ports.sdkQuestions?.(work) ?? [];
     if (!back.length && !native.length) return [];
     for (const item of native) checks.push(item.checkMaterial);
     const returned = await Promise.all(back.map(({ child, state, question, step }) => question
       ? { result: { work_id: child.work_id, title: child.title, state, information: question.information } }
-      : state === "stopped" ? { read: step.attempt_run, result: { title: child.title, state } } : handback(this.ports, child, state, step.attempt_run)));
+      : state === "stopped" ? { ending: receiptOf(step), read: true, result: { title: child.title, state } }
+      : handback(this.ports, child, state, step.attempt_run).then(({ read, result }) => ({ ending: receiptOf(step), read: read !== undefined, result }))));
     const results = [...returned, ...native].map(item => item.result);
     for (const item of back) {
       item.check(); checks.push(item.check);
     }
-    // A needs-check placeholder is not a receipt for a sibling that settled while this round was opening.
-    for (const item of returned) if ("read" in item && item.read) delivered.push(item.read);
+    // A needs-check placeholder is not a receipt: the result it stands for is still to be handed over.
+    for (const item of returned) if (item.ending) (item.read ? told.delivered : told.unread).push(item.ending);
     return [planTextMaterial({ material_id: "handed-back", title: "Delegation results", text: JSON.stringify({ source: "delegate", results }) })];
   }
 
@@ -403,19 +412,26 @@ export class AssistantDelegations {
     }
   }
 
-  /** Completed parts and unanswered factual questions on the original steps. New turns also see outstanding questions. */
-  async #back(host: AgentHost, parent: StoredWork, outstanding = false, latest?: AgentRunView) {
-    const last = this.ports.store.rounds(parent.work_id).at(-1);
-    const since = last?.started_at;
+  /** The results the work's latest round read with `check-delegated-work`; a round that did not end well took nothing up. */
+  #readItself(parent: StoredWork, latest: AgentRunView | null): string[] {
+    if (latest?.phase !== "completed" || latest.ref.run_id !== this.ports.store.rounds(parent.work_id).at(-1)?.run_id) return [];
+    return latest.activity.flatMap(entry => entry.read_delegated_runs ?? []);
+  }
+
+  /**
+   * Completed parts and unanswered factual questions on the original steps. New turns also see outstanding questions.
+   * Only a receipt says a result was handed back. Times cannot: a part may end before a round opens and still be unreadable then.
+   * One the latest round could not read waits for the next round (`outstanding`); it never wakes the work over and over.
+   */
+  async #back(host: AgentHost, parent: StoredWork, outstanding = false, latest?: AgentRunView | null) {
+    const rounds = this.ports.store.rounds(parent.work_id), since = rounds.at(-1)?.started_at;
     if (!since) return [];
     const children = this.ports.store.delegatedBy(this.ports.actorId, parent).filter(child => !child.delegated_by?.taken_back_at);
     if (!children.length) return [];
     const nodes = await (await this.#graphs(host)).read(parent.taskboard_id!);
-    const original = latest ?? await this.ports.latestRun(host, parent);
-    // A child may have finished after started_at but before the parent captured its materials.
-    const read = new Set(last.delivered_delegations);
-    if (original?.phase === "completed" && original.ref.run_id === last.run_id)
-      for (const entry of original.activity) for (const run of entry.read_delegated_runs ?? []) read.add(run);
+    const read = new Set([...rounds.flatMap(round => round.delivered_delegations ?? []),
+      ...this.#readItself(parent, latest === undefined ? await this.ports.latestRun(host, parent) : latest)]);
+    const unread = new Set(outstanding ? [] : rounds.at(-1)!.unread_delegations);
     const items = await Promise.all(children.map(async child => {
       const steps = partSteps(nodes, child), active = open(steps), step = active[0] ?? lastEnded(steps);
       // A new step the person opened in the child is material for a later turn, never an automatic wake.
@@ -425,8 +441,7 @@ export class AssistantDelegations {
         || !step.attempt_run || step.settled_session !== child.session_id || step.ended_by_person
         || this.ports.store.rounds(child.work_id).at(-1)?.run_id !== step.attempt_run)) return;
       const question = active.length && !child.pending_delegation ? await delegatedQuestion(this.ports, host, parent, child) : undefined;
-      if (active.length ? !question || (!outstanding && question.asked <= since) : !step.ended_at || step.ended_at <= since) return;
-      if (step.attempt_run && read.has(step.attempt_run)) return;
+      if (active.length ? !question || (!outstanding && question.asked <= since) : !step.ended_at || read.has(receiptOf(step)) || unread.has(receiptOf(step))) return;
       // A person's next turn may see that their assignment was stopped. No payload or renewed execution right crosses that boundary.
       if (step.state === "cancelled") {
         if (!outstanding || child.archived || child.continuation_hold !== "stopped") return;

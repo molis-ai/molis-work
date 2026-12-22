@@ -125,8 +125,10 @@ export interface StoredRound {
   folder?: import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder;
   /** Graph node IDs of the endings included when this round started. Providers may reuse the same job ID. */
   delivered_jobs?: string[];
-  /** Settled child attempts actually included in this round's opening materials. */
+  /** Endings of delegated steps whose results reached this round: in its opening materials, or read by the round before. */
   delivered_delegations?: string[];
+  /** Endings this round was told to check because their result could not be read yet: still to hand over, but no reason to wake again. */
+  unread_delegations?: string[];
   run_id: string;
   /** This run received a separate handover material; its first user turn displays `text`. */
   handover?: true;

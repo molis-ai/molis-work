@@ -3,12 +3,12 @@ import { BAR_ZONE_STYLES } from "./bar-zones.js";
 
 /** Pure Studio finish: the last layer of every Molis Work page (module name kept from the craft pass).
  *
- * One spatial idea runs through it (decisions 101 and 110). In both themes the window is one ground and
- * the work is a sheet one step lighter: that step is its whole edge, with no line and no shadow. Only a
- * block of the right column adds a hairline and a faint drop. Global navigation and the unified
- * conversation live in the resident bar under the sheet.
+ * One spatial idea runs through it (decisions 101 and 110). In both themes the window is one ground
+ * and the work stands on it without an edge: space and one short line part two pages. Only a block of
+ * the right column floats, with a hairline and a faint drop. Global navigation and the unified
+ * conversation live in the resident bar at the foot.
  *
- * There are four heights and a skin writes all of them: a block beside the sheet (--sheet-shadow), a small piece on it
+ * There are four heights and a skin writes all of them: a card of the right column (--sheet-shadow), a small piece on it
  * such as the current tab (--lift-1), what is being written or decided (--lift-2), and what floats
  * (--lift-3). A raised thing never also draws an outline. Ink is the primary action and the selected
  * choice; the accent marks focus, links and progress; amber waits for the person.

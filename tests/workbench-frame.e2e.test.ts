@@ -228,7 +228,7 @@ test("a floating directory leaves just the close key, then gives back the tab an
   assert.deepEqual(await shown(), [true, true, true, false]);
 });
 
-test("the docked directory stands on the ground and the sheet beside it keeps its edge, on the home, a plugin list and both settings covers", sandboxTimeout, async t => {
+test("the directory and the page beside it stand on one ground with nothing drawn between, on the home, a plugin list and both settings covers", sandboxTimeout, async t => {
   const b = await open(t, 1440, 900, ["feed"]);
   if (!b) return;
   await b.click("[data-directory-toggle]");
@@ -242,14 +242,11 @@ test("the docked directory stands on the ground and the sheet beside it keeps it
       const box = await b.box(selector);
       const at = (x: number, y: number) => [0, 1, 2].map(channel => data[4 * (width * Math.floor(y) + Math.floor(x)) + channel]!);
       const y = box.top + box.height * 0.6;
-      // Decision 110: one flat ground up to the sheet, one flat paper from it on, and nothing drawn between the two.
-      const ground = at(box.left - 20, y), paper = at(box.left + 4, y);
-      const label = `${surface} ${theme}: ground ${ground}, paper ${paper}`;
-      assert.ok(paper[0]! - ground[0]! >= 5, `the sheet is a step lighter, ${label}`);
-      for (let x = -20; x < -1; x++) assert.deepEqual(at(box.left + x, y), ground, `the ground is flat at ${x}, ${label}`);
-      for (let x = 1; x <= 4; x++) assert.deepEqual(at(box.left + x, y), paper, `the paper is flat at ${x}, ${label}`);
-      // The near corner is round again: its very corner shows the ground.
-      assert.deepEqual(at(box.left + 1, box.top + 1), ground, `the corner by the directory is round, ${label}`);
+      // Decision 110: no tone, line, corner or shadow between the two, from the top of the page to the bar.
+      const ground = at(box.left - 20, y);
+      for (const height of [box.top + 1, y, box.top + box.height - 60])
+        for (let x = -20; x <= 4; x++) assert.deepEqual(at(box.left + x, height), ground, `one ground at ${x}, ${height}, ${surface} ${theme}`);
+      assert.deepEqual(at(width - 3, 3), ground, `the window's corner is the same ground, ${surface} ${theme}`);
     }
   };
   await check("home");
@@ -348,6 +345,10 @@ test("several blocks stand beside the work, the oldest folds for room, and the p
     if (at) assert.ok(block.top >= blocks[at - 1]!.bottom, `${block.key} stands under the one before`);
   }
   assert.ok((await b.box("[data-tab-pane-body]")).right < (await b.box("[data-side-panel]")).left, "the work gave way");
+  const column = await b.box("[data-side-panel]");
+  assert.ok(column.top === 8 && blocks[0]!.top === 8, "the cards float from the top of the window");
+  assert.ok((await b.box("[data-layout-open]")).right <= column.left, "the split key stands clear of them");
+  assert.ok(await b.evaluate(`(() => { const r = document.querySelector('[data-side-block="${open4[0]}"] [data-side-fold]').getBoundingClientRect(); return document.elementFromPoint(r.left + 4, r.top + r.height / 2)?.closest('[data-side-block]') !== null; })()`), "the top strip leaves the first card to the pointer");
   assert.deepEqual(await b.evaluate("window.motions.filter(id => id === 'mw-give-way').length"), 1, "the sheet glided aside once, as the column came");
 
   // A name opens its block again and the next oldest folds in its place.
@@ -476,7 +477,7 @@ test("a split stands in the top strip: each pane's tabs over its own sheet, clea
   assert.equal(left!.body, right!.body, "both sheets start on one line");
   assert.ok(left!.left >= keys.right, "the first pane's tabs start after the way back");
   assert.ok(left!.right <= right!.sheet, "and stay over their own sheet");
-  assert.ok(Math.abs(right!.left - right!.sheet) <= 1 && right!.right <= layout.left, "the second pane's start at its sheet's left edge, before the layout key");
+  assert.ok(Math.abs(right!.left - right!.sheet - 12) <= 1 && right!.right <= layout.left, "the second pane's start 12px in, so its icon stands over the page's first words, before the layout key");
   // The keys under the strip still take a press.
   await b.click("[data-directory-toggle]");
   assert.equal(await b.evaluate("document.querySelector('[data-workspace]').dataset.directory"), "open");
@@ -514,7 +515,7 @@ test("a split stands in the top strip: each pane's tabs over its own sheet, clea
   await b.waitFor("document.querySelectorAll('[data-tab-pane][data-at-top]').length === 1");
 });
 
-test("stacked sheets are parted by the ground alone, the lower carries its tabs, and every sheet melts into the bar at one height", sandboxTimeout, async t => {
+test("pages side by side or stacked are parted by space and one short line, and all go out at the bar at one height", sandboxTimeout, async t => {
   const b = await open(t, 1440, 1000);
   if (!b) return;
   await b.plugin(TODO);
@@ -523,22 +524,29 @@ test("stacked sheets are parted by the ground alone, the lower carries its tabs,
   await b.click("[data-layout-split=right]");
   await b.waitFor("document.querySelectorAll('[data-tab-pane]').length === 2");
   await b.settle();
+  const bodies = async (): Promise<[Box, Box]> => {
+    const found = await b.evaluate<Box[]>("[...document.querySelectorAll('[data-tab-pane-body]')].map(node => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; }).sort((a, z) => a.left - z.left)");
+    return [found[0]!, found[1]!];
+  };
+  await b.click("[data-directory-toggle]");
+  const feet = await b.evaluate<{ bottom: number; mask: string }[]>(`['[data-tab-pane-body] > [data-work-surface]:not([hidden])', '[data-directory-pane] > :not([hidden])'].flatMap(find => [...document.querySelectorAll(find)])
+    .filter(node => node.checkVisibility()).map(node => ({ bottom: node.getBoundingClientRect().bottom, mask: getComputedStyle(node).maskImage }))`);
+  assert.equal(feet.length, 3, "both pages and the directory");
+  assert.ok(feet.every(foot => foot.bottom === feet[0]!.bottom && foot.mask === feet[0]!.mask && foot.mask.startsWith("linear-gradient")), `all go out alike: ${JSON.stringify(feet)}`);
+  await b.click("[data-directory-toggle]");
+  await b.settle();
   for (const theme of ["light", "dark"]) {
     await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, b.sessionId);
     await b.waitFor(`document.documentElement.dataset.resolvedTheme === "${theme}"`);
     const { data, width } = await pixels(b);
     const pixel = (x: number, y: number) => data[4 * (Math.floor(y) * width + Math.floor(x))]!;
-    const sheets: Box[] = (await b.evaluate<Box[]>("[...document.querySelectorAll('[data-tab-pane-body]')].map(node => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })")).sort((a, z) => a.left - z.left);
-    const [left, right] = [sheets[0]!, sheets[1]!];
-    // Between the two sheets the input stands in the way below its own top.
-    const gap: number = (left.right + right.left) / 2, bar: number = (await b.box("[data-bar-you]")).top, clear: number = bar - 40;
-    // The margins of both sheets, away from words: the same tone at the same height, from paper to ground, without a step.
-    const column = (x: number): number[] => Array.from({ length: 90 }, (_, at) => pixel(x, bar - 90 + at));
-    const a: number[] = column(left.left + 5), z: number[] = column(right.right - 5);
-    assert.deepEqual(a, z, `${theme}: both sheets fade alike`);
-    assert.ok(a.every((value, at) => at === 0 || Math.abs(value - a[at - 1]!) <= 2), `${theme}: no hard edge in ${a}`);
-    assert.equal(a.at(-1), pixel(gap, clear), `${theme}: the sheet ends as the ground`);
-    assert.equal(pixel(gap, bar - 200), pixel(gap, clear), `${theme}: the ground between them is flat, with no shadow on it`);
+    const [left, right] = await bodies();
+    const gap: number = (left.right + right.left) / 2, bar: number = (await b.box("[data-bar-you]")).top, ground = pixel(gap, left.top + 4);
+    assert.equal(right.left - left.right, 20, "20px of space between the two");
+    const drawn: number[] = Array.from({ length: Math.floor(bar - 20 - left.top) }, (_, at) => left.top + at).filter(y => pixel(gap, y) !== ground);
+    assert.equal(drawn.length, 56, `${theme}: one short line, ${drawn.length}px`);
+    assert.equal(drawn.at(-1)! - drawn[0]!, 55, `${theme}: in one piece`);
+    assert.equal(pixel(gap - 4, drawn[0]! + 20), ground, `${theme}: one pixel wide, with nothing beside it`);
   }
   await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] }, b.sessionId);
   await b.click("[data-layout-open]");
@@ -547,8 +555,8 @@ test("stacked sheets are parted by the ground alone, the lower carries its tabs,
   await b.waitFor(`document.querySelector('${lower} [data-tab-pane-body]')?.checkVisibility()`);
   await b.settle();
   const top = await b.box(upper + " [data-tab-pane-body]"), under = await b.box(lower), strip = await b.box(lower + " [data-tab-strip]");
-  assert.ok(Math.abs(under.top - top.bottom - 8) <= 1, `only the ground stands between them: ${top.bottom} to ${under.top}`);
-  assert.ok(strip.top >= under.top && Math.abs(strip.left - under.left) <= 1, "the lower sheet starts with its own tabs");
+  assert.ok(Math.abs(under.top - top.bottom - 20) <= 1, `the same space stands between them: ${top.bottom} to ${under.top}`);
+  assert.ok(strip.top >= under.top && Math.abs(strip.left - under.left) <= 1, "the lower page starts with its own tabs");
   assert.ok(await b.evaluate("document.querySelector('[data-workspace]').scrollWidth <= innerWidth"), "the fade does not widen the workspace");
 
   // A formerly upper page now shares the bar's edge. Reopening the split returns the whole page to its own row.
@@ -573,7 +581,7 @@ test("stacked sheets are parted by the ground alone, the lower carries its tabs,
 });
 
 test("beside an open block a split too narrow for its pages takes the directory's room, and gives it back", sandboxTimeout, async t => {
-  const b = await open(t, 1400, 900);
+  const b = await open(t, 1300, 900);
   if (!b) return;
   const directory = () => b.evaluate<string>("document.querySelector('[data-workspace]').dataset.directory");
   await b.plugin(TODO);

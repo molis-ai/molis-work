@@ -456,7 +456,7 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   await selectLook({ policy: "follow-skin" });
   await child.waitFor("document.documentElement.dataset.uiSkin === 'folio@1' && /Nunito Variable/u.test(getComputedStyle(document.documentElement).getPropertyValue('--font'))");
   const folioLook = await child.evaluate<string[]>("['--page','--font'].map(name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim())");
-  assert.equal(folioLook[0], "#f5f2e8"); assert.notDeepEqual(folioLook, beforeLook);
+  assert.equal(folioLook[0], "#fffdf8"); assert.notDeepEqual(folioLook, beforeLook);
   await selectLook({ policy: "pinned", scheme: { id: "system-sans", revision: 1 } });
   await child.waitFor("document.documentElement.dataset.uiFont === 'system-sans@1' && /system-ui/u.test(getComputedStyle(document.documentElement).getPropertyValue('--font'))");
   const finalLook = await child.evaluate<string[]>("['--page','--font'].map(name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim())");

@@ -4,6 +4,7 @@ import {
   isArtifactCompareAction, isArtifactLinkSubjectsAction, isArtifactPreviewAction, isArtifactReferrersAction, isIrreversible, isSceneConfigurationAction, isSubjectReader, SUBJECT_OFFERS_OUTPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE,
   type ActionSchema, type ActionView, type EffectClass, type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { PRESENTATION_OVERVIEW_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { refusalReason, WORKFLOWS_PLUGIN_ID } from "./errors.js";
@@ -105,10 +106,12 @@ export const ownerOf = (view: Pick<ActionView, "provider">): string => view.prov
  * judgment (a judge step names those), opening a page, a listing the platform itself reads (search, files, the composer's menu), Workflows' own
  * actions, and a deletion (the person's decision of 2026-12-21).
  */
+/** Reached by an AI step that works with tools, never picked by itself. */
+const HANDS_WORK_OVER: readonly string[] = Object.values(assistantHandedActions).map(action => action.capability_id);
 export function isAbility(view: ActionView): boolean {
   const { action } = view;
   return action.audiences.includes("workflow") && action.kind !== "judgment" && action.kind !== "navigation" && action.effect !== "destructive"
-    && !action.search_source && !action.file_source && !action.composer_source && !action.requires_trusted_decision && ownerOf(view) !== WORKFLOWS_PLUGIN_ID;
+    && !HANDS_WORK_OVER.includes(view.capability_id) && !action.search_source && !action.file_source && !action.composer_source && !action.requires_trusted_decision && ownerOf(view) !== WORKFLOWS_PLUGIN_ID;
 }
 
 /** What answers the platform rather than a person: it reads an object for a page, offers what to do with a selection, or feeds a list of the platform's own. */

@@ -90,7 +90,7 @@ const steps = () => [step("create", "step-create", { title: { value: "原始草�
 test("a plugin Workflows has never heard of is offered, run with its real data, and read back through MCP; each delivery carries its own request", async () => {
   await fixture(async ({ actions, db, store, home, service, settled }) => {
     const { items } = await actions.invoke(w.abilities, {}), offered = items.filter(row => row.action.provider_id === PLUGIN);
-    assert.deepEqual(offered.map(row => [row.action.capability_id, row.group]).sort(), Object.values(declarations).map(row => [row.capability_id, "未知草稿"]).sort());
+    assert.deepEqual(offered.map(row => [row.action.capability_id, row.group]).sort(), [declarations.create, declarations.read, declarations.receive].map(row => [row.capability_id, "未知草稿"]).sort(), "its list is where the person picks a thing by name, not a step");
     assert.equal(offered.find(row => row.action.capability_id === declarations.receive.capability_id)!.fields.some(field => field.name === "request_id"), false, "the run gives the delivery its identity");
     const { workflow } = await actions.invoke(w.create, { title: "未知能力", steps: steps() }), { run } = await actions.invoke(w.start, { id: workflow.workflow_id });
     await settled();

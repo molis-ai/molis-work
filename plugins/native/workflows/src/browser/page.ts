@@ -70,6 +70,8 @@ export interface WorkflowsPage {
   readonly ui: Ui;
   /** Raised with every place the person goes to: an answer for an earlier one is dropped. */
   nav: number;
+  /** The step last seen to need the person, so that it is brought into view once. */
+  asks: string | null;
   /** Saves go out one after another, so the last thing typed is the last thing kept. */
   saving: Promise<unknown>;
   typed: { timer: ReturnType<typeof setTimeout>; run: () => void } | null;
@@ -83,7 +85,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
     api: (path, body) => request(body === undefined ? "GET" : "POST", "/workflows" + path, body), failure: createFailureToast(root, host.scope),
     ui: { list: [], listCursor: null, loaded: false, flow: null, gaps: {}, ai: false, run: null, past: false, runs: [], runsCursor: null, abilities: null, sources: [], objects: null, rules: null, roles: [],
       menu: null, query: "", within: null, undo: null, asked: false, letter: null, folds: {}, busy: false },
-    nav: 0, saving: Promise.resolve(), typed: null };
+    nav: 0, asks: null, saving: Promise.resolve(), typed: null };
 }
 
 export function mountWorkflows(root: HTMLElement): void {

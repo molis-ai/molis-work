@@ -176,6 +176,8 @@ export function createExecutor(ports: ExecutionPorts) {
   const work = async (control: PluginExecutionControl, reach: ActionReach, given: WorkflowRun, index: number, step: AiStep): Promise<Moved> => {
     let run = given, id = run.steps[index]!.conversation;
     if (!id) {
+      // Conversations are opened for the person: a run their Assistant or an external tool started stops here until they press.
+      if (!(await reach.find(assistantHandedActions.run))?.availability.available) throw workflowsErrors.not_ready("Work with tools starts from the person's own press", { key: "workflows.work.press" });
       const title = step.instructions.trim().split("\n")[0]!;
       const opened = await reach.invoke(assistantHandedActions.run, { request_id: `${run.run_id}:${step.step_id}:${run.steps[index]!.started_at ?? ""}`, title, text: step.instructions,
         materials: materialsOf(run, step.uses, ports.titleOf).map(item => ({ title: item.from, text: item.content })), ...(step.role ? { character: step.role.ref } : {}) }) as { work_id: string };

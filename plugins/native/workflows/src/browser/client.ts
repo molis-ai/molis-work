@@ -10,7 +10,16 @@ import { doingMenu, howMenu, moreMenu, outMenu, passMenu, pickerHtml, pickerRows
 
 const PAGE = 50;
 const placeKey = (page: WorkflowsPage) => "molis-workflows:" + page.host.route("/");
-const draw = (page: WorkflowsPage) => { drawList(page); drawFlow(page); tell(page); };
+const draw = (page: WorkflowsPage) => { drawList(page); drawRun(page); tell(page); };
+
+/** Draws the run, and brings the step that has just come to need the person into view. A step they have already seen stays where they scrolled it. */
+function drawRun(page: WorkflowsPage): void {
+  const { ui } = page, run = isLive(ui) ? ui.run?.run : undefined, step = run?.steps.find(one => ["waiting", "checking", "held", "failed"].includes(one.state));
+  const asks = step ? `${run!.run_id}:${step.step_id}:${step.state}` : null, came = asks !== null && asks !== page.asks;
+  drawFlow(page);
+  page.asks = asks;
+  if (came) page.view.querySelector(`[data-wf-step="${CSS.escape(step!.step_id)}"]`)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
 
 /** What the Assistant is told this page shows. */
 function tell({ root, host, ui }: WorkflowsPage): void {
@@ -416,7 +425,7 @@ function follow(page: WorkflowsPage): void {
     if (nav !== page.nav || ui.busy) return;
     ui.run = run;
     if (saved && !page.typed && !ui.menu && saved.workflow.revision >= ui.flow!.revision) { ui.flow = saved.workflow; ui.gaps = saved.gaps; }
-    drawFlow(page);
+    drawRun(page);
   });
   if (off) host.scope.own(off);
 }

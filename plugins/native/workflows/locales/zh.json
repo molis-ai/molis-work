@@ -255,6 +255,7 @@
     "workflows.work.failed": "那段对话没做成，或者被停下了。再试会新开一段。",
     "workflows.work.gone": "那段对话已经不在了。再试会新开一段。",
     "workflows.work.open": "打开对话",
+    "workflows.work.press": "让角色带着工具去做，要你点一下才开始。",
     "workflows.work.running": "在对话里做，过程随时能看。",
     "workflows.work.waiting": "对话里停下来等你了，回完它会接着往下走。"
   }

@@ -84,7 +84,7 @@ function sendCard(ui: Ui, step: RunStep, definition: AbilityStep): string {
     const field = ability?.fields.find(one => one.name === name), label = field?.title ?? name, id = `wf-send-${name}`;
     if (typeof value !== "string") return `<div class="wf-field"><span>${esc(label)}</span><output>${esc(asText(value))}</output></div>`;
     // One line for a name or a subject, a box for what is written as text; every word that goes out can be read here whole.
-    const long = value.includes("\n") || value.length > 90;
+    const long = value.includes("\n") || value.length > 56;
     return `<label class="wf-field${long ? " wf-field--long" : ""}" for="${esc(id)}"><span>${esc(label)}</span>${long
       ? `<textarea id="${esc(id)}" class="mw-input" data-wf-letter="${esc(name)}" rows="${Math.min(14, value.split("\n").length + Math.ceil(value.length / 60))}">${esc(value)}</textarea>`
       : `<input id="${esc(id)}" class="mw-input" data-wf-letter="${esc(name)}" value="${esc(value)}">`}</label>`;
@@ -99,6 +99,9 @@ function reviewCard(step: RunStep, definition: ReviewStep): string {
     <div class="wf-go">${button(t("workflows.review.go-on"), "read", { step: step.step_id }, "primary")}${button(t("workflows.review.end"), "stop", {}, "ghost")}</div></div>`;
 }
 
+/** Whether its owner has a page to open it on: the owners that list their own things say so. */
+const opens = (ui: Ui, made: { readonly owner: string; readonly kind: string }) => ui.sources.some(source => source.owner === made.owner && source.kinds.some(one => one.kind === made.kind));
+
 function doneResult(page: WorkflowsPage, run: WorkflowRun, index: number): string {
   const step = run.steps[index]!, definition = run.definition[index]!, { ui } = page;
   if (definition.type === "ai") return textResult(page, run, index);
@@ -106,7 +109,7 @@ function doneResult(page: WorkflowsPage, run: WorkflowRun, index: number): strin
   if (definition.type === "judge") return note(step.verdict?.passed ? (step.verdict.choice ? t("workflows.result.passed-with", { choice: step.verdict.choice }) : t("workflows.result.passed"))
     : step.verdict?.needs_review ? t("workflows.result.unsure") : t("workflows.result.ended"));
   const ability = abilityFor(ui, definition), sends = ability?.effect === "external_send", rows = rowsOf(step.output), { presentation } = step;
-  const link = presentation?.link ? `<a class="wf-link" href="${esc(presentation.link.href)}">${esc(presentation.link.label)}</a>` : step.subject ? button(t("workflows.result.open"), "open-made", { step: step.step_id }, "link") : "";
+  const link = presentation?.link ? `<a class="wf-link" href="${esc(presentation.link.href)}">${esc(presentation.link.label)}</a>` : step.subject && opens(ui, step.subject) ? button(t("workflows.result.open"), "open-made", { step: step.step_id }, "link") : "";
   const back = step.undone_at ? `<span class="wf-low">${t("workflows.result.undone")}</span>` : step.undo_sent_at ? `${esc(t.text("workflows.error.undo-unconfirmed"))}${button(t("workflows.result.undo-again"), "undo-step-again", { step: step.step_id }, "link")}`
     : step.undo ? button(t("workflows.result.undo"), "undo-step", { step: step.step_id }, "link") : "";
   if (rows && ability?.effect === "read") return rows.length ? resultRows(rows) : note(t("workflows.result.none"));

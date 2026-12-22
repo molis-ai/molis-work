@@ -52,15 +52,24 @@ export function projectReviewCommitControl(instance: PluginInstance) {
   const original = currentPluginAction();
   if (!original || !inPluginInstance(original, instance)) throw new ActionError("actions.forbidden", "Original approval is no longer valid", { text_key: "workbench.project.error.review-expired" });
   return {
-    submit: () => markTrustedDecisionSubmitted(original.caller),
+    submit: () => {
+      markTrustedDecisionSubmitted(original.caller);
+      if (original.definition.action.trusted_send && original.checked) recorded.add(original.checked);
+    },
     rolledBack: () => markTrustedDecisionRolledBack(original.caller),
   };
 }
+
+/** The sending commands whose decision is recorded, by what a call shares with the work it accepted (`PluginActionScope.checked`). */
+const recorded = new WeakSet<object>();
 
 export function projectReviewForWrite(projectId: string | undefined, instance: PluginInstance): ProjectReviewCommit | undefined {
   const scope = currentPluginAction();
   if (scope?.definition.action.requires_trusted_decision !== true) return;
   if (!inPluginInstance(scope, instance)) throw new ActionError("actions.forbidden", "Decision belongs to another action or installation", { text_key: "common.error.forbidden" });
+  // The decision joined this command's first write, made before anything went out. What the send came to, and the work that goes on from it, are
+  // written after that and carry no decision of their own.
+  if (scope.definition.action.trusted_send && scope.checked && recorded.has(scope.checked)) return;
   const held = reservations.get(scope.caller);
   if (!projectId || !held || !("install_id" in held.command.reference.owner)
     || held.command.reference.owner.project_id !== projectId

@@ -1,4 +1,4 @@
-import { ActionError, bindActionHandler, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorFromAvailability, bindActionHandler, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import { assistantHandedActions, type AssistantHandedRunInput, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
@@ -53,10 +53,13 @@ export class AssistantHandedWorks {
  * scene, would reach through it everything the person's Assistant may do (C-11), so it is refused.
  */
 function handingPlugin(caller: ActionExecutionContext): string {
-  const { kind } = caller.principal;
-  if (!caller.delegated_by || kind !== "human" && kind !== "assistant" || caller.scene_binding) throw new ActionError("actions.forbidden", "Only the person or their Assistant hands work over through a plugin", { text_key: "common.error.forbidden" });
-  return caller.delegated_by;
+  const { availability } = handing;
+  const answer = availability(caller);
+  if (!answer.available) throw actionErrorFromAvailability(answer);
+  return caller.delegated_by!;
 }
+const handing = { availability: (caller: ActionCallContext): ActionAvailability => caller.delegated_by && (caller.principal.kind === "human" || caller.principal.kind === "assistant") && !caller.scene_binding ? { available: true }
+  : { available: false, code: "actions.forbidden", reason: "Only the person or their Assistant hands work over, through a plugin", text_key: "common.error.forbidden" } };
 
 export function assistantHandedRegistration(service: () => AssistantHandedWorks, project: (projectId: string) => Promise<LocalHostProjectReference>, holdFolder: HoldFolder): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
   const here = (caller: ActionExecutionContext) => {
@@ -64,8 +67,8 @@ export function assistantHandedRegistration(service: () => AssistantHandedWorks,
     return caller.project_id;
   };
   return { definitions: Object.values(assistantHandedActions), handlers: [
-    bindActionHandler(assistantHandedActions.run, async (input, caller) => service().run(input, await project(here(caller)), caller, holdFolder)),
-    bindActionHandler(assistantHandedActions.read, (input, caller) => service().read(input.work_id, here(caller), caller)),
-    bindActionHandler(assistantHandedActions.stop, (input, caller) => service().stop(input.work_id, here(caller), caller)),
+    bindActionHandler(assistantHandedActions.run, async (input, caller) => service().run(input, await project(here(caller)), caller, holdFolder), handing),
+    bindActionHandler(assistantHandedActions.read, (input, caller) => service().read(input.work_id, here(caller), caller), handing),
+    bindActionHandler(assistantHandedActions.stop, (input, caller) => service().stop(input.work_id, here(caller), caller), handing),
   ] };
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bindActionHandler, type ActionCallContext, type ActionDefinition, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, defineSearchEntriesAction, type ActionCallContext, type ActionDefinition, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { assistantHandedActions, type AssistantHandedRunInput, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { withTrustedDecision } from "@molis-ai/molis-work-kernel";
@@ -144,6 +144,18 @@ test("any plugin's open action is an ability, with its blanks and what it hands 
 });
 
 const AI = (overrides = {}) => ({ step_id: WRITE, type: "ai", how: "write", instructions: "写一段提醒", uses: [{ step: QUERY, path: "left" }], ...overrides });
+
+test("the things of the project are listed from each plugin's own search source, a page at a time, and one that lists none is refused", async () => {
+  const s = world(), source = defineSearchEntriesAction("table.search.entries", [{ kind: "row", title: "报名", surface: TABLE, glyph: "database" }], "报名", []);
+  const entry = (id: string) => ({ subject: { kind: "row", id }, revision: "1", title: `第 ${id} 条`, summary: "", updated_at: null, content: "context" as const, open: null });
+  s.service.registerProvider({ provider: { provider_id: "table.search", plugin_id: TABLE, title: "报名表", kind: "plugin", project_id: PROJECT }, definitions: [source], handlers: [
+    bindActionHandler(source, async ({ cursor }) => cursor ? { entries: [entry("2")], next_cursor: null } : { entries: [entry("1")], next_cursor: "next" })] });
+  const { objects } = await s.call(w.abilities, {}), [table] = objects.filter(one => one.owner === TABLE);
+  assert.deepEqual(table!.kinds, [{ kind: "row", title: "报名", glyph: "database" }]);
+  const first = await s.call(w.objects, { source: table!.action });
+  assert.deepEqual([first.items.map(one => one.subject.id), (await s.call(w.objects, { source: table!.action, cursor: first.next_cursor })).items.map(one => one.title)], [["1"], ["第 2 条"]]);
+  await assert.rejects(s.call(w.objects, { source: { capability_id: "table.rows.query", provider_id: TABLE } }), { code: "workflows.unavailable" });
+});
 
 test("decision 91: what the person wrote and what a step hands on reach the model and the next step whole, however long", async () => {
   const long = "很长的要求。".repeat(60_000), asked: string[] = [];

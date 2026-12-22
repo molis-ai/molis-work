@@ -255,6 +255,7 @@
     "workflows.work.failed": "その会話は完了しなかったか、止められました。もう一度試すと新しい会話を開きます。",
     "workflows.work.gone": "その会話はなくなりました。もう一度試すと新しい会話を開きます。",
     "workflows.work.open": "会話を開く",
+    "workflows.work.press": "ロールがツールを使う作業は、あなたが押すと始まります。",
     "workflows.work.running": "会話の中で進めています。いつでも確認できます。",
     "workflows.work.waiting": "会話で確認を待っています。答えると続きます。"
   }

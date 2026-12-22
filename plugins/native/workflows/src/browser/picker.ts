@@ -52,7 +52,9 @@ export function pickerRows(ui: Ui): string {
     const rows = OWN().filter(([, , name, note]) => has(name, note)).map(ownRow).join("") + found.map(one => abilityRow(one, t.text("workflows.pick.of", { group: one.group, ability: one.title }))).join("") + things.map(one => objectRow(ui, one)).join("");
     return rows || quiet(t("workflows.pick.none"));
   }
-  const all = providers(ui.abilities), near = all.filter(one => place(one) < 2).sort((left, right) => place(left) - place(right)), things = (ui.objects ?? []).filter(one => abilitiesOn(ui, one).length);
+  // What the project's plugins keep comes before the platform's own things.
+  const mine = (object: PickedObject) => ui.abilities!.some(one => one.owner === object.owner && one.from === "plugin");
+  const all = providers(ui.abilities), near = all.filter(one => place(one) < 2).sort((left, right) => place(left) - place(right)), things = (ui.objects ?? []).filter(one => abilitiesOn(ui, one).length).sort((left, right) => Number(!mine(left)) - Number(!mine(right)));
   const plugins = near.map(one => providerRow(ui, one)).join("") + (all.length > near.length ? row(t.text("workflows.pick.more"), { wf: "within-more" }, { glyph: "more" }) : "");
   // An empty workflow starts from a thing or a plugin; what works on earlier results comes once there is one, or by its name.
   return (ui.flow?.steps.length ? OWN().map(ownRow).join("") : "") + (things.length

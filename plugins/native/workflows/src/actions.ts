@@ -9,7 +9,7 @@ import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from
 import {
   ActionError, bindActionHandler, defineActionUsagesAction, referencesAction,
   CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type BackgroundJobStep, type InferActionInput,
-  type SearchEntry,
+  type SearchEntriesPage, type SearchEntry,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { abilitiesOf, isAbility, judgeRulesOf, objectSourcesOf, offeredOf, withAccounts, type Ability, type JudgeRule, type ObjectSource } from "./catalog.js";
 import { asCodedError, refusalReason, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
@@ -221,8 +221,8 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     bind(workflowsActions.objects, async (input, _caller, reach) => {
       const source = await reach.find(input.source);
       if (!source?.action.search_source) throw workflowsErrors.unavailable("Object source is not available", { key: "workflows.step.action-unavailable" });
-      const page = await reach.invoke(input.source, { cursor: input.cursor ?? null, limit: 50 }) as { items: readonly SearchEntry[]; next_cursor: string | null };
-      return { items: page.items, next_cursor: page.next_cursor };
+      const { entries, next_cursor } = await reach.invoke(input.source, { cursor: input.cursor ?? null, limit: 50 }) as SearchEntriesPage;
+      return { items: entries, next_cursor };
     }),
     bind(workflowsActions.judgments, async (input, _caller, reach) => choicePage(judgeRulesOf(await reach.discover()), input, one => [one.title, one.action.provider_id, one.action.capability_id])),
     bind(workflowsActions.create, async input => {

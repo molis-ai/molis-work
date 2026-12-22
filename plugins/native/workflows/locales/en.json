@@ -255,6 +255,7 @@
     "workflows.work.failed": "That conversation didn’t finish or was stopped. Trying again opens a new one.",
     "workflows.work.gone": "That conversation is gone. Trying again opens a new one.",
     "workflows.work.open": "Open the conversation",
+    "workflows.work.press": "Having a role work with its tools starts when you press.",
     "workflows.work.running": "Working on it in a conversation you can open any time.",
     "workflows.work.waiting": "The conversation is waiting for you. Once you answer, it goes on."
   }

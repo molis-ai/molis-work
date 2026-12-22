@@ -40,16 +40,16 @@ export function createFeedWriter(
     changes: FeedChanges,
   ): Promise<void> => {
     if (!captures.length || !capture) return;
-    const app = capture.feed();
+    const app = capture.feed(), before = () => guard.beforeEffect();
     for (const { item, matched } of captures) {
       await guard.beforeEffect();
       const failure = await captureFeedItem(capture.versions, item).then(() => null, feedCaptureFailure);
       if (failure !== null) {
-        await database.transaction(() => guard.beforeEffect(), transaction =>
-          ports.within(transaction, actorId, () => app.capture.recordFailure(item, matched.map(rule => rule.rule_id), [failure]), changes.add));
+        await database.transaction(transaction =>
+          ports.within(transaction, actorId, () => app.capture.recordFailure(item, matched.map(rule => rule.rule_id), [failure]), changes.add), { before });
       } else if (app.capture.hasOpenFailure(item)) {
-        await database.transaction(() => guard.beforeEffect(), transaction =>
-          ports.within(transaction, actorId, () => app.capture.completeFailure(item), changes.add));
+        await database.transaction(transaction =>
+          ports.within(transaction, actorId, () => app.capture.completeFailure(item), changes.add), { before });
       }
     }
   };
@@ -64,11 +64,11 @@ export function createFeedWriter(
     let gate: { commit(): void; rollback(): void } | undefined;
     let result: T;
     try {
-      result = await database.transaction(() => guard.beforeEffect(), transaction =>
+      result = await database.transaction(transaction =>
         ports.within(transaction, actorId, () => runWithJudgmentCommitGate(nextGate => {
           gate = nextGate;
           return body();
-        }), changes.add, captures));
+        }), changes.add, captures), { before: () => guard.beforeEffect() });
       await flushCaptures(guard, actorId, captures, changes);
     } catch (error) {
       gate?.rollback();

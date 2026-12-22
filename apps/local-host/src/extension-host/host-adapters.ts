@@ -2,7 +2,7 @@
  * The Host side of the services that do not cross as plain functions (their worker side is `worker-main.ts`), together with the
  * per-plugin call channel (`HostCall`, `PluginChannel`), Host refusal vouching and UI text bridge.
  *
- * The plugin's database crosses as its two write halves (`pluginDatabaseWrites`): the checks before the plugin's wait (`beforeEffect`),
+ * The plugin's database crosses as its two write halves (`pluginDatabaseWrites`): the checks and the call's own wait (`beforeEffect`),
  * then `write(body)`, which runs the whole transaction in one Host turn exactly as in process. While the body runs the Host's turn is
  * the plugin's; it is bounded only by the ExtensionHost's silence (`EXTENSION_HOST_SILENCE_MS`), never a total transaction limit
  * (decisions 72 and 99).

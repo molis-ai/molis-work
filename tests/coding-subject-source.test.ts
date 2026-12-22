@@ -52,8 +52,7 @@ test("A4-K changing next intent invalidates the source atomically; a failed writ
     // Coding keeps the next-round settings in its own library (`services.database`): the fault comes after the transaction's SQL ran.
     const database = services.database!;
     return definition.start({ ...context, services: { ...services,
-      database: { ...database, transaction: (beforeEffect, write) => database.transaction(async () => { await beforeEffect(); if (hold) { hold = false; started.resolve(); await release.promise; } },
-        tx => { const result = write(tx); if (fail) throw new Error("configuration write fault after SQL"); return result; }) },
+      database: { ...database, transaction: (write, options) => database.transaction(tx => { const result = write(tx); if (fail) throw new Error("configuration write fault after SQL"); return result; }, { before: async () => { await options?.before?.(); if (hold) { hold = false; started.resolve(); await release.promise; } } }) },
     } });
   } }) });
   const created = await f.create("s1"), pid = created.project_id;

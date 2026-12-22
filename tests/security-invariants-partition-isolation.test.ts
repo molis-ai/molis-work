@@ -1197,8 +1197,8 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
       assert.ok(db, "per-partition instance receives services.database");
       return {
         views: [],
-        actions: [bindActionHandler(writeNoteAction, async (input, caller) => {
-          await db.transaction(caller.beforeEffect, tx => {
+        actions: [bindActionHandler(writeNoteAction, async input => {
+          await db.transaction(tx => {
             tx.run("INSERT INTO notes (note_id, partition_id) VALUES (?, ?)", [input.id, context.project_id!]);
           });
           const rows = db.all("SELECT note_id FROM notes");
@@ -1370,8 +1370,8 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
       const pdb = context.services?.database;
       assert.ok(pdb, "database is bound");
       return {
-        views: [], actions: [bindActionHandler(writeItem, async (input, caller) => {
-          await pdb.transaction(caller.beforeEffect, tx => {
+        views: [], actions: [bindActionHandler(writeItem, async input => {
+          await pdb.transaction(tx => {
             tx.run("INSERT INTO pitems (item_id, owner_partition) VALUES (?, ?)", [input.id, context.project_id!]);
           });
           return pdb.all("SELECT item_id FROM pitems ORDER BY item_id").map(row => String(row.item_id));

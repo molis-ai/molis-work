@@ -147,7 +147,7 @@ async function providerFixture(t: TestContext, generate: ImageGeneration, hooks:
         finished = execution.result;
         return execution;
       } },
-      database: { ...database!, transaction: (guard, apply) => database!.transaction(guard, tx => { writes++; return apply(tx); }) },
+      database: { ...database!, transaction: (apply, options) => database!.transaction(tx => { writes++; return apply(tx); }, options) },
       ownerFiles: { ...ownerFiles!, write: save => ownerFiles!.write(writer => { hooks.beforeFile?.(binding); return save(writer); }) },
     } };
   } });

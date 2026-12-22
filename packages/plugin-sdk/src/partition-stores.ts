@@ -1,37 +1,28 @@
 import { randomBytes } from "node:crypto";
-import {
-  ActionError,
-  type ActionAvailability,
-  type ActionExecutionContext,
-} from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   PluginDatabase,
   PluginDatabaseReader,
   PluginDatabaseTransaction,
   PluginModelClient,
   PluginSqlValue,
+  PluginWriteOptions,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 /**
- * Shared read/write store bridge for a partition-backed plugin: reads run over a read-only handle that refuses writes,
- * and writes wait for `caller.beforeEffect()` inside a single database transaction.
+ * Shared read/write store bridge for a partition-backed plugin: reads run over a read-only handle that refuses writes, and each write is one
+ * database transaction, for which the platform rechecks the running call (`PluginDatabase.transaction`).
  */
-export interface PartitionStores<
-  S,
-  Caller extends Pick<ActionExecutionContext, "beforeEffect"> = Pick<ActionExecutionContext, "beforeEffect">,
-> {
+export interface PartitionStores<S> {
   read<T>(run: (store: S) => T): T;
-  write<T>(caller: Caller, run: (store: S) => T): Promise<T>;
+  write<T>(run: (store: S) => T, options?: PluginWriteOptions): Promise<T>;
 }
 
-export interface PartitionStoresOptions<
-  S,
-  Caller extends Pick<ActionExecutionContext, "beforeEffect"> = Pick<ActionExecutionContext, "beforeEffect">,
-> {
+export interface PartitionStoresOptions<S> {
   /** Diagnostic label used in internal read-only write refusal messages (never shown to users). */
   readonly label?: string;
   /** Optional post-commit hook invoked after `database.transaction(...)` settles cleanly. */
-  readonly afterWrite?: (caller: Caller, store: S) => void;
+  readonly afterWrite?: (store: S) => void;
 }
 
 /** Wrap a `PluginDatabaseReader` as a `PluginDatabaseTransaction` whose write methods throw an internal refusal. */
@@ -53,41 +44,32 @@ export function readOnlyPluginDatabase(database: PluginDatabaseReader, label = "
 }
 
 /** Build a read/write partition store facade backed by `context.services.database`. */
-export function createPartitionStores<
-  S,
-  Caller extends Pick<ActionExecutionContext, "beforeEffect"> = Pick<ActionExecutionContext, "beforeEffect">,
->(
+export function createPartitionStores<S>(
   database: PluginDatabase,
   open: (db: PluginDatabaseTransaction, readonly: boolean) => S,
-  options?: PartitionStoresOptions<S, Caller>,
-): PartitionStores<S, Caller> {
+  options?: PartitionStoresOptions<S>,
+): PartitionStores<S> {
   const readOnly = readOnlyPluginDatabase(database, options?.label);
   return {
-    read: <T>(run: (store: S) => T): T => run(open(readOnly, true)),
-    async write<T>(caller: Caller, run: (store: S) => T): Promise<T> {
+    read: run => run(open(readOnly, true)),
+    async write<T>(run: (store: S) => T, writeOptions?: PluginWriteOptions): Promise<T> {
       let opened: S | undefined;
-      const result = await database.transaction(
-        () => caller.beforeEffect(),
-        transaction => {
-          opened = open(transaction, false);
-          return run(opened);
-        },
-      );
-      if (options?.afterWrite && opened !== undefined) options.afterWrite(caller, opened);
+      const result = await database.transaction(transaction => {
+        opened = open(transaction, false);
+        return run(opened);
+      }, writeOptions);
+      if (options?.afterWrite && opened !== undefined) options.afterWrite(opened);
       return result;
     },
   };
 }
 
-/** Adapt an externally owned store helper (tests or maintenance) to the same `beforeEffect()` write boundary. */
-export function ownPartitionStores<
-  S,
-  Caller extends Pick<ActionExecutionContext, "beforeEffect"> = Pick<ActionExecutionContext, "beforeEffect">,
->(withStore: <T>(run: (store: S) => T) => T): PartitionStores<S, Caller> {
+/** The same two methods over a store the caller opened itself (a test or maintenance), with no platform call to recheck. */
+export function ownPartitionStores<S>(withStore: <T>(run: (store: S) => T) => T): PartitionStores<S> {
   return {
     read: withStore,
-    async write(caller, run) {
-      await caller.beforeEffect();
+    async write(run, options) {
+      await options?.before?.();
       return withStore(run);
     },
   };

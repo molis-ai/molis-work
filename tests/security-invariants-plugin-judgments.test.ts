@@ -97,7 +97,7 @@ function probe(short: string, options: ProbeOptions = {}) {
             case "scene-revoked": await caller.beforeEffect(); state.hook(); await outcome(() => record(subject)); break;
             case "scene-rollback":
               await caller.beforeEffect(); state.sceneOutcome = record({ ...subject, kind: "feed_item" });
-              await state.services!.database!.transaction(async () => {}, tx => { tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]); throw new Error("the plugin's own rows did not follow"); });
+              await state.services!.database!.transaction(tx => { tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]); throw new Error("the plugin's own rows did not follow"); });
               break;
             case "scene-late":
               await caller.beforeEffect();

@@ -81,7 +81,7 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
     }
     const answer = handoff.answer;
     caller.signal?.throwIfAborted();
-    const saved = await receive(caller, store => {
+    const saved = await receive(store => {
       caller.signal?.throwIfAborted();
       validateResult?.();
       if (answer.json_invalid) return keepFormHandoffDraft(store, request_id, title, original, answer.text, answer.truncated);
@@ -116,7 +116,7 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
           const kept = read(store => store.handoffDraft(id));
           if (kept) {
             if (!kept.questions.length) throw incomplete(kept);
-            return write(caller, store => reference(confirmFormHandoff(store, id)));
+            return write(store => reference(confirmFormHandoff(store, id)));
           }
           const handoff = pending.get(key) ?? { input };
           if (handoff.attempt) {
@@ -135,6 +135,6 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
         }
       } finally { lifetime.dispose(); }
     },
-    create: ({ title, request_id }, caller) => write(caller, store => { const form = createFormOnce(store, title, request_id); return { subject: { kind: "form", id: form.id }, title: form.title }; }),
+    create: ({ title, request_id }) => write(store => { const form = createFormOnce(store, title, request_id); return { subject: { kind: "form", id: form.id }, title: form.title }; }),
   });
 }

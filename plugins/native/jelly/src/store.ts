@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type OverviewEventRow, type PartitionPluginDatabaseDeclaration, type PluginDatabaseTransaction, type PluginDueClient, type PluginDueOutcome, type PluginSqlRow, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
@@ -169,7 +168,7 @@ export function validateJellyRow<K extends JellyRowKind>(kind: K, row: JellyRows
 export interface JellyStores {
   read<T>(run: (store: JellyStore) => T): T;
   /** One transaction per command: every row it changes is written together, or none is. */
-  write<T>(caller: ActionExecutionContext, run: (store: JellyStore) => T): Promise<T>;
+  write<T>(run: (store: JellyStore) => T): Promise<T>;
 }
 
 /** Roll the occurrences of every recurring series in one transaction. */
@@ -471,7 +470,7 @@ export function publicationHandlers(fixed: PluginFixedVersionsClient, stores: Je
     ...notePub.bind(fixed, {
       snapshot: id => stores.read(store => noteSnapshot(store.require("note", id))),
       preview: value => ({ media_type: "text/markdown", text: [value.title, value.day, value.body].filter(Boolean).join("\n\n") }),
-      save: (value, caller, id) => stores.write(caller, store => {
+      save: (value, _caller, id) => stores.write(store => {
         const row = store.get("note", id) ?? store.insert("note", { ...value, ...createdStamp(id), other_title: null, body_marks: [] });
         return { surface: JELLY_PLUGIN_ID, id, title: row.title };
       }),
@@ -485,7 +484,7 @@ export function publicationHandlers(fixed: PluginFixedVersionsClient, stores: Je
             ...Object.keys(value.completions).sort().map(day => `✓ ${value.exceptions[day]?.patch?.start_date ?? day} · ${value.completions[day]}`)]
           : [value.completed_at]),
       ].filter(part => part != null).join("\n") }),
-      save: (value, caller, id) => stores.write(caller, store => {
+      save: (value, _caller, id) => stores.write(store => {
         const fields = { ...createdStamp(id), category_id: JELLY_UNCATEGORIZED_ID, reminder_minutes: null };
         const row = "rule" in value
           ? store.get("series", id) ?? store.insert("series", { ...value, ...fields })

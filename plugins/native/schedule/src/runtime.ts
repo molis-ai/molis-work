@@ -67,7 +67,7 @@ export class ScheduleRuntime {
   async write<T>(authority: Pick<ScheduleAuthority, "beforeEffect">, run: (tx: PluginDatabaseTransaction, touched: (kind: TimerKind, id: string) => void, notify: (input: PluginNotificationInput) => void) => T): Promise<T> {
     const touched: [TimerKind, string][] = [];
     const notices: PluginNotificationInput[] = [];
-    const value = await this.services.database!.transaction(() => authority.beforeEffect(), tx => {
+    const value = await this.services.database!.transaction(tx => {
       const answer = run(tx, (kind, id) => { touched.push([kind, id]); }, input => {
         tx.run("INSERT OR IGNORE INTO schedule_pending_notifications (key, payload_json, created_at) VALUES (?, ?, ?)", [input.key, JSON.stringify(input), new Date(this.now()).toISOString()]);
         notices.push(input);
@@ -75,7 +75,7 @@ export class ScheduleRuntime {
       requireSynchronous(answer);
       this.#writeUpcoming(tx);
       return answer;
-    });
+    }, { before: () => authority.beforeEffect() });
     for (const [kind, id] of touched) this.#keepTime(kind, id);
     this.#keepRefresh();
     await this.#deliver(authority, notices);
@@ -328,7 +328,7 @@ export class ScheduleRuntime {
       await authority.beforeEffect();
       await this.services.notifications!.send(input);
       // The queue drops a second send of the same key, so a stop between the two costs nothing.
-      await this.services.database!.transaction(() => authority.beforeEffect(), tx => { tx.run("DELETE FROM schedule_pending_notifications WHERE key = ?", [input.key]); }).catch(() => undefined);
+      await this.services.database!.transaction(tx => { tx.run("DELETE FROM schedule_pending_notifications WHERE key = ?", [input.key]); }, { before: () => authority.beforeEffect() }).catch(() => undefined);
     }
   }
 

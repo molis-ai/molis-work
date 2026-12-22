@@ -135,7 +135,7 @@ const bindings = note.bind(fixedVersions, {
   },
   preview: ({ body }) => ({ media_type: "text/plain", text: body }),
   async save({ title, body }, caller, copyId) {
-    const saved = await database.transaction(() => caller.beforeEffect(), tx => {
+    const saved = await database.transaction(tx => {
       tx.run("INSERT INTO notes (id, title, body) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING", [copyId, title, body]);
       return tx.get("SELECT title FROM notes WHERE id = ?", [copyId])!;
     });

@@ -6,6 +6,9 @@ import { EMPTY_PAGES_BODY, extractFromPagesBody, mergeBody, pagesErrors, parseBl
 import type { StampedBody } from "./document.js";
 import { createCreationTokenStore, isActionError, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionError } from "@molis-ai/molis-work-plugin-sdk";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { outwardDocument } from "./outward.js";
+import { pagesNodeJSON } from "./schema.js";
 import { sameCarriedRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionExecutionContext, PlacementExport, PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PagesBody, PagesCommentThread, PagesFolder, PagesRecord } from "./contract.js";
@@ -47,10 +50,12 @@ const tokenDb = (db: PagesSql) => ({
   run: (sql: string, parameters?: readonly PagesSqlValue[]) => db.run(sql, parameters),
 });
 
+/** What makes a document: the template it starts from is looked up here, and `template_key` keeps it as a template itself. */
+type DocumentDraft = NewDocument & Pick<PagesRecord, "template_key">;
 type DocumentPatch = Omit<PagesUpdate, "id" | "markdown" | "body"> & Partial<Pick<PagesRecord, "body">>;
 
 export interface PagesImportDocumentsInput extends Omit<PagesImportDocuments, "documents"> {
-  readonly documents: readonly Omit<NewDocument, "folder_id">[];
+  readonly documents: readonly Omit<DocumentDraft, "folder_id">[];
   /** How a request that was already made is told, and who learns it was: the import dialog keeps `IMPORT_REPLAY`. */
   readonly replay?: PagesReplay;
 }
@@ -108,8 +113,30 @@ export class PagesStore extends PagesGenerationStore {
   list(request?: PageRequest): PagesRecord[] | Page<PagesRecord> {
     if (!request) return allItems(page => this.list(page));
     const page = readPage(this.db, request, "pages", ["-starred", "-unixepoch(updated_at)", "lower(title)", "id"], row => fromPageRow(row, this.partition));
-    const fixed = this.fixedOrdinals(page.items.map(item => item.id));
-    return { ...page, items: page.items.map(item => ({ ...item, fixed_ordinal: fixed.get(item.id) ?? 0 })) };
+    const fixed = this.fixedOrdinals(page.items.map(item => item.id)), keys = this.templateKeys();
+    return { ...page, items: page.items.map(item => ({ ...item, fixed_ordinal: fixed.get(item.id) ?? 0, ...templateKey(keys.get(item.id)) })) };
+  }
+
+  private templateKeys(): ReadonlyMap<string, string> {
+    return new Map(this.db.all("SELECT page_id, template_key FROM page_templates").map(row => [String(row.page_id), String(row.template_key)]));
+  }
+
+  /** The documents kept as templates here, the last changed first. */
+  templates(): PagesRecord[] {
+    return this.db.all("SELECT pages.id FROM page_templates JOIN pages ON pages.id = page_templates.page_id ORDER BY unixepoch(pages.updated_at) DESC, pages.id")
+      .map(row => this.get(String(row.id)));
+  }
+
+  private keepTemplate(id: string, key: string): void {
+    this.db.run("INSERT INTO page_templates (page_id, template_key) VALUES (?, ?)", [id, key]);
+  }
+
+  /**
+   * Keeps what a document says now as a template of its own, under `title`. The words and their formatting come along (`outwardDocument`):
+   * comments, block notes and addresses inside this space would mean nothing where the template is used.
+   */
+  saveTemplate(id: string, title: string): PagesRecord {
+    return this.create({ title, body: pagesNodeJSON(outwardDocument(this.get(id).body)) as unknown as PagesBody, template_key: crypto.randomUUID() });
   }
 
   listFolders(): PagesFolder[];
@@ -136,12 +163,21 @@ export class PagesStore extends PagesGenerationStore {
   get(id: string): PagesRecord {
     const row = this.db.get("SELECT * FROM pages WHERE id = ?", [id]);
     if (!row) throw pagesErrors.not_found("Document not found", { key: "pages.error.not-found" });
-    return fromPageRow(row, this.partition, this.fixedOrdinals([id]).get(id) ?? 0);
+    const kept = this.db.get("SELECT template_key FROM page_templates WHERE page_id = ?", [id]);
+    return { ...fromPageRow(row, this.partition, this.fixedOrdinals([id]).get(id) ?? 0), ...templateKey(kept && String(kept.template_key)) };
   }
 
-  create(input: NewDocument): PagesRecord {
+  /** A template by the id `pages.templates` gives it: a built-in one, or a document kept as one here. */
+  private template(id: string): Pick<PagesRecord, "title" | "body"> | undefined {
+    return pagesTemplateById(id) ?? (this.db.get("SELECT 1 FROM page_templates WHERE page_id = ?", [id]) ? this.get(id) : undefined);
+  }
+
+  /** Whether `template` finds it here; a version published into this project is read by the action first (`readPublishedTemplate`). */
+  hasTemplate(id: string): boolean { return this.template(id) !== undefined; }
+
+  create(input: DocumentDraft): PagesRecord {
     const now = new Date().toISOString();
-    const template = input.template_id ? pagesTemplateById(input.template_id) : undefined;
+    const template = input.template_id ? this.template(input.template_id) : undefined;
     if (input.template_id && !template) throw pagesErrors.invalid("Document template not found", { key: "pages.error.template-not-found" });
     const folder_id = normalizeFolderId(input.folder_id, this);
     const rawBody = input.body ?? template?.body ?? { type: "doc", content: [...(EMPTY_PAGES_BODY.content ?? [])] };
@@ -155,6 +191,7 @@ export class PagesStore extends PagesGenerationStore {
       starred: Boolean(input.starred),
       goal_id: normalizeGoalId(input.goal_id),
       fixed_ordinal: 0,
+      ...templateKey(input.template_key),
       created_at: now,
       updated_at: now,
       version: 1,
@@ -165,6 +202,7 @@ export class PagesStore extends PagesGenerationStore {
         record.folder_id, record.starred ? 1 : 0, record.goal_id,
         record.created_at, record.updated_at, record.version],
     );
+    if (input.template_key) this.keepTemplate(record.id, input.template_key);
     this.changed?.("document", record.id);
     return record;
   }
@@ -248,7 +286,7 @@ export class PagesStore extends PagesGenerationStore {
     const comments = this.db.all("SELECT body FROM page_comments WHERE page_id = ? ORDER BY created_at, thread_id", [id]).map(row => String(row.body));
     return { subject: { kind: PAGES_DOCUMENT_KIND, id }, revision: String(current.version),
       record: { title: current.title, body: current.body, starred: current.starred, created_at: current.created_at, updated_at: current.updated_at,
-        version: current.version, comments } };
+        version: current.version, comments, ...templateKey(current.template_key) } };
   }
 
   /**
@@ -260,7 +298,7 @@ export class PagesStore extends PagesGenerationStore {
     const carried = carriedDocument(record);
     if (targetId === undefined) {
       return this.importDocuments({ request_id: "copy:" + requestId, request_hash: "copy:" + sha256Json(record),
-        documents: [{ title: carried.title, body: carried.body, starred: carried.starred }] })[0]!;
+        documents: [{ title: carried.title, body: carried.body, starred: carried.starred, ...(carried.template_key ? { template_key: crypto.randomUUID() } : {}) }] })[0]!;
     }
     return this.atomically(() => {
       // An earlier attempt of the same move already put it here: only that exact record is a replay; anything written since is kept (conflict).
@@ -273,6 +311,7 @@ export class PagesStore extends PagesGenerationStore {
       const written = stampBody(null, carried.body, carried.version);
       this.db.run("INSERT INTO pages (id, title, body_json, block_stamps_json, folder_id, starred, goal_id, created_at, updated_at, version) VALUES (?, ?, ?, ?, '', ?, '', ?, ?, ?)",
         [targetId, carried.title.trim(), JSON.stringify(written.body), JSON.stringify(written.stamps), carried.starred ? 1 : 0, carried.created_at, carried.updated_at, carried.version]);
+      if (carried.template_key) this.keepTemplate(targetId, carried.template_key);
       for (const thread of carried.comments) {
         this.db.run("INSERT INTO page_comments (page_id, thread_id, body, created_at) VALUES (?, ?, ?, ?)",
           [targetId, thread.thread_id, JSON.stringify({ ...thread, page_id: targetId }), new Date().toISOString()]);
@@ -431,6 +470,8 @@ function keepPagesChange(db: PagesSql, before: PagesRecord, after: PagesRecord):
   return changeId;
 }
 
+const templateKey = (key: string | null | undefined) => key ? { template_key: key } : {};
+
 export function fromPageRow(row: SqlRow, partition: string, fixedOrdinal = 0): PagesRecord {
   return {
     id: String(row.id),
@@ -470,16 +511,17 @@ function normalizeFolderId(value: string | undefined, store: PagesStore): string
 
 /** A carried document's record, as `exportRecord` wrote it; anything else is refused before a row is written. */
 function carriedDocument(record: PlacementRecord): { title: string; body: PagesBody; starred: boolean; created_at: string; updated_at: string; version: number;
-  comments: Array<Omit<PagesCommentThread, "detached">> } {
-  const { title, body, starred, created_at, updated_at, version, comments } = record;
+  comments: Array<Omit<PagesCommentThread, "detached">>; template_key?: string } {
+  const { title, body, starred, created_at, updated_at, version, comments, template_key } = record;
   const invalid = () => pagesErrors.invalid("Invalid carried document or comment data", { key: "common.error.invalid" });
   if (typeof title !== "string" || typeof starred !== "boolean" || typeof created_at !== "string" || typeof updated_at !== "string"
-    || !Number.isSafeInteger(version) || (version as number) < 1 || !Array.isArray(comments) || comments.some(comment => typeof comment !== "string")) throw invalid();
+    || !Number.isSafeInteger(version) || (version as number) < 1 || !Array.isArray(comments) || comments.some(comment => typeof comment !== "string")
+    || (template_key !== undefined && !isUuid(template_key))) throw invalid();
   const threads = (comments as string[]).map(comment => {
     let thread: unknown;
     try { thread = JSON.parse(comment); } catch { throw invalid(); }
     if (!thread || typeof thread !== "object" || typeof (thread as { thread_id?: unknown }).thread_id !== "string") throw invalid();
     return thread as Omit<PagesCommentThread, "detached">;
   });
-  return { title, body: parsePagesBody(body), starred, created_at, updated_at, version: version as number, comments: threads };
+  return { title, body: parsePagesBody(body), starred, created_at, updated_at, version: version as number, comments: threads, ...templateKey(template_key as string | undefined) };
 }

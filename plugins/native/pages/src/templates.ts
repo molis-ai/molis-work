@@ -287,6 +287,21 @@ export function pagesTemplateById(id: string): PagesTemplate | undefined {
   return found ? localizedTemplate(found) : undefined;
 }
 
+/** Where a template comes from: Pages itself, this space's own documents, or a version the person published into this project. */
+export type PagesTemplateSource = "builtin" | "saved" | "published";
+
+/** A template to choose, as `pages.templates` lists it. `id` is what `pages.create` takes; `template_key` is what a default is remembered by. */
+export interface PagesTemplateChoice {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly source: PagesTemplateSource;
+  readonly template_key: string;
+  /** The fixed version's number: the newest one of a saved template, the one in use of a published one. 0 when there is none. */
+  readonly ordinal: number;
+  readonly is_default: boolean;
+}
+
 export function pagesTemplateSummaries(): readonly { id: string; title: string; summary: string }[] {
   return PAGES_TEMPLATES.map((item) => {
     const { id, title, summary } = localizedTemplate(item);

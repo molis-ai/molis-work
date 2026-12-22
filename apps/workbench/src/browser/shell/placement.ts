@@ -11,6 +11,7 @@ import { platformSearchRows } from "../../client-directory.js";
 import {
   addTargetInput,
   bindToTarget,
+  carry,
   domNode,
   moveOrCopy,
   namedVerb,
@@ -63,7 +64,9 @@ async function handlePlacementResult(env: PlacementCtx, detail: PlacementResultD
     const file = detail.file || {};
     card(
       readText("workbench.placement.exported-named", { name: file.name || detail.title || "" }),
-      (file.format ? file.format + " · " : "") + readText("workbench.placement.file-browser-s-downloads"),
+      [(file.format ? file.format + " · " : "") + readText("workbench.placement.file-browser-s-downloads"), detail.note]
+        .filter(Boolean)
+        .join(" · "),
       [],
       "done",
     );
@@ -147,7 +150,16 @@ function bindPlacementWindowEvents(env: PlacementCtx) {
         card(readText("workbench.placement.can-t-read-right-now"), view.reason || "", [], "error");
         return;
       }
-      if (detail.action === "use-in-project") await env.use(view);
+      // Straight to the personal space, with no place to choose: only for an object of the plugin whose page was pressed, which its frame's
+      // own port names (`plugin_id`), and only there, where nobody but the person reads. Anything else goes through the dialog.
+      const own = Boolean(detail.plugin_id) && view.plugin?.plugin_id === detail.plugin_id;
+      if (detail.action === "move" && detail.to_project_id === PERSONAL_SPACE_PROJECT_ID && own && view.can.move)
+        await carry(env, view, "move", PERSONAL_SPACE_PROJECT_ID, typeof detail.note === "string" ? detail.note : undefined);
+      else if (detail.action === "publish") {
+        const publish = env.pub(view);
+        if (publish) publish();
+        else card(readText("workbench.placement.couldn-t-do-that-right-now"), "", [], "error");
+      } else if (detail.action === "use-in-project") await env.use(view);
       else if (detail.action === "move" || detail.action === "copy") await env.move(view, detail.action);
     } catch (error) {
       card(readText("workbench.placement.couldn-t-do-that-right-now"), error, [], "error");

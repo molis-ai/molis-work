@@ -21,7 +21,7 @@ const writeFields = { title: text,
   body: { ...body, description: "Native Pages document in ProseMirror JSON. Use Pages nodes such as paragraph, heading, bullet_list, ordered_list, list_item, table, table_row, table_header and table_cell. Prefer markdown for assistant and workflow input." },
   folder_id: text, starred: { type: "boolean" }, goal_id: goalId,
   markdown: { ...markdownInput, description: `${markdownInput.description} Supports headings, lists, tables, quotes, links, HTTPS images and code blocks. Provide either this field or body.` } } as const;
-export const createInput = object({ ...writeFields, template_id: text, request_id: { type: "string", minLength: 1 } }, []);
+export const createInput = object({ ...writeFields, template_id: { ...text, description: "The id of a template from pages.templates: built in, saved here, or published to this project." }, request_id: { type: "string", minLength: 1 } }, []);
 export type PagesCreate = InferActionInput<typeof createInput>;
 export type NewDocument = Omit<PagesCreate, "request_id" | "markdown" | "body"> & Partial<Pick<PagesRecord, "body">>;
 export const updateInput = object({ id, ...writeFields,

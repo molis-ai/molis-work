@@ -440,13 +440,7 @@ export async function useInProject(env: PlacementCtx, view?: PlacementDescriptio
 export async function moveOrCopy(env: PlacementCtx, view: PlacementDescription, mode: "move" | "copy") {
   const {
     t: readText,
-    host,
-    here,
-    api,
     spaces: loadSpaces,
-    dirty: invalidate,
-    draw: repaint,
-    open: openObject,
     card,
   } = env;
   let all;
@@ -504,51 +498,57 @@ export async function moveOrCopy(env: PlacementCtx, view: PlacementDescription, 
       : readText("workbench.placement.creates-new-separate-item-changing-one-later-won"),
     body,
     mode === "move" ? readText("workbench.placement.move-2") : readText("common.control.copy"),
-    async (data) => {
-      const to = String(data.get("to") || "");
-      if (mode === "move") {
-        const flushing = { mode, object: view.object, settle: [] };
-        window.dispatchEvent(new CustomEvent("molis:placement-flush", { detail: flushing }));
-        await Promise.all(flushing.settle);
-      }
-      const result = await api<PlacementMoveResponse>(
-        mode,
-        mode === "move"
-          ? { object: view.object, to_project_id: to }
-          : { object: view.object, to_project_id: to, request_id: crypto.randomUUID() },
-      ).catch((error) => dropGoneSpace(env, "to", error));
-      invalidate();
-      const where = result.location ? result.location.title : "";
-      window.dispatchEvent(
-        new CustomEvent("molis:placement-changed", { detail: { mode, from: view.object, to: result.object } }),
-      );
-      const went = placeOfObject(result.open ?? result.location ?? result.object, here());
-      if (went) requestTransfer({ to: went });
-      if (mode === "move" && view.open && host.closeItem && result.object.project_id !== here())
-        host.closeItem(view.open.surface, view.open.id);
-      card(
-        mode === "move"
-          ? readText("workbench.placement.moved-place", { place: where })
-          : readText("workbench.placement.copied-place", { place: where }),
-        namedVerb(readText, "", view.title).trim() +
-          " · " +
-          (mode === "move"
-            ? readText("workbench.placement.s-no-longer-listed-old-location-all-links")
-            : readText("workbench.placement.copied-place-2", { place: view.location ? view.location.title : "" })),
-        result.open
-          ? [
-              {
-                label: readText("workbench.placement.open-new-location"),
-                primary: true,
-                run: () => openObject(result.open!, view.title),
-              },
-            ]
-          : [],
-        "done",
-      );
-      repaint();
-    },
+    (data) => carry(env, view, mode, String(data.get("to") || "")),
   );
+}
+
+/** Moves or copies the object to a place already chosen, and says where it is now. `note` is what the asking plugin says instead of the usual line. */
+export async function carry(env: PlacementCtx, view: PlacementDescription, mode: "move" | "copy", to: string, note?: string) {
+  const { t: readText, host, here, api, dirty: invalidate, draw: repaint, open: openObject, card } = env;
+  if (mode === "move") {
+    const flushing = { mode, object: view.object, settle: [] };
+    window.dispatchEvent(new CustomEvent("molis:placement-flush", { detail: flushing }));
+    await Promise.all(flushing.settle);
+  }
+  const result = await api<PlacementMoveResponse>(
+    mode,
+    mode === "move"
+      ? { object: view.object, to_project_id: to }
+      : { object: view.object, to_project_id: to, request_id: crypto.randomUUID() },
+  ).catch((error) => dropGoneSpace(env, "to", error));
+  invalidate();
+  const where = result.location ? result.location.title : "";
+  window.dispatchEvent(
+    new CustomEvent("molis:placement-changed", { detail: { mode, from: view.object, to: result.object } }),
+  );
+  const went = placeOfObject(result.open ?? result.location ?? result.object, here());
+  if (went) requestTransfer({ to: went });
+  if (mode === "move" && view.open && host.closeItem && result.object.project_id !== here())
+    host.closeItem(view.open.surface, view.open.id);
+  card(
+    note
+      ? readText("workbench.placement.saved-place", { place: where })
+      : mode === "move"
+        ? readText("workbench.placement.moved-place", { place: where })
+        : readText("workbench.placement.copied-place", { place: where }),
+    namedVerb(readText, "", view.title).trim() +
+      " · " +
+      (note ||
+        (mode === "move"
+          ? readText("workbench.placement.s-no-longer-listed-old-location-all-links")
+          : readText("workbench.placement.copied-place-2", { place: view.location ? view.location.title : "" }))),
+    result.open
+      ? [
+          {
+            label: readText("workbench.placement.open-new-location"),
+            primary: true,
+            run: () => openObject(result.open!, view.title),
+          },
+        ]
+      : [],
+    "done",
+  );
+  repaint();
 }
 
 // The target opens where its owner shows what is attached to it (the list part's open_view), in its own project.

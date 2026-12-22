@@ -1,0 +1,176 @@
+import { objectLink, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { escapeHtml, icon, renderBadge, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { TEMPLATE_CARDS } from "../template-cards.js";
+import type { PagesTemplateChoice } from "../templates.js";
+import { readAllPages, required } from "./dom.js";
+import type { DocumentAnswer } from "./dom.js";
+import { createPage, openDocument, persist, placed } from "./document.js";
+import { pageTail } from "./page.js";
+import type { PagesPage } from "./page.js";
+
+const uiText = globalThis.t;
+
+export function renderTemplateDialogs(): string {
+  return `<dialog class="mw-dialog mw-dialog--form pages-template-dialog" data-pages-template-dialog aria-labelledby="pages-template-title">
+      <form class="mw-form" method="dialog">
+        <header class="mw-form__header"><h2 id="pages-template-title">${uiText("pages.action.from-template")}</h2></header>
+        <div class="mw-form__body pages-template-list">
+          <p data-pages-template-status role="status"></p>
+          <div class="pages-template-groups" data-pages-template-list></div>
+        </div>
+        <div class="mw-form__footer">
+          <button class="mw-btn mw-btn--ghost" value="cancel">${uiText("pages.action.cancel")}</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog class="mw-dialog mw-dialog--form pages-template-save" data-pages-template-save aria-labelledby="pages-template-save-title">
+      <form class="mw-form" data-template-form>
+        <header class="mw-form__header"><div><h2 id="pages-template-save-title">${uiText("pages.template.save")}</h2><p>${uiText("pages.template.save-lead")}</p></div></header>
+        <div class="mw-form__body">
+          <label class="pages-template-name">${uiText("pages.template.name")} <input class="mw-input" data-template-name autocomplete="off" required></label>
+          <div class="mw-field__error" data-template-error role="alert" hidden></div>
+        </div>
+        <footer class="mw-form__footer">
+          <button class="mw-btn mw-btn--ghost" type="button" data-template-cancel>${uiText("pages.action.cancel")}</button>
+          <button class="mw-btn mw-btn--primary" type="submit" data-template-store>${uiText("pages.template.save")}</button>
+        </footer>
+      </form>
+    </dialog>`;
+}
+
+const personal = (page: PagesPage) => page.host.projectId() === PERSONAL_SPACE_PROJECT_ID;
+
+/** Every template that can be used here. The menus and the 「新建文档」 button go by what was read last. */
+export async function loadTemplates(page: PagesPage): Promise<readonly PagesTemplateChoice[]> {
+  page.templates = await readAllPages<PagesTemplateChoice>("/templates", path => page.api<Page<PagesTemplateChoice>>("GET", path));
+  const blank = page.el("[data-pages-new-blank]");
+  if (blank) blank.hidden = !page.templates.some(template => template.is_default);
+  return page.templates;
+}
+
+/** 「新建文档」: from the person's default template where this space has it, else a blank page. */
+export async function newDocument(page: PagesPage, folderId?: string): Promise<void> {
+  const chosen = (await loadTemplates(page)).find(template => template.is_default);
+  await createPage(page, { ...(chosen ? { template_id: chosen.id } : {}), folder_id: folderId });
+}
+
+// ── Choosing a template ──
+
+const lineOf = (template: PagesTemplateChoice) =>
+  [template.ordinal ? uiText.text("pages.version.number", { version: template.ordinal }) : "", template.summary].filter(Boolean).join(" · ");
+
+function templateRow(template: PagesTemplateChoice, mine: boolean): string {
+  const id = escapeHtml(template.id), glyph = template.source === "builtin" ? TEMPLATE_CARDS[template.id as keyof typeof TEMPLATE_CARDS].icon : "note";
+  const tool = (name: string, label: string, sign: Parameters<typeof icon>[0], more: Record<string, string> = {}) =>
+    renderButton({ label, icon: sign, iconOnly: true, variant: "ghost", size: "sm", attrs: { [`data-template-${name}`]: template.id, "data-craft-tip": "", ...more } });
+  return `<div class="pages-template-row"${template.is_default ? " data-default" : ""}>
+      <button class="mw-btn mw-btn--ghost pages-template-item" type="button" data-pages-template="${id}">
+        <span class="pages-template-mark">${icon(glyph)}</span>
+        <span><strong>${escapeHtml(template.title)}</strong><em>${escapeHtml(lineOf(template))}</em></span>
+        ${template.is_default ? renderBadge({ label: uiText.text("pages.template.default") }) : ""}
+      </button>
+      <span class="pages-template-tools">
+        ${tool("default", uiText.text(template.is_default ? "pages.template.unset-default" : "pages.template.set-default"), "pin", { "aria-pressed": String(template.is_default) })}
+        ${mine ? tool("edit", uiText.text("pages.template.edit"), "edit") + tool("publish", uiText.text("pages.template.publish"), "upload") : ""}
+      </span>
+    </div>`;
+}
+
+function drawTemplates(page: PagesPage): void {
+  const home = personal(page), of = (source: PagesTemplateChoice["source"]) => page.templates.filter(template => template.source === source);
+  const group = (title: string, rows: readonly PagesTemplateChoice[], none = "") => !rows.length && !none ? ""
+    : `<section class="pages-template-group"><h3>${title}</h3>${rows.map(row => templateRow(row, home && row.source === "saved")).join("") || `<p>${none}</p>`}</section>`;
+  required(page.bench, "[data-pages-template-list]").innerHTML = home
+    ? group(uiText("pages.template.personal"), of("saved"), uiText("pages.template.none-personal")) + group(uiText("pages.template.builtin"), of("builtin"))
+    : group(uiText("pages.template.published"), of("published"), uiText("pages.template.none-published")) + group(uiText("pages.template.here"), of("saved"))
+      + `<p class="pages-template-manage"><a href="${escapeHtml(objectLink(PERSONAL_SPACE_PROJECT_ID, { surface: page.host.pluginId }))}">${uiText("pages.template.manage")}</a></p>`
+      + group(uiText("pages.template.builtin"), of("builtin"));
+}
+
+export async function openTemplates(page: PagesPage): Promise<void> {
+  const dialog = page.templateDialog;
+  if (!dialog || dialog.open) return;
+  const status = required(dialog, "[data-pages-template-status]"), list = required(dialog, "[data-pages-template-list]");
+  const say = (text: string) => { status.textContent = text; status.hidden = !text; };
+  if (page.templates.length) drawTemplates(page); else list.replaceChildren();
+  say(page.templates.length ? "" : uiText.text("pages.template.loading"));
+  dialog.showModal();
+  try {
+    await loadTemplates(page);
+    if (!dialog.open) return;
+    drawTemplates(page);
+    say("");
+  } catch (error) {
+    if (!dialog.open) return;
+    status.hidden = false;
+    molisWorkRequest.show(status, error, uiText.text("pages.error.request"));
+  }
+}
+
+/** The buttons beside a template: true when the click was one of them. */
+export async function templateClick(page: PagesPage, hit: (selector: string) => HTMLElement | null): Promise<boolean> {
+  const chosen = hit("[data-template-default]");
+  if (chosen) {
+    const template = page.templates.find(item => item.id === chosen.dataset.templateDefault);
+    if (!template) return true;
+    await page.api("POST", "/templates/default", { template_key: template.is_default ? null : template.template_key });
+    await loadTemplates(page);
+    drawTemplates(page);
+    [...page.els("[data-template-default]")].find(button => button.dataset.templateDefault === template.id)?.focus();
+    return true;
+  }
+  const edit = hit("[data-template-edit]");
+  if (edit) {
+    page.templateDialog?.close();
+    const { document } = await page.api<DocumentAnswer>("GET", pageTail(edit.dataset.templateEdit!));
+    await openDocument(page, document);
+    return true;
+  }
+  const publish = hit("[data-template-publish]");
+  if (publish) {
+    // The workbench's own window takes over: which projects, and that it is sent, is the person's to say there.
+    page.templateDialog?.close();
+    window.dispatchEvent(new CustomEvent("molis:placement-request", { detail: { action: "publish", object: { kind: "pages_document", id: publish.dataset.templatePublish } } }));
+    return true;
+  }
+  return false;
+}
+
+// ── Keeping a document as one ──
+
+/** 「存为个人模板」: a copy of what the document says now, which in a project goes on to the personal space. */
+export function openSaveTemplate(page: PagesPage): void {
+  const sel = page.sel, dialog = page.el<HTMLDialogElement>("[data-pages-template-save]");
+  if (!sel || !dialog || dialog.open) return;
+  const form = required<HTMLFormElement>(dialog, "[data-template-form]"), name = required<HTMLInputElement>(dialog, "[data-template-name]");
+  const store = required<HTMLButtonElement>(dialog, "[data-template-store]"), cancel = required<HTMLButtonElement>(dialog, "[data-template-cancel]"), error = required(dialog, "[data-template-error]");
+  let busy = false;
+  const settle = (on: boolean) => { busy = on; name.disabled = cancel.disabled = on; store.disabled = on || !name.value.trim(); };
+  name.value = page.titleInput.value.trim() || uiText.text("pages.doc.untitled");
+  error.hidden = true;
+  settle(false);
+  name.oninput = () => settle(false);
+  cancel.onclick = () => dialog.close();
+  dialog.oncancel = event => { if (busy) event.preventDefault(); };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const title = name.value.trim();
+    if (busy || !title) return;
+    settle(true); error.hidden = true;
+    try {
+      if (page.sel?.id === sel.id && (page.saveTimer || page.dirty)) await persist(page);
+      const { document } = await page.api<DocumentAnswer>("POST", pageTail(sel.id, "/template"), { title });
+      dialog.close();
+      const object = { kind: "pages_document", id: document.id };
+      if (personal(page)) placed({ verb: "saved", title, object, note: uiText.text("pages.template.saved-note") });
+      // Its own copy was made here; the workbench carries it to the personal space, which a project's page cannot write to.
+      else window.dispatchEvent(new CustomEvent("molis:placement-request", { detail: { action: "move", object, to_project_id: PERSONAL_SPACE_PROJECT_ID, note: uiText.text("pages.template.saved-note") } }));
+    } catch (failure) {
+      error.hidden = false;
+      molisWorkRequest.show(error, failure, uiText.text("pages.error.save"));
+    } finally { settle(false); }
+  };
+  dialog.showModal();
+  name.select();
+}

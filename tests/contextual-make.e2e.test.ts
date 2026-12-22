@@ -110,6 +110,7 @@ test("selected words open what will be made, with what it needs; made on one pre
     window.fetch = async (input, init) => {
       if (!String(input?.url ?? input).includes("/api/contextual/draft") || !JSON.parse(init.body).complete) return send(input, init);
       const out = await (await send(input, init)).json();
+      if (window.__down) return new Response(JSON.stringify({ ...out, fallback: { reason: "failed", message: "" } }), { status: 200, headers: { "content-type": "application/json" } });
       delete out.fallback;
       if (out.items?.length === 1) out.items.push(structuredClone(out.items[0]));
       for (const draft of out.items ?? [out]) { delete draft.fallback; draft.basis = "model"; draft.input.due_date = "下周五"; Object.assign(draft.form.find(item => item.field === "due_date"), { value: "下周五", state: "missing" }); }
@@ -138,6 +139,14 @@ test("selected words open what will be made, with what it needs; made on one pre
   await waitFor(`${PANEL}.querySelectorAll('.mw-make__item').length === 2`);
   await act("one");
   await waitFor(`!${PANEL}.querySelector('.mw-make__item') && ${due}?.value === '2026-12-25'`);
+  // So is one the model could not read at first, asked again after an edit.
+  await evaluate("window.__down = true");
+  await act("split");
+  await waitFor(`${PANEL}.querySelector('[data-make=again]')`);
+  await evaluate(`(() => { const field = ${due}; field.value = "2026-12-26"; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await evaluate("window.__down = false");
+  await act("again");
+  await waitFor(`${PANEL}.querySelectorAll('.mw-make__item').length === 2`);
 
   // Added to a document found by name, at its end, with where it came from.
   await open("zh", false);

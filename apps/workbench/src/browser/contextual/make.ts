@@ -151,6 +151,8 @@ function open(request: MakeRequest): void {
   /** Asks the model once more; everything on the page stays. */
   function again() {
     if (!rows.length) { void draft(); return; }
+    // What was written in the one row goes along, so an answer that splits it is welcome; several keep what was changed in them.
+    if (rows.length === 1) { wrote = also(wrote, wroteIn(rows[0]!)); mine = false; }
     const turn = begin();
     draw();
     void hear(turn, api.draft(ask({ complete: true }, newRequestId()), turn.signal));
@@ -204,6 +206,8 @@ function open(request: MakeRequest): void {
       if (!left.length) { close("focus"); return; }
       // The ones that were refused stay, with their words and why; the made ones are not asked for again.
       rows = left;
+      // Reading the words again would list the made ones once more.
+      if (ready.length) fallback = undefined;
       if (signal.aborted) unmade(left, left[0]!.error!); else draw();
     } catch (error) {
       saving = false;

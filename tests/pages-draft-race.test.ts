@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { editedBlocks } from "../plugins/native/pages/src/editor-block-ids.js";
+import { mountPagesLanding } from "../plugins/native/pages/src/landing-editor.js";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
 import { mountPagesClient, pagesHost } from "./fixtures/pages-host.js";
 import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
@@ -769,6 +770,231 @@ test("Pages 卸载时断开 ResizeObserver 并停止捕获 document scroll 回�
     restoreText();
     globalThis.fetch = previousFetch;
     Object.assign(globalThis, { document: previousDocument, window: previousWindow, ResizeObserver: previousResizeObserver });
+  }
+});
+
+test("unmounting Pages unbinds window/document listeners in events, document, and landing-editor and cancels pending saveTimer", async () => {
+  const docA = { id: "doc-a", title: "Doc A", body: { type: "doc", content: [] }, version: 1, folder_id: "", starred: false, updated_at: "2026-12-20T00:00:00.000Z" };
+  const workbench = element();
+  const titleInput = element();
+  const workspace = element();
+  workspace.hidden = true;
+  const parts = new Map<string, FakeNode>([
+    ["[data-pages-rows]", element()],
+    ["[data-pages-folders]", element()],
+    ["[data-pages-templates]", element()],
+    ["[data-pages-empty]", element()],
+    ["[data-pages-list-note]", element()],
+    ["[data-pages-selection]", element()],
+    ["[data-pages-selection-count]", element()],
+    ["[data-pages-stage-workspace]", workspace],
+    ["[data-pages-editor-title]", element()],
+    ["[data-pages-save-status]", element()],
+    ["[data-pages-title]", titleInput],
+    ["[data-pages-editor]", element()],
+    ["[data-pages-note]", element()],
+    ["[data-pages-confirm]", element()],
+    ["[data-pages-name]", element()],
+    ["[data-pages-template-dialog]", element()],
+    ["[data-pages-more-menu]", element()],
+    ["[data-pages-more]", element()],
+    ["[data-pages-create-menu]", element()],
+    ["[data-pages-create-more]", element()],
+    ["[data-pages-move-menu]", element()],
+  ]);
+  workbench.querySelector = ((selector: string) => {
+    const found = parts.get(selector);
+    if (found) return found;
+    const created = element();
+    parts.set(selector, created);
+    return created;
+  }) as unknown as FakeNode["querySelector"];
+  workbench.querySelectorAll = (() => []) as FakeNode["querySelectorAll"];
+  Object.assign(workbench, { dispatchEvent: () => true });
+
+  const docEvents = new EventTarget();
+  const winEvents = new EventTarget();
+  const docListenerSignals: Array<{ type: string; signal?: AbortSignal }> = [];
+  const winListenerSignals: Array<{ type: string; signal?: AbortSignal }> = [];
+  const documentStub = {
+    querySelector: (selector: string) => selector === "[data-pages=workbench]" ? workbench : null,
+    createElement: () => element(),
+    addEventListener(type: string, fn: EventListenerOrEventListenerObject, opts?: AddEventListenerOptions | boolean) {
+      docListenerSignals.push({ type, signal: typeof opts === "object" ? opts?.signal : undefined });
+      docEvents.addEventListener(type, fn, opts);
+    },
+    dispatchEvent: (event: Event) => docEvents.dispatchEvent(event),
+    activeElement: null,
+    body: { dataset: { routePrefix: "" }, append() {} },
+  };
+  const windowStub = {
+    innerHeight: 900,
+    addEventListener(type: string, fn: EventListenerOrEventListenerObject, opts?: AddEventListenerOptions | boolean) {
+      winListenerSignals.push({ type, signal: typeof opts === "object" ? opts?.signal : undefined });
+      winEvents.addEventListener(type, fn, opts);
+    },
+    dispatchEvent: (event: Event) => winEvents.dispatchEvent(event),
+    editor: null as unknown,
+  };
+  const controller = new AbortController();
+  const owned: Array<() => void> = [];
+  const dispose = () => {
+    controller.abort();
+    for (const cleanup of owned.splice(0)) cleanup();
+  };
+
+  let runCommandCalls = 0;
+  let landingSignal: AbortSignal | undefined;
+  let postSaveCalls = 0;
+  let clearedTimers = 0;
+  const scheduled = new Map<number, () => void>();
+  let nextTimerId = 100;
+
+  const previousFetch = globalThis.fetch;
+  const previousDocument = globalThis.document;
+  const previousWindow = globalThis.window;
+  const previousSetTimeout = globalThis.setTimeout;
+  const previousClearTimeout = globalThis.clearTimeout;
+  const previousResizeObserver = globalThis.ResizeObserver;
+
+  windowStub.editor = {
+    bindComments: () => async () => {},
+    mountPagesLanding: (port: Parameters<typeof mountPagesLanding>[0]) => {
+      landingSignal = port.signal;
+      return mountPagesLanding(port);
+    },
+    emptyDoc: () => ({ type: "doc", content: [] }),
+    canShow: () => true,
+    mount: () => ({
+      id: "editor",
+      view: {
+        dom: element(),
+        hasFocus: () => false,
+        setProps() {},
+        coordsAtPos: () => ({ left: 0, top: 0, bottom: 16 }),
+        state: { doc: { content: { size: 0 }, eq: () => true, textBetween: () => "", forEach: () => {} }, selection: { empty: true, from: 0, to: 0 } },
+      },
+      runCommand: async () => { runCommandCalls += 1; },
+    }),
+    endPagesTransients() {},
+    setDoc() {},
+    getDoc: () => docA.body,
+    editedBlocks: () => null,
+  };
+
+  Object.assign(globalThis, {
+    document: documentStub,
+    window: windowStub,
+    ResizeObserver: class { observe() {} disconnect() {} },
+    setTimeout: ((fn: () => void) => {
+      const id = ++nextTimerId;
+      scheduled.set(id, fn);
+      return id as unknown as ReturnType<typeof setTimeout>;
+    }) as typeof setTimeout,
+    clearTimeout: ((id: ReturnType<typeof setTimeout>) => {
+      const num = Number(id);
+      if (scheduled.delete(num)) clearedTimers += 1;
+    }) as typeof clearTimeout,
+  });
+
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const parsed = new URL(url, "http://pages.test");
+    if (init?.method === "POST" && parsed.pathname.endsWith("/pages/doc-a")) {
+      postSaveCalls += 1;
+      return json({ document: { ...docA, title: titleInput.value, version: 2 } });
+    }
+    if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages") {
+      return json({ items: [docA], next_cursor: null });
+    }
+    if (parsed.pathname.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
+    if (parsed.pathname === "/api/board") return json({ goals: [] });
+    return json({ document: docA });
+  }) as typeof fetch;
+
+  const restoreText = installPageClientText("zh", chinesePagePacks("pages"));
+  try {
+    const host = pagesHost(fakeLifetime(), {
+      root: workbench,
+      mountPluginClient: () => ({
+        signal: controller.signal,
+        own(cleanup: () => void) { owned.push(cleanup); return cleanup; },
+      }),
+    });
+    mountPagesClient(host);
+    await flush();
+
+    // Verify all global listeners registered by events.ts, document.ts, and landing-editor.ts carry the lifetime signal.
+    assert.equal(landingSignal, controller.signal, "bindLanding passes page.lifetime.signal into mountPagesLanding");
+    const chosenListeners = winListenerSignals.filter(entry => entry.type === "molis:assistant-context-action-chosen");
+    assert.equal(chosenListeners.length, 2, "both bindLanding and landing-editor register assistant-context-action-chosen");
+    for (const entry of chosenListeners) assert.equal(entry.signal, controller.signal);
+    const flushListeners = winListenerSignals.filter(entry => entry.type === "molis:placement-flush");
+    assert.equal(flushListeners.length, 1);
+    assert.equal(flushListeners[0]?.signal, controller.signal);
+    const keydownListeners = docListenerSignals.filter(entry => entry.type === "keydown");
+    assert.ok(keydownListeners.length >= 2, "menus and landing-editor register document keydown listeners");
+    for (const entry of keydownListeners) assert.equal(entry.signal, controller.signal);
+
+    // Open doc-a and dirty its title so a 400ms saveTimer is pending.
+    await workbench.listeners.click(click("button[data-page-id]", { pageId: "doc-a" }));
+    await flush();
+    titleInput.value = "Edited before unmount";
+    await titleInput.listeners.input({});
+    assert.equal(scheduled.size, 1, "typing arms debounced saveTimer");
+
+    // While mounted, placement-flush sees the dirty open document.
+    const settleWhileMounted: unknown[] = [];
+    winEvents.dispatchEvent(new CustomEvent("molis:placement-flush", {
+      detail: { mode: "move", object: { kind: "pages_document", id: "doc-a" }, settle: settleWhileMounted },
+    }));
+    assert.equal(settleWhileMounted.length, 1);
+    await Promise.all(settleWhileMounted);
+    await flush();
+    assert.equal(postSaveCalls, 1);
+
+    // Dirty again so a fresh saveTimer is pending at unmount time.
+    titleInput.value = "Edited right before unmount";
+    await titleInput.listeners.input({});
+    assert.equal(scheduled.size, 1);
+
+    // Unmount: clears saveTimer and removes all window/document listeners.
+    dispose();
+    assert.equal(scheduled.size, 0, "abort handler clears pending saveTimer");
+    assert.ok(clearedTimers >= 1);
+
+    // Post-unmount events must be no-ops (no orphan saves or editor commands).
+    const settleAfterUnmount: unknown[] = [];
+    winEvents.dispatchEvent(new CustomEvent("molis:placement-flush", {
+      detail: { mode: "move", object: { kind: "pages_document", id: "doc-a" }, settle: settleAfterUnmount },
+    }));
+    assert.equal(settleAfterUnmount.length, 0, "placement-flush listener detached on unmount");
+
+    const actionEvent = new CustomEvent("molis:assistant-context-action-chosen", {
+      cancelable: true,
+      detail: {
+        plugin_id: host.pluginId,
+        scope: "object",
+        object: { kind: "pages_document", id: "doc-a" },
+        apply: "replace",
+        title: "Polish",
+        prepare: async () => ({ input: { id: "doc-a", command: "polish" } }),
+      },
+    });
+    winEvents.dispatchEvent(actionEvent);
+    await flush();
+    assert.equal(actionEvent.defaultPrevented, false, "assistant-context-action-chosen detached on unmount");
+    assert.equal(runCommandCalls, 0);
+    assert.equal(postSaveCalls, 1, "no orphan save POST fires after unmount");
+  } finally {
+    restoreText();
+    globalThis.fetch = previousFetch;
+    Object.assign(globalThis, {
+      document: previousDocument,
+      window: previousWindow,
+      setTimeout: previousSetTimeout,
+      clearTimeout: previousClearTimeout,
+      ResizeObserver: previousResizeObserver,
+    });
   }
 });
 

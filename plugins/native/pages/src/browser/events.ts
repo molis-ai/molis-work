@@ -59,7 +59,8 @@ export async function deletePicked(page: PagesPage) {
  */
 export function bindLanding(page: PagesPage) {
   const { Editor, bench, readText, host } = page;
-  page.landing = Editor.mountPagesLanding({ bench, translate: readText, view: () => (page.editor ? page.editor.view : null),
+  const opts = page.lifetime?.signal ? { signal: page.lifetime.signal } : undefined;
+  page.landing = Editor.mountPagesLanding({ bench, translate: readText, signal: page.lifetime?.signal, view: () => (page.editor ? page.editor.view : null),
     // Only the saved text has a landing: its positions belong to the version it is reported with.
     open: () => (page.sel && !page.unshowable && !page.saveTimer && !page.dirty ? { id: page.sel.id, version: page.sel.version, title: page.titleInput.value || page.sel.title } : null),
     refresh: id => readDocuments(page, [id]) });
@@ -85,7 +86,7 @@ export function bindLanding(page: PagesPage) {
         if (input.id !== documentId || typeof input.command !== "string") throw new Error(uiText.text("pages.landing.cannot-prepare"));
         return { command: input.command, style: typeof input.style === "string" ? input.style : undefined, text: typeof input.text === "string" ? input.text : undefined };
       } });
-  });
+  }, opts);
 }
 
 type Hit = <T extends HTMLElement = HTMLElement>(selector: string) => T | null;

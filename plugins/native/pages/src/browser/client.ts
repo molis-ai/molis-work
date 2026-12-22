@@ -19,7 +19,12 @@ export function pagesClient(host: PagesHost, Editor: PagesEditorApi) {
   const page = createPage(host, Editor);
   if (host.realtime) page.els("[data-pages-team-control]").forEach(element => { element.hidden = false; });
   page.lifetime = host.mountPluginClient?.(page.bench);
-  page.lifetime?.signal?.addEventListener("abort", () => { page.closeRoom?.(); unwatchSave(page); }, { once: true });
+  page.lifetime?.signal?.addEventListener("abort", () => {
+    clearTimeout(page.saveTimer);
+    page.saveTimer = 0;
+    page.closeRoom?.();
+    unwatchSave(page);
+  }, { once: true });
   bindContext(page);
   bindLanding(page);
   bindDocument(page);

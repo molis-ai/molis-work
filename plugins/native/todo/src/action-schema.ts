@@ -1,5 +1,6 @@
 import type { DeepReadonly, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 import { OFFSET_TIMESTAMP_FORMAT, arraySchema as array, defineErrorCodes, finishMappedPage, isIsoTimestamp, nullableSchema as nullable, objectSchema as object, pageOutputSchema, parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -76,7 +77,13 @@ export const choices = <const V extends string>(entries: readonly (readonly [V, 
 export const status = choices([["open", "Open"], ["doing", "In progress"], ["waiting", "Waiting"], ["done", "Done"], ["cancelled", "Cancelled"]], "Status");
 export const subject = object({ kind: { ...id, maxLength: 80 }, id });
 export const open = object({ surface: { ...text, pattern: "^[a-z0-9_-]{1,40}$" }, id });
-export const waiting = object({ who: text, what: text, follow_up_on: nullable(date) });
+const contact = object({ channel: { const: "email" }, address: { ...text, minLength: 1 } });
+export const waiting = object({ who: text, what: text, contact: nullable(contact), since: date, follow_up_on: nullable(date), nudged_at: nullable(text) });
+export const repeat = object({ rule: recurrenceRuleSchema, start: date, on: date, remind: nullable(object({ days: { type: "integer" }, time })) });
+/** What a caller may say about a wait. What it leaves out stays as it was while the name does; when they were nudged is Todo's own record. */
+const waitingInput = object({ who: { ...text, description: "The person’s name as the source or the person gives it." }, what: text, follow_up_on: nullable(date),
+  contact: { ...nullable(contact), description: "Their email address, only when the source states it. Never guess one." },
+  since: { ...date, description: "The day they were asked. Omit it when they are asked today." } }, ["who", "what", "follow_up_on"]);
 export const provenance = { plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA } as const;
 export const linkKind = choices([["goal", "Goal"], ["material", "Material"], ["todo", "Another to-do"], ["outcome", "Outcome"], ["work", "Assistant work"]], "Link kind");
 export const relation = choices([["blocked_by", "Blocked by"], ["blocks", "Blocks"], ["split_from", "Split from"], ["merged", "Merged from"], ["related", "Related"]], "Relation");
@@ -92,7 +99,8 @@ const fieldInput = {
   planned_date: { ...nullable({ ...date, format: "date" }), title: "Planned date (YYYY-MM-DD)" },
   remind_at: { ...nullable({ ...instant, format: "date-time" }), title: "Reminder time (with offset)", description: `${OFFSET_TIMESTAMP_FORMAT}. Use the offset in this turn’s time zone at the target date and time.` },
   important: { type: "boolean", title: "Important (user only)", description: "Only the person may set this field. Omit it when acting as an agent." },
-  waiting: { ...nullable(waiting), title: "Waiting on (who, what, follow-up date)" },
+  waiting: { ...nullable(waitingInput), title: "Waiting on (who, what, follow-up date)" },
+  repeat: { ...nullable(recurrenceRuleSchema), title: "Repeats", description: "Completing it then makes the next one. Without a due or planned date it is due on the first date the rule falls on. Set to null to stop repeating." },
 } as const;
 const sourceInput = object({ ...provenance, title: text, excerpt: text, reason: text,
   subject: nullable(subject), open: nullable(open) }, ["plugin_id", "label_ref", "title"]);
@@ -110,7 +118,7 @@ export const createInput = object({ ...fieldInput, status: { ...status, title: "
 export type TodoCreateInput = DeepReadonly<InferActionInput<typeof createInput>>;
 /** `read_*` is what the caller read before editing: title and notes written from an older reading merge with what changed since (roadmap item 75). */
 export const updateInput = object({ id, read_revision: revision, read_title: text, read_notes: text, ...fieldInput }, ["id"]);
-export type TodoFields = Omit<InferActionInput<typeof updateInput>, "id" | "read_revision" | "read_title" | "read_notes">;
+export type TodoFields = DeepReadonly<Omit<InferActionInput<typeof updateInput>, "id" | "read_revision" | "read_title" | "read_notes">>;
 export const revertInput = { ...object({ change_id: id, batch_id: id }, []), oneOf: [{ required: ["change_id"] }, { required: ["batch_id"] }] } as const;
 export type TodoRevertInput = InferActionInput<typeof revertInput>;
 export const linkChangeInput = { ...object({ id, add: linkInput, remove_link_id: id }, ["id"]), oneOf: [{ required: ["add"] }, { required: ["remove_link_id"] }] } as const;

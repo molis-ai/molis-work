@@ -1,10 +1,11 @@
 import type { PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncBusinessDatabase, PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
-import { definePluginSyncErrors, isIsoTimestamp, isRecord, mergeOwnFields, mergeRowExtras, setOwnProperty, splitFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+import { assertJsonMatches, definePluginSyncErrors, isIsoTimestamp, isRecord, mergeOwnFields, mergeRowExtras, setOwnProperty, splitFields, recurrenceProblem, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { storedTextRefOf } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isTodoDate, isTodoInstant, isTodoTime, linkKind, outcome, relation, todoErrors } from "./action-schema.js";
-import { TODO_PLUGIN_ID, TODO_STATUSES, TODO_SUBJECT_KIND, type TodoChange, type TodoItem } from "./contract.js";
+import { isTodoDate, isTodoInstant, isTodoTime, linkKind, outcome, relation, repeat as repeatSchema, todoErrors, waiting as waitingSchema } from "./action-schema.js";
+import { TODO_PLUGIN_ID, TODO_STATUSES, TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoRepeat, type TodoWaiting } from "./contract.js";
 import { EDITABLE, changeFromRow, fromRow, isTodoMarks, removeTodoOverview, text, toRow, writeTodoOverview, type ChangeRow, type ItemRow } from "./store-support.js";
 
 const syncError = definePluginSyncErrors("todo", {
@@ -17,7 +18,7 @@ const syncError = definePluginSyncErrors("todo", {
 type Row = Record<string, string | number | null>;
 const itemColumns = [
   "id", "title", "notes", "status", "due_date", "due_time",
-  "planned_date", "remind_at", "important", "waiting_json", "sources_json", "links_json",
+  "planned_date", "remind_at", "important", "waiting_json", "repeat_json", "sources_json", "links_json",
   "edited_fields_json", "archived_at", "completed_at", "created_at", "updated_at", "revision",
   "reminder_acknowledged_at", "other_title", "notes_marks_json",
 ] as const;
@@ -34,8 +35,16 @@ const named = (value: unknown): value is string => typeof value === "string" && 
 const validSubject = (value: unknown) => record(value) && text(value.kind, 80) && text(value.id, 200);
 const destination = (value: unknown) => value === null || (record(value) && typeof value.surface === "string"
   && /^[a-z0-9_-]{1,40}$/u.test(value.surface) && text(value.id, 200));
-const validWaiting = (value: unknown) => value === null || (record(value) && typeof value.who === "string" && typeof value.what === "string"
-  && (value.follow_up_on === null || isTodoDate(value.follow_up_on)));
+/** Whether a value has the shape a stored field has; the pattern of a date does not say that the day exists. */
+function shaped<T>(schema: object, value: unknown): value is T {
+  class Mismatch extends Error {}
+  try { assertJsonMatches(schema as JsonSchema, value, () => { throw new Mismatch(); }); return true; }
+  catch (error) { if (error instanceof Mismatch) return false; throw error; }
+}
+const validWaiting = (value: unknown) => value === null || (shaped<TodoWaiting>(waitingSchema, value) && isTodoDate(value.since)
+  && (value.follow_up_on === null || isTodoDate(value.follow_up_on)) && (value.nudged_at === null || isTodoInstant(value.nudged_at)));
+const validRepeat = (value: unknown) => value === null || (shaped<TodoRepeat>(repeatSchema, value) && isTodoDate(value.start) && isTodoDate(value.on)
+  && recurrenceProblem(value.rule, value.start) === null);
 const optional = (value: unknown, check: (value: unknown) => boolean) => value === null || check(value);
 const stamp = isIsoTimestamp;
 
@@ -71,6 +80,8 @@ function validTodoPatch(patch: unknown): boolean {
       case "remind_at": case "archived_at": case "completed_at": return optional(value, isTodoInstant);
       case "important": return typeof value === "boolean";
       case "waiting": return validWaiting(value);
+      case "repeat": return validRepeat(value);
+      case "next_id": return named(value);
       case "source_added": return validSource(value);
       case "link_added": return validLink(value);
       case "source_removed": return value === null;
@@ -92,12 +103,12 @@ function incomingTodo(row: ItemRow, reject: () => never, strictTimestamps: boole
     || !optional(row.archived_at, isTodoInstant) || !optional(row.completed_at, isTodoInstant)
     || !timeOk(row.created_at) || !timeOk(row.updated_at)
     || (row.other_title !== null && typeof row.other_title !== "string")
-    || (row.waiting_json !== null && !named(row.waiting_json)) || typeof row.sources_json !== "string"
+    || (row.waiting_json !== null && !named(row.waiting_json)) || (row.repeat_json !== null && !named(row.repeat_json)) || typeof row.sources_json !== "string"
     || typeof row.links_json !== "string" || typeof row.edited_fields_json !== "string"
     || typeof row.notes_marks_json !== "string") return reject();
   let item: TodoItem;
   try { item = fromRow(row); } catch { return reject(); }
-  if (!validWaiting(item.waiting) || !Array.isArray(item.sources) || !item.sources.every(validSource)
+  if (!validWaiting(item.waiting) || !validRepeat(item.repeat) || !Array.isArray(item.sources) || !item.sources.every(validSource)
     || !Array.isArray(item.links) || !item.links.every(validLink) || !Array.isArray(item.edited_fields)
     || !item.edited_fields.every(field => EDITABLE.includes(field)) || !isTodoMarks(item.notes_marks)) return reject();
   return item;

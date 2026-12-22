@@ -288,7 +288,8 @@ export class TodoOrganizer {
             due_date: edits.due_date !== undefined ? edits.due_date : candidate.due_date,
             due_time: edits.due_time !== undefined ? edits.due_time : candidate.due_time,
             planned_date: edits.planned_date !== undefined ? edits.planned_date : null,
-            waiting: candidate.kind === "waiting" && candidate.waiting ? { who: candidate.waiting.who, what: candidate.waiting.what, follow_up_on: null } : undefined,
+            waiting: candidate.kind === "waiting" && candidate.waiting ? { who: candidate.waiting.who, what: candidate.waiting.what, follow_up_on: null,
+              contact: candidate.waiting.address ? { channel: "email", address: candidate.waiting.address } : null, since: candidate.waiting.since ?? undefined } : undefined,
           };
           itemId = this.store.create({ ...fields, title: fields.title!, status: candidate.kind === "waiting" ? "waiting" : "open", sources }, access, changeBatch).item.id;
           outcome = "added";
@@ -401,7 +402,7 @@ const changeValues = object(Object.fromEntries(["title", "due_date", "due_time",
 const candidateFields = {
   candidate_id: id, kind: { enum: ["request", "commitment", "waiting", "suggestion"] }, title: text, why: text,
   owner: object({ value: text, stated: { type: "boolean" } }), due_date: nullable(date), due_time: nullable(time), due_phrase: nullable(text),
-  suggested_date: nullable(date), topic: nullable(text), waiting: nullable(object({ who: text, what: text })),
+  suggested_date: nullable(date), topic: nullable(text), waiting: nullable(object({ who: text, what: text, address: nullable(text), since: nullable(date) })),
   evidence: array(object({ material: { type: "integer", minimum: 1 }, excerpt: text })), uncertain: array(text), depends_on: array(id),
   existing: nullable(object({ item_id: id, title: text, relation: { enum: ["same", "update", "conflict", "maybe_done", "reopen"] }, changes: changeValues,
     protected: array(object({ field: { enum: ["title", "due_date", "due_time", "planned_date", "notes"] }, value: nullable(text) })), reason: text })),

@@ -714,7 +714,7 @@ test("RAC-1655: a todo keeps full titles and waiting content past the former 200
   const noted = (await f.me.invoke(actions.update, { id: item.id, notes: longNotes })).item;
   assert.equal(noted.notes, longNotes, "update keeps notes far past the former 10000 cap, line breaks and inner spaces as typed");
   const waited = (await f.me.invoke(actions.update, { id: item.id, waiting: { who: wide(80), what: longWhat, follow_up_on: null } })).item;
-  assert.deepEqual(waited.waiting, { who: wide(80), what: longWhat, follow_up_on: null }, "update keeps an 80-character who and >200-character what");
+  assert.deepEqual([waited.waiting!.who, waited.waiting!.what], [wide(80), longWhat], "update keeps an 80-character who and >200-character what");
   const renamed = (await f.me.invoke(actions.update, { id: item.id, title: longerTitle })).item;
   assert.equal(renamed.title, longerTitle, "update keeps a title longer than 200 characters without rejecting");
   // Placement carry preserves long titles and long other_title without rejecting.

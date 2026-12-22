@@ -4,9 +4,10 @@ import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/re
 import { OFFSET_TIMESTAMP_FORMAT, overviewRows, type OtherEditMark, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { storedTextRefOf } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTodoDate, isTodoInstant, isTodoTime, todoErrors, type TodoCreateInput, type TodoFields, type TodoLinkInput } from "./action-schema.js";
-import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoActorKind, type TodoChange, type TodoEditableField, type TodoItem, type TodoLink, type TodoSource, type TodoStatus, type TodoWaiting } from "./contract.js";
+import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoActorKind, type TodoChange, type TodoEditableField, type TodoItem, type TodoLink, type TodoRepeat, type TodoSource, type TodoStatus, type TodoWaiting } from "./contract.js";
 import { showsText } from "./shared.js";
 import type { TodoStores } from "./store.js";
+import { normalizeWaiting } from "./waiting.js";
 
 /**
  * The Todo library's one current schema (repository-anti-corruption §4.1), the organizer's tables included: new stores are created from it,
@@ -26,6 +27,7 @@ export const TODO_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { l
     remind_at TEXT,
     important INTEGER NOT NULL DEFAULT 0,
     waiting_json TEXT,
+    repeat_json TEXT,
     sources_json TEXT NOT NULL DEFAULT '[]',
     links_json TEXT NOT NULL DEFAULT '[]',
     edited_fields_json TEXT NOT NULL DEFAULT '[]',
@@ -101,12 +103,12 @@ export interface TodoSql {
 }
 export type TodoSqlValue = string | number | null;
 
-export const EDITABLE: readonly TodoEditableField[] = ["title", "notes", "due_date", "due_time", "planned_date", "remind_at", "important", "waiting"];
+export const EDITABLE: readonly TodoEditableField[] = ["title", "notes", "due_date", "due_time", "planned_date", "remind_at", "important", "waiting", "repeat"];
 
 export type ItemRow = {
   id: string; title: string; notes: string; status: string;
   due_date: string | null; due_time: string | null; planned_date: string | null; remind_at: string | null;
-  important: number; reminder_acknowledged_at: string | null; waiting_json: string | null; sources_json: string; links_json: string; edited_fields_json: string;
+  important: number; reminder_acknowledged_at: string | null; waiting_json: string | null; repeat_json: string | null; sources_json: string; links_json: string; edited_fields_json: string;
   archived_at: string | null; completed_at: string | null; created_at: string; updated_at: string; revision: number;
   other_title: string | null; notes_marks_json: string;
 };
@@ -147,7 +149,7 @@ export function fromRow(row: ItemRow): TodoItem {
     id: row.id, title: row.title, notes: row.notes, status: row.status as TodoStatus,
     due_date: row.due_date, due_time: row.due_time, planned_date: row.planned_date, remind_at: row.remind_at,
     reminder_acknowledged_at: row.reminder_acknowledged_at ?? null, important: row.important === 1,
-    waiting: row.waiting_json ? JSON.parse(row.waiting_json) as TodoWaiting : null,
+    waiting: row.waiting_json ? JSON.parse(row.waiting_json) as TodoWaiting : null, repeat: row.repeat_json ? JSON.parse(row.repeat_json) as TodoRepeat : null,
     sources: JSON.parse(row.sources_json) as TodoSource[], links: JSON.parse(row.links_json) as TodoLink[],
     edited_fields: JSON.parse(row.edited_fields_json) as TodoEditableField[],
     archived_at: row.archived_at, completed_at: row.completed_at, created_at: row.created_at, updated_at: row.updated_at,
@@ -158,7 +160,7 @@ export function fromRow(row: ItemRow): TodoItem {
 
 export function toRow(item: TodoItem): (string | number | null)[] {
   return [item.id, item.title, item.notes, item.status, item.due_date, item.due_time, item.planned_date, item.remind_at,
-    item.important ? 1 : 0, item.waiting ? JSON.stringify(item.waiting) : null, JSON.stringify(item.sources), JSON.stringify(item.links),
+    item.important ? 1 : 0, item.waiting ? JSON.stringify(item.waiting) : null, item.repeat ? JSON.stringify(item.repeat) : null, JSON.stringify(item.sources), JSON.stringify(item.links),
     JSON.stringify(item.edited_fields), item.archived_at, item.completed_at, item.created_at, item.updated_at, item.revision, item.reminder_acknowledged_at,
     item.other_title, JSON.stringify(item.notes_marks)];
 }
@@ -168,7 +170,8 @@ export function changeFromRow(row: ChangeRow): TodoChange {
     at: row.at, before: row.before_json ? JSON.parse(row.before_json) : null, after: JSON.parse(row.after_json), revision_after: row.revision_after, reverted_by: row.reverted_by };
 }
 
-export function normalizeFields(patch: TodoFields, current: TodoItem | null, access: TodoAccess): Partial<TodoItem> {
+/** Everything a caller may set, checked. A repeat is not here: it moves the todo's date, so it starts once the other fields are known (`startRepeat`). */
+export function normalizeFields(patch: TodoFields, current: TodoItem | null, access: TodoAccess, day: string): Partial<TodoItem> {
   const out: { -readonly [K in keyof TodoItem]?: TodoItem[K] } = {};
   if (patch.title !== undefined) {
     const title = String(patch.title).trim();
@@ -198,14 +201,7 @@ export function normalizeFields(patch: TodoFields, current: TodoItem | null, acc
     if (access.actor !== "user" && patch.important !== (current?.important ?? false)) throw todoErrors.forbidden("Only the user can change importance", { key: "todo.error.importance-user-only" });
     out.important = patch.important;
   }
-  if (patch.waiting !== undefined) {
-    if (patch.waiting === null) out.waiting = null;
-    else {
-      const follow = patch.waiting.follow_up_on ?? null;
-      if (follow !== null && !isTodoDate(follow)) throw todoErrors.invalid("Invalid follow-up date", { key: "todo.error.follow-up-date-invalid" });
-      out.waiting = { who: String(patch.waiting.who ?? "").trim(), what: String(patch.waiting.what ?? "").trim(), follow_up_on: follow };
-    }
-  }
+  if (patch.waiting !== undefined) out.waiting = patch.waiting === null ? null : normalizeWaiting(patch.waiting, current?.waiting ?? null, day, isTodoDate);
   return out;
 }
 

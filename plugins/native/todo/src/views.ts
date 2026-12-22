@@ -1,6 +1,7 @@
-import type { TodoItem, TodoView } from "./contract.js";
+import type { TodoItem, TodoView, TodoWaitingPerson } from "./contract.js";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { addDays, cursorKey, finishPage, localDate, pageSize } from "./action-schema.js";
+import { waitingPeople } from "./waiting.js";
 
 /** Marks beside the status; none of them changes it. */
 export type TodoFlag = "overdue" | "due_today" | "planned_past" | "planned_today" | "stale";
@@ -51,11 +52,10 @@ export function inView(item: ViewItem, view: ListView, today: string): boolean {
 
 const order = (value: string | null) => value ?? "9999-99-99";
 
-/** The complete ordering travels in the cursor, so removing the last row read does not lose its successors. */
-export function sortKey(view: ListView, item: ViewItem): string[] {
+/** The complete ordering travels in the cursor, so removing the last row read does not lose its successors. The waiting view has its own (`viewPage`). */
+export function sortKey(view: Exclude<ListView, "waiting">, item: ViewItem): string[] {
   if (view === "archived") return [item.archived_at!, item.created_at, item.id];
   if (view === "closed") return [item.completed_at ?? item.updated_at, item.created_at, item.id];
-  if (view === "waiting") return [order(followUpDate(item)), item.updated_at, item.created_at, item.id];
   if (view === "search") return isActive(item) ? ["0", ...sortKey("all", item)] : ["1", ...sortKey("closed", item)];
   return [item.important ? "0" : "1", order(item.due_date), order(item.planned_date), order(followUpDate(item)), item.created_at, item.id];
 }
@@ -70,16 +70,29 @@ function compareKeys(view: ListView, a: readonly string[], b: readonly string[])
   return 0;
 }
 
-export function selectView(items: readonly TodoItem[], view: TodoView, today: string): TodoItem[] {
+export function selectView(items: readonly TodoItem[], view: Exclude<TodoView, "waiting">, today: string): TodoItem[] {
   return items.filter(item => inView(item, view, today)).sort((a, b) => compareKeys(view, sortKey(view, a), sortKey(view, b)));
 }
 
-export function viewPage(items: readonly ViewItem[], view: ListView, today: string, request: PageRequest) {
-  const cursor = cursorKey(request);
-  const selected = items.filter(item => inView(item, view, today)).map(item => sortKey(view, item));
+/**
+ * One page of a view. The waiting view keeps each person's things together, whoever has been waited on longest first and their oldest first,
+ * and says whose each row is; `person` asks for one of them only.
+ */
+export function viewPage(items: readonly ViewItem[], view: ListView, today: string, request: PageRequest, person?: string) {
+  const cursor = cursorKey(request), found = items.filter(item => inView(item, view, today));
+  const people = view === "waiting" ? waitingPeople(found) : null, of = new Map<string, TodoWaitingPerson>();
+  const keyOf = (item: ViewItem): string[] => {
+    if (view !== "waiting") return sortKey(view, item);
+    const who = people!.personOf(item);
+    of.set(item.id, who);
+    return [order(who.since), who.key, order(item.waiting?.since ?? null), item.created_at, item.id];
+  };
+  let selected = found.map(keyOf);
+  if (person !== undefined) selected = selected.filter(key => key[1] === person);
   const remaining = cursor ? selected.filter(key => compareKeys(view, key, cursor) > 0) : selected;
   remaining.sort((a, b) => compareKeys(view, a, b));
-  return { ...finishPage(remaining, pageSize(request), key => key, key => key.at(-1)!), total: selected.length };
+  const page = finishPage(remaining, pageSize(request), key => key, key => key.at(-1)!);
+  return { ...page, total: selected.length, persons: page.items.map(id => of.get(id) ?? null) };
 }
 
 /** Counts behind the view list, so each view can say how much is in it. */

@@ -193,7 +193,7 @@ const changes = object({ title: nullable(text), due_date: optDate, due_time: opt
 const candidate = object({
   ref: text, kind: { enum: ["request", "commitment", "waiting", "suggestion"] }, title: { ...text, pattern: "\\S" }, why: text,
   owner: object({ who: text, stated: bool }), due: object({ phrase: nullable(text), date: optDate, time: optTime, when: nullable(whenSchema), ambiguity: nullable(text) }, []),
-  suggested_date: optDate, topic: nullable(text), waiting: nullable(object({ who: text, what: text })),
+  suggested_date: optDate, topic: nullable(text), waiting: nullable(object({ who: text, what: text, address: nullable(text) }, ["who", "what"])),
   evidence: array(object({ material: materialIdx, excerpt: text })), uncertain: array(text), depends_on: array(text),
   existing: nullable(object({ id: text, relation: { enum: ["same", "update", "conflict", "maybe_done"] }, changes, reason: text }, ["id", "relation"])),
 }, ["kind", "title"]);

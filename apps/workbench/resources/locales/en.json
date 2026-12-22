@@ -6129,7 +6129,7 @@
     "workbench.make.make-n": "Create {n}",
     "workbench.make.as-one": "Make it one",
     "workbench.make.split": "Split it up",
-    "workbench.make.attach": "Add to an existing one",
+    "workbench.make.attach": "Add to existing",
     "workbench.make.made-n": "{n} created",
     "workbench.make.move": "Move to…",
     "workbench.context-landing.there-no-place-left-put": "There is no place on the left to put it.",

@@ -1,7 +1,7 @@
-import "./fixtures/host-text-tools-source.js";
+import "./fixtures/host-provisions-source.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decodeMaterialUpload } from "@molis-ai/molis-work-plugin-sdk";
+import { blobFromBytes, decodeMaterialUpload } from "@molis-ai/molis-work-plugin-sdk";
 import { contextFileSkip, contextSkipRuleName, materialFormats, materialFileRules, isSkippedFolder, materialTypeOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { createMaterialExtractor, readsWholeByKind } from "../apps/local-host/src/material-extraction.js";
 
@@ -18,7 +18,7 @@ test("RAC-28 material uploads share one decoder, preserve bytes and accept every
 test("P7 a kind the material extractor reads is taken by every reader that asks, and any other kind by none", async () => {
   const extract = createMaterialExtractor({ platform: "linux" }), bytes = Buffer.from("已授权的材料\n");
   const refusal = async (file_name: string) => {
-    try { await extract({ file_name, bytes }); return null; } catch (error) { return (error as { code?: string }).code ?? "thrown"; }
+    try { await extract({ file_name, blob: blobFromBytes(bytes) }); return null; } catch (error) { return (error as { code?: string }).code ?? "thrown"; }
   };
   for (const suffix of suffixes()) {
     const file_name = `notes${suffix.toUpperCase()}`, type = materialTypeOf(file_name);

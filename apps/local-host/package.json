@@ -35,6 +35,7 @@
   "dependencies": {
     "@molis-ai/molis-work-host-base": "workspace:*",
     "@molis-ai/molis-work-service-browser": "workspace:*",
+    "@molis-ai/molis-work-service-computer": "workspace:*",
     "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz",
     "@larksuiteoapi/lark-mcp": "0.5.1",
     "@modelcontextprotocol/sdk": "^1.32.2",

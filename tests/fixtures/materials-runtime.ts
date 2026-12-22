@@ -1,4 +1,5 @@
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -18,7 +19,7 @@ export function materialsProbe(name = "materialsprobe", options: { permissions?:
   });
   const read = action("read", options.readPermissions ?? ["materials:read"]), source = action("source", ["materials:fetch"]), serial = action("serial", ["materials:read"], false), plain = action("plain", []);
   const behavior = {
-    read: async (context: PluginStartContext, _caller: ActionExecutionContext): Promise<unknown> => context.services!.materials!.extract!({ file_name: "note.txt", bytes: Buffer.from("材料原文") }),
+    read: async (context: PluginStartContext, _caller: ActionExecutionContext): Promise<unknown> => context.services!.materials!.extract!({ file_name: "note.txt", blob: blobFromBytes(Buffer.from("材料原文")) }),
     source: async (context: PluginStartContext, _caller: ActionExecutionContext): Promise<unknown> => context.services!.materials!.readSource!("http://127.0.0.1/"),
   };
   const definition: PluginDefinition = { execution: options.execution, manifest: {

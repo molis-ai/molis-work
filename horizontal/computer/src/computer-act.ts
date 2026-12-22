@@ -5,9 +5,7 @@ import path from "node:path";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { HostSurfaceAction, HostSurfacePointerTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { canonicalizePathWithExistingAncestor } from "../directory-access.js";
-import { resolveConfiguredHome } from "../product-home.js";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { hostProcess, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { DeskContext, Target, TreeNode } from "./computer-driver.js";
 import { computerErrors, refused } from "./computer-policy.js";
 
@@ -95,6 +93,28 @@ function realPathOf(target: string): string {
   return (fs.realpathSync.native ?? fs.realpathSync)(target);
 }
 
+/**
+ * Resolve symlinks and on-disk casing for `target` via its deepest existing ancestor without requiring `target` itself
+ * to exist, so symlinked aliases (e.g. `/var` vs `/private/var` on macOS) and trailing slashes canonicalize identically.
+ */
+function canonicalizeWithExistingAncestor(target: string): string {
+  const resolved = path.resolve(target);
+  let current = resolved;
+  const tail: string[] = [];
+  for (;;) {
+    try {
+      const real = realPathOf(current);
+      return tail.length ? path.join(real, ...tail.reverse()) : real;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      const parent = path.dirname(current);
+      if ((code !== "ENOENT" && code !== "ENOTDIR") || parent === current) return resolved;
+      tail.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
 function isInsideDirectory(root: string, target: string): boolean {
   const normalizedRoot = CASE_INSENSITIVE_FS ? path.resolve(root).toLowerCase() : path.resolve(root);
   const normalizedTarget = CASE_INSENSITIVE_FS ? path.resolve(target).toLowerCase() : path.resolve(target);
@@ -111,13 +131,13 @@ function isProtectedDesktopPath(candidate: string): boolean {
   const userHome = path.resolve(os.homedir());
   if (isInsideDirectory(path.join(userHome, ".molis-work"), resolved)) return true;
   // Canonicalize `os.homedir()` only (never stat `~/.molis-work`) so symlinked HOME aliases cannot bypass protection.
-  const canonicalUserHome = canonicalizePathWithExistingAncestor(userHome);
+  const canonicalUserHome = canonicalizeWithExistingAncestor(userHome);
   if (isInsideDirectory(path.join(canonicalUserHome, ".molis-work"), resolved)) return true;
-  const configuredHome = path.resolve(resolveConfiguredHome());
+  const configuredHome = path.resolve(hostProcess().configuredHome());
   if (isInsideDirectory(configuredHome, resolved)) return true;
-  const canonicalConfiguredParent = path.join(canonicalizePathWithExistingAncestor(path.dirname(configuredHome)), path.basename(configuredHome));
+  const canonicalConfiguredParent = path.join(canonicalizeWithExistingAncestor(path.dirname(configuredHome)), path.basename(configuredHome));
   if (isInsideDirectory(canonicalConfiguredParent, resolved)) return true;
-  if (process.env.MOLIS_WORK_HOME && isInsideDirectory(canonicalizePathWithExistingAncestor(configuredHome), resolved)) return true;
+  if (process.env.MOLIS_WORK_HOME && isInsideDirectory(canonicalizeWithExistingAncestor(configuredHome), resolved)) return true;
   return false;
 }
 

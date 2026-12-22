@@ -1,10 +1,11 @@
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { activeLocale, hostLog, repeatingFailure, runBackgroundWork } from "@molis-ai/molis-work-host-base";
+import { activeLocale, hostLog, provideHostProcess, repeatingFailure, runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { createAppearanceOwner, type AppearanceOwner } from "@molis-ai/molis-work-service-appearance";
 import { resolveHomeDirectory, resolveMolisWorkHome, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { packagedDesktopHome } from "./active-release-profile.js";
 import { dropHomeTable, homeSlot, homeTable } from "./home-tables.js";
+import { releaseApplication } from "./release-profile.js";
 import { DEFAULT_WEB_LOCALE, isWebLocale, WORKBENCH_LANGUAGES, type WebLocale } from "./web-locale.js";
 
 export { UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
@@ -20,6 +21,9 @@ export function resolveConfiguredHome(homeDirectory?: string): string {
   const packaged = packagedDesktopHome();
   return packaged ? resolveHomeDirectory(join(homedir(), packaged)) : resolveMolisWorkHome();
 }
+
+// What sits below the Host (computer use) reads which application this is and the Home it serves by default through this.
+provideHostProcess({ applicationIdentifier: releaseApplication.identifier, configuredHome: () => resolveConfiguredHome() });
 
 export const ACCOUNT_SPACES_DIRECTORY = "spaces";
 export const TEAM_REPLICAS_DIRECTORY = "teams";

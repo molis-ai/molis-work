@@ -18,7 +18,7 @@ use objc2::{define_class, msg_send, AnyThread, DefinedClass, MainThreadOnly, Mes
 use objc2_app_kit::{
     NSAnimatablePropertyContainer, NSAnimationContext, NSAttributedStringAppKitDocumentFormats,
     NSColor, NSDragOperation, NSDraggingInfo, NSEvent, NSEventMask, NSEventType, NSPanel,
-    NSPasteboard, NSScreen, NSView, NSViewLayerContentsRedrawPolicy, NSWindow,
+    NSPasteboard, NSScreen, NSShadow, NSView, NSViewLayerContentsRedrawPolicy, NSWindow,
     NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowSharingType, NSWindowStyleMask,
     NSWorkspace,
 };
@@ -54,7 +54,7 @@ static PAGE_ZOOM: AtomicU64 = AtomicU64::new(1.0_f64.to_bits());
 struct Host {
     session: Mutex<DropWheelSession>,
     snapshot: Mutex<Cargo>,
-    panel: Retained<NSPanel>,
+    panel: Retained<DropWheelPanel>,
     view: Retained<DropWheelView>,
     app: AppHandle,
     /// The space the main window showed when the drag began.
@@ -214,6 +214,39 @@ define_class!(
     }
 );
 
+define_class!(
+    #[unsafe(super(NSPanel))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "MolisWorkDropWheelPanel"]
+    struct DropWheelPanel;
+
+    unsafe impl NSObjectProtocol for DropWheelPanel {}
+
+    impl DropWheelPanel {
+        // macOS brings forward the window a drag rests on. One that can take the keyboard comes forward alone; any other brings
+        // its app, and Molis would come up over the app the drag is from.
+        #[unsafe(method(canBecomeKeyWindow))]
+        fn can_become_key(&self) -> bool {
+            true
+        }
+    }
+);
+
+impl DropWheelPanel {
+    fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(());
+        unsafe {
+            msg_send![
+                super(this),
+                initWithContentRect: frame,
+                styleMask: NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
+                backing: objc2_app_kit::NSBackingStoreType::Buffered,
+                defer: false,
+            ]
+        }
+    }
+}
+
 impl DropWheelView {
     fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(WheelIvars {
@@ -226,14 +259,14 @@ impl DropWheelView {
         if let Some(layer) = view.layer() {
             layer.setOpaque(false);
             layer.setBackgroundColor(Some(&NSColor::clearColor().CGColor()));
-            // One shadow for the ring and its caption, cast by what is drawn.
-            layer.setShadowColor(Some(&NSColor::blackColor().CGColor()));
-            layer.setShadowOpacity(0.18);
-            layer.setShadowRadius(11.0);
-            unsafe {
-                let _: () = msg_send![&layer, setShadowOffset: NSSize::new(0.0, -6.0)];
-            }
         }
+        // One shadow for the ring and its caption, cast by what is drawn: over a white window it is their only edge. It is the
+        // view's own, since AppKit writes that over whatever the layer was given.
+        let shadow = NSShadow::new();
+        shadow.setShadowColor(Some(&NSColor::blackColor().colorWithAlphaComponent(0.18)));
+        shadow.setShadowBlurRadius(22.0);
+        shadow.setShadowOffset(NSSize::new(0.0, -6.0));
+        view.setShadow(Some(&shadow));
         view
     }
 
@@ -327,13 +360,7 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
         ns_string!("com.apple.pasteboard.promised-file-url"),
     ]));
 
-    let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
-        NSPanel::alloc(mtm),
-        frame,
-        NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
-        objc2_app_kit::NSBackingStoreType::Buffered,
-        false,
-    );
+    let panel = DropWheelPanel::new(mtm, frame);
     panel.setOpaque(false);
     panel.setBackgroundColor(Some(&NSColor::clearColor()));
     panel.setFloatingPanel(true);
@@ -856,6 +883,8 @@ fn apply_frame(host: &Host, frame: WheelFrame) {
     match frame {
         WheelFrame::Hidden | WheelFrame::Arming => {
             if CATCHER.swap(false, Ordering::SeqCst) {
+                // The drag goes on over what is below: were the fading window still under it, macOS would bring it back up.
+                host.panel.setIgnoresMouseEvents(true);
                 conceal(host);
             }
         }
@@ -865,6 +894,7 @@ fn apply_frame(host: &Host, frame: WheelFrame) {
 
 fn reveal(host: &Host, center: Point, hot: Option<usize>) {
     let was_armed = CATCHER.swap(true, Ordering::SeqCst);
+    host.panel.setIgnoresMouseEvents(false);
     if !was_armed && host.panel.isVisible() {
         fade_panel(&host.panel, 1.0, REVEAL_FADE.as_secs_f64(), None);
     }

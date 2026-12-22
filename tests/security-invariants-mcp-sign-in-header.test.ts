@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { validMcpSignInHeader } from "@molis-ai/molis-work-contracts/platform/mcp-connection";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { createAgentConnectorPorts, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
@@ -19,12 +20,16 @@ const origin = "http://localhost:19357";
 const HEADER = "X-Venue-Key", VALUE = "Venue raw-value-1";
 
 /** A venue service that signs in by its own header. `quiet` names a method it takes and never answers. */
-async function venue(options: { header?: string; quiet?: string; registeredAppsOnly?: boolean } = {}) {
+async function venue(options: { header?: string; quiet?: string; registeredAppsOnly?: boolean; heard?(method: string): void } = {}) {
   const seen: { method: string; venue?: string; authorization?: string }[] = [];
   const server = createServer(async (request: IncomingMessage, response: ServerResponse) => {
     if (options.registeredAppsOnly && request.url?.startsWith("/.well-known/oauth-authorization-server")) {
       const at = `http://${request.headers.host}`;
       response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ issuer: at, authorization_endpoint: at + "/authorize", token_endpoint: at + "/token", response_types_supported: ["code"], code_challenge_methods_supported: ["S256"] }));
+      return;
+    }
+    if (options.registeredAppsOnly && request.url === "/token") {
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ access_token: "fixture-access", token_type: "Bearer", expires_in: 3600 }));
       return;
     }
     if (request.url !== "/mcp") { response.writeHead(404).end(); return; }
@@ -34,7 +39,8 @@ async function venue(options: { header?: string; quiet?: string; registeredAppsO
     const message = JSON.parse(Buffer.concat(parts).toString()) as { id?: number; method: string; params: { protocolVersion: string } };
     const value = request.headers["x-venue-key"];
     seen.push({ method: message.method, ...(typeof value === "string" ? { venue: value } : {}), ...(request.headers.authorization ? { authorization: request.headers.authorization } : {}) });
-    if (options.header !== undefined && value !== options.header) { response.writeHead(401).end(); return; }
+    options.heard?.(message.method);
+    if (options.header !== undefined && value !== options.header && !(options.registeredAppsOnly && request.headers.authorization === "Bearer fixture-access")) { response.writeHead(401).end(); return; }
     if (message.method === options.quiet) return;
     if (message.id === undefined) { response.writeHead(202).end(); return; }
     const result = message.method === "initialize" ? { protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "venue", version: "1" } }
@@ -120,6 +126,34 @@ test("124-2: an address whose sign-in page takes registered apps only asks for t
     await assert.rejects(host.startMcpConnection(home, typed(remote.endpoint)), { code: "connector.mcp.authorization", text_key: "workbench.connectors.error.client-needed" });
     assert.deepEqual(withConnectorConnections(home, store => store.list("mcp-bearer")), []);
   }));
+
+test("124-2: a connection made with a registered app signs in again with that app, without asking for it again", () =>
+  withVenue({ header: VALUE, registeredAppsOnly: true }, async (home, remote, host) => {
+    const input = { ...typed(remote.endpoint), authentication: "oauth" as const };
+    const signIn = async (more: object) => {
+      const page = new URL((await host.startMcpConnection(home, { ...input, ...more }) as { authorizationUrl: string }).authorizationUrl);
+      return { app: page.searchParams.get("client_id"), done: await host.completeMcpAuthorization(home, { state: page.searchParams.get("state")!, code: "fixture-code", origin }) };
+    };
+    const first = await signIn({ clientId: "venue-app" });
+    assert.equal(first.app, "venue-app");
+    const { connectionId } = first.done, revision = () => withConnectorConnections(home, store => store.require(connectionId), "required").updated_at;
+    const again = await signIn({ connectionId, expectedRevision: revision() });
+    assert.deepEqual([again.app, again.done.connectionId], ["venue-app", connectionId]);
+    assert.equal((await host.callMcpConnectionTool(home, connectionId, "free_dates", {})).content.length, 1);
+  }));
+
+test("S-mcp-session-pool: a withdrawal that lands while the connection is still being opened stops the handshake at its next request", async () => {
+  const options: { heard?(method: string): void } = {};
+  await withVenue(options, async (home, remote, host) => {
+    const { connectionId } = await host.startMcpConnection(home, { ...typed(remote.endpoint), authentication: "none" });
+    remote.seen.length = 0;
+    options.heard = method => {
+      if (method === "initialize") void host.withdrawMcpSessions(home, () => true, new ActionError("actions.forbidden", "Withdrawn", { text_key: "common.error.unavailable" }));
+    };
+    await assert.rejects(host.callMcpConnectionTool(home, connectionId, "free_dates", {}), { code: "actions.forbidden" });
+    assert.deepEqual(remote.seen.map(row => row.method), ["initialize"], "nothing is sent after the withdrawal");
+  });
+});
 
 for (const quiet of ["initialize", "tools/list"]) test(`124-2 HP-15: a server that takes the connection and never answers ${quiet} fails after the chosen wait`, () =>
   withVenue({ quiet }, async (home, remote, host) => {

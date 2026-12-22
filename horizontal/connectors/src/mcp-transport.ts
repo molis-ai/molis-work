@@ -102,6 +102,15 @@ const connectWait = (waits: McpWaits | undefined, signal?: AbortSignal) => mcpCo
   () => connectorErrors["connector.mcp.provider"]("MCP server did not answer while connecting", { key: "workbench.connectors.error.mcp-no-answer", args: { seconds: (waits?.connect_timeout_ms ?? 0) / 1000 } }), signal);
 type ConnectWait = ReturnType<typeof connectWait>;
 
+/**
+ * The app the person registered for a connection, kept with it so that signing in again does not ask for it again. An app the server
+ * registered by itself carries its return addresses and is registered anew.
+ */
+function ownRegisteredApp(home: string, connectionId: string): string | undefined {
+  const raw = connectorProtocolSecrets(home, connectionId).get("client");
+  return raw && !("redirect_uris" in (JSON.parse(raw) as OAuthClientInformationMixed)) ? raw : undefined;
+}
+
 const refusalStatus = (error: unknown) =>
   (error instanceof StreamableHTTPError || error instanceof SseError) && (error.code === 401 || error.code === 403) ? error.code : undefined;
 
@@ -354,14 +363,15 @@ async function openPooledMcp(env: McpHostEnv, home: string, config: StoredMcpCon
     return { client, close: () => client.close(), pushChannel: () => 0 };
   }
   // Until it is open, and each time its sign-in is renewed, the connection is under the connect wait; afterwards a call has its own.
-  let wait: ConnectWait | undefined, opening: McpRequestOptions | undefined;
-  const session = createMcpOAuthSession(env, home, config, authority, undefined, () => opening ?? binding.control, () => wait?.answered());
+  // A session withdrawn meanwhile has another control in the binding, which refuses the next request (S-mcp-session-pool).
+  let opening: { readonly of: McpRequestOptions; readonly control: McpRequestOptions; readonly wait: ConnectWait } | undefined;
+  const session = createMcpOAuthSession(env, home, config, authority, undefined, () => opening?.of === binding.control ? opening.control : binding.control, () => opening?.wait.answered());
   const connecting = async <T>(run: (wait: ConnectWait) => Promise<T>): Promise<T> => {
-    const own = wait = connectWait(config.waits, binding.control.signal);
-    opening = { ...binding.control, signal: own.signal };
-    try { return await run(own); }
-    catch (error) { throw own.failure() ?? error; }
-    finally { own.done(); wait = opening = undefined; }
+    const wait = connectWait(config.waits, binding.control.signal);
+    opening = { of: binding.control, control: { ...binding.control, signal: wait.signal }, wait };
+    try { return await run(wait); }
+    catch (error) { throw wait.failure() ?? error; }
+    finally { wait.done(); opening = undefined; }
   };
   session.checkActive();
   const reauthorize = () => connectorErrors["connector.mcp.authorization"]("MCP authorization required", { key: "workbench.connectors.error.reconnect" });
@@ -439,7 +449,9 @@ function startMcpConnectionImpl(env: McpHostEnv, home: string, input: StartMcpCo
     }
     const secrets = connectorProtocolSecrets(home, config.sessionId);
     if (token) secrets.put("access", token);
-    if (input.clientId?.trim()) secrets.put("client", JSON.stringify({ client_id: input.clientId.trim(), ...(input.clientSecret?.trim() ? { client_secret: input.clientSecret.trim() } : {}) }));
+    const app = input.clientId?.trim() ? JSON.stringify({ client_id: input.clientId.trim(), ...(input.clientSecret?.trim() ? { client_secret: input.clientSecret.trim() } : {}) })
+      : mode === "oauth" && input.connectionId !== undefined ? ownRegisteredApp(home, connectionId) : undefined;
+    if (app) secrets.put("client", app);
     const state = withConnectorProtocols(home, store => store.begin(origin, config, env.now()));
     const authorizationId = beginConnectorAuthorization(home, state, connectionId, input.serviceId, env.now(), input.setupId);
     try {
@@ -468,14 +480,15 @@ async function completeMcpAuthorizationImpl(env: McpHostEnv, home: string, input
     try {
       const resolved = await env.resolveServer(home, config.serviceId, config.endpoint);
       const authority = mcpOperationAuthority(config, resolved, true);
-      const wait = connectWait(config.waits), attempt: McpRequestOptions = { signal: wait.signal };
-      const session = createMcpOAuthSession(env, home, config, authority, state, () => attempt, wait.answered);
+      let wait: ConnectWait | undefined, attempt: McpRequestOptions = {};
+      const session = createMcpOAuthSession(env, home, config, authority, state, () => attempt, () => wait?.answered());
       session.checkActive();
       if (config.protocol !== "mcp") throw connectorErrors["connector.mcp.authorization"]("MCP callback protocol mismatch", { key: "workbench.connectors.error.authorization-method" });
       const callback = returned ? returned.origin + returned.pathname : input.callback ?? input.origin + CALLBACK;
       if (callback !== config.redirectUri || returned?.username || returned?.password || returned?.hash) throw connectorErrors["connector.mcp.authorization"]("MCP redirect URI mismatch", { key: "workbench.connectors.error.redirect-mismatch" });
       if (input.error || returned?.searchParams.get("error")) throw connectorErrors["connector.mcp.authorization"]("MCP authorization cancelled or refused", { key: "workbench.connectors.error.authorization-denied" });
       if (!code.trim()) throw connectorErrors["connector.mcp.authorization"]("Missing MCP authorization code", { key: "workbench.connectors.error.code-missing" });
+      wait = connectWait(config.waits); attempt = { signal: wait.signal };
       try { await auth(session.oauth, { serverUrl: config.endpoint, authorizationCode: code, fetchFn: session.fetch }); }
       catch (error) { throw wait.failure() ?? error; }
       finally { wait.done(); }

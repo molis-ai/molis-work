@@ -122,7 +122,9 @@ export function bindLines(context: ConnectionPage) {
     const fresh = [...next.querySelectorAll<HTMLElement>(selector)];
     box.querySelectorAll<HTMLElement>(selector).forEach((old, index) => {
       if (!fresh[index] || old.querySelector(":popover-open")) return;
+      const focused = old.contains(document.activeElement);
       old.replaceWith(fresh[index]);
+      if (focused) fresh[index].querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
       if (fresh[index].dataset.lineStopped !== undefined) void sayStopped(fresh[index]);
     });
   };

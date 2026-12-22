@@ -634,29 +634,30 @@ test("123-2 Form: answers go into a table that is there or a new one, by themsel
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${FORM_PLUGIN_ID}`)}` }, sessionId));
   const open = async () => { await click(`[data-form-id="${form.id}"]`); await click("[data-form-tab=results]"); await waitFor("document.querySelector('[data-form-table]')?.checkVisibility()"); };
   await open();
+  const words = pageText("zh", "form");
   const line = "document.querySelector('[data-form-table-state]').textContent", choice = "document.querySelector('[data-form-table-target]')";
   const pick = (label: string) => evaluate(`(() => { const list = ${choice}; list.value = [...list.options].find(option => option.textContent === ${JSON.stringify(label)}).value; list.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-  assert.deepEqual(await evaluate(`[...${choice}.options].map(option => option.textContent)`), ["报名表", pageText("form.table.new", { plugin: "Dataset" })]);
+  assert.deepEqual(await evaluate(`[...${choice}.options].map(option => option.textContent)`), ["报名表", words("form.table.new", { plugin: "Dataset" })]);
   assert.equal(await evaluate("document.querySelector('[data-form-table-new]').checkVisibility()"), true);
 
   // The table that is there: one answer is missing from it, and goes in when asked.
   await pick("报名表");
-  await waitFor(`${line} === ${JSON.stringify(pageText("form.table.waiting", { count: 1 }))}`);
+  await waitFor(`${line} === ${JSON.stringify(words("form.table.waiting", { count: 1 }))}`);
   assert.deepEqual([await rows(), await evaluate("document.querySelector('[data-form-table-automatic]').checked")], [["青禾小组"], false]);
   await click("[data-form-table-fill]");
-  await waitFor(`${line} === ${JSON.stringify(pageText("form.table.complete"))}`);
+  await waitFor(`${line} === ${JSON.stringify(words("form.table.complete"))}`);
   assert.deepEqual(await rows(), ["青禾小组", "周宁"]);
   await click(".form-table-automatic");
   await waitFor("document.querySelector('[data-form-table-automatic]').checked");
-  await browser.waitFor("true");
-  for (let i = 0; i < 100 && !(await web.get<{ link: { automatic: boolean } }>(`${forms}/${form.id}/table`)).link.automatic; i++) await new Promise(resolve => setTimeout(resolve, 50));
+  await waitFor("document.querySelector('[data-form=workbench]').getAttribute('aria-busy') !== 'true'");
+  assert.equal((await web.get<{ link: { automatic: boolean } }>(`${forms}/${form.id}/table`)).link.automatic, true);
   await answer("何川");
   assert.deepEqual(await rows(), ["青禾小组", "周宁", "何川"]);
 
   // A new table takes every answer so far and leaves the other one alone.
-  await pick(pageText("form.table.new", { plugin: "Dataset" }));
+  await pick(words("form.table.new", { plugin: "Dataset" }));
   await click("[data-form-table-new]");
-  await waitFor(`${choice}.selectedOptions[0].textContent !== ${JSON.stringify(pageText("form.table.new", { plugin: "Dataset" }))} && ${line} === ${JSON.stringify(pageText("form.table.complete"))}`, 20_000);
+  await waitFor(`${choice}.selectedOptions[0].textContent !== ${JSON.stringify(words("form.table.new", { plugin: "Dataset" }))} && ${line} === ${JSON.stringify(words("form.table.complete"))}`, 20_000);
   const { items } = await web.get<{ items: { id: string; row_count: number }[] }>(tables);
   assert.deepEqual([items.length, items.find(item => item.id !== dataset.id)?.row_count, (await rows()).length], [2, 2, 3]);
 });

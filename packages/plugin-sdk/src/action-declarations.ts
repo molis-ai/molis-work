@@ -236,6 +236,7 @@ function referenceProblems(key: string, a: ActionBody): string[] {
   if (a.execution !== undefined && !validActionExecutionPolicy(a.execution)) {
     problems.push(`Action ${key} execution policy is invalid`);
   }
+  if (a.agent_session !== undefined) problems.push(`Action ${key} cannot declare agent_session: it belongs to the platform`);
   if (a.required_scene !== undefined && (!isRecord(a.required_scene) || !isId(a.required_scene.scene_id) || !isVersion(a.required_scene.version))) {
     problems.push(`Action ${key} required_scene dependency is invalid`);
   }

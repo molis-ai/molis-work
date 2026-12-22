@@ -49,6 +49,9 @@ export { actionSchemaForModel, type ActionSchema } from "./action-types-meta.js"
 
 // Keep a named table here so callers' choices are visible to the translation checker.
 export const ACTION_ERROR_TEXT_KEYS = errorTextKeys;
+/** The Assistant's conversations with tools of their own: `arrangement` sets up a space (`services/arrangement.ts`). */
+export type AgentSessionKind = "arrangement";
+
 export type ActionAudience = "user" | "agent" | "workflow" | "mcp" | "plugin";
 
 export interface ActionReference {
@@ -219,6 +222,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * (`S-acceptance-subject-owner`). Never business input.
    */
   readonly acting_for?: { readonly provider_id: string; readonly kind: string; readonly id: string };
+  /** The kind of conversation this Assistant round is in, from its own work's record. It reaches the actions of that kind and no others. Never business input. */
+  readonly agent_session?: AgentSessionKind;
   /** Host-bound installation identity for private Plugin SDK services. */
   readonly plugin_install_id?: string;
   /** Exact Host-issued installations whose code this read passed through; never supplied by business input. */
@@ -490,6 +495,11 @@ export interface ActionMetadata {
   readonly intake?: ActionIntake;
   /** This command puts material into an existing Item of the provider's own kind, at a position in it (context-program §3.4). */
   readonly attach?: ActionAttach;
+  /**
+   * This action belongs to one kind of the Assistant's conversations (118-2): it is seen and called only by a round of that kind, which the
+   * Host writes on the call (`ActionCallContext.agent_session`). Only the platform's own actions declare it.
+   */
+  readonly agent_session?: AgentSessionKind;
   /** A trigger action needs an enabled compatible binding in this consumer scene. */
   readonly required_scene?: { readonly scene_id: string; readonly version: number };
   readonly result_scene?: ActionSceneReference;

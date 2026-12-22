@@ -315,7 +315,7 @@ export function registeredActionMetadata(registry: Pick<CapabilityRegistry<Actio
   const listed = (d: Readonly<HostCapabilityDescriptor>) => {
     const provider = d.action_provider;
     return !!d.action && !!provider && !!context.actor_id && (!provider.project_id || provider.project_id === context.project_id)
-      && actionReachesAudience(d.action, context.audience) && (!also || also(d as ActionDefinition, provider));
+      && d.action.agent_session === context.agent_session && actionReachesAudience(d.action, context.audience) && (!also || also(d as ActionDefinition, provider));
   };
   return registry.descriptors(listed, registrations, context.project_id).map(definition => ({ capability_id: definition.capability_id,
     operation: definition.operation as ActionView["operation"], action: definition.action!, provider: definition.action_provider! }));
@@ -330,7 +330,7 @@ export function registeredOneActionMetadata(
 ): RegisteredActionMetadata | undefined {
   const descriptor = registry.descriptor(reference, context.project_id, callerSees(context), "offered"), provider = descriptor?.action_provider;
   if (!descriptor?.action || !provider || !context.actor_id || (provider.project_id && provider.project_id !== context.project_id)
-    || !actionReachesAudience(descriptor.action, context.audience)
+    || descriptor.action.agent_session !== context.agent_session || !actionReachesAudience(descriptor.action, context.audience)
     || (also && !also(descriptor as ActionDefinition, provider))) return undefined;
   return { capability_id: descriptor.capability_id,
     operation: descriptor.operation as ActionView["operation"], action: descriptor.action, provider };

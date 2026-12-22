@@ -576,6 +576,7 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
     materials = await readComposerMaterials(materials, { project_ref: partition }, ports);
     if (caller.thread_context) materials = [...materials, caller.thread_context];
     if (caller.session_handoff) materials = [...materials, ...caller.session_handoff];
+    if (caller.terminal_reading) materials = [...materials, caller.terminal_reading.material];
     await caller.beforeStart?.();
     assertSendCurrent(stillCurrent);
     const assertOrigin = () => {
@@ -640,6 +641,7 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
     if (input.submission_id !== undefined) result.submission_id = input.submission_id;
     try {
       inputHold?.accept();
+      caller.terminal_reading?.taken();
       assertInput();
       linkSentMaterials(store.relations, work, methods.chosen);
       if (inputHold) result.work = await service.reads.summary(store.get(actorId, work.work_id));

@@ -27,7 +27,7 @@ import {
 } from "@molis-ai/molis-work-storage";
 import { AGENT_DECLARATIONS_HOME_TABLES } from "./agent-definitions/skill-settings.js";
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automation-recommender/index.js";
-import { charactersOwner } from "./character-native-execution.js";
+import { charactersOwner } from "./character-runs.js";
 import { CLOUD_IM_TABLES } from "./cloud-im-client.js";
 import { CONTEXT_ONBOARDING_HOME_STORE, CONTEXT_ONBOARDING_HOME_TABLES } from "./context-onboarding-store.js";
 import {

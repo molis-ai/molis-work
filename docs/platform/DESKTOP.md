@@ -9,7 +9,7 @@ The desktop app is Molis Work's "shell and control panel" on macOS. It opens win
 For example, when a plugin that declares `terminal:run` opens a terminal in one of its own commands:
 
 1. The plugin calls the platform's terminal service (`services.terminal`); the platform lets the call through according to the plugin's declaration and the caller's grant.
-2. The platform builds the command and the environment variables from a recipe, starts the process in a working folder linked to the project or in the plugin's owner-files folder, and records the terminal (`plugin_terminal_panels`). When the grant is revoked, or the plugin is disabled or uninstalled, the platform ends the live process at once.
+2. The platform builds the command and the environment variables from a recipe, starts the process in a working folder linked to the project or in the plugin's owner-files folder, and records the terminal (`terminal_panels`). When the grant is revoked, or the plugin is disabled or uninstalled, the platform ends the live process at once.
 3. The page's terminal only attaches, types and resizes through the protected `/pty` WebSocket; this channel starts no process. The desktop app has no part in this flow; the Tauri adapter controls windows and native entry points.
 
 The layer of work terminals opened per object is removed. The person's entry point to work terminals will later be in the personal assistant.
@@ -54,14 +54,14 @@ The product has no system-level notifications today: the notification button in 
 | --- | --- | --- |
 | `apps/desktop/src/shell.ts` | The desktop script in the page: in the app's own window, it puts the native layout mark on the page and connects the bridges for the native account, external links and the Shelf | Rendering page business; addresses and server rendering do not tell desktop from browser |
 | `apps/desktop/adapters/tauri/` | Windows, the menu bar, starting and recovering the local Web service | Module business rules |
-| `apps/local-host/src/catalog-lookup.ts` | The current clean v1 contract of the catalog database (the retired `goal_desktop_panels` and `goal_desktop_panel_aliases` are not in the baseline) | The desktop app no longer creates these two tables; current terminal records are held by the platform's `plugin_terminal_panels` |
+| `apps/local-host/src/catalog-lookup.ts` | The current clean v1 contract of the catalog database (the retired `goal_desktop_panels` and `goal_desktop_panel_aliases` are not in the baseline) | The desktop app no longer creates these two tables; current terminal records are held by the platform's `terminal_panels` |
 | `apps/desktop/src-tauri/` | Cargo/Tauri configuration, permissions and packaged resources | Desktop business source code |
 
 The old `src/desktop/` and `src/web/desktop-shell.ts` are removed; callers use `@molis-ai/molis-work-app-desktop`.
 
 More code notes:
 
-- Terminal records are kept by the platform's terminal service in `apps/local-host/src/plugin-terminal-service.ts`.
+- Every terminal on this machine is started and recorded by one launcher, `apps/local-host/src/terminal-launch.ts`: a plugin's (`plugin-terminal-service.ts` adds the plugin's own authority), an imported Character run in an external tool (`character-runs.ts`), and the person's own terminal in an Assistant conversation (`assistant/assistant-terminal.ts`, S-assistant-terminal).
 - The terminal client in `apps/workbench/src/terminal/index.ts` connects to `apps/local-host/src/pty-socket.ts`. The PTY is managed by `horizontal/runtime-host`.
 - Native desktop text: **never add a language boolean switch (such as the retired `ENGLISH: AtomicBool`)**, and never show people internal words or developer commands such as `宿主`, `Runtime payload` or `pnpm install:local`.
 - The service environment allowlist is `ALLOWED` in `runtime_env.rs`. The 5-minute window for a chosen file is `ADMIT_TTL` in `selected_file.rs`. The one HTTP client to the local service is `loopback_http.rs`. The secret store is `packages/storage/src/adapters/file-secret-store.ts`.
@@ -76,7 +76,7 @@ More code notes:
 
 ### Retirement and release status
 
-The original mixed Tauri `main.rs` is split by role: windows, menus, services, panels and so on. The old Desktop forwarding, the Catalog panel compatibility methods and the Web Capsule files are all removed, and the native capsule window is removed too. The old panel service, the launch recipes and the retired `goal_desktop_panels` table are all removed. Plugin terminals are carried by the platform's terminal service and `plugin_terminal_panels`; Session and Runtime rules belong to their owners.
+The original mixed Tauri `main.rs` is split by role: windows, menus, services, panels and so on. The old Desktop forwarding, the Catalog panel compatibility methods and the Web Capsule files are all removed, and the native capsule window is removed too. The old panel service, the launch recipes and the retired `goal_desktop_panels` table are all removed. Plugin terminals are carried by the platform's terminal service and `terminal_panels`; Session and Runtime rules belong to their owners.
 
 `apps/desktop/src-tauri/` keeps the Cargo/Tauri release configuration and resources. The final App, DMG, zip and ad-hoc signature have been built; the DMG was installed into a temporary folder, started for real and quit, and the original service was restored. The installed copy in use was not upgraded, and there has been no Developer ID notarization and no public release.
 

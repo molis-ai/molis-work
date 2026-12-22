@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { openWork, putInput, seedWork, sendBrowser, type SendBrowser } from "./fixtures/assistant-send-journey.js";
+
+// Batch 117-10 (decision 111): the terminal a person calls up beside a conversation, on the real shell, in the real page.
+
+/** The machine's plainest shell in a home folder of its own, so nobody's start-up files decide what the test sees. */
+async function plainShell(t: TestContext) {
+  const own = await realpath(await mkdtemp(join(tmpdir(), "assistant-terminal-ui-"))), kept = { SHELL: process.env.SHELL, HOME: process.env.HOME };
+  process.env.SHELL = "/bin/sh";
+  t.after(async () => { if (kept.SHELL === undefined) delete process.env.SHELL; else process.env.SHELL = kept.SHELL; await rm(own, { recursive: true, force: true }); });
+}
+const screen = "(document.querySelector('.assistant-terminal-view .xterm-rows')?.innerText ?? '')";
+const KEY = "[data-assistant-terminal]", COLUMN = ".assistant-side";
+const visible = (selector: string) => `Boolean(document.querySelector(${JSON.stringify(selector)})?.checkVisibility())`;
+
+async function type(browser: SendBrowser, text: string) {
+  await browser.command("Input.insertText", { text }, browser.sessionId);
+  for (const kind of ["rawKeyDown", "char", "keyUp"]) await browser.command("Input.dispatchKeyEvent", { type: kind, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(kind === "char" ? { text: "\r" } : {}) }, browser.sessionId);
+}
+
+test("117-10 · call it up, run something, say so, and the reply names what it read", { timeout: 120_000 }, async t => {
+  await plainShell(t);
+  const browser = await sendBrowser(t, true, ["pages"], { replyText: "先登录一次：\n\n```bash\nnpm login\n```\n" }); if (!browser) return;
+  const id = await seedWork(browser, "帮我加场次选择");
+  assert.equal(await browser.evaluate("document.querySelector('script[src$=\"/desktop/pty-client.js\"]') === null"), true, "a workbench nobody opened a terminal in does not load one");
+  await openWork(browser, id);
+  await browser.waitFor(visible(KEY));
+  await browser.click(KEY);
+  await browser.waitFor(`${visible(`${COLUMN} .assistant-terminal .xterm`)} && ${screen}.trim() !== ''`);
+  assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('.assistant-board-tabs [role=tab]')].map(tab => [tab.innerText, tab.getAttribute('aria-selected')])"), [["信息", "false"], ["终端", "true"]]);
+  await browser.waitFor("document.activeElement?.closest('.assistant-terminal') !== null");
+  await type(browser, "echo page-line");
+  await browser.waitFor(`${screen}.split('page-line').length > 2`);
+  await browser.waitFor("[...document.querySelectorAll('[data-terminal-hint]')].map(hint => hint.innerText).join('|') === '好了，接着办|这个报错怎么回事？'");
+
+  await browser.click(KEY);
+  await browser.waitFor(`!${visible(".assistant-terminal")}`);
+  assert.equal(await browser.evaluate(`document.querySelector('${KEY}').getAttribute('aria-pressed')`), "false", "put away, still running");
+  await browser.click("[data-terminal-hint]");
+  await browser.waitFor("/看了终端最近 \\d+ 行/u.test(document.querySelector('.assistant-terminal-read')?.innerText ?? '')");
+  await browser.click(".assistant-terminal-read");
+  await browser.waitFor("document.querySelector('.assistant-terminal-lines')?.innerText.includes('page-line')");
+  await browser.waitFor("document.querySelector('[data-terminal-hint]') === null");
+
+  // A command only the person can run goes to the prompt and waits there for their Enter.
+  await browser.click("[data-round]:last-of-type [data-terminal-paste]");
+  await browser.waitFor(`${visible(".assistant-terminal .xterm")} && ${screen}.trimEnd().endsWith('npm login')`);
+  assert.equal(await browser.evaluate(`${screen}.includes('not found')`), false, "nothing ran");
+});
+
+test("117-10 · with no room beside it takes the conversation's place, and the conversation comes back when the person speaks", { timeout: 120_000 }, async t => {
+  await plainShell(t);
+  const browser = await sendBrowser(t); if (!browser) return;
+  const id = await seedWork(browser, "你好");
+  await browser.command("Emulation.setDeviceMetricsOverride", { width: 820, height: 900, deviceScaleFactor: 1, mobile: false }, browser.sessionId);
+  await openWork(browser, id);
+  await browser.waitFor(visible(KEY)); await browser.click(KEY);
+  await browser.waitFor(`${visible(".assistant-main > .assistant-terminal .xterm")} && !${visible("[data-assistant-thread]")} && ${screen}.trim() !== ''`);
+  assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('.assistant-records [role=tab]')].map(tab => tab.innerText)"), ["对话", "终端"]);
+  await browser.waitFor("document.activeElement?.closest('.assistant-terminal') !== null");
+  await type(browser, "echo narrow-line"); await browser.waitFor(`${screen}.split('narrow-line').length > 2`);
+  await putInput(browser, "好了"); await browser.click("[data-assistant-composer] [data-composer-send]");
+  await browser.waitFor(`${visible("[data-assistant-thread]")} && !${visible(".assistant-terminal")} && document.querySelectorAll('.assistant-terminal-read').length === 1`);
+});
+
+test("117-10 · a split is the same terminal, and ending asks while something runs", { timeout: 120_000 }, async t => {
+  await plainShell(t);
+  const browser = await sendBrowser(t); if (!browser) return;
+  const id = await seedWork(browser, "你好");
+  await openWork(browser, id);
+  await browser.waitFor(visible(KEY)); await browser.click(KEY);
+  await browser.waitFor(`${screen}.trim() !== '' && document.activeElement?.closest('.assistant-terminal') !== null`);
+  await type(browser, "echo split-line"); await browser.waitFor(`${screen}.split('split-line').length > 2`);
+  await browser.click(".assistant-board-tabs [data-terminal-split]");
+  await browser.waitFor(`${visible(".assistant-terminal-split .xterm")} && ${screen}.includes('split-line')`);
+  assert.equal(await browser.evaluate("document.querySelectorAll('.assistant-terminal-view').length"), 1);
+  await browser.evaluate(`document.dispatchEvent(new CustomEvent('molis-work:system-view-close', { detail: { owner: 'assistant-terminal', id: '${id}' } }))`);
+  await openWork(browser, id);
+  await browser.waitFor(`document.querySelector('${KEY}')?.getAttribute('aria-pressed') === 'false'`);
+  await browser.click(KEY);
+  await browser.waitFor(`${visible(".assistant-side .assistant-terminal .xterm")} && ${screen}.includes('split-line') && document.activeElement?.closest('.assistant-terminal') !== null`);
+  await type(browser, "sleep 60");
+  await browser.waitFor(`${screen}.includes('sleep 60')`);
+  await browser.click("[data-terminal-end]");
+  await browser.waitFor(visible(".assistant-terminal-ask"));
+  await browser.click(".assistant-terminal-ask button");
+  await browser.waitFor(`!${visible(".assistant-terminal")} && document.querySelector('.assistant-terminal-view') === null`);
+});

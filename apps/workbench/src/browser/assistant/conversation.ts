@@ -10,6 +10,7 @@ import type { createReview } from "./review.js";
 import { answerSources, materialKindLabel } from "./side-context.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, setText } from "./stage.js";
+import type { TerminalPane } from "./terminal.js";
 import type { Api, Card, Host, Put, Question, ReadText, RecordElement, Review, Round, Session, StableReply, View } from "./types.js";
 
 // CUI-03 and D-41 measure the laid out message, independent of script or line count.
@@ -182,6 +183,7 @@ interface Options {
   thread: HTMLElement;
   kit: ReturnType<typeof createSideKit>;
   session: Session;
+  terminal: TerminalPane;
 }
 
 type RoundEntry = { key: string; order: number } & ({ turn: Round["turns"][number] } | { turn?: undefined; item: AssistantActivity });
@@ -321,7 +323,7 @@ function renderRoundHeader(
   if (round.folder || round.materials?.length) {
     carried = keyed(node, "data-entry", "materials", () => el("div", "assistant-attachments"));
     const compositionHere = host.positions && work.scope.project_id === session.project?.id;
-    const shown = (round.materials ?? []).filter(material => !material.object || !compositionHere);
+    const shown = (round.materials ?? []).filter(material => !material.terminal && (!material.object || !compositionHere));
     const signature = JSON.stringify([round.folder, compositionHere, round.materials?.map(material => [material.material_id, material.title, material.draft, material.citation, material.object?.version, material.expired])]);
     if (carried.dataset.signature !== signature) {
       sourcesChanged = carried.hasAttribute("data-signature"); carried.dataset.signature = signature;
@@ -368,7 +370,7 @@ function createAttachmentChips(
   return { materialTitle, attachmentChip };
 }
 
-function createReplyBindings(options: Pick<Options, "session" | "host" | "thread" | "kit" | "getWork" | "redoWithSkills">, sources: ReturnType<typeof answerSources>, showObject: (object: Pick<AssistantWorkObject, "subject" | "title" | "open">) => void) {
+function createReplyBindings(options: Pick<Options, "terminal" | "session" | "host" | "thread" | "kit" | "getWork" | "redoWithSkills">, sources: ReturnType<typeof answerSources>, showObject: (object: Pick<AssistantWorkObject, "subject" | "title" | "open">) => void) {
   const { session, host, thread, kit, getWork, redoWithSkills } = options;
   const { bindMore, growCode, paint: paintCode } = createAssistantCodeGrow(globalThis.t.text, figure => searchableCode(figure as unknown as HTMLElement)) as unknown as {
     bindMore(figure: HTMLElement): void; paint(figure: HTMLElement): void; growCode(kept: Element, next: Element): boolean;
@@ -381,8 +383,16 @@ function createReplyBindings(options: Pick<Options, "session" | "host" | "thread
       bindMore(figure); if (figure.dataset.paint) paintCode(figure); else searchableCode(figure);
     });
   };
+  // One command only the person can run (a password, a login): put at the prompt of their terminal, where Enter is theirs.
+  const bindCommand = (figure: HTMLElement) => {
+    if (figure.querySelector("[data-terminal-paste]") || getWork()?.executor.kind !== "assistant") return;
+    const paste = el("button", "assistant-code-copy", globalThis.t.text("workbench.assistant-terminal.paste")); paste.type = "button"; paste.dataset.terminalPaste = "";
+    paste.addEventListener("click", () => { void options.terminal.place(figure.dataset.code!.trim().replace(/^\$ /u, "")); });
+    figure.querySelector(".assistant-code-copy")!.before(paste);
+  };
   const bindText = (root: HTMLElement) => {
     bindReviewCode(root);
+    root.querySelectorAll<HTMLElement>(".assistant-code[data-command]").forEach(bindCommand);
     root.querySelectorAll<HTMLElement>("[data-assistant-object]:not([data-bound])").forEach((button) => {
       button.dataset.bound = ""; const object = session.view!.objects[Number(button.dataset.assistantObject)];
       if (!object) { button.replaceWith(document.createTextNode(globalThis.t.text("workbench.assistant-conversation.quoted", { text: button.textContent }))); return; }
@@ -469,9 +479,15 @@ export function createConversation(options: Options) {
     const { update, opening, entries, reports } = collectRoundEntries(node, round, session.view);
     let { carried, sourcesChanged } = renderRoundHeader(node, work, round, session.view, options, pending, attachmentChip, update, opening, put);
     const run = entries.flatMap(entry => entry.turn ? [] : [entry.item]);
-    let process: ReturnType<typeof kit.proc.place> | undefined, skillsPut = false;
+    let process: ReturnType<typeof kit.proc.place> | undefined, skillsPut = false, terminalPut = false;
+    const putTerminal = () => {
+      if (terminalPut) return; terminalPut = true;
+      if (!round.materials.some(material => material.terminal)) { node.querySelector(':scope > [data-entry="terminal"]')?.remove(); return; }
+      const box = keyed(node, "data-entry", "terminal", () => el("div", "assistant-terminal-notes")); options.terminal.notes(box, round, round.run_id === session.view?.rounds.at(-1)?.run_id); put(box);
+    };
     if (run.length || !round.skills_html) node.querySelector(':scope > [data-entry="skills"]')?.remove();
     for (const entry of entries) {
+      if (!entry.turn || entry.turn.kind !== "user") putTerminal();
       if (!entry.turn) {
         if (!process) {
           process = kit.proc.place(node, run, put, "work", round.phase, round.skills_html, reports);
@@ -515,7 +531,7 @@ export function createConversation(options: Options) {
       }
       if ((kind === "user" || kind === "host") && carried) { put(carried); carried = null; }
     }
-    kit.proc.sweep(node); if (carried) put(carried); kit.proc.memory(node, round.memories_used, put); updateRoundStatus(node, round, run, entries, process, kit, put);
+    kit.proc.sweep(node); if (carried) put(carried); putTerminal(); kit.proc.memory(node, round.memories_used, put); updateRoundStatus(node, round, run, entries, process, kit, put);
     const pendingQuestions = round.awaiting_input || [];
     [...node.children as HTMLCollectionOf<HTMLElement>].forEach((card) => { if (card.dataset.question && !pendingQuestions.some((q) => q.pending_id === card.dataset.question)) { releaseQuestions(card); card.remove(); } });
     pendingQuestions.forEach((question) => { const card = keyed(node, "data-question", question.pending_id, () => el("div")); renderQuestion(card, work, round, question); put(card); });

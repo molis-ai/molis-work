@@ -75,6 +75,7 @@ export type ReadMaterial = AssistantMaterial & {
   | { source: "picked"; read: AgentPickRead; excerpt: boolean }
   | { source: "subject-owner"; reader: AgentSubjectReader; excerpt: boolean }
   | { source: "search-snippet"; excerpt: boolean }
+  | { source: "terminal"; excerpt: boolean }
   | { source: "project-knowledge"; subject: string | { kind: string; id: string }; excerpt: boolean; remaining: number;
       offset?: number; provider_id?: string; capability_id?: string };
 };
@@ -88,7 +89,7 @@ export function isMaterialExcerpt(material: ReadMaterial): boolean {
 export function sentMaterial(material: ReadMaterial) {
   const { kind, explicit, draft, object, source, title, text, reading, capability } = material;
   if (capability) return { source: "person", kind: "capability", provider_id: capability.provider_id, capability_id: capability.capability_id };
-  return { source: isExternalSessionMaterial(material) ? "external-session" : explicit ? "person" : "page",
+  return { source: isExternalSessionMaterial(material) ? "external-session" : material.terminal ? "terminal" : explicit ? "person" : "page",
     kind: material.method?.kind ?? kind, file: chosenFile(material), draft, object, surface: source?.surface, plugin_id: source?.plugin_id, source_title: source?.title,
     ...(material.method?.kind === "skill" ? { ref: material.method.ref } : {}),
     reading: reading?.source === "picked" ? pickedReading(reading.read, reading.excerpt)

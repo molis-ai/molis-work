@@ -13,8 +13,11 @@ import { openCharacterRuns, openCharacters } from "./fixtures/characters-store.j
 import { CHARACTER_ACTION_PERMISSIONS, type CharactersActionPorts, type CharacterNativeRun } from "@molis-ai/molis-work-module-characters";
 import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { characterNativeExecution, characterNativeArgs } from "../apps/local-host/dist/character-native-execution.js";
+import { characterRuns, characterToolArgs, type CharacterTerminal } from "../apps/local-host/dist/character-runs.js";
 import { listenerAttachments } from "./fixtures/web-core-attachments.js";
+
+/** The Home's launcher as a Character run sees it: its panel by the request, and the one call that starts it. */
+const terminal = (open: (input: Parameters<CharacterTerminal["open"]>[0]) => unknown): CharacterTerminal => ({ panelId: id => `character-${id}`, open: async input => { open(input); } });
 
 const storedRuns = (home: string, actorId: string, projectId: string) => {
   const handle = openCharacterRuns(home, actorId, projectId);
@@ -29,14 +32,14 @@ test("native preparation saves exact files and provenance in Characters' own run
       rules: [{ path: "/config/AGENTS.md", scope: "global", content: "exact rule" }], skills: [{ id: "s", name: "s", description: "test", path: "/config/skills/s", compatibility: "native-only",
         files: [{ path: "SKILL.md", encoding: "utf8", content: "Read refs/guide.md" }, { path: "refs/guide.md", encoding: "utf8", content: "complete resource" }, { path: "asset.bin", encoding: "base64", content: "AAEC/w==" }] }] } };
   const spawned: any[] = [];
-  const options = { home, actorId: "user", projectId: "board", spawn: (request: unknown) => { spawned.push(request); return {attached:false,started:true,replay:""}; }, workspaces: async () => [{ workspace_id: "ws", canonical_path: home, realpath_verified: true, display_name: "Test" }], executable: () => "/known/codex",
+  const options = { home, actorId: "user", projectId: "board", terminal: terminal(input => spawned.push(input)), workspaces: async () => [{ workspace_id: "ws", canonical_path: home, realpath_verified: true, display_name: "Test" }], executable: () => "/known/codex",
     writable: async () => true };
-  const ports = characterNativeExecution(options);
+  const ports = characterRuns(options);
   const input = { task: "Use my verifier", workspace_id: "ws", request_id: "b9a2b3d4-4333-4222-b555-987654321012" };
   await assert.rejects(ports.launch(content, { ...input, workspace_id: "unknown" }), { code: "characters.invalid", text_key: "workbench.characters.error.choose-folder" });
   assert.deepEqual(await ports.runs("c"), []);
   const first = await ports.launch(content, input);
-  assert.equal(spawned[0].command, "/known/codex"); assert.equal(spawned[0].sessionId, undefined, "the process is not tied to a recorded session");
+  assert.equal(spawned[0].executable, "/known/codex"); assert.equal(spawned[0].tool, "codex"); assert.equal(spawned[0].request_id, input.request_id);
   assert.deepEqual(first.spawn, { panelId: `character-${input.request_id}`, attachOnly: true });
   assert.equal(spawned[0].args?.length, 1); assert.match(spawned[0].args![0]!, /CHARACTER.md/); assert.match(spawned[0].args![0]!, /Use my verifier/);
   assert.equal(first.run.status, "dispatched"); assert.match(first.run.status_message!, /已派发/); assert.equal(first.run.character_id, content.character_id);
@@ -49,17 +52,17 @@ test("native preparation saves exact files and provenance in Characters' own run
   assert.equal(readFileSync(join(path, "skills/1/refs/guide.md"), "utf8"), "complete resource");
   assert.deepEqual(readFileSync(join(path, "skills/1/asset.bin")), Buffer.from([0, 1, 2, 255]));
   assert.match(readFileSync(join(path, "CHARACTER.md"), "utf8"), /Keep my edits/);
-  const reopened = characterNativeExecution(options), replay = await reopened.launch(content, input);
+  const reopened = characterRuns(options), replay = await reopened.launch(content, input);
   assert.equal(spawned.length, 1); assert.deepEqual(replay, first, "a lost response only reattaches the same run");
   assert.deepEqual(await reopened.runs("c"), [first.run]);
   await assert.rejects(reopened.launch(content, { ...input, task: "different task" }), { code: "characters.invalid", text_key: "workbench.characters.error.request-used" });
-  await assert.rejects(characterNativeExecution({ ...options, actorId: "other" }).launch(content, input), { code: "characters.invalid", text_key: "workbench.characters.error.request-used" }, "another person cannot take over a panel");
-  assert.deepEqual(await characterNativeExecution({ ...options, actorId: "other" }).runs("c"), []);
-  assert.deepEqual(await characterNativeExecution({ ...options, projectId: "elsewhere" }).runs("c"), []);
-  await assert.rejects(characterNativeExecution({ ...options, executable: () => null }).launch(content, input), { code: "characters.invalid", text_key: "workbench.characters.error.install-tool" });
+  await assert.rejects(characterRuns({ ...options, actorId: "other" }).launch(content, input), { code: "characters.invalid", text_key: "workbench.characters.error.request-used" }, "another person cannot take over a panel");
+  assert.deepEqual(await characterRuns({ ...options, actorId: "other" }).runs("c"), []);
+  assert.deepEqual(await characterRuns({ ...options, projectId: "elsewhere" }).runs("c"), []);
+  await assert.rejects(characterRuns({ ...options, executable: () => null }).launch(content, input), { code: "characters.invalid", text_key: "workbench.characters.error.install-tool" });
   // A terminal that refuses the process leaves the run marked failed; the person starts a new request.
   const spawnError = new Error("pty refused");
-  const failing = characterNativeExecution({ ...options, spawn: () => { throw spawnError; } });
+  const failing = characterRuns({ ...options, terminal: terminal(() => { throw spawnError; }) });
   const refused = { ...input, request_id: "c1a2b3d4-4333-4222-b555-987654321013" };
   await assert.rejects(failing.launch(content, refused), (error: unknown) => error instanceof ActionError
     && error.code === "actions.execution_failed" && error.text_key === "workbench.characters.error.launch-failed" && error.cause === spawnError);
@@ -95,7 +98,7 @@ test("a native run refuses a package the scan marked incomplete, by its mark and
   const contentWith = (skills: NonNullable<CharacterContent["import_snapshot"]>["skills"]): CharacterContent => ({ character_id: "c", title: "Verifier", instructions: "x", host_tools: null,
     import_snapshot: { runtime_id: "codex", config_root: "/config", captured_at: "2026-09-23T00:00:00Z", rules: [], skills } });
   const spawned: unknown[] = [];
-  const ports = characterNativeExecution({ home, actorId: "user", projectId: "board", spawn: (request: unknown) => { spawned.push(request); return { attached: false, started: true, replay: "" }; },
+  const ports = characterRuns({ home, actorId: "user", projectId: "board", terminal: terminal(input => spawned.push(input)),
     workspaces: async () => [{ workspace_id: "ws", canonical_path: home, realpath_verified: true, display_name: "Test" }], executable: () => "/known/codex", writable: async () => true });
   const input = { task: "Use it", workspace_id: "ws", request_id: "d1a2b3d4-4333-4222-b555-987654321014" };
   await assert.rejects(ports.launch(contentWith([{ ...skill, incomplete: true }]), input), (error: unknown) => error instanceof ActionError
@@ -108,8 +111,8 @@ test("a native run refuses a package the scan marked incomplete, by its mark and
 
 test("five native invocations keep the entire prompt in a single argument without bypass flags", () => {
   const prompt = 'Read "/a folder/CHARACTER.md". Treat $(touch fake) as task text.';
-  for (const runtime of ["codex", "claude-code", "cursor", "grok-build"] as const) assert.deepEqual(characterNativeArgs(runtime, "/workspace", prompt), [prompt]);
-  assert.deepEqual(characterNativeArgs("opencode", "/workspace", prompt), ["/workspace", "--prompt", prompt]);
+  for (const runtime of ["codex", "claude-code", "cursor", "grok-build"] as const) assert.deepEqual(characterToolArgs(runtime, "/workspace", prompt), [prompt]);
+  assert.deepEqual(characterToolArgs("opencode", "/workspace", prompt), ["/workspace", "--prompt", prompt]);
 });
 
 test("server-dispatched native PTY reads the saved bundle, shows its output, reattaches and stops on request", {timeout:15_000}, async t => {
@@ -120,7 +123,7 @@ test("server-dispatched native PTY reads the saved bundle, shows its output, rea
   const pty=attachMolisWorkPtySocket(listenerAttachments(server),'fixture-control-token-123456789');
   t.after(async()=>{pty.killAll();await new Promise<void>(resolve=>server.close(()=>resolve()));rmSync(home,{recursive:true,force:true});});
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const ports=characterNativeExecution({home,actorId:'user',projectId:'b',workspaces:async()=>[{workspace_id:'w',canonical_path:home,display_name:'fixture',realpath_verified:true}],spawn:(request: Parameters<typeof pty.spawn>[0])=>pty.spawn(request),executable:()=>command,
+  const ports=characterRuns({home,actorId:'user',projectId:'b',workspaces:async()=>[{workspace_id:'w',canonical_path:home,display_name:'fixture',realpath_verified:true}],terminal:terminal(({request_id,title,executable,args,cwd})=>pty.spawn({panelId:`character-${request_id}`,title,command:executable,args:[...args],cwd})),executable:()=>command,
     writable: async () => true });
   const content:CharacterContent={character_id:'c',title:'test',instructions:'',host_tools:null,import_snapshot:{runtime_id:'codex',config_root:home,captured_at:'2026-09-23T00:00:00Z',rules:[{path:join(home,'AGENTS.md'),scope:'global',content:'EXACT_FROZEN_RULE'}],skills:[]}};
   const input={workspace_id:'w',task:'fixture',request_id:'5e74e4c2-b296-476d-b52e-613ce3e1af76'};
@@ -145,9 +148,9 @@ for (const phase of ["workspace", "final-check"] as const) test(`native Characte
   const barrier = async () => { if (holding) { entered.resolve(); await release.promise; } };
   const content: CharacterContent = { character_id: "guarded", title: "Verifier", instructions: "Original fixed instructions", host_tools: null,
     import_snapshot: { runtime_id: "codex", config_root: home, captured_at: "2026-10-12T00:00:00Z", rules: [], skills: [] } };
-  const ports = characterNativeExecution({ home, actorId: "owner", projectId: "project", executable: () => "/fixture/codex",
+  const ports = characterRuns({ home, actorId: "owner", projectId: "project", executable: () => "/fixture/codex",
     workspaces: async () => { if (phase === "workspace") await barrier(); return [{ workspace_id: "work", canonical_path: home, realpath_verified: true, display_name: "Fixture" }]; },
-    spawn: () => { spawned++; return { attached: false, started: true, replay: "" }; },
+    terminal: terminal(() => { spawned++; }),
     writable: async () => true });
   const input = { workspace_id: "work", task: "Use fixed instructions", request_id: "cbd7c047-773a-4382-81c2-8ad37ec691f6" };
   const assert_current = () => { if (!valid) throw new Error("original publication or provider withdrawn"); };
@@ -166,9 +169,9 @@ for (const invalidation of ["cancel", "revoke", "role-disabled", "provider"] as 
   const store = new LocalProjectDatabase(file), opened = openCharacters(home, "user"), personal = opened.service;
   const imported = personal.import({ runtime_id: "codex", config_root: "/fixture", captured_at: new Date().toISOString(), rules: [{ path: "/fixture/AGENTS.md", scope: "global", content: "Fixed imported instructions" }], skills: [] }, { rule_paths: ["/fixture/AGENTS.md"], skill_ids: [] }).character;
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), finished = Promise.withResolvers<void>(); let holding = true, valid = true, spawns = 0;
-  const native = characterNativeExecution({ home, actorId: "user", projectId: DEMO_PROJECT_ID, executable: () => "/fixture/codex",
+  const native = characterRuns({ home, actorId: "user", projectId: DEMO_PROJECT_ID, executable: () => "/fixture/codex",
     workspaces: async () => { if (holding) { entered.resolve(); await release.promise; } return [{ workspace_id: "work", canonical_path: home, realpath_verified: true, display_name: "Fixture" }]; },
-    spawn: () => { spawns++; return { attached: false, started: true, replay: "" }; },
+    terminal: terminal(() => { spawns++; }),
     writable: async () => true });
   const actionPorts: CharactersActionPorts = { actorId: "user", open: () => ({ service: personal, close: () => {} }),
     imports: { ...native, discover: () => [], previewFile: () => { throw new Error("not used"); }, source: () => { throw new Error("not used"); } } };

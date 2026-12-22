@@ -355,6 +355,8 @@ const FORCE_KILL_GRACE_MS = 2_000;
 // Keep the compile-time surface local so builds also work without the optional package.
 export interface PtyProcess {
   readonly pid: number;
+  /** The program in front in this terminal now, by name. */
+  readonly process?: string;
   onData(listener: (data: string) => void): void;
   onExit(listener: (event: { exitCode: number; signal?: number }) => void): void;
   resize(cols: number, rows: number): void;
@@ -447,6 +449,9 @@ function signalPtyProcess(session: PtyProcess, force: boolean): void {
   }
 }
 
+/** What `transcript` reads: `output` is the end of everything printed (`written` characters in all). */
+export interface PtyTranscript { readonly run: symbol; readonly written: number; readonly output: string; readonly cols: number; readonly rows: number }
+
 function clipReplay(value: string): string {
   const start = value.length - REPLAY_LIMIT;
   if (start <= 0) return value;
@@ -457,6 +462,7 @@ function clipReplay(value: string): string {
 export class MolisWorkPtyHost {
   private readonly sessions = new Map<string, PtyProcess>();
   private readonly replay = new Map<string, string>();
+  private readonly screens = new Map<string, { readonly run: symbol; written: number; cols: number; rows: number }>();
   private readonly dying = new Map<PtyProcess, ReturnType<typeof setTimeout>>();
   private readonly goneWatchers = new Map<string, Set<() => void>>();
 
@@ -467,6 +473,20 @@ export class MolisWorkPtyHost {
 
   alive(panelId: string): boolean {
     return this.sessions.has(panelId);
+  }
+
+  /** The program in front in a running terminal, by name: its shell while that waits for a command. */
+  foreground(panelId: string): string | null {
+    return this.sessions.get(panelId)?.process ?? null;
+  }
+
+  /**
+   * What a running terminal has printed, for a reader on this Host: the kept end of its output, how much it printed in all (so a reader
+   * can tell what is new) and its size. `run` is another one after every start. Null once its process is gone.
+   */
+  transcript(panelId: string): PtyTranscript | null {
+    const screen = this.screens.get(panelId);
+    return this.sessions.has(panelId) && screen ? { ...screen, output: this.replay.get(panelId) ?? "" } : null;
   }
 
   /**
@@ -506,6 +526,7 @@ export class MolisWorkPtyHost {
     const existing = this.sessions.get(request.panelId);
     if (existing) {
       existing.resize(cols, rows);
+      Object.assign(this.screens.get(request.panelId)!, { cols, rows });
       return { attached: true, started: false, replay: this.replay.get(request.panelId) ?? "" };
     }
     if (request.attachOnly) return { attached: false, started: false, replay: "" };
@@ -529,8 +550,11 @@ export class MolisWorkPtyHost {
       env,
     });
     this.replay.set(request.panelId, "");
+    const screen = { run: Symbol(request.panelId), written: 0, cols, rows };
+    this.screens.set(request.panelId, screen);
     proc.onData((data) => {
       if (this.sessions.get(request.panelId) !== proc) return;
+      screen.written += data.length;
       this.replay.set(request.panelId, clipReplay((this.replay.get(request.panelId) ?? "") + data));
       this.handlers.onData(request.panelId, data);
     });
@@ -543,6 +567,7 @@ export class MolisWorkPtyHost {
       if (this.sessions.get(request.panelId) !== proc) return;
       this.sessions.delete(request.panelId);
       this.replay.delete(request.panelId);
+      this.screens.delete(request.panelId);
       this.gone(request.panelId);
       this.handlers.onExit(request.panelId, { exitCode: exitCode ?? -1, signal: signal ?? 0 });
     });
@@ -558,13 +583,17 @@ export class MolisWorkPtyHost {
 
   resize(panelId: string, cols: number, rows: number): void {
     const session = this.sessions.get(panelId);
-    if (session) session.resize(Math.max(20, Math.floor(cols)), Math.max(8, Math.floor(rows)));
+    if (!session) return;
+    const size = { cols: Math.max(20, Math.floor(cols)), rows: Math.max(8, Math.floor(rows)) };
+    session.resize(size.cols, size.rows);
+    Object.assign(this.screens.get(panelId)!, size);
   }
 
   kill(panelId: string): void {
     const session = this.sessions.get(panelId);
     this.sessions.delete(panelId);
     this.replay.delete(panelId);
+    this.screens.delete(panelId);
     if (!session) return;
     this.gone(panelId);
     signalPtyProcess(session, false);

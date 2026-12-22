@@ -183,6 +183,10 @@ export const ASSISTANT_WORK_TITLE = definePlatformPrompt({
   body: promptBody("assistant.work-title"),
 });
 
+/** An imported Character run by its own external tool: what the tool is told first, and what its frozen package says of itself. */
+export const CHARACTER_EXTERNAL_RUN = internalPrompt("system:characters", "characters.external-run", promptBody("characters.external-run"));
+export const CHARACTER_PACKAGE_GUIDE = internalPrompt("system:characters", "characters.package-guide", promptBody("characters.package-guide"));
+
 /** A team member's own request, answered with the personal model that member chose (team AI, 「我在本机保存的 Key」). */
 export const TEAM_AI_REPLY = definePlatformPrompt({
   owner_id: "system:team-ai", prompt_id: "team-ai.reply", kind: "instruction", class: "editable", reply_language: "follow",

@@ -1,0 +1,1 @@
+This is the fixed Character package selected by the user. Read the listed rule files first, then read each skill's SKILL.md and relative resources as needed. Preserve each rule's original directory scope and conditions; do not expand permissions. If any packaged rule conflicts with live local configuration, inform the user instead of silently dropping it.

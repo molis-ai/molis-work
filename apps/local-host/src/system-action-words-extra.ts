@@ -393,6 +393,7 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
   "system.assistant-panel/assistant.panel.works.answer": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-answer.title" } },
   "system.assistant-panel/assistant.panel.works.archive": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-archive.title" } },
   "system.assistant-panel/assistant.panel.works.ask_each_step": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-ask_each_step.title" } },
+  "system.assistant-panel/assistant.panel.works.terminal": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-terminal.title" } },
   "system.assistant-panel/assistant.panel.works.cards.dismiss": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-cards-dismiss.title" } },
   "system.assistant-panel/assistant.panel.works.cards.redo": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-cards-redo.title" } },
   "system.assistant-panel/assistant.panel.works.cards.run": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-cards-run.title" } },

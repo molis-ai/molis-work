@@ -272,17 +272,42 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   ${PANEL}[data-personal-thread][data-layout=drawer] .assistant-body { grid-template-columns:minmax(0,1fr) }
   ${PANEL}[data-personal-thread][data-layout=drawer] .assistant-side:not([data-details]) .info-context { display:flex }
   ${PANEL}[data-personal-thread][data-layout=drawer][data-side=closed] .assistant-side { display:none }
-  ${PANEL}[data-with-board]:not([data-max]) {
+  ${PANEL}:is([data-with-board],[data-with-terminal]):not([data-max]) {
     top:auto; min-height:0; height:var(--reading-height,min(62dvh,400px,var(--assistant-room-y))); max-height:var(--assistant-room-y);
   }
   [data-thread-scope] [data-work-state], [data-thread-scope] [data-work-pop] { display:none }
-  ${PANEL}[data-with-board] :is(.info-tabs, .assistant-strip-state, .assistant-strip-now),
+  ${PANEL}[data-with-board] :is(.info-tabs, .assistant-strip-state, .assistant-strip-now), ${PANEL}[data-with-terminal] .info-tabs,
   ${PANEL}[data-with-board] .assistant-strip:not(:has(.assistant-strip-actions button:not([hidden]))),
   ${PANEL} .assistant-side[data-details] :is(.assistant-board-tabs,.assistant-board),
   ${PANEL} .assistant-side[data-task-list] .info-pane { display:none }
   .assistant-board { flex:1; min-height:0; padding:4px 8px 8px 14px; overflow:auto; overscroll-behavior:contain }
   .assistant-board-tabs,.assistant-record-path { flex:none; min-width:0 }
   .assistant-board-tabs { margin:-2px 4px 2px }
+  .assistant-board-tabs:not([hidden]):has([data-terminal-split]) { display:flex; align-items:center; justify-content:space-between }
+  /* The terminal is only itself: no ground, frame, caption or ring. It stands on the page it is in. */
+  ${PANEL} .assistant-side[data-terminal-front] > :not(.assistant-board-tabs,.assistant-terminal),
+  ${PANEL} .assistant-terminal[hidden], ${PANEL}[data-record=terminal] :is(.assistant-thread,.assistant-jump,.assistant-strip) { display:none }
+  ${PANEL} .assistant-side[data-terminal-front] { overflow:hidden }
+  .assistant-terminal { flex:1; min-height:0; min-width:0; display:flex; flex-direction:column; gap:8px; padding:4px 0 4px 10px; color:var(--ink) }
+  ${PANEL} .assistant-main > .assistant-terminal { padding:8px 16px 12px 24px }
+  .assistant-terminal-screen { flex:1; min-height:120px; min-width:0 }
+  .assistant-terminal-view { height:100%; min-width:0; color:var(--ink) }
+  .assistant-terminal-view :is(.xterm,.xterm-viewport,.xterm-screen,.xterm-scrollable-element) { background:none!important }
+  .assistant-terminal-view .xterm { outline:none; box-shadow:none }
+  .assistant-terminal-split { padding:16px 8px 16px 24px }
+  .assistant-terminal-ask { flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:13px; line-height:1.5 }
+  .assistant-terminal-ask[hidden] { display:none }
+  .assistant-terminal-ask p { margin:0 }
+  .assistant-terminal-notes { grid-column:1/-1; display:grid; gap:4px; min-width:0 }
+  .assistant-terminal-notes[hidden] { display:none }
+  .assistant-terminal-note { min-width:0; color:var(--muted); font-size:13px }
+  .assistant-terminal-note:not(:has(.assistant-terminal-read)) { display:flex; align-items:center; gap:8px }
+  .assistant-terminal-read { display:inline-flex; align-items:center; gap:6px; min-height:28px; padding:0; border:0; background:none; color:inherit; font:inherit; text-align:start; cursor:pointer }
+  .assistant-terminal-read:hover { color:var(--ink) }
+  .assistant-terminal-note svg { width:14px; height:14px }
+  .assistant-terminal-read > :last-child { transition:transform var(--dur-fast) var(--ease-quint) }
+  .assistant-terminal-read[aria-expanded=false] > :last-child { transform:rotate(-90deg) }
+  .assistant-terminal-lines { margin:4px 0 0; max-height:280px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font-family:var(--font-mono); font-size:12px; line-height:1.7; color:var(--ink-soft) }
   .assistant-board-glance { min-width:0; max-width:100% }
   .assistant-board-glance .mw-task-glance { width:100% }
   /* Share a narrow line between the name and the exceptions. A long list

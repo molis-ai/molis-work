@@ -18,7 +18,7 @@ import { projectGuidancePrompt } from "../horizontal/prompts/dist/text.js";
 import { quotedFrom } from "../horizontal/memory/dist/spoken.js";
 import { formationPending } from "../horizontal/memory/dist/formation.js";
 import { pathPattern } from "../horizontal/knowledge/dist/glob.js";
-import { characterNativeExecution } from "../apps/local-host/dist/character-native-execution.js";
+import { characterRuns } from "../apps/local-host/dist/character-runs.js";
 import { addFollowUpInput, addRuleInput, roleInput } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
 import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RULE_ACTIONS } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
 import { assistantSettingActions } from "../apps/local-host/dist/assistant/assistant-setting-records.js";
@@ -139,15 +139,15 @@ test("P1-26: memory upkeep expiry note formats expires_at using injected timeZon
 test("P1-27 Part A and P2-14 model side: native character bundle and assistant schemas/settings use English", async t => {
   const home = mkdtempSync(join(tmpdir(), "pr19-char-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const spawned: Array<{ args?: string[] }> = [];
-  const ports = characterNativeExecution({
+  const spawned: Array<{ readonly args: readonly string[] }> = [];
+  const ports = characterRuns({
     home,
     actorId: "user",
     projectId: "proj",
     workspaces: async () => [{ workspace_id: "ws", canonical_path: home, realpath_verified: true, display_name: "Test" }],
     writable: async () => true,
     executable: () => "/known/codex",
-    spawn: request => { spawned.push(request); return { attached: false, started: true, replay: "" }; },
+    terminal: { panelId: id => `character-${id}`, open: async input => { spawned.push(input); } },
   });
   const content = {
     character_id: "c1",
@@ -158,7 +158,7 @@ test("P1-27 Part A and P2-14 model side: native character bundle and assistant s
   };
   const launched = await ports.launch(content, { task: "Verify outputs", workspace_id: "ws", request_id: "a1b2c3d4-4333-4222-b555-987654321012" });
   assert.equal(launched.run.status, "dispatched");
-  const promptArg = spawned[0]!.args![0]!;
+  const promptArg = spawned[0]!.args[0]!;
   assert.doesNotMatch(promptArg, /[\u4e00-\u9fff]/u);
   assert.match(promptArg, /\n\nTask:\nVerify outputs$/);
   const guidePath = /"([^"]+\/CHARACTER\.md)"/.exec(promptArg)?.[1];

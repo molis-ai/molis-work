@@ -302,7 +302,7 @@ test("the MCP tool asks the resident Host: a live terminal stops it (409), and o
   const aliases = () => {
     // The catalog's own connection, as the Host in this process opens it.
     const db = openTestSqlite(join(home, "projects", "catalog.db"), { readonly: true });
-    try { return Number((db.prepare("SELECT COUNT(*) AS count FROM plugin_terminal_panel_aliases WHERE panel_id = ?").get(panelId) as { count: number }).count); }
+    try { return Number((db.prepare("SELECT COUNT(*) AS count FROM terminal_panel_aliases WHERE panel_id = ?").get(panelId) as { count: number }).count); }
     finally { db.close(); }
   };
   assert.equal(aliases(), 2);

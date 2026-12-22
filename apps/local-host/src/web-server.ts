@@ -4,7 +4,6 @@ import path from "node:path";
 import { renderAccountSameOriginEntry, renderPersonalAccountEntry } from "@molis-ai/molis-work-app-workbench";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
-import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { hostErrors, runWithLocale, webPageToken, webRequestAuthenticated, WebSessions, withWebSessionRequest, type UpgradeHandler } from "@molis-ai/molis-work-host-base";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
@@ -26,7 +25,7 @@ import { hostInstaller } from "./host-installer.js";
 import { platformPartUrl } from "./platform-sync-catalog.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { handlePluginStudioSandboxPreviewHttp } from "./plugin-studio-sandbox-http.js";
-import { bindPluginTerminalHost } from "./plugin-terminal-service.js";
+import { bindTerminalHost } from "./terminal-launch.js";
 import { appearanceForHome, resolveConfiguredHome } from "./product-home.js";
 import { ProjectDeletionService, webProjectDeletionPorts } from "./project-deletion-service.js";
 import { createMolisWorkLocalHost, type MolisWorkLocalHost } from "./project-host.js";
@@ -54,17 +53,6 @@ function listeningOrigin(address: ReturnType<http.Server["address"]>): string {
 }
 
 /** The native terminal, attached once the server exists; a Character launch made before that is refused. */
-function nativeTerminal() {
-  const terminal = {
-    host: null as MolisWorkPtyHost | null,
-    spawn: (request: PtySpawnRequest): PtySpawnResult => {
-      if (!terminal.host) throw new Error("Native terminal not connected");
-      return terminal.host.spawn(request);
-    },
-  };
-  return terminal;
-}
-
 /** The language switch. Only top-level document navigations may reach /locale (S-47, S-ui-locale-memory). */
 function switchLocale(request: http.IncomingMessage, response: http.ServerResponse, url: URL, remember: (locale: unknown) => void): void {
   const fetchDest = requestHeader(request, "sec-fetch-dest")?.toLowerCase();
@@ -144,7 +132,8 @@ interface CoreRequestEnv {
   readonly sessions: WebSessions;
   readonly mutationKeys: Map<string, LocalMutationState>;
   readonly webViewCache: MolisWorkWebViewCache;
-  readonly pty: ReturnType<typeof nativeTerminal>;
+  /** Bound once the server listens (`attachMolisWorkPtySocket`). */
+  readonly pty: { host: MolisWorkPtyHost | null };
   readonly storageResources: ReturnType<typeof createWebStorageResources>;
   readonly activeWorkCount: () => number;
   readonly listening: () => ReturnType<http.Server["address"]>;
@@ -235,9 +224,9 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
   const listening = () => serverOptions.listener?.address() ?? null, origin = () => listeningOrigin(listening());
   const fixture = fixtureWebBoardOptions(serverOptions);
   const actionAvailability = buildWebActionAvailability(withCatalog, storageHome, serverOptions, fixture);
-  const pty = nativeTerminal();
+  const pty: CoreRequestEnv["pty"] = { host: null };
   const localHost = serverOptions.localHost ?? createMolisWorkLocalHost({
-    homeDirectory: storageHome, characterSpawn: pty.spawn,
+    homeDirectory: storageHome,
     actionAvailability, sceneAvailability: actionAvailability,
     projectRoutePrefix: projectId => fixture && projectId === fixture.projectId ? "" : `/projects/${encodeURIComponent(projectId)}`,
     workspacesFor: projectId => withCatalog({ homeDirectory: storageHome }, catalog => catalog.listWorkspaceDirectory(projectId)),
@@ -298,7 +287,7 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
     attachMolisWorkBrowserSocket(attachments, controlToken, storageResources.browserHost, { projectExists: storageResources.projectExists });
     storageResources.computer.attach(attachments, controlToken);
     pty.host = attachMolisWorkPtySocket(attachments, controlToken, storageHome);
-    closed.signal.addEventListener("abort", bindPluginTerminalHost(storageHome, pty.host, { webUrl: origin }), { once: true });
+    closed.signal.addEventListener("abort", bindTerminalHost(storageHome, pty.host, { webUrl: origin }), { once: true });
     const assistant = () => assistantServiceFor({
       localHost, homeDirectory: storageHome, agentHost: agents.agentHost, agentReady: () => agents.ready,
       projectReference: async projectId => withCatalog({ homeDirectory: storageHome }, catalog => { const project = catalog.getProject(projectId); return molisWorkHostProjectReference({ databasePath: project.database_path, projectId }); }),

@@ -11,12 +11,17 @@ export function installRows(page: DatasetPage): void {
   const { el, s, scope } = page;
 
   page.readRows = async (id, place = {}, query = "", signal) => {
-    const search = new URLSearchParams({ page_size: String(PAGE_ROWS) });
+    const search = new URLSearchParams({ page_size: String(place.size ?? PAGE_ROWS) });
     if (place.last) search.set("last", "true");
     else if (place.cursor) search.set("cursor", place.cursor);
     if (query) search.set("query", query);
     const { dataset, items, ...at } = await page.request<DatasetRowsPage & { dataset: DatasetTable }>("GET", datasetUrl(page, id, "/rows?" + search), undefined, signal);
     return { ...dataset, rows: items, at };
+  };
+
+  page.readAgain = (signal) => {
+    const { id, at, rows } = s.selected!;
+    return page.readRows(id, { cursor: at.cursor, size: Math.max(PAGE_ROWS, rows.length) }, s.query, signal);
   };
 
   page.turnTo = async (place, query = s.query) => {
@@ -30,7 +35,6 @@ export function installRows(page: DatasetPage): void {
       const next = await page.readRows(id, place, query);
       if (!current()) return false;
       if (page.unsaved()) continue;
-      s.place = place;
       s.query = query;
       s.read = next;
       page.remember(next, true);

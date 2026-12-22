@@ -10,7 +10,7 @@ export function installEvents(page: DatasetPage): void {
     const clean = () => !signal.aborted && epoch === s.editorSeq && s.selected === selected && edits === s.editRev && !page.unsaved() && !s.saveRun;
     if (!selected || !clean() || target?.subjects?.length && !target.subjects.some(subject => subject.kind === "dataset" && subject.id === selected.id)) return;
     try {
-      const dataset = await page.readRows(selected.id, s.place, s.query, signal);
+      const dataset = await page.readAgain(signal);
       if (!clean()) return;
       if (s.read?.version !== dataset.version) { page.bringIn(dataset); void page.loadTotals(); }
       await page.loadVersions(selected.id, signal);

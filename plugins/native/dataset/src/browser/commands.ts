@@ -131,7 +131,7 @@ async function generateColumn(page: DatasetPage, withModel: boolean): Promise<vo
     // Edits made while the column was being named go first. The Host keeps both, so that save can already bring the column.
     if (s.saveRun || page.unsaved()) await page.save().catch(page.showSaveFailure);
     if (s.read?.id === table.id && payload.dataset.version > s.read.version) {
-      const latest = await page.readRows(table.id, s.place, s.query);
+      const latest = await page.readAgain();
       if (s.selected?.id === table.id && latest.version > s.read.version) page.bringIn(latest);
     }
     showNewColumns(page, table);

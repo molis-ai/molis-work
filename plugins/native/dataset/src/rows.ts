@@ -81,14 +81,17 @@ export class DatasetRows {
     const rows = this.select(`SELECT ${ROW_COLUMNS} FROM dataset_rows WHERE ${scope} ${!request.last && after ? "AND (row_order, id) > (?, ?)" : ""}
       ORDER BY row_order, id LIMIT ? ${request.last ? "OFFSET ?" : ""}`,
     [...values, ...(!request.last && after ? after : []), size + 1, ...(request.last ? [start] : [])]);
-    // The page before starts after the row one page back from this one's first; none when that is the top of the table.
-    const before = start > size
-      ? this.select(`SELECT ${ROW_COLUMNS} FROM dataset_rows WHERE ${scope} ORDER BY row_order, id LIMIT 1 OFFSET ?`, [...values, start - size - 1])[0] : undefined;
+    // A page starts after the row before its first one; the top of the table has none.
+    const startingAt = (index: number) => {
+      const row = index > 0 && this.select(`SELECT ${ROW_COLUMNS} FROM dataset_rows WHERE ${scope} ORDER BY row_order, id LIMIT 1 OFFSET ?`, [...values, index - 1])[0];
+      return row ? JSON.stringify([row.row_order, row.id]) : null;
+    };
     const { items, next_cursor } = finishMappedPage(rows, size, row => [row.row_order, row.id], readRow(columns));
     return {
       items,
+      cursor: startingAt(start),
       next_cursor,
-      previous_cursor: before ? JSON.stringify([before.row_order, before.id]) : null,
+      previous_cursor: startingAt(start - size),
       start,
       row_count,
     };

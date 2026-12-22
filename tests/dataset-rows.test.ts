@@ -31,6 +31,7 @@ test("rows are read a page at a time in table order, forward, back and from the 
   assert.deepEqual([names(first), first.start, first.row_count, first.previous_cursor], [["小组", "周宁"], 0, 6, null]);
   assert.deepEqual([names(second), second.start, second.previous_cursor], [["林夏", "陈默"], 2, null], "the page before the second one is the first");
   assert.deepEqual([names(last), last.start, last.next_cursor], [["高远", "田心"], 4, null]);
+  assert.deepEqual(store.rowPage(id, { page_size: 4, cursor: last.cursor }), { ...last, cursor: second.next_cursor }, "a page says how to ask for it again");
   const third = store.rowPage(id, { page_size: 2, cursor: second.next_cursor });
   assert.deepEqual(store.rowPage(id, { page_size: 2, cursor: third.previous_cursor }), second);
   const found = store.rowPage(id, { page_size: 2, query: " 夜场 " });

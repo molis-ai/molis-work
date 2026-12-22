@@ -140,7 +140,8 @@ export function installTable(page: DatasetPage): void {
     title: unchangedLines(s.selected?.title, el.titleInput.value),
     description: unchangedLines(s.selected?.description, el.descInput.value),
     columns: page.columnsFromDom(),
-    rows: page.rowsFromDom(),
+    // Rows without a column have nothing to show, and are still there for the next one.
+    rows: s.selected?.columns.length === 0 ? [...s.selected.rows] : page.rowsFromDom(),
   });
 
   // Existing cells are strings, including values a date/number input cannot represent.
@@ -268,6 +269,7 @@ export function addColumn(page: DatasetPage, open: Dataset): void {
 export async function addRow(page: DatasetPage): Promise<void> {
   const { el, s } = page;
   s.grouped = false;
+  page.showView();
   if (s.query || el.filterInput.value || s.selected?.at.next_cursor != null) {
     el.filterInput.value = "";
     if (!await page.turnTo({ last: true }, "")) return;
@@ -306,8 +308,8 @@ export function removeRow(page: DatasetPage, open: Dataset, button: Element): vo
   s.selected = { ...open, ...page.readDraft() };
   page.renderTable(s.selected);
   page.queueSave();
-  // The last row of a page takes the page with it.
-  if (!s.selected.rows.length && open.at.start) void page.turnTo({ cursor: open.at.previous_cursor }).catch(page.showSaveFailure);
+  // The last row of a page takes the page with it, while there are others.
+  if (!s.selected.rows.length && (open.at.start || open.at.next_cursor !== null)) void page.turnTo(open.at.start ? { cursor: open.at.previous_cursor } : {}).catch(page.showSaveFailure);
 }
 
 /** Enter goes on to the next cell, as in a sheet; Shift+Enter breaks the line inside one. */

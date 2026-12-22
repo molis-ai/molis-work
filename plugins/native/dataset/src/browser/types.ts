@@ -7,10 +7,10 @@ export type { Scope, Translate };
 /** The open table as the page holds it: its columns, one page of its rows and where that page stands. The other rows stay with the Host. */
 export interface Dataset extends DatasetTable {
   readonly rows: readonly Row[];
-  readonly at: Pick<DatasetRowsPage, "start" | "row_count" | "next_cursor" | "previous_cursor">;
+  readonly at: Omit<DatasetRowsPage, "items">;
 }
-/** Which page of rows: the one after a cursor, the last one, or else the first. */
-export interface Place { readonly cursor?: string | null; readonly last?: boolean }
+/** Which page of rows: the one after a cursor, the last one, or else the first; `size` when it holds more rows than a page usually does. */
+export interface Place { readonly cursor?: string | null; readonly last?: boolean; readonly size?: number }
 /** What the number columns add up to, over the whole table and for the rows gathered by one column. */
 export interface Totals { readonly row_count: number; readonly totals: readonly DatasetTotal[]; readonly groups: { readonly items: readonly DatasetGroup[]; readonly next_cursor: string | null } | null }
 export type Summary = DatasetSummary;
@@ -88,8 +88,7 @@ export interface DatasetState {
   /** Counts the editors opened and closed, so an answer that arrives after the editor changed is dropped. */
   editorSeq: number;
   listSeq: number;
-  /** The page of rows on screen, and what the filter was when it was read. */
-  place: Place;
+  /** What the filter was when the page of rows on screen was read. */
   query: string;
   /** Counts the pages asked for: the last one asked for is the one shown. */
   pageSeq: number;
@@ -147,6 +146,8 @@ export interface DatasetPage {
   listFailed(error: unknown): void;
   // Installed by the rows part.
   readRows(id: string, place?: Place, query?: string, signal?: AbortSignal): Promise<Dataset>;
+  /** The page on screen as the Host holds it now. */
+  readAgain(signal?: AbortSignal): Promise<Dataset>;
   /** Stores what is typed, then shows another page of rows; the page on screen stays when it cannot be stored. False when it did not come to that. */
   turnTo(place: Place, query?: string): Promise<boolean>;
   loadTotals(more?: boolean): Promise<void>;

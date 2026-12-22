@@ -77,6 +77,8 @@ export interface DatasetTable extends Omit<DatasetRecord, "rows"> {
 /** A page of rows in table order, and where it stands among the rows asked for. */
 export interface DatasetRowsPage {
   readonly items: readonly DatasetRow[];
+  /** Asks for this same page again; null for the first one. */
+  readonly cursor: string | null;
   readonly next_cursor: string | null;
   /** Gives the page before this one; null when that is the first page, or when this is. */
   readonly previous_cursor: string | null;

@@ -110,7 +110,7 @@ function createSaver(page: DatasetPage) {
       if (seq !== s.editorSeq) return null;
       const savingId = s.selected.id;
       const revision = s.editRev;
-      const draft = page.readDraft(), read = s.read ?? s.selected, place = s.place, query = s.query;
+      const draft = page.readDraft(), read = s.read ?? s.selected;
       try {
         // Sent with the version this page read, the columns and rows changed since and the cells typed in: what another writer added or
         // changed meanwhile stays. A field goes only when the person changed it, so a page that read earlier does not put back another's.
@@ -134,7 +134,7 @@ function createSaver(page: DatasetPage) {
         // This save alone moved the table on, so the page already shows it. Otherwise another writer did too, and the page is read again; until
         // that works the version read stays, so the next save still keeps what the other one wrote.
         const saved = payload.dataset.version === read.version + 1 ? { ...payload.dataset, rows, at }
-          : await page.readRows(savingId, place, query).catch(() => ({ ...payload.dataset, rows, at, version: read.version }));
+          : await page.readAgain().catch(() => ({ ...payload.dataset, rows, at, version: read.version }));
         scope.assertCurrent();
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
         page.bringIn(saved, read, draft);
@@ -226,7 +226,7 @@ export function installEditor(page: DatasetPage): void {
   page.checkSave = async () => {
     const table = s.selected, epoch = s.editorSeq;
     if (!table || !s.read) return;
-    const draft = page.readDraft(), read = s.read, now = await page.readRows(table.id, s.place, s.query);
+    const draft = page.readDraft(), read = s.read, now = await page.readAgain();
     if (!scope.alive || epoch !== s.editorSeq || s.selected?.id !== table.id) return;
     // Everything typed is there already: it was stored, and only its answer was lost.
     const same = now.title === draft.title.trim() && now.description === draft.description && drawn(now) === drawn({ columns: draft.columns, rows: draft.rows });
@@ -256,7 +256,6 @@ export function installEditor(page: DatasetPage): void {
       s.grouped = false;
     }
     el.filterInput.value = s.query = "";
-    s.place = {};
     el.bench.setAttribute("data-expanded", "true");
     el.openError.hidden = true;
     el.workspace.hidden = false;

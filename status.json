@@ -1,17 +1,18 @@
 {
   "revision": "cf51aedd801a74a3692646d501faffaed9b38b9a",
-  "generatedAt": "2026-12-22T18:35:09Z",
+  "generatedAt": "2026-12-22T18:43:14Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 6,
+    "active": 7,
     "next": 6,
-    "ready": 6,
+    "ready": 5,
     "design": 1,
     "check": 0,
     "paused": 1
   },
   "groups": {
     "active": [
+      "117-3",
       "117-10",
       "118-2",
       "120-2",
@@ -30,7 +31,6 @@
     "ready": [
       "115-2",
       "116-2",
-      "117-3",
       "119-4",
       "119-5",
       "132-4"
@@ -6640,15 +6640,19 @@
       "batch": "117",
       "title": "日报与接续工作的技能包",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3739"
+      ],
+      "openPrs": [
+        "3739"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3739 lane/117-3-report-skills",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

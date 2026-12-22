@@ -56,15 +56,16 @@ export async function loadTemplates(page: PagesPage): Promise<readonly PagesTemp
 
 /** 「新建文档」: from the person's default template where this space has it, else a blank page. */
 export async function newDocument(page: PagesPage, folderId?: string): Promise<void> {
-  if (page.sending.has("new")) return;
-  page.sending.add("new");
+  const press = `new:${folderId ?? ""}`;
+  if (page.sending.has(press)) return;
+  page.sending.add(press);
   try {
     const chosen = (await loadTemplates(page)).find(template => template.is_default);
     const unread = page.defaultTemplateMissing && page.templatesUnreadable > 0;
     await createPage(page, { ...(chosen ? { template_id: chosen.id } : {}), folder_id: folderId });
     // The person's default may be the one that could not be read: a blank page is said to be one, not left to look like the choice.
     if (unread) showNote(page, uiText.text("pages.template.unreadable-blank"), true);
-  } finally { page.sending.delete("new"); }
+  } finally { page.sending.delete(press); }
 }
 
 // ── Choosing a template ──
@@ -116,7 +117,10 @@ function say(dialog: HTMLDialogElement, text: string): void {
   status.hidden = !text;
 }
 
-/** Draws the templates as they are after `change`. What went wrong is said in the window, which covers the page's own notes. */
+/**
+ * Draws the templates as they are after `change`. What went wrong is said in the window, which covers the page's own notes; a change that
+ * failed after the window was closed is left to the page to say.
+ */
 async function showTemplates(page: PagesPage, dialog: HTMLDialogElement, change?: () => Promise<unknown>): Promise<void> {
   try {
     await change?.();
@@ -125,6 +129,7 @@ async function showTemplates(page: PagesPage, dialog: HTMLDialogElement, change?
     drawTemplates(page);
     say(dialog, page.templatesUnreadable ? uiText.text("pages.template.unreadable", { count: page.templatesUnreadable }) : "");
   } catch (error) {
+    if (!dialog.open && change) throw error;
     if (!dialog.open) return;
     const status = required(dialog, "[data-pages-template-status]");
     status.hidden = false;

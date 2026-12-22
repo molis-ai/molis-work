@@ -107,7 +107,7 @@ export interface PagesPage {
   writing: Promise<unknown> | null;
   readonly publishing: Set<string>;
   /** What was pressed and has not been answered yet: a second press of the same thing sends nothing. */
-  readonly sending: Set<"new" | "default">;
+  readonly sending: Set<string>;
   /** Several documents picked in the list (⌘ or Ctrl + click): in hand together, to compare or combine. */
   readonly picked: Set<string>;
   /** Where a range picked with Shift starts: the last document picked by itself. */

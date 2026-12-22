@@ -276,6 +276,7 @@ export function openWordExport(page: PagesPage, versionUuid?: string) {
   };
   preview.hidden = send.disabled = pin.hidden = true;
   picker.hidden = send.hidden = false;
+  send.textContent = uiText.text("pages.word.export");
   say("pages.word.loading");
   const reload = chooseVersions({ page, sel, dialog, selects: [select], more: part("[data-pages-version-more]"), status,
     initial: values => [versionUuid ?? values[0]?.version_uuid],

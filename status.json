@@ -1,11 +1,11 @@
 {
   "revision": "ad83503c7e7cc45319790c0bf5bf7bda3ec7347c",
-  "generatedAt": "2026-12-22T03:12:08Z",
+  "generatedAt": "2026-12-22T03:16:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
+    "active": 5,
     "next": 2,
-    "ready": 14,
+    "ready": 13,
     "design": 1,
     "check": 0,
     "paused": 1
@@ -15,7 +15,8 @@
       "115-2",
       "119-2",
       "123-2",
-      "124-4"
+      "124-4",
+      "125-4"
     ],
     "next": [
       "115-2A",
@@ -32,7 +33,6 @@
       "123-3",
       "124-3",
       "125-2",
-      "125-4",
       "132-2",
       "133-1",
       "134-2"
@@ -7006,15 +7006,19 @@
       "batch": "125",
       "title": "月、季、年重复及日历与调度分工",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3665"
+      ],
+      "openPrs": [
+        "3665"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3665 lane/125-4-recurrence-scheduling",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

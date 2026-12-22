@@ -1,6 +1,6 @@
 # Local app assembly center
 
-`@molis-ai/molis-work-app-local-host` is the only composition root of Molis Work on this machine. It assembles the databases, the business Modules, the horizontal services, the plugins, the action catalog, the installer and the Web / MCP gateways into one local-first product (it currently assembles 42 internal workspace dependencies: 41 runtime, 1 dev; see [package.json](package.json)). When the CLI, MCP, the workbench and the desktop shell perform real business operations, they all obtain the assembled capabilities from here.
+`@molis-ai/molis-work-app-local-host` is the only composition root of Molis Work on this machine. It assembles the databases, the business Modules, the horizontal services, the plugins, the action catalog, the installer and the Web / MCP gateways into one local-first product (see [package.json](package.json)). When the CLI, MCP, the workbench and the desktop shell perform real business operations, they all obtain the assembled capabilities from here.
 
 ## Core responsibilities and architecture boundaries
 

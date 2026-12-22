@@ -98,7 +98,7 @@ is gone. The release workflow still runs `scripts/verify-release-versions.mjs --
 
 ## On-demand tools
 
-None of these block CI. Run them when the change calls for it and say what they showed in the PR.
+Except where noted below (`node scripts/check-spec-coverage.mjs --strict-refs` and `pnpm typecheck:tests`, which run in CI `checks` and `pnpm t1`), none of these block CI. Run them when the change calls for it and say what they showed in the PR.
 
 | Tool | What it shows |
 | --- | --- |
@@ -262,7 +262,7 @@ authors and reviewers:
 Retired outright, with nothing to follow: per-file counts and the local baseline, merge drivers and `pnpm merge:regenerate`,
 public API snapshots and `pnpm api:update`, the test typecheck baseline and `pnpm typecheck:tests:check`, `limits.json`,
 host line reports, the doc link and document shape checks, the package inventory table check, the Biome lint policy gate,
-the spec coverage step and the release-version step in PR CI, and the visual-audit workflow.
+the full uncovered spec-coverage gate and the release-version step in PR CI, and the visual-audit workflow.
 
 ## Pane and document checks
 

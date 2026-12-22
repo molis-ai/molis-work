@@ -23,7 +23,7 @@ import {
   loadNodePty,
   resolveLocalExecutable,
 } from "@molis-ai/molis-work-service-runtime-host";
-import { hostLog, readWorkbenchText, resolveActionErrorText, runProgram } from "@molis-ai/molis-work-host-base";
+import { hostLog, readWorkbenchText, resolveActionErrorText, runProgram, untilAborted } from "@molis-ai/molis-work-host-base";
 import type { RegisteredConnectionService } from "../integration-declarations.js";
 import { homeIntegrationRegistry } from "../integration-registry.js";
 import { liveObservation } from "../observation-live.js";
@@ -48,7 +48,6 @@ import {
   cliConnectionRevisions,
   localSetupInput,
   readConnectorsStore,
-  untilAborted,
   withConnectorConnections,
   withConnectorProtocols,
   withConnectorRequest,

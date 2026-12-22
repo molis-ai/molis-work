@@ -112,6 +112,17 @@ export const FORM_STYLES = `
   .form-results-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
   [data-form-result-summary] { margin: 0; font-size: 20px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
   .form-results-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .form-table { display: grid; gap: 8px; padding-block: 16px; box-shadow: inset 0 1px 0 var(--hairline, var(--line)), inset 0 -1px 0 var(--hairline, var(--line)); font-size: 13px; color: var(--ink-soft);
+    > h2 { margin: 0; font-size: 14px; font-weight: var(--weight-control, 500); color: var(--ink); }
+    p { margin: 0; line-height: 1.65; }
+    .mw-btn { width: auto; flex: none; }
+  }
+  .form-table[hidden] { display: none; }
+  .form-table-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 24px;
+    > label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+    > label[hidden] { display: none; }
+    :is(.mw-select, .mw-select-picker) { width: auto; min-width: 10rem; max-width: min(100%, 20rem); }
+  }
   .form-results-empty { margin: 0; max-inline-size: 40em; font-size: 13px; line-height: 1.75; color: var(--muted); }
   .form-result-stats { display: grid; gap: 32px; &:empty { display: none; } }
   .form-stats-origin { margin: -16px 0 -8px; color: var(--muted); font-size: 12px; }

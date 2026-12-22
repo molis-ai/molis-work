@@ -11,7 +11,8 @@ import { computeBuildSourceDigest } from "../apps/local-host/src/installer/home-
 import { declaredReleaseFileEntries, copyReleaseEntries } from "../apps/local-host/src/installer/home-source.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus, blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
-import { createMaterialExtractor, extractMaterial, readMaterialHtml } from "../apps/local-host/src/material-extraction.js";
+import { extractMaterial, readMaterialHtml } from "@molis-ai/molis-work-service-materials";
+import { createMaterialExtractor } from "@molis-ai/molis-work-service-materials/testing";
 import { prepareContextDocument } from "../apps/local-host/src/context-onboarding-documents.js";
 import { resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { pdf } from "./fixtures/material-pdf.js";

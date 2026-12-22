@@ -56,12 +56,9 @@ export { bindStandaloneReviewActions, catalogManagementProject, reviewOnly } fro
 export { requestResidentHomeSnapshot } from "./home-backup.js";
 export { createHomeSnapshot, createOnlineHomeSnapshot, restoreHomeSnapshot, listRestoredOriginals, removeRestoredOriginals, type HomeRestoreOriginals, type HomeSnapshotOptions, type HomeSnapshotResult,
   type HomeRestoreOptions, type HomeRestoreResult, type HomeSnapshotEntry, type HomeSnapshotManifest } from "./home-backup.js";
-export { readMaterialLocalPage } from "./material-source-providers.js";
-export { readMaterialOrigins, MATERIAL_ORIGINS_DEADLINE_MS, type MaterialOriginPorts, type ProjectFolders } from "./material-origins.js";
 export { partitionMembersMoved, projectWorkspaceActionProvider, type ProjectMaterialPorts } from "./project-workspace-actions.js";
 export { directoryPage } from "./project-workspace-actions.js";
-export { checkWorkspaceFile, readWorkspaceFile, type WorkspaceFileCheck } from "./workspace-files.js";
-export { ORIGINAL_FILE_MAX_BYTES, ORIGINAL_RANGE_MAX_BYTES, readOriginalFile, readOriginalRange, registerOriginalFile, releaseOriginalFile } from "./material-origins.js";
+export { checkWorkspaceFile, readWorkspaceFile } from "./workspace-files.js";
 export type { PluginPlatform, PluginPlatformDatabase, PluginPlatformEntry, PluginPlatformOptions } from "./plugin-platform.js";
 export type { PluginHostExecutorOptions } from "./plugin-executor.js";
 export { runPluginDevelopment } from "./plugin-executor.js";
@@ -403,7 +400,6 @@ export { assistantRoundActions } from "./assistant/assistant-round-actions.js";
 export { assistantAttachments, assistantAttachmentImage } from "./assistant/assistant-attachments.js";
 export { openAssetBlob, type AssetReaderPorts } from "./version-bodies.js";
 export { libraryBodyJsonNow, openLibraryOriginal, openVersionBody, versionBodyContent, versionBodyJson, type LibraryOriginalRecord, type VersionBodyRecord } from "./version-bodies.js";
-export { attachConversationFile, readConversationAttachment, holdsConversationAttachment, forgetInstallationAttachments } from "./material-attachments.js";
 export { purgeAssistantProject } from "./assistant/assistant-action-policy.js";
 export { logMemoryLearning, prologueMemoryBackend } from "./memory/memory-host.js";
 export { memoryRuntimePolicy, type MemoryForgettingPhase, type MemoryRuntimePolicyOwner } from "./memory/memory-runtime-policy.js";

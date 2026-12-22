@@ -151,7 +151,7 @@ const BARE_TO_LOCALE_STRING = new RegExp(
 // Narrow, explicitly documented exemptions ONLY for legitimate multi-locale or non-UI machine helpers (never masking real binary UI bugs).
 const BINARY_LOCALE_EXEMPTIONS = [
   {
-    file: "apps/local-host/src/material-source-providers.ts",
+    file: "horizontal/materials/src/material-source-providers.ts",
     pattern: /if\s*\(\s*base\s*===\s*["']en["']\s*\)\s*return\s*`\$\{intl\},en;q=0\.9`/u,
   },
 ];

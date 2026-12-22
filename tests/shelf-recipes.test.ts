@@ -1,14 +1,13 @@
 import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import test from "node:test";
 import { SHELF_BUTTONS, shelfErrors, type ShelfFailure } from "@molis-ai/molis-work-module-shelf";
-import { extractMaterial } from "../apps/local-host/dist/material-extraction.js";
-import { materialImageTextAvailable } from "../apps/local-host/dist/material-extraction.js";
+import { extractMaterial, materialImageTextAvailable } from "@molis-ai/molis-work-service-materials";
 import { pagePack, withPageText } from "./fixtures/page-text.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 import { openTestShelfStore } from "./shelf-direct-actions.js";
@@ -30,12 +29,12 @@ test("automatic recipes require a configured model; local extraction works witho
   assert.equal((await store.runJob({ recipe: "extract_text", item_id: sample.item_id })).job.runtime, "pdfkit");
 }));
 
-test("every AI recipe preserves source identity, uses frozen copies, and stores the complete execution receipt", async () => fixture(async home => {
+test("every AI recipe preserves source identity, reads the shelf's own copies, and stores the complete execution receipt", async () => fixture(async home => {
   const ai = shelfTestAi(async (input, control) => {
     await control.beforeEffect?.();
-    // The model reads the frozen copy through Shelf's own files; on disk that copy is read-only.
-    const copy = `${input.root}/${input.sources[0]!.relative_path}`;
-    assert.equal(statSync(join(home, "plugin-files", "system.shelf", copy)).mode & 0o222, 0);
+    // The model port reads the shelf's own copy through Shelf's files; there is no second one.
+    const copy = input.sources[0]!.relative_path;
+    assert.equal(copy, one.relative_path);
     assert.match(Buffer.from(input.files.read(copy)!).toString("utf8"), /12 万元/);
     return { text: input.recipe === "extract_structure" && input.option_id === "json" ? '{"amount":120000}' : "# 摘要\n\n总价 12 万元。", execution: shelfTestReceipt };
   });
@@ -53,19 +52,21 @@ test("every AI recipe preserves source identity, uses frozen copies, and stores 
     for (const choice of recipe.choices) {
       const out = await store.runJob({ recipe: recipe.recipe, item_ids: recipe.recipe === "combine" ? [one.item_id, two.item_id] : [one.item_id], option_id: choice.id });
       assert.equal(out.job.status, "succeeded"); assert.equal(out.job.runtime, "prologue");
+      assert.deepEqual(store.readFile(one.item_id).bytes, original, "a run leaves the copy it read as it was");
       assert.equal(out.origin_hash, hash); assert.deepEqual(readFileSync(origin), original);
       assert.deepEqual(out.job.execution, shelfTestReceipt);
       assert.equal(out.job.option_id, choice.id);
       const output = recipe.recipe === "extract_structure" && choice.id !== "json" ? "extracted.md" : recipe.output_file;
-      assert.deepEqual(readdirSync(join(home, "plugin-files", "system.shelf", "jobs", out.job.job_id, "output")), [output]);
+      const stem = output.slice(0, -extname(output).length);
+      assert.ok(out.result!.name.startsWith(stem) && out.result!.name.endsWith(extname(output)), `${out.result!.name} is ${output}, numbered when the name is taken`);
       assert.ok(out.result!.name.endsWith(choice.id === "json" ? ".json" : ".md"));
       assert.ok(out.result!.source_item_ids.includes(one.item_id));
-      assert.equal(existsSync(join(home, "plugin-files", "system.shelf", "jobs", out.job.job_id, "prompt.txt")), false);
     }
   }
   const result = (await store.snapshot()).results[0]!;
-  const job = result.job_id!; await store.deleteCopy(result.item_id);
-  assert.equal(existsSync(join(home, "plugin-files", "system.shelf", "jobs", job)), false);
+  await store.deleteCopy(result.item_id);
+  assert.equal(existsSync(join(home, "plugin-files", "system.shelf", result.relative_path!)), false);
+  assert.deepEqual(readdirSync(join(home, "plugin-files", "system.shelf")).sort(), ["catalog.json", "files"]);
 }));
 
 test("a failed model response retains its reason and receipt without a fake deliverable", async () => fixture(async home => {

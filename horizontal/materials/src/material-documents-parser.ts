@@ -1,12 +1,15 @@
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { checkOfficeXml } from "./ooxml-extract.js";
-import { DOCUMENT_IMPORT_BYTES, OFFICE_ARCHIVE_LIMITS } from "./directory-access.js";
+import { OFFICE_ARCHIVE_LIMITS } from "./ooxml-archive.js";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { inflateRawSync } from "node:zlib";
 import { unzipSync, zipSync } from "fflate";
 import mammoth from "mammoth";
 import type { MaterialDocument, MaterialBytes } from "@molis-ai/molis-work-contracts/services/materials";
 import { decodeMaterialText, isMaterialFailure, materialErrors } from "./material-text-core.js";
+
+/** R8 / L5-02: the document import holds the entire batch and its converted text in memory. */
+const DOCUMENT_IMPORT_BYTES = 20 * 1024 * 1024;
 
 export type DocumentWorkerWarning =
   | { kind: "nested-archive"; name: string }

@@ -3,7 +3,6 @@ import { accessSync, constants } from "node:fs";
 import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -16,15 +15,13 @@ import {
   type MaterialBytes, type MaterialFormat, type MaterialLimits, type MaterialSource, type MaterialUpload,
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { activeUiIntlLocale, listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { activeLocale, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { untilAborted } from "./connectors/store-lifecycle.js";
-import { nonBlockingStub } from "./extension-host/peer.js";
+import { activeLocale, hostLog, hostProcess, readWorkbenchText, untilAborted } from "@molis-ai/molis-work-host-base";
 import type { DocumentWorkerWarning, RawMaterialDocumentBatch } from "./material-documents-parser.js";
 import type { PdfWorkerIssue, RawPdfExtraction } from "./material-pdf-worker.js";
 import {
   boundedMaterialText, decodeMaterialText, extractMaterialHtml, extractMaterialTextRaw,
   isMaterialFailure, materialErrors, materialFailure, materialWorkerRefusal,
-  type RawMaterialTextExtraction, type TextWorkerIssue,
+  type MaterialWorkerRefusal, type RawMaterialTextExtraction, type TextWorkerIssue,
 } from "./material-text-core.js";
 
 export {
@@ -48,22 +45,23 @@ export function extractMaterialText(bytes: Uint8Array, format: MaterialFormat["d
 
 type MaterialWorker = "material-pdf-worker.js" | "material-documents-worker.js" | "material-html-worker.js" | "material-office-worker.js";
 
-/** Production parsers use their packaged worker, including when a test imports Host source. */
+/** Production parsers use their packaged worker, including when a test imports this package's source. */
 export async function runMaterialWorker<T>(module: MaterialWorker, data: unknown,
   options: { signal?: AbortSignal; timeoutMs?: number }, _subject: string): Promise<T> {
   options.signal?.throwIfAborted();
   const timeoutMs = options.timeoutMs;
   if (timeoutMs !== undefined && (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0)) throw materialErrors.invalid_limits("Invalid extraction timeout", { key: "common.error.invalid" });
-  const worker = new Worker(new URL(`./${module}`, import.meta.resolve("@molis-ai/molis-work-app-local-host")),
+  const worker = new Worker(new URL(`./${module}`, import.meta.resolve("@molis-ai/molis-work-service-materials")),
     { workerData: data, resourceLimits: { maxOldGenerationSizeMb: 256 } });
   let timer: ReturnType<typeof setTimeout> | undefined, abort: (() => void) | undefined;
   try {
     return await new Promise<T>((resolve, reject) => {
       abort = () => reject(options.signal!.reason);
-      worker.once("message", (message: { result?: T; text?: ActionErrorText; passwordRequired?: boolean }) => {
+      worker.once("message", (message: { result?: T; passwordRequired?: boolean } & Partial<MaterialWorkerRefusal>) => {
         if (options.signal?.aborted) { reject(options.signal.reason); return; }
         if (message.result !== undefined) resolve(message.result);
         else if (module === "material-pdf-worker.js" && message.passwordRequired) reject(materialErrors.locked_pdf("PDF requires a password", { key: "workbench.material-native.error.locked-pdf" }));
+        else if (message.reason && message.text) reject(materialErrors[message.reason](`Refused in ${module}`, message.text));
         else reject(materialErrors.extraction_failed(`Extraction failed in ${module}`, message.text ?? { key: "workbench.material-native.error.extraction-failed" }));
       });
       worker.once("error", error => {
@@ -182,15 +180,13 @@ function validateNativeResult(raw: unknown, locale?: string): MaterialExtraction
   };
 }
 
-function packageHelper(name: string): string {
-  return path.resolve(path.dirname(fileURLToPath(import.meta.resolve("@molis-ai/molis-work-app-local-host"))), `../native/materials/bin/${name}`);
-}
-const HELPER = "molis-material";
+/** The helper ships with the Host's application (`apps/local-host/native/materials`); the Host says where that is. */
+const packageHelper = () => path.join(hostProcess().nativeDirectory(), "materials/bin/molis-material");
 
 /** Passive discovery for UI; never starts the helper. */
 export function materialImageTextAvailable(native: NativeMaterialOptions = {}): boolean {
   if ((native.platform ?? process.platform) !== "darwin") return false;
-  try { accessSync(native.helperPath ?? packageHelper(HELPER), constants.X_OK); return true; }
+  try { accessSync(native.helperPath ?? packageHelper(), constants.X_OK); return true; }
   catch { return false; }
 }
 
@@ -198,7 +194,7 @@ export function materialImageTextAvailable(native: NativeMaterialOptions = {}): 
 let languageCatalog: Promise<readonly string[]> | undefined;
 export function materialOcrLanguages(): Promise<readonly string[]> {
   if (!materialImageTextAvailable()) return Promise.resolve([]);
-  return languageCatalog ??= execFileAsync(packageHelper(HELPER), ["languages"], { env: hostChildEnvironment(process.env) })
+  return languageCatalog ??= execFileAsync(packageHelper(), ["languages"], { env: hostChildEnvironment(process.env) })
     .then(({ stdout }) => {
       const tags: unknown = JSON.parse(stdout);
       if (!Array.isArray(tags) || tags.some(tag => typeof tag !== "string")) throw materialErrors.invalid_result("Invalid OCR language list", { key: "common.error.upstream" });
@@ -212,19 +208,13 @@ export function materialOcrLanguages(): Promise<readonly string[]> {
 
 const fileSizeRefused = () => materialErrors.invalid_data("Empty file or extraction limit exceeded", { key: "workbench.material.error.file-size" });
 
-/** What a member of the handle answers. A plugin's own handle is asked without holding the Host while the plugin's worker is busy. */
-async function asked<Answer>(owner: object, member: () => Answer): Promise<Awaited<Answer>> {
-  const remote = nonBlockingStub(member);
-  return await (remote ? remote([]) : member.call(owner)) as Awaited<Answer>;
-}
-
 /**
  * The handle's parts, counted as they come: a plugin can hand in a handle of its own, so the size it states bounds nothing. A cancelled read
  * ends at once, even while the handle's owner has not answered.
  */
 async function* boundedParts(blob: BlobSource, maxBytes: number, signal?: AbortSignal): AsyncGenerator<Uint8Array, void> {
   const within = <Answer>(answer: Promise<Answer>) => signal ? untilAborted(answer, signal) : answer;
-  const stream = await within(asked(blob, blob.stream)), parts = await within(asked(stream, stream[Symbol.asyncIterator]));
+  const parts = blob.stream()[Symbol.asyncIterator]();
   let total = 0, ended = false;
   try {
     for (;;) {
@@ -254,7 +244,7 @@ async function extractNativeMaterial(source: MaterialSource, options: MaterialEx
   options.signal?.throwIfAborted();
   if ((native.platform ?? process.platform) !== "darwin") throw materialErrors.native_unavailable("Native extraction requires macOS", { key: "workbench.material-native.error.macos-required" });
   const extension = path.extname(source.file_name).toLowerCase();
-  const helper = native.helperPath ?? packageHelper(HELPER);
+  const helper = native.helperPath ?? packageHelper();
   try { await access(helper, constants.X_OK); }
   catch { throw materialErrors.native_unavailable("Native extractor is not executable", { key: "workbench.material-native.error.helper-not-built" }); }
   options.signal?.throwIfAborted();
@@ -427,17 +417,17 @@ export async function extractHomeMaterial(source: MaterialSource, options: HomeM
 const WHOLE: MaterialLimits = { maxBytes: Number.MAX_SAFE_INTEGER, maxCharacters: Number.MAX_SAFE_INTEGER, maxTextBytes: Number.MAX_SAFE_INTEGER, maxPages: Number.MAX_SAFE_INTEGER };
 
 /**
- * Whether `readWholeMaterial` reads a file by its kind (one the extractor reads for its words, or a Word file) rather than for
+ * Whether `readWholeMaterial` reads a file by its kind (one the extractor reads for its words, or an Office file) rather than for
  * whatever text it holds (ONB-37: a stranger suffix, or none, is read by content).
  */
 export function readsWholeByKind(fileName: string): boolean {
   const format = materialFormatOf(fileName);
-  return (!!format?.extractor && format.extractor !== "image") || format?.document === "word";
+  return (!!format?.extractor && format.extractor !== "image") || !!format?.office;
 }
 
 /**
  * The whole text of a person's material, for the Host's own reading in onboarding (no limits, user 2026-10-22; no wall-clock timeout, Decision 88 / D8): text files decoded
- * in full, HTML's visible text, every page of a PDF's text layer, a Word file's body as Markdown. Unlike the extractor above it takes
+ * in full, HTML's visible text, every page of a PDF's text layer, an Office file's text. Unlike the extractor above it takes
  * no limits from its caller; a file its worker cannot hold fails with the worker's reason, by itself.
  */
 export async function readWholeMaterial(source: MaterialBytes, signal?: AbortSignal): Promise<MaterialExtraction> {
@@ -445,7 +435,7 @@ export async function readWholeMaterial(source: MaterialBytes, signal?: AbortSig
   if (!source.bytes.length) throw materialErrors.invalid_data("Empty file", { key: "common.error.empty-upload-data" });
   if (type === "html") return runHtmlWorker(new Uint8Array(source.bytes), format?.document, true, WHOLE, options);
   if (type === "pdf") return runPdfWorker(new Uint8Array(source.bytes), WHOLE, undefined, options);
-  if (format?.document === "word" && format.office) return extractOffice(source, format.office, options, WHOLE);
+  if (format?.office) return extractOffice(source, format.office, options, WHOLE);
   return extractMaterialText(source.bytes, format?.document, true, WHOLE);
 }
 

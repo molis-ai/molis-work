@@ -18,7 +18,7 @@ import { withConnectorConnections, withConnectorRequest } from "./connectors/sto
 import { hostErrors, readErrorWord } from "@molis-ai/molis-work-host-base";
 import { catalogLabel } from "./integration-declarations.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
-import { extractHomeMaterial, extractMaterial, isMaterialFailure, readMaterialHtml, runMaterialWorker } from "./material-extraction.js";
+import { extractHomeMaterial, extractMaterial, isMaterialFailure, readMaterialHtml, runMaterialWorker } from "@molis-ai/molis-work-service-materials";
 import { resolveConfiguredHome } from "./product-home.js";
 
 /** The import waits for the text (user 2026-10-19: during import, with a time limit); past it the original is kept without text. */
@@ -80,8 +80,10 @@ export async function readOriginalText(file: { filename: string; bytes: Buffer }
     const scanned = await native({ ...within(LIMIT_MS.scan), pdfMode: "ocr" }, "workbench.import.warning-empty-pdf");
     if (scanned.text.length > layer.text.trim().length) return { text: scanned.text, warnings: [{ key: "workbench.import.warning-scanned-pdf" }] };
     return layer.text.trim() ? { text: layer.text, warnings: [{ key: "workbench.import.warning-partial-pdf" }] } : scanned;
-  } catch {
+  } catch (error) {
     signal?.throwIfAborted();
+    if (isMaterialFailure(error) && error.code === "material.locked_office") return nameOnly("workbench.import.warning-office-locked");
+    if (isMaterialFailure(error) && error.code === "material.office_too_old") return nameOnly("workbench.import.warning-office-too-old");
     return unreadable();
   }
 }

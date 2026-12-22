@@ -2,13 +2,13 @@ import "./fixtures/host-provisions-source.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, existsSync, writeFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
+import { hostProcess, provideHostProcess } from "@molis-ai/molis-work-host-base";
 import { extractUpload } from "./fixtures/material-upload.js";
 /** A refusal of the material reader: an ActionError under the platform's material name, whose status comes from its kind. */
 const isMaterialFailure = (error: unknown): error is ActionError => error instanceof ActionError && error.code.startsWith("material.");
@@ -72,7 +72,7 @@ test("RAC-427: the Home extractor invokes the configured material helper and nev
   const invoked = path.join(directory, "current.jsonl"), retiredMarker = path.join(directory, "retired.called");
   const answer = { text: "材料助手返回的文字", extractor: "configured-material-helper", pages: [],
     coverage: { status: "sufficient", processed_pages: 0, total_pages: 0, issues: [] } };
-  let discovery: ReturnType<typeof registerHooks> | undefined;
+  const installed = hostProcess();
   try {
     writeFileSync(current, `#!${process.execPath}
 const fs = require('node:fs');
@@ -97,20 +97,14 @@ process.stdout.write(${JSON.stringify(JSON.stringify({ ...answer, text: "retired
 
     delete process.env[currentName];
     // Isolate only bundled executable discovery, so the old-name-only case never touches an installed native helper.
-    const emptyEntry = pathToFileURL(path.join(directory, "empty-install", "dist", "index.js")).href;
     let discoveries = 0;
-    discovery = registerHooks({ resolve(specifier, context, nextResolve) {
-      if (specifier === "@molis-ai/molis-work-app-local-host" && /\/material-extraction\.[jt]s$/.test(context.parentURL ?? "")) {
-        discoveries++; return { url: emptyEntry, shortCircuit: true };
-      }
-      return nextResolve(specifier, context);
-    } });
+    provideHostProcess({ ...installed, nativeDirectory: () => { discoveries++; return path.join(directory, "empty-install", "native"); } });
     await assert.rejects(extractUpload(upload("only-old.png", input), { platform: "darwin" }), { code: "material.native_unavailable" });
     assert.equal(discoveries, 1, "an absent current variable uses bundled discovery, never the retired variable");
     assert.equal(existsSync(retiredMarker), false, "a configured retired helper is never invoked, even without the current name");
     assert.equal(readFileSync(invoked, "utf8"), calls, "the first helper was not retained as a fallback");
   } finally {
-    discovery?.deregister();
+    provideHostProcess(installed);
     for (const [name, value] of previous) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
     rmSync(directory, { recursive: true, force: true });
   }

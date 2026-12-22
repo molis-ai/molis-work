@@ -210,6 +210,9 @@ export interface AgentSessionRef {
   runtime_id: string;
 }
 
+/** Only the Host resolving a delegated question supplies this, outside the person's input. */
+export interface AgentParentAnswer { run: AgentRunRef; basis: string }
+
 export interface AgentRunRef {
   run_id: string;
   session_id: string;
@@ -357,7 +360,7 @@ export interface AgentRuntimeAdapter {
   start(request: AgentStartRequest, execution?: AgentStartExecution): Promise<AgentRunHandle>;
   read(run: AgentRunRef): Promise<AgentRunView>;
   observe(run: AgentRunRef, listener: (view: AgentRunView) => void): () => void;
-  control(run: AgentRunRef, control: AgentRunControl): Promise<void>;
+  control(run: AgentRunRef, control: AgentRunControl, fromParent?: AgentParentAnswer): Promise<void>;
   /** Verified checks of the requested writes in this round. An unreadable receipt is omitted. */
   readWriteChecks?(session: AgentSessionRef, runId: string, writeIds: string[]): Promise<AgentWriteCheckResult[]>;
   readCommandOutput(

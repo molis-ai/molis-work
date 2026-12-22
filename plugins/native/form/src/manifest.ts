@@ -35,6 +35,10 @@ const ACTION_TEXT = {
   "form.answers.import": ["form.cap.answers-import.title", "form.cap.answers-import.description"],
   "form.results.csv": ["form.cap.results-csv.title", "form.cap.results-csv.description"],
   "form.fillpage": ["form.cap.fillpage.title", "form.cap.fillpage.description"],
+  "form.table.get": ["form.cap.table-get.title", "form.cap.table-get.description"],
+  "form.table.link": ["form.cap.table-link.title", "form.cap.table-link.description"],
+  "form.table.new": ["form.cap.table-new.title", "form.cap.table-new.description"],
+  "form.table.fill": ["form.cap.table-fill.title", "form.cap.table-fill.description"],
   "form.placement.export": ["form.cap.placement-export.title", "form.cap.placement-export.description"],
   "form.placement.put": ["form.cap.placement-put.title", "form.cap.placement-put.description"],
   "form.placement.remove": ["form.cap.placement-remove.title", "form.cap.placement-remove.description"],
@@ -52,6 +56,7 @@ const PERMISSION_REASONS = {
   "form:read": { reason: "查看当前项目的问卷、题目设置与已收集的答卷", key: "form.permission.form-read.reason" },
   "form:write": { reason: "新建、编辑、删除问卷，以及开始或停止收集答卷", key: "form.permission.form-write.reason" },
   "model:invoke": { reason: "在你明确触发 AI 生成题目时调用已配置的文字模型", key: "form.permission.model-invoke.reason" },
+  "actions:delegate": { reason: "把答卷存进你选的数据表，表可以来自项目里的其他插件", key: "form.permission.actions-delegate.reason" },
   "form:submit": { reason: "向当前项目的问卷提交答卷或导入答卷文件", key: "form.permission.form-submit.reason" },
 } as const;
 
@@ -161,6 +166,7 @@ export const formManifest: PluginManifest = {
   permissions: localizeManifestPermissions([
     { permission: "storage:private", reason: "本机问卷库" },
     { permission: "artifact:write", reason: "把问卷存为成果" },
+    { permission: "actions:delegate", reason: "把答卷存进其他插件的数据表" },
     ...FORM_ACTION_PERMISSIONS.filter(permission => permission !== "artifact:write").map(permission => ({ permission, reason: "问卷动作读取、编辑、填写或显式模型调用" })),
   ], PERMISSION_REASONS),
   actions: localizeManifestActions([...Object.values(formActions), ...Object.values(formContentActions)], ACTION_TEXT),
@@ -182,6 +188,10 @@ export const formManifest: PluginManifest = {
     { route_id: "form.close", method: "POST", path: "/forms/:id/close", max_body_bytes: FORM_BODY_BYTES },
     { route_id: "form.answers.import", method: "POST", path: "/forms/:id/answers", max_body_bytes: FORM_BODY_BYTES },
     { route_id: "form.csv", method: "GET", path: "/forms/:id/results.csv" },
+    { route_id: "form.table", method: "GET", path: "/forms/:id/table" },
+    { route_id: "form.table.link", method: "POST", path: "/forms/:id/table", max_body_bytes: FORM_BODY_BYTES },
+    { route_id: "form.table.new", method: "POST", path: "/forms/:id/table/new", max_body_bytes: FORM_BODY_BYTES },
+    { route_id: "form.table.fill", method: "POST", path: "/forms/:id/table/fill", max_body_bytes: FORM_BODY_BYTES },
     { route_id: "form.fillpage", method: "GET", path: "/forms/:id/fill-page" },
   ],
   artifacts: {

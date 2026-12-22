@@ -30,11 +30,22 @@ const DATASET_SCHEMA = `
     description TEXT NOT NULL,
     status TEXT NOT NULL,
     columns_json TEXT NOT NULL,
-    rows_json TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     version INTEGER NOT NULL
   );
+  CREATE TABLE dataset_rows (
+    dataset_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    row_order INTEGER NOT NULL,
+    cells_json TEXT NOT NULL,
+    source_item_key TEXT,
+    added_at_version INTEGER NOT NULL,
+    changed_at_version INTEGER NOT NULL,
+    PRIMARY KEY (dataset_id, id)
+  );
+  CREATE INDEX dataset_rows_order ON dataset_rows (dataset_id, row_order, id);
+  CREATE UNIQUE INDEX dataset_rows_item ON dataset_rows (dataset_id, source_item_key) WHERE source_item_key IS NOT NULL;
   CREATE TABLE dataset_versions (
     id TEXT PRIMARY KEY,
     dataset_id TEXT NOT NULL,
@@ -67,6 +78,10 @@ const ACTION_TEXT = {
   "dataset.get": ["dataset.cap.get.title", "dataset.cap.get.description"],
   "dataset.create": ["dataset.cap.create.title", "dataset.cap.create.description"],
   "dataset.update": ["dataset.cap.update.title", "dataset.cap.update.description"],
+  "dataset.rows.list": ["dataset.cap.rows-list.title", "dataset.cap.rows-list.description"],
+  "dataset.summary": ["dataset.cap.summary.title", "dataset.cap.summary.description"],
+  "dataset.edit": ["dataset.cap.edit.title", "dataset.cap.edit.description"],
+  "dataset.rows.append": ["dataset.cap.rows-append.title", "dataset.cap.rows-append.description"],
   "dataset.delete": ["dataset.cap.delete.title", "dataset.cap.delete.description"],
   "dataset.columns.add": ["dataset.cap.columns-add.title", "dataset.cap.columns-add.description"],
   "dataset.columns.ai": ["dataset.cap.columns-ai.title", "dataset.cap.columns-ai.description"],
@@ -86,6 +101,7 @@ const ACTION_TEXT = {
   "dataset.content.list": ["dataset.cap.content-list.title", "dataset.cap.content-list.description"],
   "dataset.content.read": ["dataset.cap.content-read.title", "dataset.cap.content-read.description"],
   "dataset.content.receive": ["dataset.cap.content-receive.title", "dataset.cap.content-receive.description"],
+  "dataset.content.append": ["dataset.cap.content-append.title", "dataset.cap.content-append.description"],
   "dataset.content.create": ["dataset.cap.content-create.title", "dataset.cap.content-create.description"],
 } as const;
 
@@ -115,12 +131,22 @@ export const datasetAggregates: readonly SyncAggregateDefinition[] = [{
     },
   },
   table: "datasets",
-  columns: ["id", "title", "description", "status", "columns_json", "rows_json", "created_at", "updated_at"],
-  children: [{ table: "dataset_versions", parent: "dataset_id", columns: ["id", "dataset_id", "note", "snapshot_json", "created_at"], orderBy: "created_at,id" }],
+  columns: ["id", "title", "description", "status", "columns_json", "created_at", "updated_at"],
+  children: [{ table: "dataset_rows", parent: "dataset_id", columns: ["dataset_id", "id", "row_order", "cells_json", "source_item_key", "added_at_version", "changed_at_version"],
+    orderBy: "row_order,id", identityColumns: ["dataset_id", "id"] }, { table: "dataset_versions", parent: "dataset_id", columns: ["id", "dataset_id", "note", "snapshot_json", "created_at"], orderBy: "created_at,id" }],
   versionColumn: "version",
   validate({ record: r, children }) {
     checkBase(r);
-    checkTable(JSON.parse(String(r.columns_json)), JSON.parse(String(r.rows_json)));
+    const columns = checkColumns(JSON.parse(String(r.columns_json))), items = new Set<string>();
+    for (const row of children.dataset_rows!) {
+      check(Number.isSafeInteger(row.row_order) && isStamp(row.added_at_version) && isStamp(row.changed_at_version));
+      const cells: unknown = JSON.parse(String(row.cells_json));
+      // Only the filled cells are stored.
+      check(isRecord(cells) && Object.entries(cells).every(([id, value]) => columns.has(id) && typeof value === "string"));
+      if (row.source_item_key === null) continue;
+      check(typeof row.source_item_key === "string" && row.source_item_key.length > 0 && !items.has(row.source_item_key));
+      items.add(row.source_item_key);
+    }
     for (const v of children.dataset_versions!) {
       check(typeof v.note === "string" && isIsoTimestamp(v.created_at) && typeof v.snapshot_json === "string");
       const s = JSON.parse(v.snapshot_json);
@@ -128,7 +154,14 @@ export const datasetAggregates: readonly SyncAggregateDefinition[] = [{
       check(Object.keys(s).sort().join(",") === "columns,created_at,description,id,project_id,rows,status,title,updated_at,version");
       check(s.id === r.id && typeof s.project_id === "string" && Number.isSafeInteger(s.version) && (s.version as number) > 0);
       checkBase(s as SyncPortableRow);
-      checkTable(s.columns, s.rows);
+      const saved = checkColumns(s.columns), rowIds = new Set<string>();
+      check(Array.isArray(s.rows));
+      for (const row of s.rows) {
+        check(isRecord(row) && Object.keys(row).every(key => ["cells", "id", "source_item_key"].includes(key)) && typeof row.id === "string" && row.id.trim().length > 0 && !rowIds.has(row.id));
+        check(row.source_item_key === undefined || typeof row.source_item_key === "string");
+        rowIds.add(row.id);
+        check(isRecord(row.cells) && Object.keys(row.cells).length === saved.size && Object.entries(row.cells).every(([id, value]) => saved.has(id) && typeof value === "string"));
+      }
     }
   },
 }];
@@ -139,23 +172,18 @@ function checkBase(r: SyncPortableRow) {
   for (const k of ["created_at", "updated_at"]) check(isIsoTimestamp(r[k]));
 }
 
-function checkTable(columns: unknown, rows: unknown) {
-  check(Array.isArray(columns) && Array.isArray(rows));
-  const ids = new Set<string>(), rowIds = new Set<string>();
-  // The merge stamps (packages/plugin-sdk item-merge) ride on every column and row.
-  const stamped = (item: Record<string, unknown>, keys: readonly string[]) =>
-    Object.keys(item).every(k => [...keys, "added_at_version", "changed_at_version"].includes(k))
-    && keys.every(k => k in item)
-    && ["added_at_version", "changed_at_version"].every(k => item[k] === undefined || (Number.isSafeInteger(item[k]) && Number(item[k]) >= 0));
+/** The merge stamps (packages/plugin-sdk item-merge) ride on every column and row. */
+const isStamp = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 0;
+
+function checkColumns(columns: unknown): ReadonlySet<string> {
+  check(Array.isArray(columns));
+  const ids = new Set<string>(), fields = ["id", "name", "order", "type"], stamps = ["added_at_version", "changed_at_version"];
   columns.forEach((c, i) => {
-    check(c && stamped(c, ["id", "name", "order", "type"]) && typeof c.id === "string" && c.id.trim().length > 0 && !ids.has(c.id) && typeof c.name === "string" && c.name.trim().length > 0 && c.order === i + 1 && ["text", "number", "date"].includes(c.type));
+    check(isRecord(c) && Object.keys(c).every(key => fields.includes(key) || stamps.includes(key) && (c[key] === undefined || isStamp(c[key]))));
+    check(typeof c.id === "string" && c.id.trim().length > 0 && !ids.has(c.id) && typeof c.name === "string" && c.name.trim().length > 0 && c.order === i + 1 && ["text", "number", "date"].includes(String(c.type)));
     ids.add(c.id);
   });
-  for (const r of rows) {
-    check(r && stamped(r, ["cells", "id"]) && typeof r.id === "string" && r.id.trim().length > 0 && !rowIds.has(r.id));
-    rowIds.add(r.id);
-    check(isRecord(r.cells) && Object.keys(r.cells).length === ids.size && Object.entries(r.cells).every(([k, v]) => ids.has(k) && typeof v === "string"));
-  }
+  return ids;
 }
 
 function check(value: unknown): asserts value {
@@ -193,7 +221,9 @@ export const datasetManifest: PluginManifest = {
     { route_id: "dataset.list", method: "GET", path: "/datasets" },
     { route_id: "dataset.create", method: "POST", path: "/datasets", max_body_bytes: DATASET_TABLE_BODY_BYTES },
     { route_id: "dataset.get", method: "GET", path: "/datasets/:id" },
-    { route_id: "dataset.update", method: "POST", path: "/datasets/:id", max_body_bytes: DATASET_TABLE_BODY_BYTES },
+    { route_id: "dataset.edit", method: "POST", path: "/datasets/:id", max_body_bytes: DATASET_TABLE_BODY_BYTES },
+    { route_id: "dataset.rows", method: "GET", path: "/datasets/:id/rows" },
+    { route_id: "dataset.summary", method: "GET", path: "/datasets/:id/summary" },
     { route_id: "dataset.delete", method: "POST", path: "/datasets/:id/delete", max_body_bytes: DATASET_BODY_BYTES },
     { route_id: "dataset.promote", method: "POST", path: "/datasets/:id/promote", max_body_bytes: DATASET_BODY_BYTES },
     { route_id: "dataset.generate", method: "POST", path: "/datasets/:id/generate-column", max_body_bytes: DATASET_BODY_BYTES },

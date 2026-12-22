@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { MolisWorkWebView, WebInstallationDiagnostics, WebProjectNavigation, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { inLanguagePreview, type WebSessions } from "@molis-ai/molis-work-host-base";
+import { inLanguagePreview, type UpgradeHandler, type WebSessions } from "@molis-ai/molis-work-host-base";
 import { expectingRefusal } from "@molis-ai/molis-work-kernel";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -80,7 +80,7 @@ export interface WebServerOptions {
 
 /** What a Home's web core lends what it attaches: the upgrades it is handed, in the order attached, and the signal that it has closed. */
 export interface WebCoreAttachments {
-  onUpgrade(handler: (request: IncomingMessage, socket: import("node:stream").Duplex, head: Buffer) => void): void;
+  onUpgrade(handler: UpgradeHandler): void;
   readonly closed: AbortSignal;
 }
 

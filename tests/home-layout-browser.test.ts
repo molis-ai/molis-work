@@ -3,7 +3,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
-import type { HomeLayout } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import { SURFACES_PROVIDER_ID, type HomeLayout, type HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { homeBlocks, editLayout, rowOverridesOf } from "../apps/workbench/src/browser/project-home-render.js";
 import { buildCustomPageBlockSrcdoc } from "../apps/workbench/src/browser/project-home-custom-block.js";
 
@@ -349,10 +350,16 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
     mountHome(host: Record<string, unknown>): { sync(invalidate?: boolean): Promise<void>; dispose(): void };
   };
   homeView.installLanguageText("en", [{ owner: "workbench", locale: "en", messages: {} }]);
+  let kept: HomeLayoutState = homeDisplay.layout as HomeLayoutState;
+  const layoutReads: string[] = [];
   const handle = homeView.mountHome({
     shown: () => !doc.hidden,
     root,
-    read: async () => homeDisplay,
+    read: async (_path: string, body: { layout?: { change: string } }) => {
+      if (!body.layout) return { ...homeDisplay, layout: kept };
+      layoutReads.push(body.layout.change);
+      return kept;
+    },
     navigationFrom: () => () => false,
     market() {},
     picker() {},
@@ -397,6 +404,18 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
   // Repainting with the same asset keeps the mounted iframe intact (reconcileSurfaceRows preserves [data-home-custom-slot]).
   await handle.sync();
   assert.equal(groups.querySelector("iframe.home-custom-block__frame"), iframe, "same custom_page asset keeps its live iframe across repaints");
+
+  // The assistant, another tab or another device arranged the home: the open page draws that before it can save its old copy over it.
+  const readers = [...(win as unknown as { molisShellStreams: Map<string, { readers: Set<{ frame(frame: ShellEventFrame): void }> }> }).molisShellStreams.values()].flatMap(stream => [...stream.readers]);
+  const arrangedElsewhere = (seq: number) => { for (const reader of readers) reader.frame({ kind: "invalidate", plugin_uuid: SURFACES_PROVIDER_ID, partition_id: "proj-1", topics: ["home"], seq }); };
+  arrangedElsewhere(1);
+  await waitUntil(() => layoutReads.length === 1);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(groups.querySelector("iframe.home-custom-block__frame"), iframe, "a notice of the arrangement already shown changes nothing");
+  kept = { can_undo: true, layout: { blocks: [{ kind: "custom_page", block_id: "blk-1", asset_id: "sprint-board", title: "Sprint Board", hidden: true }] } };
+  arrangedElsewhere(2);
+  await waitUntil(() => groups.querySelector("[data-home-custom-slot]") === null);
+  assert.deepEqual(layoutReads, ["read", "read"]);
 
   handle.dispose();
   assert.equal(groups.querySelector("iframe.home-custom-block__frame"), null, "dispose() tears down mounted custom_page iframes");

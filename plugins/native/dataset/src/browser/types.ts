@@ -1,4 +1,5 @@
-import type { DatasetColumn, DatasetGroup, DatasetRow, DatasetRowsPage, DatasetSummary, DatasetTable, DatasetTotal, DatasetVersionRecord } from "../contract.js";
+import type { DatasetTaken } from "../actions.js";
+import type { DatasetColumn, DatasetEditedCell, DatasetGroup, DatasetRow, DatasetRowsPage, DatasetSummary, DatasetTable, DatasetTotal, DatasetVersionRecord } from "../contract.js";
 import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { UiClientScope as Scope, UiClientTranslate as Translate, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -66,6 +67,24 @@ export interface Elements {
   readonly importInput: HTMLInputElement | null;
 }
 
+/** The last column or row removed, for as long as it can be put back (`undo.ts`). */
+export interface Removal {
+  readonly table: string;
+  readonly id: string;
+  readonly before: readonly string[];
+  /** The column as the page showed it, or the row with its cells. */
+  readonly column?: Column;
+  readonly row?: Row;
+  /** What the cells on the page said in the column removed, by row. */
+  readonly cells: Readonly<Record<string, string>>;
+  /** The cells typed in and not stored when it went; they go back over what the Host kept. */
+  readonly typed: readonly DatasetEditedCell[];
+  /** What the Host took out, and the version it left. */
+  kept?: { readonly taken: DatasetTaken; readonly version: number };
+  /** The save that took it out got no answer, so what it held is not here. */
+  lost?: true;
+}
+
 export interface DatasetState {
   /** The directory: each table counted, not carried (its columns and rows are read when it opens). */
   records: Summary[];
@@ -92,6 +111,7 @@ export interface DatasetState {
   query: string;
   /** The rows the person removed and the Host has not confirmed: the only rows a save takes away. One that is just not on screen is never among them. */
   readonly removedRows: Set<string>;
+  removal: Removal | null;
   /** Counts the pages asked for: the last one asked for is the one shown. */
   pageSeq: number;
   /** The figures under the table, and the column its rows are gathered by while they are shown that way. */

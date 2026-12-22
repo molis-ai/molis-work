@@ -4,6 +4,7 @@ import { PAGES_COMMENT_ICON } from "../ui.js";
 import { TEMPLATE_CARDS } from "../template-cards.js";
 import type { PagesImportFile } from "../action-schema.js";
 import { openDocument, readDocuments, save } from "./document.js";
+import { renderLeaveDialog } from "./leaving.js";
 import { readFileAsDataUrl, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PagesVersionChoice, PagesVersionDiffResult } from "../operations.js";
@@ -190,6 +191,7 @@ export function mountPagesWorkbench(root: HTMLElement): void {
         </div>
       </form>
     </dialog>
+    ${renderLeaveDialog()}
     <dialog class="mw-dialog mw-dialog--form creative-confirm" data-pages-name aria-labelledby="pages-name-label">
       <form class="mw-form" method="dialog">
         <div class="mw-form__body">

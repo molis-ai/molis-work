@@ -10,7 +10,7 @@ export interface ReplyScope {
   task: string;
 }
 
-/** Keeps the identifiers a round's tool results hand the model, until the round ends. */
+/** Keeps the identifiers the Host issues to the model in a round's tool results, until the round ends. */
 export function watchReplyIds(state: RoundState, run: { ref: { id: string }; subscribe(listener: (event: { type: string }) => void): () => void }): void {
   const ids = new Set<string>();
   state.replyIds.set(run.ref.id, ids);

@@ -39,6 +39,16 @@ const updateInput = object({
 }, ["id"]);
 export type DatasetUpdate = DeepReadonly<InferActionInput<typeof updateInput>>;
 
+/**
+ * What an edit took out, whole: a column with every row's value and the columns that stood before it, a row with its place in the
+ * table. Passed back as `restore`, it is there again as it was.
+ */
+const taken = object({
+  columns: array(object({ ...columnFields, before: array(text), cells })),
+  rows: array(object({ ...rowFields, order: { type: "integer" }, source_item_key: text }, ["id", "cells", "order"])),
+});
+export type DatasetTaken = DeepReadonly<InferActionInput<typeof taken>>;
+
 const editInput = object({
   id,
   /** The table version the page or tool read. */
@@ -52,6 +62,10 @@ const editInput = object({
   /** Only the rows added or changed; every other row stays as it is. */
   rows: array(object(rowFields, [])),
   removed_rows: array(rowId),
+  /** Answer with what this edit takes out (`removed`), to be able to put it back. */
+  keep_removed: { type: "boolean" },
+  /** What an earlier edit took out, to be put back at its place. */
+  restore: taken,
 }, ["id", "read_version"]);
 export type DatasetEdit = DeepReadonly<InferActionInput<typeof editInput>>;
 
@@ -148,7 +162,7 @@ export const datasetActions = {
   summary: define<{ version: number; row_count: number; totals: DatasetTotal[]; groups: Page<DatasetGroup> | null }>()("summary", "汇总数据表", "Count a table’s rows and add up its number columns exactly, in code. With group_by, a column ID, also page through the same figures for each value of that column. count is how many cells hold a number; sum is null when none does.", "query",
     object({ id, group_by: id, ...pageFields }, ["id"]), object({ version, row_count: count, totals,
       groups: { anyOf: [{ type: "null" }, object({ items: array(object({ value: text, row_count: count, totals })), next_cursor: pageFields.cursor })] } })),
-  edit: define<{ dataset: DatasetTable; rows: DatasetRow[] }>()("edit", "修改数据表的部分内容", "Change a few cells, add or remove rows, or change the title, description or columns. Send only the rows added or changed and list the changed cells in edited_cells; every other row stays as it is. Returns the table without its rows, and the rows sent as they are now stored.", "local_write", editInput, object({ dataset: table, rows: array(row) })),
+  edit: define<{ dataset: DatasetTable; rows: DatasetRow[]; removed?: DatasetTaken }>()("edit", "修改数据表的部分内容", "Change a few cells, add or remove rows, or change the title, description or columns. Send only the rows added or changed and list the changed cells in edited_cells; every other row stays as it is. Returns the table without its rows, and the rows sent as they are now stored. With keep_removed it also returns the columns and rows it took out as removed; pass that back as restore to undo the removal.", "local_write", editInput, object({ dataset: table, rows: array(row), removed: taken }, ["dataset", "rows"])),
   append: define<{ dataset: DatasetTable; row_ids: string[]; skipped: number }>()("rows.append", "追加数据行", "Add rows at the end of a table. Name each cell by column ID, or by column name when it is unique. Give a row a key to add that item only once: a key already in the table is skipped. Existing rows and columns stay as they are.", "local_write", appendInput,
     object({ dataset: table, row_ids: array(id), skipped: count })),
   delete: define<{ ok: true }>()("delete", "删除数据表", "Permanently delete a table and its local rollback snapshots. Fixed versions remain in Artifacts.", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),

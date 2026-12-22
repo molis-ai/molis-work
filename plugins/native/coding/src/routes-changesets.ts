@@ -78,11 +78,7 @@ const reportOutput = (a: CodingActivation, write: boolean) => a.route(write ? "c
   const saved = await savedRoundReport(a, request, session.session_id, text(request.params.runId, "coding.field.run"));
   if (!saved) throw codingErrors.invalid("Selecting report output requires a fixed report", { key: "coding.server.report-save-first" });
   const outputs = a.context.services!.outputs!;
-  if (write) {
-    const body = bodyOf(request);
-    const expected = body.expected_reference === null ? null : artifactReferenceOf(body.expected_reference);
-    outputs.select({ port: "report", reference: saved.reference, expected_reference: expected });
-  }
+  if (write) outputs.select({ port: "report", reference: saved.reference });
   const current = outputs.reference("report");
   return { reference: saved.reference, current, selected: current?.version_uuid === saved.reference.version_uuid };
 });
@@ -122,8 +118,7 @@ const ROUTES: RouteMaker[] = [
     return route("coding.changeset-output", async (request, _api, execution) => {
       const record = selected(a, request, execution), saved = readCodingChangeSet(context, record.session_id, text(request.params.runId, "coding.field.run"));
       if (!saved) throw codingErrors.invalid("No fixed change set", { key: "coding.server.change-save-first" });
-      const body = bodyOf(request), expected = body.expected_reference === null ? null : artifactReferenceOf(body.expected_reference);
-      context.services!.outputs!.select({ port: "changeset", reference: saved.reference, expected_reference: expected });
+      context.services!.outputs!.select({ port: "changeset", reference: saved.reference });
       return { ...saved, output: context.services!.outputs!.reference("changeset") };
     });
   },

@@ -60,6 +60,18 @@ test('T7 recovery refuses a Home or database owned by another tenant', t => {
   assert.deepEqual([...pendingTeamDrafts(foreign, otherTenant.spaceId)].map(draft => draft.text), ['other tenant pending draft']);
 });
 
+test("a new conversation's held messages are recovered whole beside its draft", t => {
+  const home = mkdtempSync(join(tmpdir(), 'team-held-drafts-'));
+  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  ensureStorageSpace(home, teamStorageSpace('https://auth.test', 'work', 'held'));
+  const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: 'assistant', install_id: 'install', project_id: 'p' };
+  teamPageDraft(home, owner, { key: 'molis.assistant.new-draft', value: 'next words', typedBase: '' });
+  teamPageDraft(home, owner, { key: 'molis.assistant.new-draft:held', value: JSON.stringify([{ id: 'one', text: '  first\n\nkept ' }, { id: 'two', text: 'second' }]) });
+  const recovered = readSqliteStore(homeSqlitePath(home, 'home'), db => recoverPageDrafts(db));
+  assert.deepEqual(recovered.map(draft => draft.text), ['next words', '  first\n\nkept ', 'second']);
+  assert.equal(new Set(recovered.map(draft => draft.key)).size, 3);
+});
+
 test('recovered text keeps a mid-sentence edit whole, in any language, never a few of its letters', () => {
   for (const [next, previous, typed] of [
     ['Deploy on Tuesday after review.', 'Deploy on Monday.', 'Tuesday after review'],

@@ -1,5 +1,6 @@
 import { fencedMaterialText, joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { PROJECT_SETTINGS_READS, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -34,6 +35,8 @@ test("a round told to wait for another session's work waits on it, starts on its
     if (outcome === "done") void events.tell(one); };
   // A start the Host refuses (the authority withdrawn, the call cancelled) by the time a wait is over.
   let refusal: Error | undefined;
+  // A start on its way to the Host, held there until the test lets it go on.
+  let holding: Promise<void> | undefined, letGo = () => {};
   const actions = pluginActions(store, DEMO_PROJECT_ID), events = continuationEvents(store, DEMO_PROJECT_ID);
   actions.registry.registerProvider({ provider: { provider_id: "fe35184e-25e4-431f-b521-881725439ead", title: "fixture", kind: "system" }, definitions: [collaboration.read, collaboration.control], handlers: [
     { ...collaboration.read, handle: async (_caller, input) => { calls.push([collaboration.read.capability_id, input]); const session = (input as { session_id?: string }).session_id;
@@ -68,14 +71,19 @@ test("a round told to wait for another session's work waits on it, starts on its
         continuation: { taskboard_id: "board-b", node_id: "session", session_id: "sdk-b", request_key: `board-b.${waitId}`, state: "armed", auto: true } });
       return item as Output;
     }
-    if (id === agent.releaseProjectRound.capability_id) { const mine = work.find(item => item.wait_id === input[1])!; mine.state = "idle"; delete mine.wait_id; return undefined as Output; }
+    if (id === agent.releaseProjectRound.capability_id) {
+      const mine = work.find(item => item.wait_id === input[1]);
+      if (!mine) throw new ActionError("agent.session_unknown", "Wait not found in this project", { text_key: "workbench.agent-host.error.wait-missing", kind: "invalid" });
+      mine.state = "idle"; delete mine.wait_id; return undefined as Output; }
     if (id === agent.readBackground.capability_id) return [] as Output;
     if (id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
     if (id === agent.listActions.capability_id) return [] as Output;
     if (id === agent.readSession.capability_id) return { runs: [] } as Output;
     if (id === agent.startRun.capability_id) {
       if (refusal) throw refusal;
+      await holding;
       const mine = work.find(item => item.wait_id !== undefined && item.wait_id === input[1].queued_wait_id);
+      if (input[1].queued_wait_id && !mine) throw new ActionError("agent.queue_given_up", "The queued round was given up", { text_key: "workbench.agent-host.error.wait-given-up", kind: "conflict" });
       if (mine) { mine.state = "running"; delete mine.wait_id; }
       // The round the Host starts on that session takes up its step's continuation that may go on.
       for (const one of waits) if (one.session_id === "sdk-b" && one.continuation.state === "eligible") Object.assign(one.continuation, { state: "started", run_id: "rb" });
@@ -194,5 +202,30 @@ test("a round told to wait for another session's work waits on it, starts on its
     assert.equal(waits.find(one => one.wait.wait_id === "w-b2")!.continuation.state, "started");
     await until("the round the person started ends", () => sessions.get(DEMO_PROJECT_ID, "b").state === "done");
     await refusedLeavesNothing("w-b3", Object.assign(new Error("调用已取消"), { name: "AbortError" }));
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
+    assert.equal((await call("/sessions/b/queued", { action: "cancel", wait_id: "w-b3" })).status, 200);
+
+    // C-09: the wait is over and its round is on its way to the Host when the person gives it up. The Host refuses that start; the
+    // session shows a wait given up, with no failure left for the person.
+    const heldStart = async (waitId: string) => {
+      const go = Promise.withResolvers<void>(), tried = started().length; holding = go.promise;
+      letGo = () => { holding = undefined; go.resolve(); };
+      assert.equal((await call("/sessions/b/runs", { ...send, wait_for: "sdk-a" })).body.queued.wait_id, waitId);
+      fire(waitId, "done");
+      await until(`${waitId}: its start is on its way`, () => started().length === tried + 1);
+    };
+    await heldStart("w-b4");
+    const gaveUp = await call("/sessions/b/queued", { action: "cancel", wait_id: "w-b4" });
+    assert.deepEqual([gaveUp.status, gaveUp.body], [200, { cancelled: true }]);
+    const before = loopReads();
+    letGo();
+    await events.tell(waits.find(one => one.wait.wait_id === "w-b4")!);
+    await until("the loop went on after the refused start", () => loopReads() > before);
+    assert.deepEqual([sessions.get(DEMO_PROJECT_ID, "b").state, (await call("/sessions/b")).body.session.queued], ["done", null], "given up, not failed");
+    // The Host took the queued round first: giving it up is refused, and the round goes on.
+    await heldStart("w-b5");
+    delete work.find(item => item.wait_id === "w-b5")!.wait_id;
+    const late = await call("/sessions/b/queued", { action: "cancel", wait_id: "w-b5" });
+    assert.deepEqual([late.status, late.body.code], [409, "coding.not_waiting"], JSON.stringify(late.body));
+    assert.equal(sessions.get(DEMO_PROJECT_ID, "b").state, "queued", "the session is not shown as given up");
+  } finally { letGo(); await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });

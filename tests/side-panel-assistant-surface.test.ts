@@ -2,8 +2,11 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 // S-16: the side panel's browser surface follows the Home's site policy — every page-changing action asks the person first.
-import { surfaceContext } from "./fixtures/surface-target.js";
+import { desktopState, surfaceContext } from "./fixtures/surface-target.js";
+import { helperTransport } from "./fixtures/surface-transport.js";
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,7 +16,8 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, reviewText } fr
 import type { AgentReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 import type { HostSurfaceAction, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ComputerSettings, computerRoundStop, handleComputerHttp, installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
@@ -382,5 +386,56 @@ test("a work that already holds the page gets no browser in its next round once 
     const offered = f.requests[requestsBefore].tools.map((tool: any) => tool.name);
     assert.equal(offered.some((name: string) => name.startsWith("surface-")), false, `no surface tools after the switch-off: ${offered.join(",")}`);
     assert.equal(f.page.looks(), 1, "the page was not looked at again");
+  } finally { await f.close(); }
+});
+
+// A3: the panel names no work and asks nothing else; the Host ends whatever round holds the computer.
+test("Stop in the Computer panel ends the round that holds the computer, an Assistant's work or another Agent's, and frees the computer", { timeout: 60_000 }, async t => {
+  const transport = await helperTransport(t), started = transport.helper.ensure();
+  await transport.connected; transport.hello(); await started;
+  const app = desktopState({ bundle_id: "com.apple.TextEdit", name: "TextEdit", pid: 42, front_pid: 42, active: true, hidden: false,
+    window: { title: "Notes", frame: [0, 0, 500, 400], window_id: 7 } });
+  transport.respondWith((op, params) => op === "monitor" ? { watching: params.on === true } : op.startsWith("apps.") ? { apps: [app] } : op === "app.state" ? app : {});
+  const settings = new ComputerSettings(transport.home), records = new ComputerRecords(transport.home);
+  settings.setEnabled(true);
+  const desk = new ComputerDesk({ helper: transport.helper, settings, records });
+  t.after(() => { desk.close(); });
+  const deskOf = (body: unknown) => /(?:\\n|")([A-Za-z0-9_-]+) — desktop/u.exec(wire(body))?.[1] ?? "";
+  // Each round lists the desk, looks at it (which takes the computer) and then waits on a model that never answers.
+  const round = [() => reply({ name: "surface-list", input: {} }), (body: any) => reply({ name: "surface-observe", input: { target: deskOf(body), kind: "accessibility-tree" } }),
+    () => new Response(new ReadableStream(), { headers: { "content-type": "text/event-stream" } })];
+  const f = await fixture(t, [...round, ...round], [], undefined, desk.driver());
+  const server = createServer((request, response) => { void handleComputerHttp(request, response, new URL(request.url!, "http://127.0.0.1"), {
+    settings, helper: transport.helper, desk, records, shelf: () => { throw new Error("not used"); },
+    endRound: computerRoundStop({ ready: async () => {}, assistant: () => f.service, runtime: () => f.adapter }) }); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve)); t.after(() => { server.close(); });
+  const stop = async () => {
+    const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/computer/control`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "stop" }) });
+    assert.equal(response.status, 200, await response.clone().text());
+  };
+  const held = () => until(() => desk.state().record_id, "the round to take the computer");
+  const freed = async (record: string) => {
+    await until(() => desk.state().record_id === null, "the round to let go");
+    assert.deepEqual([desk.state().control.mode, desk.state().control.session_id], ["idle", null], "nothing is left to hand back");
+    assert.equal(records.get(record)?.outcome, "stopped");
+  };
+  try {
+    const { work } = await f.send("看看备忘录");
+    const first = await held(), session = f.service.memorySessionBinding(work.work_id).session_id!;
+    assert.equal(desk.state().control.session_id, session);
+    await stop(); await freed(first);
+    assert.equal((await f.service.read(work.work_id)).work.state, "stopped", "the work itself is stopped, not only paused on the desk");
+
+    // Coding, a workflow or a plugin's Agent: no work of the Assistant's.
+    const owner = { project_id: "board", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "web-user" };
+    const other = await f.adapter.createSession({ ...owner, role_id: "helper", title: "Another Agent" });
+    const run = await f.adapter.start({ ...owner, session: other, role_id: "helper", task: "Look at the notes.", budget: { max_turns: 8 },
+      role: { role_id: "helper", execution: "operate", prompts: [], host_tools: ["context-remaining"], side_panel: true } });
+    const second = await held();
+    assert.equal(desk.state().control.session_id, other.session_id);
+    await stop(); await freed(second);
+    await until(async () => (await f.adapter.read(run.ref)).phase === "stopped", "the other round to end");
+    await stop(); // nothing holds the computer: nothing to stop, and nothing changes
+    assert.equal(desk.state().control.mode, "idle");
   } finally { await f.close(); }
 });

@@ -116,7 +116,7 @@ function molisComposer(root: HTMLElement, options: ComposerOptions): ComposerHan
     }).finally(() => { loading = undefined; });
   };
   void prepare().catch(() => {});
-  const later = <Name extends keyof ComposerHandle>(name: Name) => (...args: Parameters<ComposerHandle[Name]>) => {
+  const later = <Name extends Exclude<keyof ComposerHandle, "landed">>(name: Name) => (...args: Parameters<ComposerHandle[Name]>) => {
     const run = () => (handle![name] as (...given: typeof args) => void)(...args);
     if (handle) return run();
     if (intent && (name === "insert" || name === "hold" || (name === "refresh" && args[0] !== "lines") ||
@@ -149,6 +149,8 @@ function molisComposer(root: HTMLElement, options: ComposerOptions): ComposerHan
     materials: () => handle ? handle.materials() : [],
     files: () => handle ? handle.files() : state.waitingFiles ?? [],
     focus: () => { if (handle) handle.focus(); else root.querySelector<HTMLElement>(".mw-composer__input")?.focus(); },
+    // Only the program holds messages, and it draws the line this is answered from.
+    landed: (id) => handle?.landed?.(id),
     destroy,
   };
 }

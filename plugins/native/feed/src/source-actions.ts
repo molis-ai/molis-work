@@ -14,7 +14,7 @@ import type { feedWakeAction } from "./runtime-actions.js";
 import type { ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { FeedSourceScheduler, type FeedSourceSchedulerResult } from "./source-scheduler.js";
 
-const syncInput = closed({ source_id: id, idempotency_key: { type: "string", maxLength: 200 }, mode: { enum: ["normal", "rebuild_cursor"] } }, ["source_id"]);
+const syncInput = closed({ source_id: id, idempotency_key: { type: "string", maxLength: 200 }, mode: { enum: ["normal", "rebuild_cursor"] }, retry_set_aside: { type: "boolean" } }, ["source_id"]);
 const source = { type: "object", properties: { source_id: { type: "string" }, name: { type: "string" }, status: { type: "string" } }, required: ["source_id"] };
 const sourceResult: ActionSchema = { type: "object", properties: { source }, required: ["source"] };
 const SHARED: readonly ActionAudience[] = ["user", "agent", "mcp"];
@@ -52,7 +52,7 @@ export const feedSourceActions = {
     closed({ source_id: id, enabled: { type: "boolean" } }, ["source_id", "enabled"]), sourceResult),
   disconnect: define<{ source: FeedSourceRecord }>()("disconnect", "断开来源账号", "断开账号型来源所用的账号；公开来源请暂停或删除", "local_write",
     closed({ source_id: id }, ["source_id"]), sourceResult, LOCAL),
-  sync: define<FeedSourceSyncResult>()("sync", "立即拉取", "Fetch new items from the source now and apply current capture rules. Retrying with the same idempotency_key does not fetch again, and items already received are not duplicated.", "local_write",
+  sync: define<FeedSourceSyncResult>()("sync", "立即拉取", "Fetch new items from the source now and apply current capture rules. Retrying with the same idempotency_key does not fetch again, and items already received are not duplicated. A message of an account source that keeps failing to be read in is set aside and later ones still arrive; retry_set_aside also tries those again.", "local_write",
     syncInput, { type: "object" }, undefined, undefined, "concurrent", { cost: "metered" }),
   tick: define<FeedSourceSchedulerResult>()("tick", "执行到期拉取", "执行已启用来源的到期拉取计划，并更新下次拉取时间", "local_write",
     closed({}, []), closed({ due: { type: "integer" }, completed: { type: "integer" }, failed: { type: "integer" }, skipped: { type: "integer" } }, ["due", "completed", "failed", "skipped"]), LOCAL, ["feed:read", "feed:write"], "concurrent", { cost: "metered" }),
@@ -96,7 +96,7 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
     }
     if (isAccountConnectorSyncKind(current.sync_kind)) {
       return await ports.connectorSync(caller).sync(input.source_id, { idempotencyKey, beforeEffect: caller.beforeEffect, signal: caller.signal,
-        mode: input.mode === "rebuild_cursor" ? "rebuild_cursor" : "normal" });
+        mode: input.mode === "rebuild_cursor" ? "rebuild_cursor" : "normal", retry_set_aside: input.retry_set_aside });
     }
     throw feedErrors.source_not_syncable("Source does not support pulling", { key: "feed.error.source-not-syncable" });
   };

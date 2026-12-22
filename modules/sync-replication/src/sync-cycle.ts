@@ -346,6 +346,7 @@ async function sendUploadBatch(
   returnAfter: number | undefined, check: () => void, blobs: ReturnType<typeof blobTransfer>,
   attachmentReceipts: Map<number, { key: string; operationId: string }>,
   reconcileDenied: ((key: string, operationId: string) => Promise<void>) | undefined | '' | false,
+  receiveSkippedHead: (change: PreparedChange) => Promise<boolean>,
   handleUploadError: (key: string, error: unknown) => void,
 ): Promise<{ retrySingle: boolean; prefetched?: WriteReceipt['followup'] }> {
   const firstChange = batch[0]!;
@@ -362,6 +363,7 @@ async function sendUploadBatch(
     if (error instanceof RejectedChangeBatch && batch.length > 1) return { retrySingle: true };
     if (batch.length !== 1) throw error;
     if (error instanceof TeamPolicyDenied && reconcileDenied) { await reconcileDenied(firstChange.key, firstChange.operationId); return { retrySingle: false }; }
+    if (error instanceof ActionError && error.details?.server_code === 'SYNC_CONFLICT' && await receiveSkippedHead(firstChange)) return { retrySingle: false };
     handleUploadError(firstChange.key, error);
     return { retrySingle: false };
   }
@@ -467,6 +469,31 @@ async function syncCollection(ctx: CycleContext, registration: SyncRegistration)
         problems.push(syncProblem(error, 'sync.asset_unavailable', registration.title, namespace));
       }
     });
+    const streamCursor = () => Math.max(registration.withReplica(r => r.cursor()), itemFailures.cursor(namespace));
+    /** One received copy: applied or held as a conflict by its owner, or parked here with its reason. False while it waits for another copy. */
+    const take = async (wire: WireEvent, retry = false) => {
+      try { await incoming(wire, retry); return true; }
+      catch (error) {
+        check();
+        if (isTransportBackoff(error)) throw error;
+        itemFailures.save(namespace, wire.key, 'download', error, wire, !isPermanentItemFailure(error) || isSyncQuotaError(error));
+        return syncFailureCode(error, '') !== 'sync.dependency_pending';
+      }
+    };
+    /**
+     * A restored Home goes back to older revisions while this device's stream cursor stays (HOME-DATA §7), so no pull brings the newer
+     * copy the server refuses this upload for. Read that one copy: the owner then holds both sides for the person to choose. A copy the
+     * cursor has not reached yet is left to the next pull, which must see every event before it.
+     */
+    const receiveSkippedHead = async (change: PreparedChange) => {
+      check();
+      const response = await state.transport.request<{ event: WireEvent }>(`/v1/changes?${new URLSearchParams({ namespace, key: change.key })}`, undefined, 'GET', check);
+      const current = parseCurrentChangeWithPurge(response, state.spaceId, namespace, change.key);
+      check();
+      if (!current || current.event.revision <= change.base || current.event.revision > streamCursor()) return false;
+      await take(response.event, true);
+      return true;
+    };
     const handleUploadError = (key: string, error: unknown) => {
       check();
       if (isTransportBackoff(error)) throw error;
@@ -477,7 +504,7 @@ async function syncCollection(ctx: CycleContext, registration: SyncRegistration)
       problems.push(syncProblem(error, 'sync.asset_unavailable', registration.title, namespace));
     };
     while (pulls > 0 || pushes > 0) {
-      const after = Math.max(registration.withReplica(r => r.cursor()), itemFailures.cursor(namespace));
+      const after = streamCursor();
       if (first && ctx.heads.get(namespace)! < after) throw syncError('conflict', 'sync.remote_rollback');
       const pull = pulls > 0 && (!first || ctx.heads.get(namespace)! > after);
       first = false;
@@ -491,13 +518,7 @@ async function syncCollection(ctx: CycleContext, registration: SyncRegistration)
       let previous = after;
       for (const wire of result.events as WireEvent[]) {
         if (!Number.isSafeInteger(wire.revision) || wire.revision <= previous || typeof wire.key !== 'string' || !wire.key || wire.key.length > 500) throw new ActionError('sync.invalid_cursor', 'Invalid key or revision in sync change batch', { kind: 'internal', text_key: 'common.error.internal' });
-        try { await incoming(wire); }
-        catch (error) {
-          check();
-          if (isTransportBackoff(error)) throw error;
-          itemFailures.save(namespace, wire.key, 'download', error, wire, !isPermanentItemFailure(error) || isSyncQuotaError(error));
-          awaited ||= syncFailureCode(error, '') === 'sync.dependency_pending';
-        }
+        if (!await take(wire)) awaited = true;
         previous = wire.revision;
       }
       if (awaited && !more) { awaited = false; await replayDeferred(namespace, itemFailures, wire => incoming(wire, true), check, true); }
@@ -511,7 +532,7 @@ async function syncCollection(ctx: CycleContext, registration: SyncRegistration)
       if (!prepared.batch.length) { if (!prepared.exhausted && pushes > 0) continue; if (more && pulls > 0) continue; drained = prepared.exhausted && !more; break; }
       const grouped = prepared.batch.length > 1 || Buffer.byteLength(prepared.batch[0]!.body) > 530_000;
       const returnAfter = !grouped && pulls > 0 && (prepared.exhausted || pushes === 0) ? previous : undefined;
-      const sent = await sendUploadBatch(ctx, registration, namespace, prepared.batch, returnAfter, check, blobs, attachmentReceipts, reconcileDenied, handleUploadError);
+      const sent = await sendUploadBatch(ctx, registration, namespace, prepared.batch, returnAfter, check, blobs, attachmentReceipts, reconcileDenied, receiveSkippedHead, handleUploadError);
       if (sent.retrySingle) { singleWrites = true; pushes += prepared.batch.length; continue; }
       prefetched = sent.prefetched;
     }

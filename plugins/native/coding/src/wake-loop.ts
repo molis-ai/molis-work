@@ -111,7 +111,8 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
       const code = (error as { code?: unknown } | undefined)?.code;
       // The round it waited in may still be closing: try again shortly rather than give up.
       if (code === "agent.session_busy" || code === "coding.session_busy") return "later";
-      if (refused(error, control.signal)) return "refused";
+      // Given up while this start was on its way: the person's own decision, so no note is kept of it.
+      if (code === "agent.queue_given_up" || refused(error, control.signal)) return "refused";
       return holdChecked(control, view.wait.wait_id, error);
     } finally { deps.busy.delete(found.session_id); }
   };
@@ -194,12 +195,15 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
     for (const listener of [...heard.get(runtimeId) ?? []]) listener();
     jobs.wake(execution, runtimeId, false);
   };
-  /** The person gives the wait up: a request it waited on is withdrawn, a queued round's cell goes. */
+  /**
+   * The person gives the wait up: a request it waited on is withdrawn, a queued round's cell goes. A queued round the Host no longer
+   * holds has started meanwhile: the refusal goes to the caller, and nothing here is given up.
+   */
   const cancel = async (record: CodingSessionRecord, view: CodingWaitView, beforeWrite: CodingBeforeWrite) => {
     const actions = codingActions(context, beforeWrite);
     for (const one of view.wait.conditions) if (one.kind === "envelope") await actions.invoke(agent.cancelMessage, [record.runtime_id, one.ref]).catch(() => undefined);
     const queued = queuedOf(view.wait.wait_id);
-    if (view.wait.by === "app" && queued) await actions.invoke(agent.releaseProjectRound, [record.runtime_id, view.wait.wait_id, tryUiText("coding.server.wait-cancelled") ?? "User cancelled waiting"]).catch(() => undefined);
+    if (view.wait.by === "app" && queued) await actions.invoke(agent.releaseProjectRound, [record.runtime_id, view.wait.wait_id, tryUiText("coding.server.wait-cancelled") ?? "User cancelled waiting"]);
     // Releasing a queued round cancels its cell, and the wait hanging on it ends with it: what is left open is read again.
     const left = view.wait.by === "app" && queued ? await openWaitOf(record) : view;
     // An open wait is cancelled; one over whose step is held or eligible for the person gives the step back.

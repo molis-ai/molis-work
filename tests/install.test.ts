@@ -740,6 +740,32 @@ test("an abrupt same-version replacement is recoverable on both sides of the rec
   });
 });
 
+test("the program copies of an installation killed midway go with the next installation; anything not named exactly so stays", async () => {
+  await withTemporaryDirectory(async directory => {
+    const sourceDirectory = await fixtureSource(directory, "1.0.0"), homeDirectory = join(directory, "home"), releases = join(homeDirectory, "releases");
+    const options = { sourceDirectory, homeDirectory };
+    const child = `import { installMolisWorkHome } from ${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-app-local-host"))};
+      await installMolisWorkHome({ ...${JSON.stringify(options)}, beforeStep(step) { if (step === "before_activate_release") process.kill(process.pid, "SIGKILL"); }});`;
+    await assert.rejects(execFileAsync(process.execPath, ["--input-type=module", "-e", child]), { signal: "SIGKILL" });
+    const [staged] = await readdir(releases);
+    assert.match(staged!, /^\.staging-molis-work-1\.0\.0-[0-9a-f-]{36}$/u);
+    const id = "0a1b2c3d-0000-4000-8000-0123456789ab", outside = join(directory, "outside");
+    await mkdir(join(releases, `molis-work-0.9.0.backup-${id}`)); // a repair cut short leaves the release it had put aside
+    await mkdir(outside);
+    await writeFile(join(outside, "kept.txt"), "not ours");
+    await symlink(outside, join(releases, staged!, "link"));
+    const foreign = [`.staging-molis-work-1.0.0-${id}x`, `.staging-other-1.0.0-${id}`, `molis-work-1.0.0.backup-${id.toUpperCase()}`, "molis-work-1.0.0.backup"].sort();
+    for (const name of foreign) await mkdir(join(releases, name));
+    await symlink(outside, join(releases, `.staging-molis-work-2.0.0-${id}`));
+
+    const installed = await installMolisWorkHome(options);
+    assert.deepEqual(installed.removed_paths.sort(), [join(releases, staged!), join(releases, `molis-work-0.9.0.backup-${id}`)].sort());
+    assert.deepEqual((await readdir(releases)).sort(), [...foreign, `.staging-molis-work-2.0.0-${id}`, "molis-work-1.0.0"].sort());
+    assert.equal(await readFile(join(outside, "kept.txt"), "utf8"), "not ours", "nothing is deleted through a link");
+    assert.deepEqual((await installMolisWorkHome(options)).removed_paths, []);
+  });
+});
+
 test("restoring each independent launcher leaves the matching release untouched", async () => {
   await withTemporaryDirectory(async directory => {
     const sourceDirectory = await fixtureSource(directory, "1.0.0");

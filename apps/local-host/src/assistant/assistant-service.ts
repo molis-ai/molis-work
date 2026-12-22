@@ -20,7 +20,7 @@ import { ACTION_ERROR_TEXT_KEYS, ActionError, PERSONAL_SPACE_PROJECT_ID, require
 import type { WebLocale } from "../web-locale.js";
 import { AssistantDelegations } from "./assistant-delegation.js";
 import { AssistantOffers } from "./assistant-offers.js";
-import type { AssistantCharacterRef, AssistantContextSnapshot, AssistantControl, AssistantTakeBack, AssistantRecovery, AssistantRoundsPage, AssistantSendInput, AssistantSendResult, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCharacterRef, AssistantContextSnapshot, AssistantControl, AssistantHeldDraft, AssistantTakeBack, AssistantRecovery, AssistantRoundsPage, AssistantSendInput, AssistantSendResult, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { adoptSession } from "./assistant-executor.js";
 import { linkSentMaterials, linkWorkOrigin } from "./assistant-relations.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
@@ -199,6 +199,14 @@ export class AssistantService {
     return this.read(workId);
   }
 
+  /** Stops the work whose own rounds run in this session; false when no work of the Assistant does. */
+  async stopSession(sessionId: string): Promise<boolean> {
+    const work = this.store.list(this.actorId, { archived: "any", limit: -1 }).find(item => item.session_id === sessionId);
+    if (!work) return false;
+    await this.control(work.work_id, { kind: "stop" });
+    return true;
+  }
+
   private controlPorts(): Parameters<typeof controlAssistantWork>[2] {
     return { store: this.store, actorId: this.actorId, continuations: this.continuations, delegations: this.delegations,
       onDelayedStop: id => this.subtaskReports.kick(id),
@@ -221,6 +229,15 @@ export class AssistantService {
     }
     const work = this.store.update(this.actorId, workId, current.revision, { draft }, false);
     return this.reads.publicWork(work, "idle");
+  }
+
+  /** Keeps one displaced message beside the draft, or takes one out. */
+  changeHeldDrafts(workId: string, change: { keep?: Partial<AssistantHeldDraft>; drop?: string }): AssistantWork {
+    const { keep, drop } = change, id = keep ? keep.id : drop;
+    if (typeof id !== "string" || !id || keep && typeof keep.text !== "string") throw assistantErrors.invalid("Invalid held draft", { key: "common.error.invalid" });
+    const held = (this.store.get(this.actorId, workId).held_drafts ?? []).filter(one => one.id !== id);
+    if (keep) held.push({ id, text: keep.text! });
+    return this.reads.publicWork(this.store.update(this.actorId, workId, null, { held_drafts: held.length ? held : undefined }, false), "idle");
   }
 
   async rename(workId: string, title: string): Promise<AssistantWork> {

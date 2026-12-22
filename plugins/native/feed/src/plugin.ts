@@ -173,7 +173,7 @@ export function createFeedPlugin(): PluginDefinition {
       ...createFeedPresentationHandlers(projectId, presentationRecords, new SourcesModule(ports.sql).query),
       feedArtifactPreviewHandler(versionUuid => fixedVersions.readJson(versionUuid, FEED_CAPTURE_ARTIFACT_TYPE_ID)),
       ...createFeedContentHandlers(feed, projectId, hydrate, subjects ? async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context : undefined, sourceCategories),
-      ...createFeedRunsHandlers(projectId, { feed: () => feed }), ...createFeedQueryHandlers(feed, projectId, { hydrate, authStatus: connector ? () => runtimeConnectorStatus(connector) : later("connection status"), linkedContext,
+      ...createFeedRunsHandlers(projectId, { feed: () => feed }), ...createFeedQueryHandlers(feed, projectId, { hydrate, authStatus: connector ? () => runtimeConnectorStatus(connector) : later("connection status"), linkedContext, pulling: sourceId => lease.held(projectId, sourceId),
         stage: { sourceCatalog: connector ? () => feedSourceCatalog(connector) : noVocabulary, recommendations: sceneRuntime.selection.recommendations,
           sourcePresentations: async (sources, catalog) => Object.fromEntries(await Promise.all(sources.flatMap(source => {
             const id = feedSourcePresentationId(source, catalog);

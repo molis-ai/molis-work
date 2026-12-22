@@ -6,6 +6,8 @@
  * Binary socket messages are screencast frames (JPEG) of the page the socket is attached to; everything else is JSON.
  */
 export const BROWSER_SOCKET_PATH = "/browser";
+/** The largest message the panel may send, in UTF-8 bytes. The panel says so before it sends; the server ends a connection that goes over. */
+export const BROWSER_MESSAGE_MAX_BYTES = 1024 * 1024;
 
 export type BrowserPageStatus = "starting" | "loading" | "ready" | "crashed" | "stopped" | "unavailable";
 

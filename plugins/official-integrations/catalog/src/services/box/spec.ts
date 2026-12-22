@@ -12,7 +12,8 @@ export default spec("box", "Box", "files", { key: "box.connection.summary" }, { 
     read: (json) => text(asRecord(json)?.login, asRecord(json)?.name),
   },
   feed: {
-    request: (ctx) => get("https://api.box.com/2.0/folders/0/items?limit=20", bearer(ctx)),
+    // Newest first. Box lists folders before files whatever the sort, so the page is large enough to reach past them to the latest files.
+    request: (ctx) => get("https://api.box.com/2.0/folders/0/items?sort=date&direction=DESC&limit=100", bearer(ctx)),
     read: (json, ctx) => mapList(asRecord(json)?.entries, "box", (row) => item({
       externalId: `box-${text(row.id)}`,
       title: text(row.name) || catalogFallback("catalog.fallback.box-file", undefined, ctx.locale),

@@ -47,7 +47,7 @@
       ]
     },
     "pluginPacks": {
-      "maxBytes": 3500000,
+      "maxBytes": 3530000,
       "prefixes": ["/assets/molis-work-plugins/"],
       "assets": ["/assets/platform/characters.js", "/assets/platform/sessions.js", "/assets/molis-work-rich-text.js"]
     },

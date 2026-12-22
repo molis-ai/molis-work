@@ -360,9 +360,13 @@ export async function computeSourceContentDigest(
   return createHash("sha256").update(JSON.stringify({ root_digest: rootDigest, dependencies })).digest("hex");
 }
 
+/** The name `safeReleaseName` gives a release directory. */
+export const isReleaseName = (name: string): boolean => /^molis-work-[0-9A-Za-z][0-9A-Za-z._+-]*$/.test(name);
+
 export function safeReleaseName(version: string): string {
-  if (!version || !/^[0-9A-Za-z][0-9A-Za-z._+-]*$/.test(version)) {
+  const name = `molis-work-${version}`;
+  if (!isReleaseName(name)) {
     throw installerErrors["installer.version.invalid"]("Invalid installation version", { key: "workbench.installer.error.version-invalid" });
   }
-  return `molis-work-${version}`;
+  return name;
 }

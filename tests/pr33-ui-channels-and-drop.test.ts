@@ -93,15 +93,16 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
   const sitesBox = getNode("[data-browser-sites]");
   const keys = getNode("[data-browser-keys]");
 
-  const sockets: Array<{ listeners: Record<string, Array<(e: unknown) => void>> }> = [];
+  const sockets: Array<{ listeners: Record<string, Array<(e: unknown) => void>>; sent: string[] }> = [];
   class FakeWebSocket {
     static OPEN = 1;
     readyState = 1;
     binaryType = "blob";
     listeners: Record<string, Array<(e: unknown) => void>> = {};
+    sent: string[] = [];
     constructor() { sockets.push(this); }
     addEventListener(type: string, fn: (e: unknown) => void) { (this.listeners[type] ??= []).push(fn); }
-    send() {}
+    send(data: string) { this.sent.push(data); }
     close() {}
   }
 
@@ -144,6 +145,7 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
     WebSocket: FakeWebSocket,
     ResizeObserver: class { observe() {} },
     molisWorkRequest: request,
+    TextEncoder,
   });
 
   const script = readFileSync(new URL("../apps/workbench/dist/side-panel.js", import.meta.url), "utf8");
@@ -216,6 +218,23 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
   for (const fn of ws.listeners.message ?? []) fn({ data: JSON.stringify({ type: "copied", text: "", request_id: 1 }) });
   await flush();
   assert.equal(live.hidden, false, "copy failure shows visibly in data-browser-live");
+
+  // 5. A paste over the channel's limit is not sent (the server would close the connection): the person reads that it did not go in.
+  const paste = (text: string) => {
+    ws.sent.length = 0;
+    const event = new Event("paste", { cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: { getData: () => text } });
+    keys.dispatchEvent(event);
+  };
+  root.dispatchEvent(outside);
+  paste("粘".repeat(400_000)); // 1.2 MB in UTF-8, though only 400,000 characters.
+  assert.deepEqual(ws.sent, [], "nothing of the oversize paste is sent");
+  assert.equal(live.hidden, false);
+  assert.equal(live.textContent, "That text is too long, so it was not put on the page. Paste it in smaller parts.");
+  root.dispatchEvent(outside);
+  paste("粘".repeat(300_000));
+  assert.deepEqual(ws.sent.map(raw => JSON.parse(raw)), [{ type: "text", text: "粘".repeat(300_000) }], "a paste under the limit goes in whole");
+  assert.equal(live.hidden, true);
 });
 
 // ============================================================================

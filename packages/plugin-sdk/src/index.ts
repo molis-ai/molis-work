@@ -62,6 +62,7 @@ export { fillMessage } from "./json-value.js";
  */
 export { redactSecrets, SECRET_TOKEN_PATTERNS, type SecretTokenPattern } from "./redact-secrets.js";
 export { questionAnswer } from "./question-rules.js";
+export { spreadsheetCell } from "./spreadsheet-cell.js";
 export { QUESTION_REASK, questionDraftMaterial } from "./question-rules.js";
 /** A whole-page save of a list (questions, slides, columns, rows) that keeps what the page had not seen, instead of refusing or overwriting it. */
 export { mergeUnseenItems, stampItems, type BothChanged, type ItemMergeInput, type ItemMergeResult, type StampedItem } from "./item-merge.js";
@@ -204,6 +205,7 @@ export function pollingSource({ manifest, createProvider, presentAccount, normal
             mode: result.mode,
             ...(result.details ? { details: result.details } : {}),
             cursor_after: structuredClone(result.cursor),
+            ...(result.more ? { more: true } : {}),
             events: result.items.map(({ material, version, ...item }, index) => ({
               ...(material ? { material } : {}), ...(version ? { version } : {}),
               raw_event_id: `raw-event-${digest(`${manifest.plugin_uuid}\u0000${item.externalId}\u0000${JSON.stringify(item)}`)}`,

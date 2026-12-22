@@ -230,3 +230,48 @@ test("D-16 memory settings save on submit, read back after reopening and allow u
   await page.click('[data-page-dialog="confirm"] button[type="submit"]');
   await expectEmpty();
 });
+
+test("a memory being written survives searching, another row's action and a change made elsewhere; only its own save or cancel closes it", { timeout: 90_000 }, async t => {
+  const executable = locateTestChrome(); assert.ok(executable);
+  const browser = await getRenewalChrome(executable), context = await browser.context();
+  t.after(() => context.close());
+  const env = await openTestHome(t), project = await env.createProject("边写边查");
+  const client = bindActionClient(env.host.actionClient(project.reference), () => person(MEMORY_PERMISSIONS, project.project_id));
+  const write = async (text: string) => (await client.invoke(memoryActions.write, { scope: "project", text, kind: "convention" })).memory!;
+  const first = await write("周报按项目分段"), second = await write("数字保留两位小数");
+  const page = await context.page();
+  await page.viewport(1440, 1000);
+  await page.command("Page.navigate", { url: env.origin + "/projects/" + project.project_id + "/settings/memory" });
+  const idle = "document.querySelector('[data-memory-list]')?.getAttribute('aria-busy') === 'false'";
+  const row = (id: string) => `[data-memory-list] [data-memory-id="${id}"]`, fresh = "[data-memory-new] textarea", editing = row(first.memory_id) + " textarea";
+  await page.wait(`${idle} && document.querySelector('${row(second.memory_id)}')`);
+  await page.click("[data-memory-add]");
+  await page.command("Input.insertText", { text: "  新的约定\n写到一半" });
+  await page.click(row(first.memory_id) + " .memory-actions > button");
+  await page.fill(editing, "周报按项目分段，另附风险");
+  const written = () => page.evaluate(`[${JSON.stringify(fresh)}, ${JSON.stringify(editing)}].map(one => document.querySelector(one)?.checkVisibility() && document.querySelector(one).value)`);
+  const both = ["  新的约定\n写到一半", "周报按项目分段，另附风险"];
+
+  await page.click("[data-memory-add]");
+  assert.deepEqual(await written(), both, "adding again returns to the open editor");
+  await page.fill("[data-memory-filter=query]", "小数");
+  await page.wait(`${idle} && document.querySelectorAll('[data-memory-list] [data-memory-id]').length === 2 && document.querySelector('[data-memory-list] > :first-child').dataset.memoryId === ${JSON.stringify(first.memory_id)}`);
+  assert.deepEqual(await written(), both, "a search that leaves the row out");
+  await page.click(row(second.memory_id) + " .memory-actions > button:nth-of-type(2)");
+  await page.wait(`${idle} && document.querySelector('${row(second.memory_id)}').classList.contains('is-off')`);
+  assert.deepEqual(await written(), both, "another row switched off");
+  await page.fill("[data-memory-filter=query]", "");
+  await write("别处新加的一条");
+  await page.evaluate(`document.querySelector(${JSON.stringify(editing)}).focus(); document.dispatchEvent(new CustomEvent("molis-work:memory-changed"))`);
+  await page.wait(`${idle} && document.querySelectorAll('[data-memory-list] [data-memory-id]').length === 3`);
+  assert.deepEqual(await written(), both, "a change made elsewhere");
+  assert.equal(await page.evaluate(`document.activeElement === document.querySelector(${JSON.stringify(editing)})`), true, "the caret stays where the person writes");
+
+  await page.click(row(first.memory_id) + " button[type=submit]");
+  await page.wait(`${idle} && !document.querySelector(${JSON.stringify(editing)}) && document.querySelector('${row(first.memory_id)} .memory-text')?.textContent === ${JSON.stringify(both[1])}`);
+  assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(fresh)}).value`), both[0], "saving one editor leaves the other");
+  await page.click("[data-memory-new] .memory-editor-actions .mw-btn--ghost");
+  assert.equal(await page.evaluate("document.querySelector('[data-memory-new]').checkVisibility()"), false);
+  await page.click("[data-memory-add]");
+  assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(fresh)}).value`), "", "cancelled words are gone");
+});

@@ -875,6 +875,15 @@ test("statistics and CSV keep the text originally asked when an id is reused for
   assert.ok(content.includes(',5,\r\n'));
 });
 
+test("the downloaded answers keep a number as it is and guard what a spreadsheet would run", async t => {
+  const { bound } = await fixture(t);
+  const { form: { id } } = await bound.invoke(actions.create, { title: "Survey" });
+  await bound.invoke(actions.update, { id, questions: [{ id: "q", type: "text", title: "Degrees" }] });
+  for (const [index, q] of ["-5", "=1+1", "-1+cmd"].entries()) await bound.invoke(actions.submit, { id, answers: { q }, request_id: "answer-" + index });
+  const { content } = await bound.invoke(actions.csv, { id });
+  assert.deepEqual(content.trimEnd().split("\r\n").slice(1).map(line => line.slice(line.lastIndexOf(",") + 1)).sort(), ["-5", `"'=1+1"`, `"'-1+cmd"`].sort());
+});
+
 test("P1-23 Form stores empty title instead of localized placeholder and replicates empty titles cleanly", async t => {
   const { bound, home, ref } = await fixture(t);
   const { form: blank } = await bound.invoke(actions.create, {});

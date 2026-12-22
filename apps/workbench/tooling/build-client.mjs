@@ -242,6 +242,12 @@ const richTextProgram = `
   import { parseMarkdown } from "@molis-ai/molis-work-plugin-sdk/rich-text";
   globalThis.molisFrameMarkdown = parseMarkdown;
 `;
+// The page around Studio's sandbox preview: the parent end of the frame's port, with the shared toast and lifecycle.
+const sandboxPreviewProgram = `
+  import { startSandboxPreview } from "./src/browser/plugin-frame/sandbox-preview.ts";
+  ${FEEDBACK_CLIENT_SCRIPT}
+  startSandboxPreview((${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})());
+`;
 const [, frameResult, homeResult, subtaskResult, richTextResult] = await Promise.all([
   Promise.all(BROWSER_BUNDLES.map((options) => build(options))),
   build({
@@ -272,6 +278,11 @@ const [, frameResult, homeResult, subtaskResult, richTextResult] = await Promise
     plugins: [richTextStubPlugin],
     outfile: "dist/rich-text-client.js",
     write: false,
+  }),
+  build({
+    ...DEFAULT_BROWSER,
+    stdin: { contents: sandboxPreviewProgram, resolveDir: process.cwd() },
+    outfile: "dist/sandbox-preview-client.js",
   }),
 ]);
 

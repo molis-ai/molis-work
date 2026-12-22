@@ -19,6 +19,11 @@ export interface AccountCallControl {
   /** Synchronous owner check of original Home/session epoch and invocation authority. */
   readonly assertCurrent: () => void;
   readonly signal?: AbortSignal;
+  /**
+   * `assertCurrent` without the question whether the caller is still waiting (its page closed or reloaded). A shared refresh of the
+   * sign-in goes on while someone who asked for it still has this. Left out, leaving counts as losing it.
+   */
+  readonly authority?: () => void;
   /** Action authority checkpoint immediately before external effects. */
   readonly beforeEffect?: () => Promise<void>;
   /** Private authentication protocol only; not accepted by ordinary account actions. */

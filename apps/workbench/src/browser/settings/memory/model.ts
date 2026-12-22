@@ -71,6 +71,8 @@ export interface Command {
   readonly removal: boolean;
   readonly title: string;
   readonly shortTitle?: string;
+  /** The editor this decision came from: whether these words landed, from its own Save or from the retry list. */
+  readonly settled?: (saved: boolean) => void;
 }
 export type Cursor = string | undefined;
 
@@ -364,7 +366,8 @@ export function paintNavigation(page: MemoryPage) {
   const { part, state: { data, reading, readFailed, previous } } = page;
   paintSelection(page);
   part("list").setAttribute("aria-busy", String(reading));
-  part("list").inert = reading || readFailed;
+  // What was read last waits for the next answer. An open editor is the person's own: they go on writing.
+  for (const row of part("list").children) (row as HTMLElement).inert = (reading || readFailed) && !row.hasAttribute("data-memory-editing");
   part("previous").disabled = reading || readFailed || !previous.length;
   const next = part("next");
   next.disabled = reading || readFailed || !data?.cursor || data.exhausted;

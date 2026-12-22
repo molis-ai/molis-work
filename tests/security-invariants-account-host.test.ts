@@ -290,6 +290,56 @@ test("S-unified-account-session WUA-06: default encrypted Home storage restores 
   assertAuthenticated(await f.account(), account);
 });
 
+for (const page of ["/api/account/session", "/api/account/login-methods"]) test(`S-unified-account-session a page closed while it waits for the sign-in to renew (${page}) leaves this computer signed in, and the old refresh token is spent once`, { timeout: 60_000 }, async t => {
+  const account = identity("closed-page"), entered = deferred<void>(), finish = deferred<void>(), spent: unknown[] = [];
+  account.tokens.accessExpiresAt = new Date(Date.now() + 20_000).toISOString(); // already due for renewal
+  const renewed = { ...account.tokens, accessToken: randomBytes(32).toString("base64url"), refreshToken: randomBytes(32).toString("base64url"), accessExpiresAt: new Date(Date.now() + 3_600_000).toISOString() };
+  t.after(() => finish.resolve());
+  const f = await fixture(t, origin => ({ environment: environment(origin), fetch: async (url, init) => {
+    const { pathname } = new URL(String(url));
+    if (pathname === "/api/v1/auth/token") {
+      spent.push(JSON.parse(String(init?.body)).refreshToken);
+      entered.resolve(); await finish.promise;
+      assert.equal(init?.signal?.aborted, false, "the exchange goes on without the page");
+      return Response.json({ requestId: "central-request", data: renewed });
+    }
+    return upstream(account, url);
+  } }));
+  await adopt(f.host, account);
+  const closing = http.request(new URL(page, f.origin), { agent: false, headers: f.headers });
+  closing.on("error", () => { /* The page is gone. */ });
+  const gone = new Promise<void>(resolve => closing.once("close", () => resolve()));
+  closing.end(); await entered.promise;
+  closing.destroy(); await gone;
+  await new Promise(resolve => setTimeout(resolve, 100)); // the Host hears that the page left
+  finish.resolve();
+  assertAuthenticated(await f.account(), account);
+  await f.restart();
+  assertAuthenticated(await f.account(), account);
+  assert.deepEqual(spent, [account.tokens.refreshToken]);
+});
+
+test("S-unified-account-session a page closed after its Home lost the account stops the renewal, and nothing is stored", { timeout: 60_000 }, async t => {
+  const account = identity("lost-home"), lease = new AbortController(), entered = deferred<AbortSignal>(), finish = deferred<void>();
+  account.tokens.accessExpiresAt = new Date(Date.now() + 20_000).toISOString();
+  t.after(() => finish.resolve());
+  const f = await fixture(t, origin => ({ environment: environment(origin), fetch: async (url, init) => {
+    if (new URL(String(url)).pathname !== "/api/v1/auth/token") return upstream(account, url);
+    assert.ok(init?.signal); entered.resolve(init.signal); await finish.promise;
+    return Response.json({ requestId: "central-request", data: account.tokens });
+  } }), () => lease.signal.throwIfAborted());
+  await adopt(f.host, account);
+  const closing = http.request(new URL("/api/account/session", f.origin), { agent: false, headers: f.headers });
+  closing.on("error", () => { /* The page is gone. */ });
+  closing.end();
+  const exchange = await entered.promise, vault = join(f.home, "security", "secrets.json"), before = await readFile(vault, "utf8");
+  const stopped = new Promise<void>(resolve => exchange.addEventListener("abort", () => resolve(), { once: true }));
+  lease.abort(); closing.destroy();
+  await stopped; finish.resolve();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(await readFile(vault, "utf8"), before);
+});
+
 test("S-unified-account-session WUA-06: account writes require Host source, local token and one-time key; browser Tokens are refused", { timeout: 60_000 }, async t => {
   const account = identity("writes"), calls: string[] = [];
   const f = await fixture(t, origin => ({ environment: environment(origin), fetch: async (url, init) => {

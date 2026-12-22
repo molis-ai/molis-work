@@ -123,5 +123,6 @@ export const CATALOG_SOURCE_READ_METHODS: Readonly<Record<string, readonly Integ
   dropbox: ["GET", "HEAD", "POST"],
   notion: ["GET", "HEAD", "POST"],
   linear: ["GET", "HEAD", "POST"],
+  hubspot: ["GET", "HEAD", "POST"],
   monday: ["GET", "HEAD", "POST"],
 };

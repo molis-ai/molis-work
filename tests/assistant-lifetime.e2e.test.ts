@@ -109,7 +109,7 @@ test("CUI-01/18: a late receipt cannot put a cleared conversation, its files or 
   } finally { await paused.close(); }
 });
 
-test("CUI-18: an attachment alone keeps the intended conversation when an old finished work is folded away", { timeout: 90_000 }, async t => {
+test("CUI-18: folding the Assistant away keeps an old finished conversation and its attachment", { timeout: 90_000 }, async t => {
   const page = await replayWork(t);
   if (!page) return;
   const { evaluate, waitFor, click, workId } = page;
@@ -134,7 +134,21 @@ test("CUI-18: an attachment alone keeps the intended conversation when an old fi
   await click("[data-assistant-composer] .mw-upload [data-composer-remove]");
   await waitFor(`!${file}`);
   await close();
-  await waitFor(`!${CURRENT_WORK}`);
+  await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  assert.equal(await evaluate(CURRENT_WORK), workId, "an empty box is no reason to leave the conversation (BM-780)");
+});
+
+test("BM-780: a page opened again long after the last reply is still on the conversation the person left", { timeout: 90_000 }, async t => {
+  const page = await sendBrowser(t);
+  if (!page) return;
+  const id = await seedWork(page, "先核对这份周报。");
+  await openWork(page, id);
+  // Twenty minutes later, by the page's own clock.
+  await page.command("Page.addScriptToEvaluateOnNewDocument", { source: "{ const now = Date.now; Date.now = () => now() + 20 * 60 * 1000; }" }, page.sessionId);
+  await page.navigate(() => page.command("Page.reload", {}, page.sessionId));
+  // The works are read, then the conversation itself: both are behind the point where the page used to start a blank one.
+  await page.waitFor("document.querySelector('[data-assistant-thread] .assistant-msg--assistant')?.textContent.includes('收到本次发送。')");
+  assert.equal(await page.evaluate(CURRENT_WORK), id);
 });
 
 test("CUI-17: a question draft joins the page flush before an account change", { timeout: 90_000 }, async t => {

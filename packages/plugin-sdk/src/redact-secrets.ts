@@ -69,6 +69,13 @@ const ESCAPED_JSON_KV_RE = new RegExp(
   "gi",
 );
 
+/**
+ * After "basic" or "bearer" in prose, one ordinary word stays ("our basic principles"): letters only, all lower case or with one leading
+ * capital, with the full stops that end a sentence. Accepted cost (user decision, 2026-12-21): a credential made only of such letters is missed there. The header rules
+ * run first and take the whole `Authorization:` line, whatever its value looks like.
+ */
+const PLAIN_WORD = /^[A-Za-z][a-z]*\.*$/u;
+
 function normalizeSensitiveKey(key: string): string {
   return key
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
@@ -119,7 +126,7 @@ function redactFlatSecrets(value: string): string {
     )
     .replace(
       /(?:^|(?<=[^A-Za-z0-9_])|(?<=\\[nrt]))(Bearer|Basic)([ \t]+)(?!\[REDACTED(?: TOKEN| PRIVATE KEY)?\](?![A-Za-z0-9._+/=-]))(?:\[REDACTED(?: TOKEN| PRIVATE KEY)?\][A-Za-z0-9._+/=-]+|\[REDACTED[ \t][^\r\n\[\]]*\][A-Za-z0-9._+/=-]*|[A-Za-z0-9._+/=-]{6,})/gi,
-      "$1$2[REDACTED]",
+      (match, scheme: string, gap: string) => PLAIN_WORD.test(match.slice(scheme.length + gap.length)) ? match : `${scheme}${gap}[REDACTED]`,
     )
     .replace(ESCAPED_JSON_KV_RE, "$1$2[REDACTED]$3")
     .replace(FLAT_KV_RE, (field, key, separator, quoted, offset, text) => {

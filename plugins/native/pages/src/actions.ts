@@ -11,7 +11,8 @@ import type { ActionAvailability, ActionCallContext, ActionDefinition, ActionExe
 import { ARTIFACT_REFERENCE_SCHEMA, IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createPagesCommentHandlers, createPagesLandingHandlers, definePagesLandingActions, pagesCommentActions } from "./comment-actions.js";
 import { assertPagesBodySize, pagesErrors } from "./document.js";
-import { blocksFromMarkdown, nodesToMarkdown } from "./markdown.js";
+import { nodesToMarkdown } from "./markdown.js";
+import { blocksFromMarkdown } from "./written-markdown.js";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, PAGES_PLUGIN_ID } from "./contract.js";
 import type { PagesBody, PagesFolder, PagesGenerationRecord, PagesRecord } from "./contract.js";

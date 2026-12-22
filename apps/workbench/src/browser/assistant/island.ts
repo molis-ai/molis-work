@@ -32,7 +32,7 @@ import { taskBoard, taskRecords } from "./work-objects.js";
 import { readingPlaces, workRoute } from "./work-stream.js";
 import { conversationDirectory, createPresentation, createWorkItem, createWorks } from "./works.js";
 
-const WORK_KIND = "assistant_work", MAX_EVENTS = 6, RESTING_MS = 15 * 60 * 1000;
+const WORK_KIND = "assistant_work", MAX_EVENTS = 6;
 const WAITING = new Set(Object.entries(ASSISTANT_WORK_STATE_TRAITS).flatMap(([state, traits]) => traits.waits_on_person ? [state] : []));
 const STATE_LABELS: Record<string, string> = {
   idle: "workbench.assistant-island.not-started", running: "workbench.assistant-island.progress",
@@ -182,7 +182,7 @@ function createViewLifecycle(
 function createIslandObservers(
   nodes: NonNullable<ReturnType<typeof queryIslandNodes>>,
   signal: AbortSignal,
-  cbs: { layout(): void; drawBoard(): void; paintMats(): void; clearObjects(): void; setWorks(open: boolean, explicit?: boolean | "add"): void; setDetails(open: boolean): void; restIfStale(): void; restoreList(): void; showReading(): void; ensureExecutors(): void; updateObjects(): void; updateEventCard(): void; drawHead(): void; paintJump(): void; isSpacious(): boolean; isSideOpen(): boolean; setSide(open: boolean): void; setDrawer(open: boolean): void; isMax(): boolean },
+  cbs: { layout(): void; drawBoard(): void; paintMats(): void; clearObjects(): void; setWorks(open: boolean, explicit?: boolean | "add"): void; setDetails(open: boolean): void; restoreList(): void; showReading(): void; ensureExecutors(): void; updateObjects(): void; updateEventCard(): void; drawHead(): void; paintJump(): void; isSpacious(): boolean; isSideOpen(): boolean; setSide(open: boolean): void; setDrawer(open: boolean): void; isMax(): boolean },
 ) {
   const watchers: (ResizeObserver | MutationObserver)[] = [];
   const bar = nodes.island.closest<HTMLElement>(".workbench-bar");
@@ -195,7 +195,7 @@ function createIslandObservers(
     const panelObs = new MutationObserver(() => {
       if (!nodes.panel.hidden && !cbs.isSpacious()) cbs.setDrawer(false);
       cbs.layout(); cbs.drawBoard(); cbs.paintMats();
-      if (nodes.panel.hidden) { cbs.clearObjects(); cbs.setWorks(false, false); cbs.setDetails(false); cbs.restIfStale(); }
+      if (nodes.panel.hidden) { cbs.clearObjects(); cbs.setWorks(false, false); cbs.setDetails(false); }
       else { if (nodes.workNav?.hidden) cbs.restoreList(); cbs.showReading(); cbs.ensureExecutors(); cbs.updateObjects(); cbs.updateEventCard(); cbs.drawHead(); cbs.paintJump(); }
     });
     panelObs.observe(nodes.panel, { attributes: true, attributeFilter: ["hidden"] }); watchers.push(panelObs);
@@ -323,8 +323,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   island.querySelector<HTMLElement>("[data-assistant-memory]")?.addEventListener("click", (event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) setPanel(false); });
   island.querySelectorAll<HTMLButtonElement>("[data-assistant-control]").forEach((btnEl) => btnEl.addEventListener("click", async () => { btnEl.disabled = true; await control(btnEl.dataset.assistantControl!, btnEl.hasAttribute("data-keep-connections") ? { keep_connections: true } : {}); btnEl.disabled = false; }));
   nodes.newButton?.addEventListener("click", () => { heading.startNew(); input.focus(); });
-  const restIfStale = () => { const work = getWork(); if (!work || isLive(work.state) || !panel.hidden || input.value || editorState.sending || composer.checkingReceipt() || composer.hasMaterials()) return; const at = Date.parse(work.updated_at || ""); if (Number.isFinite(at) && Date.now() - at > RESTING_MS) void switchTo(null); };
-  const observers = createIslandObservers(nodes, lifetime.signal, { layout: () => layout.paintLayout(), drawBoard: () => board.draw(), paintMats: () => materials.paintMats(), clearObjects: () => renderer.clearObjects(), setWorks, setDetails: open => info.setDetails(open), restIfStale, restoreList, showReading: () => reading.show(), ensureExecutors: () => { void choices.ensureExecutors(); }, updateObjects: () => renderer.updateObjects(), updateEventCard: () => heading.updateEventCard(), drawHead: () => heading.drawHead(), paintJump: () => heading.paintJump(), isSpacious: () => layout.spacious(), isSideOpen: () => layout.sideOpen(), setSide: open => layout.setSide(open), setDrawer: open => { display.drawerOpen = open; }, isMax: () => Boolean(display.presentation?.on) });
+  const observers = createIslandObservers(nodes, lifetime.signal, { layout: () => layout.paintLayout(), drawBoard: () => board.draw(), paintMats: () => materials.paintMats(), clearObjects: () => renderer.clearObjects(), setWorks, setDetails: open => info.setDetails(open), restoreList, showReading: () => reading.show(), ensureExecutors: () => { void choices.ensureExecutors(); }, updateObjects: () => renderer.updateObjects(), updateEventCard: () => heading.updateEventCard(), drawHead: () => heading.drawHead(), paintJump: () => heading.paintJump(), isSpacious: () => layout.spacious(), isSideOpen: () => layout.sideOpen(), setSide: open => layout.setSide(open), setDrawer: open => { display.drawerOpen = open; }, isMax: () => Boolean(display.presentation?.on) });
   renderer.render(); layout.paintLayout(); observers.repaintMaterials(); void choices.ensureExecutors();
   const requested = requestedWork();
   queueMicrotask(() => {
@@ -337,7 +336,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
         if (!session.works.some(work => work.work_id === requested)) { void switchTo(null); showError(new Error(readText("workbench.assistant-stream.closed"))); return; }
         composer.askAssistant(); if (initial !== requested) return switchTo(requested);
       }
-      if (!getWork()?.draft) restIfStale(); if (session.curId) return reload().then(poll);
+      if (session.curId) return reload().then(poll);
     }).finally(() => { effects.start(); });
   });
   return {

@@ -1,5 +1,5 @@
 import http from "node:http";
-import { trackHostListener } from "@molis-ai/molis-work-host-base";
+import { receiveUpgrades, trackHostListener } from "@molis-ai/molis-work-host-base";
 import type { SpaceWebSurface } from "./space-web-server.js";
 import type { WebServerOptions } from "./web-routing.js";
 
@@ -19,7 +19,7 @@ export function singleHomeWebServer(options: WebServerOptions, createCore: (opti
       if (error && (error as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") reject(error); else resolve();
     })),
   } });
-  server.on("upgrade", (request, socket, head) => core.handleUpgrade(request, socket, head));
+  receiveUpgrades(server, (request, socket, head) => core.handleUpgrade(request, socket, head));
   server.close = callback => {
     void core.close().then(() => callback?.(), reason => {
       const failure = reason instanceof Error ? reason : new Error(String(reason));

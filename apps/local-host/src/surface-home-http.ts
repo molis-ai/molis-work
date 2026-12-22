@@ -314,7 +314,7 @@ export async function handleSurfaceSlotHttp(context: ProjectRequestContext): Pro
 type HomeTarget = NonNullable<SurfacePluginCard["open" | "enable"]> | NonNullable<SurfacePluginCard["start"]>[number];
 type HomeIntent = { kind: "read"; recent_reader?: string; slice?: string; slice_partition?: string | null; verify?: { plugin: string; partition: string | null }[] } | { kind: "click"; owner: string; target: Record<string, unknown> }
   | { kind: "correct"; correction: NonNullable<ReturnType<typeof positionCorrection>> }
-  | { kind: "layout"; change: "save"; layout: HomeLayout } | { kind: "layout"; change: "undo" | "reset" };
+  | { kind: "layout"; change: "save"; layout: HomeLayout } | { kind: "layout"; change: "read" | "undo" | "reset" };
 
 const invalidHome = () => new ActionError("actions.input_invalid", "Invalid home request", { text_key: "common.error.invalid" });
 const homeCardChanged = () => new ActionError("actions.provider_changed", "Home card changed", { text_key: "workbench.surfaces.error.home-changed" });
@@ -335,7 +335,7 @@ function homeIntent(body: Record<string, unknown>, click: boolean): HomeIntent {
     const layout = body.layout;
     if (Object.keys(body).length !== 1 || !isRecord(layout)) throw invalidHome();
     if (layout.change === "save" && Object.keys(layout).length === 2 && isRecord(layout.layout)) return { kind: "layout", change: "save", layout: layout.layout as unknown as HomeLayout };
-    if ((layout.change === "undo" || layout.change === "reset") && Object.keys(layout).length === 1) return { kind: "layout", change: layout.change };
+    if ((layout.change === "read" || layout.change === "undo" || layout.change === "reset") && Object.keys(layout).length === 1) return { kind: "layout", change: layout.change };
     throw invalidHome();
   }
   if (Object.keys(body).some(key => key !== "recent_reader" && key !== "correct" && key !== "slice" && key !== "slice_partition" && key !== "verify")) throw invalidHome();

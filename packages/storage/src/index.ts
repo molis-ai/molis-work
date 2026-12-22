@@ -169,6 +169,7 @@ export {
   DEFAULT_HOME_DIRNAME,
   HOME_SECURITY_DIRNAME,
   PROJECT_DATABASE_FILENAME,
+  ATOMIC_WRITE_STAGING_NAME,
   atomicWriteFileSync,
   createAtomicFileDocument,
   readProductEnv,

@@ -902,3 +902,42 @@ test("91-3: handoff disconnects its layout MutationObserver on abort and followe
   assert.deepEqual(missing, [["w-401", 401]]);
   assert.equal(streamClosed, 1, "follower stops its subscription on 401");
 });
+
+test("messages displaced from a new conversation's draft stay whole beside it, and move with it to the work it becomes", async () => {
+  const kept = new Map<string, string>(), input = Object.assign(new EventTarget(), { value: "" });
+  const store = { get: (key: string) => kept.get(key) ?? null, set: (key: string, value: string | null) => { if (value === null) kept.delete(key); else kept.set(key, value); } };
+  const works: AssistantWork[] = [];
+  const posted: Array<{ keep?: { id: string; text: string }; drop?: string }> = [];
+  const work = { ...assistantWorkFixture, work_id: "work-1", draft: "" };
+  const open = () => {
+    let here: unknown;
+    const drafts = assistantModule("drafts", { crypto }).createDrafts({
+      newDraftKey: () => "new-draft", store, session: { works, signal: new AbortController().signal }, input, getDraft: () => here,
+      host: { translate: String }, workAddress: String,
+      api: async (_path: string, _method: string, body: { draft?: string; held?: typeof posted[number] }) => {
+        if (body.held) posted.push(body.held);
+        return { work };
+      },
+    });
+    drafts.worksArrived();
+    return { drafts, mount: (id: string | null) => here = drafts.draftFor(id) };
+  };
+  const refused = { id: "send-1", text: "  第一段\n\n原样 " }, older = { id: "send-0", text: "更早的一条" };
+  let { drafts, mount } = open(), draft = mount(null) as ReturnType<typeof drafts.draftFor>;
+  await draft.write("接着写的");
+  await draft.held.keep(older); await draft.held.keep(refused); await draft.held.keep(refused);
+  await draft.write("接着写的，改过");
+  ({ drafts, mount } = open()); draft = mount(null);
+  assert.equal(await draft.read(), "接着写的，改过");
+  assert.deepEqual(structuredClone(await draft.held.read()), [older, refused], "a new page finds both, exactly as written and once each");
+  await draft.held.drop(older.id);
+  await draft.sent();
+  assert.equal(await draft.read(), "");
+  assert.deepEqual(structuredClone(await draft.held.read()), [refused], "sending the draft keeps what was held beside it");
+
+  works.push(work as AssistantWork); input.value = "";
+  drafts.promote("work-1", assert.fail);
+  await draft.held.drop(refused.id);
+  assert.deepEqual(structuredClone(posted), [{ keep: refused }, { drop: refused.id }], "the work keeps it before the answer lets it go");
+  assert.equal(kept.size, 0, "the next new conversation starts empty");
+});

@@ -5,7 +5,7 @@ import { renderAccountSameOriginEntry, renderPersonalAccountEntry } from "@molis
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
-import { hostErrors, runWithLocale, webPageToken, webRequestAuthenticated, WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-host-base";
+import { hostErrors, runWithLocale, webPageToken, webRequestAuthenticated, WebSessions, withWebSessionRequest, type UpgradeHandler } from "@molis-ai/molis-work-host-base";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -17,6 +17,7 @@ import { assistantServiceFor } from "./assistant/assistant-http.js";
 import { installedPagesPort } from "./assistant/assistant-http-routes.js";
 import { attachMolisWorkBrowserSocket, handleBrowserHttp } from "./browser/browser-http.js";
 import { projectOrNull } from "./catalog-lookup.js";
+import { computerRoundStop } from "./computer/computer-http.js";
 import { assertCurrentHomeStorageOwner, closeHostResourceSteps, retainHomeStorageResources, retainInitializationCleanup } from "./home-storage-lifetime.js";
 import { onHostWake } from "./host-endpoint.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
@@ -271,13 +272,14 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
     const storageResources = createWebStorageResources({
       home: storageHome, cloudImLease: serverOptions.cloudImLease, onTeamRevoked: serverOptions.onTeamRevoked, teamReadOnly: serverOptions.teamReadOnly,
       localHost, withCatalog, fixture, periodic, webViewCache, resources, listening,
+      endComputerRound: computerRoundStop({ ready: () => agents.ready, assistant: () => assistant(), runtime: () => agents.agentHost.adapter("prologue") }),
     });
     const activeWorkCount = (): number => {
       let inFlight = 0;
       for (const state of mutationKeys.values()) if (state === "in_flight") inFlight += 1;
       return activePtyCount(pty.host) + inFlight + agents.activeRunCount() + storageResources.activeScheduleCount() + localHost.activeWorkCount();
     };
-    const closed = new AbortController(), upgrades: Array<Parameters<WebCoreAttachments["onUpgrade"]>[0]> = [];
+    const closed = new AbortController(), upgrades: UpgradeHandler[] = [];
     const attachments: WebCoreAttachments = { onUpgrade: handler => { upgrades.push(handler); }, closed: closed.signal };
     const handleRequest = createCoreRequestHandler({
       storageHome, serverOptions, fixture, localHost, withCatalog, catalogAccess, appearance, appearanceHttp, account,
@@ -309,7 +311,7 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
       handleRequest,
       handleUpgrade(request, socket, head) {
         sessions.bind(request, controlToken);
-        for (const handler of upgrades) handler(request, socket, head);
+        return upgrades.some(handler => handler(request, socket, head));
       },
       async close() {
         await shutdown!();

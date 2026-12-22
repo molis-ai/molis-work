@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { MolisWorkUninstallService, MolisWorkWebServiceManager, RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
 
 async function fixture(t: TestContext) {
@@ -64,6 +65,36 @@ test("RAC-113: a file occupying releases rejects the preview without removing it
   assert.deepEqual(plan.changes.map(change => [change.kind, change.target]), [["release", release]]);
   assert.equal(await fs.readFile(join(release, "release.json"), "utf8"), manifest);
   await unchanged();
+});
+
+test("the program copies of an installation cut short are uninstalled as ours, unless an installation is running or the name is not exactly ours", async t => {
+  const { home, service, unchanged } = await fixture(t);
+  const releases = join(home, "releases"), id = "0a1b2c3d-0000-4000-8000-0123456789ab";
+  const ours = [`.staging-molis-work-1.0.0-${id}`, `molis-work-1.0.0.backup-${id}`].map(name => join(releases, name));
+  for (const directory of ours) { await fs.mkdir(directory, { recursive: true }); await fs.writeFile(join(directory, "program.js"), "half copied"); }
+
+  const installer = acquireStorageOwner(join(home, "run", "installer"));
+  const busy = await service.prepare();
+  assert.equal(busy.status, "conflict", "a running installation is still writing its copy");
+  assert.deepEqual(busy.changes, []);
+  installer.release();
+
+  const stranger = join(releases, `.staging-molis-work-1.0.0-${id}-mine`), link = join(releases, `.staging-molis-work-2.0.0-${id}`), outside = join(home, "outside");
+  await fs.mkdir(stranger); await fs.mkdir(outside); await fs.symlink(outside, link);
+  const mixed = await service.prepare();
+  assert.equal(mixed.status, "conflict");
+  assert.equal(mixed.conflicts.length, 2);
+  for (const path of [stranger, link]) assert.ok(mixed.conflicts.some(conflict => conflict.includes(path)), path);
+  await fs.rm(stranger, { recursive: true }); await fs.unlink(link);
+
+  const plan = await service.prepare();
+  assert.equal(plan.status, "ready");
+  assert.deepEqual(plan.changes.map(change => [change.kind, change.target]), ours.sort().map(target => ["release", target]));
+  await unchanged();
+  const result = await service.confirm({ plan_id: plan.plan_id, decision: "confirmed" });
+  assert.equal(result.status, "uninstalled");
+  assert.deepEqual(await fs.readdir(releases), []);
+  assert.equal(await fs.readFile(join(home, "kept.txt"), "utf8"), "keep this content\n");
 });
 
 test("RAC-113: a releases permission failure propagates unchanged and a later preview reads again", async t => {

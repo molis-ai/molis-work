@@ -2,6 +2,7 @@ import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { openVersionDiff } from "./workbench.js";
 import { clearPicked, closeCreate, closeMore, closeMove, loadGoals, openMove, pickedRecords, reportFocus, toggleCreate, toggleMore, togglePicked } from "./context.js";
 import { assertReadable, closeEditor, createPage, draftOf, exportDocument, loadList, openDocument, persist, printDocument, publishPage, queueSave, readDocuments, remember, saveOpen, storeDocument, toggleStar } from "./document.js";
+import { deleteDocument, leaveDocument } from "./leaving.js";
 import { ask, askName, clearListNote, noteFailure } from "./notes.js";
 import { pageTail } from "./page.js";
 import type { PagesPage } from "./page.js";
@@ -45,7 +46,7 @@ export async function deletePicked(page: PagesPage) {
     const gone: string[] = [];
     try {
       for (const { id } of pickedRecords(page)) {
-        await page.api("POST", pageTail(id, "/delete"), {});
+        await deleteDocument(page, id);
         if (page.sel?.id === id) closeEditor(page);
         gone.push(id);
       }
@@ -234,8 +235,7 @@ async function documentClick(page: PagesPage, event: MouseEvent, hit: Hit): Prom
   if (hit("[data-pages-back]")) {
     const seq = ++page.selectionSeq;
     page.openingId = null;
-    if (page.saveTimer || page.dirty) await persist(page); else await page.saveQueue;
-    if (seq !== page.selectionSeq) return;
+    if (!await leaveDocument(page) || seq !== page.selectionSeq) return;
     page.dirty = false;
     closeEditor(page);
     await loadList(page);
@@ -279,7 +279,7 @@ async function documentClick(page: PagesPage, event: MouseEvent, hit: Hit): Prom
   if (hit("[data-pages-delete]") && page.sel) {
     closeMore(page);
     const id = page.sel.id;
-    const ok = await ask(page, uiText.text("pages.doc.delete-confirm"), uiText.text("pages.action.delete"), () => page.api("POST", pageTail(id, "/delete"), {}));
+    const ok = await ask(page, uiText.text("pages.doc.delete-confirm"), uiText.text("pages.action.delete"), () => deleteDocument(page, id));
     if (!ok) return;
     closeEditor(page);
     await readDocuments(page, [id]);

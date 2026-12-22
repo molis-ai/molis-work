@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 
 import { editedBlocks } from "../plugins/native/pages/src/editor-block-ids.js";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
@@ -770,6 +770,153 @@ test("Pages 卸载时断开 ResizeObserver 并停止捕获 document scroll 回�
     globalThis.fetch = previousFetch;
     Object.assign(globalThis, { document: previousDocument, window: previousWindow, ResizeObserver: previousResizeObserver });
   }
+});
+
+/** A mounted Pages page over stored documents: the frame elements it finds, an editor whose body is one string, and its timers in hand. */
+async function openStage(t: TestContext, documents: Map<string, Stored>, options: { refuse?(id: string, method: string): Response | undefined; confirm?: string } = {}) {
+  const parts = new Map<string, FakeNode>(), posts: Array<{ path: string; body: Record<string, unknown> }> = [], timers = new Map<number, () => void>();
+  const workbench = element(), windowEvents = new EventTarget(), unreadable: string[] = [], questions: string[] = [], downloads: Array<{ name: string; blob: Blob }> = [];
+  const part = (selector: string) => parts.get(selector) ?? parts.set(selector, element()).get(selector)!;
+  Object.assign(workbench, { querySelector: part, querySelectorAll: () => [],
+    dispatchEvent: (event: CustomEvent<{ itemId: string }>) => { if (event.type === "molis-work:item-unreadable") unreadable.push(event.detail.itemId); return true; } });
+  const saved = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, fetch: globalThis.fetch, document: globalThis.document, window: globalThis.window };
+  let editorBody = "", change = () => {}, timerId = 0;
+  Object.assign(globalThis, {
+    setTimeout: (fn: () => void) => { timers.set(++timerId, fn); return timerId; },
+    clearTimeout: (id?: number) => { if (id) timers.delete(id); },
+    document: { querySelector: () => workbench, createElement: () => element(), addEventListener() {}, activeElement: null, body: { dataset: { routePrefix: "" } } },
+    window: {
+      addEventListener: windowEvents.addEventListener.bind(windowEvents), dispatchEvent: windowEvents.dispatchEvent.bind(windowEvents),
+      editor: {
+        bindComments: () => async () => {}, mountPagesLanding: () => ({ report() {} }), emptyDoc: () => "", canShow: () => true, endPagesTransients() {},
+        mount: (_host: unknown, mounted: { doc: string; onChange: () => void }) => { editorBody = mounted.doc; change = mounted.onChange; return { id: "editor" }; },
+        setDoc: (_editor: unknown, doc: string) => { editorBody = doc; }, getDoc: () => editorBody, editedBlocks: (body: string, base: string) => body === base ? null : [],
+        toMarkdown: (body: string) => body, absorb: (_editor: unknown, _from: string, to: string) => { editorBody = to; },
+      },
+    },
+    fetch: async (url: string, init?: RequestInit) => {
+      const path = new URL(url, "http://pages.test").pathname, method = init?.method ?? "GET", id = decodeURIComponent(path.split("/pages/")[1] ?? "");
+      if (path.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
+      if (path === "/api/board") return json({ goals: [] });
+      const refused = options.refuse?.(id, method);
+      if (refused) return refused;
+      const body = init?.body ? JSON.parse(String(init.body)) as Partial<Stored> : {};
+      if (method === "POST") posts.push({ path: id, body });
+      if (!id && method === "POST") {
+        const made = { id: "made", title: body.title ?? "", body: body.body ?? "", goal_id: "", fixed_ordinal: 0, version: 1 };
+        documents.set(made.id, made);
+        return json({ document: made });
+      }
+      if (!id) return json({ items: [...documents.values()], next_cursor: null });
+      const current = documents.get(id);
+      if (!current) return json({ error: "missing", code: "pages.not_found" }, 404);
+      if (method === "POST") documents.set(id, { ...current, ...(body.title !== undefined ? { title: body.title.trim() } : {}), ...(body.body !== undefined ? { body: body.body } : {}), version: current.version + 1 });
+      return json({ document: documents.get(id) });
+    },
+  });
+  const restoreText = installPageClientText("zh", chinesePagePacks("pages"));
+  t.after(() => { restoreText(); Object.assign(globalThis, saved); });
+  // The host's box: the person presses the button whose answer is `confirm`; the box's own work runs inside it.
+  const confirmBox = async (dialog: { returnValue: string; querySelector(selector: string): FakeNode }, _ok: unknown, run?: () => Promise<unknown>) => {
+    questions.push(dialog.querySelector("[data-leave-text]").textContent);
+    dialog.returnValue = options.confirm ?? "cancel";
+    if (options.confirm !== "ok") return false;
+    await run?.();
+    return true;
+  };
+  part("[data-pages-leave]").querySelector = part as unknown as FakeNode["querySelector"];
+  mountPagesClient(pagesHost(fakeLifetime(), { root: workbench, mountPluginClient: undefined, confirmBox,
+    download: async (blob: Blob, name: string) => { downloads.push({ name, blob }); } }));
+  await flush();
+  return {
+    part, posts, workbench, windowEvents, unreadable, questions, downloads, options, title: part("[data-pages-title]"), body: () => editorBody,
+    press: async (selector: string, dataset: Record<string, string> = {}) => { await workbench.listeners.click(click(selector, dataset)); await flush(); },
+    select: async (itemId: string) => { workbench.listeners["molis-work:select-item"](new CustomEvent("molis-work:select-item", { detail: { itemId } })); await flush(); },
+    write: (body: string) => { editorBody = body; change(); },
+    typeTitle(value: string) { part("[data-pages-title]").value = value; part("[data-pages-title]").listeners.input({ isTrusted: false }); },
+    pause: async () => { const due = [...timers.values()]; timers.clear(); for (const fn of due) fn(); await flush(); },
+  };
+}
+
+interface Stored { id: string; title: string; body: string; goal_id: string; fixed_ordinal: number; version: number }
+const stored = (...ids: string[]) => new Map(ids.map(id => [id, { id, title: id, body: id + " stored", goal_id: "", fixed_ordinal: 0, version: 1 }]));
+
+test("a pause after a space in the title keeps the space, and what is saved next does not send the title again", async t => {
+  const documents = stored("A"), stage = await openStage(t, documents);
+  await stage.press("button[data-page-id]", { pageId: "A" });
+  stage.typeTitle("Weekly ");
+  await stage.pause();
+  assert.equal(documents.get("A")?.title, "Weekly");
+  assert.equal(stage.title.value, "Weekly ", "the next word is still to come");
+  stage.write("more");
+  await stage.pause();
+  assert.equal(stage.posts.at(-1)?.body.title, undefined, "a title renamed elsewhere meanwhile is not put back");
+  stage.typeTitle(stage.title.value + "report");
+  await stage.pause();
+  assert.equal(documents.get("A")?.title, "Weekly report");
+});
+
+const TOO_LARGE = () => json({ error: "正文太大", code: "pages.too_large" }, 413);
+const refuseA = (id: string, method: string) => id === "A" && method === "POST" ? TOO_LARGE() : undefined;
+
+test("a save that is refused does not hold the person in the document: they stay, take the words along or give them up, and are asked once", async t => {
+  const documents = stored("A", "B"), stage = await openStage(t, documents, { refuse: refuseA });
+  await stage.press("button[data-page-id]", { pageId: "A" });
+  stage.write("A edited");
+  await stage.press("button[data-page-id]", { pageId: "B" });
+  assert.deepEqual(stage.questions, ["正文太大"], "the reason is in the question");
+  assert.equal(stage.body(), "A edited", "staying keeps the draft in the editor");
+
+  stage.options.confirm = "discard";
+  await stage.press("[data-pages-new]");
+  assert.equal(stage.questions.length, 2, "making a document and opening it is one leaving, asked once");
+  assert.equal(stage.body(), "");
+  assert.equal(documents.get("A")?.body, "A stored");
+
+  await stage.press("button[data-page-id]", { pageId: "A" });
+  stage.write("A again");
+  stage.options.confirm = "ok";
+  await stage.press("[data-pages-back]");
+  assert.equal(stage.part("[data-pages-stage-workspace]").hidden, true, "back to the list");
+  assert.equal(stage.downloads[0]?.name, "A.md");
+  assert.match(await stage.downloads[0]!.blob.text(), /A again/u);
+});
+
+test("a document deleted elsewhere is kept as a new one, and its failure is never put on the document being opened", async t => {
+  const documents = stored("A", "B"), stage = await openStage(t, documents);
+  await stage.press("button[data-page-id]", { pageId: "A" });
+  documents.delete("A");
+  stage.write("A edited");
+  await stage.select("B");
+  assert.equal(stage.body(), "A edited");
+  assert.deepEqual(stage.unreadable, [], "B can be read");
+  stage.options.confirm = "ok";
+  await stage.select("B");
+  assert.equal(stage.body(), "B stored");
+  const made = documents.get("made")!;
+  assert.deepEqual([made.title, Object.values(made.body).join("")], ["A", "A edited"], "the page's body is an object, this one's a string");
+  assert.deepEqual(stage.unreadable, []);
+  await stage.select("gone");
+  assert.deepEqual(stage.unreadable, ["gone"]);
+});
+
+test("deleting a document that is already gone closes it", async t => {
+  const documents = stored("A"), stage = await openStage(t, documents, { confirm: "ok" });
+  await stage.press("button[data-page-id]", { pageId: "A" });
+  documents.delete("A");
+  await stage.press("[data-pages-delete]");
+  assert.equal(stage.part("[data-pages-stage-workspace]").hidden, true);
+});
+
+test("closing the window asks while words are unsaved", async t => {
+  const stage = await openStage(t, stored("A"));
+  await stage.press("button[data-page-id]", { pageId: "A" });
+  const leaving = () => { const event = new Event("beforeunload", { cancelable: true }); stage.windowEvents.dispatchEvent(event); return event.defaultPrevented; };
+  assert.equal(leaving(), false);
+  stage.write("A edited");
+  assert.equal(leaving(), true);
+  await stage.pause();
+  assert.equal(leaving(), false);
 });
 
 function json(body: unknown, status = 200): Response {

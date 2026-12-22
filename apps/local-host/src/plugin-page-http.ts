@@ -6,6 +6,7 @@ import { type ActionCallContext, ActionError, type ActionReference, LOCAL_PERSON
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { type AgentConversationBoardFrame, type AgentConversationBoardView, agentRunPatch, type AgentRunRef, type AgentRunStreamFrame, type AgentRuntimeAdapter, type AgentRunView, type AgentSessionRef, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { WEB_PAGE_SESSION_HEADER } from "@molis-ai/molis-work-host-base";
 import type { PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { BUILDER_PLUGIN_ID, builderManifest, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROVIDER_ID } from "@molis-ai/molis-work-plugin-studio";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
@@ -484,9 +485,24 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       sendLocalWebJson(response, 200, { current: true }); return true;
     }
     if (files) {
-      const page = pluginPageRequest(request);
-      if (!page) throw new ActionError("actions.forbidden", "File access requires the current plugin page", { text_key: "common.error.forbidden" });
-      if (!body || Object.keys(body).some(key => key !== "paths") || !Array.isArray(body.paths)) throw new ActionError("actions.input_invalid", "Invalid page file request", { text_key: "common.error.invalid" });
+      const page = pluginPageRequest(request), invalid = () => new ActionError("actions.input_invalid", "Invalid page file request", { text_key: "common.error.invalid" });
+      if (!page) {
+        // The desktop shell has no page session: with its two credentials it takes what a page registered below (S-14).
+        if (request.headers[WEB_PAGE_SESSION_HEADER] !== undefined || serverOptions.isNativeAccountRequest?.(request) !== true)
+          throw new ActionError("actions.forbidden", "File access requires the current plugin page", { text_key: "common.error.forbidden" });
+        if (!body || Object.keys(body).some(key => !["page_id", "operation", "paths"].includes(key))) throw invalid();
+        await pages.takeFiles({ page_id: body.page_id, project_id: project?.project_id ?? null, operation: body.operation, paths: body.paths }, () => serverOptions.assertAccountCurrent?.(), paths => {
+          markSyncUnchanged(response);
+          sendLocalWebJson(response, 200, { paths });
+        });
+        return true;
+      }
+      if (!body || Object.keys(body).some(key => key !== "paths" && key !== "operation") || !Array.isArray(body.paths)) throw invalid();
+      if (body.operation !== undefined) {
+        await page.handOverFiles(body.operation, body.paths);
+        markSyncUnchanged(response);
+        sendLocalWebJson(response, 200, {}); return true;
+      }
       const paths = await page.resolveFiles(body.paths); page.assertCurrent();
       markSyncUnchanged(response);
       sendLocalWebJson(response, 200, { paths }); return true;

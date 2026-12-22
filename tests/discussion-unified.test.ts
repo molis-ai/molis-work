@@ -140,7 +140,7 @@ async function openDiscussion(body: string, typed: string | null, search?: () =>
   };
   browserModule("side-tools/discussion/entry", page).mountDiscussion(search ? () => ({ search, update() {} }) : undefined);
   const api = (page as typeof page & { molisWorkDiscussion: {
-    dockRight(): Promise<void>; ensureReady(): Promise<boolean>; syncPrimaryYield(): void;
+    dockRight(): Promise<void>; openInSide(): Promise<void>; ensureReady(): Promise<boolean>; syncPrimaryYield(): void;
     send(text: string): Promise<{ state: string }>; draftKey(): string;
   } }).molisWorkDiscussion;
   assert.equal(await api.ensureReady(), true);
@@ -173,6 +173,30 @@ test("a confirmed message retires its receipt even when the shared draft changed
   assert.notEqual(ids[1], ids[0]);
 });
 
+test("words typed while the project's room is still opening stay in the box, beside what was saved before", async () => {
+  const { page, project, api, elements, storage } = await openDiscussion("hi", null);
+  const subjects = [{ kind: "goal", id: "g-1", label: "Launch" }];
+  project.projectId = "two";
+  storage.set(api.draftKey(), JSON.stringify({ text: "saved before", subjects }));
+  const dock = new FakeNode({ value: "" });
+  elements.set("[data-discussion-dock-form]", new FakeNode());
+  elements.set("[data-discussion-dock-input]", dock);
+  const room = Promise.withResolvers<void>(), request = page.molisWorkRequest;
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
+    if (path.endsWith("/room")) await room.promise;
+    return request(path, options);
+  }, { show: request.show });
+  const opening = api.openInSide(), key = api.draftKey();
+  assert.equal(dock.value, "saved before", "the saved draft is there before the room answers");
+  dock.value = "saved before, and more";
+  dock.dispatch("input");
+  room.resolve();
+  await opening;
+  assert.equal(api.draftKey(), key, "the bottom composer remounts, empty, whenever this key changes");
+  assert.equal(dock.value, "saved before, and more");
+  assert.deepEqual(JSON.parse(storage.get(key)!), { text: "saved before, and more", subjects });
+});
+
 test("BLIND-25 a failed object search shows a retry in place and the dock flushes the active draft", async () => {
   let searches = 0;
   const { document, elements, api, storage } = await openDiscussion("hi", null, async () => {
@@ -194,7 +218,7 @@ test("BLIND-25 a failed object search shows a retry in place and the dock flushe
   assert.ok(!choices.children.includes(error));
 
   await api.dockRight();
-  const draftKey = "molis.discussion.draft:one:room-1:main";
+  const draftKey = "molis.discussion.draft:one:main";
   elements.set("[data-discussion-dock-input]", new FakeNode({ value: "unsent", dataset: { draftFor: draftKey } }));
   document.dispatchEvent(new Event("molis-work:draft-flush"));
   assert.deepEqual(JSON.parse(storage.get(draftKey)!), { text: "unsent", subjects: [] });

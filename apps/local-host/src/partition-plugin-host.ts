@@ -172,7 +172,7 @@ export class PartitionPluginHost {
     this.state = {
       host: this, startInstance, entries: new Map(), fixtureIds: new Set(), installedStamp: undefined,
       open: new Map(), failures: new Map(), incompleteStarts: new Map(), installs: undefined,
-      opener: undefined, sweep: undefined, stopAttentionMarks: undefined, rounds: new Map(),
+      opener: undefined, sweep: undefined, originalsSweptAt: 0, stopAttentionMarks: undefined, rounds: new Map(),
       releasing: new Map(), peers: new Map(), installing: new Map(),
       bindStoreHost: store => { storeHosts.set(store, this); },
       closeHost: () => this.close(),
@@ -240,8 +240,8 @@ export class PartitionPluginHost {
   /** A partition's database is open: its per-partition plugins' installation records are read from the Home install table from now on. */
   noteStore(partition: LocalProjectDatabase, partitionId: string): void { notePartitionStore(this.state, partition, partitionId); }
 
-  /** The Host starts the services (due timer, overview) and the idle sweep, and says how a partition that is not open is opened. */
-  startServices(opener: PartitionOpener): void { startPartitionServices(this.state, opener); }
+  /** The Host starts the services (due timer, overview) and the idle sweep, and says how a partition that is not open is opened and whether it still owns the Home's storage (C-12). */
+  startServices(opener: PartitionOpener, assertOwner: () => void): void { startPartitionServices(this.state, opener, assertOwner); }
 
   /** The instance this plugin runs on in this partition, if it is running; never starts one. */
   platform(pluginId: string, partitionId: string): PluginPlatform | undefined { return runningPlatform(this.state, pluginId, partitionId); }

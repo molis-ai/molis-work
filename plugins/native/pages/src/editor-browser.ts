@@ -154,11 +154,11 @@ export function confirmedForSave(handle: PagesEditorHandle) { return editorRoom(
 export function publishTitle(handle: PagesEditorHandle, title: string, input?: TitleInput) { editorRoom(handle.view)?.setTitle(title,input); }
 export { emptyDoc, pagesSchema };
 
-/** The document as Markdown, the same conversion the server uses when it hands a page to another plugin. */
+/** The document as the Markdown file a person downloads, with the pictures kept inside it. */
 export function toMarkdown(value: unknown): string {
   const nodes: Node[] = [];
   nodeFromUnknown(value).forEach((child) => { nodes.push(child); });
-  return nodesToMarkdown(nodes).trim() + "\n";
+  return nodesToMarkdown(nodes, { localImages: true }).trim() + "\n";
 }
 
 /** Index widgets are derived from this fixed document, rather than from the live editor's NodeViews. */

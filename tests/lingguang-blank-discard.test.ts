@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { AssistantPluginMessage } from "@molis-ai/molis-work-contracts/services/assistant";
+import { mergeWritten } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
@@ -119,9 +120,11 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     if (method === "POST") {
       const refused = options.update?.(); if (refused) return refused;
       clock += 1;
-      const next = { ...current, title: String(body.title ?? current.title), body: String(body.body ?? current.body), updated_at: `2026-10-09T00:00:${String(clock).padStart(2, "0")}.000Z` };
+      const read = body.read as { body: string } | undefined, written = String(body.body ?? current.body);
+      const next = { ...current, title: String(body.title ?? current.title).trim(), body: read ? mergeWritten({ base: read.body, mine: written, theirs: current.body }) : written,
+        updated_at: `2026-10-09T00:00:${String(clock).padStart(2, "0")}.000Z` };
       store.set(id, next);
-      return json({ spark: next });
+      return json({ spark: next, previous: current });
     }
     const answer = json({ spark: options.onGet ? options.onGet(current) : current });
     options.afterGet?.(store);
@@ -142,11 +145,12 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   let handled = Promise.resolve();
   const onRefresh = (handler: Parameters<typeof delivery.onRefresh>[0]) =>
     delivery.onRefresh(event => { handled = Promise.resolve(handler(event)); return handled; });
-  factory(lingguangHost(lifetime, { root: workbench, onRefresh }));
+  const toasts: Array<{ message: string; undo?: () => void }> = [];
+  factory(lingguangHost(lifetime, { root: workbench, onRefresh, showToast: (message: string, shown?: { undo?: () => void }) => { toasts.push({ message, undo: shown?.undo }); } }));
   await flush();
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
   return {
-    store, calls, fire, parts, part, lifetime, offers,
+    store, calls, fire, parts, part, lifetime, offers, toasts,
     async refresh() { delivery.receive({ trigger: "invalidated" }); await handled; },
     editorOpen: () => part("[data-lingguang-stage-workspace]").hidden === false,
     expanded: () => attributes.get("data-expanded"),
@@ -920,5 +924,55 @@ test("P3 Lingguang reverting edits back to the saved copy clears the save line w
     assert.equal(states.includes("saved"), false);
     assert.equal(page.part("[data-lingguang-save-status]").dataset.mwState, undefined);
     assert.equal(page.calls.filter(c => c.method === "POST" && c.path.endsWith("/sparks/S1")).length, 0);
+  } finally { page.restore(); }
+});
+
+test("D6 a line written elsewhere while the person types is kept with theirs, said, and taken out again in one press", async () => {
+  const page = await mounted([spark("S1", "Idea", "one\ntwo\n")]);
+  const elsewhere = (next: Partial<Spark>) => page.store.set("S1", { ...page.store.get("S1")!, ...next, updated_at: "2026-10-10T00:00:00.000Z" });
+  try {
+    await page.workbenchSelects("S1");
+    const body = page.part("[data-lingguang-body]"), title = page.part("[data-lingguang-title]");
+    await page.write({ body: "one mine\ntwo\n" });
+    elsewhere({ body: "one\ntwo\nfrom the assistant\n" });
+    await page.saveNow();
+    assert.equal(page.store.get("S1")!.body, "one mine\ntwo\nfrom the assistant\n");
+    assert.equal(body.value, "one mine\ntwo\nfrom the assistant\n", "what came in is on the page, so the next save does not take it out");
+    assert.deepEqual(page.toasts.map(toast => toast.message), ["正文在别处也改过，两边的修改都留下了。"]);
+
+    await page.write({ body: body.value + "typed since\n" });
+    page.toasts[0]!.undo!();
+    await page.saveNow();
+    assert.equal(page.store.get("S1")!.body, "one mine\ntwo\ntyped since\n", "only the other place's line goes");
+    assert.equal(page.toasts.length, 1);
+
+    await page.write({ title: "My title" });
+    elsewhere({ title: "Their title" });
+    await page.saveNow();
+    assert.equal(page.store.get("S1")!.title, "My title");
+    assert.match(page.toasts[1]!.message, /Their title/u);
+    page.toasts[1]!.undo!();
+    await page.saveNow();
+    assert.deepEqual([page.store.get("S1")!.title, title.value], ["Their title", "Their title"]);
+  } finally { page.restore(); }
+});
+
+test("D6 words typed while a save is out are merged by the next one, and a title renamed elsewhere stands when the person did not touch it", async () => {
+  const page = await mounted([spark("S1", "Idea", "one\n")]);
+  try {
+    await page.workbenchSelects("S1");
+    const body = page.part("[data-lingguang-body]");
+    await page.write({ body: "one\nmine\n" });
+    page.store.set("S1", { ...page.store.get("S1")!, title: "Renamed", body: "theirs\none\n" });
+    const sent = page.calls.length, [saving] = page.placementWaits("move", "S1");
+    while (page.calls.length === sent) await Promise.resolve();
+    await page.write({ body: "one\nmine\nmore\n" });
+    await saving;
+    assert.equal(body.value, "one\nmine\nmore\n", "what is being typed is not replaced");
+    await page.saveNow();
+    assert.equal(page.store.get("S1")!.body, "theirs\none\nmine\nmore\n");
+    assert.equal(body.value, "theirs\none\nmine\nmore\n");
+    assert.equal(page.store.get("S1")!.title, "Renamed");
+    assert.equal(page.part("[data-lingguang-title]").value, "Renamed");
   } finally { page.restore(); }
 });

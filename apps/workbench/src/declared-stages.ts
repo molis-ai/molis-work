@@ -76,6 +76,13 @@ export function renderPluginFrameClientScript(): string {
   return frameClient ??= readFileSync(new URL("./plugin-frame-client.js", import.meta.url), "utf8");
 }
 
+let sandboxPreviewClient: string | undefined;
+
+/** The program of the page around Studio's sandbox preview. That page carries it inline; it is no shared asset. */
+export function renderSandboxPreviewClientScript(): string {
+  return sandboxPreviewClient ??= readFileSync(new URL("./sandbox-preview-client.js", import.meta.url), "utf8");
+}
+
 export { stageOpeningView };
 
 /** The contribution a Manifest view names, or its existing plugin-and-view default. Kept inside the workbench package. */

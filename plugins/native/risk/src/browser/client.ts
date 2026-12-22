@@ -344,14 +344,19 @@ async function setStatus(page: RiskPage, status: RiskStatus): Promise<void> {
   if (!risk || risk.status === status) { page.state.pop = ""; page.render(); return; }
   const epoch = page.state.recordEpoch;
   if (status === "closed") {
-    if (!page.state.review && !page.state.reviewError) {
+    // Not read yet, or the read failed: it is read (once more) before anything that could delete it.
+    if (!page.state.review) {
       await loadReview(page, "review", epoch);
       if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
     }
-    // C-08: closing a risk with a Schedule review permanently deletes the review task and its conversation history.
-    if (page.state.review?.state === "ok" && page.state.review.review) {
-      const confirmed = await confirmDanger(page, globalThis.t.text("risk.close.review-confirm-title"),
-        globalThis.t.text("risk.close.review-confirm-body"), globalThis.t.text("risk.close.review-confirm-action"));
+    // C-08: closing a risk with a Schedule review permanently deletes the review task and its conversation history. A review that still
+    // cannot be read may be there, so that is asked too.
+    const review = page.state.review;
+    if (!review || review.state === "ok" && review.review) {
+      const confirmed = await confirmDanger(page,
+        review ? globalThis.t.text("risk.close.review-confirm-title") : globalThis.t.text("risk.close.unread-confirm-title"),
+        review ? globalThis.t.text("risk.close.review-confirm-body") : globalThis.t.text("risk.close.unread-confirm-body"),
+        review ? globalThis.t.text("risk.close.review-confirm-action") : globalThis.t.text("risk.close.unread-confirm-action"));
       if (!confirmed || !page.scope.alive || page.state.recordEpoch !== epoch) { page.render(); return; }
     }
   }

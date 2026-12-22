@@ -48,7 +48,8 @@ export type Filters = InferActionInput<typeof workspaceInput>;
 const searchInput = object({ ...pageFields, query: { ...id, pattern: "\\S" }, ...filterFields }, ["query"]);
 const createMaterialInput = object(materialInput, ["title", "body"]);
 export type CreateMaterialInput = InferActionInput<typeof createMaterialInput>;
-const updateMaterialInput = object({ id, ...materialInput }, ["id", "title", "body"]);
+const updateMaterialInput = object({ id, ...materialInput,
+  read: { ...object({ title: text, body: text, domain_id: nullable(text) }), description: "The title, body and domain as you read them before editing." } }, ["id", "title", "body"]);
 export type UpdateMaterialInput = InferActionInput<typeof updateMaterialInput>;
 const previewInput = object({ ...importFields, files: filesSchema, locator: text }, ["kind", "name", "files"]);
 export type ImportInput = InferActionInput<typeof previewInput>;
@@ -169,7 +170,7 @@ export const cogniaActions = {
   updateSource: define<{ source: Source }>()("source.update", "重命名导入来源", "Rename an import source. The built-in manual and knowledge sources cannot be renamed.", "local_write", object({ id, name: { ...text, minLength: 1 } }), object({ source: sourceSchema })),
   deleteSource: define<{ deleted: true }>()("source.delete", "删除导入来源", "Delete an import source, its current materials and pending previews. Preserve fixed versions used by citations.", "destructive", object({ id }), deleted),
   createMaterial: define<{ material: Material }>()("material.create", "新建手工资料", "Create the first version of a manually entered text material in the library.", "local_write", createMaterialInput, object({ material: materialSchema })),
-  updateMaterial: define<{ material: Material; previous: Material }>()("material.update", "修改知识资料", "Save the supplied text as a new version and return the previous version for undo. The last write wins. Reimport preserves local edits.", "local_write", updateMaterialInput, object({ material: materialSchema, previous: materialSchema })),
+  updateMaterial: define<{ material: Material; previous: Material }>()("material.update", "修改知识资料", "Save the supplied text as a new version and return the previous version. Pass read with what you started from, and changes saved since then are merged: where both sides changed the same lines of the body, both are kept, and a title or domain you did not change stays as stored. Without read, the last write wins. Reimport preserves local edits.", "local_write", updateMaterialInput, object({ material: materialSchema, previous: materialSchema })),
   deleteMaterial: define<{ deleted: true }>()("material.delete", "删除当前资料", "Delete a current material. Existing references to fixed versions remain valid.", "destructive", object({ id }), deleted),
   preview: define<{ preview: Preview }>()("import.preview", "预览文件导入", "Validate uploaded Base64 files and save an import preview. The locator identifies the source and cannot grant access to a local path.", "local_write", previewInput, object({ preview: previewSchema })),
   scan: define<Scan>()("directory.scan", "读取已授权的本机资料目录", "Read files under a folder grant using a relative path. Skip symlinks, hidden entries and unsupported files, observing file and batch size limits.", "query", object({ grant_id: { ...id, maxLength: 200 }, path: { ...id, maxLength: 2000 } }, ["grant_id", "path"]), object({ locator: text, name: text, files: filesSchema }), ["directory:read"], true, undefined, undefined, ["user"]),

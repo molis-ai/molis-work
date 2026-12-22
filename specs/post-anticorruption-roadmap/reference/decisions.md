@@ -186,6 +186,7 @@
 | <a id="decision-108"></a>108 · 12-20 | **IM 独立编为[第 132 批](batches/132.md)，先于团队协作，纳入 1.0 前的本地体验验收。** 一骏确认本期在[第 90 批](batches/90.md)核对本地讨论。本次仅整理[需求书](../../project-discussion/spec.md)和[路线](dependencies.md#deps-2026-12-20-im)，不启动设计或开发。具体交互、候选功能和本人验收另记。 | [阶段 4](stages-and-acceptance.md)、[移交团队](../../team-collaboration/spec.md) |
 | <a id="policy-assistant-maximized"></a>助理最大化 · 12-21 | **只改助理放大后的界面，普通浮窗保持不变。** 一骏确认[可操作原型](../../../docs/design/assistant-maximized/README.md)的最大化部分。本次只登记[需求与验收](../../work-line/spec.md#assistant-maximized)，实施与本人实物验收另行安排。排期见 [133-1](batches/133.md#batch-133-item-1)。 |
 | <a id="policy-conversation-reading"></a>对话内体验 · 12-21 | **一骏要求单列[第 134 批](batches/134.md)，统一打磨个人助理和 Coding 对话内体验。** 范围包括回答下方看不出用途的「打开／速览」。先梳理[需求和优化方案](../../conversation-execution-ui/spec.md#conversation-134)，暂不开发。具体布局、操作与样稿未定。 |
+| <a id="policy-audit-1221"></a>全仓审查修复 · 12-21 | **修复中的取舍，一骏逐项弹窗确认。** ① 云讨论发不出去的消息显示「待发送」，联网后自动发，发出前可撤回或删除。宿主已做到；现在没有页面接云讨论（第 113 批删了唯一的一个），「待发送」的界面随 [SRV-6-A](batches/srv-6.md#srv-6-im-waiting) 做。② 换登录凭据由宿主做完并存好，关页面只结束它自己的等待；退出、切换账号和撤权照旧立即中止。③ 删掉的收纳架文件不在本机留底，同步记录里不再存原件（改 S-139 的离线撤销），尚未同步的文件删后不可找回；删掉的图片在本机留 30 天，到期自动清掉。④ 已存的页签和分屏忽略多余字段，缺必需结构才重建（取代 11-05「读不懂就丢弃重建」）。⑤ 遮盖密钥时，`Basic`、`Bearer` 后面的普通单词不遮；带数字、符号或大小写混排的照旧遮，其余规则不变。⑥ HubSpot 来源可以发 POST，用它的搜索接口取最新客户。⑦ 首页自定义网页块并进 [`121-3`](batches/121.md#batch-121-item-3) 补齐。⑧ `115`、`117` 的模型摸底改用现有评测跑当前主线作对照，删除专用冻结题和判定代码（改[决定 107](#decision-107) `#24`）。⑨ Manifest 的 `capabilities`、`requires` 保留，写进作者手册。⑩ 删除 `outputs.retain`。⑪ 桌面打开插件页文件用宿主登记、单次领取的做法，不改 S-14、S-47 断言。⑫ 助理回复里的对象编号不遮，只遮系统自己发出的标识。 | [审查报告](https://claude.ai/artifact/WQrQHYdY3BcQgqYVB6USFZ) |
 
 ---
 
@@ -1151,7 +1152,7 @@ Memory P2 部分排批（11-14 拟定；**2026-11-18 用户确认**，落点按[
   - `#46` 接通透传 `gmail.mail.no-body` 原因键至界面，向用户明示纯附件/无正文邮件导入原因。
 - **测试、AI 门槛、门禁与归档**：
   - `#19` 系统性 `F-TEST-03` 弱拒绝原因码（~200 处）维持 1 条系统性 P1（先修静态守卫再分批补齐精确错误码，不阻塞 35 项 P0 止血）。
-  - `#24` 将 `SKL-17`（0/10）与 `91-3`（37%）失败样本冻进 `horizontal/evaluation` 题库，设为 `115`/`117` 开工前硬门槛并先拿 `HEAD` 真模型重跑摸底。
+  - `#24` 将 `SKL-17`（0/10）与 `91-3`（37%）失败样本冻进 `horizontal/evaluation` 题库，设为 `115`/`117` 开工前硬门槛并先拿 `HEAD` 真模型重跑摸底。（12-21 [改用现有评测题](#policy-audit-1221)，专用冻结题与判定代码删除。）
   - `#49` `createIsolatedPluginHarness` 一步到位默认开启权限/受众/参数严格校验，并同步补修 36 个测试。
   - `#51` 先扫全仓现有 `en-US` 调用修复界面误写，再收严 `no-hardcoded-locale-format` 连带拦截 `en-US`（放行 `en-CA`，极少数机器日志加豁免注释）。
   - `#52` / `#55` 清零测试类型报错后将 `pnpm typecheck:tests` 接进每次 PR 的 `ci.yml` 与 `t1:steps`；`openGoalBrowser` 在 `CI=true` 及安全 E2E 下缺 Chrome 强制失败。

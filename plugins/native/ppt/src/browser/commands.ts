@@ -1,5 +1,6 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { itemsForSave, withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PPT_SUBJECT_KIND } from "../contract.js";
 import { deckTitle, deckUrl, type Failure, type Ppt, type PptPage, type Slide } from "./page.js";
@@ -183,16 +184,34 @@ function moveSlide(page: PptPage, button: HTMLElement): void {
   page.queueSave();
 }
 
+/** Undo of a removal: the slide as it was, at its place, also when the person has gone to another deck since. */
+async function putSlideBack(page: PptPage, deckId: string, slide: Slide, before: readonly string[], wasShown: boolean): Promise<void> {
+  if (page.s.selected?.id === deckId) {
+    paintSlides(page, { ...page.open(), slides: withItemBack(page.slidesFromEditor(), slide, before) }, wasShown ? slide.id : page.s.slideKey, true);
+    page.land(page.el.slideList.querySelector(`[data-slide-id="${CSS.escape(slide.id)}"]`));
+    page.queueSave();
+    return;
+  }
+  const { presentation } = await page.request<Reply>("GET", deckUrl(page, deckId)), edited = [slide.id];
+  await page.request<Reply>("POST", deckUrl(page, deckId), { slides: itemsForSave(presentation.slides, withItemBack(presentation.slides, slide, before), new Set(edited)), read_version: presentation.version, edited });
+  await page.loadList();
+}
+
 function removeSlide(page: PptPage, button: HTMLElement): void {
   const id = button.closest<HTMLElement>("[data-slide-id]")?.dataset.slideId;
   const all = page.slidesFromEditor(), slides = all.filter((slide) => slide.id !== id);
   if (!slides.length) { page.showNote(uiText.text("ppt.slide.keep-one"), true); return; }
   // The slide being written stays open; when it was that one, the one that took its place is.
-  const at = all.findIndex((slide) => slide.id === id);
-  paintSlides(page, { ...page.open(), slides }, id === page.s.slideKey ? slides[Math.min(at, slides.length - 1)]!.id : page.s.slideKey, true);
+  const at = all.findIndex((slide) => slide.id === id), removed = all[at];
+  if (!removed) return;
+  const deckId = page.open().id, before = all.slice(0, at).map(slide => slide.id), wasShown = id === page.s.slideKey;
+  paintSlides(page, { ...page.open(), slides }, wasShown ? slides[Math.min(at, slides.length - 1)]!.id : page.s.slideKey, true);
   // The button pressed went with its slide: the focus goes to the slide being written.
   page.el.slideList.querySelector<HTMLElement>(".is-selected [data-slide-select]")?.focus({ preventScroll: true });
   page.queueSave();
+  page.host.showToast(uiText.text("ppt.slide.removed", { title: removed.title || uiText.text("ppt.slide.untitled") }), {
+    undo: () => void putSlideBack(page, deckId, removed, before, wasShown).catch(page.showFailure),
+  });
 }
 
 async function presentDeck(page: PptPage): Promise<void> {

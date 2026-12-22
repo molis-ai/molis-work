@@ -2,14 +2,15 @@ import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform
 import { fixedVersionCell, isAbort, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import { createSaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
+import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_PAGE_SIZE } from "../outline-helpers.js";
 import { deckTitle, deckUrl, firstLine, pagePath, textCell, type DirectoryEntry, type Ppt, type PptPage, type Slide } from "./page.js";
 
 const uiText = globalThis.t;
 const DECK_FIELDS = ["title", "description", "color_primary", "color_background", "color_text"] as const;
-const content = (slide: Slide) => JSON.stringify([slide.title, slide.bullets, slide.notes, slide.copy_of ?? null]);
+/** The Host keeps a title without its outer spaces, so the one kept while the next word is on its way is no change. */
+const content = (slide: Slide) => JSON.stringify([slide.title.trim(), slide.bullets, slide.notes, slide.copy_of ?? null]);
 const sameSlide = (a: Slide, b: Slide) => content(a) === content(b);
 
 function fixedCell(record: DirectoryEntry): HTMLSpanElement {
@@ -186,18 +187,17 @@ const editedSlides = (before: readonly Slide[], after: readonly Slide[]) => {
  * the person changed after sending stays theirs; one they removed meanwhile stays removed; the rest is the Host's.
  */
 const afterSave = (read: Ppt, sent: Ppt, now: Ppt, saved: Ppt): Ppt => {
-  // The Host keeps titles without their outer spaces; the space just typed before the next word stays in the field.
   const mine = new Map(sent.slides.map(slide => [slide.id, slide]));
   const kept = saved.slides.map(slide => {
     const was = mine.get(slide.id);
-    return was && sameSlide(slide, { ...was, title: was.title.trim() }) ? { ...slide, title: was.title } : slide;
+    return was ? { ...slide, title: fieldAfterSave(was.title, was.title, slide.title) } : slide;
   });
   const slides = itemsAfterSave(sent.slides, {
     server: kept, body: now.slides, readVersion: read.version,
     edited: new Set(editedSlides(sent.slides, now.slides)), same: sameSlide, bothChanged: "mine",
   }).map((slide, index) => ({ ...slide, order: index + 1 }));
-  const fields = Object.fromEntries(DECK_FIELDS.map(field => [field, now[field] !== sent[field] ? now[field] : saved[field]]));
-  return { ...saved, ...fields, ...(saved.title === sent.title.trim() ? { title: now.title } : {}), slides };
+  const fields = Object.fromEntries(DECK_FIELDS.map(field => [field, fieldAfterSave(now[field], sent[field], saved[field])]));
+  return { ...saved, ...fields, slides };
 };
 
 function resetEditorState(page: PptPage): void {
@@ -230,7 +230,7 @@ async function drainSaves(page: PptPage): Promise<Ppt | null> {
     try {
       // Sent with the version this page read and the slides changed since: what another writer added or changed meanwhile stays.
       // A deck field goes only when the person changed it, so a page that read earlier does not put back what another writer changed.
-      const changed = Object.fromEntries(DECK_FIELDS.filter(field => draft[field] !== read[field]).map(field => [field, draft[field]]));
+      const changed = Object.fromEntries(DECK_FIELDS.filter(field => (field === "title" ? draft.title.trim() : draft[field]) !== read[field]).map(field => [field, draft[field]]));
       const edited = editedSlides(read.slides, draft.slides);
       const slides = itemsForSave(read.slides, draft.slides, new Set(edited));
       const payload = await page.request<{ presentation: Ppt }>("POST", deckUrl(page, savingId),

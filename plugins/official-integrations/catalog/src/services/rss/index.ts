@@ -47,9 +47,6 @@ export const rssIntegrationManifest = {
     { permission: "materials:read", reason: "从公开笔记中的图片提取文字", reason_text: { key: "rss.permission.images.reason" } },
     { permission: "sources:pull_public_feed", reason: "读取你选择的公开 RSS 订阅地址", reason_text: { key: "rss.permission.network.reason" } },
   ],
-  capabilities: {
-    provides: ["connector.driver.rss.v1", "signal.adapter.rss.v1"],
-  },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.rss"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "rss" } },
 } as const satisfies PluginManifest;

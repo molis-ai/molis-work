@@ -91,6 +91,8 @@ export interface PagesPage {
   selectionSeq: number;
   openingId: string | null;
   editRev: number;
+  /** The edits the person chose to leave unsaved: the value `editRev` had then. Typing again asks again. */
+  givenUp?: number;
   dirty: boolean;
   /** The open document's body cannot be shown by this editor: read-only, never autosaved (see fillEditor). */
   unshowable: boolean;

@@ -774,7 +774,8 @@ interface AgentStartInputFields extends MaterialNotices {
    * must be exactly the one that round was frozen with; a person's inserted and skipped steps carry over because the cells do.
    */
   continue_plan_of?: string;
-  /** The wait this round was queued behind (see queueProjectRound); the round takes its cell over when it starts. */
+  /** The wait this round was queued behind (see queueProjectRound); the round takes its cell over when it starts. Refused
+   * (`agent.queue_given_up`) when that wait was given up or already started a round. */
   queued_wait_id?: string;
   /** Automatic pickup of this SDK child wait. Requires the original child's execution grant and leaves personal input queued. */
   background_wait_id?: string;

@@ -25,7 +25,7 @@ Per Decision 102, manifest `hue` is retired from `UiViewDeclaration` and no long
 | `/diff-view` | Line-by-line comparison view (`compareTexts`, `compareChange`, `compareHunks`, `renderDiff`, `parseUnifiedDiff`); the caller passes the words and escaping. A page that folds unchanged lines (`fold_context`) opens them with `bindDiffFolds` from `/browser` |
 | `/highlight` | Zero-import incremental code coloring (`codeTokens`, `growCodeTokens`, `diffRowTokens`, `codeLanguage`) |
 | `/whole-units` | Zero-import whole-character truncation (`cutHead`, `cutTail`, `cutCharacters`, `cutWithEllipsis`) |
-| `/merge` | Page-side concurrent merge helpers (`mergeUnseenItems`, `liveMarks`) |
+| `/merge` | Concurrent merge helpers for a page (`mergeUnseenItems`, `liveMarks`, `withItemBack` for undoing a removal), and `mergeWritten`, the whole text two writers leave, for a store or a page |
 | `/oauth` | Connector OAuth declaration templates and the placeholder grammar (`oauthPlaceholder`), shared by Manifest validation and Host interpretation |
 | `/presentation` | Presentation declaration validation and text/form projection (`validatePresentationDeclaration`, `presentationFormFields`, `assertSurfaceDescription`) |
 | `/state-machine` | On-demand voluntary state machine declaration validation and transition helpers |

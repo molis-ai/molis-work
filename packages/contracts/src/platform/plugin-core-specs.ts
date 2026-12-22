@@ -19,6 +19,8 @@ export { PLATFORM_ID_PREFIX } from "./plugin-identity.js";
 /** Current Runtime and authoring refusals. Each kind says what the reason names: a denied grant or capability is forbidden (403), two claims on one id or definition conflict (409), an absent package or preview is not found (404), a scope or package that cannot run now is unavailable (503); the rest are the caller's or author's mistake (400). */
 export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   capability_denied: "forbidden",
+  /** A capability the plugin `requires` is offered by nothing in this partition. */
+  capability_missing: "unavailable",
   consent_required: "invalid",
   consent_unknown: "not_found",
   contribution_unredeemed: "invalid",
@@ -286,7 +288,8 @@ export interface PluginManifest {
   summary_text?: TextRef;
   entrypoints: PluginEntrypointManifest[];
   permissions: PluginPermissionDeclaration[];
-  capabilities: {
+  /** The ids of this Plugin's actions it promises other Plugins, which name them in `requires`. Leave it out when it promises none. */
+  capabilities?: {
     provides: string[];
   };
   /**
@@ -345,7 +348,7 @@ export interface PluginManifest {
   events?: PluginEventsDeclaration;
   /** HTTP routes the Host mounts on the Plugin's behalf. */
   routes?: PluginRouteDeclaration[];
-  /** Capability contracts required before activation. */
+  /** Capabilities of the platform or another Plugin this one cannot start without, unless `optional`. */
   requires?: PluginRequirementDeclaration[];
   /**
    * Every text this Plugin gives a model: the prompts its Agent's roles are composed from and the instructions of its direct model

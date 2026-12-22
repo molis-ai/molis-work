@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueReminder, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentCallId, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
@@ -15,7 +16,7 @@ import { hasPackage, isAvailableInstallState } from "./installed-release.js";
 import { storedPluginFailureText } from "./installed-stage-identity.js";
 import {
   ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, forgetInstallationPlatformRecords,
-  type OverviewInstallation, PartitionPlatformServices, partitionOverviewLibraries,
+  type OverviewInstallation, partitionIdsOnDisk, PartitionPlatformServices, partitionOverviewLibraries,
 } from "./partition-platform-services.js";
 import {
   dueWakeupRecord, forgetInstalledPackageEntry, PARTITION_PLUGIN_IDLE_MS, type PartitionPluginAssembly,
@@ -24,9 +25,12 @@ import {
 import {
   type PartitionPluginScope, pluginStopReason, REMINDER_LATE_MS, readPartitionReachSync, tellPartitionReminder,
 } from "./partition-plugin-scope.js";
+import { readStorageSpace } from "@molis-ai/molis-work-storage";
+import { assertPersonalSpaceAuthority } from "./personal-space.js";
 import { closePartitionLibraries } from "./plugin-home-database-client.js";
 import { notePartitionInstalls, pluginInstallRecords } from "./plugin-install-records.js";
 import { bindDeclaredDefaults, type PartitionPluginEntry, type PluginPlatform, type PluginPlatformEntry } from "./plugin-platform.js";
+import { sweepDeletedOriginals } from "./plugin-sync-database.js";
 import { forgetPreinstalled } from "./preinstall-reconcile.js";
 import { isPreinstalledRecord } from "./preinstalled-packages.js";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
@@ -136,6 +140,7 @@ export interface PartitionHostState {
   installs: ReturnType<typeof openHomePluginStore> | undefined;
   opener: PartitionOpener | undefined;
   sweep: NodeJS.Timeout | undefined;
+  originalsSweptAt: number;
   stopAttentionMarks: (() => void) | undefined;
   readonly rounds: Map<string, Promise<void>>;
   readonly releasing: Map<string, number>;
@@ -304,7 +309,24 @@ function overviewLibrariesFor(state: PartitionHostState, partitionId: string, in
   return libraries;
 }
 
-export function startPartitionServices(state: PartitionHostState, opener: PartitionOpener): void {
+/** How often the sweep also looks for deleted originals kept for 30 days. */
+const DELETED_ORIGINALS_MS = 60 * 60_000;
+
+/** One partition at a time, letting the Host work in between; it stops when the account changes, or the Host closes or no longer owns the Home. */
+async function sweepKeptOriginals(state: PartitionHostState, assertOwner: () => void): Promise<void> {
+  const { home } = state.host, space = readStorageSpace(home);
+  if (space?.kind !== "personal") return;
+  const current = () => { if (state.host.closed) throw partitionClosingError(); assertOwner(); };
+  // Signed out, or not the owner yet: the next sweep looks again.
+  try { current(); assertPersonalSpaceAuthority(home, space.spaceId); } catch { return; }
+  state.originalsSweptAt = Date.now();
+  for (const partitionId of partitionIdsOnDisk(home)) {
+    if (!state.releasing.has(partitionId)) sweepDeletedOriginals(home, partitionId, current);
+    await setImmediate();
+  }
+}
+
+export function startPartitionServices(state: PartitionHostState, opener: PartitionOpener, assertOwner: () => void): void {
   if (state.host.closed) throw new Error("Partition plugin host closed");
   state.opener = opener;
   // A fired entry wakes only its (plugin, partition) instance and is handed to its `onDue` (batch 108); a reminder it raises goes to the
@@ -329,6 +351,7 @@ export function startPartitionServices(state: PartitionHostState, opener: Partit
   state.sweep ??= setInterval(() => {
     void state.host.assembly.sweep().catch(() => {});
     void sweepHomeExtensionHosts(state.host.home, Date.now() - PARTITION_PLUGIN_IDLE_MS).catch(() => {});
+    if (Date.now() - state.originalsSweptAt >= DELETED_ORIGINALS_MS) void sweepKeptOriginals(state, assertOwner).catch(() => {});
   }, SWEEP_MS);
   state.sweep.unref?.();
 }
@@ -441,10 +464,12 @@ export async function stopPartitionPlugin(
 export function partitionPluginFailure(
   state: PartitionHostState, pluginId: string, partitionId: string,
 ): { reason: string; code: string | null; details?: Readonly<Record<string, number>> } | undefined {
-  const recorded = state.failures.get(JSON.stringify([pluginId, partitionId]));
-  if (recorded) return { reason: resolveActionErrorText(recorded) ?? uiText.text("workbench.project-plugin-stages.start-failed"), code: recorded.code, ...(recorded.details ? { details: recorded.details } : {}) };
   const platform = state.host.assembly.started(pluginId, partitionId)?.platform;
   const current = platform?.supervisor.state(pluginId);
+  // An earlier start that failed is over once the plugin runs, whoever started it.
+  if (current?.status === "running") return undefined;
+  const recorded = state.failures.get(JSON.stringify([pluginId, partitionId]));
+  if (recorded) return { reason: resolveActionErrorText(recorded) ?? uiText.text("workbench.project-plugin-stages.start-failed"), code: recorded.code, ...(recorded.details ? { details: recorded.details } : {}) };
   if (!platform || !current || (current.status !== "failed" && current.status !== "blocked")) return undefined;
   let code = current.code;
   try { if (current.install_id) code = platform.runtime.get(current.install_id).last_error_code ?? code; } catch { /* the supervisor's code stands */ }

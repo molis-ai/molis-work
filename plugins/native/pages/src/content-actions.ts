@@ -6,7 +6,8 @@ import { PAGES_PLUGIN_ID } from "./contract.js";
 import type { PagesRecord } from "./contract.js";
 import { PAGES_SUBJECT_KIND, pagesActions } from "./actions.js";
 import { nodeFromUnknown, pagesNodeJSON } from "./schema.js";
-import { blocksFromMarkdown, nodesToMarkdown } from "./markdown.js";
+import { nodesToMarkdown } from "./markdown.js";
+import { blocksFromMarkdown } from "./written-markdown.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { readPagesText as localized } from "./schema-attrs.js";
 

@@ -132,6 +132,7 @@
     "ppt.slide.notes": "Notes",
     "ppt.slide.notes-placeholder": "Speaker notes",
     "ppt.slide.remove": "Remove slide",
+    "ppt.slide.removed": "Deleted “{title}”",
     "ppt.slide.title": "Slide title",
     "ppt.deck.untitled": "Untitled presentation",
     "ppt.slide.untitled": "Untitled slide",

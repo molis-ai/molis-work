@@ -88,7 +88,8 @@ export function nativeFileInvoke() {
 
 /**
  * IPC stays in the trusted shell. The child can name only relative files owned by its active installation, and the window
- * never holds a file path: the shell asks the Host for the files itself, with the route and page id given here (PG-113).
+ * never holds a file path: with its own session and grant the page registers this one operation on these files with the Host, and
+ * the shell then asks the Host for exactly them, with the route and page id given here (PG-113).
  */
 export async function handoffPageFiles(port: MessagePort, scope: FrameScope, pageId: string, route: (path: string) => string,
   message: Extract<FrameUp, { type: "native-files" }>, consumeGesture: FrameGestureCheck = fallbackGestureCheck): Promise<void> {
@@ -100,6 +101,8 @@ export async function handoffPageFiles(port: MessagePort, scope: FrameScope, pag
       || message.itemIds.some(id => typeof id !== "string" || id.length > 200))) throw new Error(uiText.text("workbench.plugin-frame.invalid-file-id"));
     scope.assertCurrent();
     const input = { endpoint: route("/api/host/plugin-page-files"), pageId, paths: message.paths };
+    await molisWorkRequest(input.endpoint, { body: { operation: message.operation, paths: message.paths }, headers: { "x-molis-plugin-page": pageId }, scope });
+    scope.assertCurrent();
     if (message.operation === "open") await invoke("files_open", input);
     else await invoke(message.operation === "copy" ? "files_copy" : "files_drag_out", { ...input, itemIds: message.itemIds });
     if (scope.alive) port.postMessage({ type: "native-files-done", id: message.id } satisfies FrameDown);

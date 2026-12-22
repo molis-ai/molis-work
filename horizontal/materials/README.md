@@ -4,7 +4,7 @@ Reading what a person brings, for the Host, the Assistant and every plugin: a fi
 
 ## Integration and boundaries
 
-**Files** (`material-extraction.ts`). UTF-8 text is decoded in the process; HTML, PDF, Office/OpenDocument/RTF/EPUB and imported documents are parsed in a worker of this package with its own memory cap, ended at once on cancel. The macOS helper reads images and scanned PDFs (Vision). `officeparser` runs with `ocr: false`, so its Tesseract is never installed or loaded (`pnpm-workspace.yaml`).
+**Files** (`material-extraction.ts`). UTF-8 text is decoded in the process; HTML, PDF, Office files old (`.doc`, `.xls`, `.ppt`, `office-binary/`) and new, OpenDocument/RTF/EPUB and imported documents are parsed in a worker of this package with its own memory cap, ended at once on cancel. The macOS helper reads images and scanned PDFs (Vision). `officeparser` runs with `ocr: false`, so its Tesseract is never installed or loaded (`pnpm-workspace.yaml`).
 
 **Pages** (`material-source-providers.ts`, `material-source-reader.ts`). A public page is fetched hop by hop: each address is checked against the shared public-address table and the connection pinned to it, following the system HTTP(S) proxy and `NO_PROXY` ([Network access](../../docs/platform/NETWORK.md)). A page on this machine is read by `readMaterialLocalPage`, which never reaches a port the Host serves.
 

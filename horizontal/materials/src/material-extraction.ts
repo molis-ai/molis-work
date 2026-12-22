@@ -21,7 +21,7 @@ import type { PdfWorkerIssue, RawPdfExtraction } from "./material-pdf-worker.js"
 import {
   boundedMaterialText, decodeMaterialText, extractMaterialHtml, extractMaterialTextRaw,
   isMaterialFailure, materialErrors, materialFailure, materialWorkerRefusal,
-  type RawMaterialTextExtraction, type TextWorkerIssue,
+  type MaterialWorkerRefusal, type RawMaterialTextExtraction, type TextWorkerIssue,
 } from "./material-text-core.js";
 
 export {
@@ -57,10 +57,11 @@ export async function runMaterialWorker<T>(module: MaterialWorker, data: unknown
   try {
     return await new Promise<T>((resolve, reject) => {
       abort = () => reject(options.signal!.reason);
-      worker.once("message", (message: { result?: T; text?: ActionErrorText; passwordRequired?: boolean }) => {
+      worker.once("message", (message: { result?: T; passwordRequired?: boolean } & Partial<MaterialWorkerRefusal>) => {
         if (options.signal?.aborted) { reject(options.signal.reason); return; }
         if (message.result !== undefined) resolve(message.result);
         else if (module === "material-pdf-worker.js" && message.passwordRequired) reject(materialErrors.locked_pdf("PDF requires a password", { key: "workbench.material-native.error.locked-pdf" }));
+        else if (message.reason && message.text) reject(materialErrors[message.reason](`Refused in ${module}`, message.text));
         else reject(materialErrors.extraction_failed(`Extraction failed in ${module}`, message.text ?? { key: "workbench.material-native.error.extraction-failed" }));
       });
       worker.once("error", error => {
@@ -416,17 +417,17 @@ export async function extractHomeMaterial(source: MaterialSource, options: HomeM
 const WHOLE: MaterialLimits = { maxBytes: Number.MAX_SAFE_INTEGER, maxCharacters: Number.MAX_SAFE_INTEGER, maxTextBytes: Number.MAX_SAFE_INTEGER, maxPages: Number.MAX_SAFE_INTEGER };
 
 /**
- * Whether `readWholeMaterial` reads a file by its kind (one the extractor reads for its words, or a Word file) rather than for
+ * Whether `readWholeMaterial` reads a file by its kind (one the extractor reads for its words, or an Office file) rather than for
  * whatever text it holds (ONB-37: a stranger suffix, or none, is read by content).
  */
 export function readsWholeByKind(fileName: string): boolean {
   const format = materialFormatOf(fileName);
-  return (!!format?.extractor && format.extractor !== "image") || format?.document === "word";
+  return (!!format?.extractor && format.extractor !== "image") || !!format?.office;
 }
 
 /**
  * The whole text of a person's material, for the Host's own reading in onboarding (no limits, user 2026-10-22; no wall-clock timeout, Decision 88 / D8): text files decoded
- * in full, HTML's visible text, every page of a PDF's text layer, a Word file's body as Markdown. Unlike the extractor above it takes
+ * in full, HTML's visible text, every page of a PDF's text layer, an Office file's text. Unlike the extractor above it takes
  * no limits from its caller; a file its worker cannot hold fails with the worker's reason, by itself.
  */
 export async function readWholeMaterial(source: MaterialBytes, signal?: AbortSignal): Promise<MaterialExtraction> {
@@ -434,7 +435,7 @@ export async function readWholeMaterial(source: MaterialBytes, signal?: AbortSig
   if (!source.bytes.length) throw materialErrors.invalid_data("Empty file", { key: "common.error.empty-upload-data" });
   if (type === "html") return runHtmlWorker(new Uint8Array(source.bytes), format?.document, true, WHOLE, options);
   if (type === "pdf") return runPdfWorker(new Uint8Array(source.bytes), WHOLE, undefined, options);
-  if (format?.document === "word" && format.office) return extractOffice(source, format.office, options, WHOLE);
+  if (format?.office) return extractOffice(source, format.office, options, WHOLE);
   return extractMaterialText(source.bytes, format?.document, true, WHOLE);
 }
 

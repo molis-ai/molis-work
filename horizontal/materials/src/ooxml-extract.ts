@@ -71,7 +71,7 @@ function createEntryTextReader(
   };
 }
 
-const normalizeCellText = (raw: string): string => raw.replace(/\r\n?/gu, "\n").replace(/\t/gu, " ").trim();
+export const normalizeCellText = (raw: string): string => raw.replace(/\r\n?/gu, "\n").replace(/\t/gu, " ").trim();
 
 function parseSharedStrings(sharedXml: string, limits: OfficeArchiveLimits, signal?: AbortSignal): string[] {
   const sharedStrings: string[] = [];
@@ -109,6 +109,34 @@ function parseSharedStrings(sharedXml: string, limits: OfficeArchiveLimits, sign
   return sharedStrings;
 }
 
+/** One worksheet's rows as tab-separated lines, each value under its own column. `width` is the column after the row's last cell. */
+export function createSheetRowWriter(budget: OutputBudget): (rowNumber: number, cells: ReadonlyMap<number, string>, width: number) => string {
+  let tableWidth = 0;
+  return (rowNumber, cells, width) => {
+    const ordered = [...cells.entries()].sort((a, b) => a[0] - b[0]);
+    const parts: string[] = [];
+    let prevCol = -1;
+    // A dense heading establishes the width for later rows. Never move a value under a nearer heading.
+    const addressed = ordered.some(([col], i) => col >= tableWidth && col - (ordered[i - 1]?.[0] ?? -1) - 1 > 64);
+    if (!addressed) tableWidth = Math.max(tableWidth, width);
+    for (const [col, text] of ordered) {
+      const gap = col - prevCol - 1;
+      budget.consume(gap);
+      if (addressed) {
+        const address = "[" + columnName(col) + rowNumber + "] ";
+        budget.consume(address.length);
+        if (prevCol !== -1) parts.push(" ");
+        parts.push(address);
+      } else {
+        parts.push("\t".repeat(col - Math.max(0, prevCol)));
+      }
+      parts.push(text);
+      prevCol = col;
+    }
+    return parts.join("");
+  };
+}
+
 function extractSheetRows(
   sheetXml: string,
   sharedStrings: readonly string[],
@@ -117,7 +145,8 @@ function extractSheetRows(
   signal?: AbortSignal,
 ): string[] {
   const rows: string[] = [];
-  let rowNumber = 0, tableWidth = 0;
+  const line = createSheetRowWriter(budget);
+  let rowNumber = 0;
   let inRow = false;
   let cells = new Map<number, string>();
   let nextCol = 0;
@@ -189,27 +218,7 @@ function extractSheetRows(
         inCell = false;
       } else if (local === "row" && inRow) {
         if (cells.size > 0) {
-          const ordered = [...cells.entries()].sort((a, b) => a[0] - b[0]);
-          const parts: string[] = [];
-          let prevCol = -1;
-          // A dense heading establishes the width for later rows. Never move a value under a nearer heading.
-          const addressed = ordered.some(([col], i) => col >= tableWidth && col - (ordered[i - 1]?.[0] ?? -1) - 1 > 64);
-          if (!addressed) tableWidth = Math.max(tableWidth, nextCol);
-          for (const [col, text] of ordered) {
-            const gap = col - prevCol - 1;
-            budget.consume(gap);
-            if (addressed) {
-              const address = "[" + columnName(col) + rowNumber + "] ";
-              budget.consume(address.length);
-              if (prevCol !== -1) parts.push(" ");
-              parts.push(address);
-            } else {
-              parts.push("\t".repeat(col - Math.max(0, prevCol)));
-            }
-            parts.push(text);
-            prevCol = col;
-          }
-          rows.push(parts.join(""));
+          rows.push(line(rowNumber, cells, nextCol));
         }
         inRow = false;
       }

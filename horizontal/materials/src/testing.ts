@@ -6,5 +6,6 @@ export {
   assertMaterialHostAllowed, fetchMaterialPublicBytes, isMaterialPublicAddress, materialRedirectTarget, readMaterialPublicBody,
   resolveMaterialPublicAddresses, validateMaterialPublicURL, type MaterialPublicResponse,
 } from "./material-source-reader.js";
+export { extractBinaryOffice } from "./office-binary/index.js";
 export { extractOoxmlText } from "./ooxml-extract.js";
 export { OFFICE_ARCHIVE_LIMITS, OoxmlExtractionError } from "./ooxml-archive.js";

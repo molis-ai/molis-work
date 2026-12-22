@@ -242,7 +242,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | Package | Layer | Source files | Lines | Largest file | Public entries | Internal deps | Depended on by | Status | Planned depth | Review |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `apps/desktop` | app | 5 | 478 | `shell.ts` 224 | 1 | 6 | 0 | in use | medium | reviewed |
-| `apps/local-host` | app | 417 | 133,612 | `connectors/store-connections.ts` 789 | 1 | 43 | 1 | in use | deep | pending |
+| `apps/local-host` | app | 422 | 134,969 | `assistant/assistant-delegation.ts` 873 | 1 | 43 | 1 | in use | deep | pending |
 | `apps/mcp` | app | 6 | 1,020 | `runtime-context-tools.ts` 269 | 1 | 2 | 1 | in use | medium | reviewed |
 | `apps/workbench` | app | 411 | 118,478 | `browser/shell/tab-workspace-menus.ts` 798 | 4 | 7 | 1 | in use | deep | reviewed |
 | `horizontal/account` | horizontal | 9 | 3,491 | `client.ts` 750 | 1 | 2 | 1 | in use | medium | pending |
@@ -255,7 +255,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `horizontal/evaluation` | horizontal | 15 | 4,746 | `rules.ts` 627 | 2 | 3 | 1 | in use | medium | pending |
 | `horizontal/knowledge` | horizontal | 6 | 1,868 | `index.ts` 636 | 1 | 3 | 1 | in use | shallow | pending |
 | `horizontal/mainline` | horizontal | 2 | 1,095 | `items.ts` 639 | 1 | 3 | 1 | in use | shallow | pending |
-| `horizontal/materials` | horizontal | 16 | 3,228 | `ooxml-archive.ts` 542 | 2 | 6 | 1 | in use | medium | pending |
+| `horizontal/materials` | horizontal | 21 | 4,017 | `ooxml-archive.ts` 542 | 2 | 6 | 1 | in use | medium | pending |
 | `horizontal/memory` | horizontal | 19 | 6,154 | `scope-commands.ts` 542 | 1 | 3 | 1 | in use | medium | reviewed |
 | `horizontal/observation` | horizontal | 13 | 3,957 | `management-actions.ts` 632 | 1 | 3 | 1 | in use | medium | pending |
 | `horizontal/permissions` | horizontal | 5 | 1,884 | `permission-service.ts` 668 | 1 | 4 | 1 | in use | medium | pending |

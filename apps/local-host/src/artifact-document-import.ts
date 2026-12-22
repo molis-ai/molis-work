@@ -80,8 +80,10 @@ export async function readOriginalText(file: { filename: string; bytes: Buffer }
     const scanned = await native({ ...within(LIMIT_MS.scan), pdfMode: "ocr" }, "workbench.import.warning-empty-pdf");
     if (scanned.text.length > layer.text.trim().length) return { text: scanned.text, warnings: [{ key: "workbench.import.warning-scanned-pdf" }] };
     return layer.text.trim() ? { text: layer.text, warnings: [{ key: "workbench.import.warning-partial-pdf" }] } : scanned;
-  } catch {
+  } catch (error) {
     signal?.throwIfAborted();
+    if (isMaterialFailure(error) && error.code === "material.locked_office") return nameOnly("workbench.import.warning-office-locked");
+    if (isMaterialFailure(error) && error.code === "material.office_too_old") return nameOnly("workbench.import.warning-office-too-old");
     return unreadable();
   }
 }

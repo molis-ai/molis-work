@@ -198,7 +198,7 @@ export function bindImagePublications(
         ...pictureSchema, object_kind: pictureKind, object_id: subject_id,
         title: `image.${imageExtensions[mime]}`, content: { bytes, media_type: mime },
       });
-      return { artifact: { version_uuid: kept.ref.asset_uuid }, recovered: !kept.created };
+      return { artifact: { version_uuid: kept.ref.asset_uuid }, ordinal: kept.version.ordinal, recovered: !kept.created };
     }),
     bindArtifactPreview(preview, pictureType, (_, value) => {
       const { mime, bytes } = asPicture(value);

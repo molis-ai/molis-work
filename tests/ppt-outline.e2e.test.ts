@@ -254,7 +254,7 @@ test("91B-3 PPT: the deck stays open to typing during a write, a failed save is 
       const path = new URL(url, 'http://plugin.invalid').pathname;
       if (window.failSaves && init?.method === 'POST' && path.endsWith('/ppt/${presentation.id}')) throw Object.assign(new Error('fixture save failed'), { code: 'fixture.failed' });
       const answer = await original(url, init);
-      if (path.endsWith('/promote')) await new Promise(resolve => { window.releasePin = resolve; });
+      if (path.endsWith('/pin')) await new Promise(resolve => { window.releasePin = resolve; });
       return answer;
     }, original); })()`);
   await click("[data-ppt-artifact-bar]");

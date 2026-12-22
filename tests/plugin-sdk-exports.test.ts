@@ -14,6 +14,7 @@ import {
   pageByKey,
   parsePluginManifest,
 } from "@molis-ai/molis-work-plugin-sdk";
+import { actionResultSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 
 // specs/archive/repository-anti-corruption W2-03 (§4.10): a plugin author builds with the helpers the contracts define (`define…Action`,
 // `bind…Handler`, `with…`), and gets them from the plugin SDK. The reminders, fragment offers and 成果库 helpers were
@@ -280,7 +281,11 @@ test("an author's published kind compares kept content and only continues from t
   }],
   });
   const call = (capability_id: string, input: unknown) => boundActions.invoke(note.actions.find(action => action.capability_id === capability_id)!, input);
-  assert.deepEqual(await call(note.push.pin_action, { subject_id: "a" }), { artifact: { version_uuid: uuid }, recovered: false });
+  const pinned = await call(note.push.pin_action, { subject_id: "a" });
+  assert.deepEqual(pinned, { artifact: { version_uuid: uuid }, ordinal: 1, recovered: false });
+  const { action: pin } = note.actions.find(action => action.capability_id === note.push.pin_action)!;
+  assert.deepEqual(actionResultSubject(pin, { subject_id: "a" }, pinned), { subject: { kind: pin.subject_kinds[0], id: "a" }, revision: null },
+    "a caller that keeps what its work produced learns which object was saved");
   assert.deepEqual(await call(note.produces.compare.capability_id, { artifact }), { state: "same" });
   body = "second";
   assert.deepEqual(await call(note.produces.compare.capability_id, { artifact }), { state: "changed" });

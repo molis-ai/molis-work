@@ -16,7 +16,8 @@ const SESSIONS_BODY_STYLES = `
 .sessions-surface{position:relative;height:100%;min-width:0;overflow:hidden;background:var(--paper);color:var(--ink)}
 .sessions-layout,.sessions-list-pane,.sessions-detail{height:100%;min-width:0;min-height:0}
 .sessions-surface:not([data-sessions-active="project"]) [data-sessions-notes]{display:none}
-.sessions-list-pane,.sessions-detail{overflow:auto;overscroll-behavior:contain}
+/* Positioned, so the words kept for a screen reader are clipped here too; past this pane they would let the whole surface scroll, the handoff with it. */
+.sessions-list-pane,.sessions-detail{position:relative;overflow:auto;overscroll-behavior:contain}
 .sessions-detail{outline:none;scroll-padding-top:64px}
 .sessions-surface[data-expanded="true"] .sessions-list-pane,.sessions-surface [hidden]{display:none!important}
 .sessions-axis{box-sizing:border-box;padding:38px max(18px,(100% - 680px)/2) 64px;font-size:15px;line-height:1.55}

@@ -68,7 +68,7 @@ test("Form standard MCP preserves submissions and publications across tool proce
   const other = () => connect("other", b.project_id);
   const tools = await handleMcpMessage({ id: 1, method: "tools/list", params: {} }, writer);
   assert.deepEqual((tools!.result as { tools: Array<{ name: string }> }).tools.map(item => item.name).filter(name => name.startsWith("form.")).sort(),
-    ["list","get","create","update","publish","close","promote","artifacts.pin","delete","questions.add","questions.draft","submit","results","results.csv","answers.import","fillpage","search.entries","subject.read",
+    ["list","get","create","update","publish","close","artifacts.pin","delete","questions.add","questions.draft","submit","results","results.csv","answers.import","fillpage","search.entries","subject.read",
       "content.list","content.read","content.receive","content.create","table.get","table.link","table.new","table.fill"].map(tool).sort());
   const restricted = await call(reader, "list");
   assert.equal(restricted.ai_available, false);
@@ -103,13 +103,13 @@ test("Form standard MCP preserves submissions and publications across tool proce
   const db = openPartitionLibraryDatabase(home,a.project_id, FORM_PLUGIN_ID);
   try {
     const sentinel = (await call(writer, "create", { title: "Constraint fixture" })).form;
-    const fixedSentinel = (await call(writer, "promote", { id: sentinel.id })).form;
+    await call(writer, "artifacts.pin", { subject_id: sentinel.id });
     db.exec("CREATE UNIQUE INDEX fail_form_mcp ON molis_fixed_versions ((1))");
-    assert.equal((await answer(writer,"promote",{id})).isError,true);
+    assert.equal((await answer(writer,"artifacts.pin",{subject_id:id})).isError,true);
     assert.deepEqual((await call(reader,"get",{id})).form, form);
     form = (await call(writer,"update",{id,title:"Later edit",read_version:form.version})).form;
     db.exec("DROP INDEX fail_form_mcp");
-    await call(writer, "delete", { id: fixedSentinel.id });
+    await call(writer, "delete", { id: sentinel.id });
   } finally {db.close();}
 
   // The Host restarts; the tools reconnect to the new one.
@@ -117,14 +117,15 @@ test("Form standard MCP preserves submissions and publications across tool proce
   const restarted = connect("writer", a.project_id); writer = restarted; reader = connect("reader", a.project_id);
   assert.deepEqual((await call(restarted,"submit",input)).submission,submission);
   assert.equal((await call(reader,"results",{id})).analysis.submission_count,1);
-  const recovered = await call(restarted,"promote",{id});
+  const recovered = await call(restarted,"artifacts.pin",{subject_id:id});
   assert.equal(recovered.recovered,false); assert.equal(recovered.ordinal,1);
-  assert.equal(recovered.form.title,"Later edit"); assert.equal(recovered.form.share_id,share);
+  const kept = (await call(reader,"get",{id})).form;
+  assert.equal(kept.title,"Later edit"); assert.equal(kept.share_id,share);
   const content = JSON.parse(new TextDecoder().decode(openAssetBlobStore(home).bytesSync(recovered.artifact.version_uuid)));
   assert.deepEqual(content, { title: "Later edit", description: "", questions: [{ title: "MCP 题目", type: "text", required: false }] });
-  assert.deepEqual(await call(restarted, "promote", { id }), { ...recovered, recovered: true });
+  assert.deepEqual(await call(restarted, "artifacts.pin", { subject_id: id }), { ...recovered, recovered: true });
   const store = openFormStore(home, a.project_id);
-  try {assert.deepEqual(store.get(id),recovered.form);assert.deepEqual(store.listSubmissions(id),[submission]);} finally {store.close();}
+  try {assert.deepEqual(store.get(id),kept);assert.deepEqual(store.listSubmissions(id),[submission]);} finally {store.close();}
   // Collection stopped: an external tool's answer is refused again, and the one already in stays.
   const stopped = (await call(restarted,"close",{id})).form;
   await refused(restarted,"submit",{id,answers:{[stopped.questions[0].id]:"停止后"},request_id:"stopped-submission"},"form.error.submit-stopped");

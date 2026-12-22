@@ -113,7 +113,7 @@ test("Form keeps handoff text and answers on the collecting original, even after
   assert.deepEqual(store.listSubmissions(fresh.id).map(s => s.answers), [{ [fresh.questions[0]!.id]: "另一答案" }]);
 });
 
-test("Form promote keeps empty title in fixed version when form is untitled", async t => {
+test("a pin keeps the empty title of an untitled form", async t => {
   const db = openTestSqlite(":memory:");
   t.after(() => { db.close(); });
   db.exec(FORM_DATABASE.schema);
@@ -130,7 +130,7 @@ test("Form promote keeps empty title in fixed version when form is untitled", as
     modelAvailability: () => ({ available: true }),
     ui: { invalidate() {} },
     fixed: {
-      readJson: async () => assert.fail("promote does not read"),
+      readJson: async () => assert.fail("a pin does not read"),
       latest: () => new Map(),
       fix: async input => {
         fixedTitle = input.title;
@@ -155,13 +155,13 @@ test("Form promote keeps empty title in fixed version when form is untitled", as
   });
   service.registerProvider({
     provider: { provider_id: FORM_PLUGIN_ID, title: "Form", kind: "plugin", project_id: "project" },
-    definitions: [formActions.promote],
-    handlers: handlers.filter(h => h.capability_id === formActions.promote.capability_id),
+    definitions: [formActions.artifactPin],
+    handlers: handlers.filter(h => h.capability_id === formActions.artifactPin.capability_id),
   });
   const caller: ActionCallContext = { actor_id: "reader", project_id: "project", audience: "user",
     principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS };
-  await service.invoke(caller, formActions.promote, { id: created.id });
-  assert.equal(fixedTitle, "", "untitled form promotes with empty title rather than localized fallback text");
+  await service.invoke(caller, formActions.artifactPin, { subject_id: created.id });
+  assert.equal(fixedTitle, "", "an untitled form is pinned with an empty title rather than localized fallback text");
 });
 
 test("Form allows preview, compare, and continue on a fixed untitled form", async t => {
@@ -180,7 +180,7 @@ test("Form allows preview, compare, and continue on a fixed untitled form", asyn
   const versionUuid = randomUUID();
   const pinned: Array<{ title: string; content: unknown }> = [];
   const service = new ActionService();
-  const defs = [formActions.promote, formActions.artifactPreview, formActions.artifactCompare, formActions.artifactContinue];
+  const defs = [formActions.artifactPin, formActions.artifactPreview, formActions.artifactCompare, formActions.artifactContinue];
   const handlers = createFormActionHandlers({
     ...ownPartitionStores(run => run(store)),
     modelAvailability: () => ({ available: true }),
@@ -201,14 +201,14 @@ test("Form allows preview, compare, and continue on a fixed untitled form", asyn
   });
   const caller: ActionCallContext = { actor_id: "reader", project_id: "project", audience: "user",
     principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS };
-  const promoted = await service.invoke(caller, formActions.promote, { id: created.id }) as { artifact: { version_uuid: string } };
+  const kept = await service.invoke(caller, formActions.artifactPin, { subject_id: created.id }) as { artifact: { version_uuid: string } };
   assert.equal(pinned[0]!.title, "");
   const artifact = {
-    version_uuid: promoted.artifact.version_uuid,
+    version_uuid: kept.artifact.version_uuid,
     artifact_type_id: FORM_ARTIFACT_TYPE_ID,
     availability: "available" as const,
     content_kind: "reference" as const,
-    content_ref: promoted.artifact.version_uuid,
+    content_ref: kept.artifact.version_uuid,
     title: "",
     origin: { kind: "pinned" as const, subject: { kind: "form", id: created.id } },
   };

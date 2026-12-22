@@ -47,7 +47,7 @@ function datasetRoutes(context: PluginStartContext) {
     route(datasetActions.rows, "dataset.rows", request => ({ ...id(request), ...paged(request), ...asked(request, "query"), ...(request.query.last === "true" ? { last: true } : {}) })),
     route(datasetActions.summary, "dataset.summary", request => ({ ...id(request), ...paged(request), ...asked(request, "group_by") })),
     route(datasetActions.delete, "dataset.delete", identified),
-    route(datasetActions.promote, "dataset.promote", identified),
+    route(datasetActions.artifactPin, "dataset.pin", request => ({ subject_id: request.params.id })),
     route(datasetActions.generate, "dataset.generate", identified),
     route(datasetActions.generateAi, "dataset.generate-ai", identified),
     route(datasetActions.import, "dataset.import", identified),

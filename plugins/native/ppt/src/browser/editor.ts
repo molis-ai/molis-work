@@ -9,7 +9,8 @@ import { deckTitle, deckUrl, firstLine, pagePath, textCell, type DirectoryEntry,
 
 const uiText = globalThis.t;
 const DECK_FIELDS = ["title", "description", "color_primary", "color_background", "color_text"] as const;
-const content = (slide: Slide) => JSON.stringify([slide.title, slide.bullets, slide.notes, slide.copy_of ?? null]);
+const content = (slide: Slide) => JSON.stringify([slide.title, slide.bullets, slide.notes, slide.image ?? null, slide.chart ?? null, slide.copy_of ?? null]);
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const sameSlide = (a: Slide, b: Slide) => content(a) === content(b);
 
 function fixedCell(record: DirectoryEntry): HTMLSpanElement {
@@ -151,7 +152,7 @@ export function installList(page: PptPage): void {
   };
 
   page.loadList = (more = false) => s.directory.read(() => readListPage(page, more, page.host.scope.signal));
-  page.refresh = event => s.directory.read(() => refreshDirectory(page, event));
+  page.refresh = event => s.directory.read(() => refreshDirectory(page, event)).then(page.checkCharts);
 
   // A list that cannot be read says so where the list is, with a way to try again (the note lives in the editor).
   page.listFailed = (error) => {
@@ -195,7 +196,14 @@ const afterSave = (read: Ppt, sent: Ppt, now: Ppt, saved: Ppt): Ppt => {
   const slides = itemsAfterSave(sent.slides, {
     server: kept, body: now.slides, readVersion: read.version,
     edited: new Set(editedSlides(sent.slides, now.slides)), same: sameSlide, bothChanged: "mine",
-  }).map((slide, index) => ({ ...slide, order: index + 1 }));
+  }).map((slide, index) => {
+    // Words typed meanwhile do not undo the picture or chart this answer brought.
+    const was = mine.get(slide.id), theirs = saved.slides.find(({ id }) => id === slide.id);
+    if (!was || !theirs) return { ...slide, order: index + 1 };
+    const { image: _image, chart: _chart, ...words } = slide;
+    const image = same(slide.image, was.image) ? theirs.image : slide.image, chart = same(slide.chart, was.chart) ? theirs.chart : slide.chart;
+    return { ...words, ...(image ? { image } : {}), ...(chart ? { chart } : {}), order: index + 1 };
+  });
   const fields = Object.fromEntries(DECK_FIELDS.map(field => [field, now[field] !== sent[field] ? now[field] : saved[field]]));
   return { ...saved, ...fields, ...(saved.title === sent.title.trim() ? { title: now.title } : {}), slides };
 };
@@ -207,6 +215,7 @@ function resetEditorState(page: PptPage): void {
   s.saveError = null;
   s.saveRun = null;
   s.removedId = null;
+  s.chartStates = new Map();
   s.editorSeq += 1;
   page.showNote("", false);
 }
@@ -217,9 +226,46 @@ function applyColors(page: PptPage, record: Ppt): void {
   page.setColor(page.el.colorText, record.color_text);
 }
 
+/** Puts the Host's answer on the page, with what the person typed since `sent` drawn over it. */
+function adopt(page: PptPage, read: Ppt, sent: Ppt, saved: Ppt): void {
+  const { el, s } = page;
+  const before = page.liveRecord(), next = afterSave(read, sent, before, saved);
+  // What the save kept from elsewhere reaches the fields the person is not typing in.
+  if (next.title !== before.title) el.titleInput.value = next.title;
+  if (next.description !== before.description) { el.descriptionInput.value = next.description; window.molisFit?.(el.descriptionInput); }
+  applyColors(page, next);
+  // The slide in the fields is redrawn when the save brought another writer's version of it, or it is gone.
+  const shown = next.slides.find(slide => slide.id === s.slideKey), typed = before.slides.find(slide => slide.id === s.slideKey);
+  s.selected = next;
+  if (!shown || !typed || !sameSlide(shown, typed)) page.fillSlideFields(shown ?? next.slides[0]);
+  page.remember(next);
+  const listed = (deck: Ppt) => JSON.stringify(deck.slides.map(slide => [slide.id, slide.title, slide.copy_of ?? null]));
+  if (listed(next) !== listed(before)) page.renderSlideList(next);
+  if (s.saveNote) page.showNote("", false);
+  // Taken off elsewhere while the person was writing on that slide: the words stay, and what is gone is said.
+  const lost = sent.slides.find(slide => {
+    const was = read.slides.find(({ id }) => id === slide.id), theirs = saved.slides.find(({ id }) => id === slide.id);
+    return was && theirs && !sameSlide(was, slide) && (slide.image && !theirs.image || slide.chart && !theirs.chart);
+  });
+  if (lost) page.showNote(uiText.text("ppt.slide.visual-gone", { title: lost.title || uiText.text("ppt.slide.untitled") }));
+}
+
+/**
+ * What a save says of a slide's picture and chart: nothing when the person left them alone, so one that changed elsewhere meanwhile stays;
+ * null when they took it off. A slide sent by its id alone is unchanged.
+ */
+function sentVisuals(read: readonly Slide[], slides: readonly (Slide | { id: string })[] | undefined) {
+  const was = new Map(read.map(slide => [slide.id, slide]));
+  return slides?.map(slide => {
+    if (!("title" in slide)) return slide;
+    const { image, chart, ...words } = slide, before = was.get(slide.id);
+    return { ...words, ...(same(image, before?.image) ? {} : { image: image ?? null }), ...(same(chart, before?.chart) ? {} : { chart: chart ?? null }) };
+  });
+}
+
 // Preserve edits made while the previous request was in flight.
 async function drainSaves(page: PptPage): Promise<Ppt | null> {
-  const { el, s } = page;
+  const { s } = page;
   if (s.saveError) throw s.saveError;
   const seq = s.editorSeq;
   while (s.selected && s.savedRev < s.editRev) {
@@ -234,7 +280,7 @@ async function drainSaves(page: PptPage): Promise<Ppt | null> {
       const edited = editedSlides(read.slides, draft.slides);
       const slides = itemsForSave(read.slides, draft.slides, new Set(edited));
       const payload = await page.request<{ presentation: Ppt }>("POST", deckUrl(page, savingId),
-        { ...changed, slides, read_version: read.version, edited });
+        { ...changed, slides: sentVisuals(read.slides, slides), read_version: read.version, edited });
       if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
       s.savedRev = revision;
       s.read = payload.presentation;
@@ -242,19 +288,7 @@ async function drainSaves(page: PptPage): Promise<Ppt | null> {
         if (s.savedRev === s.editRev) return null;
         continue;
       }
-      const before = page.liveRecord(), next = afterSave(read, draft, before, payload.presentation);
-      // What the save kept from elsewhere reaches the fields the person is not typing in.
-      if (next.title !== before.title) el.titleInput.value = next.title;
-      if (next.description !== before.description) { el.descriptionInput.value = next.description; window.molisFit?.(el.descriptionInput); }
-      applyColors(page, next);
-      // The slide in the fields is redrawn when the save brought another writer's version of it, or it is gone.
-      const shown = next.slides.find(slide => slide.id === s.slideKey), typed = before.slides.find(slide => slide.id === s.slideKey);
-      s.selected = next;
-      if (!shown || !typed || !sameSlide(shown, typed)) page.fillSlideFields(shown ?? next.slides[0]);
-      page.remember(next);
-      const listed = (deck: Ppt) => JSON.stringify(deck.slides.map(slide => [slide.id, slide.title, slide.copy_of ?? null]));
-      if (listed(next) !== listed(before)) page.renderSlideList(next);
-      if (s.saveNote) page.showNote("", false);
+      adopt(page, read, draft, payload.presentation);
     } catch (error) {
       if (!isAbort(error) && seq === s.editorSeq && s.selected?.id === savingId) s.saveError = error;
       throw error;
@@ -292,6 +326,27 @@ export function installEditor(page: PptPage): void {
     return run;
   }
 
+  page.change = async (run) => {
+    await page.save();
+    const seq = s.editorSeq, read = s.read;
+    if (!s.selected || !read) return;
+    const sent = page.liveRecord();
+    const answered = run(deckUrl(page, sent.id)).then(({ presentation }) => {
+      if (seq !== s.editorSeq || s.selected?.id !== sent.id) return;
+      s.read = presentation;
+      adopt(page, read, sent, presentation);
+    });
+    // What is typed meanwhile waits for this one, as it waits for a save already going out, and is stored whether this succeeds or not.
+    const saving = answered.catch(() => {}).then(() => drainSaves(page)).finally(() => {
+      if (s.saveRun === saving) s.saveRun = null;
+      if (s.selected) page.paintStatus(s.selected);
+    });
+    s.saveRun = saving;
+    saving.catch(() => { /* The save line says why, and offers it again. */ });
+    await answered;
+    await saving.catch(() => {});
+  };
+
   /** The save line of the deck now open. 「重试」 on it sends the same edits again. */
   const watchSave = () => {
     s.autosave = saveWatcher.watch();
@@ -316,6 +371,7 @@ export function installEditor(page: PptPage): void {
     page.showCurrentCard();
     page.markSelected(record.id);
     page.publishContext();
+    void page.checkCharts();
   };
 
   page.closeEditor = () => {

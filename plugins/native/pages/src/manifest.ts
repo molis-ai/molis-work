@@ -67,6 +67,7 @@ export const ACTION_TEXT = {
   "pages.onboarding.documents": ["pages.cap.onboarding-documents.title", "pages.cap.onboarding-documents.description"],
   "pages.content.list": ["pages.cap.content-list.title", "pages.cap.content-list.description"],
   "pages.content.read": ["pages.cap.content-read.title", "pages.cap.content-read.description"],
+  "pages.content.pictures": ["pages.cap.content-pictures.title", "pages.cap.content-pictures.description"],
   "pages.content.receive": ["pages.cap.content-receive.title", "pages.cap.content-receive.description"],
   "pages.content.create": ["pages.cap.content-create.title", "pages.cap.content-create.description"],
 } as const;

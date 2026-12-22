@@ -176,7 +176,7 @@
     "@molis-ai/molis-work-plugin-work-brief": "workspace:*",
     "@molis-ai/molis-work-plugin-workflows": "workspace:*",
     "@molis-ai/molis-work-test-kit": "workspace:*",
-    "@tauri-apps/cli": "2.11.4",
+    "@tauri-apps/cli": "2.13.1",
     "@types/node": "^22.13.0",
     "@types/ws": "^8.18.1",
     "esbuild": "^0.28.2",

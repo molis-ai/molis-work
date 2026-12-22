@@ -1353,8 +1353,7 @@ fn install_molis_work_tray(app: &tauri::App) -> tauri::Result<()> {
     )?;
     let (title, tooltip) = locale.default_status();
     TrayIconBuilder::with_id("molis-work-status")
-        .icon(menu_bar_icon())
-        .icon_as_template(true)
+        .icon_templated(menu_bar_icon())
         .title(title)
         .tooltip(tooltip)
         .menu(&menu)

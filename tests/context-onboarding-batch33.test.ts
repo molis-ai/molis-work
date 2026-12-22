@@ -5,16 +5,13 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import {
   classifyContextModelFailure,
   MolisWorkLocalHost,
   startContextJourney,
   waitContextJourney,
-  withConnectorConnections,
 } from "@molis-ai/molis-work-app-local-host";
-import { runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { serveTestHost } from "./fixtures/test-home.js";

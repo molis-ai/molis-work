@@ -305,7 +305,7 @@ test("RAC-1855 pages parts stay counted in UTF-16 units and back off a pair the 
   // Pages limits what a body encodes to, so its parts are 400,000 units, not characters. The text Pages gets is a 29-unit lead (原标题：long, 来源：long.md ·
   // 版本 1, and their blank lines) and 250,000 🟢: 500,029 units, 250,014 characters. Unit 400,000 is half of a 🟢, so the first part ends one unit before it.
   // Counted in characters it would be one part of 500,029 units.
-  const { dir, id, run, ready } = await journeyOver(t, [["long.md", "🟢".repeat(250_000)]]);
+  const { dir, id, run } = await journeyOver(t, [["long.md", "🟢".repeat(250_000)]]);
   const adopted = await adoptContextJourney(dir, id, { adoption_id: await run.land("Pages parts"), keep: [] }, run);
   assert.equal(adopted.phase, "complete", adopted.error ?? "");
   const pages = openPagesStore(dir, adopted.project_id);

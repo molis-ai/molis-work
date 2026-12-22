@@ -626,13 +626,10 @@ const RETIRING_GUARDS = [["116-2", "horizontal/memory/src/text.ts", "INSTRUCTION
 
 test("remove a retirement entry when the named source is no longer in service", () => {
   const registered = registeredPrompts();
-  const owners = builtinRegistrations();
   for (const [batch, directory, id] of RETIRING_BODIES) {
     const path = `${directory}/prompts/${id}.md`;
     const message = `${batch}: check whether ${path} has retired and remove its entry`;
-    const owner = directory === "apps/local-host"
-      ? owners.find(item => item.prompts.some(prompt => prompt.prompt_id === id))?.owner_id
-      : SHIPPED_PARTS.find(part => relative(ROOT, part.directory) === directory)?.manifest.plugin_uuid;
+    const owner = SHIPPED_PARTS.find(part => relative(ROOT, part.directory) === directory)?.manifest.plugin_uuid;
     assert.ok(owner && existsSync(join(ROOT, path)), message);
     assert.equal(registered.get(`${owner}/${id}`)?.body.trim(), read(path).trim(), message);
   }

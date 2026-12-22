@@ -47,7 +47,7 @@ test("118-2 an arranging conversation sees the arranging tools and nothing else;
   const plain = await roundOf(all, ordinary), offered = (await plain.discover()).map(view => view.capability_id);
   assert.ok(offered.length > 50, "an ordinary conversation keeps its own actions");
   assert.deepEqual(offered.filter(id => ids.includes(id)), []);
-  await assert.rejects(call(plain, tools.state, {}), "naming the tool does not open it either");
+  await assert.rejects(call(plain, tools.state, {}), code("assistant.action_revoked"), "naming the tool does not open it either");
 
   // The person's page, an outside client and a plugin's own Agent: none is in an arranging conversation, whatever it writes in its call.
   const person = (await all.user.discover()).map(view => view.capability_id).filter(id => ids.includes(id));
@@ -59,7 +59,7 @@ test("118-2 an arranging conversation sees the arranging tools and nothing else;
   ] as Pick<ActionCallContext, "actor_id" | "audience" | "principal">[]) {
     const context: ActionCallContext = { ...caller, project_id: all.project.reference.project_id, permissions: [] };
     assert.deepEqual((await client.discover(context)).map(view => view.capability_id).filter(id => ids.includes(id)), [], caller.audience);
-    await assert.rejects(client.invoke(context, { capability_id: tools.state.capability_id, provider_id: ARRANGEMENT_PROVIDER_ID }, {}));
+    await assert.rejects(client.invoke(context, { capability_id: tools.state.capability_id, provider_id: ARRANGEMENT_PROVIDER_ID }, {}), code("actions.forbidden"), caller.audience);
   }
 });
 

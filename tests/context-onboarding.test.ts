@@ -7,33 +7,28 @@ import { goalApplicationFor } from "./fixtures/goal-application.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
-import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ActionError, bindActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalProjectDatabase, MolisWorkLocalHost, installHostUiText, homeAgentDefinitions, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers, type OnboardingTaker } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers, type OnboardingTaker } from "@molis-ai/molis-work-app-local-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import fs from "node:fs/promises";
 import { mkdtemp, mkdir, readdir, writeFile, symlink, rm, stat, realpath } from "node:fs/promises";
-import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { asOAuthAnswer, oauthNetwork } from "./fixtures/oauth-network.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
-import { todoPrompts } from "./fixtures/shipped-prompts.js";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
-import { CONTEXT_ONBOARDING_HOME_STORE, presentContextJourney, withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
+import { presentContextJourney, withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
 import { prepareContextDocument } from "../apps/local-host/dist/context-onboarding-documents.js";
 import { readProjectArrival } from "../apps/local-host/dist/project-arrival.js";
-import { contextReferenceText, selectContextSources, stageContextFile, startContextJourney, waitContextJourney, adoptContextJourney, readContextJourney, removeIdleJourneyStaging, reopenContextJourney, updateContextDraft } from "../apps/local-host/dist/context-onboarding-service.js";
+import { contextReferenceText, selectContextSources, stageContextFile, startContextJourney, waitContextJourney, adoptContextJourney, readContextJourney, removeIdleJourneyStaging, reopenContextJourney } from "../apps/local-host/dist/context-onboarding-service.js";
 import { codeRoot, contextSources, readContextSource, readOnboardingMail } from "../apps/local-host/dist/context-onboarding-sources.js";
 import { contextOnboardingActions, contextOnboardingDoor, contextOnboardingProvider, type ContextOnboardingEntry } from "../apps/local-host/dist/context-onboarding-service.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -43,7 +38,6 @@ import { readFileSync, readdirSync } from "node:fs";
 import { handleConnectorApiMethodsHttp, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { handleLocalConnectorsSettingsHttp } from "../apps/local-host/dist/web-connector-connections.js";
 import { serveTestHost } from "./fixtures/test-home.js";
-import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { authorizeLocalWebRequest, type LocalMutationState } from "@molis-ai/molis-work-app-local-host";
 import { observed } from "./fixtures/observation-block.js";
 
@@ -373,17 +367,6 @@ for (const mode of ["expired", "401", "401-repeated", "disconnect"] as const) {
     assert.equal(runWithMolisWorkHome(dir, () => createFileSecretStore().get(a.credential_ref!)), "access-a");
   });
 }
-
-async function waitForContext(read: () => Promise<ContextJourney>, condition: (round: ContextJourney) => boolean) {
-  for (let step = 0; step < 240; step++) {
-    const round = await read();
-    if (condition(round)) return round;
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-  assert.fail("the onboarding round did not reach its expected state");
-}
-
-const contextSettled = (round: ContextJourney) => round.phase === "review" || round.phase === "failed";
 
 test('HTTP control gate, persisted selection, Google PKCE start, cancellation and callback resume correct journey',async t=>{
   const dir=await home(t),id=randomUUID(),token='onboarding-control-test';/* Each write is the person's action through the page's door (B9), so the router answers with a Host. */const host=new MolisWorkLocalHost({homeDirectory:dir,completeText:null});hosts.set(dir,host);const handle=createContextOnboardingHttp({...pagesPorts(dir)},host);
@@ -817,7 +800,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
     ? base.take(home, project, definition) : ({ discover: async () => [], discoverOne: async () => undefined, invoke: async () => { throw new ActionError('actions.conflict', 'not now', { text_key: "", kind: 'conflict' }); } }) };
   const refusedId = randomUUID(); withContextJourneys(dir, s => s.create(refusedId));
   selectContextSources(dir, refusedId, { sources: [{ kind: 'custom', selected: true, path: folder, metadata: meta(['package.json']), files: [await staged(dir, refusedId, 'package.json', '{"name":"my-app"}')] }] });
-  startContextJourney(dir, refusedId, refusing); const refusedReady = await waitContextJourney(dir, refusedId);
+  startContextJourney(dir, refusedId, refusing); await waitContextJourney(dir, refusedId);
   const refused = await adoptContextJourney(dir, refusedId, { adoption_id: await ports.land('Refused'), take: taker.plugin_id }, refusing);
   assert.equal(refused.phase, 'complete', refused.error ?? ''); assert.deepEqual(refused.take_result, { open: null, materials: 0, of: refused.take_result!.of, not_taken: 'refused' });
   // A transient failure is not a refusal: the round completes, but says it could not hand over rather than that the plugin said no.
@@ -825,14 +808,14 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
     ? base.take(home, project, definition) : ({ discover: async () => [], discoverOne: async () => undefined, invoke: async () => { throw new Error('not now'); } }) };
   const transientId = randomUUID(); withContextJourneys(dir, s => s.create(transientId));
   selectContextSources(dir, transientId, { sources: [{ kind: 'custom', selected: true, path: folder, metadata: meta(['package.json']), files: [await staged(dir, transientId, 'package.json', '{"name":"my-app"}')] }] });
-  startContextJourney(dir, transientId, transient); const transientReady = await waitContextJourney(dir, transientId);
+  startContextJourney(dir, transientId, transient); await waitContextJourney(dir, transientId);
   const unavailable = await adoptContextJourney(dir, transientId, { adoption_id: await ports.land('Unavailable'), take: taker.plugin_id }, transient);
   assert.equal(unavailable.phase, 'complete', unavailable.error ?? ''); assert.equal(unavailable.take_result?.not_taken, 'unavailable');
   // Only the folder the person picked goes (BCD-17): a round that failed after the folder became the default, and whose default the person
   // changed before retrying, completes without handing anything over.
   const movedId = randomUUID(), elsewhere = join(dir, 'elsewhere'); await mkdir(elsewhere); withContextJourneys(dir, s => s.create(movedId));
   selectContextSources(dir, movedId, { sources: [{ kind: 'custom', selected: true, path: folder, metadata: meta(['package.json']), files: [await staged(dir, movedId, 'package.json', '{"name":"my-app"}')] }] });
-  startContextJourney(dir, movedId, ports); const movedReady = await waitContextJourney(dir, movedId);
+  startContextJourney(dir, movedId, ports); await waitContextJourney(dir, movedId);
   const failing = { ...ports, take: async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => {
     const client = await ports.take(home, project, definition);
     return { discover: () => client.discover(), discoverOne: ref => client.discoverOne(ref), invoke: async (definition, input) => {
@@ -848,11 +831,11 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   assert.equal(moved.phase, 'complete', moved.error ?? ''); assert.equal(moved.take_result?.not_taken, 'moved'); assert.equal(calls.length, before, 'nothing is handed');
   const other = randomUUID(); withContextJourneys(dir, s => s.create(other));
   selectContextSources(dir, other, { sources: [{ kind: 'custom', selected: true, path: folder, metadata: meta(['package.json']), files: [await staged(dir, other, 'package.json', '{"name":"my-app"}')] }] });
-  startContextJourney(dir, other, ports); const otherReady = await waitContextJourney(dir, other);
+  startContextJourney(dir, other, ports); await waitContextJourney(dir, other);
   await assert.rejects(adoptContextJourney(dir, other, { adoption_id: await ports.land('x'), take: '94020ba8-1177-4976-a21a-f2ee58b702e2' }, ports), { code: "onboarding.context.invalid", text_key: "common.error.invalid" });
   const plain = randomUUID(); withContextJourneys(dir, s => s.create(plain));
   selectContextSources(dir, plain, { sources: [{ kind: 'directory', selected: true, files: [await staged(dir, plain, 'brief.md', '# Brief\nLaunch')] }] });
-  startContextJourney(dir, plain, ports); const ready = await waitContextJourney(dir, plain);
+  startContextJourney(dir, plain, ports); await waitContextJourney(dir, plain);
   await assert.rejects(adoptContextJourney(dir, plain, { adoption_id: await ports.land('x'), take: taker.plugin_id }, ports), { code: "onboarding.context.invalid", text_key: "common.error.invalid" });
 });
 

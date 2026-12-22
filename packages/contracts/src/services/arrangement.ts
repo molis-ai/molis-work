@@ -19,6 +19,8 @@ export const arrangementErrors = /* @__PURE__ */ defineErrorCodes("arrangement",
   closed: "conflict",
   /** No material of this arrangement has the label asked for. */
   material_missing: "not_found",
+  /** The proposal named by this change was replaced, taken back or adopted. */
+  change_gone: "conflict",
 });
 
 /** Where the arrangement goes: a project not made yet, the person's own space, or a project they have. */
@@ -71,7 +73,8 @@ export interface ArrangementProposeInput {
   first_task: string;
   gaps?: string[];
 }
-export interface ArrangementProposeResult { unknown_plugins: string[]; proposal: ArrangementProposal }
+/** `change_id` takes this proposal back while it is the latest one (`arrangement.proposal.undo`). */
+export interface ArrangementProposeResult { change_id: string; unknown_plugins: string[]; proposal: ArrangementProposal }
 
 const token = { type: "string", pattern: "\\S" } as const;
 const tokens = { type: "array", items: token } as const;
@@ -108,11 +111,11 @@ const proposeInput = inputSchemaFor<ArrangementProposeInput>()(objectSchema({
 }, ["understanding", "title", "plugins", "first_task"]));
 
 function arrangementAction<Input, Output>(capability_id: string, title: string, description: string, operation: "query" | "command",
-  input_schema: ActionSchema, output_schema: ActionSchema): ActionDefinition<Input, Output> {
+  input_schema: ActionSchema, output_schema: ActionSchema, more: Partial<ActionDefinition["action"]> = {}): ActionDefinition<Input, Output> {
   return { capability_id, operation, action: {
     title, description, audiences: ["agent"], plugin: false, agent_session: ARRANGEMENT_SESSION, input_schema, output_schema,
     scope: "project", permissions: [], subject_kinds: [],
-    kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write",
+    kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", ...more,
   } };
 }
 
@@ -125,5 +128,8 @@ export const arrangementActions = {
     "Read one chosen material by its label, whole or from an offset. Pass next as the offset to go on.", "query", materialInput, materialOutput),
   propose: arrangementAction<ArrangementProposeInput, ArrangementProposeResult>("arrangement.proposal.save", "Save the proposed arrangement",
     "Save the proposed arrangement for the person to preview, replacing the previous one. Nothing opens until the person accepts it.", "command", proposeInput,
-    objectSchema({ unknown_plugins: tokens, proposal })),
+    objectSchema({ change_id: token, unknown_plugins: tokens, proposal }), { undo: { capability_id: "arrangement.proposal.undo", input: { change_id: "change_id" } } }),
+  undo: arrangementAction<{ change_id: string }, { proposal: ArrangementProposal | null }>("arrangement.proposal.undo", "Take back the proposed arrangement",
+    "Take back the latest proposed arrangement and return to the one before it, if there was one.", "command", objectSchema({ change_id: token }),
+    objectSchema({ proposal: { oneOf: [proposal, nullValue] } }), { audiences: ["agent", "user"] }),
 };

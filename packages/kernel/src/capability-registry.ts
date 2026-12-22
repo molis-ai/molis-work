@@ -1,6 +1,6 @@
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionError, actionErrorFromAvailability, actionReachesAudience, defineErrorCodes, platformActionUnavailable, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, actionReachesAudience, actionReachesSession, defineErrorCodes, platformActionUnavailable, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inCheckPass, inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync, requireResolvedAction, resolveAction, SYSTEM_IDENTITY_REASON, type ActionCandidateFilter, type ActionResolutionReference } from "./action-resolution.js";
 import { freezeActionDeclaration, snapshotActionDeclaration } from "./action-schema.js";
 import { callerSees } from "./action-execution-context.js";
@@ -315,7 +315,7 @@ export function registeredActionMetadata(registry: Pick<CapabilityRegistry<Actio
   const listed = (d: Readonly<HostCapabilityDescriptor>) => {
     const provider = d.action_provider;
     return !!d.action && !!provider && !!context.actor_id && (!provider.project_id || provider.project_id === context.project_id)
-      && d.action.agent_session === context.agent_session && actionReachesAudience(d.action, context.audience) && (!also || also(d as ActionDefinition, provider));
+      && actionReachesSession(d.action, context) && actionReachesAudience(d.action, context.audience) && (!also || also(d as ActionDefinition, provider));
   };
   return registry.descriptors(listed, registrations, context.project_id).map(definition => ({ capability_id: definition.capability_id,
     operation: definition.operation as ActionView["operation"], action: definition.action!, provider: definition.action_provider! }));
@@ -330,7 +330,7 @@ export function registeredOneActionMetadata(
 ): RegisteredActionMetadata | undefined {
   const descriptor = registry.descriptor(reference, context.project_id, callerSees(context), "offered"), provider = descriptor?.action_provider;
   if (!descriptor?.action || !provider || !context.actor_id || (provider.project_id && provider.project_id !== context.project_id)
-    || descriptor.action.agent_session !== context.agent_session || !actionReachesAudience(descriptor.action, context.audience)
+    || !actionReachesSession(descriptor.action, context) || !actionReachesAudience(descriptor.action, context.audience)
     || (also && !also(descriptor as ActionDefinition, provider))) return undefined;
   return { capability_id: descriptor.capability_id,
     operation: descriptor.operation as ActionView["operation"], action: descriptor.action, provider };

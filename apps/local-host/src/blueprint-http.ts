@@ -66,7 +66,7 @@ function contentOwner(declared: AdoptsDeclaration, provider_id: string, project_
 }
 
 /** The scenes that come with the application and those an installed content package carries, said in the reader's language. */
-function scenePacks(home: string, locale: string): SceneSnapshot[] {
+export function scenePacks(home: string, locale: string): SceneSnapshot[] {
   const carried = [
     ...systemSkillPacks().map(({ manifest, blueprint, localePacks }) => ({ manifest, blueprint, localePacks })),
     ...installedProjectPlugins(home).flatMap(({ record, manifest }) => {

@@ -65,6 +65,9 @@ function validateProviderRegistration(
     throw new ActionError("actions.provider_invalid", "Only system actions outside a project can be Home-only", { text_key: "common.error.invalid" });
   }
   const { definitions, scenes } = registration;
+  if (registration.provider.kind !== "system" && definitions.some(definition => definition.action.agent_session !== undefined)) {
+    throw new ActionError("actions.definition_invalid", "Only system actions belong to one kind of conversation", { text_key: "common.error.invalid" });
+  }
   const checked = checkedDefinitions.has(definitions);
   const problems = inspectActionDeclarations(checked ? undefined : definitions, scenes);
   // A command may be replaced independently of its unchanged status or review query.

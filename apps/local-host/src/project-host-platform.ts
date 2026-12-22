@@ -1,6 +1,11 @@
+import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
+import { projectGuidanceEntries } from "./project-guidance-actions.js";
+import { hostArrangement } from "./arrangement-host.js";
+import { assistantPersonActions } from "./assistant/assistant-action-policy.js";
 import {
   ActionError, PERSONAL_SPACE_PROJECT_ID,
   type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionReference,
+  LOCAL_PERSON_ACTOR_ID,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { refuseCall, type CallReports } from "@molis-ai/molis-work-kernel";
@@ -22,7 +27,7 @@ import { authorizationManagementProvider } from "./authorization-management.js";
 import { automationAdoptionProvider } from "./automation-adoption.js";
 import type { RecommendationEntry } from "./automation-recommendations.js";
 import type { AutomationRecommender } from "./automation-recommender/index.js";
-import { hostBlueprints } from "./blueprint-http.js";
+import { hostBlueprints, scenePacks } from "./blueprint-http.js";
 import { commandTierProvider } from "./board-permission.js";
 import { computerHolderFor } from "./computer/computer-http.js";
 import { connectorAccountActionProvider } from "./connectors/actions.js";
@@ -202,6 +207,18 @@ export function buildHostPlatformProviders(parts: {
             ? await catalogRunner()!({ homeDirectory: home }, catalog => catalog.listPartitions().map(project => [project.project_id, project.display_name] as const))
             : []),
         }, localHost.permissions?.service), home, plugins),
+      hostArrangement(home, {
+        arrangementOf: workId => assistantStore?.().get(LOCAL_PERSON_ACTOR_ID, workId).arrangement?.id,
+        person: assistantPersonActions(localHost, (reference, decision, signal) =>
+          localWebActionContext(localHost, reference, LOCAL_OWNER_PERMISSIONS, decision?.signal ?? signal, decision)).personClient,
+        project: async projectId => {
+          const project = (await localHost.partitions()).find(row => row.project_id === projectId);
+          const reference = project && await resolveProject(projectId);
+          if (!reference) throw new ActionError("actions.scope_mismatch", "Missing project runtime", { text_key: "common.error.forbidden" });
+          return { reference, title: project.display_name };
+        },
+        guidance: reference => projectGuidanceEntries(localHost, reference), packs: locale => scenePacks(home, locale),
+      }),
       hostBlueprints(home, localHost, catalogRunner, callerClient, async () => (await readyAgentHost(plugins))?.descriptors() ?? []),
     );
   }

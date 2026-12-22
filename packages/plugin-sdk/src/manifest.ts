@@ -222,6 +222,10 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   const problems: Array<string | PluginDeclarationProblem> = [];
   // The checks below that bind a text reference read the plugin's own prefix, in scope while the Manifest is read (`parsePluginManifest`).
   problems.push(...inspectActionDeclarations(parsed.actions, parsed.action_scenes), ...inspectActionCrossReferences(parsed.actions));
+  // The conversations with tools of their own are the platform's; a plugin's action is offered in every one of the Assistant's or in none.
+  for (const item of Array.isArray(parsed.actions) ? parsed.actions as { capability_id?: unknown; action?: { agent_session?: unknown } }[] : []) {
+    if (item?.action?.agent_session !== undefined) problems.push(`Action ${String(item.capability_id)} cannot declare agent_session: only the platform does`);
+  }
   const declaredPermissions = new Set(parsed.permissions.map(p => p.permission));
   for (const action of Array.isArray(parsed.actions) ? parsed.actions : []) {
     if (action?.action?.account !== undefined && !validServiceAction(action, parsed.connection_services))

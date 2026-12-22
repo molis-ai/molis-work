@@ -1,4 +1,4 @@
-import { SCHEDULED_REQUEST, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
+import { SCHEDULED_REQUEST, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, assistantRoleOf } from "./assistant-agent.js";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { assertSubtaskRun } from "./assistant-work-control.js";
@@ -305,7 +305,7 @@ export class AssistantDispatch {
       beforeEffect: async () => { await authority.beforeStart?.(); },
       assertCurrent: () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authority check must be synchronous"); },
     };
-    const role = work.reply_target ? "thread-reply" : intent?.report_only ? ASSISTANT_REPORT_ROLE_ID : work.delegated_by ? ASSISTANT_DELEGATED_ROLE_ID : ASSISTANT_ROLE_ID;
+    const role = intent?.report_only && !work.reply_target ? ASSISTANT_REPORT_ROLE_ID : assistantRoleOf(work);
     if (!work.session_id) {
       work = await this.openSession(host, work, authority, role, stillHeld);
       assertStartCurrent();

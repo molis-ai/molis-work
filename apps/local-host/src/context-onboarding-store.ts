@@ -13,6 +13,8 @@ import { ACTION_ERROR_TEXT_KEYS, ActionError, platformErrorKind, type InferActio
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { OnboardingDocumentsResult, OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
+import type { ReplacedProposal } from "@molis-ai/molis-work-service-blueprints";
+import type { ArrangementProposal, ArrangementTargetKind } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { readErrorWord, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { defineErrorCodes } from "@molis-ai/molis-work-plugin-sdk";
@@ -157,6 +159,11 @@ export interface ContextJourney {
   sources: ContextSource[]; model: string | null; error: string | null; failure?: ContextFailure;
   summary: { title: string; body: string; truncated: boolean; references: ContextReference[];
     items?: SessionSummaryItem[]; kept?: "structure_invalid" | "truncated" } | null;
+  /**
+   * The arranging conversation this round is worked out in (118-2) and what the Assistant proposed there. `work_id` is the conversation;
+   * the proposal is a scene draft the person previews and adopts, and `replaced` what the latest one took the place of.
+   */
+  arrangement?: { target: ArrangementTargetKind; work_id?: string; proposal: ArrangementProposal | null; replaced?: ReplacedProposal };
   /** Set only for a workbench selection. Its original read authorization also binds review and adoption after restart. */
   session_keys?: string[];
   session_revision?: string;
@@ -287,6 +294,11 @@ class ContextJourneyStore {
   /** The journey waiting for this authorization state, if one is. */
   waitingForOAuth(state: string): ContextJourney | null {
     const row = this.db.prepare("SELECT body FROM context_onboarding_journeys WHERE json_extract(body, '$.oauth_status') = 'pending' AND json_extract(body, '$.oauth_state') = ?").get(state) as { body: string } | undefined;
+    return row ? JSON.parse(row.body) as ContextJourney : null;
+  }
+  /** The round whose latest proposal is this change. */
+  proposedBy(changeId: string): ContextJourney | null {
+    const row = this.db.prepare("SELECT body FROM context_onboarding_journeys WHERE json_extract(body, '$.arrangement.replaced.change_id') = ?").get(changeId) as { body: string } | undefined;
     return row ? JSON.parse(row.body) as ContextJourney : null;
   }
   latestIncomplete(projectId?: string | null): Pick<ContextJourney, "id" | "phase" | "updated_at"> & { title: string | null } | null {

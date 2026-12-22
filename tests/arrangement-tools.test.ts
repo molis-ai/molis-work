@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test, { type TestContext } from "node:test";
+import { AssistantStore, assistantRoundActions, withContextJourneys } from "@molis-ai/molis-work-app-local-host";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ARRANGEMENT_PROVIDER_ID, arrangementActions as tools } from "@molis-ai/molis-work-contracts/services/arrangement";
+import { blueprintActions as scenes } from "@molis-ai/molis-work-contracts/services/blueprints";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { hostWithProject, states } from "./fixtures/scene-adoption.js";
+import { selectMaterials } from "./fixtures/arrangement-materials.js";
+
+// 118-2: the arranging tools reach the rounds of an arranging conversation and nobody else, and what they save is an ordinary scene draft.
+
+const todo = builtinPluginUuid("todo"), pages = builtinPluginUuid("pages");
+const ids = Object.values(tools).map(tool => tool.capability_id).sort();
+type Served = Awaited<ReturnType<typeof hostWithProject>>;
+
+/** An open arrangement for this project and the conversation that belongs to it, as the arranging entry makes them. */
+function arrange({ host, home, project }: Served, target: "project" | "new_project" = "project") {
+  const id = randomUUID();
+  withContextJourneys(home, store => {
+    const journey = store.create(id, target === "project" ? project.reference.project_id : undefined);
+    journey.arrangement = { target, proposal: null };
+    store.save(journey);
+  });
+  const store: AssistantStore = host.assistantStore!();
+  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "整理", scope: project.reference.project_id, origin: null, project_ref: project.reference, arrangement: { id } });
+  return { id, work, store };
+}
+const roundOf = async ({ host }: Served, work: ReturnType<typeof arrange>["work"]): Promise<AgentActionClient> =>
+  (await assistantRoundActions(host, work, () => new Set()).actions!("prologue"));
+const call = <I, O>(round: AgentActionClient, tool: ActionDefinition<I, O>, input: I) =>
+  round.invoke({ capability_id: tool.capability_id, provider_id: ARRANGEMENT_PROVIDER_ID }, input) as Promise<O>;
+const code = (expected: string) => (error: unknown) => (error as { code?: string }).code === expected;
+
+async function served(t: TestContext) {
+  const all = await hostWithProject(t);
+  return { ...all, ...arrange(all) };
+}
+
+test("118-2 an arranging conversation sees the arranging tools and nothing else; no other caller sees them", async t => {
+  const all = await served(t), round = await roundOf(all, all.work);
+  assert.deepEqual((await round.discover()).map(view => view.capability_id).sort(), ids);
+
+  const ordinary = all.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "平时", scope: all.project.reference.project_id, origin: null, project_ref: all.project.reference });
+  const plain = await roundOf(all, ordinary), offered = (await plain.discover()).map(view => view.capability_id);
+  assert.ok(offered.length > 50, "an ordinary conversation keeps its own actions");
+  assert.deepEqual(offered.filter(id => ids.includes(id)), []);
+  await assert.rejects(call(plain, tools.state, {}), "naming the tool does not open it either");
+
+  // The person's page, an outside client and a plugin's own Agent: none is in an arranging conversation, whatever it writes in its call.
+  const person = (await all.user.discover()).map(view => view.capability_id).filter(id => ids.includes(id));
+  assert.deepEqual(person, [tools.undo.capability_id], "the person can only take a proposal back");
+  const client = all.host.actionClient(all.project.reference);
+  for (const caller of [
+    { actor_id: "outside", audience: "mcp", principal: { kind: "mcp", client_id: "outside" } },
+    { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "agent", principal: { kind: "plugin", plugin_uuid: pages } },
+  ] as Pick<ActionCallContext, "actor_id" | "audience" | "principal">[]) {
+    const context: ActionCallContext = { ...caller, project_id: all.project.reference.project_id, permissions: [] };
+    assert.deepEqual((await client.discover(context)).map(view => view.capability_id).filter(id => ids.includes(id)), [], caller.audience);
+    await assert.rejects(client.invoke(context, { capability_id: tools.state.capability_id, provider_id: ARRANGEMENT_PROVIDER_ID }, {}));
+  }
+});
+
+test("118-2 a proposal opens nothing until the person adopts it, names what is missing, and adopts as any scene does", async t => {
+  const all = await served(t), round = await roundOf(all, all.work), missing = "9b0f3c1e-52a4-4d0b-8c55-0c6a1f7e2d11";
+  const before = await all.open(), state = await call(round, tools.state, {});
+  assert.deepEqual([state.target, state.space?.title, state.proposal], ["project", "采用", null]);
+  assert.deepEqual(state.space?.plugins.map(one => one.plugin_uuid).sort(), [...before].filter(id => state.available_plugins.some(one => one.plugin_uuid === id)).sort());
+  assert.ok(state.available_plugins.some(one => one.plugin_uuid === todo && one.name.length > 0));
+
+  const proposed = await call(round, tools.propose, { understanding: "像是一次放映的筹备", title: "河岸放映会", plugins: [pages, missing, todo],
+    roles: [{ title: "编辑", instructions: "先列提纲，再写。" }], first_task: "写好周六的入场指引", gaps: ["收报名"] });
+  assert.deepEqual([proposed.unknown_plugins, proposed.proposal.gaps], [[missing], ["收报名"]]);
+  assert.deepEqual(await all.open(), before, "saving a proposal opens nothing");
+  assert.deepEqual((await call(round, tools.state, {})).proposal, proposed.proposal);
+
+  const parts = [pages, todo, "role-1"];
+  const preview = await all.user.invoke(scenes.preview, { source: proposed.proposal.source, target: { kind: "current_project" }, part_ids: parts });
+  const applied = await all.user.invoke(scenes.apply, { preview_id: preview.preview_id, part_ids: parts, request_id: "go" });
+  assert.equal(states(applied.steps)["role-1"], "created");
+  assert.ok([pages, todo].every(id => ["reused", "modified"].includes(states(applied.steps)[id]!)));
+
+  await assert.rejects(call(round, tools.propose, { understanding: "x", title: "x", plugins: [missing], first_task: "x" }), code("actions.input_invalid"));
+});
+
+test("118-2 a corrected proposal replaces the last one, and the person or the round can take it back once", async t => {
+  const all = await served(t), round = await roundOf(all, all.work);
+  const first = await call(round, tools.propose, { understanding: "放映", title: "放映会", plugins: [pages], first_task: "写指引" });
+  const second = await call(round, tools.propose, { understanding: "放映", title: "河岸放映会", plugins: [pages, todo], first_task: "写指引" });
+  assert.ok(first.proposal.source.kind === "draft" && second.proposal.source.kind === "draft");
+  assert.equal(second.proposal.source.draft_id, first.proposal.source.draft_id, "one draft, changed in place");
+  const back = await all.user.invoke(tools.undo, { change_id: second.change_id });
+  assert.equal(back.proposal?.title, "放映会");
+  assert.ok(back.proposal?.source.kind === "draft");
+  const { draft } = await all.user.invoke(scenes.draftRead, { draft_id: back.proposal.source.draft_id });
+  assert.deepEqual([draft.source, draft.blueprint.parts.map(part => part.part_id)], [back.proposal.source, [pages]]);
+  await assert.rejects(all.user.invoke(tools.undo, { change_id: second.change_id }), code("arrangement.change_gone"));
+  await assert.rejects(all.user.invoke(tools.undo, { change_id: first.change_id }), code("arrangement.change_gone"));
+});
+
+test("118-2 once the round is adopted or gone its conversation has no tools to change it", async t => {
+  const all = await served(t), round = await roundOf(all, all.work);
+  withContextJourneys(all.home, store => { const journey = store.get(all.id); journey.phase = "complete"; store.save(journey); });
+  await assert.rejects(call(round, tools.state, {}), code("arrangement.closed"));
+  await assert.rejects(call(round, tools.propose, { understanding: "x", title: "x", plugins: [pages], first_task: "x" }), code("arrangement.closed"));
+  await assert.rejects(call(round, tools.material, { label: "S1" }), code("arrangement.closed"));
+});
+
+test("118-2 the ready-made scenes are listed in words, and a new project has nothing in it yet", async t => {
+  const all = await hostWithProject(t), { work } = arrange(all, "new_project"), round = await roundOf(all, work);
+  assert.equal((await call(round, tools.state, {})).space, null);
+  const listed = (await call(round, tools.scenes, {})).scenes;
+  assert.ok(listed.length > 0 && listed.every(one => one.title && !one.title.startsWith("usual-three.")));
+  const proposed = await call(round, tools.propose, { understanding: "放映", title: "放映会", plugins: [todo], first_task: "列待办" });
+  // The draft belongs to no project: the page that makes one previews it from outside every project.
+  const caller = await all.host.localPersonContext(), home = bindActionClient(all.host.homeActionClient(), () => caller);
+  const preview = await home.invoke(scenes.preview, { source: proposed.proposal.source, target: { kind: "new_project", display_name: "放映会" }, part_ids: [todo] });
+  assert.deepEqual(preview.parts.map(part => part.decision), ["create"]);
+});
+
+test("118-2 a round reads only the materials the person chose, whole or from an offset", async t => {
+  const all = await served(t), round = await roundOf(all, all.work), long = "放映名单".repeat(9_000);
+  await selectMaterials(all.home, all.id, [{ label: "S1", title: "名单", text: long }, { label: "S2", title: "没勾的", text: "不给看", selected: false }]);
+  const state = await call(round, tools.state, {});
+  assert.deepEqual(state.materials, [{ label: "S1", title: "名单", chars: long.length }]);
+  assert.equal((await call(round, tools.material, { label: "S1" })).text, long);
+  const part = await call(round, tools.material, { label: "S1", offset: 4, length: 8 });
+  assert.deepEqual([part.text, part.next], ["放映名单放映名单", 12]);
+  await assert.rejects(call(round, tools.material, { label: "S2" }), code("arrangement.material_missing"));
+  await assert.rejects(call(round, tools.material, { label: "S1", offset: long.length + 1 }), code("actions.input_invalid"));
+});

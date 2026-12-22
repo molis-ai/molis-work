@@ -7,7 +7,7 @@ import type { SettingsAccess } from "./settings-owner.js";
 import { AdoptionStore, type SceneSnapshot } from "./store.js";
 
 export { BLUEPRINTS_BASELINE, BLUEPRINTS_HOME_TABLES, BLUEPRINTS_STORE, blueprintConfigReplica, type DiscoveredSetting, type SettingBinding } from "./store.js";
-export { arrangementProvider, type ArrangementHostPorts, type ArrangementRecord } from "./arrangement.js";
+export { arrangementProvider, type ArrangementHostPorts, type ArrangementRecord, type ReplacedProposal } from "./arrangement.js";
 export type { AdoptionAccess, AdoptionProgress, ContentBinding, ContentOwner, SceneSnapshot, SettingsAccess };
 
 export type BlueprintDraftScope = Pick<ActionCallContext, "actor_id" | "project_id">;

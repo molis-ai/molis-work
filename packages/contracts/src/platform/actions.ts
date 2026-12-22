@@ -496,8 +496,9 @@ export interface ActionMetadata {
   /** This command puts material into an existing Item of the provider's own kind, at a position in it (context-program §3.4). */
   readonly attach?: ActionAttach;
   /**
-   * This action belongs to one kind of the Assistant's conversations (118-2): it is seen and called only by a round of that kind, which the
-   * Host writes on the call (`ActionCallContext.agent_session`). Only the platform's own actions declare it.
+   * This action belongs to one kind of the Assistant's conversations (118-2): among agents it is seen and called only by a round of that
+   * kind, which the Host writes on the call (`ActionCallContext.agent_session`), and such a round sees no other action. Only the
+   * platform's own actions declare it.
    */
   readonly agent_session?: AgentSessionKind;
   /** A trigger action needs an enabled compatible binding in this consumer scene. */
@@ -621,6 +622,11 @@ export const isIrreversible = (effect: EffectClass): boolean => effect === "exte
 export function actionReachesAudience(action: Pick<ActionMetadata, "effect" | "plugin" | "audiences">, audience: ActionAudience): boolean {
   if (action.audiences.includes(audience)) return audience !== "plugin" || !isIrreversible(action.effect);
   return audience === "plugin" && action.audiences.includes("agent") && action.plugin !== false && !isIrreversible(action.effect);
+}
+
+/** Whether an Agent's call is in the kind of conversation the action belongs to (`agent_session`). Other callers are not in one. */
+export function actionReachesSession(action: Pick<ActionMetadata, "agent_session">, caller: Pick<ActionCallContext, "audience" | "agent_session">): boolean {
+  return caller.audience !== "agent" || action.agent_session === caller.agent_session;
 }
 
 export interface ActionView extends ActionReference {

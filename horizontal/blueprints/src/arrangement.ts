@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Blueprint, BlueprintPart } from "@molis-ai/molis-work-contracts/platform/blueprints";
@@ -16,7 +17,11 @@ export interface ArrangementRecord {
   readonly project_id: string | null;
   readonly materials: readonly ArrangementMaterial[];
   readonly proposal: ArrangementProposal | null;
+  readonly replaced?: ReplacedProposal;
 }
+
+/** What the latest proposal replaced, kept until the next one: the scene and the words, or nothing for the first. */
+export interface ReplacedProposal { readonly change_id: string; readonly proposal: ArrangementProposal | null; readonly blueprint: Blueprint | null }
 
 export interface ArrangementHostPorts {
   readonly home: string;
@@ -28,7 +33,9 @@ export interface ArrangementHostPorts {
   readonly space: (caller: ActionExecutionContext, record: ArrangementRecord) => Promise<ArrangementState["space"]>;
   readonly packs: (caller: ActionExecutionContext) => readonly SceneSnapshot[];
   readonly material: (record: ArrangementRecord, label: string) => Promise<string | null>;
-  readonly keepProposal: (record: ArrangementRecord, proposal: ArrangementProposal) => void;
+  readonly keepProposal: (record: ArrangementRecord, proposal: ArrangementProposal | null, replaced?: ReplacedProposal) => void;
+  /** The open arrangement whose latest proposal is this change; null when it was replaced, taken back or adopted. */
+  readonly changed: (change_id: string) => ArrangementRecord | null;
 }
 
 const said = (literal: string) => ({ literal });
@@ -97,14 +104,26 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
       const blueprint = sceneOf(input, plugins);
       await caller.beforeEffect(); assertCurrent(caller);
       const record = host.current(caller), previous = record.proposal?.source;
-      const { draft } = store.saveDraft({ actor_id: caller.actor_id, project_id: record.project_id },
+      const { draft, previous: before } = store.saveDraft({ actor_id: caller.actor_id, project_id: record.project_id },
         { blueprint, ...(previous?.kind === "draft" ? { draft_id: previous.draft_id } : {}) }, caller.locale ?? host.locale());
       const proposal: ArrangementProposal = { source: draft.source, understanding: input.understanding, title: input.title, first_task: input.first_task,
         unknown_plugins: input.plugins.filter(id => !plugins.has(id)), gaps: input.gaps ?? [] };
+      const change_id = randomUUID();
+      host.keepProposal(record, proposal, { change_id, proposal: record.proposal, blueprint: before?.blueprint ?? null });
+      return { change_id, unknown_plugins: proposal.unknown_plugins, proposal };
+    }),
+    bindActionHandler(a.undo, async (input, caller) => {
+      const gone = () => arrangementErrors.change_gone("The proposal was replaced or adopted", { key: "common.error.conflict" });
+      await caller.beforeEffect(); assertCurrent(caller);
+      const record = host.changed(input.change_id), replaced = record?.replaced, now = record?.proposal?.source;
+      if (!record || !replaced) throw gone();
+      if (!replaced.proposal || !replaced.blueprint || now?.kind !== "draft") { host.keepProposal(record, null); return { proposal: null }; }
+      const { draft } = store.saveDraft({ actor_id: caller.actor_id, project_id: record.project_id }, { blueprint: replaced.blueprint, draft_id: now.draft_id }, caller.locale ?? host.locale());
+      const proposal = { ...replaced.proposal, source: draft.source };
       host.keepProposal(record, proposal);
-      return { unknown_plugins: proposal.unknown_plugins, proposal };
+      return { proposal };
     }),
   ];
   return { provider: { provider_id: ARRANGEMENT_PROVIDER_ID, kind: "system", title: "Arranging a space", title_text: { owner: "workbench", key: "workbench.provider.arrangement" } },
-    definitions: [a.state, a.scenes, a.material, a.propose], handlers };
+    definitions: [a.state, a.scenes, a.material, a.propose, a.undo], handlers };
 }

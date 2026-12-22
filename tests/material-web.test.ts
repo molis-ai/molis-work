@@ -1,3 +1,4 @@
+import './fixtures/host-provisions.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createServer, type ServerResponse } from 'node:http';
@@ -8,7 +9,7 @@ import { join } from 'node:path';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { shelfActions, SHELF_ACTION_PERMISSIONS } from '@molis-ai/molis-work-module-shelf/surface';
-import { readMaterialLocalPage } from '@molis-ai/molis-work-app-local-host';
+import { readMaterialLocalPage } from '@molis-ai/molis-work-service-materials';
 import { shelfStoreProvider, openTestShelfStore, testShelfRoot } from './shelf-direct-actions.js';
 
 /** The Host's C-04-safe loopback page reader behind Shelf in local fixture tests. */

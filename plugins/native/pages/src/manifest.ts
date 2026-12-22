@@ -39,8 +39,12 @@ export const ACTION_TEXT = {
   "pages.folders.get": ["pages.cap.folders-get.title", "pages.cap.folders-get.description"],
   "pages.generations.subject": ["pages.cap.generations-subject.title", "pages.cap.generations-subject.description"],
   "pages.versions.list": ["pages.cap.versions-list.title", "pages.cap.versions-list.description"],
+  "pages.versions.get": ["pages.cap.versions-get.title", "pages.cap.versions-get.description"],
+  "pages.versions.docx": ["pages.cap.versions-docx.title", "pages.cap.versions-docx.description"],
   "pages.list": ["pages.cap.list.title", "pages.cap.list.description"],
   "pages.templates": ["pages.cap.templates.title", "pages.cap.templates.description"],
+  "pages.templates.save": ["pages.cap.templates-save.title", "pages.cap.templates-save.description"],
+  "pages.templates.default": ["pages.cap.templates-default.title", "pages.cap.templates-default.description"],
   "pages.get": ["pages.cap.get.title", "pages.cap.get.description"],
   "pages.create": ["pages.cap.create.title", "pages.cap.create.description"],
   "pages.discard": ["pages.cap.discard.title", "pages.cap.discard.description"],
@@ -63,6 +67,7 @@ export const ACTION_TEXT = {
   "pages.onboarding.documents": ["pages.cap.onboarding-documents.title", "pages.cap.onboarding-documents.description"],
   "pages.content.list": ["pages.cap.content-list.title", "pages.cap.content-list.description"],
   "pages.content.read": ["pages.cap.content-read.title", "pages.cap.content-read.description"],
+  "pages.content.pictures": ["pages.cap.content-pictures.title", "pages.cap.content-pictures.description"],
   "pages.content.receive": ["pages.cap.content-receive.title", "pages.cap.content-receive.description"],
   "pages.content.create": ["pages.cap.content-create.title", "pages.cap.content-create.description"],
 } as const;
@@ -123,6 +128,9 @@ export const pagesSkills: readonly PluginMethodDefinition[] = [
 
 export { PAGES_PLUGIN_ID };
 
+/** The template the person's new documents start from, by its `template_key`; it follows the person to every space and device. */
+export const PAGES_DEFAULT_TEMPLATE = "default_template";
+
 const PAGES_BODY_BYTES = 1_000_000;
 /** L5-16. The larger document envelope covers UTF-8, block identities and edited_blocks, or base64 files for import. */
 const PAGES_DOCUMENT_BYTES = 15_000_000;
@@ -134,7 +142,7 @@ export const pagesManifest: PluginManifest = {
   realtime: { rooms: true },
   presentation: pagesPresentation,
   name: "Pages", name_text: { key: "pages.directory.name" },
-  summary: "Write documents and export them to Markdown or PDF.", summary_text: { key: "pages.directory.summary" },
+  summary: "Write documents and export them to Word, Markdown or PDF.", summary_text: { key: "pages.directory.summary" },
   market: { category: "write" },
   // Offered to other Agents for business work; bodies in ./skills.ts.
   methods: pagesSkills.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools], body: skillBodyPath(declared.skill_id) })),
@@ -142,6 +150,7 @@ export const pagesManifest: PluginManifest = {
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   // Declaration order is match order: the fixed paths come before the ones that take a document id.
   databases: { partition: PAGES_DATABASE },
+  person_settings: { keys: [{ key: PAGES_DEFAULT_TEMPLATE, kind: "preference", portable: true }] },
   routes: [
     { route_id: "pages.comments.list", method: "GET", path: "/pages/:id/comments" },
     { route_id: "pages.comments.append", method: "POST", path: "/pages/:id/comments", max_body_bytes: PAGES_BODY_BYTES },
@@ -149,6 +158,7 @@ export const pagesManifest: PluginManifest = {
     { route_id: "pages.folders.list", method: "GET", path: "/pages/folders" },
     { route_id: "pages.folders.get", method: "GET", path: "/pages/folders/:id" },
     { route_id: "pages.templates", method: "GET", path: "/pages/templates" },
+    { route_id: "pages.templates.default", method: "POST", path: "/pages/templates/default", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.create", method: "POST", path: "/pages", max_body_bytes: PAGES_DOCUMENT_BYTES },
     { route_id: "pages.import.preview", method: "POST", path: "/pages/import/preview", max_body_bytes: PAGES_DOCUMENT_BYTES },
     { route_id: "pages.import", method: "POST", path: "/pages/import", max_body_bytes: PAGES_DOCUMENT_BYTES },
@@ -158,7 +168,10 @@ export const pagesManifest: PluginManifest = {
     { route_id: "pages.ai", method: "POST", path: "/pages/:id/ai", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.promote", method: "POST", path: "/pages/:id/promote", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.extract", method: "POST", path: "/pages/:id/extract", max_body_bytes: PAGES_BODY_BYTES },
+    { route_id: "pages.templates.save", method: "POST", path: "/pages/:id/template", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.versions.diff", method: "GET", path: "/pages/:id/versions/diff" },
+    { route_id: "pages.versions.get", method: "GET", path: "/pages/:id/versions/content" },
+    { route_id: "pages.versions.docx", method: "GET", path: "/pages/:id/versions/docx" },
     { route_id: "pages.versions.list", method: "GET", path: "/pages/:id/versions" },
     { route_id: "pages.get", method: "GET", path: "/pages/:id" },
     { route_id: "pages.update", method: "POST", path: "/pages/:id", max_body_bytes: PAGES_DOCUMENT_BYTES },

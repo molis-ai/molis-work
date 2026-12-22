@@ -7,7 +7,7 @@ import type { LocalHostProjectReference, HostPluginCaller } from "@molis-ai/moli
 import { actionKey, assistantRoundActions } from "./assistant-round-actions.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_TABLES, readStoredWork } from "./assistant-store.js";
-import { openHomeSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS, rollbackPreservingError, homeSqlitePath, openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
+import { openHomeSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS, homeSqlitePath, openHomeBlockDatabase, registerHomeTables, homeTransaction } from "@molis-ai/molis-work-storage";
 import { workPartition } from "./assistant-service-shared.js";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PrologueNodeAdapterOptions, TaskPromptDelivery } from "@molis-ai/molis-work-service-agent-host";
@@ -21,7 +21,7 @@ import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-
 import { ProjectDeletedDeferred } from "../project-deleted-hooks.js";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { forgetOwnedAttachments } from "../material-attachments.js";
+import { forgetOwnedAttachments } from "@molis-ai/molis-work-service-materials";
 import { ASSISTANT_ATTACHMENT_OWNER } from "./assistant-attachments.js";
 import { assistantReceiptPrefix } from "./assistant-setting-records.js";
 import { AssistantRelations, identity } from "./assistant-relations.js";
@@ -179,8 +179,7 @@ export async function purgeAssistantProject(home: string, projectId: string, liv
     }
     const named = namedAttachments(works.flatMap(work => [JSON.stringify(work), ...bodiesOf(db, "SELECT body FROM assistant_rounds WHERE work_id = ?", work.work_id)]));
     const relations = new AssistantRelations(db);
-    db.exec("BEGIN IMMEDIATE");
-    try {
+    homeTransaction(db, () => {
       const prefix = assistantReceiptPrefix(projectId);
       db.prepare("DELETE FROM assistant_settings WHERE substr(key,1,length(?))=?").run(prefix, prefix);
       for (const work of works) {
@@ -189,8 +188,7 @@ export async function purgeAssistantProject(home: string, projectId: string, liv
         db.prepare("DELETE FROM assistant_settings WHERE actor_id=? AND key=?").run(work.actor_id, workConnectionsKey(work.work_id));
         for (const table of WORK_TABLES) db.prepare(`DELETE FROM ${table} WHERE work_id = ?`).run(work.work_id);
       }
-      db.exec("COMMIT");
-    } catch (error) { rollbackPreservingError(error, () => db.exec("ROLLBACK")); throw error; }
+    }, "Assistant works");
     if (named.size) {
       const kept = namedAttachments([...bodiesOf(db, "SELECT body FROM assistant_works"), ...bodiesOf(db, "SELECT body FROM assistant_rounds")]);
       await forgetOwnedAttachments(home, ASSISTANT_ATTACHMENT_OWNER, [...named].filter(([id]) => !kept.has(id)).map(([, ref]) => ref));

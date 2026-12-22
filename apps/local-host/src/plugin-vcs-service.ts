@@ -2,7 +2,6 @@ import { realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   PLUGIN_VCS_PERMISSION, type PluginVcsClient, type PluginVcsDirectory, type PluginVcsFile, type PluginVcsProgram,
@@ -11,7 +10,6 @@ import {
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginCatalogFor } from "./home-side.js";
 import { liveObservation } from "./observation-live.js";
-import { activePermissionService } from "./permission-host.js";
 import { whileStoredServiceAllowed, type StoredServiceAllowsOf } from "./plugin-callers.js";
 import { validRepoPath, validScratchName, vcsErrors } from "./plugin-vcs-arguments.js";
 import {
@@ -25,6 +23,7 @@ import {
   type VcsReviewBinding, type VcsRunFact, type VcsRuntimeCore, type VcsSourceRunCaller, type VcsSourceRunPort,
   type VcsWriteClientInput,
 } from "./plugin-vcs-process.js";
+import { refusedPluginWorkspacePath, workspacePathRefusal } from "./workspace-path-permission.js";
 
 /**
  * `services.vcs` (batch 109-2, `specs/unified-partition-plugins/git-plugin-contract-design.md` §2(a), S-git-plugin-command-scope): the only
@@ -270,7 +269,7 @@ export function pluginVcsInstall(activation: PluginStartContext): VcsInstall | u
 }
 
 /** The project's directories through the directory library this Home's catalog keeps. */
-export function catalogVcsDirectories(home: string, pluginUuid?: string): VcsDirectoryPort {
+export function catalogVcsDirectories(home: string, pluginUuid: string): VcsDirectoryPort {
   return {
     async workspace(projectId, workspaceId, mode) {
       const catalog = pluginCatalogFor(home);
@@ -278,23 +277,12 @@ export function catalogVcsDirectories(home: string, pluginUuid?: string): VcsDir
       return catalog({ homeDirectory: home }, projects => {
         const folder = projects.projectDirectories(projectId).directories.find(item => item.workspace_id === workspaceId);
         if (!folder || !folder.realpath_verified || folder.state !== "ok") throw vcsErrors.directory_denied("Workspace is missing or unverified", { key: "workbench.plugin-reviews.error.folder-missing" });
-        const permissions = activePermissionService(home);
-        if (permissions && pluginUuid) {
-          const explicitMode = permissions.directoryAccess(projectId, workspaceId);
-          const checkCap = mode === "write" && explicitMode !== undefined ? capability.dirWrite(workspaceId) : capability.dirRead(workspaceId);
-          const decision = permissions.check({
-            scope: { kind: "partition", partitionId: projectId },
-            subject: { kind: "plugin", pluginUuid },
-            caller: { principal: { kind: "plugin", plugin_uuid: pluginUuid }, project_id: projectId },
-            capability: checkCap,
-            effect: mode === "write" && explicitMode !== undefined ? "local_write" : "read",
-            resourcePath: folder.canonical_path,
-          });
-          if (decision.verdict === "deny" && decision.floorId === "C-03") throw vcsErrors.directory_denied("Workspace failed the C-03 path check", { key: "workbench.agent-host.error.folder-unauthorized" });
-        }
         const writable = folder.access === "read_write";
         // Writing only in a read-write folder (S-directory-read-only): a read-only one is refused with the library's own code.
         if (mode === "write" && !writable) projects.prepareWorkspaceDirectory(projectId, workspaceId, "write");
+        // Git tells a refused folder from a run whose outcome is unknown by the `vcs.` code, so the refusal keeps it.
+        const refused = refusedPluginWorkspacePath(home, { pluginUuid, projectId, workspaceId, resourcePath: folder.canonical_path, writing: mode === "write" });
+        if (refused) throw vcsErrors.directory_denied("Plugin cannot open this workspace", { key: "workbench.agent-host.error.folder-unauthorized" }, workspacePathRefusal(refused));
         return { path: folder.canonical_path, writable };
       });
     },
@@ -333,7 +321,6 @@ export function pluginVcsFor(options: {
   const sourceRuns = options.sourceRuns;
   const install = createVcsInstall({
     plugin_id: manifest.plugin_uuid, install_id: context.install_id, project_id: options.project_id, programs: manifest.vcs.programs, assertInstall,
-    home: options.home,
     watchInstall: onRevoked => whileStoredServiceAllowed(options.storedAllows, manifest.plugin_uuid, options.project_id, PLUGIN_VCS_PERMISSION, "exec", onRevoked),
     directories: catalogVcsDirectories(options.home, manifest.plugin_uuid), ...(sourceRuns ? { sourceRuns } : {}), ...(options.process ? { process: options.process } : {}),
     observe: origin => liveObservation(options.home)?.sink("vcs").bind(origin),

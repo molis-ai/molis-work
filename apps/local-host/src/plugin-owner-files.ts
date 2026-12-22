@@ -1,8 +1,10 @@
 import { constants as bufferConstants } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, renameSync, rmdirSync, type Stats, unlinkSync, writeFileSync } from "node:fs";
+import { open as openAsync } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { type PluginDefinition, pluginErrors, type PluginOwnerFilesClient, type PluginOwnerFilesDeclaration, type PluginOwnerFilesWriter, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginOrPlatformId, isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
@@ -11,7 +13,7 @@ import { isOwnerFilesSegment, OWNER_FILES_DIRECTORY, preparedOwnerFilesBase, rem
 import type { PluginPlatformHome } from "./home-side.js";
 
 export const ownerFileErrors = defineErrorCodes("host", {
-  owner_file_invalid: "invalid", owner_file_unsafe: "forbidden", owner_file_exists: "conflict",
+  owner_file_invalid: "invalid", owner_file_unsafe: "forbidden", owner_file_exists: "conflict", owner_file_changed: "conflict",
 });
 export const ownerFileHasCode = (error: unknown, code: string) => error instanceof Error && "code" in error && error.code === code;
 export const unsafeOwnerFile = () => ownerFileErrors.owner_file_unsafe("Unsafe owner file path or node type", { key: "workbench.plugin-owner-files.error.unsafe" });
@@ -135,7 +137,44 @@ function readOwnerFile(file: string): Uint8Array {
   });
 }
 
-/** No retained descriptors, root creation, authority or secondary lifetime lives in this synchronous IO port. */
+const OWNER_FILE_PART_BYTES = 256 * 1024;
+const sameContent = (left: Stats, right: Stats) =>
+  left.dev === right.dev && left.ino === right.ino && left.size === right.size && left.mtimeMs === right.mtimeMs;
+
+/**
+ * The content one file had when it was inspected, read in parts. Every stream walks the path again (`inspect`), opens what is there without
+ * following a link, and refuses it unless it is that same content before the first part and after the last. Only a running stream holds a descriptor.
+ */
+export function ownerFileBlob(opened: Stats, inspect: () => { readonly path: string; readonly stat: Stats | null }): BlobSource {
+  const changed = () => ownerFileErrors.owner_file_changed("Owner file changed after it was opened", { key: "common.error.conflict" });
+  const unchanged = (stat: Stats | null) => {
+    if (!stat) throw changed();
+    assertOwnerFileNode(stat);
+    if (!sameContent(opened, stat)) throw changed();
+  };
+  return Object.freeze<BlobSource>({
+    info: Object.freeze({ size: opened.size }),
+    async *stream() {
+      const target = inspect();
+      unchanged(target.stat);
+      const file = await openAsync(target.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((error: unknown) => {
+        if (ownerFileHasCode(error, "ENOENT")) throw changed();
+        throw ownerFileHasCode(error, "ELOOP") ? unsafeOwnerFile() : error;
+      });
+      try {
+        unchanged(await file.stat());
+        for (;;) {
+          const { bytesRead, buffer } = await file.read(Buffer.allocUnsafe(OWNER_FILE_PART_BYTES), 0, OWNER_FILE_PART_BYTES, null);
+          if (!bytesRead) break;
+          yield buffer.subarray(0, bytesRead);
+        }
+        unchanged(await file.stat());
+      } finally { await file.close(); }
+    },
+  });
+}
+
+/** No retained descriptors, root creation, authority or secondary lifetime lives in this IO port; all of it but an opened file's stream is synchronous. */
 export function openPluginOwnerFiles(base: string, declaration: PluginOwnerFilesDeclaration): PluginOwnerFilesWriter {
   const paths = ownerFilePaths(base, declaration);
   const create = (file: string, bytes: Uint8Array) => {
@@ -149,6 +188,10 @@ export function openPluginOwnerFiles(base: string, declaration: PluginOwnerFiles
     read(relative) {
       const target = paths.inspect(relative, "file");
       return target.stat ? readOwnerFile(target.path) : null;
+    },
+    open(relative) {
+      const { stat } = paths.inspect(relative, "file");
+      return stat && ownerFileBlob(stat, () => paths.inspect(relative, "file"));
     },
     list(relative) {
       const target = paths.inspect(relative, "directory");

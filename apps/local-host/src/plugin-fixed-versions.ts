@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AssetRef, type AssetUuid, type BlobHandle, isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDatabase, PluginDatabaseDeclaration, PluginInstanceRecord, PluginManifest, PluginSqlRow, PluginSqlValue, PluginStartContext, PluginSyncBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -7,12 +7,13 @@ import type { PluginFixedVersion, PluginFixedVersionsClient, PluginFixVersionInp
 import type { PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { assertOwnerVersionListable, canonicalArtifactJson, normalizeArtifactPayload } from "@molis-ai/molis-work-module-artifacts";
 import { blobReference } from "@molis-ai/molis-work-module-sync-replication";
+import { publishingReferences } from "@molis-ai/molis-work-service-placement";
 import { ensureStorageSpace, FIXED_VERSIONS_TABLE, fixedVersionRows, type FixedVersionsDatabase, openAssetBlobStore, type PluginSqlExecution, readDatabaseSpace } from "@molis-ai/molis-work-storage";
 import { createSqliteReplica, hasUnsentReplicaChange, queueReplicaChange, type ReplicaDatabase, retainLocalReplicaSnapshot, syncError } from "@molis-ai/molis-work-sync-journal";
 import { openAssetBlob } from "./version-bodies.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { portableContent, relatedLineages, validCorrespondence } from "./publishing-record.js";
-import { keptVersionHeld } from "./publishing-record.js";
+import { keptVersionHeld, withPartitionLibrary } from "./publishing-record.js";
 import type { PartitionPluginScope } from "./partition-plugin-scope.js";
 import { assertPersonalSpaceAuthority } from "./personal-space.js";
 import { gateFor } from "./plugin-attention-service.js";
@@ -155,6 +156,15 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
       return found;
     },
     open,
+    published(objectKind) {
+      readScope();
+      if (partition === PERSONAL_SPACE_PROJECT_ID) return [];
+      // This project's own record of what it was given (C-11): the personal space is not asked, and another plugin's rows are not told.
+      return withPartitionLibrary(ports.homeDirectory, partition, false, db => publishingReferences(db, partition).list())
+        .filter(reference => reference.version.owner === owner && reference.kind === objectKind && reference.state !== "withdrawn")
+        .map(({ reference_id, version, published_at }) => ({ reference_id, version_uuid: version.asset_uuid, title: version.snapshot.title,
+          ordinal: version.snapshot.ordinal ?? null, published_at }));
+    },
     matchesJson(versionUuid, artifactTypeId, current) {
       readScope();
       const version = reader.get(versionUuid);

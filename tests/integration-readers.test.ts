@@ -10,8 +10,9 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ArtifactsModule, createArtifactsSchema, type ArtifactsSqliteDatabase } from "@molis-ai/molis-work-module-artifacts";
 import { importLocalArtifactDocument } from "../apps/local-host/dist/artifact-document-import.js";
 import { readOnboardingMail } from "../apps/local-host/dist/context-onboarding-sources.js";
-import { readMaterialSource } from "../apps/local-host/dist/material-source-providers.js";
-import { fetchMaterialPublicBytes } from "../apps/local-host/dist/material-source-reader.js";
+import { homeSiteReaders } from "../apps/local-host/dist/material-site-readers.js";
+import { readMaterialSource } from "@molis-ai/molis-work-service-materials";
+import { fetchMaterialPublicBytes } from "@molis-ai/molis-work-service-materials/testing";
 import { payloadOf } from "./fixtures/code-package.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
@@ -109,7 +110,7 @@ test("installed readers use the selected account and public fetch, and cannot ov
   });
   const url = "https://one.essay.example/index", more = "https://one.essay.example/more";
   const read = (source: string, link: string) => readMaterialSource(source, {
-    home, allowed_hosts: ["one.essay.example"], pastedLink: source,
+    siteReader: homeSiteReaders(home), allowed_hosts: ["one.essay.example"], pastedLink: source,
     async fetch(target, request) {
       if (target !== source) {
         assert.equal(request?.pastedLink, undefined);
@@ -181,7 +182,7 @@ test("shipped site workers follow public subtitles and note images through the s
   const { home } = await openTestHome(t);
   const video = "https://www.bilibili.com/video/BVexample", note = "https://www.xiaohongshu.com/explore/abc";
   const subtitles = "https://cdn.example/subtitles";
-  const read = (url: string, image: string) => readMaterialSource(url, { home, allowed_hosts: [new URL(url).hostname, "api.bilibili.com", "cdn.example"],
+  const read = (url: string, image: string) => readMaterialSource(url, { siteReader: homeSiteReaders(home), allowed_hosts: [new URL(url).hostname, "api.bilibili.com", "cdn.example"],
     async fetch(target, request) {
       const page = (text: string, type = "text/html") => ({ data: Buffer.from(text), type, status: 200, final_url: target });
       if (target === video) return page('<script>__INITIAL_STATE__={"videoData":{"bvid":"BVexample","cid":123}}</script>');
@@ -207,7 +208,7 @@ test("shipped site workers follow public subtitles and note images through the s
   const readEn = (url: string, image: string, extractFailure?: ActionError) => {
     const fileNames: string[] = [];
     return runWithLocale("en", () => readMaterialSource(url, {
-      home, allowed_hosts: [new URL(url).hostname, "api.bilibili.com", "cdn.example"],
+      siteReader: homeSiteReaders(home), allowed_hosts: [new URL(url).hostname, "api.bilibili.com", "cdn.example"],
       async fetch(target, request) {
         const page = (text: string, type = "text/html") => ({ data: Buffer.from(text), type, status: 200, final_url: target });
         if (target === video) return page('<script>__INITIAL_STATE__={"videoData":{"bvid":"BVexample","cid":123}}</script>');

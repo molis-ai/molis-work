@@ -69,6 +69,7 @@ export { mergeLines, mergeLine, liveMarks, type LineMergeInput, type LineMergeRe
 export { actionCardView, actionCardStatus, actionCardRunInFlight, trackActionCardRun, cardSubject, draftActionCard, runActionCard, dismissActionCard, sweepActionCard, type ActionCard, type ActionCardStatus, type ActionCardPorts, type ActionCardRefusal, type CardStore, type CardAuthority } from "./action-cards.js";
 export { cardInputValues, instantIn, isTimeZone, wallClockIn, OFFSET_TIMESTAMP_FORMAT, zonedTimestamp, zonedParts } from "./card-values.js";
 /** The rules of a question set and its answer, for a plugin that asks without an Agent run; the same verdicts as the Agent runtime's. */
+export { decimalSum, isDecimal } from "./decimal.js";
 export { questionProblems, questionSetFlaw } from "./question-rules.js";
 export { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
 export { definePublishedKind, publishedCopyId } from "./published-kind.js";
@@ -311,9 +312,10 @@ export type { PlacementExportInput, PlacementExport, PlacementPutInput, Placemen
 
 /** Say what an action really does where its id would be misread (a `delete_preview` deletes nothing); `plugin: false` keeps it from generated plugins. */
 
-export { decodeMaterialUpload } from "./content-package.js";
+export { blobFromBytes, decodeMaterialUpload } from "./content-package.js";
 export type { PluginMaterialsClient, PluginMaterialRequest, PluginMaterialSourceRequest, PluginLocalPageRequest, PluginOriginalRequest, PluginOriginalContent, PluginOriginalRangeRequest, PluginOriginalRangeContent, MaterialSourceContent } from "@molis-ai/molis-work-contracts/platform/plugin";
-export type { MaterialSource, MaterialUpload, MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
+export type { MaterialBytes, MaterialSource, MaterialUpload, MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
+export type { BlobHandle, BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 export { type SyncMutation, type SyncEvent, type SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 export { type ProjectCopyAsset, type ProjectCopyReference, type ProjectCopyIdentity, type ProjectCopyOwner } from "@molis-ai/molis-work-contracts/services/placement";
 

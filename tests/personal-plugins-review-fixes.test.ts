@@ -1,4 +1,4 @@
-import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller, installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -43,9 +43,6 @@ import {
 import { pptManifest } from "@molis-ai/molis-work-plugin-ppt";
 import { ensureStorageSpace, homeSqlitePath, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { homeStores, hostCompleteText } from "@molis-ai/molis-work-app-local-host";
-import { MolisWorkUninstallService } from "../apps/local-host/dist/installer/uninstall.js";
-import { RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
-import { MolisWorkWebServiceManager } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
 import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
@@ -148,17 +145,17 @@ test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正�
     await mkdir(dirname(installedLibrary), { recursive: true });
     await writeFile(installedLibrary, "an installed plugin's rows\n");
     written.push(installedLibrary);
-    const service = new MolisWorkUninstallService({
+    const service = hostInstaller.uninstall({
       homeDirectory: home,
       projects: {
         inspect: async () => ({ projects: [], conflict: null }),
       },
-      runtimeIntegrationService: new RuntimeIntegrationService({
+      runtimeIntegrationService: hostInstaller.runtimeIntegrations({
         homeDirectory: home,
         userHomeDirectory: userHome,
         runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null },
       }),
-      webServiceManager: new MolisWorkWebServiceManager({
+      webServiceManager: hostInstaller.webService({
         homeDirectory: home,
         userHomeDirectory: userHome,
         platform: "linux",

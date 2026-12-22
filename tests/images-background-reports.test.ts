@@ -75,7 +75,7 @@ function localGenerations(t: TestContext) {
   const service = new ImagesService({
     projectId: "p", installationGeneration: "images-test-generation", database,
     connections: {} as never, imageGeneration: {} as never, background: {} as never,
-    files: { rootPath: () => "", stat: () => null, read: () => null, list: () => [], async write() { throw new Error("image file cleanup failed"); } },
+    files: { rootPath: () => "", stat: () => null, read: () => null, open: () => null, list: () => [], async write() { throw new Error("image file cleanup failed"); } },
     ui: { invalidate(target) { if (target) notices.push(target); } },
   });
   const insert = database.raw.prepare(`INSERT INTO jobs

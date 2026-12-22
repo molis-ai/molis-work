@@ -7,11 +7,12 @@ import { codeIntelligenceConfig } from "./directory-picker.js";
 export { codeIntelligenceConfig } from "./directory-picker.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
+import { recoverPluginSubagents } from "./plugin-subagent-recovery.js";
 import { realpathSync, statSync } from "node:fs";
 import { currentPluginInvocation, enclosingPluginsOf } from "@molis-ai/molis-work-plugin-runtime";
 import { artifactReadCallers } from "./plugin-callers.js";
 import type { PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
-import { readConversationAttachment } from "./material-attachments.js";
+import { readConversationAttachment } from "@molis-ai/molis-work-service-materials";
 import { hostErrors } from "@molis-ai/molis-work-host-base";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { createExternalMcpDirectory } from "./connectors/outbound-mcp.js";
@@ -114,6 +115,7 @@ export interface AgentHostComposition {
    * command of the launching installation for the lifetime of its call (2026-12-10).
    */
   preparePlugin(caller: HostPluginCaller, reads?: boolean, report?: PluginRoundReport): Promise<{ authority: AgentStartAuthority; workspaces: readonly ProjectWorkspaceRef[]; output: ProjectWorkspaceRef | null }>;
+  recoverSubagents(caller: HostPluginCaller): void;
   readonly inference: PrologueInferenceClient;
   readonly savedHistory: Awaited<ReturnType<typeof createPrologueNodeAdapter>>["savedHistory"];
   mcpLibrary(): Promise<AgentMcpLibrary | undefined>;
@@ -257,7 +259,12 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     const reference = await options.projectReference(owner.project_id); await initialize();
     if (prologue?.mcpLibrary) await externalMcp.refresh(reference, "prologue", prologue.mcpLibrary, owner);
   };
-  return { preparePlugin: (caller, reads, report) => preparePluginAgent(options, caller, reads, report), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory: { async read(id, owner, authorize) { authorize(); await initialize(); authorize(); if (!prologue) throw hostErrors.agent_runtime_unavailable("Session history service not configured", { key: "common.error.unavailable" }); return prologue.savedHistory.read(id, owner, authorize); } }, restoreExternalMcp, refreshExternalMcp, holdExternalMcpTool: externalMcp.holdTool, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
+  const recoverSubagents = (caller: HostPluginCaller) => {
+    if (!caller.project_id || !options.localHost.assistantStore || !options.prologue) return;
+    inHostContext(() => recoverPluginSubagents(caller, agentHost, started, options.localHost.assistantStore!,
+      async () => (await preparePluginAgent(options, caller)).authority));
+  };
+  return { recoverSubagents, preparePlugin: (caller, reads, report) => preparePluginAgent(options, caller, reads, report), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory: { async read(id, owner, authorize) { authorize(); await initialize(); authorize(); if (!prologue) throw hostErrors.agent_runtime_unavailable("Session history service not configured", { key: "common.error.unavailable" }); return prologue.savedHistory.read(id, owner, authorize); } }, restoreExternalMcp, refreshExternalMcp, holdExternalMcpTool: externalMcp.holdTool, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
     if (disposal) return disposal;
     disposed = true;
     offSiteRevoked?.();
@@ -556,7 +563,18 @@ async function startAuthority(
     },
     ...(caller?.signal ? { revocationSignal: revokedUnlessHostClosing(caller.signal, localHost) } : {}),
     ...(original ? { original_input: original } : {}),
-    ...(caller && record ? { sessionInstallation: { generation: record.installation_generation } } : {}),
+    ...(caller && record ? { sessionInstallation: {
+      generation: record.installation_generation,
+      ...(declared?.manifest?.subagents && localHost.assistantStore ? {
+        async childSlot(session, subject, grant) {
+          const reservation = createHash("sha256").update(JSON.stringify([subject, session, grant.version])).digest("hex");
+          return localHost.assistantStore!().delegationCapacity(LOCAL_PERSON_ACTOR_ID).slot(session, reservation, () => {
+            caller.assertActive();
+            grant.assertCurrent();
+          }, null);
+        },
+      } : {}),
+    } } : {}),
     // The pictures a round of this installation brings are its own attachments, read by the platform (audit §6).
     ...(attachmentOwner ? { attachmentImage: async ref => (await readConversationAttachment(homeDirectory ?? resolveConfiguredHome(), attachmentOwner, ref, { as: "image" })).image! } : {}),
     manifest: declared?.manifest ?? { roles: [] },
@@ -729,34 +747,27 @@ async function holdCommandWorkspace(host: HostAuthorizationAccess & HostPluginRe
   if (!original?.folder || !original.folder.realpath_verified) return undefined;
   const output = original.folder.canonical_path, projectCurrent = host.holdAuthorizationProject(original.reference);
   if (!worktree && directory !== output) return undefined;
-  const floorCheck = host.permissions?.service.check({
+  const changed = () => new ActionError("actions.conflict", "Command directory, worktree or access changed", { text_key: "workbench.agent-review.error.command-location-changed" });
+  // Asked of the folder the person allowed: a worktree lies beside it and is no folder of the project, so its own path is always refused.
+  // That it is still this folder's worktree is `beforeEffect`'s to prove.
+  const allowed = () => host.permissions?.service.check({
     scope: { kind: "partition", partitionId: project },
     subject: { kind: "assistant" },
     caller: { principal: { kind: "assistant" }, project_id: project },
     capability: capability.dirRead(id),
     effect: "read",
-    resourcePath: directory,
-  });
-  if (floorCheck?.verdict === "deny" && floorCheck.floorId === "C-03") return undefined;
-  const verifyDirectory = () => {
-    if (realpathSync.native(directory) !== directory) throw new ActionError("actions.conflict", "Command directory, worktree or access changed", { text_key: "workbench.agent-review.error.command-location-changed" });
-    const state = statSync(directory);
-    if (!state.isDirectory()) throw new ActionError("actions.conflict", "Command directory, worktree or access changed", { text_key: "workbench.agent-review.error.command-location-changed" });
-  };
-  verifyDirectory();
+    resourcePath: output,
+  }).verdict === "allow";
+  if (!allowed()) return undefined;
   const assertCurrent = () => {
     projectCurrent();
     const current = host.readAuthorizationFolder(project, id)?.folder;
-    if (current?.workspace_id !== id || current.canonical_path !== output || !current.realpath_verified) {
-      throw new ActionError("actions.conflict", "Command directory, worktree or access changed", { text_key: "workbench.agent-review.error.command-location-changed" });
-    }
-    verifyDirectory();
+    if (current?.workspace_id !== id || current.canonical_path !== output || !current.realpath_verified || !allowed()) throw changed();
+    for (const folder of new Set([output, directory])) if (realpathSync.native(folder) !== folder || !statSync(folder).isDirectory()) throw changed();
   };
   const beforeEffect = async () => {
     assertCurrent();
-    if (worktree && !derivedWorktrees(host, project, output).some(row => row.worktree_id === worktree && row.canonical_path === directory)) {
-      throw new ActionError("actions.conflict", "Command directory, worktree or access changed", { text_key: "workbench.agent-review.error.command-location-changed" });
-    }
+    if (worktree && !derivedWorktrees(host, project, output).some(row => row.worktree_id === worktree && row.canonical_path === directory)) throw changed();
     assertCurrent();
   };
   await beforeEffect();

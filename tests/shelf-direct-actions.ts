@@ -2,6 +2,7 @@ import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync
 import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
+import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionDefinition, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesClient, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SHELF_PREFERENCE_FIELDS, type ShelfAiPorts, type ShelfDeviceSettings, type ShelfMaterialPorts, type ShelfSettingsPatch } from "@molis-ai/molis-work-module-shelf/contract";
@@ -16,7 +17,7 @@ import { shelfTestAi } from "./shelf-test-ai.js";
  * SHF-IO-S03 to S07 (tests/security-invariants-plugin-owner-files*.test.ts), not this. It keeps two of their rules, so a store change
  * that breaks them fails here too: a path stays inside the entries Shelf declares, and a writer answers only while its callback runs.
  */
-/** Shelf's own folder in a Home, `<Home>/plugin-files/<Shelf's id>/` (S-64): where its catalog, copies and jobs are. */
+/** Shelf's own folder in a Home, `<Home>/plugin-files/<Shelf's id>/` (S-64): where its catalog and copies are. */
 export const testShelfRoot = (home: string): string => join(resolve(home), "plugin-files", SHELF_PLUGIN_ID);
 
 export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
@@ -38,6 +39,7 @@ export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
         return stat.isFile() ? { kind: "file", byte_length: stat.size } : { kind: "directory" };
       },
       read(relative) { const file = at(relative, "file"); return existsSync(file) ? readFileSync(file) : null; },
+      open(relative) { const file = at(relative, "file"); return existsSync(file) ? blobFromBytes(readFileSync(file)) : null; },
       list(relative) {
         const directory = at(relative, "directory");
         return existsSync(directory) ? readdirSync(directory).sort()
@@ -70,7 +72,7 @@ export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
   };
   const reader = files(() => true);
   return Object.freeze<PluginOwnerFilesClient>({
-    rootPath: () => root, stat: reader.stat, read: reader.read, list: reader.list,
+    rootPath: () => root, stat: reader.stat, read: reader.read, open: reader.open, list: reader.list,
     // As the Runtime client's: the callback may be async, and its writer ends when it settles.
     async write<Result>(run: (files: PluginOwnerFilesWriter) => Result | PromiseLike<Result>): Promise<Result> {
       let open = true;

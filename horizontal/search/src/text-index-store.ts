@@ -1,8 +1,8 @@
 import { pageCursor, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  foldSearchText, homeSqlitePath, normalizeSearchText, openSearchStoreDatabase, prepareFtsStatement, relatedQueryPlan, relatedTerms, searchQueryPlan,
-  searchTokens, TEXT_SEARCH_STORE, type Normalized, type Run,
+  foldSearchText, homeSqlitePath, normalizeSearchText, openSearchStoreDatabase, prepareFtsStatement, relatedQueryPlan, relatedTerms,
+  searchQueryPlan, searchTokens, TEXT_SEARCH_STORE, homeTransaction, type Normalized, type Run, type HomeDatabaseResult,
 } from "@molis-ai/molis-work-storage";
 import type { DatabaseSync } from "node:sqlite";
 import type {
@@ -99,11 +99,7 @@ function relatedDocuments(db: DatabaseSync, projectId: string, query: string, li
 
 export interface TextSearchIndexOptions { homeDirectory: string }
 
-function inTransaction<T>(db: DatabaseSync, run: () => T): T {
-  db.exec("BEGIN IMMEDIATE");
-  try { const value = run(); db.exec("COMMIT"); return value; }
-  catch (error) { try { db.exec("ROLLBACK"); } catch { /* already rolled back */ } throw error; }
-}
+const inTransaction = <T>(db: DatabaseSync, run: () => T): T => homeTransaction(db, run as () => HomeDatabaseResult<T>, "Search index");
 
 function initSearchSchema(db: DatabaseSync): void {
   try {

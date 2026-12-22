@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { activeLocale, hostLog, provideHostProcess, repeatingFailure, runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { createAppearanceOwner, type AppearanceOwner } from "@molis-ai/molis-work-service-appearance";
 import { resolveHomeDirectory, resolveMolisWorkHome, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -22,8 +23,13 @@ export function resolveConfiguredHome(homeDirectory?: string): string {
   return packaged ? resolveHomeDirectory(join(homedir(), packaged)) : resolveMolisWorkHome();
 }
 
-// What sits below the Host (computer use) reads which application this is and the Home it serves by default through this.
-provideHostProcess({ applicationIdentifier: releaseApplication.identifier, configuredHome: () => resolveConfiguredHome() });
+// What sits below the Host (computer use, reading materials) reads which application this is, the Home it serves and where its native helpers lie
+// through this.
+provideHostProcess({
+  applicationIdentifier: releaseApplication.identifier,
+  configuredHome: () => resolveConfiguredHome(),
+  nativeDirectory: () => resolve(dirname(fileURLToPath(import.meta.resolve("@molis-ai/molis-work-app-local-host"))), "../native"),
+});
 
 export const ACCOUNT_SPACES_DIRECTORY = "spaces";
 export const TEAM_REPLICAS_DIRECTORY = "teams";

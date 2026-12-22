@@ -270,6 +270,8 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
   };
   try {
     signal.throwIfAborted();
+    const admission = reviews?.beforeExecution(call.callId);
+    if (admission) { await lifetime.wait(admission); signal.throwIfAborted(); }
     const value = await lifetime.wait(run({ signal, dispatchWrite, invoke, callId: call.callId }));
     signal.throwIfAborted();
     return value;

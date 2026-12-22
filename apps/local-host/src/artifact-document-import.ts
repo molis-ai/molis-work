@@ -11,13 +11,14 @@ import {
   ARTIFACTS_PLUGIN_ID, documentErrors, importArtifactDocument,
   type ArtifactDocumentImportPorts, type ArtifactDocumentSourceOffer, type LibraryAssetWriter, type OfferedOriginal,
 } from "@molis-ai/molis-work-module-artifacts";
+import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { listConnectorConnectionViews, resolveApiConnection, withAccount } from "./connectors/access.js";
 import { withConnectorConnections, withConnectorRequest } from "./connectors/store.js";
 import { hostErrors, readErrorWord } from "@molis-ai/molis-work-host-base";
 import { catalogLabel } from "./integration-declarations.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
-import { extractHomeMaterial, extractMaterial, isMaterialFailure, readMaterialHtml, runMaterialWorker } from "./material-extraction.js";
+import { extractHomeMaterial, extractMaterial, isMaterialFailure, readMaterialHtml, runMaterialWorker } from "@molis-ai/molis-work-service-materials";
 import { resolveConfiguredHome } from "./product-home.js";
 
 /** The import waits for the text (user 2026-10-19: during import, with a time limit); past it the original is kept without text. */
@@ -54,7 +55,7 @@ function nativeFailure(error: unknown): OriginalText {
 export async function readOriginalText(file: { filename: string; bytes: Buffer }, options: OriginalTextOptions = {}): Promise<OriginalText> {
   const { signal } = options;
   const format = materialFormatOf(file.filename), type = format?.extractor;
-  const source = { file_name: file.filename, bytes: file.bytes };
+  const source = { file_name: file.filename, blob: blobFromBytes(file.bytes) };
   const within = (timeoutMs: number) => ({ ...(signal ? { signal } : {}), timeoutMs });
   const native = async (extractOptions: MaterialExtractionOptions, empty: string): Promise<OriginalText> => {
     let read: MaterialExtraction;
@@ -64,13 +65,13 @@ export async function readOriginalText(file: { filename: string; bytes: Buffer }
   };
   try {
     if (format?.office) {
-      const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(source.bytes), type: format.office }, within(LIMIT_MS.office), "Document");
+      const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(file.bytes), type: format.office }, within(LIMIT_MS.office), "Document");
       return read.text ? { text: read.text, warnings: [] } : nameOnly("workbench.import.warning-empty-document");
     }
     if (type === "image") return await native(within(LIMIT_MS.image), "workbench.import.warning-empty-image");
     if (type !== "pdf") {
       // Any other file that is plain UTF-8 text (a CSV, JSON, YAML, source code) is its own text; anything else keeps only its name.
-      const text = utf8Text(source.bytes);
+      const text = utf8Text(file.bytes);
       return text !== null ? { text, warnings: [] } : unreadable();
     }
     const layer = await extractMaterial(source, { ...within(LIMIT_MS.pdf), pdfMode: "text", textFormat: "markdown" });
@@ -79,8 +80,10 @@ export async function readOriginalText(file: { filename: string; bytes: Buffer }
     const scanned = await native({ ...within(LIMIT_MS.scan), pdfMode: "ocr" }, "workbench.import.warning-empty-pdf");
     if (scanned.text.length > layer.text.trim().length) return { text: scanned.text, warnings: [{ key: "workbench.import.warning-scanned-pdf" }] };
     return layer.text.trim() ? { text: layer.text, warnings: [{ key: "workbench.import.warning-partial-pdf" }] } : scanned;
-  } catch {
+  } catch (error) {
     signal?.throwIfAborted();
+    if (isMaterialFailure(error) && error.code === "material.locked_office") return nameOnly("workbench.import.warning-office-locked");
+    if (isMaterialFailure(error) && error.code === "material.office_too_old") return nameOnly("workbench.import.warning-office-too-old");
     return unreadable();
   }
 }

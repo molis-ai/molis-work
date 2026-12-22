@@ -47,6 +47,20 @@ function pptSwatches(name: string, colors: readonly (readonly [color: string, na
   return `<div class="ppt-color-field"><span>${label}</span><div class="ppt-swatches" data-ppt-color-${name} role="radiogroup" aria-label="${label}">${chips}</div></div>`;
 }
 
+/** A window with one thing to choose and one button that does it. */
+function pptDialog(name: string, heading: string, hint: string, body: string, submit: string): string {
+  return `<dialog class="mw-dialog mw-dialog--form ppt-${name}-dialog" data-ppt-${name}-dialog aria-labelledby="ppt-${name}-title">
+      <form class="mw-form mw-dialog__shell">
+        <header class="mw-form__header"><div><h2 id="ppt-${name}-title">${heading}</h2><p>${hint}</p></div></header>
+        <div class="mw-form__body">${body}<p class="form-error" data-ppt-dialog-error role="alert" hidden></p></div>
+        <footer class="mw-form__footer">
+          <button class="mw-btn mw-btn--secondary" type="button" data-ppt-dialog-close>${uiText("ppt.dialog.cancel")}</button>
+          <button class="mw-btn mw-btn--primary" type="submit">${submit}</button>
+        </footer>
+      </form>
+    </dialog>`;
+}
+
 export function mountPptWorkbench(root: HTMLElement): void {
   mountPluginStage(root, {
     label: "PPT",
@@ -76,6 +90,7 @@ export function mountPptWorkbench(root: HTMLElement): void {
           <span data-placement-slot data-placement-saved="off"></span>
         </div>
         <button class="mw-btn mw-btn--primary" type="button" data-ppt-present title="${uiText("ppt.present.hint")}">${icon("play")}<span>${uiText("ppt.present.action")}</span></button>
+        <button class="mw-btn mw-btn--secondary" type="button" data-ppt-artifact data-ppt-artifact-bar title="${uiText("ppt.fixed.hint")}">${icon("lock")}<span>${uiText("ppt.fixed.save")}</span></button>
         <details class="plugin-stage-more ppt-export-menu" name="ppt-bar-menu">
           <summary class="mw-btn mw-btn--secondary">${icon("download")}<span>${uiText("ppt.export.menu")}</span></summary>
           <div class="plugin-stage-more-actions">
@@ -87,7 +102,6 @@ export function mountPptWorkbench(root: HTMLElement): void {
         <details class="plugin-stage-more" name="ppt-bar-menu">
           <summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("ppt.more.aria")}" title="${uiText("ppt.more.aria")}">${icon("more")}</summary>
           <div class="plugin-stage-more-actions">
-            <button class="mw-btn mw-btn--ghost" type="button" data-ppt-artifact data-ppt-artifact-bar title="${uiText("ppt.fixed.hint")}">${uiText("ppt.fixed.save")}</button>
             <button class="mw-btn mw-btn--ghost" type="button" data-ppt-reload>${uiText("ppt.action.reload")}</button>
             <button class="mw-btn mw-btn--ghost" type="button" data-ppt-delete data-stage-danger>${uiText("ppt.action.delete")}</button>
           </div>
@@ -117,6 +131,7 @@ export function mountPptWorkbench(root: HTMLElement): void {
             <label class="ppt-field">${uiText("ppt.slide.title")}<input class="mw-input" data-ppt-slide-title autocomplete="off"></label>
             <label class="ppt-field">${uiText("ppt.slide.bullets")}<textarea class="mw-textarea" data-ppt-slide-bullets data-fit rows="6" placeholder="${uiText("ppt.slide.bullets-placeholder")}"></textarea></label>
             <label class="ppt-field">${uiText("ppt.slide.notes")}<textarea class="mw-textarea" data-ppt-slide-notes data-fit rows="2" placeholder="${uiText("ppt.slide.notes-placeholder")}"></textarea></label>
+            <div class="ppt-visuals" data-ppt-visuals role="group" aria-label="${uiText("ppt.slide.visuals")}"></div>
           </div>
           <div class="ppt-preview" data-ppt-preview></div>
         </div>
@@ -147,6 +162,24 @@ export function mountPptWorkbench(root: HTMLElement): void {
         </footer>
       </form>
     </dialog>
+    ${pptDialog("picture", uiText("ppt.image.heading"), uiText("ppt.image.hint"), `
+      <button class="mw-btn mw-btn--secondary ppt-picture-computer" type="button" data-ppt-picture-computer>${icon("upload")}<span>${uiText("ppt.image.computer")}</span></button>
+      <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" data-ppt-picture-file hidden>
+      <label class="mw-field"><span class="mw-field__label">${uiText("ppt.image.document")}</span><select class="mw-select" data-ppt-picture-document></select></label>
+      <p class="ppt-note" data-ppt-picture-note role="status"></p>
+      <div class="ppt-picture-list" data-ppt-picture-list role="radiogroup" aria-label="${uiText("ppt.image.document")}"></div>`, uiText("ppt.image.submit"))}
+    ${pptDialog("chart", uiText("ppt.chart.heading"), uiText("ppt.chart.hint"), `
+      <label class="mw-field"><span class="mw-field__label">${uiText("ppt.chart.table")}</span><select class="mw-select" data-ppt-chart-table></select></label>
+      <div class="ppt-chart-choice">
+        <label class="mw-field"><span class="mw-field__label">${uiText("ppt.chart.group")}</span><select class="mw-select" data-ppt-chart-group></select></label>
+        <label class="mw-field"><span class="mw-field__label">${uiText("ppt.chart.value")}</span><select class="mw-select" data-ppt-chart-value></select></label>
+      </div>
+      <label class="mw-field"><span class="mw-field__label">${uiText("ppt.chart.title")}</span><input class="mw-input" data-ppt-chart-name autocomplete="off"></label>
+      <p class="ppt-note" data-ppt-chart-note role="status"></p>
+      <div class="ppt-chart-preview" data-ppt-chart-preview></div>`, uiText("ppt.chart.submit"))}
+    ${pptDialog("final", uiText("ppt.final.heading"), uiText("ppt.final.hint"), `
+      <p class="ppt-note" data-ppt-final-note hidden></p>
+      <div class="ppt-final-charts" data-ppt-final-charts></div>`, uiText("ppt.final.submit"))}
     <dialog class="mw-dialog creative-confirm" data-ppt-confirm>
       <form class="creative-confirm-form" method="dialog">
         <p data-confirm-text></p>

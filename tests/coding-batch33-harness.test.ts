@@ -781,13 +781,13 @@ test("BL-051, BL-182: subagent attempt budget tracking, exhaustion guard, +3 bud
       const character = sysText.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
       assert.ok(character, `missing child character in coordinator system prompt: ${sysText.slice(0, 300)}`);
       return cogniaScriptedResponse({
-        name: "dispatch-subagent",
-        input: {
+        name: "delegate-work",
+        input: { subagent: {
           instruction: "CHILD_CHECK 检查导出模块边界并汇报",
           tools: ["read", "search", "context-remaining"],
           character,
           idempotencyKey: "check-export",
-        },
+        } },
       });
     }
     if (isChild) {

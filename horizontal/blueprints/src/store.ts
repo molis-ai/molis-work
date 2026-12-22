@@ -8,7 +8,7 @@ import { blueprintsErrors, type BlueprintAdoptionPreviewResult, type BlueprintAp
   type BlueprintDraftSaveInput, type BlueprintDraftSnapshot, type BlueprintLibraryInput, type BlueprintLibraryPageInput, type BlueprintLibraryResult, type BlueprintOwnerReceipt, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { canonicalJsonText, inspectBlueprint, readFields } from "@molis-ai/molis-work-plugin-sdk";
 import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { openHomeBlockDatabase, readKeysetPage, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { openHomeBlockDatabase, readKeysetPage, homeTransaction, type HomeTables, type SqliteBaseline, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { personalConfigJournal, personalConfigReplica, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import type { StepPlan } from "./owners.js";
 
@@ -182,11 +182,7 @@ export class AdoptionStore {
     try { return fn(db); } finally { db.close(); }
   }
   private transaction<T>(fn: (db: ReturnType<typeof openHomeBlockDatabase>) => T): T {
-    return this.access(db => {
-      db.exec("BEGIN IMMEDIATE");
-      try { const value = fn(db); db.exec("COMMIT"); return value; }
-      catch (error) { db.exec("ROLLBACK"); throw error; }
-    });
+    return this.access(db => homeTransaction(db, () => fn(db) as HomeDatabaseResult<T>, BLUEPRINTS_HOME_TABLES.owner));
   }
 
   saveDraft(scope: Scope, input: BlueprintDraftSaveInput, locale: string): BlueprintDraftResult {

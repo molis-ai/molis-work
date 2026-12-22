@@ -30,6 +30,7 @@ export const ASSISTANT_INSTALL_ID = "system";
 /** What a work is doing, as the person can act on it. Derived from the real run, never from model prose. */
 export type AssistantWorkState =
   | "idle"
+  | "queued"
   | "running"
   | "waiting-input"
   | "waiting-review"
@@ -51,6 +52,7 @@ export type AssistantWorkState =
  */
 export const ASSISTANT_WORK_STATE_TRAITS: Readonly<Record<AssistantWorkState, { readonly round_open: boolean; readonly resumes: boolean; readonly waits_on_person: boolean; readonly unknown: boolean }>> = /* @__PURE__ */ Object.freeze({
   idle: { round_open: false, resumes: false, waits_on_person: false, unknown: false },
+  queued: { round_open: true, resumes: true, waits_on_person: false, unknown: false },
   running: { round_open: true, resumes: true, waits_on_person: false, unknown: false },
   "waiting-input": { round_open: true, resumes: true, waits_on_person: true, unknown: false },
   "waiting-review": { round_open: true, resumes: true, waits_on_person: true, unknown: false },
@@ -367,7 +369,7 @@ export interface AssistantRound {
   phase: AgentRunPhase | "unknown";
   turns: AgentTurnView[];
   activity: AssistantActivity[];
-  awaiting_input: readonly AgentPendingQuestion[];
+  awaiting_input: readonly (AgentPendingQuestion & { delegated_from?: { work_id: string; run_id: string } })[];
   /**
    * The step list the round keeps as it goes (the runtime's update-todo, its latest version): what the Agent means to
    * do, shown as a checklist. It has no authority — what happened is in the activity and the objects.
@@ -635,7 +637,7 @@ export interface AssistantHandover {
 export type AssistantControl = (
   | { kind: "pause" }
   | { kind: "resume" }
-  | { kind: "stop"; keep_connections?: boolean }
+  | { kind: "stop"; keep_connections?: boolean; reply_run_id?: string }
   | { kind: "stop-following"; node_id: string }
   | { kind: "withdraw"; run_id: string; input_id: string }) & { subtask?: AssistantSubtaskBinding; request_id?: string };
 

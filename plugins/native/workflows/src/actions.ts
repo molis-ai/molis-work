@@ -4,7 +4,7 @@ import { tokenLabel } from "./template-fields.js";
 import { objectSchema as object, createActionDefinition, createInFlightCoalescer, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ACTION_ERROR_TEXT_KEYS, ActionError, bindActionHandler, isActionErrorKind, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type InferActionInput, type WorkflowContentRole, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, bindActionHandler, isActionErrorKind, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type InferActionInput, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import {
   applyFunctionRule, asCodedError, continueInput, createInput, linkReadiness, parseChain, refusalReason,
@@ -22,6 +22,7 @@ import {
   resolveStation, workflowActionChoices, workflowJudgmentChoices,
   type Reach, type WorkflowActionChoice, type WorkflowActionReach, type WorkflowContentPorts,
   type WorkflowJudgmentChoice, type WorkflowStepReport,
+  type HandoffRole,
 } from "./continuation.js";
 
 /**
@@ -501,7 +502,7 @@ async function sourcesFirst(stations: WorkflowStation[], labelOf: (plugin: strin
   return stations;
 }
 
-const CONTENT_ROLE_USE: Readonly<Record<WorkflowContentRole, string>> = {
+const CONTENT_ROLE_USE: Readonly<Record<HandoffRole, string>> = {
   list: "workflows.usage.station-lists", read: "workflows.usage.station-reads", receive: "workflows.usage.station-receives", create: "workflows.usage.station-creates",
 };
 /** Every place in one workflow that names this capability, in the words the editor uses. */
@@ -515,7 +516,7 @@ function workflowUsages(flow: Pick<Workflow, "workflow_id" | "title" | "stations
       usages.push({ usage_id: `${flow.workflow_id}:step:${station.station_id}`, title: uiText.text("workflows.usage.step", { workflow: flow.title, step: index + 1 }), enabled: true,
         detail: fields.length ? uiText.text("workflows.usage.runs-with-fields", { fields: listArg(fields) }) : uiText.text("workflows.usage.runs-without-fields") });
     }
-    for (const [role, ref] of Object.entries(station.content?.actions ?? {}) as [WorkflowContentRole, ActionReference | undefined][]) {
+    for (const [role, ref] of Object.entries(station.content?.actions ?? {}) as [HandoffRole, ActionReference | undefined][]) {
       if (ref && referencesAction(ref, action)) usages.push({ usage_id: `${flow.workflow_id}:station:${station.station_id}:${role}`,
         title: uiText.text("workflows.usage.station", { workflow: flow.title, station: index + 1 }), detail: uiText.text(CONTENT_ROLE_USE[role]), enabled: true });
     }

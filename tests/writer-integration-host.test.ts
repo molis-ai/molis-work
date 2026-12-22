@@ -4,18 +4,22 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile, readFile, rm, access } from "node:fs/promises";
+import { mkdir, writeFile, readFile, rename, rm, access } from "node:fs/promises";
 import path from "node:path";
 import { homeAgentDefinitions, pluginAgentRegistration, PluginHostExecutor, type AgentHostComposition } from "@molis-ai/molis-work-app-local-host";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { registration as codingRegistration } from "@molis-ai/molis-work-plugin-coding/registration";
 import { reviewPlugins } from "./fixtures/review-plugins.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
+import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
+import { pageText } from "./fixtures/page-text.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
@@ -245,4 +249,46 @@ test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran 
   const wtRow=(await reads.invoke(gitActions.integrationResults,{})).find(row=>row.review_id===asked.review_id);
   assert.ok(wtRow&&wtRow.outcome==="succeeded"&&wtRow.source?.subagent_id===undefined&&wtRow.source?.run_id===inTree.ref.run_id);
  }finally{await plugins.close();}
+});
+
+// A worktree Git made lies beside the folder it came from, so the folder is what the person allowed; the worktree itself is no folder of the project.
+test("C-03 after a restart a subtask goes on in the worktree Git made for it, and not while that worktree or its folder is gone or refused",{timeout:120_000},async t=>{
+ const started=keepCodingStarts(t),f=await gitHomeHost(t,{plugins:["git","coding"].map(builtinPluginUuid),pluginManifests:[codingManifest]}),root=f.repo;
+ await writeFile(path.join(root,"note.txt"),"base\n");f.git("add",".");f.git("commit","-qm","base");
+ let parentCalls=0,childCalls=0,workspace="";const read:string[]=[];
+ const modelEndpoint=await loopbackModel(t,async(_url,init)=>{
+  const body=JSON.parse(init.body),messages=JSON.stringify(body.messages);
+  if(messages.includes("CHILD_TASK")){childCalls++;if(!messages.includes("GO_ON"))return response();if(!messages.includes("tool_result"))return response("read",{path:"note.txt"});read.push(messages);return response();}
+  const character=JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];assert.ok(character);
+  return ++parentCalls===1?response("dispatch-subagent",{instruction:"CHILD_TASK look at note.txt",tools:["read"],workspace,character,idempotencyKey:"child",background:false}):response();
+ });
+ await seedConfiguredModels(f.home,[{provider_id:"fixture",model_id:"fixture"}],modelEndpoint,f.withCatalog);
+ let composition=f.agent;await composition.ready;
+ const {install_id,actions}=await enabledCoding(f,started),tree=await gitWorktree(composition,actions,f.workspaceId);
+ workspace=tree.worktree_id;await writeFile(path.join(tree.canonical_path,"note.txt"),"in the worktree\n");
+ const owner={project_id:f.projectId,plugin_id:CODING,install_id,actor_id:LOCAL_PERSON_ACTOR_ID},directory={canonical_path:root,realpath_verified:true};
+ const session=await composition.agentHost.adapter("prologue").createSession({...owner,title:"worktree child"});
+ const {ref}=await composition.agentHost.start("prologue",{...owner,session,directory,role_id:"writers",task:"delegate once",subagent_workspaces:[{worktree_id:workspace,directory:{canonical_path:tree.canonical_path,realpath_verified:true}}]},
+  {manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root],worktrees:async()=>[{worktree_id:workspace,canonical_path:tree.canonical_path}]});
+ await settleRound(composition,f.projectId,ref);
+ // The next start of the computer, with the catalog the web server holds, and the person opening the project again.
+ const next=await f.restart();await next.host.ensureWebCatalog(f.home,openMolisWorkProjectCatalog).warm();
+ composition=next.agent;await composition.ready;await next.host.actionClient(f.reference).discover(f.person);
+ const children=composition.agentHost.adapter("prologue").subagents!,[child]=await children.list(ref),text="GO_ON and read note.txt again";assert.ok(child?.child_run);
+ const goOn=(request_id:string)=>inAssistantPage("en",()=>children.command!(ref,child.subagent_id,{kind:"continue",request_id,child_run:child.child_run!,text},{actor_id:LOCAL_PERSON_ACTOR_ID,original_text:text,execution:{}}));
+ const refused={state:"not-applied",reason:pageText("en")("workbench.prologue.error.subtask-folder")},calls=childCalls;
+ for(const gone of [tree.canonical_path,root]){
+  const aside=path.join(f.root,"aside");await rename(gone,aside);
+  assert.deepEqual(await goOn("while-gone-"+path.basename(gone)),refused);await rename(aside,gone);
+ }
+ const service=next.host.permissions!.service,decider={principal:f.person.principal,project_id:f.projectId};
+ const {grantId}=await service.recordGrant(decider,{scope:{kind:"partition",partitionId:f.projectId},subjectKey:subjectKeyOf({kind:"assistant"}),capability:capability.dirRead(f.workspaceId),origin:"explicit_grant",effect:"deny"});
+ assert.deepEqual(await goOn("while-refused"),refused,"what the person refused of the folder is refused of its worktree");
+ await service.revoke(decider,grantId);
+ assert.equal(childCalls,calls,"nothing ran");
+ assert.equal((await goOn("after-restart")).state,"applied");
+ const state=async()=>(await children.list(ref))[0]!.state;
+ for(const deadline=Date.now()+60_000;await state()==="running";await new Promise(done=>setTimeout(done,20)))assert.ok(Date.now()<deadline,"the subtask must end");
+ assert.equal(await state(),"completed");
+ assert.match(read.at(-1)??"",/in the worktree/,"it works in its own worktree");
 });

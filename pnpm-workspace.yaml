@@ -36,11 +36,11 @@ overrides:
   # overrides of a package it installs as a dependency, so a consumer's `npm install <archive>.tgz` still gets basic-ftp 5.x
   # (docs/installation.md, "npm 路径上的飞书/Lark 连接器"; docs/releases/CHECKLIST.md).
   basic-ftp: 6.2.6
-  # officeparser (apps/local-host, the import's Office/OpenDocument/RTF/EPUB reader) pins its own pdfjs-dist and ships Tesseract
-  # OCR. The import reads PDFs with the Host's own pdfjs worker and recognizes images with the macOS helper, and calls
-  # officeparser with `ocr: false`, which never loads tesseract.js (a dynamic import in its OCR path only); so share the Host's
+  # officeparser (horizontal/materials, the import's Office/OpenDocument/RTF/EPUB reader) pins its own pdfjs-dist and ships Tesseract
+  # OCR. The import reads PDFs with this package's own pdfjs worker and recognizes images with the macOS helper, and calls
+  # officeparser with `ocr: false`, which never loads tesseract.js (a dynamic import in its OCR path only); so share its
   # pdfjs-dist and leave tesseract.js (and its 44 MB core) out of the install and the desktop payload
-  # (apps/local-host/README.md, the paragraph on Office/OpenDocument/RTF/EPUB reading).
+  # (horizontal/materials/README.md, the paragraph on files).
   officeparser>pdfjs-dist: 6.3.289
   officeparser>tesseract.js: '-'
 

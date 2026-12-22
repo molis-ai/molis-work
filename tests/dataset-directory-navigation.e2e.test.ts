@@ -46,7 +46,7 @@ test("the directory opens a table beyond the first page, saves before switching 
     const read = window.molisWorkRequest;
     window.molisWorkRequest = Object.assign(async (url, init) => {
       const result = await read(url, init);
-      if (String(url).split('?')[0].endsWith('/datasets/${slow.id}')) {
+      if (String(url).split('?')[0].endsWith('/datasets/${slow.id}/rows')) {
         window.molisWorkRequest = read;
         await new Promise(resolve => window.releaseTable = resolve);
         window.delivered = true;
@@ -104,7 +104,7 @@ test("closing settings keeps the table, and choosing another wins over a slow re
       const request = window.molisWorkRequest;
       window.molisWorkRequest = Object.assign(async (url, init) => {
         const reply = await request(url, init);
-        if (String(url).split('?')[0].endsWith('/datasets/${saved.id}')) {
+        if (String(url).split('?')[0].endsWith('/datasets/${saved.id}/rows')) {
           window.molisWorkRequest = request;
           await new Promise(resume => window.releaseRestore = resume);
           window.delivered = true;

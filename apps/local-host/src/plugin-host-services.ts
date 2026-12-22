@@ -13,7 +13,8 @@ import { installedPageRelease, pluginPagesFor } from "./plugin-page-authority.js
 import { pluginPageActions } from "./plugin-actions-client.js";
 import { ActionError, type ActionInvokeTransport } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginContextLedgerClient, type PluginDatabase, type PluginDefinition, type PluginExecutionControl, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
+import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginContextLedgerClient, type PluginDatabase, type PluginDefinition, type PluginExecutionControl, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginOwnerFilesReader, type PluginOwnerFilesWriter, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSourcePullClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
@@ -66,6 +67,7 @@ export interface HostSession {
   readonly context: PluginStartContext;
   /** Runs the Plugin's `start()`: until it settles, the activation may keep its jobs outside every action (PG-038). */
   starting<T>(run: () => T): T;
+  recoverSubagents(): void;
   stopProjectJobs(projectId: string): Promise<void>;
   /** Whether work this instance runs in the project would end if the project closed: a background execution or job, or a terminal. */
   hasProjectWork(projectId: string): boolean;
@@ -191,6 +193,10 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       assertCurrent: authorizePage }) : undefined;
     const syncLibrary = library?.sync;
     return { syncLibrary, context: servicesUntilStopped(hosted, () => stopped, stoppedCalls), starting: run => background ? background.starting(run) : run(),
+      recoverSubagents: () => {
+        if (options.home && manifest.agent?.subagents && pluginCaller.project_id)
+          pluginAgentRuntime(options.home)?.recoverSubagents(pluginCaller);
+      },
       stopProjectJobs: async projectId => { await background?.stopProjectJobs(projectId); },
       hasProjectWork: projectId => !!background?.hasProjectWork(projectId) || !!terminal?.live(),
       activeWorkCount: () => background?.activeWorkCount() ?? 0,
@@ -560,18 +566,39 @@ function vouchContextLedger(ledger: PluginContextLedgerClient): PluginContextLed
   });
 }
 
+/** An opened file answers the Host's refusals while it is streamed too, long after `open` returned. */
+function vouchedOpen(files: PluginOwnerFilesReader): PluginOwnerFilesReader["open"] {
+  return relative => {
+    const blob = vouchHostRefusal(() => files.open(relative));
+    return blob && Object.freeze<BlobSource>({
+      info: blob.info,
+      async *stream() {
+        const parts = blob.stream()[Symbol.asyncIterator]();
+        try {
+          for (;;) {
+            const part = await vouchHostRefusal(() => parts.next());
+            if (part.done) return;
+            yield part.value;
+          }
+        } finally { await parts.return?.(); }
+      },
+    });
+  };
+}
+
 function vouchOwnerFiles(ownerFiles: PluginOwnerFilesClient): PluginOwnerFilesClient {
   // Vouch Host refusals from `rootPath`/`stat`/`read`/`list`/`write` and `writer.*`, while never vouching raw errors thrown by the plugin's `run` callback.
   return Object.freeze<PluginOwnerFilesClient>({
     rootPath: () => vouchHostRefusal(() => ownerFiles.rootPath()),
     stat: relative => vouchHostRefusal(() => ownerFiles.stat(relative)),
     read: relative => vouchHostRefusal(() => ownerFiles.read(relative)),
+    open: vouchedOpen(ownerFiles),
     list: relative => vouchHostRefusal(() => ownerFiles.list(relative)),
     write: async run => {
       let callbackFailure: { error: unknown } | undefined;
       try {
         return await ownerFiles.write(async writer => {
-          const vouchedWriter = platformClient(writer);
+          const vouchedWriter: PluginOwnerFilesWriter = Object.freeze({ ...platformClient(writer), open: vouchedOpen(writer) });
           try {
             return await run(vouchedWriter);
           } catch (error) {
@@ -594,7 +621,7 @@ function vouchPredecessor(predecessor: PluginPredecessorClient): PluginPredecess
       const reader = vouchHostRefusal(() => predecessor.database());
       return reader ? platformClient(reader) : null;
     },
-    files: predecessor.files ? platformClient(predecessor.files) : null,
+    files: predecessor.files ? Object.freeze({ ...platformClient(predecessor.files), open: vouchedOpen(predecessor.files) }) : null,
   });
 }
 

@@ -32,12 +32,12 @@ import { CLOUD_IM_TABLES } from "./cloud-im-client.js";
 import { CONNECTORS_HOME_TABLES } from "./connectors/store.js";
 import { CONTEXT_ONBOARDING_HOME_STORE, CONTEXT_ONBOARDING_HOME_TABLES } from "./context-onboarding-store.js";
 import {
-  AGENT_DEFINITIONS_HOME_TABLES, ASSISTANT_HOME_TABLES, CONVERSATION_ATTACHMENTS_HOME_STORE,
-  CONVERSATION_ATTACHMENTS_HOME_TABLES, DISCUSSION_HOME_STORE, HOME_PLUGIN_RUNTIME_HOME_TABLES,
+  AGENT_DEFINITIONS_HOME_TABLES, ASSISTANT_HOME_TABLES,
+  DISCUSSION_HOME_STORE, HOME_PLUGIN_RUNTIME_HOME_TABLES,
   homeRestoreLeftovers, OUTBOUND_MCP_HOME_TABLES, PLACEMENT_HOME_TABLES,
 } from "./home-plugin-store.js";
 import { RUN_HOME_STORE } from "./host-endpoint.js";
-import { ORIGINAL_FILES_HOME_TABLES } from "./material-origins.js";
+import { CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES, ORIGINAL_FILES_HOME_TABLES } from "@molis-ai/molis-work-service-materials";
 import { NAVIGATION_PINS_HOME_TABLES } from "./navigation-pins-store.js";
 import { PERSON_SETTINGS_HOME_TABLES } from "./person-settings/index.js";
 import { NATIVE_SESSION_FILE } from "./personal-auth.js";
@@ -106,8 +106,9 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("modules/projects", ...at("outputs")),
     ...owned("apps/local-host", RUN_HOME_STORE),
     ...owned("apps/local-host", ...at("spaces", "storage-space.json", "plugin-packages", NATIVE_SESSION_FILE)),
-    ...owned("apps/local-host/src/installer", ...at("backups")),
-    ...owned("apps/local-host", CONTEXT_ONBOARDING_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_STORE),
+    ...owned("horizontal/installer", ...at("backups")),
+    ...owned("apps/local-host", CONTEXT_ONBOARDING_HOME_STORE),
+    ...owned("horizontal/materials", CONVERSATION_ATTACHMENTS_HOME_STORE),
     // The 4 unified Home SQLite blocks: `home/home.db`, `observation/observation.db`, `search/search.db`, `sync/sync.db` (SLIM-05).
     ...owned("packages/storage", ...at(...HOME_BLOCKS, ASSET_BLOBS_DIRECTORY)),
     ...owned("horizontal/memory", MEMORY_FORGETTING_HOME_STORE),
@@ -115,7 +116,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("modules/local-collab", DISCUSSION_HOME_STORE),
     ...owned("horizontal/appearance", ...at(UI_LOCALE_RELATIVE_PATH)),
     ...owned("horizontal/agent-host", ...at("agent-runtime")),
-    ...owned("apps/local-host/src/installer", ...at("runtime-config-backups", "runtime-integrations", "runtime-integration-attempts")),
+    ...owned("horizontal/installer", ...at("runtime-config-backups", "runtime-integrations", "runtime-integration-attempts")),
     ...owned("apps/local-host", ...at("browser", "cache", "computer", OWNER_FILES_DIRECTORY, "config/onboarding.json",
       "config/project-arrival.json", AUTOMATION_PREFERENCES_PATH, AUTOMATION_OFFERS_PATH)),
     ...owned("apps/desktop", ...at("directory-access", "config/desktop.json")),

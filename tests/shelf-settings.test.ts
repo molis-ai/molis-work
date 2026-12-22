@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -7,7 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { readMaterialLocalPage } from "@molis-ai/molis-work-app-local-host";
+import { readMaterialLocalPage } from "@molis-ai/molis-work-service-materials";
 import {
   isShelfFailure,
   defaultPanelKeys,
@@ -176,8 +177,7 @@ test("a folder comes in whole: children stay in place and a recipe gets the tree
 
     const outcome = await store.runJob({ recipe: "summarize", item_id: folder.item_id });
     assert.equal(outcome.result?.name, "summary.md");
-    const staged = join(home, "plugin-files", "system.shelf", "jobs", outcome.job.job_id, "input", "报价材料", "附件", "明细.md");
-    assert.equal(readFileSync(staged, "utf8"), "人力 8 万，硬件 4 万。");
+    assert.equal(store.readChild(folder.item_id, "附件/明细.md").bytes.toString("utf8"), "人力 8 万，硬件 4 万。", "the run left the folder's own files as they were");
   });
 });
 

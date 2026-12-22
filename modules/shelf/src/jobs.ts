@@ -18,35 +18,27 @@ import type {
   ShelfRunJobInput,
   ShelfShortcutAction,
 } from "./contract.js";
-import {
-  appendEvent, assertOriginsUntouched, beforeShelfEffect, contentHash, copyTree, freezeReadOnly,
-  newId, now, removeShelfTree, safeShelfChild, sha256,
-} from "./copy-tree.js";
-import { isShelfFailure, readShelfCopy, shelfErrors, type ShelfFailure } from "./errors.js";
+import { assertOriginsUntouched, beforeShelfEffect, newId, now, sha256 } from "./copy-tree.js";
+import { isShelfFailure, openShelfCopy, shelfErrors, type ShelfFailure } from "./errors.js";
 import { extractionNote, extractionText, markdownFromExtract, ocrMarkdown, resultNameForExtract } from "./extract.js";
 import { diskName, previewFor, resultKind, resultMime, uniqueName } from "./item-names.js";
 import { normalizeShelfSettings, shortcutOutputName } from "./settings.js";
 
-/** What a run was asked to do, settled before anything is copied. */
+/** What a run was asked to do, settled before it gets a row. */
 interface JobPlan {
-  spec: { recipe: ShelfRecipeId; requires_agent: boolean };
+  spec: { recipe: ShelfRecipeId; requires_agent: boolean; accepts: readonly ShelfItemRecord["kind"][] };
   shortcut: ShelfShortcutAction | undefined;
-  actionName: string;
   outputName: string;
   items: StoredItem[];
   optionId: string | null;
   ai: ShelfAiStatus;
 }
 
-/** A run whose input copy and `running` row are on disk. */
-interface StagedJob {
-  jobId: string;
-  jobRoot: string;
-  inputRoot: string;
-  outputFile: string;
-  outputName: string;
+/** A run under way: its `running` row is in the catalog, and it reads the copies the shelf already keeps. */
+interface StartedJob {
   running: ShelfJobRecord;
-  workNames: string[];
+  /** What each material was when the run started. An edit in Molis Work files a new version beside it and leaves this one as it is. */
+  sources: readonly StoredItem[];
 }
 
 interface JobOutcomeState {
@@ -59,7 +51,7 @@ interface RunContext {
   materials: ShelfMaterialPorts;
   ai?: ShelfAiPorts;
   plan: JobPlan;
-  staged: StagedJob;
+  started: StartedJob;
   lifetime: ExecutionLifetime;
   state: JobOutcomeState;
   beforeEffect: () => Promise<void>;
@@ -73,7 +65,18 @@ function assertRunning(catalog: Pick<CatalogFile, "jobs">, jobId: string): void 
 
 const localActor = (kind: StoredItem["kind"]): string => kind === "pdf" ? "pdfkit" : kind === "image" ? "vision" : "local";
 
-/** Every check that needs no copy to be made: nothing is written until the request is known to be one this shelf can run. */
+/** Whether this run may read this material. Asked when the run is planned and again as it starts: the check of the originals waits in between. */
+function assertUsable(item: StoredItem, spec: JobPlan["spec"], shortcut: ShelfShortcutAction | undefined): void {
+  if (item.group !== "material" || item.hidden) throw shelfErrors.item_not_found("Selected item is not a visible material", { key: "shelf.panes.choose-a-material" });
+  if (item.sensitive) throw shelfErrors.forbidden("Sensitive material cannot be processed automatically", { key: "workbench.shelf.error.sensitive-processing" }, { floor: "C-03" });
+  if (item.reference_only) throw shelfErrors.invalid("Job needs a copy of the referenced file", { key: "workbench.shelf.error.reference-job" });
+  if (!spec.accepts.includes(item.kind)) {
+    if (shortcut) throw shelfErrors.recipe_unavailable("Shortcut does not accept the selected material", { key: "workbench.shelf.error.shortcut-unsupported", args: { name: shortcut.name } });
+    throw shelfErrors.recipe_unavailable(`${spec.recipe} does not accept ${item.kind}`, { key: "shelf.recipe.unsupported-kind" });
+  }
+}
+
+/** Every check before the run: nothing is written until the request is known to be one this shelf can run. */
 function planJob(input: ShelfRunJobInput, access: CatalogAccess, ports: { materials: ShelfMaterialPorts; ai?: ShelfAiPorts }): JobPlan {
   const catalog = access.read();
   const settings = normalizeShelfSettings(catalog.settings);
@@ -88,15 +91,7 @@ function planJob(input: ShelfRunJobInput, access: CatalogAccess, ports: { materi
   const itemIds = input.item_ids?.length ? [...input.item_ids] : input.item_id ? [input.item_id] : [];
   if (!itemIds.length) throw shelfErrors.empty_selection("No material selected", { key: "shelf.panes.choose-a-material" });
   const items = itemIds.map((id) => requireItem(catalog, id));
-  for (const item of items) {
-    if (item.group !== "material" || item.hidden) throw shelfErrors.item_not_found("Selected item is not a visible material", { key: "shelf.panes.choose-a-material" });
-    if (item.sensitive) throw shelfErrors.forbidden("Sensitive material cannot be processed automatically", { key: "workbench.shelf.error.sensitive-processing" }, { floor: "C-03" });
-    if (item.reference_only) throw shelfErrors.invalid("Job needs a copy of the referenced file", { key: "workbench.shelf.error.reference-job" });
-    if (!spec.accepts.includes(item.kind)) {
-      if (shortcut) throw shelfErrors.recipe_unavailable("Shortcut does not accept the selected material", { key: "workbench.shelf.error.shortcut-unsupported", args: { name: shortcut.name } });
-      throw shelfErrors.recipe_unavailable(`${spec.recipe} does not accept ${item.kind}`, { key: "shelf.recipe.unsupported-kind" });
-    }
-  }
+  for (const item of items) assertUsable(item, spec, shortcut);
   if (items.length < spec.minimum_count) throw shelfErrors.recipe_unavailable(`${spec.recipe} requires at least ${spec.minimum_count} materials`, { key: "shelf.bar.combine-needs-at-least-two" });
   const ai = spec.requires_agent ? ports.ai?.status(settings.model_selection) ?? noAi : noAi;
   if (spec.requires_agent && (!ai.available || !ai.selected)) throw actionErrorFromAvailability(ai.available ? noAi : ai);
@@ -108,13 +103,12 @@ function planJob(input: ShelfRunJobInput, access: CatalogAccess, ports: { materi
   const outputName = spec.recipe === "shortcut" ? shortcutOutputName(items[0].name, spec.label)
     : spec.recipe === "extract_text" ? resultNameForExtract(items[0].kind)
     : spec.recipe === "extract_structure" && optionId !== "json" ? "extracted.md" : spec.output_file;
-  return { spec, shortcut, actionName: spec.recipe === "shortcut" ? spec.label : spec.label.key, outputName, items, optionId, ai };
+  return { spec, shortcut, outputName, items, optionId, ai };
 }
 
-/** Copies the selected materials into a read-only `input/`, writes the manifest, and files the `running` row, all in one write. */
-async function stageJob(access: CatalogAccess, plan: JobPlan, jobId: string, control?: { readonly signal?: AbortSignal; assertCurrent?(): void }): Promise<StagedJob> {
-  const { spec, items, outputName, optionId } = plan;
-  const jobRoot = `jobs/${jobId}`, inputRoot = `${jobRoot}/input`, outputRoot = `${jobRoot}/output`;
+/** Files the `running` row and, in the same write, pins the version each material has at that moment (`paths`). */
+async function startJob(access: CatalogAccess, plan: JobPlan, jobId: string, run: { paths: readonly string[] }, control?: { readonly signal?: AbortSignal; assertCurrent?(): void }): Promise<StartedJob> {
+  const { spec, items, optionId } = plan;
   const running: ShelfJobRecord = {
     job_id: jobId, recipe: spec.recipe, status: "running", item_id: items[0].item_id, item_ids: items.map((item) => item.item_id),
     option_id: optionId, runtime: spec.requires_agent ? "prologue" : localActor(items[0].kind), result_item_id: null,
@@ -123,39 +117,29 @@ async function stageJob(access: CatalogAccess, plan: JobPlan, jobId: string, con
       : (tryUiText("shelf.jobs.isolation-local") ?? "On-device extraction; no model call"),
     error: null, created_at: now(), finished_at: null,
   };
-  const workNames: string[] = [];
-  await access.files.write((writer) => {
+  return access.files.write((writer) => {
     control?.signal?.throwIfAborted();
     control?.assertCurrent?.();
-    writer.mkdir(inputRoot);
-    writer.mkdir(outputRoot);
-    for (const item of items) {
-      const name = uniqueName(diskName(item.name), (candidate) => writer.stat(`${inputRoot}/${candidate}`) !== null);
-      if (item.kind === "folder") copyTree(writer, item.relative_path, `${inputRoot}/${name}`);
-      else writer.copyFile(item.relative_path, `${inputRoot}/${name}`);
-      workNames.push(name);
-    }
-    freezeReadOnly(writer, inputRoot);
-    appendEvent(writer, jobRoot, tryUiText("shelf.jobs.event-copied-input") ?? "Copied to read-only input/");
-    writer.replaceFileAtomic(`${jobRoot}/manifest.json`, Buffer.from(`${JSON.stringify({
-      id: jobId, recipe: spec.recipe, action: plan.actionName, agent: spec.requires_agent ? "prologue" : localActor(items[0].kind),
-      isolation: spec.requires_agent ? "model-input-only" : "none",
-      items: items.map((item) => ({ id: item.item_id, title: item.name, checksum: item.origin_hash })),
-    }, null, 2)}\n`));
     const catalog = access.from(writer);
+    const sources = items.map(item => ({ ...requireItem(catalog, item.item_id) }));
+    for (const source of sources) {
+      assertUsable(source, spec, plan.shortcut);
+      if (!writer.stat(source.relative_path)) throw shelfErrors.missing_output("Shelf copy is missing", { key: "workbench.shelf.error.copy-missing" });
+    }
+    run.paths = sources.map(item => item.relative_path);
     catalog.jobs.unshift(running);
     saveCatalog(writer, catalog);
+    return { running, sources };
   });
-  return { jobId, jobRoot, inputRoot, outputFile: `${outputRoot}/${outputName}`, outputName, running, workNames };
 }
 
 /** The on-device path: each material is extracted through the Host's port and joined into one Markdown deliverable. */
 async function extractLocally(run: RunContext): Promise<string> {
-  const { access, materials, plan, staged, lifetime, beforeEffect } = run;
+  const { access, materials, plan, started, lifetime, beforeEffect } = run;
   const parts: string[] = [];
-  for (const [index, item] of plan.items.entries()) {
+  for (const item of started.sources) {
     const sourceName = item.kind === "pdf" ? "source.pdf" : path.extname(item.name) ? item.name : `source.${item.mime.slice("image/".length)}`;
-    const extracted = await materials.extract!({ file_name: sourceName, bytes: readShelfCopy(access.files, `${staged.inputRoot}/${staged.workNames[index]}`) },
+    const extracted = await materials.extract!({ file_name: sourceName, blob: openShelfCopy(access.files, item.relative_path) },
       { signal: lifetime.signal, pdfMode: "text", ...(item.kind === "image" && plan.optionId && plan.optionId !== "auto" ? { ocrLanguages: [plan.optionId] } : {}),
         limits: { maxBytes: 32 * 1024 * 1024 } });
     await beforeEffect();
@@ -168,15 +152,14 @@ async function extractLocally(run: RunContext): Promise<string> {
 }
 
 async function generateWithAi(run: RunContext): Promise<string> {
-  const { access, ai, plan, staged, lifetime, state, beforeEffect } = run;
+  const { access, ai, plan, started, lifetime, state, beforeEffect } = run;
   const result = await lifetime.wait(ai!.generate({
     recipe: plan.spec.recipe as Exclude<ShelfRecipeId, "extract_text">,
     option_id: plan.optionId,
     ...(plan.shortcut ? { shortcut_prompt: plan.shortcut.prompt } : {}),
     selection: plan.ai.selected!,
     files: access.files,
-    root: staged.inputRoot,
-    sources: plan.items.map((item, index) => ({ relative_path: staged.workNames[index], name: item.name, kind: item.kind, mime: item.mime })),
+    sources: started.sources.map(({ relative_path, name, kind, mime }) => ({ relative_path, name, kind, mime })),
   }, { signal: lifetime.signal, beforeEffect }));
   // The answer is paid for: settings or materials that changed meanwhile do not discard it (SLIM-10), only a withdrawal does.
   state.execution = result.execution;
@@ -185,22 +168,18 @@ async function generateWithAi(run: RunContext): Promise<string> {
   return result.text;
 }
 
-/** The deliverable becomes a shelf copy of its own, so results survive job cleanup. */
+/** Files the deliverable as a shelf copy of its own, or the row that says why there is none. */
 function fileResult(writer: PluginOwnerFilesWriter, catalog: CatalogFile, options: {
-  outputFile: string | null; outputName: string; jobId: string; sourceItemIds: readonly string[];
+  resultId: string; bytes: Buffer | null; outputName: string; jobId: string; sourceItemIds: readonly string[];
   status: "done" | "failed"; failureReason?: ShelfJobRecord["error"]; coverage?: readonly string[];
 }): ShelfItemRecord {
+  const { bytes, resultId } = options;
   const taken = catalog.items.filter((item) => item.group === "result").map((item) => item.name);
   const name = uniqueName(options.outputName, (candidate) => taken.includes(candidate));
-  const resultId = newId("item");
   const kind = resultKind(name);
-  let relative = "";
-  let bytes: Buffer | null = null;
-  if (options.outputFile && writer.stat(options.outputFile)) {
-    relative = `files/${resultId}/${diskName(name)}`;
-    writer.copyFile(options.outputFile, relative);
-    bytes = readShelfCopy(writer, relative);
-  }
+  const relative = bytes ? `files/${resultId}/${diskName(name)}` : "";
+  // The same id and bytes on a second attempt: it lands on the file the first one left.
+  if (bytes) writer.replaceFileAtomic(relative, bytes);
   const digest = bytes ? sha256(bytes) : "";
   const result: StoredItem = {
     item_id: resultId, group: "result", kind, name, relative_path: relative, mime: resultMime(name),
@@ -214,37 +193,31 @@ function fileResult(writer: PluginOwnerFilesWriter, catalog: CatalogFile, option
   return publicItem(result);
 }
 
-/** Output, result and the finished row are one write, checked again inside it: a write waits its turn, so a cancel may land first. */
-function commitSuccess(run: RunContext, output: string, reuse = false): Promise<ShelfJobOutcome> {
-  const { access, plan, staged, lifetime, state } = run;
+/** The result and the finished row are one write, checked again inside it: a write waits its turn, so a cancel may land first. */
+function commitSuccess(run: RunContext, output: string, resultId: string): Promise<ShelfJobOutcome> {
+  const { access, plan, started: { running }, lifetime, state } = run;
   return access.files.write((writer) => {
     lifetime.assertActive();
     run.assertCurrent?.();
     const catalog = access.from(writer);
-    assertRunning(catalog, staged.jobId);
-    if (!reuse) {
-      writer.replaceFileAtomic(staged.outputFile, Buffer.from(output));
-      appendEvent(writer, staged.jobRoot, tryUiText("shelf.jobs.event-wrote-output") ?? "Wrote output/");
-    } else if (!readShelfCopy(writer, staged.outputFile).equals(Buffer.from(output))) {
-      throw shelfErrors.hash_changed("Output changed before registration", { key: "workbench.shelf.error.output-changed" });
-    }
+    assertRunning(catalog, running.job_id);
     const result = fileResult(writer, catalog, {
-      outputFile: staged.outputFile, outputName: staged.outputName, jobId: staged.jobId,
-      sourceItemIds: plan.items.map((item) => item.item_id), status: "done", coverage: state.coverage,
+      resultId, bytes: Buffer.from(output), outputName: plan.outputName, jobId: running.job_id,
+      sourceItemIds: running.item_ids, status: "done", coverage: state.coverage,
     });
     const finished: ShelfJobRecord = {
-      ...staged.running, ...(state.execution ? { execution: state.execution } : {}),
+      ...running, ...(state.execution ? { execution: state.execution } : {}),
       ...(state.coverage?.length ? { material_coverage: state.coverage } : {}),
       status: "succeeded", result_item_id: result.item_id, finished_at: now(),
     };
-    catalog.jobs = catalog.jobs.map((job) => job.job_id === staged.jobId ? finished : job);
+    catalog.jobs = catalog.jobs.map((job) => job.job_id === running.job_id ? finished : job);
     saveCatalog(writer, catalog);
     return { job: finished, result, origin_hash: plan.items[0].origin_hash };
   });
 }
 
 async function recordFailure(run: RunContext, error: unknown): Promise<never> {
-  const { access, plan, staged, state } = run;
+  const { access, plan, started: { running }, state } = run;
   const refusal = isShelfFailure(error) || (error instanceof ActionError && (error.code === "actions.model_required" || error.code === "actions.configuration_unavailable"))
     ? error : shelfErrors.job_failed("Shelf job failed", { key: "shelf.panes.the-job-failed" });
   const failure: ShelfFailure = error instanceof ActionError ? error : refusal;
@@ -252,26 +225,24 @@ async function recordFailure(run: RunContext, error: unknown): Promise<never> {
   const reason = { code: failure.code, text_key: failure.text_key, text_args: failure.text_args };
   const execution = failure.execution ?? state.execution;
   const closed: ShelfJobRecord = {
-    ...staged.running, ...(execution ? { execution } : {}), status: cancelled ? "cancelled" : "failed",
+    ...running, ...(execution ? { execution } : {}), status: cancelled ? "cancelled" : "failed",
     error: cancelled ? null : reason, finished_at: now(),
   };
   await access.files.write((writer) => {
     run.lifetime.assertActive();
     run.assertCurrent?.();
     const catalog = access.from(writer);
-    assertRunning(catalog, staged.jobId);
-    const jobDir = cancelled ? safeShelfChild("jobs", staged.jobId) : null;
-    catalog.jobs = catalog.jobs.map((job) => job.job_id === staged.jobId ? closed : job);
+    assertRunning(catalog, running.job_id);
+    catalog.jobs = catalog.jobs.map((job) => job.job_id === running.job_id ? closed : job);
     if (!cancelled) {
-      fileResult(writer, catalog, { outputFile: null, outputName: staged.outputName, jobId: staged.jobId, sourceItemIds: plan.items.map((item) => item.item_id), status: "failed", failureReason: reason });
+      fileResult(writer, catalog, { resultId: newId("item"), bytes: null, outputName: plan.outputName, jobId: running.job_id, sourceItemIds: running.item_ids, status: "failed", failureReason: reason });
     }
     saveCatalog(writer, catalog);
-    if (jobDir) { removeShelfTree(writer, jobDir); access.collectLocal(writer); }
   });
   throw refusal;
 }
 
-/** Check originals once, copy materials into read-only `input/`, run AI or on-device extractor, and collect one deliverable. */
+/** Check the originals once, read the shelf's own copies through the model or the on-device extractor, and file one deliverable. */
 export async function runShelfJob(
   access: CatalogAccess,
   materials: ShelfMaterialPorts,
@@ -282,43 +253,39 @@ export async function runShelfJob(
   await beforeShelfEffect(control);
   const plan = planJob(input, access, { materials, ai });
   await assertOriginsUntouched(materials, plan.items, control?.signal);
-  const copyHashes = new Map<string, string>();
-  for (const item of plan.items) copyHashes.set(item.item_id, contentHash(access.files, item));
-  // C-09: re-verify authority after async original checks before staging files and catalog rows.
+  // C-09: re-verify authority after async original checks before the run gets its row.
   await beforeShelfEffect(control);
-  const staged = await stageJob(access, plan, newId("job"), control);
-  const controller = new AbortController(), key = jobKey(access.root, staged.jobId);
+  const jobId = newId("job"), controller = new AbortController(), key = jobKey(access.root, jobId);
+  const underWay = { controller, paths: [] as readonly string[] };
+  // Known as under way before its row is written, so nobody takes that row for one a crash left behind.
+  activeJobs.set(key, underWay);
   const lifetime = createExecutionLifetime({ signal: control?.signal ? AbortSignal.any([control.signal, controller.signal]) : controller.signal });
-  activeJobs.set(key, controller);
-  const state: JobOutcomeState = {};
-  const beforeEffect = async () => {
-    await lifetime.wait(Promise.resolve(control?.beforeEffect?.()));
-    lifetime.assertActive();
-    control?.assertCurrent?.();
-    assertRunning(access.read(), staged.jobId);
-  };
-  const run: RunContext = { access, materials, ai, plan, staged, lifetime, state, beforeEffect, assertCurrent: control?.assertCurrent };
   try {
-    await beforeEffect();
-    for (const [index, item] of plan.items.entries()) {
-      if (contentHash(access.files, item, `${staged.inputRoot}/${staged.workNames[index]}`) !== copyHashes.get(item.item_id)) {
-        throw shelfErrors.hash_changed("Staged input differs from the Shelf copy", { key: "workbench.shelf.error.copy-changed" });
-      }
-    }
-    const output = plan.spec.requires_agent ? await generateWithAi(run) : await extractLocally(run);
+    const started = await startJob(access, plan, jobId, underWay, control);
+    const beforeEffect = async () => {
+      await lifetime.wait(Promise.resolve(control?.beforeEffect?.()));
+      lifetime.assertActive();
+      control?.assertCurrent?.();
+      assertRunning(access.read(), jobId);
+    };
+    const run: RunContext = { access, materials, ai, plan, started, lifetime, state: {}, beforeEffect, assertCurrent: control?.assertCurrent };
     try {
-      return await commitSuccess(run, output);
-    } catch (error) {
-      // A completed output may have outlived a failed catalog write. Retry registration only.
       await beforeEffect();
-      if (!access.files.stat(staged.outputFile) || !readShelfCopy(access.files, staged.outputFile).equals(Buffer.from(output))) throw error;
-      return await commitSuccess(run, output, true);
+      const output = plan.spec.requires_agent ? await generateWithAi(run) : await extractLocally(run);
+      const resultId = newId("item");
+      try {
+        return await commitSuccess(run, output, resultId);
+      } catch {
+        // The answer is paid for and has no row yet: file it once more before giving it up.
+        await beforeEffect();
+        return await commitSuccess(run, output, resultId);
+      }
+    } catch (error) {
+      await beforeEffect();
+      // The Host withheld the answer because the model or its connection was switched off or changed: also a withdrawal (C-09).
+      if (error instanceof ActionError && error.code === "actions.configuration_changed") throw error;
+      return await recordFailure(run, error);
     }
-  } catch (error) {
-    await beforeEffect();
-    // The Host withheld the answer because the model or its connection was switched off or changed: also a withdrawal (C-09).
-    if (error instanceof ActionError && error.code === "actions.configuration_changed") throw error;
-    return await recordFailure(run, error);
   } finally {
     activeJobs.delete(key);
     lifetime.dispose();
@@ -331,7 +298,7 @@ export async function cancelShelfJob(access: CatalogAccess, jobId: string, contr
   const job = access.read().jobs.find((entry) => entry.job_id === jobId);
   if (!job) throw shelfErrors.item_not_found("Shelf job not found", { key: "workbench.shelf.error.job-missing" });
   if (job.status !== "running") return job;
-  activeJobs.get(jobKey(access.root, jobId))?.abort(shelfErrors.cancelled("Shelf job cancelled", { key: "workbench.shelf.error.job-cancelled" }));
+  activeJobs.get(jobKey(access.root, jobId))?.controller.abort(shelfErrors.cancelled("Shelf job cancelled", { key: "workbench.shelf.error.job-cancelled" }));
   return access.files.write((writer) => {
     control?.signal?.throwIfAborted();
     control?.assertCurrent?.();
@@ -339,12 +306,9 @@ export async function cancelShelfJob(access: CatalogAccess, jobId: string, contr
     const live = catalog.jobs.find((entry) => entry.job_id === jobId);
     if (!live) throw shelfErrors.item_not_found("Shelf job not found", { key: "workbench.shelf.error.job-missing" });
     if (live.status !== "running") return live;
-    const jobDir = safeShelfChild("jobs", live.job_id);
     const cancelled: ShelfJobRecord = { ...live, status: "cancelled", finished_at: now() };
     catalog.jobs = catalog.jobs.map((entry) => entry.job_id === jobId ? cancelled : entry);
     saveCatalog(writer, catalog);
-    removeShelfTree(writer, jobDir);
-    access.collectLocal(writer);
     return cancelled;
   });
 }

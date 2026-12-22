@@ -3,12 +3,8 @@ import type { AgentDefinitionRegistration } from "@molis-ai/molis-work-contracts
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCase, SkillCaseFields, SkillLineage, SkillSettingsSetRequest, SkillState } from "@molis-ai/molis-work-contracts/services/skills";
 import {
-  applySqliteBaseline,
-  openHomeBlockDatabase,
-  rollbackPreservingError,
-  type HomeTables,
-  type openHomeSqliteDatabase,
-  type SqliteBaseline,
+  applySqliteBaseline, openHomeBlockDatabase, homeTransaction, type HomeTables, type openHomeSqliteDatabase, type SqliteBaseline, type
+  HomeDatabaseResult,
 } from "@molis-ai/molis-work-storage";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 
@@ -257,8 +253,7 @@ export class SkillCaseStore {
   constructor(private readonly db: DatabaseSync, private readonly now: () => Date) {}
 
   private transaction<Result>(work: () => Result): Result {
-    this.db.exec("BEGIN IMMEDIATE");
-    try { const result = work(); this.db.exec("COMMIT"); return result; } catch (error) { rollbackPreservingError(error, () => this.db.exec("ROLLBACK")); throw error; }
+    return homeTransaction(this.db, work as () => HomeDatabaseResult<Result>, "Skill cases");
   }
 
   /** Records where a saved Skill came from and the placeholders it replaced. */

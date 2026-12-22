@@ -13,6 +13,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./pinned-http": {
+      "types": "./dist/pinned-http.d.ts",
+      "import": "./dist/pinned-http.js"
     }
   },
   "files": [

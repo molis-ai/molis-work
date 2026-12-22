@@ -3,7 +3,7 @@ import { deflateSync } from "node:zlib";
 
 // The smallest Office, OpenDocument, EPUB and RTF files the import's reader accepts (specs/project-knowledge PMAT-47), built here
 // so a test needs no office suite; and a blank PNG, which has no text to recognize.
-const { zipSync } = createRequire(new URL("../../apps/local-host/package.json", import.meta.url))("fflate") as { zipSync(entries: Record<string, Uint8Array>): Uint8Array };
+const { zipSync } = createRequire(new URL("../../horizontal/materials/package.json", import.meta.url))("fflate") as { zipSync(entries: Record<string, Uint8Array>): Uint8Array };
 const b = (text: string) => Buffer.from(text);
 const OOXML_TYPES = (parts: Record<string, string>) => b(`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/>${
   Object.entries(parts).map(([part, type]) => `<Override PartName="${part}" ContentType="application/vnd.openxmlformats-officedocument.${type}"/>`).join("")}</Types>`);
@@ -31,14 +31,24 @@ export function pptx(line: string): Uint8Array {
   });
 }
 
-/** An OpenDocument text with a heading and a paragraph. */
-export function odt(heading: string, paragraph: string): Uint8Array {
+function openDocument(kind: "text" | "spreadsheet" | "presentation", body: string): Uint8Array {
+  const type = `application/vnd.oasis.opendocument.${kind}`;
   return zipSync({
-    mimetype: b("application/vnd.oasis.opendocument.text"),
-    "META-INF/manifest.xml": b('<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.text"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>'),
-    "content.xml": b(`<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text><text:h text:outline-level="1">${heading}</text:h><text:p>${paragraph}</text:p></office:text></office:body></office:document-content>`),
+    mimetype: b(type),
+    "META-INF/manifest.xml": b(`<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><manifest:file-entry manifest:full-path="/" manifest:media-type="${type}"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>`),
+    "content.xml": b(`<office:document-content ${["office", "text", "table"].map(name => `xmlns:${name}="urn:oasis:names:tc:opendocument:xmlns:${name}:1.0"`).join(" ")} xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"><office:body><office:${kind}>${body}</office:${kind}></office:body></office:document-content>`),
   });
 }
+
+/** An OpenDocument text with a heading and a paragraph. */
+export const odt = (heading: string, paragraph: string) => openDocument("text", `<text:h text:outline-level="1">${heading}</text:h><text:p>${paragraph}</text:p>`);
+
+/** An OpenDocument spreadsheet with one sheet of text cells. */
+export const ods = (rows: string[][]) => openDocument("spreadsheet", `<table:table table:name="Sheet1">${rows.map(row =>
+  `<table:table-row>${row.map(value => `<table:table-cell office:value-type="string"><text:p>${value}</text:p></table:table-cell>`).join("")}</table:table-row>`).join("")}</table:table>`);
+
+/** An OpenDocument deck with one slide holding one line. */
+export const odp = (line: string) => openDocument("presentation", `<draw:page draw:name="page1"><draw:frame><draw:text-box><text:p>${line}</text:p></draw:text-box></draw:frame></draw:page>`);
 
 /** An EPUB with one chapter: a heading and a paragraph. */
 export function epub(heading: string, paragraph: string): Uint8Array {

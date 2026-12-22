@@ -23,7 +23,7 @@ export const CODING_STYLES = `
 .coding-layout { display:grid; grid-template-columns:240px minmax(0,1fr); height:100%; min-height:0; }
 .coding-layout .coding-stage { min-width:0; }
 .coding-directory-back { display:none; }
-.coding-directory { height:100%; min-height:0; }
+.coding-directory { box-sizing:border-box; height:100%; min-height:0; padding-top:8px; }
 .coding-directory .mw-dir__body { min-height:0; }
 [data-coding-workbench]:not([data-coding-detail=true]) :is(.coding-dialogue,.coding-tools) { display:none; }
 [data-coding-detail=true] .coding-start { display:none; }
@@ -133,7 +133,7 @@ export const CODING_STYLES = `
 .coding-session-list { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
 .coding-session-row { margin-bottom:1px; }
 .coding-session-time { font-variant-numeric:tabular-nums; }
-.coding-stage { height:100%; min-height:0; display:grid; grid-template-columns:minmax(0,1fr); background:var(--paper); }
+.coding-stage { height:100%; min-height:0; display:grid; grid-template-columns:minmax(0,1fr); }
 [data-coding-results=true] .coding-stage { grid-template-columns:minmax(0,1fr) 320px; }
 /* The bar's input grows over the page's foot while there is more than a line in it: the conversation and what asks stay above it. */
 .coding-dialogue { position:relative; box-sizing:border-box; min-width:0; padding-bottom:var(--mw-bar-over,0px); }
@@ -367,6 +367,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 /* Timeline: tool calls read as rows, a round closes with what happened. */
 /* The group and step folds are the shared process grammar (processFold in timeline-styles.ts); here only where they sit and what a line holds. */
 .coding-activity { max-width:var(--coding-reading); margin:-12px auto 24px; }
+.coding-tool-list { min-width:0; }
 /* One line for all of a reply's steps: the words may shorten, what went wrong, the count and the time never do. */
 .coding-activity > summary { display:flex; align-items:center; min-width:0; }
 .coding-process-line { display:flex; flex-wrap:wrap; align-items:center; column-gap:8px; min-width:0; flex:1 1 auto; }
@@ -459,8 +460,6 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 
 .coding-start { display:grid; place-items:center; min-height:0; height:100%; padding:24px; }
 .coding-start-hero { display:grid; justify-items:center; gap:12px; max-width:420px; text-align:center; animation:craft-rise var(--dur-move) var(--ease-quint); }
-.coding-start-mark { display:grid; place-items:center; width:44px; height:44px; border-radius:12px; background:var(--rail); color:var(--ink); }
-.coding-start-mark svg { width:20px; height:20px; stroke-width: 1.6; }
 .coding-start-hero h2 { margin:8px 0 0; font-size:24px; font-weight:500; color:var(--ink); }
 .coding-start-hero p { margin:0 0 8px; color:var(--muted); font-size:13px; line-height:1.6; }
 .coding-start-hero small { color:var(--faint); font-size:12px; }
@@ -532,7 +531,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 [data-coding-change-reader] [data-line]:hover { background:color-mix(in srgb,var(--blue) 14%,transparent); color:var(--blue); }
 [data-coding-change-reader] [data-line]:focus-visible { outline:var(--focus-stroke); outline-offset:-2px; color:var(--blue); }
 [data-coding-change-reader] li[data-coding-commented] { box-shadow:inset 3px 0 0 var(--blue); }
-.coding-change-feedback { position:sticky; bottom:0; z-index:1; display:grid; gap:8px; margin-top:auto; padding:12px 12px 16px 24px; border-top:1px solid var(--line); background:var(--paper); }
+.coding-change-feedback { position:sticky; bottom:0; z-index:1; display:grid; gap:8px; margin-top:auto; padding:12px 12px 36px 24px; border-top:1px solid var(--line); background:var(--paper); }
 .coding-change-feedback > header { display:flex; align-items:baseline; gap:8px; }
 .coding-change-feedback h4 { margin:0; font-size:13px; font-weight:600; }
 [data-coding-feedback-count] { font-size:11px; color:var(--muted); }

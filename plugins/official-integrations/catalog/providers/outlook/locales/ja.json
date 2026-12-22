@@ -32,6 +32,9 @@
     "outlook.setup.register-azure-app": "Azure アプリを登録",
     "outlook.permission.network.reason": "Outlook のメールと予定を読み取り、許可を得て下書きの保存、メールの送信・返信、予定の作成を行います",
     "outlook.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "outlook.permission.secret.reason": "安全に保存された Outlook の接続資格情報を使用します"
+    "outlook.permission.secret.reason": "安全に保存された Outlook の接続資格情報を使用します",
+    "outlook.does.things": "メールと予定",
+    "outlook.does.writes": "下書き保存・送信・返信・予定の作成",
+    "outlook.does.watches": "新着メール"
   }
 }

@@ -51,7 +51,7 @@ const actions = objects.flatMap(({ object, plural, fields, ...words }) => {
   return [
     serviceAction(prefix + ".search", {
       title: "Search " + plural, description: "Search HubSpot " + plural + " by keyword.",
-      ...words.search, account: { ...read, post }, effect: "read",
+      ...words.search, account: { ...read, post }, effect: "read", finds: true,
       input: objectSchema({ query: str, cursor }, ["query"]),
       output: objectSchema({ items: arraySchema(record), next_cursor: cursor, total, incomplete: { type: "boolean" } }),
     }, async ({ query }, { request, cursor }) => {

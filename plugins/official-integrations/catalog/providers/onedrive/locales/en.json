@@ -24,6 +24,9 @@
     "onedrive.setup.register-azure-app": "Register Azure app",
     "onedrive.permission.network.reason": "Read OneDrive files and, with permission, upload and rename files",
     "onedrive.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
-    "onedrive.permission.secret.reason": "Use your securely stored OneDrive connection credentials"
+    "onedrive.permission.secret.reason": "Use your securely stored OneDrive connection credentials",
+    "onedrive.does.things": "files",
+    "onedrive.does.writes": "uploading or renaming",
+    "onedrive.does.watches": "changed files"
   }
 }

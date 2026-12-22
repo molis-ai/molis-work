@@ -26,6 +26,9 @@
     "salesforce.setup.view-salesforce-connected-app-guide": "View Salesforce Connected App guide",
     "salesforce.permission.network.reason": "Look up Salesforce records and, with your confirmation, create and update records",
     "salesforce.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
-    "salesforce.permission.secret.reason": "Use your securely stored Salesforce connection credentials"
+    "salesforce.permission.secret.reason": "Use your securely stored Salesforce connection credentials",
+    "salesforce.does.things": "CRM records",
+    "salesforce.does.writes": "adding or changing records",
+    "salesforce.does.watches": "record updates"
   }
 }

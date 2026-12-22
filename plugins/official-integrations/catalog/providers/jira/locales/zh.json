@@ -30,6 +30,9 @@
     "jira.task.transition": "Jira · 修改任务状态",
     "jira.task.transition.help": "用工作流转换 ID 修改指定 Jira 任务的状态。",
     "jira.task.comment": "Jira · 评论任务",
-    "jira.task.comment.help": "按编号或 ID 在指定 Jira 任务下发表文字评论。"
+    "jira.task.comment.help": "按编号或 ID 在指定 Jira 任务下发表文字评论。",
+    "jira.does.things": "任务",
+    "jira.does.writes": "建任务、修改、流转、评论",
+    "jira.does.watches": "任务更新"
   }
 }

@@ -268,9 +268,16 @@ export interface ConnectorDirectoryEntry extends Pick<PluginConnectionServiceDec
   readonly uses?: readonly ConnectorUse[];
   /** The categories the service declares (`category` is in `uses` exactly when there are some). */
   readonly categories?: readonly string[];
+  /** Absent on a service the platform declares for its own use. */
+  readonly does?: ConnectorDoes;
   /** What the card says or asks beyond the shared shape, in the page's language. */
   readonly card?: ConnectorCardView;
 }
+
+/** What an account of a service can do here: `verbs` from its plugin's actions and sources, the words from its `card.does`. */
+export const CONNECTOR_VERBS = ["read", "find", "write", "watch"] as const;
+export type ConnectorVerb = (typeof CONNECTOR_VERBS)[number];
+export interface ConnectorDoes { readonly verbs: readonly ConnectorVerb[]; readonly things?: string; readonly writes?: string; readonly watches?: string }
 
 /** The service's `card` declaration (`PluginConnectionCardDeclaration`) with its words read. */
 export interface ConnectorCardView {

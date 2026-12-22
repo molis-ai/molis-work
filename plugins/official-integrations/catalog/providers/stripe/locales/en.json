@@ -24,6 +24,8 @@
     "stripe.setup.open-stripe-api-keys": "Open Stripe API keys",
     "stripe.permission.network.reason": "Read your Stripe account info and latest updates",
     "stripe.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
-    "stripe.permission.secret.reason": "Use your securely stored Stripe connection credentials"
+    "stripe.permission.secret.reason": "Use your securely stored Stripe connection credentials",
+    "stripe.does.things": "customers, invoices and payments",
+    "stripe.does.watches": "payment events"
   }
 }

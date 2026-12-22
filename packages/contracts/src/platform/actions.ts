@@ -413,6 +413,8 @@ export interface ActionMetadata {
    * irreversible action is never offered to plugins. `external` below is a separate mark for display and cost, not this class.
    */
   readonly effect: EffectClass;
+  /** A read that looks things up by the words or conditions its caller gives, rather than returning one thing or a whole list already known. */
+  readonly finds?: true;
   /** The provider declares that this action sends content outside the Home. */
   readonly external?: true;
   /**

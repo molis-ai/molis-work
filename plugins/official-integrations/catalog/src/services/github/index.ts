@@ -46,7 +46,7 @@ export const githubIntegrationManifest = {
     // R8 catalog data. This service brings in organization work.
     category: "organization",
     project_hints: { git_hosts: ["github.com"], files: [".github/"] },
-    card: { purpose: { key: "github.connection.purpose" } },
+    card: { purpose: { key: "github.connection.purpose" }, does: { things: { key: "github.does.things" }, writes: { key: "github.does.writes" }, watches: { key: "github.does.watches" } } },
     // Two ways to sign in, side by side: the web flow for a client of the person's own, and the device flow for the product's (the person
     // types a code on GitHub's page). Both read the account the same way.
     account_reader: {},

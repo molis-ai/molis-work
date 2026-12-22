@@ -10,6 +10,7 @@ import {
   type PluginConnectionWord,
   type PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { ConnectorVerb } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import {
   type TextOwner,
@@ -101,11 +102,17 @@ export function serviceDeclaration(manifest: PluginManifest, declaration: Plugin
   const sendRequests = (manifest.actions ?? []).flatMap(({ action }) =>
     action.effect === "external_send" && action.account?.service_id === declaration.service_id && action.account.send
       ? [{ method: action.account.send.method, path: action.account.send.path }] : []);
-  return { declaration, sendRequests };
+  const reads = (manifest.actions ?? []).filter(({ action }) => action.effect === "read" && action.account?.service_id === declaration.service_id);
+  return { declaration, sendRequests, verbs: [
+    ...(reads.some(({ action }) => !action.finds) ? ["read" as const] : []), ...(reads.some(({ action }) => action.finds) ? ["find" as const] : []),
+    ...(sendRequests.length ? ["write" as const] : []),
+  ] };
 }
 
 export interface RegisteredConnectionService {
   readonly sendRequests: readonly Pick<NonNullable<ActionAccount["send"]>, "method" | "path">[];
+  /** What its plugin's actions do with an account. Watching is a source's, so it is read with the integrations. */
+  readonly verbs: readonly Exclude<ConnectorVerb, "watch">[];
   readonly installId?: string;
   readonly generation?: string;
   readonly pluginName?: string;
@@ -155,7 +162,7 @@ export class IntegrationDeclarations {
   constructor(platform: readonly PluginConnectionServiceDeclaration[] = [], private readonly home?: HomeServices) {
     for (const declaration of platform) {
       if (this.services.has(declaration.service_id)) throw pluginErrors.integration_declaration_conflict(`Duplicate platform connection service ${declaration.service_id}`, { key: "common.error.invalid" });
-      this.services.set(declaration.service_id, { declaration, sendRequests: [], owner: PLATFORM_OWNER, word: platformConnectorWords, textOwner: WORKBENCH_TEXT_OWNER });
+      this.services.set(declaration.service_id, { declaration, sendRequests: [], verbs: [], owner: PLATFORM_OWNER, word: platformConnectorWords, textOwner: WORKBENCH_TEXT_OWNER });
     }
   }
 

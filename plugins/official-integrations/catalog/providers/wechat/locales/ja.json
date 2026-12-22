@@ -20,6 +20,8 @@
     "wechat.member.read": "WeCom のメンバーを検索",
     "wechat.member.read.help": "ユーザー ID で WeCom アプリから参照できるメンバーを検索します。",
     "wechat.message.send": "WeCom アプリから送信",
-    "wechat.message.send.help": "メンバー ID を指定してテキストを送信します。送信対象外のメンバーは invaliduser と unlicenseduser で確認できます。"
+    "wechat.message.send.help": "メンバー ID を指定してテキストを送信します。送信対象外のメンバーは invaliduser と unlicenseduser で確認できます。",
+    "wechat.does.things": "メンバー情報",
+    "wechat.does.writes": "メッセージの送信"
   }
 }

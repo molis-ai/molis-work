@@ -24,6 +24,8 @@
     "bitbucket.pull.read": "Bitbucket · 读取合并请求",
     "bitbucket.pull.read.help": "读取 Bitbucket 合并请求的说明和评论。",
     "bitbucket.pull.comment": "Bitbucket · 评论合并请求",
-    "bitbucket.pull.comment.help": "在指定的 Bitbucket 合并请求下发表评论。"
+    "bitbucket.pull.comment.help": "在指定的 Bitbucket 合并请求下发表评论。",
+    "bitbucket.does.things": "PR",
+    "bitbucket.does.writes": "评论 PR"
   }
 }

@@ -35,7 +35,7 @@ const post = { path: "/conversations/search", fixed: {}, parameters: ["query", "
 const search = serviceAction("intercom.conversation.search", {
   title: "Search conversations", description: "Find Intercom conversations by subject, message word or state.",
   title_text: { key: "intercom.conversation.search" }, description_text: { key: "intercom.conversation.search.description" },
-  account: { ...account, post }, effect: "read",
+  account: { ...account, post }, effect: "read", finds: true,
   input: objectSchema({ query: { ...objectSchema({ field: { type: "string", enum: ["source.subject", "source.body", "state"] },
     operator: { type: "string", const: "=" }, value: str }), additionalProperties: false }, cursor: nullable }, ["query"]),
   output: objectSchema({ items: arraySchema(objectSchema({ id: str, state: str, subject: nullable })), next_cursor: nullable }),

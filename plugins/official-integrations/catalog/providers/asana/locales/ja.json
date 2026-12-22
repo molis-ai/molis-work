@@ -24,6 +24,9 @@
     "asana.task.update": "Asana · タスクを編集",
     "asana.task.update.help": "Asana タスクの名前、完了状態、担当者、期限を変更します。",
     "asana.task.comment": "Asana · タスクにコメント",
-    "asana.task.comment.help": "指定した Asana タスクにコメントします。"
+    "asana.task.comment.help": "指定した Asana タスクにコメントします。",
+    "asana.does.things": "タスク",
+    "asana.does.writes": "作成・変更・コメント",
+    "asana.does.watches": "タスクの更新"
   }
 }

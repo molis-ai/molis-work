@@ -22,6 +22,9 @@
     "cloudflare.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "cloudflare.permission.secret.reason": "使用已安全保存的 Cloudflare 连接凭据",
     "cloudflare.cache.purge": "Cloudflare · 清除域名缓存",
-    "cloudflare.cache.purge.help": "清除指定 Cloudflare 域名下的全部缓存文件。"
+    "cloudflare.cache.purge.help": "清除指定 Cloudflare 域名下的全部缓存文件。",
+    "cloudflare.does.things": "域名和 Workers",
+    "cloudflare.does.writes": "清缓存",
+    "cloudflare.does.watches": "域名列表"
   }
 }

@@ -21,6 +21,8 @@
     "figma.comment.list": "Read Figma comments",
     "figma.comment.list.description": "Read the comments on a Figma file.",
     "figma.comment.create": "Post a Figma comment",
-    "figma.comment.create.help": "Post a comment on the selected Figma file."
+    "figma.comment.create.help": "Post a comment on the selected Figma file.",
+    "figma.does.things": "design files and comments",
+    "figma.does.writes": "commenting"
   }
 }

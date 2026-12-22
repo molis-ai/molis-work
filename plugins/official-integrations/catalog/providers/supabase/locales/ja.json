@@ -19,6 +19,8 @@
     "supabase.setup.create-supabase-access-token": "Supabase Access Token を作成",
     "supabase.permission.network.reason": "Supabase のアカウント情報と最新の更新を読み取ります",
     "supabase.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "supabase.permission.secret.reason": "安全に保存された Supabase の接続資格情報を使用します"
+    "supabase.permission.secret.reason": "安全に保存された Supabase の接続資格情報を使用します",
+    "supabase.does.things": "プロジェクトとテーブル構造",
+    "supabase.does.watches": "プロジェクト一覧"
   }
 }

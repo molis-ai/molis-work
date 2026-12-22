@@ -1,6 +1,6 @@
 {
   "revision": "698aa41f8c2856e205d0b650304b621f4984c4f6",
-  "generatedAt": "2026-12-22T05:20:09Z",
+  "generatedAt": "2026-12-22T05:21:05Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -6727,8 +6727,8 @@
       "batch": "119",
       "title": "置物架轮盘与快捷键",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

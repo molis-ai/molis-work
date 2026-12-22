@@ -197,6 +197,105 @@ test("F-host-subsystems-w3-05 desktop shelf bridge relays refresh and notice to 
   ]));
 });
 
+/** The desktop page over a Shelf holding `items`, with an Assistant that takes what it is given (`takes`) or a page without one. */
+function wheelPage(options: { takes: boolean; items?: Array<{ item_id: string; name: string; sensitive?: boolean; refused?: string; mime?: string }> }) {
+  const events: Array<{ type: string; detail: Record<string, unknown> }> = [], requests: string[] = [], toasts: string[] = [], items = options.items ?? [];
+  class PageEvent {
+    constructor(readonly type: string, readonly init: { detail?: unknown; cancelable?: boolean } = {}) {}
+    get detail() { return this.init.detail as Record<string, unknown>; }
+  }
+  const dispatchEvent = (event: PageEvent) => {
+    events.push({ type: event.type, detail: event.detail });
+    return !(event.type === "molis:assistant-open" && event.init.cancelable && options.takes);
+  };
+  const context: Record<string, unknown> = {
+    URL, Response, File, CustomEvent: PageEvent, innerWidth: 1000, innerHeight: 700, console: { warn: () => {} },
+    window: { dispatchEvent },
+    document: { documentElement: { dataset: {}, style: { setProperty: () => {} } }, querySelector: () => null, dispatchEvent },
+    location: { href: "http://127.0.0.1:4173/", origin: "http://127.0.0.1:4173" },
+    molisWorkNativeDesktop: true,
+    t: { text: (key: string, args?: { reason: string }) => key.replace("workbench.", "") + (args ? `(${args.reason})` : "") },
+    molisWorkRequest: Object.assign(async (path: string, init?: { body?: { text?: string } }) => {
+      const route = path.replace("/api/platform/shelf/", "");
+      requests.push(route + (init?.body?.text ? "=" + init.body.text : ""));
+      if (!route) return { materials: items, results: [] };
+      const item = items.find(one => route === `items/${one.item_id}/file`);
+      if (item?.refused) return Response.json({ error: item.refused }, { status: 409 });
+      return new Response("bytes", { headers: { "content-type": item?.mime ?? "image/png", "content-disposition": "inline; filename*=UTF-8''" + encodeURIComponent(item?.name ?? "") } });
+    }, { text: (error: Error) => error.message, toast: (_target: unknown, _error: unknown, said: string) => toasts.push(said) }),
+    __TAURI__: { core: { invoke: async () => ({}) }, window: { getCurrentWindow: () => ({ isFullscreen: async () => false, onResized: async () => () => {} }) } },
+  };
+  runInNewContext(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, context);
+  const files = () => events.flatMap(event => event.type === "molis:assistant-open" ? event.detail.files as File[] ?? [] : []);
+  return { events, requests, toasts, files, tell: context.molisWorkTellAssistant as (drop: unknown) => Promise<void>, landed: context.molisWorkShelfRefresh as (detail: unknown) => void };
+}
+
+test("119-3 words dropped on 说给助理 go into the message box as they are, and onto the Shelf where there is none", async () => {
+  const text = "周六 18:00 起供电。\n请自备延长线";
+  const page = wheelPage({ takes: true });
+  await page.tell({ text });
+  assert.equal(JSON.stringify(page.events), JSON.stringify([{ type: "molis:assistant-open", detail: { materials: [{ title: "周六 18:00 起供电。", text }] } }]));
+  assert.deepEqual([page.requests, page.toasts], [[], []]);
+
+  const without = wheelPage({ takes: false });
+  await without.tell({ text });
+  assert.deepEqual(without.requests, ["items=" + text]);
+  assert.deepEqual(without.toasts, ["desktop-shelf.left-on-shelf(desktop-shelf.no-message-box)"]);
+});
+
+test("119-3 a file dropped on 说给助理 leaves the Shelf only when the message box has it", async () => {
+  const plan = { item_id: "a", name: "平面图 1.png" };
+  const taken = wheelPage({ takes: true, items: [plan] });
+  await taken.tell({ item_ids: ["a"], transit: true });
+  const [file] = taken.files();
+  assert.deepEqual([file!.name, file!.type, await file!.text()], ["平面图 1.png", "image/png", "bytes"]);
+  assert.deepEqual(taken.requests, ["", "items/a/file", "items/a/delete"]);
+  assert.deepEqual(taken.toasts, []);
+
+  const without = wheelPage({ takes: false, items: [plan] });
+  await without.tell({ item_ids: ["a"], transit: true });
+  assert.deepEqual(without.requests, ["", "items/a/file"], "nothing took it: the copy stays");
+  assert.deepEqual(without.toasts, ["desktop-shelf.left-on-shelf(desktop-shelf.no-message-box)"]);
+
+  const row = wheelPage({ takes: true, items: [plan] });
+  await row.tell({ item_ids: ["a"], transit: false });
+  assert.deepEqual(row.requests, ["", "items/a/file"], "a row dragged off the Shelf stays on it");
+
+  // The Host names no type for what it does not show in a page; the message box then goes by the name.
+  const gif = wheelPage({ takes: true, items: [{ item_id: "g", name: "动图.gif", mime: "application/octet-stream" }] });
+  await gif.tell({ item_ids: ["g"], transit: true });
+  assert.deepEqual([gif.files()[0]!.name, gif.files()[0]!.type], ["动图.gif", ""]);
+});
+
+test("119-3 what cannot be read stays on the Shelf, and the person reads the Shelf's own reason", async () => {
+  const page = wheelPage({ takes: true, items: [{ item_id: "a", name: "a.png" }, { item_id: "big", name: "big.mov", refused: "这份文件太大，只记了位置。" }] });
+  await page.tell({ item_ids: ["a", "big"], transit: true });
+  assert.deepEqual(page.requests, ["", "items/a/file", "items/big/file", "items/a/delete"]);
+  assert.deepEqual(page.toasts, ["desktop-shelf.left-on-shelf(这份文件太大，只记了位置。)"]);
+});
+
+test("C-03 a sensitive file never reaches the message box from the wheel, dropped or dragged off the Shelf", async () => {
+  for (const transit of [true, false]) {
+    const page = wheelPage({ takes: true, items: [{ item_id: "key", name: "application_default_credentials.json", sensitive: true }] });
+    await page.tell({ item_ids: ["key"], transit });
+    assert.deepEqual(page.requests, [""], "its bytes are not even read");
+    assert.deepEqual(page.files(), []);
+    assert.deepEqual(page.toasts, ["desktop-shelf.left-on-shelf(shelf.error.sensitive-processing)"]);
+  }
+  const unknown = wheelPage({ takes: true });
+  await unknown.tell({ item_ids: ["gone"], transit: true });
+  assert.deepEqual(unknown.requests, [""], "what the Shelf does not list is not handed on");
+});
+
+test("T-05 a drop from another app arrives on the Shelf from where it was let go, held to the window", () => {
+  const page = wheelPage({ takes: true });
+  page.landed({ item_ids: ["a", "b"], from: { x: 1600, y: 300, title: "平面图.png" } });
+  assert.equal(JSON.stringify(page.events), JSON.stringify([
+    { type: "molis-work:transfer-animate", detail: { to: { kind: "shelf" }, count: 2, from: { layout: "chip", title: "平面图.png", rect: { x: 840, y: 283, width: 160, height: 34 } } } },
+    { type: "molis:shelf-refresh", detail: { item_ids: ["a", "b"] } },
+  ]));
+});
+
 test("decision 63 ① native desktop bootstrap forwards Tauri molis:window-focus and initial isFocused without stale overwrite", async () => {
   let focusListener: ((event: { payload: unknown }) => void) | undefined;
   let resolveInitialFocus!: (focused: boolean) => void;

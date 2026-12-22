@@ -78,6 +78,20 @@ test("CUI-18/19: inspect same-name sources, remove one bad attachment, keep keyb
   assert.equal(await evaluate("!!document.querySelector('.mw-source-preview')"), false);
 });
 
+test("119-3: a file the desktop window hands over lands in the message box unsent, and the sender hears it was taken", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome);
+  if (!browser) return;
+  const { evaluate, waitFor } = browser;
+  await putInput(browser, "先别发。");
+  const hand = (detail: string) => evaluate<boolean>(`!document.dispatchEvent(new CustomEvent("molis:assistant-open", { cancelable: true, detail: ${detail} }))`);
+  assert.equal(await hand(`{ files: [new File(["周六 18:00 供电"], "场地说明.txt", { type: "text/plain" })] }`), true);
+  await waitFor("document.querySelector('[data-assistant-composer] .mw-upload')?.textContent.includes('场地说明.txt') && !document.querySelector('.mw-upload.is-reading')");
+  assert.equal(await evaluate("document.querySelector('[data-assistant-composer] textarea').value"), "先别发。");
+  assert.equal(await evaluate(`!!(${CURRENT_WORK})`), false, "nothing was sent");
+  assert.equal(await hand(`{ materials: [{ title: "摘要", text: "定稿" }] }`), true);
+  assert.equal(await hand("{}"), false, "nothing came with it");
+});
+
 test("related work retries in place and follows the current project even when object ids are identical", { timeout: 90_000 }, async t => {
   const page = await sendBrowser(t, true, ["pages"], {}, chrome);
   if (!page) return;

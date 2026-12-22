@@ -332,7 +332,7 @@ test("Shelf settings page has the drop wheel and Molis appearance does not", () 
   assert.match(on, /data-shelf-settings/);
   assert.match(on, new RegExp(String.raw`data-settings-panel="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.match(on, /name="drop_wheel_enabled"[^>]*checked/);
-  assert.match(on, /拖放轮盘/);
+  assert.match(on, /屏幕边缘轮盘/);
   assert.match(on, /快捷键/);
   assert.doesNotMatch(on, /data-shelf-settings-tab|shelf-settings-nav|shelf-settings-pane\[hidden\]/);
   assert.equal((on.match(/data-shelf-settings-pane="/g) || []).length, 6);
@@ -358,7 +358,7 @@ test("Shelf settings page has the drop wheel and Molis appearance does not", () 
     currentLocale: () => "zh",
     localeSwitchHref: (locale, nextPath) => `/locale?lang=${locale}&next=${encodeURIComponent(nextPath)}`,
   }, "/settings/appearance");
-  assert.doesNotMatch(appearance, /拖放轮盘|drop_wheel|data-shelf-drop-wheel/);
+  assert.doesNotMatch(appearance, /轮盘|drop_wheel|data-shelf-drop-wheel/);
   // The page is drawn from the answer of the read action its Manifest view declares (`settings_data`) and the platform's context.
   const mounted = renderPlatformSettingsContribution(SHELF_SETTINGS_UI_CONTRIBUTION_ID, {
     context: { projects: [], project: null, runtimes: [] },
@@ -474,7 +474,7 @@ test("workbench settings directory and standalone settings list the same grouped
   assert.match(html, new RegExp(`data-settings-section="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.match(html, new RegExp(String.raw`href="\/settings\/${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.match(html, /data-shelf-settings/);
-  assert.match(html, /拖放轮盘/);
+  assert.match(html, /屏幕边缘轮盘/);
   assert.doesNotMatch(settingsDocument(html), /Gmail|Inbox/);
   const appearance = renderMolisWorkSettings({
     section: "appearance",

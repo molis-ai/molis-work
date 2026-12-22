@@ -232,12 +232,12 @@ function createAggregatePortableOwner(db: ReplicaDatabase, definitions: readonly
       else if (update.length) db.prepare(`UPDATE ${d.table} SET ${update.map(k => `${k}=?`).join(',')} WHERE id=?`).run(...update.map(k => values[columns.indexOf(k)]!), id);
       const given = d.children.filter(c => Object.hasOwn(parsed.children, c.table));
       // A table's rows can be many and one of them changed: only what differs is taken out and put in. Rows kept in the order they were
-      // written (`rowid`) are all written again, in the order the copy has them.
+      // written (by `rowid`) are all written again, in the order the copy has them.
       const changes = given.map(c => {
-        const before = new Map(db.prepare(`SELECT * FROM ${c.table} WHERE ${c.parent}=?`).all(id).map(row => [identityOf(c, row), row] as const)), staying = new Set<string>();
+        const before = new Map(db.prepare(`SELECT * FROM ${c.table} WHERE ${c.parent}=?`).all(id).map(row => [identityOf(c, row), row] as const)), staying = new Set<string>(), byRowid = /\browid\b/iu.test(c.orderBy);
         const written = parsed.children[c.table]!.flatMap(row => {
           const key = identityOf(c, row), kept = before.get(key), cols = c.columns.filter(k => Object.hasOwn(row, k) || kept !== undefined && Object.hasOwn(kept, k));
-          if (kept && c.orderBy !== 'rowid' && cols.every(k => !Object.hasOwn(row, k) || row[k] === kept[k])) { staying.add(key); return []; }
+          if (kept && !byRowid && cols.every(k => !Object.hasOwn(row, k) || row[k] === kept[k])) { staying.add(key); return []; }
           return [{ cols, values: cols.map(k => Object.hasOwn(row, k) ? row[k]! : kept![k]!) }];
         });
         return { child: c, removed: [...before].filter(([key]) => !staying.has(key)).map(([, row]) => row), written };

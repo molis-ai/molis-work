@@ -34,7 +34,7 @@ export function installRows(page: DatasetPage): void {
       if (!current()) return false;
       const next = await page.readRows(id, place, query);
       if (!current()) return false;
-      if (page.unsaved()) continue;
+      if (page.unsaved() || s.saveRun) continue;
       s.query = query;
       s.read = next;
       page.remember(next, true);

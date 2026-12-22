@@ -90,6 +90,8 @@ export interface DatasetState {
   listSeq: number;
   /** What the filter was when the page of rows on screen was read. */
   query: string;
+  /** The rows the person removed and the Host has not confirmed: the only rows a save takes away. One that is just not on screen is never among them. */
+  readonly removedRows: Set<string>;
   /** Counts the pages asked for: the last one asked for is the one shown. */
   pageSeq: number;
   /** The figures under the table, and the column its rows are gathered by while they are shown that way. */

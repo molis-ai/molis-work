@@ -318,17 +318,18 @@ test("a second press of 「新建文档」 before the first is answered makes no
 test("「设为默认」 pressed twice goes out once, and a refusal is said in the window, or on the page when the window was closed meanwhile", async t => {
   const page = await mounted(t, [existing("A", "周报", text("本周"))]);
   try {
-    page.templates.push({ id: "meeting", template_key: "meeting", source: "builtin", title: "会议纪要", summary: "", ordinal: null, is_default: false });
+    page.templates.push({ id: "meeting-notes", template_key: "meeting-notes", source: "builtin", title: "会议纪要", summary: "", ordinal: null, is_default: false });
     const part = (selector: string) => page.parts.get(selector)!, dialog = Object.assign(part("[data-pages-template-dialog]"), { open: false });
     const status = element();
     dialog.querySelector = selector => selector === "[data-pages-template-status]" ? status : element();
     dialog.showModal = () => { dialog.open = true; };
     await page.fire(click("[data-pages-templates]"));
+    assert.equal(status.hidden, true, "nothing is wrong before a pin is pressed");
     // The fake server knows no such route: every one of these is refused.
     const sent = () => page.calls.filter(call => call.path.endsWith("/templates/default")).map(call => call.body);
-    const press = () => page.fire(click("[data-template-default]", { templateDefault: "meeting" })), listNote = part("[data-pages-list-note]");
+    const press = () => page.fire(click("[data-template-default]", { templateDefault: "meeting-notes" })), listNote = part("[data-pages-list-note]");
     await Promise.all([press(), press()]);
-    assert.deepEqual(sent(), [{ template_key: "meeting" }]);
+    assert.deepEqual(sent(), [{ template_key: "meeting-notes" }]);
     assert.ok(!status.hidden && status.textContent, "the window says why");
     assert.equal(listNote.hidden, true, "not the page it covers");
     const refused = press();

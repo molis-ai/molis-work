@@ -1,19 +1,19 @@
-import type { GatewayFeedback } from "../gateway-feedback.js";
+import type { GatewayFeedback } from "../gateway-prompts.js";
 import type { HookContext, HookVerdict, Run } from "@prologue/sdk";
 import { LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { permissionScopeKey, subjectKeyOf, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { WorkDelegationPermission } from "../delegation-permissions.js";
+import type { WorkDelegationPermission } from "../delegations.js";
 import {
   DELEGATION_CAPABILITY_PREFIX, WorkDelegationStore, delegationCapability, delegationPermissionSubject, delegationScopeOf, workDelegationKey,
   type WorkDelegationStorage,
 } from "../delegations.js";
-import { currentDelegation, readDelegationState, type StoredDelegationState } from "../delegation-state.js";
+import { currentDelegation, readDelegationState, type StoredDelegationState } from "../delegations.js";
 import { agentErrors } from "../errors.js";
 import { AGENT_TOOLS } from "../tool-catalog.js";
 import { GATEWAY_TOOLS, MEMORY_TOOLS, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
-import type { PrologueStartInput } from "./prologue-ports.js";
+import type { PrologueStartInput } from "./prologue-node-kit.js";
 import type { SessionIndex } from "./prologue-session-index.js";
-import { stopSdkRun } from "./prologue-stop-run.js";
+import { stopSdkRun } from "./prologue-common.js";
 
 const WRITING_TOOLS = new Set(AGENT_TOOLS.filter(tool => tool.writes).map(tool => tool.runtime_name ?? tool.name));
 

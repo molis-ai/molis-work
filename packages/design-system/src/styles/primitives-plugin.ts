@@ -1,12 +1,148 @@
 /** Plugin-frame subset of mw-* primitives shared by molis-work-plugin-base.css (102-1). */
-import { TOAST_STYLES } from "./toast.js";
 import { SELECT_MENU_STYLES } from "../select-menu-client.js";
-import { SR_ONLY_STYLES } from "./sr-only.js";
-import { STATE_RING_STYLES } from "./state-ring.js";
-import { NOTE_STYLES } from "./note.js";
-import { ON_DEMAND_HELP_PLUGIN_STYLES } from "./on-demand-help.js";
-import { BUTTON_STYLES } from "./buttons.js";
+import { BUTTON_STYLES, PRIMITIVE_PLUGIN_DIR, PRIMITIVE_PLUGIN_DIR_COMPACT } from "./controls.js";
 
+/** Read out, not shown (`.mw-sr-only`): one rule for the workbench's primitives and for a page that does not load them (IM). */
+export const SR_ONLY_STYLES = `.mw-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}`;
+
+export const STATE_RING_STYLES = `
+  .mw-state-ring {
+    --ring-neutral: var(--ink); --ring-success: var(--green); --ring-attention: var(--amber);
+    --ring-danger: var(--red); --ring-interruption: var(--status-interruption);
+    display: inline-block; flex: none; vertical-align: middle; overflow: visible;
+    width: var(--ring-size, calc(1em + 2px)); height: var(--ring-size, calc(1em + 2px));
+    fill: none; stroke: var(--ring-neutral); stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round;
+    path { transition: stroke var(--dur-move) var(--ease-quint); }
+    [data-ring-segments] > path { stroke-width: var(--ring-stroke, 2.585); }
+    [data-ring-tone=success], &[data-ring-family=done] [data-ring-core] { stroke: var(--ring-success); }
+    [data-ring-tone=attention], &[data-ring-family=verify] [data-ring-core] { stroke: var(--ring-attention); }
+    [data-ring-tone=danger] { stroke: var(--ring-danger); }
+    [data-ring-tone=interruption] { stroke: var(--ring-interruption); }
+    [data-ring-core] { stroke-width: calc(var(--ring-stroke, 2.585) * .8); }
+  }
+  [data-mw-state]:not(svg) > .mw-state-ring { margin-inline-end: 5px; }
+  :is([data-mw-state][aria-hidden=true], .assistant-state-ring) > .mw-state-ring { margin: 0; }
+  :is(.mw-btn--primary, .mw-btn--danger) .mw-state-ring { --ring-neutral: currentColor; }
+  .mw-spinner > .mw-state-ring { width: 100%; height: 100%; }
+  .mw-state-ring--fixed { --ring-size: 20px; width: 20px; height: 20px; }
+`;
+
+/**
+ * The quiet note (`renderNote`): the field hint's type with a mark; a warning one marks in the attention tone, in shape too. Part of
+ * `PRIMITIVE_STYLES`, so every sheet that takes the primitives (each product page and the visual foundation) can draw a note.
+ */
+export const NOTE_STYLES = `
+  .mw-note { display: flex; align-items: flex-start; gap: 8px; min-width: 0; margin: 0; color: var(--muted); font-family: var(--type-note-font); font-weight: var(--type-note-weight); font-size: var(--type-note-size); line-height: var(--type-note-line-height); letter-spacing: var(--type-note-tracking);
+    > svg { flex: none; width: 14px; height: 14px; margin-top: 3px; }
+    > span { min-width: 0; overflow-wrap: anywhere; }
+    &.is-warning > svg { color: var(--tone-attention); }
+  }
+`;
+
+/** The one toast (DESIGN「Toasts」), part of the primitives every product page loads. */
+export const TOAST_STYLES = `
+  /* The one toast (DESIGN「Toasts」): a graphite capsule as wide as its words, a state mark on its first line when it says how
+     something went (data-mw-state mounts it), an action in its own ink and the main one a light chip. Where it sits is the host's: centred by inset and
+     auto margins, never by transform, so the arrival below and a failure's nudge move it without fighting the placement. */
+  :where(.mw-toast) { position: relative; }
+  .mw-toast {
+    display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+    width: max-content; max-width: calc(100vw - 32px); padding: 15px 18px; border: 0; border-radius: 14px;
+    background: var(--tip-bg, var(--action)); color: var(--tip-ink); box-shadow: var(--shadow);
+    font-size: 13px; line-height: 18px; animation: mw-toast-in var(--dur-move) var(--ease-quint) both;
+    &[data-ring-mounted] { padding-left: 38px; }
+    > .mw-state-ring { --ring-neutral: currentColor; --ring-success: color-mix(in srgb, var(--green) 60%, currentColor); --ring-danger: color-mix(in srgb, var(--red) 60%, currentColor); position: absolute; left: 14px; top: 16.5px; }
+    &.is-error { animation: mw-toast-in var(--dur-move) var(--ease-quint) both, mw-toast-nudge var(--dur-arrive) var(--ease-quint) var(--dur-hover); }
+    .mw-btn[data-molis-call-id] { min-height: 0; padding-block: var(--reach, 10px); margin-block: calc(-1 * var(--reach, 10px)); color: inherit; text-decoration: underline; }
+  }
+  @media (prefers-reduced-motion: reduce) { .mw-toast, .mw-toast.is-error { animation: none; } }
+  .mw-toast--host { position: fixed; inset-inline: 0; bottom: calc(var(--dock-h, var(--helm-h, 74px)) + 14px); margin-inline: auto; z-index: 90; pointer-events: none; }
+  /* A page's own failure toast (the SDK's createFailureToast) stays out of sight until the failure view shows it. */
+  .mw-toast[data-failure-toast]:not(.is-visible) { display: none; }
+  .mw-date-wrap { position: relative; display: inline-flex; align-items: center; max-width: 100%; > .mw-date-input { padding-inline-end: 28px; } }
+  .mw-date-clear { position: absolute; right: 4px; display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 15px; line-height: 1; cursor: pointer; &:hover { background: var(--nav-hover); color: var(--ink); } }
+  .mw-toast__action {
+    min-height: 28px; margin-block: -5px; margin-inline-end: -4px; padding: 0 12px; border: 0; border-radius: 999px;
+    background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer;
+    transition: background-color var(--dur-hover) var(--ease-quint);
+    &:where(:not(.mw-toast__action ~ *, :has(~ .mw-toast__action))) { background: color-mix(in srgb, currentColor 12%, transparent); }
+    &:hover { background: color-mix(in srgb, currentColor 18%, transparent); }
+    &:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+  }
+  .mw-toast__action--primary {
+    background: var(--tip-ink); color: var(--tip-bg);
+    &:hover { background: color-mix(in srgb, var(--tip-ink) 86%, var(--tip-bg)); }
+  }
+  @media (pointer: coarse) { .mw-date-clear, .mw-toast__action { min-width: 44px; min-height: 44px; } .mw-date-wrap > .mw-date-input { padding-inline-end: 48px; } }
+  @keyframes mw-toast-in { from { opacity: 0; transform: translateY(12px) scale(.97); } }
+  @keyframes mw-toast-nudge { 0%, 100% { translate: 0; } 25% { translate: -4px; } 50% { translate: 3px; } 75% { translate: -2px; } }
+`;
+
+/**
+ * Batch 03 approved Scheme A on-demand help & pre-action facts parts (VUX-55, VUX-56):
+ * `.mw-facts`/`.mw-fact-row`, `.mw-help-content`, `.mw-help-card`, `.mw-help-tip`, `.mw-help-side`.
+ * Uses semantic tokens from DESIGN.md only; plugin-frame subset is included in PRIMITIVE_PLUGIN_STYLES
+ * and full set (with outer-shell `.mw-help-side` and settings bar) is in PRIMITIVE_STYLES.
+ */
+export const ON_DEMAND_HELP_PLUGIN_STYLES = `
+  .mw-facts:not(dl), .mw-help-content, .mw-help-section, .mw-help-section__list, .mw-help-next, .mw-help-card { display: flex; flex-direction: column; }
+  .mw-fact-row, .mw-help-card__head, .mw-help-card__foot, .mw-help-tip, .mw-help-tip__actions { display: flex; align-items: center; }
+  .mw-facts:not(dl), .mw-help-next, .mw-help-tip { border: 1px solid var(--line); background: var(--surface-soft); }
+  .mw-help-card__next, .mw-help-card__foot { flex: none; border-top: 1px solid var(--line); background: var(--surface-soft); }
+  .mw-facts:not(dl) { margin: 16px 0; padding: 12px 14px; border-radius: var(--r-card); gap: 8px; }
+  .mw-facts__heading, .mw-help-section__heading, .mw-help-next__title, .mw-help-card__title { font-weight: 600; }
+  .mw-facts__heading, .mw-fact-row__detail, .mw-help-next__fact, .mw-help-card__hint { font-size: 12px; color: var(--muted); }
+  .mw-fact-row, .mw-help-content, .mw-help-section__heading, .mw-help-next__title, .mw-help-tip { font-size: 13px; color: var(--ink); }
+  .mw-facts__heading, .mw-help-section__heading, .mw-help-next__title, .mw-help-section__body, .mw-help-section__list, .mw-help-next__fact { margin: 0; }
+  .mw-fact-row { gap: 10px; line-height: 1.45; }
+  .mw-fact-row__icon { width: 22px; height: 22px; border-radius: 6px; display: inline-grid; place-items: center; flex: none; background: var(--rail); color: var(--ink-soft); svg { width: 14px; height: 14px; } }
+  .mw-fact-row--ok .mw-fact-row__icon { background: var(--green-soft); color: var(--green); }
+  .mw-fact-row--warn { .mw-fact-row__icon { background: var(--amber-soft); color: var(--amber); } .mw-fact-row__detail { color: var(--amber); } }
+  .mw-fact-row--out { .mw-fact-row__icon { background: color-mix(in srgb, var(--hue-pink) 14%, transparent); color: var(--hue-pink); } .mw-fact-row__detail { color: var(--hue-pink); } }
+  .mw-fact-row__body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .mw-fact-row__detail { display: block; margin-top: 1px; }
+  .mw-help-content { gap: 14px; line-height: 1.65; max-width: 60ch; }
+  .mw-help-section { gap: 5px; &.is-highlighted { background: var(--accent-soft); padding: 10px 12px; border-radius: var(--r-row); border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent); } }
+  .mw-help-section__body { color: var(--ink); }
+  .mw-help-section__list { padding-left: 18px; gap: 4px; }
+  .mw-help-next { margin-top: 4px; padding: 12px 14px; border-radius: var(--r-row); gap: 8px; }
+  .mw-help-next__fact { line-height: 1.5; }
+  .mw-help-next__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mw-help-card {
+    position: fixed; z-index: 60; width: min(380px, calc(100vw - 24px)); max-height: min(62dvh, 520px);
+    background: var(--popover); border: 0; border-radius: var(--r-card); box-shadow: var(--lift-3), inset 0 1px 0 var(--edge-highlight); overflow: hidden; color: var(--ink);
+    animation: craft-drop var(--dur-move) var(--ease-quint);
+    &:focus { outline: none; }
+    @media (max-width: 760px) {
+      left: 8px !important; right: 8px !important; top: auto !important; bottom: calc(var(--dock-h, var(--helm-h, 74px)) + 8px) !important;
+      width: auto !important; max-width: none; max-height: 50dvh; border-radius: var(--r-sheet); animation-name: craft-rise-from-bar;
+      .mw-help-next__fact { display: none; }
+    }
+  }
+  .mw-help-card__head { gap: 8px; padding: 10px 12px 10px 14px; border-bottom: 1px solid var(--line); flex: none; svg { width: 14px; height: 14px; color: var(--muted); flex: none; } }
+  .mw-help-card__title { font-size: 13px; flex: 1; }
+  .mw-help-card__body { padding: 14px; overflow: auto; flex: 1; min-height: 0; }
+  .mw-help-card__next { padding: 10px 14px; .mw-help-next { margin-top: 0; padding: 0; border: 0; background: transparent; } }
+  .mw-help-card__foot { justify-content: space-between; gap: 8px; padding: 8px 10px 8px 14px; }
+  .mw-help-tip { gap: 10px; padding: 9px 12px; border-radius: var(--r-row); margin-bottom: 14px; > span:first-child svg { width: 15px; height: 15px; color: var(--accent); display: block; } @media (max-width: 600px) { flex-wrap: wrap; } }
+  .mw-help-tip__text { flex: 1; min-width: 0; }
+  .mw-help-tip__actions { gap: 8px; flex: none; }
+  .mw-btn.mw-help-auto-trigger { position: fixed; bottom: 12px; right: 14px; z-index: 20; background: color-mix(in srgb, var(--paper) 88%, transparent); backdrop-filter: blur(6px); }
+  .mw-btn.mw-help-auto-trigger--top { bottom: auto; top: 10px; right: 14px; }
+  @media (max-width: 760px) { .mw-btn.mw-help-auto-trigger { top: auto; bottom: 10px; right: 10px; } }
+`;
+
+export const ON_DEMAND_HELP_SHELL_STYLES = `
+  .mw-help-side{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden;background:var(--paper);color:var(--ink)}
+  .mw-help-side__head{display:flex;align-items:center;gap:8px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--line);flex:none;& svg{width:14px;height:14px;color:var(--muted);flex:none}}
+  .mw-help-side__title{font-size:13px;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mw-help-side__ctx{font-size:12px;color:var(--muted);padding:8px 16px;border-bottom:1px solid var(--line);background:var(--surface-soft);flex:none}
+  .mw-help-side__body{padding:16px;overflow:auto;flex:1;min-height:0}
+  .mw-settings-help-btn{margin-left:auto;flex:none}
+  .mw-settings-help-bar{display:flex;justify-content:flex-end;margin-bottom:8px}
+`.replace(/\n\s*/g, "");
+
+export const ON_DEMAND_HELP_STYLES = ON_DEMAND_HELP_PLUGIN_STYLES + ON_DEMAND_HELP_SHELL_STYLES;
 const CHEVRON_STROKE = { light: "#6d6d76", dark: "#94949c", mask: "black" };
 
 /** Shared chevron geometry with the original select colours and the black disclosure mask. */
@@ -532,7 +668,6 @@ export const PRIMITIVE_PLUGIN_CARD_TABLE = `
 
 export const PRIMITIVE_PLUGIN_LAYOUT = PRIMITIVE_PLUGIN_LAYOUT_SHELL + PRIMITIVE_PLUGIN_CARD_TABLE;
 
-import { PRIMITIVE_PLUGIN_DIR, PRIMITIVE_PLUGIN_DIR_COMPACT } from "./primitives-dir.js";
 export { PRIMITIVE_PLUGIN_DIR, PRIMITIVE_PLUGIN_DIR_COMPACT };
 
 export const PRIMITIVE_PLUGIN_MEDIA = `

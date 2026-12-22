@@ -6,7 +6,7 @@
 
 The Host looks up sources in the caller's partition according to the Manifest. The plugin binds a source with `pollingSource` in an isolated process and completes the check or the sync. When an account is needed, the plugin calls `control.account.request`, and the Host checks the authorization and the address and then attaches the credential. OAuth sign-in and identity reading run as the `auth.methods` declaration says. Service actions live in `src/services/<id>/actions.ts`; for how to write them see [Writing actions for a service](../../../docs/platform/PLUGIN-DEVELOPMENT.md#writing-actions-for-a-service).
 
-A Jira/Confluence token site accepts only an HTTPS `*.atlassian.net` root address (a host name without the protocol is also accepted), and Salesforce accepts only the HTTPS `*.salesforce.com` instance root address that the current Host uses. It refuses credentials, ports, paths, a query, a fragment and look-alike domains, and only then builds the identity/list request. Atlassian OAuth keeps the `api.atlassian.com/ex/<service>/<cloud_id>` that the Host currently produces, but the base must match the service and the cloud id exactly. It shares [src/targets.ts](src/targets.ts), and health/sync/whoami all go through it.
+A Jira/Confluence token site accepts only an HTTPS `*.atlassian.net` root address (a host name without the protocol is also accepted), and Salesforce accepts only the HTTPS `*.salesforce.com` instance root address that the current Host uses. It refuses credentials, ports, paths, a query, a fragment and look-alike domains, and only then builds the identity/list request. Atlassian OAuth keeps the `api.atlassian.com/ex/<service>/<cloud_id>` that the Host currently produces, but the base must match the service and the cloud id exactly. It shares [src/catalog-entry.ts](src/catalog-entry.ts), and health/sync/whoami all go through it.
 
 A business failure inside an HTTP 200 maps only to a closed set of error types with fixed recovery text. The remote's own `error`, `errmsg`, `msg` and GraphQL errors wording never enters the Connector/Listener receipts or the Feed log. Known authentication codes still require reconnecting, and HTTP 429 keeps the retry time. It does not recognize or strip the remote's wording with a regex on secret strings.
 
@@ -28,8 +28,7 @@ Credentials are not written into the Source or Signal body; none of the three se
 | --- | --- |
 | [src/index.ts](src/index.ts) | The public entry point and the services' Manifests |
 | [src/services/](src/services/) | The RSS, GitHub and Gmail services: Manifest, Provider, account display, connection guide |
-| [src/provider-locale.ts](src/provider-locale.ts) | Reading the service text |
-| [src/provider-words.ts](src/provider-words.ts) | Looking up the service text by the reader's language |
+| [src/provider-words.ts](src/provider-words.ts) | Reading and looking up service text by the reader's language |
 | [src/catalog.ts](src/catalog.ts) | Each provider's official API catalog |
 | [src/provider.ts](src/provider.ts) | health / poll |
 | [src/http.ts](src/http.ts) | Requests and failure classification |

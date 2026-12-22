@@ -1,14 +1,7 @@
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import type {
-  ChoiceCriterion,
-  JudgmentRuleRecord,
-  JudgmentRuleDefinition,
-  NoulCriteria,
-  TypeSafeEvaluateResult,
-  TypeSafeProvider,
-} from "@molis-ai/molis-work-contracts/modules/functions";
+import type { ChoiceCriterion, JudgmentRuleDefinition, JudgmentRuleRecord, NoulCriteria, TypeSafeEvaluateResult, TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { functionsErrors } from "./errors.js";
+import { functionsErrors, numberRecord } from "./keys.js";
 
 export const TYPESAFE_SYSTEMONE_URL = "https://api.typesafe.ai/v1/systemone";
 
@@ -58,61 +51,31 @@ export function createTypeSafeProvider(execute: TypeSafeExecution,
   };
 }
 
-export function readAnswer(
-  body: unknown,
-  record: JudgmentRuleDefinition & { function_key: string },
-): TypeSafeEvaluateResult {
+export function readAnswer(body: unknown, record: JudgmentRuleDefinition & { function_key: string }): TypeSafeEvaluateResult {
   const payload = isRecord(body) ? body : {};
   const answers = isRecord(payload.answers) ? payload.answers[record.function_key] : undefined;
   const answer = isRecord(answers) ? answers : {};
   const model = typeof payload.model === "string" ? payload.model : "";
-  const probabilities = isRecord(answer.probabilities)
-    ? Object.fromEntries(Object.entries(answer.probabilities).filter((entry): entry is [string, number] => typeof entry[1] === "number"))
-    : {};
+  const probabilities = numberRecord(answer.probabilities);
   if (record.primitive === "noul") {
     if (typeof answer.noul !== "number" || !Number.isFinite(answer.noul) || answer.noul < 0 || answer.noul > 1) {
       throw functionsErrors.provider_failed("TypeSafe returned no probability", { key: "common.error.upstream" });
     }
-    return {
-      primitive: "noul",
-      choice: null,
-      noul: answer.noul,
-      score: null,
-      legend: null,
-      probabilities: {},
-      confidence: null,
-      model,
-    };
+    return { primitive: "noul", choice: null, noul: answer.noul, score: null, legend: null, probabilities: {}, confidence: null, model };
   }
   if (record.primitive === "score") {
     if (typeof answer.score !== "number" || !Number.isInteger(answer.score) || answer.score < 0 || answer.score >= record.criteria.length) {
       throw functionsErrors.provider_failed("TypeSafe returned no score", { key: "common.error.upstream" });
     }
-    return {
-      primitive: "score",
-      choice: null,
-      noul: null,
-      score: answer.score,
-      legend: record.criteria,
-      probabilities,
-      confidence: typeof answer.confidence === "number" ? answer.confidence : null,
-      model,
-    };
+    return { primitive: "score", choice: null, noul: null, score: answer.score, legend: record.criteria, probabilities,
+      confidence: typeof answer.confidence === "number" ? answer.confidence : null, model };
   }
   const choice = typeof answer.choice === "string" && answer.choice ? answer.choice : null;
   if (choice !== null && !(record.criteria as readonly ChoiceCriterion[]).some(item => item.key === choice)) {
     throw functionsErrors.provider_failed("TypeSafe returned an undeclared option", { key: "common.error.upstream" });
   }
-  return {
-    primitive: "choice",
-    choice,
-    noul: null,
-    score: null,
-    legend: null,
-    probabilities,
-    confidence: typeof answer.confidence === "number" ? answer.confidence : null,
-    model,
-  };
+  return { primitive: "choice", choice, noul: null, score: null, legend: null, probabilities,
+    confidence: typeof answer.confidence === "number" ? answer.confidence : null, model };
 }
 
 function questionBody(record: JudgmentRuleRecord, declared?: DeclaredQuestion): Record<string, unknown> {
@@ -121,24 +84,14 @@ function questionBody(record: JudgmentRuleRecord, declared?: DeclaredQuestion): 
     const mapped: Record<string, string> = {};
     if (criteria.true_description) mapped.true = criteria.true_description;
     if (criteria.false_description) mapped.false = criteria.false_description;
-    return {
-      type: "noul",
-      instructions: record.instructions,
-      ...(Object.keys(mapped).length > 0 ? { criteria: mapped } : {}),
-    };
+    return { type: "noul", instructions: record.instructions, ...(Object.keys(mapped).length > 0 ? { criteria: mapped } : {}) };
   }
   if (record.primitive === "score") {
-    return {
-      type: "score",
-      instructions: record.instructions,
-      criteria: record.criteria.map(level => typeof level === "string" ? level : level.endpoint),
-    };
+    return { type: "score", instructions: record.instructions,
+      criteria: record.criteria.map(level => typeof level === "string" ? level : level.endpoint) };
   }
-  return {
-    type: "choice",
-    instructions: declared?.system ?? record.instructions,
-    criteria: Object.fromEntries(record.criteria.map(item => [item.key, item.description])),
-  };
+  return { type: "choice", instructions: declared?.system ?? record.instructions,
+    criteria: Object.fromEntries(record.criteria.map(item => [item.key, item.description])) };
 }
 
 function isAbortError(error: unknown): boolean {

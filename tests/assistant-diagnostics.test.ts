@@ -7,7 +7,7 @@ import { setImmediate as settle } from "node:timers/promises";
 import { settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
 import type { AssistantDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderAgentDiagnostics } from "../apps/workbench/dist/settings-agent-diagnostics.js";
+import { renderAgentDiagnostics } from "../apps/workbench/dist/settings-call-diagnostics.js";
 import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
 test("the runtime's own receipts become the diagnostics page's account: slots, missing machine capabilities, unkept records", () => {

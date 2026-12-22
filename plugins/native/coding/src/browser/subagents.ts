@@ -1,11 +1,14 @@
-import type { FailureFacts } from "../failure-words.js";
+import { type FailureFacts, codingComposerLabels } from "../words.js";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
-import { listArg, format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { AgentActivityKind, AgentRunUsage, AgentSubagentBudgetView, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { el } from "./dom.js";
-import type { FailureExplanation, PagePorts } from "./types.js";
-import { subtaskDescription } from "./subtask-words.js";
+import { listArg, format, renderTaskAttemptBudget, t as uiText, t, renderInteractionQuestion, type MwSubtaskConversationLabels } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readStoredText, setContentHtml, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { AgentActivityKind, AgentRunUsage, AgentSubagentBudgetView, AgentSubagentView, AgentSubagentConversation, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { el, type FailureExplanation, type PagePorts, type Lifetime } from "./dom.js";
+import { createAgentSubtaskSource, createSubtaskConversation, createSubtaskQuestions } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
+import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import type { InteractionQuestionView } from "@molis-ai/molis-work-contracts/platform/ui";
+import { hostRequest } from "./main/helpers.js";
+import type { CodingHost } from "./main/helpers.js";
 
 const text = uiText.text;
 
@@ -173,7 +176,7 @@ const act = async (panel: Panel, id: string, group: SubagentGroup, child: Child,
         : { action, notes, expected_revision: child.verdict?.revision ?? 0 };
     await api("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(group.run_id) + "/subagents/" + encodeURIComponent(child.subagent_id), "POST", payload);
     if (action === "accepted" || action === "needs-work") {
-      try { sessionStorage.removeItem(draftKey(child.subagent_id)); } catch { /* storage closed: nothing was kept */ }
+      writeStoredText(draftKey(child.subagent_id), null, "session");
     }
     if (action === "needs-work" && child.task) await ports.prepareRework(id, group.run_id, child, notes);
     if (current() === id) {
@@ -197,9 +200,9 @@ const feedback = (panel: Panel, child: Child) => {
   input.className = "mw-input";
   input.rows = 2;
   input.dataset.feedback = child.subagent_id;
-  try { input.value = sessionStorage.getItem(draftKey(child.subagent_id)) ?? ""; } catch { /* storage closed: start empty */ }
+  input.value = readStoredText(draftKey(child.subagent_id), "session") ?? "";
   panel.ports.lifetime.listen(input, "input", () => {
-    try { sessionStorage.setItem(draftKey(child.subagent_id), input.value); } catch { /* storage closed: the words stay in the box */ }
+    writeStoredText(draftKey(child.subagent_id), input.value, "session");
   });
   label.append(input);
   return { label, input };
@@ -322,4 +325,139 @@ export function subagentGroups(ports: SubagentPorts): SubagentGroups {
     if (selection) node.setSelectionRange(selection[0], selection[1]);
   };
   return { update };
+}
+
+// Merged from browser/subtask-words.ts
+/** What each role is called where the page names a round's or a subtask's role. */
+export function roleNames(): Record<string, string> {
+  return {
+    planner: text("coding.role.planner"), reader: text("coding.role.reader"), reviewer: text("coding.role.reviewer"), coordinator: text("coding.role.coordinator"), writers: text("coding.role.writers"),
+    builder: text("coding.role.builder"), writer: text("coding.role.writer"), "coding-reader": text("coding.role.coding-reader"), "coding-reviewer": text("coding.role.coding-reviewer"),
+    "coding-builder": text("coding.role.coding-builder"),
+  };
+}
+
+/** Owner-localized names used by the common child conversation; every word has a literal catalog key. */
+const words: Readonly<Record<string, (values?: Parameters<typeof text>[1]) => string>> = {
+  "action-failed": () => text("coding.subtask.action-failed"),
+  "back": () => text("coding.subtask.back"),
+  "check": () => text("coding.subtask.check"),
+  "children": () => text("coding.subtask.children"),
+  "close": () => text("coding.subtask.close"),
+  "continue": () => text("coding.subtask.continue"),
+  "extend-budget": () => text("coding.card.extend-budget"),
+  "budget-exhausted": values => text("coding.card.budget.count", values),
+  "continue-note": () => text("coding.subtask.continue-note"),
+  "input": () => text("coding.subtask.input"),
+  "latest": () => text("coding.subtask.latest"),
+  "loading": () => text("coding.subtask.loading"),
+  "messages": () => text("coding.subtask.messages"),
+  "notice.peer-update": () => text("coding.subtask.notice.peer-update"),
+  "notice.subagent-input": () => text("coding.subtask.notice.subagent-input"),
+  "notice.task-unavailable": () => text("coding.subtask.notice.task-unavailable"),
+  "parent": () => text("coding.subtask.parent"),
+  "phase.awaiting-input": () => text("coding.subtask.phase.awaiting-input"),
+  "phase.awaiting-review": () => text("coding.subtask.phase.awaiting-review"),
+  "phase.cancelled": () => text("coding.subtask.phase.cancelled"),
+  "phase.compacting": () => text("coding.subtask.phase.compacting"),
+  "phase.completed": () => text("coding.subtask.phase.completed"),
+  "phase.failed": () => text("coding.subtask.phase.failed"),
+  "phase.paused": () => text("coding.subtask.phase.paused"),
+  "phase.pausing": () => text("coding.subtask.phase.pausing"),
+  "phase.reconcile-required": () => text("coding.subtask.phase.reconcile-required"),
+  "phase.running": () => text("coding.subtask.phase.running"),
+  "phase.starting": () => text("coding.subtask.phase.starting"),
+  "phase.stopped": () => text("coding.subtask.phase.stopped"),
+  "process": () => text("coding.subtask.process"),
+  "read-failed": () => text("coding.subtask.read-failed"),
+  "receipt.applied": () => text("coding.subtask.receipt.applied"),
+  "receipt.read": () => text("coding.subtask.receipt.read"),
+  "receipt.received": () => text("coding.subtask.receipt.received"),
+  "receipt.unread": () => text("coding.subtask.receipt.unread"),
+  "receipt.withdrawn": () => text("coding.subtask.receipt.withdrawn"),
+  "reconcile": () => text("coding.subtask.reconcile"),
+  "retry": () => text("coding.subtask.retry"),
+  "stop": () => text("coding.subtask.stop"),
+  "unavailable": () => text("coding.subtask.unavailable"),
+  "unknown": () => text("coding.subtask.unknown"),
+  "unread": () => text("coding.subtask.unread"),
+  "working": () => text("coding.subtask.working"),
+  "answer-needed": () => text("coding.subtask.answer-needed"),
+  "draft-unsaved": () => text("coding.subtask.draft-unsaved"),
+  "answer-accepted": () => text("coding.subtask.answer-accepted"),
+  "approvals": () => text("coding.subtask.approvals"),
+};
+export const subtaskWord: typeof text = (key, values) => words[key]!(values);
+export const subtaskDescription = (task: string | undefined): string => task || text("coding.subtask.notice.task-unavailable");
+
+// Merged from browser/subtask-conversation.ts
+const subtaskSay = subtaskWord;
+const labels = (): MwSubtaskConversationLabels => ({ back: subtaskSay("back"), close: subtaskSay("close"), loading: subtaskSay("loading"), readFailed: subtaskSay("read-failed"), retry: subtaskSay("retry"), latest: subtaskSay("latest"), messages: subtaskSay("messages"), children: subtaskSay("children"), unread: subtaskSay("unread"), working: subtaskSay("working"), actionFailed: subtaskSay("action-failed"), unknown: subtaskSay("unknown"), check: subtaskSay("check") });
+const pathOf = (target: string) => {
+  const [session, run, child] = (JSON.parse(target) as string[]).map(encodeURIComponent);
+  return `/sessions/${session}/runs/${run}/subagents/${child}/conversation`;
+};
+
+/** Which subtask's conversation is on show: the session and round that handed it out, and the subtask. */
+export interface SubtaskAddress { readonly session: string; readonly run: string; readonly child: string }
+export interface SubtaskRecord {
+  /** Shows a subtask's conversation, or none; the same one goes on as it is. */
+  show(address: SubtaskAddress | null): void;
+}
+
+/** The shared subtask conversation inside one of the conversation's record tabs (91-4): its steps, what it writes and its approvals. While it is on show the workbench bar's words go to it alone; the conversation has the bar again once it leaves. */
+export function subtaskRecord(host: CodingHost, lifetime: Lifetime, content: HTMLElement, leave: () => void): SubtaskRecord {
+  const questions = createSubtaskQuestions({
+    drafts: host.drafts, interaction: host.interaction, text: subtaskSay,
+    render: (question: AgentPendingQuestion & { view?: InteractionQuestionView }) => question.view && renderInteractionQuestion(question.view),
+  });
+  const names = roleNames();
+  const present = (target: string, conversation: AgentSubagentConversation) => ({
+    conversation: Object.hasOwn(names, conversation.child.role_id)
+      ? { ...conversation, child: { ...conversation.child, role_name: names[conversation.child.role_id] } }
+      : conversation,
+    parent: { target: "", title: subtaskSay("parent") },
+    get details() { return [...questions.remember(target, JSON.stringify(conversation.child.child_run), conversation.questions), ...(conversation.approvals.length ? [{ id: "approvals:" + JSON.stringify(conversation.approvals), title: subtaskSay("approvals"), content: { text: "" }, expanded: true }] : [])]; },
+  });
+  const composerLabels = { ...codingComposerLabels(t.text, /Mac/i.test(navigator.platform)), input: subtaskSay("input") };
+  const source = createAgentSubtaskSource({
+    drafts: host.drafts, labels: composerLabels, text: subtaskSay,
+    read: async (target, signal) => present(target, await hostRequest<AgentSubagentConversation>(host, lifetime, pathOf(target), { signal })),
+    async wait(target, since, signal) {
+      const { version, view } = await hostRequest<{ version: string; view: AgentSubagentConversation }>(host, lifetime,
+        pathOf(target) + "/live?" + new URLSearchParams(since ? { since } : {}), { signal });
+      return { version, snapshot: present(target, view) };
+    },
+    command: (target, command, signal) => hostRequest<AgentSubagentRequestResult>(host, lifetime, pathOf(target), { method: "POST", signal,
+      body: command.kind === "send" || command.kind === "continue" ? { ...command, original_input: { input_id: command.request_id, text: command.text, use: "supplement" } } : command }),
+    check: (target, requestId, signal) => hostRequest<AgentSubagentRequestResult>(host, lifetime, pathOf(target) + "/request?request_id=" + encodeURIComponent(requestId), { signal }),
+  });
+  const handle = createSubtaskConversation(content, { get labels() { return labels(); }, source, mountDetail: (element, view, detail, submit) => {
+    if (!detail.id.startsWith("approvals:")) return questions.mount(element, view, detail, submit);
+    const run = JSON.parse(view.binding) as { run_id: string }, controller = new AbortController();
+    void Promise.resolve(host.showReviews?.(element, [{ run_id: run.run_id }], null, null, undefined, { lifetime, signal: controller.signal })).catch(() => {
+      if (!controller.signal.aborted) element.textContent = subtaskSay("read-failed");
+    });
+    return { destroy: () => controller.abort() };
+  }, onBack: leave, onClose: leave, input: "bar" });
+  let shown = "", openTicket = 0;
+  const open = () => {
+    if (!shown || !lifetime.visible) return;
+    const ticket = ++openTicket;
+    delete content.dataset.subtaskLive;
+    void handle.open(shown).finally(() => { if (lifetime.alive && ticket === openTicket) content.dataset.subtaskLive = "ready"; });
+  };
+  const stop = () => { openTicket++; delete content.dataset.subtaskLive; handle.close(); };
+  lifetime.whenVisible(() => { open(); return stop; });
+  lifetime.own(() => handle.destroy());
+  return {
+    show(address) {
+      const next = address ? JSON.stringify([address.session, address.run, address.child]) : "";
+      if (next === shown) return;
+      if (shown) stop();
+      shown = next;
+      content.hidden = !next;
+      open();
+    },
+  };
 }

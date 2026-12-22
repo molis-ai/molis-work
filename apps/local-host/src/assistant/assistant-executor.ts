@@ -1,18 +1,18 @@
 import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
-import { assistantFailureWords } from "./assistant-error.js";
+import { assistantFailureWords, assistantErrors, originalDecisionRequired, whenThere } from "./assistant-errors.js";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { homeKey, onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
-import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionExecutionContext, type ActionReference, type ActionUserAction, type ActionView, type BoundActionClient, type ExactActionReference,
-  type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorState } from "@molis-ai/molis-work-contracts/platform/actions";
+import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionExecutionContext, type ActionReference, type ActionUserAction, type ActionView, type BoundActionClient, type ExactActionReference, type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { consentRevision } from "../consent-revision.js";
-import { onPlatformChange } from "../platform-changes.js";
-import { pluginManifestRevision } from "../plugin-manifest-changes.js";
-import { assistantErrors, originalDecisionRequired } from "./assistant-errors.js";
+import { consentRevision } from "../entry-user-action.js";
+import { onPlatformChange } from "../platform-sync-catalog.js";
+import { pluginManifestRevision } from "../partition-plugin-scope.js";
+import { identity } from "./assistant-relations.js";
+import type { AssistantStore, StoredWork } from "./assistant-store.js";
 
 /** The person's own action client in a project, as far as the Assistant's reads of other plugins need it. */
 export interface PersonActions {
@@ -171,6 +171,7 @@ export class WorkExecutor {
 
 /** What the round-level controls of the protocol take besides the session and the round. */
 export type ExecutorRunControl = DistributiveOmit<WorkExecutorRunControl, "session_id" | "run_id">;
+
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 /** Partition scope for sharing `offerExecutors` availability conclusions without eagerly starting deferred plugins (BL-1034). */
@@ -197,7 +198,9 @@ interface ObservedHome {
 }
 
 const MAX_OBSERVED_HOMES = 64;
+
 const observedOffers = new Map<string, ObservedHome>();
+
 let offerStateRevision = 0;
 
 /** A scope without a Home has the empty key. */
@@ -337,4 +340,67 @@ export async function artifactHandoffExecutors(
       return true;
     })
     .map(provider => ({ plugin_id: provider.plugin_id, title: provider.title }));
+}
+
+/** The store as these steps use it: a work, its relations, and its executor once the session is known. */
+type SessionStore = Pick<AssistantStore, "get" | "update" | "relations">;
+
+/** A work carried by a plugin whose session is known: the executor's own session the work is related to. */
+type SessionWork = StoredWork & { executor: { kind: "plugin"; session_id: string } };
+
+/** The work (not archived) that already carries an executor's session, if any. */
+function sessionHolder(store: SessionStore, actorId: string, projectId: string, session: { kind: string; id: string }, except?: string): StoredWork | null {
+  for (const row of store.relations.forObject(projectId, session)) {
+    if (row.relation !== "session" || row.work_id === except) continue;
+    const work = whenThere(() => store.get(actorId, row.work_id)); // Gone holds nothing; a store that cannot be read is not a free session.
+    if (work && !work.archived) return work;
+  }
+  return null;
+}
+
+/**
+ * A new work that continues a session the person started on the executor's own page: the same session, so both entries show
+ * one conversation. The session must exist in this project; a session another work already carries stays with it.
+ */
+export async function adoptSession(store: SessionStore, actorId: string, work: StoredWork, executor: WorkExecutor, sessionId: string, assertCurrent?: () => void): Promise<StoredWork> {
+  if (work.executor.kind !== "plugin") throw assistantErrors.invalid("Existing session requires new plugin work", { key: "workbench.assistant.error.new-session-only" });
+  const { provider } = executor;
+  await executor.read(sessionId, 1);
+  assertCurrent?.();
+  const holder = sessionHolder(store, actorId, identity(work).project_id, { kind: provider.session_kind, id: sessionId }, work.work_id);
+  if (holder) throw assistantErrors.conflict("Session already assigned to another work", { key: "workbench.assistant.error.session-taken", args: { title: holder.title } });
+  const adopted = store.update(actorId, work.work_id, null, { executor: { ...work.executor, session_id: sessionId } });
+  store.relations.link(identity(adopted), "session", { kind: provider.session_kind, id: sessionId, revision: null }, `接着用户在「${provider.title}」里开始的会话`);
+  return adopted;
+}
+
+/** The executor's new session for a plugin-carried work that has none yet, linked to the work; opened in `mode` when one is given. */
+async function openSession(store: SessionStore, actorId: string, work: StoredWork, executor: WorkExecutor, mode?: string, assertCurrent?: () => void): Promise<SessionWork> {
+  if (work.executor.kind !== "plugin") throw assistantErrors.invalid("Work is not assigned to a plugin", { key: "workbench.assistant.error.not-plugin" });
+  const sessionId = await executor.createSession(work.title, mode);
+  assertCurrent?.();
+  const opened = store.update(actorId, work.work_id, null, { executor: { ...work.executor, session_id: sessionId } });
+  store.relations.link(identity(opened), "session", { kind: executor.provider.session_kind, id: sessionId, revision: null }, `「${executor.provider.title}」的会话承接这项工作`);
+  return opened as SessionWork;
+}
+
+/** Choosing a mode and sending for the first time share the opening, even across windows. */
+export class ExecutorSessions {
+  private readonly opening = new Map<string, Promise<SessionWork>>();
+
+  async ensure(store: SessionStore, actorId: string, workId: string, executor: WorkExecutor, mode?: string, assertCurrent?: () => void): Promise<SessionWork> {
+    const pending = this.opening.get(workId);
+    if (pending) await pending;
+    assertCurrent?.();
+    const work = store.get(actorId, workId);
+    if (work.executor.kind !== "plugin" || work.executor.plugin_id !== executor.provider.plugin_id) throw assistantErrors.stale("Work executor changed", { key: "workbench.assistant.error.executor-changed" });
+    if (work.executor.session_id) {
+      if (mode !== undefined) await executor.setMode(work.executor.session_id, mode);
+      return work as SessionWork;
+    }
+    const opening = openSession(store, actorId, work, executor, mode, assertCurrent);
+    this.opening.set(workId, opening);
+    try { return await opening; }
+    finally { this.opening.delete(workId); }
+  }
 }

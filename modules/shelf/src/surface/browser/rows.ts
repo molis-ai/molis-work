@@ -1,25 +1,22 @@
-import { emptyMaterials } from "../empty-materials.js";
-import { glyphForKind, SHELF_GLYPH, toneForKind } from "../glyphs.js";
-import { clipLabel } from "../../clip-label.js";
-import { escText, escapeAttr } from "./dom.js";
-import { batch, clockLabel, hasFile, isFailed } from "./model.js";
-import type { Child, Clip, Item, ShelfPage } from "./types.js";
+import { clipLabel, splitDisplayFilename } from "../../action-schema.js";
+import { emptyMaterials, glyphForKind, SHELF_GLYPH, toneForKind } from "../glyphs.js";
+import { escText, escapeAttr, read } from "./dom.js";
+import { batch, clipById, clockLabel, hasFile, isFailed, itemById, items, type Child, type Clip, type Item, type ShelfPage, type Snapshot } from "./model.js";
+import { paintPreview, syncShelfStage } from "./preview.js";
 
 const uiText = globalThis.t;
-
 const CLIP_PREVIEW = 3;
 
 const op = (action: string, label: string, glyph: keyof typeof SHELF_GLYPH, extra = "", danger = false): string =>
   '<button type="button" class="shelf-op' + (danger ? " is-danger" : "") + '" tabindex="-1" data-shelf-row-action="' + action + '" aria-label="' + escapeAttr(label) + '"' + (danger || action === "hide" ? ' title="' + escapeAttr(label) + '"' : "") + extra + ">" + SHELF_GLYPH[glyph] + "</button>";
 
-/** A name with its extension set apart, unless it is a link or has no stem to speak of. */
-export function yieldName(name: string): string {
-  const match = String(name).includes("://") ? null : String(name).match(/^(.+?)(\.[A-Za-z0-9]{1,8})$/);
-  if (!match || match[1].length < 2) return '<span class="shelf-name">' + escText(name) + "</span>";
-  return '<span class="shelf-name"><span class="shelf-name__stem">' + escText(match[1]) + '</span><span class="shelf-name__ext">' + escText(match[2]) + "</span></span>";
+function yieldName(name: string): string {
+  const split = splitDisplayFilename(String(name));
+  if (!split) return '<span class="shelf-name">' + escText(name) + "</span>";
+  return '<span class="shelf-name"><span class="shelf-name__stem">' + escText(split[0]) + '</span><span class="shelf-name__ext">' + escText(split[1]) + "</span></span>";
 }
 
-function itemHtml(_page: ShelfPage, item: Item, on: boolean, locked: boolean): string {
+function itemHtml(item: Item, on: boolean, locked: boolean): string {
   const lock = locked ? ' aria-disabled="true"' : "";
   const failed = isFailed(item);
   const copyOp = hasFile(item) ? op("copy", uiText.text("shelf.rows.copy"), "copy") : "";
@@ -47,12 +44,17 @@ function clipHtml(page: ShelfPage, clip: Clip): string {
     + '<span class="shelf-ops">' + op("copy", uiText.text("shelf.rows.copy"), "copy") + op("join", uiText.text("shelf.bar.add-to-materials"), "download") + op("delete", uiText.text("shelf.rows.delete-entry"), "trash", "", true) + "</span></li>";
 }
 
-type Row = { row: Item; child: Child | null };
+function withChildren(page: ShelfPage, visible: Item[]): { row: Item; child: Child | null }[] {
+  const rows: { row: Item; child: Child | null }[] = [];
+  for (const entry of visible) {
+    rows.push({ row: entry, child: null });
+    if (entry.kind === "folder" && page.openFolders.has(entry.item_id)) for (const child of entry.children || []) rows.push({ row: entry, child });
+  }
+  return rows;
+}
 
-/** Fills one group's list from its entries; `total` is what the count shows when the list shows only some. */
 function fill(page: ShelfPage, group: "materials" | "results" | "clipboard", entries: readonly (Item | Clip)[], total: number): void {
-  const { directory } = page;
-  const list = directory.querySelector('[data-shelf-list="' + group + '"]');
+  const list = page.directory.querySelector('[data-shelf-list="' + group + '"]');
   if (!list) return;
   const query = (page.search?.value || "").trim().toLowerCase();
   const visible = entries.filter((entry) => !query || String("name" in entry ? entry.name : entry.body).toLowerCase().includes(query));
@@ -65,27 +67,15 @@ function fill(page: ShelfPage, group: "materials" | "results" | "clipboard", ent
     const busyId = page.selected && !page.selClip && ["is-confirm", "is-run", "is-fail"].some((name) => page.stage.classList.contains(name)) ? page.selected.item_id : "";
     const html = group === "clipboard"
       ? (visible as Clip[]).map((clip) => clipHtml(page, clip))
-      : withChildren(page, visible as Item[]).map(({ row, child }) => child
-        ? childHtml(page, row, child)
-        : itemHtml(page, row, page.selection.has(row.item_id) && !page.selectedChild, busyId === row.item_id));
+      : withChildren(page, visible as Item[]).map(({ row, child }) => child ? childHtml(page, row, child) : itemHtml(row, page.selection.has(row.item_id) && !page.selectedChild, busyId === row.item_id));
     list.replaceChildren(...html.map((markup) => {
       const node = document.createElement("template");
       node.innerHTML = markup;
       return node.content.firstElementChild as Element;
     }));
   }
-  const count = directory.querySelector('[data-shelf-count="' + group + '"]');
+  const count = page.directory.querySelector('[data-shelf-count="' + group + '"]');
   if (count) count.textContent = String(query ? visible.length : total);
-}
-
-/** The rows in order, with an opened folder's files after it. */
-function withChildren(page: ShelfPage, visible: Item[]): Row[] {
-  const rows: Row[] = [];
-  for (const entry of visible) {
-    rows.push({ row: entry, child: null });
-    if (entry.kind === "folder" && page.openFolders.has(entry.item_id)) for (const child of entry.children || []) rows.push({ row: entry, child });
-  }
-  return rows;
 }
 
 export function paintLists(page: ShelfPage): void {
@@ -113,11 +103,76 @@ export function updateFoot(page: ShelfPage): void {
   }
 }
 
-/** DropAgent's 多选材料: plain clicks extend the selection until the mode is turned off. */
 export function setMultiMode(page: ShelfPage, on: boolean): void {
   page.multiMode = on;
   const entry = page.directory.querySelector("[data-shelf-multi]");
   if (!entry) return;
   entry.textContent = on ? uiText.text("shelf.rows.finish-selecting") : uiText.text("shelf.rows.select-multiple-files");
   entry.setAttribute("aria-pressed", String(on));
+}
+
+function followSelection(page: ShelfPage, selectId: string): void {
+  page.editing = false;
+  page.selected = itemById(page, selectId) || null;
+  page.selClip = page.selected ? null : clipById(page, selectId) || null;
+  page.clipSelection = new Set(page.selClip ? [page.selClip.clip_id] : []);
+  if (page.selClip) page.clipExpanded = true;
+  page.selection = page.selected ? new Set([page.selected.item_id]) : new Set();
+  if (selectId === page.wantedId) {
+    page.wantedId = null;
+    if (!page.selected && !page.selClip) page.stickyHint = uiText.text("shelf.snapshot.this-material-is-no-longer");
+  }
+  page.pending = null;
+  page.compare = false;
+  page.compareSourceId = null;
+}
+
+function keepSelection(page: ShelfPage): void {
+  const now = items(page);
+  if (page.selected) page.selected = itemById(page, page.selected.item_id) || null;
+  page.selection = new Set([...page.selection].filter((id) => now.some((item) => item.item_id === id)));
+  if (page.selected && !page.selection.has(page.selected.item_id)) page.selection.add(page.selected.item_id);
+  if (page.selClip) page.selClip = clipById(page, page.selClip.clip_id) || null;
+  page.clipSelection = new Set([...page.clipSelection].filter((id) => clipById(page, id)));
+  if (page.selClip && !page.clipSelection.has(page.selClip.clip_id)) page.clipSelection.add(page.selClip.clip_id);
+  if (!page.selected || page.selected.group !== "result") {
+    page.compare = false;
+    page.compareSourceId = null;
+  }
+}
+
+export function applySnapshot(page: ShelfPage, next: Snapshot, selectId?: string): void {
+  if (!page.lifetime.alive) return;
+  page.directory.querySelector<HTMLElement>("[data-shelf-read-error]")!.hidden = true;
+  page.loadVersion++;
+  page.textVersion++;
+  page.textCache.clear();
+  page.snapshot = next;
+  if (selectId) followSelection(page, selectId);
+  else keepSelection(page);
+  if (page.multiMode && !items(page).length) setMultiMode(page, false);
+  paintLists(page);
+  paintPreview(page);
+  if (selectId || page.bench.dataset.expanded === "true") syncShelfStage(page);
+}
+
+export async function load(page: ShelfPage, selectId?: string, signal?: AbortSignal): Promise<void> {
+  const version = ++page.loadVersion;
+  const message = uiText.text("shelf.directory.could-not-read-the-shelf");
+  try {
+    const next = await read<Snapshot>(page, "/", message, signal);
+    page.lifetime.assertCurrent(signal);
+    if (version === page.loadVersion) applySnapshot(page, next, selectId || page.wantedId || undefined);
+  } catch (error) {
+    if (!signal) throw error;
+    if (signal.aborted || version !== page.loadVersion || !page.lifetime.alive) return;
+    const box = page.directory.querySelector<HTMLElement>("[data-shelf-read-error]")!;
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "mw-btn mw-btn--secondary mw-btn--sm";
+    retry.textContent = uiText.text("common.control.retry");
+    retry.onclick = () => { retry.disabled = true; void load(page, selectId, signal); };
+    box.replaceChildren(message, " ", retry);
+    box.hidden = false;
+  }
 }

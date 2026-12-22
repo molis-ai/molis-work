@@ -3,9 +3,9 @@ export { WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-f
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { actionErrorFromAvailability, type ActionError, type ActionProvider, type ActionAvailability, type ActionResultPresentation, type DeclaredUndo, type WorkflowContentBinding, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
-import { refusalReason, workflowsErrors } from "./error.js";
-import { compareCodeUnits, localDate } from "@molis-ai/molis-work-plugin-sdk";
+import { defineErrorCodes, isCodedFailure, definePublishedKind, objectSchema as object, compareCodeUnits, localDate, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginMayNameTextKey, actionErrorFromAvailability, type ActionError, type ActionProvider, type ActionAvailability, type ActionResultPresentation, type DeclaredUndo, type WorkflowContentBinding, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 export type { WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 /**
  * What a step holds: the station it is at (`plugin`, the station id) and that station's object there. Saved in the run's steps, so it
@@ -509,6 +509,62 @@ export function withPendingLinks(instance: WorkflowInstance, workflow: WorkflowC
 }
 
 /** Record one handoff and move the work to the next station. `at` is when the work arrives there; the handoff keeps its own time. */
+/**
+ * Workflows' own error codes, every one `workflows.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status
+ * (SDK `actionHttpStatus`), so Workflows keeps no status table of its own. Every status is the one Workflows' own route answered before:
+ * only a missing record is 404 and only a stale one 409; every other refusal is the caller's to fix (400).
+ */
+export const workflowsErrors = defineErrorCodes("workflows", {
+  invalid: "invalid",
+  not_found: "not_found",
+  /** The workflow or the run changed since the caller read it, or its step was already handed over. */
+  conflict: "conflict",
+  /** A station's capability is not registered, not granted or not available right now. */
+  unavailable: "invalid",
+  /** A link is not set up yet (no rule or a mapping that needs a change). */
+  not_ready: "invalid",
+  /** The content a run points at can no longer be read (it may have been deleted). */
+  missing: "invalid",
+  /** An earlier action step's outcome is not known; the person looks at the other plugin before continuing. */
+  uncertain: "invalid",
+  /** More than one provider or action fits a station, and the choice has to be made explicitly. */
+  ambiguous: "invalid",
+  /** A content capability answered with another station's reference. */
+  invalid_result: "invalid",
+}, { uncertain: "check_result" });
+
+/** Read an ActionError-shaped failure across realms/bundles without relying on `instanceof`. */
+export function asCodedError(error: unknown): (Pick<ActionError, "code" | "kind" | "text_key" | "text_args"> & { readonly message: string }) | undefined {
+  return isCodedFailure(error)
+    ? error as Pick<ActionError, "code" | "kind" | "text_key" | "text_args"> & { readonly message: string }
+    : undefined;
+}
+
+/** Stations, pickers and previews carry display strings. Never put a diagnostic or another plugin's private words there. */
+export function refusalReason(error: Pick<ActionError, "text_key" | "text_args"> | undefined, fallback: string): string {
+  if (typeof error?.text_key === "string" && pluginMayNameTextKey(error.text_key, "workflows")) {
+    const words = tryUiText(error.text_key, error.text_args);
+    if (words) return words;
+  }
+  return tryUiText(fallback) ?? "";
+}
+
+export const schemaText = { type: "string" } as const;
+export const schemaId = { type: "string", minLength: 1, maxLength: 200 } as const;
+const chainSchema = { type: "object", properties: { stations: { type: "array" }, links: { type: "array" } }, required: ["stations"] } as const;
+
+export const createInput = object({ title: schemaText, chain: chainSchema }, []);
+export const updateInput = object({ id: schemaId, revision: { type: "integer", minimum: 1 }, title: schemaText, chain: chainSchema }, ["id"]);
+export type WorkflowUpdate = Omit<InferActionInput<typeof updateInput>, "id" | "chain">;
+export const continueInput = object({ id: schemaId, from: { type: "integer", minimum: 0 }, updated_at: schemaText, title: schemaText, body: schemaText, retry_action: { type: "boolean" } }, ["id"]);
+export type ContinueInput = InferActionInput<typeof continueInput>;
+
+type PublishedDefinition = { title: string; stations: Omit<WorkflowStation, "station_id">[]; links: readonly WorkflowLink[] };
+export const workflowPublication = definePublishedKind<PublishedDefinition>({
+  kind: "workflow", artifact_type_id: "workflows.definition", title: "工作流", title_text: { key: "workflows.definition.artifact" },
+  read: ["workflows:read"], write: ["workflows:write"],
+});
+
 export function advanceInstance(
   instance: WorkflowInstance,
   from: number,

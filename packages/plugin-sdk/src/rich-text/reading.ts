@@ -1,8 +1,12 @@
 import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
-import { escapeHtml } from "../ui/html.js";
+import { escapeHtml, safeExternalHref } from "../ui/html.js";
 import { format } from "../ui/text.js";
-import { renderArtifactReading } from "../ui/artifact.js";
-import { safeExternalHref } from "../ui/external-href.js";
+import { renderArtifactReading } from "../ui/citations.js";
+
+export const BLOCK_TAG_PATTERN = /<\/?(?:p|div|h[1-6]|blockquote|ul|ol|li|pre|hr|table|thead|tbody|tr|th|td|details|summary)\b[^>]*>/giu;
+
+/** A carriage return inside a fenced block rides through the sanitizer as NUL; input cannot carry one (Micromark and the HTML parser turn NUL into U+FFFD). */
+export const HELD_CR = "\u0000";
 
 export function frameReading(block: UiFrameBlock, richText: (body: string) => string): string {
   if (block.kind === "artifact") return renderArtifactReading(block.version);

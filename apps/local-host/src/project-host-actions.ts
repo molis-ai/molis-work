@@ -3,7 +3,7 @@ import type { LocalHostProjectClient, LocalHostProjectReference } from "@molis-a
 import { refuseCall, type ActionSelection, type CallReports } from "@molis-ai/molis-work-kernel";
 import { inLanguagePreview, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { HostCapabilityHandler, LocalHost } from "./local-host.js";
-import type { HostActionClient, HostSceneClient } from "./local-host-types.js";
+import type { HostActionClient, HostSceneClient } from "./local-host-project-line.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { prepareProjectActionDirectory, type ProjectPluginHost } from "./project-plugin-ports.js";
 import { withPreparedActions } from "./plugin-actions-client.js";

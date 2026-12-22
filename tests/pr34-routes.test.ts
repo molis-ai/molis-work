@@ -3,8 +3,8 @@ import test from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderSettingsSurface } from "../apps/workbench/dist/settings-surface.js";
-import { renderProjectSettingsWorkSurface } from "../apps/workbench/dist/settings-directory.js";
+import { renderSettingsSurface } from "../apps/workbench/dist/settings-navigation.js";
+import { renderProjectSettingsWorkSurface } from "../apps/workbench/dist/settings-navigation.js";
 import { createProjectSettingsFolds, renderProjectGeneralSection } from "../apps/workbench/dist/project-settings-folds.js";
 
 installHostUiText();

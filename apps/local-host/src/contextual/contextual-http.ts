@@ -1,41 +1,223 @@
 import { randomUUID } from "node:crypto";
-import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { draftReferenceActions } from "./draft-references.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText, activeLocale } from "@molis-ai/molis-work-host-base";
-import { ActionError, type ActionReference, type ActionView, type FragmentActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { FUNCTIONS_DEFAULT_MODEL } from "@molis-ai/molis-work-contracts/modules/functions";
-import type { ContextualJudgeRequest, ContextualJudgeResponse, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
+import {
+  ActionError, actionResultSubject, declaredUndo, FRAGMENT_OFFERS_INPUT_TYPE, isDeliveredIntake, takesSelectedText,
+  type ActionReference, type ActionSubject, type ActionView, type FragmentActionOffer, type PersonIntake,
+} from "@molis-ai/molis-work-contracts/platform/actions";
+import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type {
+  ContextualCandidate, ContextualDraft, ContextualJudgeRequest, ContextualJudgeResponse, SurfaceFocus, SurfaceLanding,
+} from "@molis-ai/molis-work-contracts/services/contextual";
+import { activeLocale, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { contextualCandidates, judgmentFraming, type JudgmentWording } from "@molis-ai/molis-work-kernel/contextual";
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { modelDispatch, screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
-import { platformPrompt, promptRevision } from "../agent-definitions/instructions.js";
-import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system-prompts.js";
-import { draftPorts } from "../drafting/draft-wiring.js";
-import { resolvePrologueInference } from "../prologue-inference-host.js";
-import { modelRoundLocale } from "../reply-language.js";
-import { typeSafeSource } from "../typesafe-connection.js";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { resolveActionLibraryWords } from "../action-words.js";
-import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "../web-http.js";
-import { prepareAttach, runAttach, type ConfirmReferences } from "./contextual-attach.js";
-import { chosenCandidate, intakeKey, unavailableChoice } from "./contextual-choice.js";
-import { createChosen, dismissCreatedUndo, undoCreated } from "./contextual-create.js";
-import { draftRequest } from "./contextual-draft.js";
-import { contextualErrors, invalid, readJudgeRequest, readString } from "./contextual-request.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { fragmentOffersInput, prepareSubjectOffer, sameReference } from "./contextual-service.js";
-import { createContextualJudgmentService, type ContextualJudgmentService } from "./judgment-service.js";
+import { platformPrompt, promptRevision } from "../agent-definitions/instructions.js";
+import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system-prompts.js";
+import { directEligible } from "../assistant/assistant-round-actions.js";
+import { typeSafeSource } from "../configured-models.js";
+import { draftIntake, draftPorts, type DraftInput, type DraftMaterial, type DraftPorts, type DraftTarget } from "../drafting/draft-service.js";
 import { homeSlot, homeTable } from "../home-tables.js";
+import { modelRoundLocale } from "../product-home.js";
+import { resolvePrologueInference } from "../prologue-inference-host.js";
+import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "../web-http.js";
+import {
+  chosenCandidate, contextualErrors, draftReferenceActions, fragmentOffersInput, intakeKey, invalid,
+  prepareAttach, prepareSubjectOffer, readEntry, readJudgeRequest, readString, runAttach, sameReference, unavailableChoice,
+  type ConfirmReferences, type ContextualDirectory,
+} from "./contextual-service.js";
+import { createContextualJudgmentService, type ContextualJudgmentService } from "./judgment-service.js";
+
+// --- Drafting for creation entries ---
+
+export interface DraftRequestContext {
+  readonly actions: ContextualDirectory;
+  readonly ports: DraftPorts;
+  /** Ends the draft's wait: drafting sets no clock of its own (SUP-06). */
+  readonly signal: AbortSignal;
+}
 
 /**
- * Workbench transport for context-driven interaction (specs/archive/contextual-interaction §4, §7). Candidates and their
- * prepared inputs come from the directory under the local person's own authority in this project; the judgment only
- * ranks them, through Jev on the Home's TypeSafe connection via Prologue. A chosen action runs here only when the person
- * confirmed it at its landing (`attach`), or it is a creation entry its owner can undo (`create`, and `undo` takes it back);
- * otherwise the page that owns the object runs it after the person confirms (P1), or the Assistant does through its cards (P2).
+ * The view that declares this entry, still in the caller's directory under the identity the candidate or page named. Only an entry that
+ * takes the selected text is drafted (contract-design §2.1): one the platform delivers to, or a blank one, has no words to draft from, and a
+ * page that names one by its id is refused (`actions.input_invalid`), not answered as if it were gone.
  */
+function entryView(views: readonly ActionView[], reference: { capability_id: string; provider_id?: string }, intakeId: string): (ActionView & { action: { intake: PersonIntake } }) | undefined {
+  const view = views.find(item => item.capability_id === reference.capability_id
+    && (!reference.provider_id || item.provider.provider_id === reference.provider_id) && item.action.intake?.intake_id === intakeId);
+  if (view && !takesSelectedText(view.action.intake!)) throw new ActionError("actions.input_invalid", "Creation entry does not accept text", { text_key: "workbench.contextual.error.no-text" });
+  return view as (ActionView & { action: { intake: PersonIntake } }) | undefined;
+}
+
+function targetOf(view: ActionView & { action: { intake: PersonIntake } }): DraftTarget {
+  const { intake } = view.action;
+  return { intake_id: intake.intake_id, item_kind: intake.item_kind, title: intake.title, verb: intake.verb, describe: intake.describe, examples: intake.examples,
+    ...(intake.material_field ? { material_field: intake.material_field } : {}), input_schema: view.action.input_schema };
+}
+
+/** The words in hand: every selected part, in order, as the page reported them. */
+const passage = (focus: SurfaceFocus): string => focus.selection_text ?? focus.targets.map(target => target.text).join("\n");
+
+function sourceOf(focus: SurfaceFocus): NonNullable<DraftMaterial["source"]> {
+  const around = focus.surroundings;
+  return { kind: focus.object.kind, ...(focus.object.title ? { title: focus.object.title } : {}),
+    ...(around?.heading_path.length ? { heading_path: around.heading_path } : {}), ...(around?.before ? { before: around.before } : {}),
+    ...(around?.after ? { after: around.after } : {}), ...(focus.belongs_to ? { belongs_to: focus.belongs_to.title } : {}) };
+}
+
+/** What the entry's provider computes from the passage without a model: the offer of its own `prepare` query that is named like the entry. */
+async function preparedBy(view: ActionView & { action: { intake: PersonIntake } }, views: readonly ActionView[], actions: ContextualDirectory, focus: SurfaceFocus, requestId: string): Promise<DraftInput["prepared"]> {
+  const { intake } = view.action;
+  const reference = intake.prepare;
+  const query = reference && views.find(item => item.provider.provider_id === view.provider.provider_id && item.capability_id === reference.capability_id
+    && item.operation === "query" && item.action.input_type === FRAGMENT_OFFERS_INPUT_TYPE && item.availability.available);
+  if (!query) return undefined;
+  const { offers } = await actions.invoke({ capability_id: query.capability_id, provider_id: query.provider.provider_id },
+    fragmentOffersInput(focus, requestId, focus.granularity === "object")) as { offers: readonly FragmentActionOffer[] };
+  const offer = offers.find(item => item.offer_id === intake.intake_id && item.action.capability_id === view.capability_id
+    && (!item.action.provider_id || item.action.provider_id === view.provider.provider_id));
+  return offer && isRecord(offer.input) ? { input: offer.input, ...(offer.summary ? { summary: offer.summary } : {}), ...(offer.editable?.length ? { editable: offer.editable } : {}) } : undefined;
+}
+
+/** The draft of one chosen creation entry for what is in hand, with the sentence the person added, if they did. */
+async function draftForCandidate(candidate: ContextualCandidate, focus: SurfaceFocus, said: string | undefined, requestId: string, views: readonly ActionView[], context: DraftRequestContext): Promise<ContextualDraft> {
+  const view = entryView(views, candidate.action, candidate.offer_id);
+  if (!view) throw contextualErrors.stale("Destination no longer offered", { key: "workbench.contextual.error.destination-changed" });
+  const text = passage(focus);
+  if (!text.trim()) throw contextualErrors.empty("Nothing to insert", { key: "workbench.context-bus.there-nothing-put" });
+  const prepared = await preparedBy(view, views, context.actions, focus, requestId);
+  const outcome = await draftIntake({ target: targetOf(view), material: { text, source: sourceOf(focus), ...(said ? { said } : {}) }, request_id: requestId, ...(prepared ? { prepared } : {}) },
+    context.ports, context.signal);
+  return { key: candidate.key, intake_id: view.action.intake.intake_id, title: view.action.intake.verb, action: candidate.action, provider_title: candidate.provider_title, ...outcome };
+}
+
+/** The draft of a creation entry for a sentence the person wrote on the plugin's own page. */
+async function draftForSentence(entry: ReturnType<typeof readEntry>, said: string, requestId: string, views: readonly ActionView[], context: DraftRequestContext): Promise<ContextualDraft> {
+  const view = entryView(views, entry, entry.intake_id);
+  if (!view) throw contextualErrors.stale("Creation entry no longer exists", { key: "workbench.contextual.error.entry-missing" });
+  if (!view.availability.available) throw unavailableChoice(view.availability);
+  const outcome = await draftIntake({ target: targetOf(view), material: { text: said }, request_id: requestId }, context.ports, context.signal);
+  return { intake_id: view.action.intake.intake_id, title: view.action.intake.verb, provider_title: view.provider.title, ...outcome,
+    action: { capability_id: view.capability_id, provider_id: view.provider.provider_id } };
+}
+
+/**
+ * `POST /api/contextual/draft`. With a `key`: the creation entry the person chose for what they have in hand, optionally with a sentence
+ * of their own added (`said`). Without one: the entry a plugin's page names (`action`, `intake_id`) and the sentence written there.
+ */
+export async function draftRequest(body: Record<string, unknown>, views: readonly ActionView[], context: DraftRequestContext,
+  ownerOf?: (kind: string) => string | undefined): Promise<ContextualDraft> {
+  const requestId = readString(body.request_id, "request_id");
+  const said = body.said === undefined ? undefined : readString(body.said, "said");
+  if (body.key === undefined) {
+    if (said === undefined) throw invalid("said");
+    return draftForSentence(readEntry(body), said, requestId, views, context);
+  }
+  const { focus, landing } = readJudgeRequest(body, ownerOf);
+  return draftChosen(views, focus, landing, readString(body.key, "key"), said, requestId, context);
+}
+
+/** A destination the person chose in the bar. Only creation entries are drafted here; adding to an object is prepared elsewhere. */
+export async function draftChosen(views: readonly ActionView[], focus: SurfaceFocus, landing: SurfaceLanding | undefined, key: string, said: string | undefined, requestId: string, context: DraftRequestContext): Promise<ContextualDraft> {
+  const candidate = chosenCandidate(views, focus, landing, key);
+  if (candidate.origin !== "intake") throw contextualErrors.not_drafted("Destination does not support drafting", { key: "workbench.contextual.error.draft-unavailable" });
+  return draftForCandidate(candidate, focus, said, requestId, views, context);
+}
+
+// --- Direct creation and single-use undo tokens (S-40) ---
+
+export interface ContextualCreated {
+  readonly created: boolean;
+  readonly draft: ContextualDraft;
+  /** The Item it created, when the action names it. */
+  readonly subject?: ActionSubject;
+  /** Spends the undo of this creation, once (`/api/contextual/undo`). */
+  readonly undo_token?: string;
+}
+
+/** Whose undo it is: the project the page belongs to and the person whose authority made the thing. */
+export interface UndoOwner { readonly project: string; readonly actor: string }
+const undos = new Map<string, UndoOwner & { install: string; reference: ActionReference & { provider_id: string }; input: Record<string, unknown>; release(): void }>();
+
+/** The installation a provider's calls come from, as its registration names it. */
+const installOf = (views: readonly ActionView[], reference: ActionReference & { provider_id: string }): string | undefined => {
+  const view = views.find(item => item.capability_id === reference.capability_id && item.provider.provider_id === reference.provider_id);
+  return view && view.availability.available ? view.provider.plugin_install_id ?? view.provider.provider_id : undefined;
+};
+
+/**
+ * Whether the drafted entry may be created without a card: its owner's undo is offered now (the Assistant's `directEligible`),
+ * and nothing is left to confirm. The person clicked it themselves, so the Assistant's confirm-each-time setting
+ * (`confirm_always`) is not read (anti-corruption §10.28, ruling 2).
+ */
+function directCreationAllowed(view: ActionView, views: readonly ActionView[], draft: ContextualDraft): boolean {
+  const intake = view.action.intake;
+  return !!intake && !isDeliveredIntake(intake) && intake.effect !== "proposes" && !intake.multiple && draft.missing.length === 0 && directEligible(view, views, new Set());
+}
+
+function keepUndo(owner: UndoOwner, views: readonly ActionView[], install: string,
+  undo: { reference: ActionReference & { provider_id: string }; input: Record<string, unknown> }, lifetime: AbortSignal): string {
+  for (const held of undos.values()) {
+    if (held.project !== owner.project || held.actor !== owner.actor) continue;
+    const now = installOf(views, held.reference);
+    if (now !== undefined && now !== held.install) held.release();
+  }
+  const token = randomUUID();
+  const release = () => {
+    undos.delete(token);
+    lifetime.removeEventListener("abort", release);
+  };
+  undos.set(token, { project: owner.project, actor: owner.actor, install, ...undo, release });
+  lifetime.addEventListener("abort", release, { once: true });
+  return token;
+}
+
+const staleUndo = () => contextualErrors.stale("Contextual undo is no longer valid", { key: "workbench.contextual.error.undo-expired" });
+
+/** Claiming and dismissing a card both release only its owner's token. */
+function takeUndo(owner: UndoOwner, token: string) {
+  const held = undos.get(token);
+  if (!held || held.project !== owner.project || held.actor !== owner.actor) throw staleUndo();
+  held.release();
+  return held;
+}
+
+export async function createChosen(owner: UndoOwner, views: readonly ActionView[], focus: SurfaceFocus, landing: SurfaceLanding | undefined, key: string, requestId: string,
+  context: DraftRequestContext, lifetime: AbortSignal = context.signal): Promise<ContextualCreated> {
+  const draft = await draftChosen(views, focus, landing, key, undefined, requestId, context);
+  const view = views.find(item => item.capability_id === draft.action.capability_id && item.provider.provider_id === draft.action.provider_id);
+  if (!view || !directCreationAllowed(view, views, draft)) return { created: false, draft };
+  const output = await context.actions.invoke(draft.action, draft.input);
+  const subject = actionResultSubject(view.action, draft.input, output)?.subject;
+  const undo = declaredUndo(view, output), install = undo && installOf(views, undo.reference);
+  return { created: true, draft, ...(subject ? { subject } : {}),
+    ...(undo && install && !context.signal.aborted && !lifetime.aborted ? { undo_token: keepUndo(owner, views, install, undo, lifetime) } : {}) };
+}
+
+export function dismissCreatedUndo(owner: UndoOwner, token: string): void {
+  takeUndo(owner, token);
+}
+
+/**
+ * 「撤销」 on what the bar just created: the owner's undo, through the person's own actions; the owner refuses one that no longer
+ * applies. A token of another project or person is refused without being spent; once its owner presents it, it is spent, also
+ * when the undo is then refused.
+ */
+export async function undoCreated(owner: UndoOwner, token: string, actions: DraftRequestContext["actions"]): Promise<{ undone: true }> {
+  const held = takeUndo(owner, token);
+  if (installOf(await actions.discover(), held.reference) !== held.install) throw staleUndo();
+  await actions.invoke(held.reference, held.input);
+  return { undone: true };
+}
+
+// --- Workbench HTTP transport (`/api/contextual/*`) ---
+
 interface ContextualActions {
   discover(select?: ActionSelection): Promise<readonly ActionView[]>;
   invoke(reference: ActionReference, input: unknown, signal?: AbortSignal): Promise<unknown>;
@@ -193,11 +375,6 @@ async function reportSignal(focus: SurfaceFocus, landing: SurfaceLanding | undef
     occurrence: cutHead(focus.context_id, 120) });
 }
 
-/**
- * The wording of the two questions the bar puts to the judgment service, as the person left it in 设置 › 提示词. The judgment service reads the
- * revision on every judgment to know whether a cached answer was asked under the same words (a read of the register that records nothing),
- * and reads both questions together so the send records the same revisions it asked.
- */
 const WORDING_CALLER = "contextual.judgment";
 
 /** One short string that changes whenever the person saves or restores either question; `-` stands for the default. */
@@ -265,9 +442,7 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
   if (url.pathname === "/api/contextual/surfaces") {
     if (request.method !== "GET") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
     try { sendJson(response, 200, { surfaces: surfaceKinds(await ports.actions().discover(({ action }) => Boolean(action.search_source?.kinds.some(entry => entry.surface)))) }); }
-    catch (error) {
-      sendLocalWebRefusal(response, error);
-    }
+    catch (error) { sendLocalWebRefusal(response, error); }
     return true;
   }
   const draftReference = /^\/api\/contextual\/draft-reference\/(issue|take)$/.exec(url.pathname);
@@ -276,9 +451,7 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     try {
       const action = draftReference[1] === "issue" ? draftReferenceActions.issue : draftReferenceActions.take;
       sendJson(response, 200, await ports.actions().invoke(action, await readBody(request)));
-    } catch (error) {
-      sendLocalWebRefusal(response, error);
-    }
+    } catch (error) { sendLocalWebRefusal(response, error); }
     return true;
   }
   const match = /^\/api\/contextual\/(candidates|judge|cancel|prepare|signal|draft|attach|create|undo)$/u.exec(url.pathname);
@@ -360,7 +533,7 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
  */
 async function prepare(focus: SurfaceFocus, landing: SurfaceLanding | undefined, key: string, requestId: string, caller: Caller) {
   const candidate = chosenCandidate(await caller.actions.discover(), focus, landing, key);
-  // An attach is computed from the landing and the passage, without a model (contextual-attach.ts).
+  // An attach is computed from the landing and the passage, without a model.
   if (candidate.origin === "attach") return prepareAttach(caller.actions, focus, landing, key);
   // An intake is not prepared by an offers query that the provider answers: the person's passage is drafted into its input (`/api/contextual/draft`).
   if (candidate.origin === "intake") throw contextualErrors.not_drafted("Destination requires a draft", { key: "workbench.contextual.error.draft-first" });

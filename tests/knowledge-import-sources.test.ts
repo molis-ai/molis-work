@@ -69,7 +69,7 @@ class FakeElement {
 }
 
 const BUNDLED_IMPORT = buildSync({
-  entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/knowledge/import.ts", import.meta.url))],
+  entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/knowledge/picker.ts", import.meta.url))],
   bundle: true,
   write: false,
   format: "iife",

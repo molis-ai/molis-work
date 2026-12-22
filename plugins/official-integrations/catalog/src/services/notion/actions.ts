@@ -1,10 +1,9 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
-import { NOTION_VERSION } from "./version.js";
+import { NOTION_VERSION } from "./document.js";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, requestFailures, segment, str } from "../action-helpers.js";
+import { cursor, idReceiptSchema as receipt, jsonContentTypeHeader as headers, requestFailures, segment, str, stringSchema as text } from "../action-helpers.js";
 
 const account = { service_id: "notion", methods: ["oauth", "token"], headers: { "notion-version": NOTION_VERSION } } as const;
-const text = { type: "string" } as const;
 const hit = objectSchema({ id: str, object: str, url: str, title: text });
 const title = arraySchema(objectSchema({ plain_text: text }));
 const result = objectSchema({ id: str, object: str, url: str, title, properties: objectSchema({}) }, ["id", "object", "url"]);
@@ -68,8 +67,6 @@ const read = serviceAction("notion.page.read", {
 // Notion grants capabilities to the integration, not through OAuth scope parameters.
 const writer = { ...account, methods: ["token"] } as const;
 const definite_failures = { ...requestFailures, 403: "scope_required", 409: "invalid" } as const;
-const headers = { "content-type": "application/json" };
-const receipt = objectSchema({ id: str });
 const parent = { ...objectSchema({ page_id: str }), additionalProperties: false };
 const rich_text = { ...arraySchema({ ...objectSchema({ type: { type: "string", const: "text" },
   text: { ...objectSchema({ content: str }), additionalProperties: false } }), additionalProperties: false }), minItems: 1 };

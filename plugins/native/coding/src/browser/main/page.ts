@@ -1,30 +1,30 @@
-import type { CodingImages } from "./images.js";
+import type { CodingImages } from "./goals.js";
 import type { ComposerHandle, ComposerMention, ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { codingComposerLabels } from "../../composer-labels.js";
+import type { codingComposerLabels } from "../../words.js";
 import { createCodingTimeline } from "../../page/timeline.js";
 import { createCodingTurnChanges } from "../../page/turn-changes-client.js";
 import type { createCodingCodePaint } from "./code-paint.js";
 import type { ActionRef } from "../actions.js";
 import type { actionsClient } from "../actions.js";
-import type { CharacterRef } from "../characters.js";
+import type { CharacterRef } from "../composer-model.js";
 import type { ChangesetClient } from "../changeset.js";
-import type { CommandsClient } from "../commands.js";
+import type { CommandsClient } from "../draft.js";
 import type { ComposerModels } from "../composer-model.js";
 import type { CooperationClient } from "../cooperation.js";
-import type { InputEditor } from "../inputs.js";
+import type { InputEditor } from "../draft.js";
 import type { CodingDraft } from "../draft.js";
 import type { InputReceipts } from "../input-receipts.js";
 import type { PlanProgress } from "../plan-progress.js";
 import type { PlansClient } from "../plans.js";
-import type { PlanEntry } from "../shapes.js";
+import type { PlanEntry } from "../dom.js";
 import type { StepReports } from "../steps.js";
 import type { SubagentGroup, SubagentGroups } from "../subagents.js";
-import type { SubtaskRecord } from "../subtask-conversation.js";
-import type { Lifetime, PagePorts, Query, Translate } from "../types.js";
+import type { SubtaskRecord } from "../subagents.js";
+import type { Lifetime, PagePorts, Query, Translate } from "../dom.js";
 import type { UsageMeter } from "../usage-meter.js";
 import type { WriterDirectories } from "../writers.js";
-import type { WriterIntegration } from "../writer-integration.js";
-import type { CodingHost } from "./host.js";
+import type { WriterIntegration } from "../writers.js";
+import type { CodingHost } from "./helpers.js";
 import type {
   ArtifactRow, SessionRecord, GoalChoice, GoalSummary, McpSourceRef, McpToolRef, ProgressView, SkillSelection, ReportOutput, RunView, SessionConfiguration, SessionData, StateRead,
 } from "./shapes.js";
@@ -97,7 +97,7 @@ export interface State {
   lastData: SessionData | null;
   lastRun: RunView | null;
   /** The running round the page follows, or none. */
-  live: import("./live.js").LiveRound | null;
+  live: import("./read.js").LiveRound | null;
   /** How many times in a row the stream was cut before it gave anything. */
   liveCuts: number;
   loading: boolean;
@@ -175,7 +175,7 @@ export interface WorktreeChoice { readonly worktree_id: string; readonly canonic
 
 /** The pieces the page is made of, each built once when the page mounts. */
 export interface Refs {
-  filesFace: import("./files-face.js").FilesFace;
+  filesFace: import("./results-index.js").FilesFace;
   changeReview: ChangesetClient;
   codeSource: ReturnType<typeof createCodingCodePaint>["source"];
   commandsUi: CommandsClient;
@@ -214,9 +214,29 @@ export interface Refs {
   usageMeter: UsageMeter;
   writerDirectories: WriterDirectories;
   /** The markers in answers and the list of sources after them (CUI-11). */
-  citations: import("./citations.js").Citations;
+  citations: import("./report.js").Citations;
   /** Folds tall historical user turns (>300px) with until-found search support (CUI-06 / D-41). */
-  historyFolds: import("./history-folds.js").HistoryFolds;
+  historyFolds: import("./results-index.js").HistoryFolds;
+  /** Late-bound callbacks wired in mount() to keep the browser/main module graph acyclic. */
+  hooks: PageHooks;
+}
+
+export interface PageHooks {
+  mountComposer(page: Page, id: string): void;
+  applyConfiguration(page: Page): void;
+  refreshState(page: Page): Promise<void>;
+  retitle(page: Page, id: string, before: string | undefined, after: string): void;
+  renderRuns(page: Page, runs: readonly RunView[], allRuns: readonly RunView[]): void;
+  drawRecords(page: Page): void;
+  openRecord(page: Page, target: import("./records.js").RecordTarget, title: string, opts?: { readonly task?: string; readonly step?: string }): Promise<void>;
+  showRecord(page: Page, key: string): void;
+  followBoard(page: Page, session: import("./shapes.js").SessionRecord): void;
+  surfaceChanged(page: Page, id: string): void;
+  select(page: Page, id: string): Promise<unknown>;
+  renderQuestions(page: Page, block: HTMLElement, run: RunView): void;
+  stopRound(page: Page): void;
+  openMcp(page: Page): void;
+  promptCommands(page: Page): ReturnType<typeof import("./prompt-commands.js").promptCommands>;
 }
 
 /** What every function of the page is given: the Host's side, the page's markup, its memory and its pieces. */

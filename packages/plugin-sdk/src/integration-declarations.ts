@@ -17,8 +17,8 @@ import {
 import { uiIconDeclarationProblems } from "./view-placement-declarations.js";
 import { oauthMethodProblems } from "./oauth-declarations.js";
 import { regexPatternSafetyProblem } from "./oauth-pattern.js";
-import { tryOwnedTextRef } from "./ui/text-ref.js";
-import { draftTextOwner } from "./ui/text-owner.js";
+import { tryOwnedTextRef } from "./ui/text-lookup.js";
+import { draftTextOwner } from "./ui/text-lookup.js";
 
 // The shape of a Manifest's `connection_services` and `integrations` (PG-046): the services a plugin works with, the cards shown for
 // them, and what it does with each. Only the shape and the references between the two lists are checked here; whether an id is taken

@@ -1,5 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { materialLabels } from "../../material-labels.js";
+import { svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { materialLabels } from "../../words.js";
 import type { CodingRound } from "../../rounds.js";
 import { el } from "../dom.js";
 import type { Page } from "./page.js";
@@ -11,7 +12,7 @@ const MATERIAL_HEAD = "Untrusted context data.";
 /** The one-line summary of a folded turn: its mark and its words. */
 function summaryOf(icon: string, label: string, truncated = false): HTMLElement {
   const summary = el("summary");
-  summary.innerHTML = `<svg aria-hidden="true"><use href="#icon-${icon}"></use></svg>`;
+  summary.innerHTML = svgIcon(icon);
   summary.append(document.createTextNode(label));
   if (truncated) summary.append(" ", uiText.text("coding.timeline.truncated"));
   return summary;

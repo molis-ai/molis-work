@@ -3,9 +3,9 @@ import test from "node:test";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type EffectClass, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { LocalHost, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
-import { assertMcpActionAuthority, clientSubjectKey, resolveMcpActionContext } from "../apps/local-host/dist/mcp-client-calls.js";
+import { assertMcpActionAuthority, clientSubjectKey, resolveMcpActionContext } from "../apps/local-host/dist/mcp-action-client.js";
 import { authorizeMcpAction } from "../apps/local-host/dist/mcp-action-client.js";
-import { mcpBackgroundAuthority } from "../apps/local-host/dist/mcp-background-authority.js";
+import { mcpBackgroundAuthority } from "../apps/local-host/dist/mcp-action-client.js";
 import { clientGrants } from "./fixtures/mcp-client-grants.js";
 import { openTestHome } from "./fixtures/test-home.js";
 

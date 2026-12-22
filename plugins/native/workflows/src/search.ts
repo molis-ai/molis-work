@@ -2,9 +2,8 @@ import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platfo
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindDirectoryListHandler, bindSearchEntriesHandler, collectPagesSync, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { withPendingLinks, WORKFLOWS_PLUGIN_ID, type Workflow } from "./model.js";
+import { withPendingLinks, workflowsErrors, WORKFLOWS_PLUGIN_ID, type Workflow } from "./model.js";
 import type { WorkflowSummary, WorkflowsStore, WorkflowsStores } from "./store.js";
-import { workflowsErrors } from "./error.js";
 
 const subjectReader = defineSubjectContextAction("workflows.subject.read", "workflow", "workflow", ["workflows:read"]);
 

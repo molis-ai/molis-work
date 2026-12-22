@@ -1,4 +1,4 @@
-import type { MaterialRef } from "../platform/material-ref.js";
+import type { MaterialRef } from "../platform/project-materials.js";
 
 // A conversation attachment as its caller holds it and reads it back; the service around it is `services/materials`.
 

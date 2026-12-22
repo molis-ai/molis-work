@@ -1,15 +1,137 @@
-import { installCapture } from "./capture.js";
-import { installDetail, reportUnreadable, retainDraft, returnToSavedIssue } from "./detail.js";
-import { composerKey } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type {} from "@molis-ai/molis-work-plugin-sdk";
+import { composerKey, createFailureToast, isAbort, pluginRequest, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { installImages } from "./images.js";
+import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
+import { installCapture, installDetail, installReturns, installReview, isPending, reportUnreadable, retainDraft, returnToSavedIssue } from "./detail.js";
+import { installImages, required } from "./images.js";
 import { installList } from "./list.js";
-import { isPending, issuesPage } from "./page.js";
-import { installReturns } from "./returns.js";
-import { installReview } from "./review.js";
-import type { IssuesHost, IssuesPage } from "./types.js";
+import { issueNoteText, type IssueNote } from "./note.js";
+import type { EditorData, Issue, IssuesHost, IssuesPage, IssuesState, Scope } from "./types.js";
+import { renderIssuesWorkbench } from "./workbench.js";
 
 const t = globalThis.t;
+
+/** The style sheet, minified: the package's build script defines it (`--define:ISSUES_CSS`, from src/styles.ts). */
+declare const ISSUES_CSS: string;
+
+/** The writes whose lost answer may still have happened: say so instead of inviting a blind repeat. */
+const WRITES = /(update|delete|capture|discard|run|name-draft)$/;
+
+/**
+ * Requests to Issue's routes (`path` is relative to its Host-provided plugin route, or is a full `/api/…` path). A request
+ * with no answer is said in the person's words; a refused read says why (`host.readRefusal`); leaving the page cancels it.
+ */
+function issuesRequest(host: IssuesHost, scope: Scope) {
+  const request = pluginRequest(host, { fallback: () => t.text("issues.error.failed"), readRefusal: true, scope });
+  return async <T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> => {
+    const method = body === undefined ? "GET" : "POST";
+    const target = path.startsWith("/api/") ? path : "/" + path;
+    try {
+      return await request<T>(method, target, body as Record<string, unknown> | undefined, signal);
+    } catch (error) {
+      const failure = error as UiRequestFailure;
+      if (scope.signal.aborted || signal?.aborted || isAbort(failure)) throw failure;
+      const write = body !== undefined && WRITES.test(path);
+      if (failure.status === 0 || (write && failure.code === "ui_host.invalid_response")) {
+        failure.message = t.text(write ? "issues.error.lost-write" : "issues.error.lost-read");
+      }
+      throw failure;
+    }
+  };
+}
+
+function initialState(): IssuesState {
+  return {
+    rows: [], next: null, pending: [], current: null, editing: false, saving: false, images: [], edits: [], fresh: null, dirtyRows: new Set(), readEpoch: 0,
+    reported: "", importing: 0, restoring: true, review: null, held: new Set(),
+  };
+}
+
+/** Main and capture use the same page in their own frame. */
+function issuesPage(host: IssuesHost): IssuesPage | null {
+  const { root } = host;
+  if (!root) return null;
+  const scope = host.mountPluginClient(root);
+  if (!scope) return null;
+  renderIssuesWorkbench(root);
+  root.dataset.ready = "true";
+  const style = document.createElement("style");
+  style.textContent = ISSUES_CSS;
+  root.appendChild(style);
+  scope.own(() => { style.remove(); delete root.dataset.ready; });
+  const $ = <T extends HTMLElement = HTMLElement>(key: string): T => required<T>(root, `[data-issue-${key}]`);
+  const composer = $<HTMLFormElement>("composer");
+  const editor = $<HTMLFormElement>("editor");
+  const el = {
+    root, home: $("home"), detail: $("detail"), composer, editor, list: $("list"), gone: $("gone"),
+    desc: required<HTMLTextAreaElement>(composer, 'textarea[name="description"]'),
+    titleInput: required<HTMLInputElement>(editor, 'input[name="title"]'),
+    detailInput: required<HTMLTextAreaElement>(editor, 'textarea[name="description"]'),
+  };
+  const state = initialState();
+  const drafts = new DraftStore(host.drafts), composerDraft = formDraft(drafts, "issue-draft", composer);
+  scope.own(() => composerDraft.stop());
+  const api = issuesRequest(host, scope);
+  const failureToast = createFailureToast(root, scope);
+  const toast = (text: string, undo?: () => Promise<void>) => host.showToast(text, undo ? { undo: () => page.run(undo) } : undefined);
+  const values = (): EditorData => ({ title: el.titleInput.value.trim(), type: editor.dataset.type ?? "", description: el.detailInput.value, images: state.edits });
+  const changed = () => {
+    const now = values();
+    const base: Record<string, unknown> = { ...state.current };
+    return Object.fromEntries(Object.entries(now).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(base[key]))) as Partial<EditorData>;
+  };
+
+  const page = {
+    host, scope, el, state, $, api, mac: /Mac|iP/.test(navigator.platform), drafts, composerDraft, toast, values, changed,
+    read: (id: string, signal?: AbortSignal) => api<Issue>("read?id=" + encodeURIComponent(id), undefined, signal),
+    run: (work: () => Promise<unknown>) => { void Promise.resolve().then(work).catch((error: unknown) => { if (scope.alive && !isAbort(error)) failureToast(error, t.text("issues.error.failed")); }); },
+    primary: (key: string, yes = true) => { $(key).className = "mw-btn mw-btn--sm mw-btn--" + (yes ? "primary" : "secondary"); },
+    confirm: (title: string, text: string, label: string, run?: () => Promise<unknown>) => {
+      const dialog = $<HTMLDialogElement>("dialog");
+      const ok = required<HTMLElement>(dialog, "[value=confirm]");
+      required<HTMLElement>(dialog, "h2").textContent = title;
+      required<HTMLElement>(dialog, "p").textContent = text;
+      ok.textContent = label;
+      return host.confirmBox(dialog, ok, run);
+    },
+    flag: (note?: IssueNote, missingShots?: boolean, failure?: unknown, ask = false) => {
+      const box = $("flag");
+      const text = issueNoteText(note, !failure && missingShots);
+      editor.querySelector("[data-issue-resume]")?.remove();
+      $("redo").hidden = stepOf(failure) === "retry";
+      box.hidden = !text && !failure;
+      if (ask) box.dataset.tone = "ask"; else delete box.dataset.tone;
+      if (failure) {
+        molisWorkRequest.show(box, failure, text, {
+          retry: () => page.run(async () => {
+            const item = state.current;
+            if (isPending(item)) await page.redo(item); else await page.reviewIssue();
+          }),
+        });
+        if (failure instanceof Error && text) box.prepend(text, " ");
+        if (missingShots) box.append(" ", t.text("issues.capture.unfinished-shots"));
+      } else box.textContent = text;
+      if (typeof note === "object" && "reply" in note && note.reply) {
+        const reply = document.createElement("span");
+        reply.className = "issues-reply";
+        reply.dir = "auto";
+        reply.textContent = note.reply;
+        box.append(document.createElement("br"), t.text("issues.naming.reply"), reply);
+      }
+    },
+    pick: (type = "") => {
+      editor.dataset.type = type;
+      for (const button of editor.querySelectorAll<HTMLElement>("[data-type]")) button.setAttribute("aria-pressed", String(button.dataset.type === type));
+    },
+    fit: (area: HTMLElement) => globalThis.molisFit?.(area),
+    draft: () => isPending(state.current),
+    ready: () => {
+      $<HTMLButtonElement>("submit").disabled = Boolean(state.importing || state.restoring) || (!el.desc.value.trim() && !state.images.length);
+    },
+  } as IssuesPage;
+  return page;
+}
 
 /** The button a click landed on, and what it asks for. */
 async function onClick(page: IssuesPage, event: Event) {
@@ -38,7 +160,7 @@ async function onClick(page: IssuesPage, event: Event) {
   else if (is("more")) await page.loadMore();
 }
 
-/** An item that is gone is said where it would have been, and the workbench is told so it neither names it nor carries it; a reopen nobody asked for (quiet) forgets it without a word. */
+/** An item that is gone is said where it would have been; a quiet reopen forgets it without a word. */
 function onSelectItem(page: IssuesPage, event: Event) {
   const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown } | undefined>).detail;
   const id = detail?.itemId, quiet = detail?.quiet === true;
@@ -50,7 +172,6 @@ function onSelectItem(page: IssuesPage, event: Event) {
 
 async function refreshIssues(page: IssuesPage, { target, trigger, signal }: RefreshEvent): Promise<void> {
   if (signal.aborted) return;
-  // The host has already selected this mount. Both Issue views render the same list and detail.
   if (target?.topics && !target.topics.some(topic => topic === "self" || topic === "view:issues" || topic === "view:capture")) return;
   if (trigger === "visible") page.fit(page.el.desc);
   const ids = target?.subjects && new Set(target.subjects.filter(subject => subject.kind === "issue").map(subject => subject.id));
@@ -71,19 +192,13 @@ function listenToKeys(page: IssuesPage) {
   scope.listen(el.editor, "submit", (event) => { event.preventDefault(); page.run(page.save); });
   scope.listen(el.root, "keydown", (event) => {
     const key = event as KeyboardEvent;
-    // In the description and title the platform's keys (user 2026-12-03): Enter records or saves, Shift+Enter breaks the line,
-    // nothing while an input method composes; ⌘/Ctrl+Enter, with or without Shift, still records (Issues has no "after this run").
-    // Enter on a button still presses that button.
     const field = key.target instanceof HTMLTextAreaElement || key.target instanceof HTMLInputElement ? key.target : null;
     if (field?.form && (field.form === el.composer || field.form === el.editor) && composerKey(key) !== null) { key.preventDefault(); field.form.requestSubmit(); }
     else if (key.key === "Escape" && !el.detail.hidden && !state.editing && !el.root.querySelector("dialog[open]")) { key.preventDefault(); page.run(page.back); }
   });
   scope.listen(el.root, "input", (event) => {
     const target = event.target;
-    if (target === el.desc) {
-      page.fit(el.desc);
-      page.ready();
-    }
+    if (target === el.desc) { page.fit(el.desc); page.ready(); }
     if (target === el.detailInput || target === el.titleInput) retainDraft(page);
     if (target instanceof HTMLTextAreaElement && target.form === el.editor) page.fit(el.detailInput);
   });
@@ -95,8 +210,6 @@ function listenToPage(page: IssuesPage) {
     if (state.importing || page.drafts.unsaved || state.pending.some((item) => item.state === "organizing")
       || (state.editing && !page.draft() && Object.keys(page.changed()).length)) { event.preventDefault(); (event as BeforeUnloadEvent).returnValue = ""; }
   });
-  // The side panel focuses this frame when it is summoned: land in the composer, ready to type. A click into the
-  // frame also focuses it; that click goes where it was aimed, with nothing moved under it.
   let pointed = 0;
   scope.listen(document, "pointerdown", () => { pointed = Date.now(); }, true);
   scope.listen(window, "blur", () => { pointed = 0; });
@@ -107,7 +220,7 @@ function listenToPage(page: IssuesPage) {
   });
 }
 
-/** One view in every place it mounts. Writing is never blocked: a capture leaves the composer at once and Issue names it in the background (capture.ts). Opening a record replaces the list; Back returns to it. */
+/** One view in every place it mounts. Writing is never blocked: a capture leaves the composer at once and Issue names it in the background. */
 export function mountIssues(host: IssuesHost): void {
   const page = issuesPage(host);
   if (!page) return;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CATALOG_ROUTES } from "../apps/local-host/dist/web-catalog-routes.js";
+import { CATALOG_ROUTES } from "../apps/local-host/dist/web-catalog.js";
 
 // What the table lists, in the order it is tried, the platform's own pages included from their one registration.
 const catalogRouteIds = CATALOG_ROUTES.map(route => route.id);

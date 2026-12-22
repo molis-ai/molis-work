@@ -4,7 +4,7 @@ import {
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { ComposerAttachmentState } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { readBase64 } from "../read-base64.js";
+import { readBase64 } from "../browser-utils.js";
 import type { Api, ReadText } from "./types.js";
 
 export const createMaterialTitle = (readText: ReadText) => (material: Pick<AssistantMaterial, "title" | "pages" | "chunks" | "truncated">) => {

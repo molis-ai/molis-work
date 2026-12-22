@@ -1,11 +1,14 @@
-import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isActionRecovery, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ComposerMaterial, ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { SearchHit } from "@molis-ai/molis-work-contracts/services/search";
-import type { ComposerChoiceMention, ComposerMention, ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { ImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import type { ComposerChoiceMention, ComposerDraftAdapter, ComposerFileFact, ComposerHandle, ComposerMention, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { formatMessage, type MwComposerLabels, type MwComposerStatus } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ComposerMenuSource, Fill } from "../composer-parts.js";
-import { composerGenerations } from "../composer-rules.js";
+import { composerDeliveries, composerDraft, composerDraftKey, composerGenerations, pickComposerDelivery, staleComposerDrafts } from "../composer-rules.js";
+import { editedInput } from "../unsaved-inputs.js";
 
 /**
  * One mounted composer's state, shared by the parts of the page program (browser/composer.ts and its composer-*.ts helpers):
@@ -116,3 +119,429 @@ export const blocked = (c: Composer) => c.items.some((item) => item.state !== "a
 export const busy = (c: Composer) => c.phase === "sending" || c.phase === "unknown";
 /** Words, a read attachment, or a command chip (its prompt is the task, even with nothing typed after it). */
 export const sendable = (c: Composer) => !c.held && !busy(c) && !blocked(c) && (c.field.value.trim() !== "" || attached(c).length > 0 || Boolean(c.options.chip?.()));
+
+function owner(root: HTMLElement, options: ComposerOptions) {
+  const { draft } = options;
+  return !draft ? null : "adapter" in draft ? draft.adapter : composerDraftKey({
+    project: document.body.dataset.projectId || "home",
+    install: root.closest<HTMLElement>("[data-plugin-owner]")?.dataset.pluginOwner || document.body.dataset.pluginId || "workbench",
+    entry: options.entry, conversation: draft.conversation,
+  });
+}
+
+/** One pending edit and one timer for the first screen and the loaded editor.
+ * Mounting the program must never re-save an older edit over another window's. */
+function composerEdits(document: Document, key: ReturnType<typeof owner>, state: Kept) {
+  const local = typeof key === "string" ? composerDraft(() => localStorage, key) : null;
+  const adapter = typeof key === "string" ? null : key;
+  let timer = 0, pending: string | undefined, edited = false, unsaved = false;
+  let status: (failed: boolean) => void;
+  const refused = (failed: boolean) => { unsaved = failed; status(failed); };
+  const write = (text: string, sent = false) => {
+    if (local) { refused(!local.write(text)); return; }
+    if (!adapter) return;
+    const send = async () => sent && adapter.sent ? adapter.sent() : adapter.write(text);
+    // An owner with its own queue must see the submitted edit before submit captures its revision.
+    const prior = state.writing;
+    const current = (prior && !adapter.serializesWrites ? prior.then(send) : send()).then(() => refused(false), () => refused(true));
+    state.writing = current;
+    void current.then(() => { if (state.writing === current) state.writing = undefined; });
+    return current;
+  };
+  const flush = () => {
+    clearTimeout(timer);
+    if (pending === undefined) return state.writing;
+    const text = pending; pending = undefined;
+    return write(text);
+  };
+  const discard = () => { clearTimeout(timer); pending = undefined; };
+  return {
+    local, adapter, flush, discard,
+    get edited() { return edited; },
+    observe(signal: AbortSignal, update: (failed: boolean) => void) {
+      status = update;
+      window.addEventListener("pagehide", flush, { signal });
+      saveOnDraftFlush(document, flush, signal);
+      if (unsaved) status(true);
+    },
+    save(text: string) {
+      edited = true; pending = text; clearTimeout(timer);
+      timer = window.setTimeout(flush, 500);
+    },
+    clear(sent: boolean) { edited = true; discard(); void write("", sent); },
+  };
+}
+
+export type Submitted = EditorSnapshot & { revision: number };
+export type Kept = Pick<Composer, "heldDrafts" | "recovery" | "delivery" | "items" | "phase" | "failure" | "check" | "requestId"> & {
+  revision: number; submitted?: Submitted; selection?: { text: string; range: EditorSnapshot["selection"] };
+  recoveredText?: string; save?: () => void;
+  current?: Composer; waitingFiles?: File[]; writing?: Promise<void>;
+};
+const roots = new WeakMap<HTMLElement, { local: Map<string, Kept>; owned: WeakMap<ComposerDraftAdapter, Kept> }>();
+
+/** The loader owns the slot from the first edit. The lazy program receives
+ * this exact slot. Files and selection never enter persistent storage. */
+export function composerMemory(root: HTMLElement, options: ComposerOptions, field: HTMLTextAreaElement | null) {
+  let here = roots.get(root);
+  const first = !here;
+  if (!here) roots.set(root, here = { local: new Map(), owned: new WeakMap() });
+  const key = owner(root, options);
+  const prior = typeof key === "string" ? here.local.get(key) : key && here.owned.get(key);
+  const state: Kept = prior ?? { delivery: "next-boundary", heldDrafts: [], items: [], phase: "", failure: "", check: null, requestId: "", revision: 0 };
+  if (!prior) {
+    if (typeof key === "string") here.local.set(key, state);
+    else if (key) here.owned.set(key, state);
+  }
+  const { local } = here, document = root.ownerDocument;
+  const edits = composerEdits(document, key, state);
+  // Only the first mount owns edits made in the server-rendered field. A later
+  // mount of this root can be a different conversation or a different recipient.
+  if (first && key && field && editedInput(field)) edits.save(field.value);
+  // The document sweep removes stored drafts. Retire their in-memory owners
+  // before teardown can flush a pending edit back into the removed installation.
+  function onRemoval(signal: AbortSignal, close: () => void) {
+    if (typeof key !== "string") return;
+    document.addEventListener("molis-work:plugins-changed", (event) => {
+      const project = document.body.dataset.projectId || "home";
+      for (const install of (event as CustomEvent<{ gone?: string[] }>).detail?.gone ?? []) {
+        const removed = staleComposerDrafts(local.keys(), { project, install });
+        for (const old of removed) {
+          local.get(old)!.submitted = undefined;
+          local.delete(old);
+        }
+        if (removed.includes(key)) { edits.discard(); close(); }
+      }
+    }, { capture: true, signal });
+  }
+  return { state, edits, onRemoval };
+}
+
+/**
+ * The hand-over between the composer's two scripts: `composer-loader.ts` (in every page's own script, the public
+ * `window.molisComposer`) fetches the program from `COMPOSER_ASSET`, and the program (`composer.ts`) leaves its mount here.
+ * Nothing else reads it; pages call `window.molisComposer`.
+ */
+
+export const COMPOSER_ASSET = "/assets/molis-work-composer.js";
+
+export type ComposerMount = (root: HTMLElement, options: ComposerOptions, memory: ReturnType<typeof composerMemory>, composition?: ImeGuard) => { handle: ComposerHandle; send(mode?: "after-run"): Promise<void> };
+
+/** A framed page can return file facts instead of the original File object. */
+export const replacesFile = (file: File, replacing: readonly ComposerFileFact[]) =>
+  replacing.some(one => one === file || (one.name === file.name && one.size === file.size && one.type === file.type && one.lastModified === file.lastModified));
+
+/** Clipboard and drop data are readable only during the event, even when the
+ * shared program has not arrived. Text-only paste keeps its native undo. */
+export function composerFileEvents(box: HTMLElement, field: HTMLTextAreaElement, signal: AbortSignal, take: (files: File[]) => void) {
+  const receive = (event: Event, data: DataTransfer | null) => {
+    if (!data?.files.length) return;
+    event.preventDefault();
+    if (!field.disabled) take([...data.files]);
+  };
+  box.addEventListener("dragover", event => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); }, { signal });
+  box.addEventListener("drop", event => receive(event, event.dataTransfer), { signal });
+  field.addEventListener("paste", event => receive(event, event.clipboardData), { signal });
+}
+
+declare global {
+  /** The composer's program, once `/assets/molis-work-composer.js` has run in this document. */
+  var molisComposerProgram: ComposerMount | undefined;
+  /** The program's picture dialog (`picture.ts`), which `window.molisPicture` opens once the program is in. */
+  var molisPictureProgram: ((opener: HTMLElement, picture: { src: string; title: string; close?: string }) => void) | undefined;
+}
+
+export function retainComposer(c: Composer, state: Kept) {
+  const pictures = (mount: Composer) => {
+    for (const item of state.items) if (!item.thumb && item.file?.type.startsWith("image/") && (item.state === "attached" || mount.options.attachments?.pictures)) {
+      item.thumb = URL.createObjectURL(item.file);
+    }
+  };
+  state.current = c;
+  pictures(c);
+  // A send that failed while this draft was not mounted keeps its text here so returning restores it even if the draft was cleared.
+  let recovered = false;
+  if (state.recoveredText !== undefined) {
+    const text = state.recoveredText;
+    delete state.recoveredText;
+    if (!c.field.value) {
+      c.field.value = text;
+      if (state.selection?.text === text) { c.field.setSelectionRange(...state.selection.range); state.selection = undefined; }
+      window.molisFit?.(c.field);
+      recovered = true;
+    }
+  }
+  const retain = <Key extends keyof Kept>(name: Key) => Object.defineProperty(c, name, { get: () => state[name], set: (value: Kept[Key]) => { state[name] = value; } });
+  for (const name of ["heldDrafts", "delivery", "items", "phase", "failure", "recovery", "check", "requestId"] as const) retain(name);
+  return {
+    recovered,
+    current: () => state.current,
+    submitted: () => state.submitted,
+    restore(text: string) {
+      if (state.selection?.text === text) c.field.setSelectionRange(...state.selection.range);
+      state.selection = undefined;
+    },
+    recover(saved: EditorSnapshot) {
+      state.items = saved.items; state.delivery = saved.delivery; state.requestId = saved.requestId;
+      const current = state.current;
+      if (!current) {
+        state.recoveredText = saved.text;
+        state.selection = { text: saved.text, range: saved.selection };
+        return;
+      }
+      delete state.recoveredText;
+      pictures(current);
+      current.field.value = saved.text; current.field.setSelectionRange(...saved.selection);
+      window.molisFit?.(current.field);
+    },
+    revision: () => state.revision,
+    edit: () => { state.revision += 1; },
+    save: () => { state.save?.(); },
+    remember: (submitted?: Submitted) => { state.submitted = submitted; },
+    release() {
+      if (state.current !== c) return;
+      state.current = undefined;
+      delete state.save;
+      // Blob URLs are scoped to the visible mount. A retained File can create
+      // another on return without keeping a global URL for a closed view.
+      const held = new Set([...state.items, ...(state.submitted?.items ?? []), ...state.heldDrafts.flatMap(saved => saved.items)]);
+      if (!c.options.draft) {
+        state.submitted = undefined;
+        letGo([...held]);
+        return;
+      }
+      for (const item of held) if (item.thumb) { URL.revokeObjectURL(item.thumb); delete item.thumb; }
+      const { value, selectionStart, selectionEnd, selectionDirection } = c.field;
+      state.selection = value ? { text: value, range: [selectionStart, selectionEnd, selectionDirection] } : undefined;
+      for (const item of held) if (item.state === "reading") Object.assign(item, { state: "failed", retry: true, reason: c.fill(c.labels.retryFile, { name: item.title }) });
+    },
+  };
+}
+export type ComposerRetained = ReturnType<typeof retainComposer>;
+
+/**
+ * Drafts (specs/unified-input-voice/implementation-plan.md §3.4): the platform's on this machine, keyed by project, installation,
+ * entry and conversation and written at most every 500ms, or the owner's own through its adapter. A draft is put back only into an
+ * empty box, with a line saying when it was written; storage that refuses is said in the status line and the text stays.
+ */
+
+export interface ComposerDrafts { load(): void; save(): void; clear(): void; stop(): void; sent(revision: number): boolean }
+
+export function composerDrafts(c: Composer, retained: ComposerRetained, edits: ReturnType<typeof composerMemory>["edits"]): ComposerDrafts {
+  const { options, signal, field } = c;
+  const loadedAt = retained.revision();
+  const restore = (text: string, at?: string) => {
+    if (signal.aborted || edits.edited || retained.revision() !== loadedAt || !text.trim() || field.value.trim()) return;
+    if (options.newDraftOnSend && retained.submitted()?.revision === loadedAt) return;
+    field.value = text;
+    retained.restore(text);
+    window.molisFit?.(field);
+    c.restored = at ? formatMessage("{time}", [{ name: "time", kind: "date", at, style: "relative" }], c.lang) : "";
+    c.paint();
+    field.dispatchEvent(new CustomEvent("molis-work:composer-draft-restored"));
+  };
+  // A box whose draft is kept is not text a page reload would lose (language switch, `unsaved-inputs.ts`), until its storage refuses.
+  const kept = (yes: boolean) => { field.toggleAttribute("data-draft-kept", yes); };
+  const refused = (now: boolean) => { if (!signal.aborted && c.unsaved !== now) { c.unsaved = now; kept(!!options.draft && !now); c.paint(); } };
+  const { local, adapter } = edits;
+  kept(!!options.draft);
+  edits.observe(signal, refused);
+  const clear = (sent = false) => {
+    c.restored = ""; retained.edit(); edits.clear(sent);
+  };
+  return {
+    load() {
+      if (edits.edited) { retained.edit(); window.molisFit?.(field); return; }
+      if (local) { const draft = local.read(); if (draft === false) refused(true); else if (draft) restore(draft.text, draft.at); }
+      else adapter?.read(signal).then((text) => restore(text), () => refused(true));
+    },
+    save() {
+      retained.edit(); edits.save(field.value);
+    },
+    /** The text was sent or thrown away: the draft goes too. */
+    clear: () => clear(),
+    sent(revision) {
+      if (retained.revision() !== revision) return false;
+      clear(true); return true;
+    },
+    stop: edits.flush,
+  };
+}
+
+/**
+ * Sending (§3.2, §3.5): one send per request. It locks the button until it settles and carries one `request_id`, kept for a retry
+ * of the same text and dropped once the text changes. Only `sent` clears the box, of what that Send carried (words typed and files
+ * added while it was on its way stay); `failed` keeps everything and marks the
+ * materials the target could not read; `unknown` offers 查一下 instead of another send. An outcome settles only its original draft and selections.
+ * Attachments go to the page's own upload; each row says how it went.
+ */
+
+export interface ComposerSender {
+  restore(): void;
+  send(mode?: AgentSteerMode): Promise<void>; confirm(): Promise<void>; upload(files: Iterable<File>): Promise<void>;
+  /** Reads a row that failed in a way trying again may mend, in the same row. */
+  retry(key: string): Promise<void>;
+}
+
+export function composerSender(c: Composer, drafts: ComposerDrafts, retained: ComposerRetained): ComposerSender {
+  const { options, labels, signal, field } = c;
+  const values = () => Object.fromEntries((options.controls ?? []).flatMap((control) => {
+    const node = c.shell.querySelector<HTMLElement>(`[data-composer-control="${CSS.escape(control.id)}"]`);
+    if (control.kind === "select") return [[control.id, (node as HTMLSelectElement | null)?.value ?? control.value]];
+    if (control.kind === "toggle") return [[control.id, (node?.getAttribute("aria-pressed") ?? String(control.on)) === "true" ? "on" : "off"]];
+    return [];
+  }));
+  // What the last Send carried: words and files added while it was on its way are not its, and stay.
+  const snapshot = (): EditorSnapshot => ({
+    text: field.value, items: c.items.slice(), selection: [field.selectionStart, field.selectionEnd, field.selectionDirection],
+    delivery: c.delivery, requestId: c.requestId,
+  });
+  function settle(outcome: ComposerOutcome, submitted: NonNullable<ReturnType<typeof retained.submitted>>) {
+    if (retained.submitted() !== submitted) return;
+    if (outcome.state !== "unknown") retained.remember();
+    const current = retained.current();
+    c.phase = ""; c.check = null;
+    if (!options.newDraftOnSend && outcome.state !== "sent" && current && !current.field.value && retained.revision() === submitted.revision) {
+      current.field.value = submitted.text; window.molisFit?.(current.field);
+    }
+    if (outcome.state === "sent") {
+      letGo(options.newDraftOnSend ? submitted.items : c.items.filter((item) => submitted.items.includes(item)));
+      c.items = c.items.filter((item) => !submitted.items.includes(item));
+      if (retained.revision() === submitted.revision) { c.requestId = ""; c.delivery = "next-boundary"; }
+      const cleared = drafts.sent(submitted.revision);
+      if (cleared && current?.field.value === submitted.text) { current.field.value = ""; window.molisFit?.(current.field); }
+      const receipt = outcome.receipt, ai = c.ai;
+      if (current) current.note = receipt && ai ? receipt.replayed ? { caption: labels.notice, text: ai.labels.replayed }
+        : receipt.delivered === "queued" ? { caption: labels.notice, text: ai.labels.queued } : undefined : undefined;
+    } else if (outcome.state === "failed") {
+      c.phase = "failed"; c.failure = outcome.message; c.recovery = outcome.recovery;
+      for (const { index, reason } of outcome.unreadable ?? []) {
+        const item = submitted.items[index];
+        if (item && (options.newDraftOnSend || c.items.includes(item))) Object.assign(item, { state: "failed", reason });
+      }
+      if (options.newDraftOnSend) {
+        if (retained.revision() === submitted.revision && !c.items.length) { retained.recover(submitted); retained.save(); }
+        else { c.heldDrafts.push({ ...submitted, failure: outcome.feedback === "page" ? labels.notSent : outcome.message || labels.notSent }); c.phase = ""; }
+      }
+      if (outcome.feedback === "page" || outcome.unreadable?.length) c.phase = "";
+    } else { c.phase = "unknown"; c.check = outcome.check; }
+    current?.paint();
+  }
+  return {
+    restore() {
+      if (busy(c) || !c.heldDrafts.length || signal.aborted) return;
+      const previous = c.heldDrafts.pop()!;
+      if (field.value || c.items.length) c.heldDrafts.unshift(snapshot());
+      retained.recover(previous);
+      c.phase = ""; c.note = undefined;
+      drafts.save(); c.paint(); field.focus({ preventScroll: true });
+    },
+    async send(mode) {
+      if (signal.aborted || busy(c) || mode && !c.ai) return;
+      c.note = undefined;
+      if (blocked(c)) return c.paint();
+      if (!sendable(c)) return;
+      const missing = options.required?.();
+      if (missing) {
+        if (typeof missing === "string") c.note = { caption: labels.notice, text: missing, tone: "attention" };
+        c.paint();
+        if (typeof missing !== "string") c.requirement?.querySelector("button")?.focus({ preventScroll: true });
+        return;
+      }
+      let delivery: AgentSteerMode | undefined;
+      if (c.ai && (c.running || mode || c.delivery !== "next-boundary")) {
+        const chosen = pickComposerDelivery(mode ?? c.delivery, composerDeliveries(c.running, c.ai.delivery?.(), c.ai.labels.unsupported));
+        if ("refused" in chosen) { c.note = { caption: labels.notice, text: chosen.refused, tone: "attention" }; return c.paint(); }
+        delivery = chosen.mode;
+      }
+      c.requestId ||= crypto.randomUUID();
+      const submitted = { ...snapshot(), delivery: delivery ?? c.delivery, revision: retained.revision() };
+      retained.remember(submitted);
+      const payload = { text: submitted.text, materials: attached(c), ...(delivery ? { delivery } : {}), controls: values(), request_id: submitted.requestId };
+      let acknowledged = false;
+      const acknowledge = () => { if (!acknowledged) { acknowledged = true; settle({ state: "sent" }, submitted); } };
+      drafts.stop(); // Flush the submitted edit before subsequent edits acquire their own draft generation.
+      c.phase = "sending"; c.close();
+      // Disabling a focused Send drops keyboard focus to the page body.
+      if (c.shell.contains(document.activeElement)) field.focus({ preventScroll: true });
+      if (options.newDraftOnSend) {
+        field.value = ""; c.items = []; c.delivery = "next-boundary"; c.requestId = ""; c.restored = "";
+      } else c.paint();
+      let outcome: ComposerOutcome;
+      try {
+        const sending = options.submit(payload, signal, acknowledge);
+        if (options.newDraftOnSend && !acknowledged && !signal.aborted) { window.molisFit?.(field); c.paint(); }
+        outcome = await sending;
+      }
+      catch (error) {
+        const recovery = (error as { recovery?: unknown } | null)?.recovery;
+        outcome = { state: "failed", message: error instanceof Error ? error.message : String(error), ...(isActionRecovery(recovery) ? { recovery } : {}) };
+      }
+      if (!acknowledged) { if (outcome.state === "sent") acknowledged = true; settle(outcome, submitted); }
+    },
+    async confirm() {
+      const submitted = retained.submitted();
+      if (!c.check || !submitted || c.phase === "sending") return;
+      const asked = c.check; c.phase = "sending"; c.paint();
+      let answer: "sent" | "not-sent" | "unknown";
+      try { answer = await asked(); } catch { answer = "unknown"; }
+      if (retained.submitted() !== submitted || c.check !== asked) return;
+      if (answer === "sent") settle({ state: "sent" }, submitted);
+      else if (answer === "not-sent") {
+        if (options.newDraftOnSend) settle({ state: "failed", message: labels.notSent }, submitted);
+        else {
+          retained.remember(); c.phase = ""; c.check = null; c.requestId = "";
+          const current = retained.current();
+          if (current) { current.note = { caption: labels.notice, text: labels.notSent }; current.paint(); }
+        }
+      }
+      else { c.phase = "unknown"; c.check = asked; retained.current()?.paint(); }
+    },
+    async upload(files) {
+      if (!options.attachments) return;
+      // Every file has its row at once (VUX-18) and is read on its own: one waiting on the Host holds up none of the others, and
+      // one let go while it is read is simply not brought back.
+      const added: Item[] = Array.from(files, (file) => ({ key: itemKey(), title: file.name, state: "reading", file }));
+      c.items = [...c.items, ...added]; c.requestId = ""; c.paint();
+      await Promise.all(added.map(read));
+    },
+    async retry(key) {
+      const item = c.items.find((one) => one.key === key);
+      if (!item?.file || item.state !== "failed" || !item.retry) return;
+      Object.assign(item, { state: "reading", title: item.file.name, reason: undefined, retry: undefined }); c.requestId = ""; c.paint();
+      await read(item);
+    },
+  };
+
+  /**
+   * One row's read, kept in the same row: read (a picture with its own preview), or why not. A failure the page rejected with may
+   * pass on a second try, so its row offers 重试; one it answered with will not, so only ×.
+   */
+  async function read(item: Item) {
+    const take = options.attachments!, file = item.file!;
+    let done: Awaited<ReturnType<typeof take.upload>>, retry = false;
+    const reading = item.reading = new AbortController();
+    try { done = await take.upload(file, AbortSignal.any([signal, reading.signal])); }
+    catch (error) { done = { state: "failed", reason: error instanceof Error ? error.message : String(error) }; retry = true; }
+    finally { if (item.reading === reading) delete item.reading; }
+    // Reading continues while the person checks a previous unsent message.
+    // A temporarily parked draft still owns its upload.
+    const visible = c.items.includes(item);
+    if (signal.aborted || reading.signal.aborted || item.state !== "reading" ||
+        (!visible && !c.heldDrafts.some(saved => saved.items.includes(item)))) {
+      if (done.state === "attached") take.release?.(done.ref);
+      return;
+    }
+    if (done.state === "attached") {
+      const { ref } = done;
+      if (take.release) item.release = () => take.release!(ref);
+      Object.assign(item, { state: "attached", title: done.title, excerpt: done.excerpt, material: { kind: "attachment", ref: done.ref, title: done.title }, ...(done.meta ? { meta: done.meta } : {}) });
+      if (file.type.startsWith("image/")) item.thumb ??= URL.createObjectURL(file);
+    } else {
+      Object.assign(item, { state: "failed", reason: done.reason, retry });
+      // A row of pictures shows a refused one too, so the person sees which picture it is (scheme A's 「超过 5 MB」 row).
+      if (take.pictures && file.type.startsWith("image/")) item.thumb ??= URL.createObjectURL(file);
+    }
+    if (visible) c.paint();
+  }
+}

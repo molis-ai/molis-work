@@ -22,13 +22,13 @@ import { pageText } from "./fixtures/page-text.js";
 import { createPrologueNodeAdapter, READ_MATERIALS, TASK_POINTER } from "@molis-ai/molis-work-service-agent-host";
 import { MATERIALS_NOTICE, UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
-import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { createIsolatedPluginHarness, loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { createFormContentHandlers } from "../plugins/native/form/dist/content-actions.js";
-import { ownFormStores } from "../plugins/native/form/dist/store.js";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null, plugin?: CallerPlugin) {
   const { home, host, createProject } = await openTestHome(t, { host: { completeText, ...(plugin ? { pluginFixtures: { project: [plugin.definition] } } : {}) }, catalogPolicy: !plugin });
   const { reference: ref } = await createProject("Form actions", [builtinPluginUuid("form")]);
@@ -554,7 +554,7 @@ test("a cancelled Form handoff lets a live waiter retry and save the original wi
   const reached = new Map([waiter, retry].map(controller => [controller.signal, deferred()]));
   let calls = 0;
   const action = formContentActions.receive;
-  const handler = createFormContentHandlers(ownFormStores(run => run(store)), { async complete(_prompt, { signal } = {}) {
+  const handler = createFormContentHandlers(ownPartitionStores(run => run(store)), { async complete(_prompt, { signal } = {}) {
     if (++calls === 1) {
       assert.equal(signal, first.signal);
       started.resolve();
@@ -772,7 +772,7 @@ test("a malformed paid reply is editable, stays incomplete, and is not charged a
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   let calls = 0;
   const action = formContentActions.receive;
-  const handler = createFormContentHandlers(ownFormStores(run => run(store)), { async complete() {
+  const handler = createFormContentHandlers(ownPartitionStores(run => run(store)), { async complete() {
     calls++;
     return { text: "First line\n\n  Second line", json_invalid: true, validateResult() {} };
   } }).find(binding => binding.capability_id === action.capability_id)!;
@@ -804,7 +804,7 @@ test("P1-91 a truncated handoff reply with valid closed JSON keeps its questions
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   let calls = 0;
   const action = formContentActions.receive;
-  const handler = createFormContentHandlers(ownFormStores(run => run(store)), { async complete() {
+  const handler = createFormContentHandlers(ownPartitionStores(run => run(store)), { async complete() {
     calls++;
     return { text: JSON.stringify({ description: "Survey desc", questions: ["Q1"] }), value: { description: "Survey desc", questions: ["Q1"] }, truncated: true, validateResult() {} };
   } }).find(binding => binding.capability_id === action.capability_id)!;
@@ -841,7 +841,7 @@ test("P1-91 a truncated empty handoff reply reports model-output-truncated with 
   const store = openFormStore(home, "p");
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   const action = formContentActions.receive;
-  const handler = createFormContentHandlers(ownFormStores(run => run(store)), { async complete() {
+  const handler = createFormContentHandlers(ownPartitionStores(run => run(store)), { async complete() {
     return { text: "   ", json_invalid: true, truncated: true, validateResult() {} };
   } }).find(binding => binding.capability_id === action.capability_id)!;
   const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,

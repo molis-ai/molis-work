@@ -1,12 +1,109 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { HostCapabilityDescriptor, LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { hostErrors, inLanguagePreview, languagePreviewUnavailable, hostLog } from "@molis-ai/molis-work-host-base";
-import type { LocalHostRuntimeFactory } from "./local-host-types.js";
+import { randomUUID } from "node:crypto";
+import type { HostCapabilityDescriptor, HostCapabilityInvocation, LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { CapabilityRegistry, type ActionSelection, type CallContext, type CallDescription, type CallObservation, type CallOutcome, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
+import { ActionError, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionExecutionContext, type ActionInputAuthority, type ActionProvider, type ActionReference, type ActionSceneClient, type ActionSceneDefinition, type ActionSceneUsage, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { hostErrors, hostLog, inLanguagePreview, languagePreviewUnavailable } from "@molis-ai/molis-work-host-base";
+
+/** Host composition can project a subset of its directory without changing the caller's authority. */
+export interface HostActionClient extends ActionClient {
+  discoverMatching?(caller: ActionCallContext, select: ActionSelection): ReturnType<ActionClient["discover"]>;
+  /** Resolve an explicit target for a Host-bound call, including its current refusal. */
+  resolveForCall?: ActionClient["discoverOne"];
+}
+
+/** Host-internal scene client supporting narrow single-scene lookup without changing public contracts. */
+export interface HostSceneClient extends ActionSceneClient {
+  discoverScenes(
+    context: ActionCallContext,
+    judgment?: ActionReference,
+    reference?: { readonly scene_id: string; readonly version: number; readonly provider_id?: string },
+  ): readonly ActionSceneView[] | Promise<readonly ActionSceneView[]>;
+}
+
+/** Host adapters that pin an owner before calling must use invocation resolution. */
+export function resolveForCall(client: HostActionClient, caller: ActionCallContext, reference: ActionReference) {
+  return client.resolveForCall ? client.resolveForCall(caller, reference) : client.discoverOne(caller, reference);
+}
+
+/** Standalone consumers can select from the ordinary client's authorized directory. */
+export async function matchingActions(client: HostActionClient, caller: ActionCallContext, select: ActionSelection): Promise<readonly ActionView[]> {
+  if (client.discoverMatching) return client.discoverMatching(caller, select);
+  return (await client.discover(caller)).filter(view => select(view, view.provider));
+}
+
+/** `client` narrowed to the actions `select` keeps: the listing, and a lookup of one, show only those. */
+export function selectedActionClient(client: HostActionClient, select: ActionSelection): ActionClient {
+  return {
+    invoke: client.invoke,
+    discover: caller => matchingActions(client, caller, select),
+    discoverOne: async (caller, reference) => {
+      const view = await client.discoverOne(caller, reference);
+      return view && select(view, view.provider) ? view : undefined;
+    },
+  };
+}
+
+export interface LocalHostRuntimeFactory<Runtime> {
+  open(reference: LocalHostProjectReference): Runtime | Promise<Runtime>;
+  close(runtime: Runtime, reference: LocalHostProjectReference): void | Promise<void>;
+}
+
+export type ActionAvailabilityCheck = (context: ActionCallContext, action: ActionView) => ActionAvailability | Promise<ActionAvailability>;
+/** What an action the Host registers runs: its project's runtime, the input, and the call's own fences. */
+export type HostCapabilityHandler<Runtime, Input, Output> = (runtime: Runtime, input: Input, invocation: HostCapabilityInvocation) => Output | Promise<Output>;
+/** What one discovery reads once and shares across its actions' dependency checks. */
+type SceneReference = Pick<ActionSceneDefinition, "scene_id" | "version"> & { readonly provider_id?: string };
+export interface DiscoveryPass {
+  actions(): (reference: ActionReference) => ActionView | undefined | Promise<ActionView | undefined>;
+  /** The visible rows whose input and output types some role names, in directory order. */
+  withRoles(roles: readonly NonNullable<ActionView["action"]["required_roles"]>[number][]): readonly ActionView[] | Promise<readonly ActionView[]>;
+  /** The one scene a reference means, or none; a reference several providers answer throws `actions.provider_ambiguous`. */
+  scene(reference: SceneReference): ActionSceneView | undefined | Promise<ActionSceneView | undefined>;
+  bindings(reference: SceneReference): Promise<readonly ActionSceneUsage[]>;
+  choices(): readonly SubjectOfferChoiceView[] | Promise<readonly SubjectOfferChoiceView[]>;
+}
+export type ActionAvailabilityPolicy = ActionAvailabilityCheck & {
+  /** One directory read may share a snapshot; invocation and effect checks always use the live function. */
+  snapshotForDiscovery?(context: ActionCallContext): ActionAvailabilityCheck | Promise<ActionAvailabilityCheck>;
+};
+
+export interface LocalHostOptions<Runtime> {
+  runtimeFactory: LocalHostRuntimeFactory<Runtime>;
+  /** Synchronous lifecycle fence; does not grant project access. */
+  assertProjectAvailable?(projectId: string): void;
+  instanceId?: string;
+  /** Identities the platform's own providers register later (a project's platform, when it opens): plugins are refused them from the start (`CapabilityRegistry.reserve`). */
+  reservedSystemActions?: Iterable<{ readonly capability_id: string }>;
+  /** Scene identities the platform's own providers register later: a plugin is refused a scene of one of them from the start (`ActionService.reserveScenes`). */
+  reservedSystemScenes?: Iterable<{ readonly scene_id: string; readonly version: number }>;
+  sceneAvailability?(context: ActionCallContext, scene: ActionSceneView): ActionAvailability | Promise<ActionAvailability>;
+  actionAvailability?: ActionAvailabilityPolicy;
+  /**
+   * Whether a plugin calling as itself may use another provider's action: the Host's permission service (`actionPermission`), asked on
+   * admission and before each effect. Absent, every such call is refused (batch 113 P 0a).
+   */
+  pluginPermits?(caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider): boolean;
+  /** Additional input-specific authority; receives the verified caller and registered definition, never a plugin-supplied contract. */
+  inputAuthority?(caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown): ActionInputAuthority | undefined;
+  /** Throws to refuse a provider before it is registered: nothing is registered or written for a refused one. */
+  admitActionProvider?(provider: ActionProvider, scenes?: readonly ActionSceneDefinition[]): void;
+  /**
+   * An evaluation room's alone (`evaluation/room.ts`): a platform action whose answers the question holds returns those. Its declaration, the
+   * checks and reviews on its calls and their records stay the platform's; only what it gives back is the question's. Undefined: its own handler.
+   */
+  recordedAnswer?(provider: ActionProvider, definition: ActionDefinition): ((input: unknown, caller: ActionExecutionContext) => unknown) | undefined;
+  /** Registration and withdrawal both change a provider's offers. Only registration supplies its scenes. */
+  actionProvidersChanged?(provider: ActionProvider, scenes: readonly ActionSceneDefinition[] | undefined, offersChanged: boolean): void;
+  /** Every call, once, as it ended (a handler's result or failure, or a refusal before any handler), with its caller and the operation's call id; never its input or result. */
+  actionSettled?(caller: CallContext, action: CallDescription, outcome: CallOutcome): void;
+  /** The collection exit: every call, once, with its input, result and timing (specs/observation-collection/contract-design.md §4). Must not throw. */
+  actionObserved?(caller: CallContext, action: CallDescription, observation: CallObservation): void;
+}
 
 /** How long one queued project operation may hold everything else of the project before the log names it. */
 const HELD_IN_LINE_WARN_MS = 20_000;
-/** How long a call waits for a project being put to sleep before it is refused as closing (`awake`). */
+/** How long a call waits for a project being put to sleep before it is refused as closing (`waitForAwake`). */
 const AWAKE_WAIT_MS = 5_000;
 
 export interface RuntimeEntry<Runtime> {
@@ -81,6 +178,67 @@ async function closeOpened<Runtime>(runtime: Promise<Runtime>, close: (runtime: 
   return true;
 }
 
+function markEntryUsed(quiet: AsyncLocalStorage<true>, entry: RuntimeEntry<unknown>): void {
+  if (!quiet.getStore()) entry.lastUsedAt = Date.now();
+}
+
+function waitForAwake<Runtime>(
+  sleeping: Map<string, { closing: Promise<unknown>; usedAt: number }>,
+  scope: AsyncLocalStorage<ProjectScope<Runtime>>,
+  reference: LocalHostProjectReference,
+): Promise<void> | undefined {
+  const key = reference.storage_key.trim(), closing = sleeping.get(key)?.closing;
+  // A call from the project's own work, which its close may be waiting for, is refused as closing, as before: waiting would never end.
+  if (!closing || scope.getStore()?.entry.reference.storage_key === key) return undefined;
+  // Nor does any other call wait longer than a close takes; past that it is refused as closing too.
+  return new Promise<void>(resolve => {
+    const timer = setTimeout(resolve, AWAKE_WAIT_MS);
+    timer.unref?.();
+    const done = () => { clearTimeout(timer); resolve(); };
+    void closing.then(done, done);
+  });
+}
+
+async function closeRuntimeEntry<Runtime>(
+  entries: Map<string, RuntimeEntry<Runtime>>,
+  closingKeys: Set<string>,
+  host: ProjectLineHost,
+  runtimeFactory: LocalHostRuntimeFactory<Runtime>,
+  storageKey: string,
+  entry: RuntimeEntry<Runtime>,
+): Promise<boolean> {
+  entry.state = "closing";
+  entry.observing.abort(host.running()
+    ? hostErrors.project_closing("Project runtime closing", { key: "workbench.local.error.project-closing" })
+    : new ActionError("actions.host_closed", "Action host closed", { text_key: "common.error.unavailable" }));
+  closingKeys.add(storageKey);
+  try {
+    await entry.operationTail;
+    if (entry.activeUses > 0) {
+      await new Promise<void>(resolve => { entry.idleWaiters.push(resolve); });
+    }
+    return await closeOpened(entry.runtime, runtime => runtimeFactory.close(runtime, entry.reference));
+  } finally {
+    for (const dispose of entry.actionDisposers) dispose();
+    if (entries.get(storageKey) === entry) entries.delete(storageKey);
+    closingKeys.delete(storageKey);
+  }
+}
+
+async function runHeldInLine<Output>(
+  reference: LocalHostProjectReference,
+  capability: Pick<HostCapabilityDescriptor, "capability_id">,
+  run: () => Promise<Output>,
+): Promise<Output> {
+  const started = Date.now();
+  const watch = setInterval(
+    () => hostLog.warn("actions", "project_queue_held", undefined, { capability: `${capability.capability_id}`, project_id: reference.project_id, seconds: Math.round((Date.now() - started) / 1000) }),
+    HELD_IN_LINE_WARN_MS,
+  );
+  watch.unref?.();
+  try { return await run(); } finally { clearInterval(watch); }
+}
+
 /**
  * The projects a Host has open, and the line each one's operations wait in. Each storage key is opened exactly once, including
  * concurrent discovery, and all of its queued action calls are serialized through that Project runtime. The Home's own line is
@@ -93,7 +251,7 @@ export class ProjectLine<Runtime> {
   private readonly closings = new Map<string, Promise<boolean>>();
   /** How many times each project was closed on purpose, so a sleep that ends after one does not mark it asleep again. */
   private readonly purposeful = new Map<string, number>();
-  /** Projects being put to sleep: a call that comes meanwhile waits for it, then opens the project again (`awake`). */
+  /** Projects being put to sleep: a call that comes meanwhile waits for it, then opens the project again (`waitForAwake`). */
   private readonly sleeping = new Map<string, { closing: Promise<unknown>; usedAt: number }>();
   /** Projects put to sleep and not opened since, with when they had last been used then: what the Home read of them before still holds. */
   private readonly rested = new Map<string, number>();
@@ -108,18 +266,14 @@ export class ProjectLine<Runtime> {
   constructor(private readonly runtimeFactory: LocalHostRuntimeFactory<Runtime>, private readonly host: ProjectLineHost) {}
 
   /** The runtime scope the running call belongs to, if it runs inside one. */
-  currentScope(): ProjectScope<Runtime> | undefined {
-    return this.scope.getStore();
-  }
+  currentScope(): ProjectScope<Runtime> | undefined { return this.scope.getStore(); }
 
   /** Whether the call that is running belongs to a project that has started closing. */
-  scopeClosing(): boolean {
-    return this.scope.getStore()?.entry.state === "closing";
-  }
+  scopeClosing(): boolean { return this.scope.getStore()?.entry.state === "closing"; }
 
   isBusy(storageKey: string): boolean {
     const entry = this.entries.get(storageKey.trim());
-    return !!entry && (entry.state !== 'ready' || entry.activeUses > 0 || entry.queuedUses > 0);
+    return !!entry && (entry.state !== "ready" || entry.activeUses > 0 || entry.queuedUses > 0);
   }
 
   /** Synchronously lists currently opened (non-closing) project runtimes without waking asleep projects. */
@@ -129,10 +283,6 @@ export class ProjectLine<Runtime> {
       if (entry.state !== "closing" && entry.opened !== undefined) result.push(entry.opened);
     }
     return result;
-  }
-
-  private used(entry: RuntimeEntry<Runtime>): void {
-    if (!this.quiet.getStore()) entry.lastUsedAt = Date.now();
   }
 
   /** Runs `work` without it counting as use of the projects it reads: they go to sleep as if it had not read them (`sleepIfIdle`). */
@@ -150,10 +300,7 @@ export class ProjectLine<Runtime> {
     while (this.quietWork.size) await Promise.all([...this.quietWork]);
   }
 
-  /**
-   * A project that is not open: put to sleep (`asleep`, with when it had been last used then), closed on purpose (`closed`), or not
-   * opened since the Host started (`never`). An open one is `open`, with when it was last used.
-   */
+  /** A project that is not open: put to sleep (`asleep`), closed on purpose (`closed`), or not opened since start (`never`). */
   rest(storageKey: string): { state: "open" | "asleep" | "closed" | "never"; usedAt: number | undefined } {
     if (this.dismissed.has(storageKey)) return { state: "closed", usedAt: undefined };
     const sleeping = this.sleeping.get(storageKey);
@@ -164,9 +311,7 @@ export class ProjectLine<Runtime> {
     return { state: "never", usedAt: undefined };
   }
 
-  isClosing(storageKey: string): boolean {
-    return this.closingKeys.has(storageKey);
-  }
+  isClosing(storageKey: string): boolean { return this.closingKeys.has(storageKey); }
 
   /** A Catalog call can follow an existing runtime's closure without opening a runtime to get a signal. */
   existingObservation(reference: LocalHostProjectReference): Pick<RuntimeEntry<Runtime>, "observing"> | undefined {
@@ -182,10 +327,10 @@ export class ProjectLine<Runtime> {
     const lifetime = AbortSignal.any([owner, entry.observing.signal]);
     lifetime.throwIfAborted();
     entry.activityObservers += 1;
-    this.used(entry);
+    markEntryUsed(this.quiet, entry);
     lifetime.addEventListener("abort", () => {
       entry.activityObservers -= 1;
-      this.used(entry);
+      markEntryUsed(this.quiet, entry);
     }, { once: true });
     return lifetime;
   }
@@ -210,28 +355,18 @@ export class ProjectLine<Runtime> {
     }
     const existing = this.entries.get(normalized.storage_key);
     if (inLanguagePreview() && existing?.state !== "ready") throw languagePreviewUnavailable();
-    // `assertCompatibleReference` already checked this identity.
-    if (existing) {
-      this.used(existing);
-      return existing;
-    }
+    if (existing) { markEntryUsed(this.quiet, existing); return existing; }
     this.rested.delete(normalized.storage_key);
     this.dismissed.delete(normalized.storage_key);
     const entry: RuntimeEntry<Runtime> = {
-      reference: normalized,
-      runtime: Promise.resolve().then(() => this.runtimeFactory.open(normalized)),
-      state: "opening",
-      operationTail: Promise.resolve(),
+      reference: normalized, runtime: Promise.resolve().then(() => this.runtimeFactory.open(normalized)),
+      state: "opening", operationTail: Promise.resolve(),
       activeUses: 0, queuedUses: 0, activityObservers: 0, lastUsedAt: this.quiet.getStore() ? 0 : Date.now(),
-      idleWaiters: [], observing: new AbortController(),
-      actionDisposers: new Set(),
+      idleWaiters: [], observing: new AbortController(), actionDisposers: new Set(),
     };
     this.entries.set(normalized.storage_key, entry);
     entry.runtime.then(
-      runtime => {
-        entry.opened = runtime;
-        if (entry.state === "opening") entry.state = "ready";
-      },
+      runtime => { entry.opened = runtime; if (entry.state === "opening") entry.state = "ready"; },
       () => {
         for (const dispose of entry.actionDisposers) dispose();
         if (this.entries.get(normalized.storage_key) === entry) this.entries.delete(normalized.storage_key);
@@ -256,42 +391,20 @@ export class ProjectLine<Runtime> {
     execute: () => Promise<Output>,
     step = false,
   ): Promise<Output> {
-    const sleeping = this.awake(reference);
+    const sleeping = waitForAwake(this.sleeping, this.scope, reference);
     if (sleeping) await sleeping;
     const entry = this.ensureEntry(reference);
     const run = async (holdsQueue: boolean) => {
-      const runtime = await entry.runtime;
-      const scope = { entry, runtime, active: true, holdsQueue };
-      return this.scope.run(scope, async () => {
-        try { return await execute(); }
-        finally { scope.active = false; }
-      });
+      const scope = { entry, runtime: await entry.runtime, active: true, holdsQueue };
+      return this.scope.run(scope, async () => { try { return await execute(); } finally { scope.active = false; } });
     };
-    // Everything else of the project waits while a queued operation runs, so one that holds the line for long is named
-    // in the log (only its capability, never its input): a page that stops answering is otherwise a mystery.
-    const heldInLine = async () => {
-      const started = Date.now();
-      const watch = setInterval(() => hostLog.warn("actions", "project_queue_held", undefined, { capability: `${capability.capability_id}`, project_id: reference.project_id, seconds: Math.round((Date.now() - started) / 1000) }), HELD_IN_LINE_WARN_MS);
-      watch.unref?.();
-      try { return await run(true); } finally { clearInterval(watch); }
-    };
-    // A Plugin action may await another declared Host capability. Queueing it behind itself deadlocks, so a call nested in
-    // one that holds the line runs on it. A concurrent call holds nothing: what it calls waits its turn like anything else,
-    // except a scene run (`step`), which is part of the call that triggered it and takes that call's place.
     const parent = this.scope.getStore();
     if (parent?.active && parent.entry === entry && (parent.holdsQueue || step)) return run(parent.holdsQueue);
-    // Registered concurrent actions own their short transactions, only observe (following a live round) or touch no project
-    // state (a model draft), and pure reads change nothing: held in line, each would keep every later operation of the project waiting
-    // until it answers. They run beside the queue; withRuntime keeps close waiting; callSignal cancels the declared concurrent ones as
-    // closing starts, before waiting for their cleanup. Concurrency is read from the registered descriptor, never from the caller.
     if (this.host.concurrent(capability)) return this.withRuntime(reference, () => run(false));
     entry.queuedUses += 1;
-    const operation = entry.operationTail.then(heldInLine);
+    const operation = entry.operationTail.then(() => runHeldInLine(reference, capability, () => run(true)));
     entry.operationTail = operation.then(() => undefined, () => undefined);
-    try { return await operation; } finally {
-      entry.queuedUses -= 1;
-      this.used(entry);
-    }
+    try { return await operation; } finally { entry.queuedUses -= 1; markEntryUsed(this.quiet, entry); }
   }
 
   /** Direct composition port for Host code that works inside one project's runtime. */
@@ -299,7 +412,7 @@ export class ProjectLine<Runtime> {
     reference: LocalHostProjectReference,
     operation: (runtime: Runtime) => Result | Promise<Result>,
   ): Promise<Result> {
-    const sleeping = this.awake(reference);
+    const sleeping = waitForAwake(this.sleeping, this.scope, reference);
     if (sleeping) await sleeping;
     const entry = this.ensureEntry(reference);
     entry.activeUses += 1;
@@ -307,10 +420,8 @@ export class ProjectLine<Runtime> {
       return await operation(await entry.runtime);
     } finally {
       entry.activeUses -= 1;
-      this.used(entry);
-      if (entry.activeUses === 0) {
-        for (const resolve of entry.idleWaiters.splice(0)) resolve();
-      }
+      markEntryUsed(this.quiet, entry);
+      if (entry.activeUses === 0) for (const resolve of entry.idleWaiters.splice(0)) resolve();
     }
   }
 
@@ -337,7 +448,7 @@ export class ProjectLine<Runtime> {
   /** Current project states, owned by the caller; listing projects never copies the capability directory. */
   projects(): LocalHostStatus["projects"] {
     return [...this.entries.values()]
-      .map((entry) => ({ ...entry.reference, state: entry.state }))
+      .map(entry => ({ ...entry.reference, state: entry.state }))
       .sort((left, right) => left.storage_key.localeCompare(right.storage_key));
   }
 
@@ -349,61 +460,25 @@ export class ProjectLine<Runtime> {
     this.rested.delete(storageKey);
     this.dismissed.add(storageKey);
     this.purposeful.set(storageKey, (this.purposeful.get(storageKey) ?? 0) + 1);
-    return this.close(storageKey);
+    return this.closeKey(storageKey);
   }
 
-  private close(storageKey: string): Promise<boolean> {
+  private closeKey(storageKey: string): Promise<boolean> {
     const under = this.closings.get(storageKey);
     if (under) return under;
     const entry = this.entries.get(storageKey);
     if (!entry) return Promise.resolve(false);
     // The entry goes before anyone waiting on it hears the close finished, so a close asked after that closes what is open then.
-    const closing: Promise<boolean> = this.closeEntry(storageKey, entry)
+    const closing: Promise<boolean> = closeRuntimeEntry(this.entries, this.closingKeys, this.host, this.runtimeFactory, storageKey, entry)
       .finally(() => { if (this.closings.get(storageKey) === closing) this.closings.delete(storageKey); });
     this.closings.set(storageKey, closing);
     return closing;
   }
 
-  private async closeEntry(storageKey: string, entry: RuntimeEntry<Runtime>): Promise<boolean> {
-    entry.state = "closing"; entry.observing.abort(this.host.running() ? hostErrors.project_closing("Project runtime closing", { key: "workbench.local.error.project-closing" }) : new ActionError("actions.host_closed", "Action host closed", { text_key: "common.error.unavailable" }));
-    this.closingKeys.add(storageKey);
-    try {
-      await entry.operationTail;
-      if (entry.activeUses > 0) {
-        await new Promise<void>((resolve) => { entry.idleWaiters.push(resolve); });
-      }
-      return await closeOpened(entry.runtime, runtime => this.runtimeFactory.close(runtime, entry.reference));
-    } finally {
-      for (const dispose of entry.actionDisposers) dispose();
-      if (this.entries.get(storageKey) === entry) this.entries.delete(storageKey);
-      this.closingKeys.delete(storageKey);
-    }
-  }
-
-  /**
-   * Waits while the project is being put to sleep, so a call that comes then opens it again instead of being refused as closing. Nothing
-   * is awaited otherwise: a call enters the project in the same turn it was made, as before.
-   */
-  awake(reference: LocalHostProjectReference): Promise<void> | undefined {
-    const key = reference.storage_key.trim(), sleeping = this.sleeping.get(key)?.closing;
-    // A call from the project's own work, which its close may be waiting for, is refused as closing, as before: waiting would never end.
-    if (!sleeping || this.scope.getStore()?.entry.reference.storage_key === key) return undefined;
-    // Nor does any other call wait longer than a close takes; past that it is refused as closing too.
-    return new Promise<void>(resolve => {
-      const timer = setTimeout(resolve, AWAKE_WAIT_MS);
-      timer.unref?.();
-      const done = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-      void sleeping.then(done, done);
-    });
-  }
-
   /**
    * Closes a project nobody has used for `idleMs` and that has nothing running: no call in it or waiting for it, and
    * `hasLiveWork` (asked last, it may wait) says no work of it would end. Checked again just before closing; a call that comes while it
-   * closes waits and opens it again (`awake`). Whether it was put to sleep.
+   * closes waits and opens it again (`waitForAwake`). Whether it was put to sleep.
    */
   async sleepIfIdle(storageKey: string, idleMs: number, hasLiveWork: () => Promise<boolean>): Promise<boolean> {
     const entry = this.entries.get(storageKey);
@@ -413,7 +488,7 @@ export class ProjectLine<Runtime> {
     const usedAt = entry!.lastUsedAt;
     if (await hasLiveWork() || !idle() || entry!.lastUsedAt !== usedAt) return false;
     const purposeful = this.purposeful.get(storageKey);
-    const closing = this.close(storageKey).then(closed => {
+    const closing = this.closeKey(storageKey).then(closed => {
       // Closed on purpose meanwhile (deleted, restored, synced): it stays closed, not asleep.
       if (closed && this.purposeful.get(storageKey) === purposeful) {
         this.dismissed.delete(storageKey);
@@ -427,10 +502,7 @@ export class ProjectLine<Runtime> {
     finally { if (this.sleeping.get(storageKey) === sleepingEntry) this.sleeping.delete(storageKey); }
   }
 
-  /**
-   * Settled once no call is under way in the project or waiting for it: what `sleepIfIdle` asks first. A call that starts later is not
-   * waited for, and nothing is opened or held.
-   */
+  /** Settled once no call is under way in the project or waiting for it: what `sleepIfIdle` asks first. */
   async unused(storageKey: string): Promise<void> {
     for (let entry = this.entries.get(storageKey); entry && (entry.activeUses > 0 || entry.queuedUses > 0); entry = this.entries.get(storageKey)) {
       const current = entry;
@@ -442,5 +514,84 @@ export class ProjectLine<Runtime> {
   /** Closes every project that is open now. */
   closeAll(): Promise<boolean[]> {
     return Promise.all([...this.entries.keys()].map(key => this.closeProject(key)));
+  }
+}
+
+/**
+ * Project-runtime lifecycle layer for `LocalHost`: owns `instanceId`, the capability registry, host running state,
+ * and `ProjectLine` delegation. Kept as a base class so `LocalHost` stays focused on action/scene composition.
+ */
+export class LocalHostRuntimeBase<Runtime> {
+  readonly instanceId: string;
+  readonly capabilities = new CapabilityRegistry<ActionCallContext>();
+  protected readonly line: ProjectLine<Runtime>;
+  protected state: "running" | "closing" | "closed" = "running";
+
+  constructor(protected readonly options: LocalHostOptions<Runtime>) {
+    this.instanceId = options.instanceId?.trim() || `local-host-${randomUUID()}`;
+    this.line = new ProjectLine(options.runtimeFactory, {
+      assertRunning: () => this.assertRunning(),
+      assertProjectAvailable: projectId => options.assertProjectAvailable?.(projectId),
+      running: () => this.state === "running",
+      concurrent: capability => runsBesideLine(this.capabilities.descriptor(capability, capability.action_provider?.project_id)),
+    });
+  }
+
+  projectClosingSignal(reference: LocalHostProjectReference): AbortSignal | undefined {
+    this.assertProjectOpenForCatalog(reference);
+    return this.line.existingObservation(reference)?.observing.signal;
+  }
+
+  observeProjectActivity(reference: LocalHostProjectReference, lifetime: AbortSignal): AbortSignal {
+    return this.line.observeActivity(reference, lifetime);
+  }
+
+  assertProjectOpenForCatalog(reference: LocalHostProjectReference): void {
+    this.assertRunning();
+    this.line.assertCompatibleReference(reference);
+    this.options.assertProjectAvailable?.(reference.project_id);
+    if (this.line.isClosing(reference.storage_key)) throw new ActionError("actions.host_closed", "Project runtime closing", { text_key: "workbench.local.error.project-closing" });
+  }
+
+  /** Direct composition port for Host code that works inside one project's runtime. */
+  withRuntime<Result>(reference: LocalHostProjectReference, operation: (runtime: Runtime) => Result | Promise<Result>): Promise<Result> {
+    return this.line.withRuntime(reference, operation);
+  }
+
+  /** Whether the Host still takes work, without copying every registered capability as status() does. */
+  lifecycle(): LocalHostStatus["state"] { return this.state; }
+
+  /** Current project states, owned by the caller; listing projects never copies the capability directory. */
+  projects(): LocalHostStatus["projects"] { return this.line.projects(); }
+
+  closeProject(referenceOrStorageKey: LocalHostProjectReference | string): Promise<boolean> {
+    return this.line.closeProject(referenceOrStorageKey);
+  }
+
+  withExistingRuntime<Result>(reference: LocalHostProjectReference, operation: (runtime: Runtime) => Result | Promise<Result>): Promise<Result | null> {
+    return this.line.withExistingRuntime(reference, operation);
+  }
+
+  isProjectBusy(storageKey: string): boolean { return this.line.isBusy(storageKey); }
+
+  /** Settled once no call is under way in the project or waiting for it (`ProjectLine.unused`). */
+  projectUnused(storageKey: string): Promise<void> { return this.line.unused(storageKey.trim()); }
+
+  /** Synchronously lists currently opened project runtimes without opening asleep or closed projects. */
+  openRuntimes(): Runtime[] { return this.line.openRuntimes(); }
+
+  /** Runs `work` without it counting as use of the projects it reads (`ProjectLine.quietly`). */
+  quietly<T>(work: () => T): T { return this.line.quietly(work); }
+
+  /** Whether the project is open, asleep, closed on purpose or not opened yet, and when it was last used (`ProjectLine.rest`). */
+  projectRest(storageKey: string): ReturnType<ProjectLine<Runtime>["rest"]> { return this.line.rest(storageKey); }
+
+  /** Closes the project if it has been idle for `idleMs` and nothing of it is running (`ProjectLine.sleepIfIdle`). */
+  sleepIfIdle(storageKey: string, idleMs: number, hasLiveWork: () => Promise<boolean>): Promise<boolean> {
+    return this.line.sleepIfIdle(storageKey, idleMs, hasLiveWork);
+  }
+
+  protected assertRunning(): void {
+    if (this.state !== "running") throw hostErrors.closed("Local Host closed", { key: "common.error.invalid" });
   }
 }

@@ -6,8 +6,8 @@ import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contr
 import type { FunctionsHostOptions } from "./judgment-rules-host.js";
 import type { HostCompleteText } from "./host-complete-text.js";
 import type { HostSessionsOptions } from "./sessions-ports.js";
-import type { LocalHostOptions } from "./local-host.js";
-import type { LocalProjectDatabase } from "./project-database.js";
+import type { LocalHost, LocalHostOptions } from "./local-host.js";
+import type { LocalProjectDatabase } from "./project-database-schema.js";
 import type { PluginFixture } from "./home-side.js";
 import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import type { ProjectVersionStores } from "./project-version-stores.js";
@@ -88,4 +88,15 @@ export interface MolisWorkLocalHostOptions {
   prepareDirectory?: PrepareProjectDirectory;
   /** The native terminal a Character launch starts in; the web entry owns it and supplies it once it is up. */
   characterSpawn?: (request: PtySpawnRequest) => PtySpawnResult;
+}
+
+/** Synchronization observes only already-open project instances and never starts or activates a stopped one. */
+export function projectSyncAccess(host: LocalHost<MolisWorkProjectRuntime>) {
+  return Object.freeze({
+    directoryGeneration: () => host.capabilities.generation(),
+    withExistingProject<Result>(reference: LocalHostProjectReference, operation: (runtime: MolisWorkProjectRuntime) => Result | Promise<Result>): Promise<Result | null> {
+      return host.withExistingRuntime(reference, operation);
+    },
+    isProjectBusy(storageKey: string): boolean { return host.isProjectBusy(storageKey); },
+  });
 }

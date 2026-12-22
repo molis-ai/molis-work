@@ -200,7 +200,7 @@ test("RAC-2457 deleting a project through the catalog removes the directory reco
 });
 
 test("a retained library without an installation is named only in its own project", async () => {
-  const { projectDeletionLabels } = await import("../apps/local-host/dist/web-project-deletion.js");
+  const { projectDeletionLabels } = await import("../apps/local-host/dist/web-project-settings.js");
   const { partitionRoot } = await import("@molis-ai/molis-work-module-projects");
   const { pluginLibraryFile } = await import("@molis-ai/molis-work-storage");
   const { dirname } = await import("node:path");

@@ -20,13 +20,11 @@ import {
   scryptSync,
 } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { withFileLock } from './file-lock.js';
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
-import { atomicWriteFileSync } from "./atomic-write.js";
-import { assertNotSymbolicLink, assertPathInsideRoot, readRegularFileNoFollow } from "../safe-sqlite.js";
-import { assertVersionedFileWritable, type VersionedFile } from "../versioned-file.js";
-import { readProductEnv, resolveHomeSecurityDirectory, resolveMolisWorkHome, runWithMolisWorkHome } from "./local-security-paths.js";
+import { assertVersionedFileWritable, type VersionedFile } from "../snapshot-files.js";
+import { assertNotSymbolicLink, assertPathInsideRoot, readRegularFileNoFollow } from "../sqlite-owner-boundary.js";
+import { atomicWriteFileSync, readProductEnv, resolveHomeSecurityDirectory, resolveMolisWorkHome, runWithMolisWorkHome, withFileLock } from "./local-security-paths.js";
 
 /** Automatic services may use an already unlocked Keychain store without initiating access themselves. */
 export interface SecretStoreAccess { readonly keychain?: "allow" | "cached" }

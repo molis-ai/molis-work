@@ -737,7 +737,7 @@ test("P0-06 F-wb2-01 /locale refuses iframe, object, embed and non-navigation Fe
 
 test("P0-06 F-wb2-01 print document sanitizer strips <meta http-equiv=refresh> and embedding tags and destroys navigated frames", () => {
   const bundle = buildSync({
-    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/files.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/links.ts", import.meta.url))],
     bundle: true,
     write: false,
     format: "iife",

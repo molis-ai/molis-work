@@ -12,10 +12,10 @@ import { datasetActions } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore, openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { formActions } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { serveLingguang } from "./fixtures/lingguang-runtime.js";
 import { pageText } from "./fixtures/page-text.js";
-import { PAGES_ACTION_PERMISSIONS, createPagesActionHandlers, createPagesContentHandlers, ownPagesStores, pagesActions, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
+import { PAGES_ACTION_PERMISSIONS, createPagesActionHandlers, createPagesContentHandlers, pagesActions, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { pptActions } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore } from "./fixtures/plugin-home-stores.js";
 import { datasetTestPorts } from "./fixtures/dataset-actions.js";
@@ -405,7 +405,7 @@ test("MCP action port preserves the Pages refusal code and the key for the missi
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin", project_id: "a" }, definitions: pagesManifest.actions!,
-    handlers: [...createPagesActionHandlers({ ...ownPagesStores(run => run(store)), prepareImport: async () => { throw new Error("Import is not used by this fixture"); },
+    handlers: [...createPagesActionHandlers({ ...ownPartitionStores(run => run(store)), prepareImport: async () => { throw new Error("Import is not used by this fixture"); },
       modelAvailability: () => ({ available: false, code: "actions.model_required", reason: "No text model", text_key: "common.error.model-required" }) }),
       ...createPagesContentHandlers(bindActionClient(service, () => ({ actor_id: "mcp-client", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" }, permissions: PAGES_ACTION_PERMISSIONS })))] });
   const caller = (): ActionCallContext => ({ actor_id: "mcp-client", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" }, permissions: PAGES_ACTION_PERMISSIONS });

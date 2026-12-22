@@ -2,13 +2,13 @@ import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/ag
 import { codingErrors } from "./words.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingChangedLines, codingNetChange } from "./net-change.js";
-import { codingRoundTally } from "./round-tally.js";
+import { codingRoundTally } from "./net-change.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FixedVersionRecord, ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { AgentReviewRequest, AgentReviewReceipt, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_CHANGESET_TYPE, parseCodingChangeSet, parseFilePath, type CodingChangeSet, type CodingFileChange } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { splitLines } from "@molis-ai/molis-work-plugin-sdk";
-import type { WriterIntegrationResult } from "./git-actions.js";
+import type { WriterIntegrationResult } from "./executor.js";
 
 export const codingChangeSetLine = (sessionId: string, runId: string) => `coding-changeset:${encodeURIComponent(sessionId)}:${encodeURIComponent(runId)}`;
 

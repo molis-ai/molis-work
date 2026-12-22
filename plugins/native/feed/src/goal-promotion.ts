@@ -1,4 +1,4 @@
-import { feedDisplayTitle } from "./display-title.js";
+import { feedDisplayTitle } from "./helpers.js";
 import { createHash } from "node:crypto";
 import { ActionError, WORK_ITEM_PROMOTION_ROLES, workItemPromotionRoleOf, type ActionReference, type ActionView, type WorkItemPromotionRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";

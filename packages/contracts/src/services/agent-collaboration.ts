@@ -1,7 +1,6 @@
-import { inputSchemaFor } from "../platform/action-input.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { ActionDefinition, ExactActionReference } from "../platform/actions.js";
-import type { AgentRunRef } from "./agent-host-runtime.js";
-import type { AgentStepAmendment, AgentStepBoard } from "./agent-host-session.js";
+import type { AgentRunRef, AgentStepAmendment, AgentStepBoard } from "./agent-host-runtime.js";
 
 /** What was last seen of one condition: not yet, yes (with grounds), it failed, or it could not be told. */
 export type AgentCollaborationObservation = "pending" | "satisfied" | "failed" | "unknown";

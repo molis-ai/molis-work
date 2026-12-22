@@ -1,13 +1,50 @@
-import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginRouteBinding, PluginRouteResponse } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { goalsFailure, goalsRoute } from "./failure.js";
+import { type BoundActionClient, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginRouteRequest, PluginRouteBinding, PluginRouteResponse } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
-import type { GoalsRouteContext, GoalsRoutePorts } from "./types.js";
 import type { EventWriteCommon, GoalDocumentHistoryQuery } from "../action-schema.js";
 import { goalEventClosureKinds } from "../contract/goals.js";
 import { goalsActions } from "../actions.js";
 import { eventDecisionVersion } from "../decision-offers.js";
 import { goalErrors } from "../module/errors.js";
+
+/**
+ * What a Goals route needs from whoever mounts it: the actions this request may call, as the person who made it. The route's address
+ * is the plugin prefix the page calls (BL-386), so no prefix port is needed; a write's retry key travels in its body, and the page
+ * reads the project's view on its own next request, so no cache port is needed either.
+ */
+export interface GoalsRoutePorts {
+  actions(request: PluginRouteRequest): BoundActionClient;
+}
+
+/** One request a Goals route serves: the Manifest's path parameters, the query and body, and the actions bound to it. */
+export interface GoalsRouteContext {
+  params: Readonly<Record<string, string>>;
+  query: Readonly<Record<string, string>>;
+  body: Record<string, unknown>;
+  actions: BoundActionClient;
+}
+
+/** Owners classify their failures; the Goals transport shares the SDK's status and response body. */
+export function goalsFailure(error: unknown): PluginRouteResponse {
+  const { status, body } = actionErrorResponse(error);
+  return { status, body };
+}
+
+/** One declared Goals route: its handler sees the request through the ports, and any failure answers as the SDK says. */
+export function goalsRoute(
+  route_id: string, ports: GoalsRoutePorts, handle: (context: GoalsRouteContext) => Promise<PluginRouteResponse>,
+): PluginRouteBinding {
+  return { route_id, handle: async (request: PluginRouteRequest) => {
+    try {
+      return await handle({
+        params: request.params, query: request.query,
+        body: request.body as Record<string, unknown>,
+        actions: ports.actions(request),
+      });
+    } catch (error) { return goalsFailure(error); }
+  } };
+}
 
 /** A Goal's event document: read its state, timeline, one event or one history item (GET), and write to it (`goals.event-*`, POST). */
 export function goalEventRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {

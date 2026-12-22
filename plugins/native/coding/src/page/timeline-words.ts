@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { explainCodingFailure, type FailureFacts } from "../failure-words.js";
+import { explainCodingFailure, type FailureFacts } from "../words.js";
 
 /**
  * The words the Coding timeline reads tool calls and failures with, from Coding's language files.

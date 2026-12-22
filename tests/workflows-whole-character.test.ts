@@ -5,7 +5,8 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { aiHandoffPrompt, applyFunctionRule, createWorkflowsActionHandlers, ownWorkflowsStores, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { aiHandoffPrompt, applyFunctionRule, createWorkflowsActionHandlers, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
@@ -60,7 +61,7 @@ async function setup() {
     action: { title: "新建工单", description: "建一张工单", kind: "operation", effect: "local_write", audiences: ["workflow"],
       input_schema: { type: "object", properties: { title: { type: "string" }, note: { type: "string" } }, required: ["title"] } } };
   const ports: WorkflowsActionPorts = {
-    ...ownWorkflowsStores(run => run(store)), fixedVersions: emptyFixedVersions, content: () => content, textModel: () => noWorkflowModel,
+    ...ownPartitionStores(run => run(store)), fixedVersions: emptyFixedVersions, content: () => content, textModel: () => noWorkflowModel,
     actions: () => ({
       discover: async () => [judgment, ticket],
       check: async () => {},

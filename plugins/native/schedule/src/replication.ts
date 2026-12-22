@@ -1,7 +1,11 @@
-import { splitFields } from "@molis-ai/molis-work-plugin-sdk";
+import { definePluginSyncErrors, isIsoTimestamp, mergeOwnFields, splitFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { syncError } from './sync-errors.js';
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
+
+const syncError = definePluginSyncErrors("schedule", {
+  "schedule.error.sync_record_invalid": "schedule.error.sync-record-invalid",
+  "schedule.error.sync_task_active": "schedule.error.sync-task-active",
+} as const);
 
 const TASK_COLUMNS = [
   "task_id", "title", "instructions", "hour", "minute", "notify_important",
@@ -18,16 +22,6 @@ function requiredSplit<F extends string>(value: unknown, fields: readonly F[]): 
   for (const field of fields) if (!Object.hasOwn(split.fields, field)) invalid();
   return split as { fields: Record<F, unknown>; rest: Record<string, unknown> };
 }
-function put(target: Record<string, unknown>, key: string, value: unknown): void {
-  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
-}
-function mergeOwn(extras: Record<string, unknown> | undefined, known: Record<string, unknown>): Record<string, unknown> {
-  if (!extras) return known;
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(extras)) put(out, key, value);
-  for (const [key, value] of Object.entries(known)) put(out, key, value);
-  return out;
-}
 type ScheduleExtras = {
   envelope?: Record<string, unknown>;
   project?: Record<string, unknown>;
@@ -35,18 +29,18 @@ type ScheduleExtras = {
 };
 function withExtras(value: { format: number; spaceId: string; project: Record<string, unknown>; task: Record<string, unknown> }, extras: ScheduleExtras | undefined) {
   if (!extras) return value;
-  return mergeOwn(extras.envelope, {
+  return mergeOwnFields(extras.envelope, {
     format: value.format,
     spaceId: value.spaceId,
-    project: mergeOwn(extras.project, value.project),
-    task: mergeOwn(extras.task, value.task),
+    project: mergeOwnFields(extras.project, value.project),
+    task: mergeOwnFields(extras.task, value.task),
   });
 }
 function str(value: unknown, max: number, nullable = false): boolean {
   return nullable && value === null || typeof value === "string" && !exceedsCharacters(value, max);
 }
 function date(value: unknown, nullable = false): boolean {
-  return nullable && value === null || typeof value === "string" && Number.isFinite(Date.parse(value));
+  return nullable && value === null || isIsoTimestamp(value);
 }
 function validateTask(value: unknown, taskId: string): { task: Row; rest: Record<string, unknown> } {
   const { fields: row, rest } = requiredSplit(value, TASK_COLUMNS);
@@ -130,7 +124,7 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
       if (typeof current?.job_id === "string" && current.job_id) db.prepare("DELETE FROM schedule_jobs WHERE job_id=?").run(current.job_id);
       const columns = [...TASK_COLUMNS, "job_id"];
       const values = [...TASK_COLUMNS.map(column => column === "enabled" ? 0 : task[column] as string|number|null), null];
-      db.prepare(`INSERT INTO schedule_conversation_tasks (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})
+      db.prepare(`INSERT INTO schedule_conversation_tasks (${columns.join(",")}) VALUES (${sqlPlaceholders(columns.length)})
         ON CONFLICT(task_id) DO UPDATE SET ${columns.filter(column => column !== "task_id").map(column => `${column}=excluded.${column}`).join(",")}`)
         .run(...values);
       context.authorize();

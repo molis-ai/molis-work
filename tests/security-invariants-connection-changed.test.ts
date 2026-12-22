@@ -1,5 +1,5 @@
 import { declarationRefusal } from "./fixtures/declaration-manifest.js";
-import { runningProjectPlatforms } from "../apps/local-host/dist/running-project-platforms.js";
+import { runningProjectPlatforms } from "../apps/local-host/dist/periodic-tasks.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";

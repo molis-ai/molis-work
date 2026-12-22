@@ -1,7 +1,7 @@
-import { roundMaterialId } from "./assistant-method-materials.js";
+import { roundMaterialId, carriesExternalSessionInput, sentMaterial } from "./assistant-external-sessions.js";
 import { CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromptDelivery, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
-import { FOLDER_ANSWER, ASSIGNMENT, HAND_BACK_TRIGGER, REPORT_ONLY } from "./assistant-round-prompts.js";
+import { FOLDER_ANSWER, ASSIGNMENT, HAND_BACK_TRIGGER, REPORT_ONLY } from "./assistant-agent.js";
 import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { isTerminalAgentPhase, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef, type AgentOriginalInputRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -9,7 +9,6 @@ import { personalInputText, AGENT_INPUT_KEY_PATTERN, AGENT_STEER_MODES, type Age
 import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendInput, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { WebLocale } from "../web-locale.js";
 import { assistantErrors } from "./assistant-errors.js";
-import { carriesExternalSessionInput, sentMaterial } from "./assistant-external-sessions.js";
 import type { StoredWork } from "./assistant-store.js";
 
 /** Validate the destination before looking up a work or its receipt. The
@@ -37,7 +36,7 @@ type RoundInputOutcome = "steered" | "queued";
 
 /** Host-authored events carry their own data. The displayed message is not parsed or sent as the person's task. */
 export type DelegationEvent =
-  | { source: "delegation"; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegated-delivery.js").ListedRequirement[] }
+  | { source: "delegation"; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegation.js").ListedRequirement[] }
   | { source: "handback"; results: string[]; pending: number };
 
 export function inputEvent(intent: SendIntent | undefined, text: string) {
@@ -52,7 +51,7 @@ export function inputEvent(intent: SendIntent | undefined, text: string) {
 /** The page's `id` identifies the same supplement across retries, even if the Host lost its receipt.
  * `byHost` marks words from a page or the Host. `about` links a correction to the earlier input (D34). */
 export interface SendIntent { submission_id?: string; schedule_label?: string; resume_wait?: "explicit" | "subtask-update"; reask?: true;
-  folder?: ReturnType<typeof import("./assistant-round-start.js").holdRoundFolder>;
+  folder?: ReturnType<typeof import("./assistant-service-shared.js").holdRoundFolder>;
   folderAnswerRun?: string;
   /** Host-only, from the same scoped read as the supplied role bodies. */
   roles?: readonly PromptMaterial[];
@@ -77,7 +76,9 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
 
 /** Source identities point into the Runtime's immutable originals; run_id is only the route used to re-read them. */
 export interface AssistantMemorySourceRef { run_id: string; input_id: string | null; /** @record-revision Initial revision of immutable source input. */ version: "1"; original?: AgentOriginalInputRef }
+
 export interface AssistantMemorySource extends AssistantMemorySourceRef { text: string }
+
 export function memorySourceIdentity(source: AssistantMemorySourceRef): string {
   return JSON.stringify(source.original ? ["original", source.original.session_id, source.original.input_id, source.original.version] : ["input", source.input_id, source.version]);
 }

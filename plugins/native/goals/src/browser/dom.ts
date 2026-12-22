@@ -1,4 +1,57 @@
-import { UI_HOST_CLIENT_CODES, type UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
+import { markRecordText } from "@molis-ai/molis-work-plugin-sdk/open-record";
+import type { UiSerializedFrameAsset } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { FrameAsset, FrameAssetService } from "./frame-blocks.js";
+import { type UiRequest, UI_HOST_CLIENT_CODES, type UiRequestFailure, type UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import { prefixLocalLinks, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { GOALS_PLUGIN_ID } from "../identity.js";
+import { composeGoalsPage } from "../page/composition.js";
+
+/**
+ * Types the Goals browser client shares: runs inside the plugin's opaque `srcdoc` frame (`factory.ts`) with the
+ * standard `UiPluginClientHost` ports and the shared request helper installed by the frame runtime.
+ */
+declare global {
+  /** The page's one request helper (packages/ui-host). */
+  var molisWorkRequest: UiRequest;
+  /** Turns an address inside the project into the one the page navigates to (the desktop shell adds its own marks). */
+}
+
+/** A Goal as the page's data lists it. */
+export interface GoalListItem {
+  readonly goal: { readonly goal_id: string; readonly title: string };
+  readonly status?: string;
+  readonly status_label?: string;
+  readonly status_meaning?: string;
+  readonly status_icon?: string;
+}
+
+/** The Goals lists of the page data, and the Goal the project has as current. */
+export interface GoalNavigation {
+  readonly goals: readonly GoalListItem[];
+  readonly archived_goals: readonly GoalListItem[];
+  readonly trashed_goals: readonly GoalListItem[];
+  readonly active_goal_id?: string | null;
+}
+
+/** The page data Goals draws into `#molis-work-data`. */
+export interface GoalsPageData extends GoalNavigation {
+  readonly project?: { readonly project_id: string; readonly display_name?: string } | null;
+  readonly snapshot: { readonly board: { readonly project_id: string } };
+}
+
+/** The view of the Goals collection a page shows. */
+export type GoalCollection = "current" | "archive" | "trash";
+
+/** Turns a project path into the page's address. */
+export type Route = (path: string) => string;
+/** A toast the shell shows; `error` marks it as a failure. */
+export type ShowToast = (message: string, error?: boolean) => void;
+/** The shell's own translator for a stable key. */
+export type Translate = (key: string, values?: Readonly<Record<string, unknown>>) => string;
+/** The mode of the Goals work area. */
+export type WorkspaceMode = "graph" | "focus" | string;
+export type SetWorkspaceMode = (mode: WorkspaceMode, persist?: boolean, preserveMobile?: boolean) => void;
 
 /** Small DOM helpers the Goals page shares. */
 
@@ -57,3 +110,196 @@ export const selectedOption = (form: HTMLFormElement, name: string): HTMLOptionE
 /** Every enabled control of a form, the ones a pending write turns off. */
 export const enabledControls = (root: ParentNode) =>
   findAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>("input:not(:disabled),select:not(:disabled),textarea:not(:disabled),button:not(:disabled)", root);
+
+type GoalHost = Pick<UiPluginClientHost<HTMLElement>, "root" | "scope" | "projectId" | "projectTitle" | "route" | "view">;
+type GoalRead =
+  | { route_kind: "document"; view: GoalCollection; goal_id: string }
+  | { route_kind: "momentum"; view: GoalCollection; goal_id?: string }
+  | { route_kind: "refresh"; view: GoalCollection; goal_id?: string; projection?: "collection" };
+export type ReadGoalView = (input: GoalRead, signal?: AbortSignal) => Promise<string>;
+
+export function mountGoals(host: GoalHost): ReadGoalView {
+  const { root, scope, view: { initial } } = host;
+  const { view, stage, documents, selection } = composeGoalsPage(host, initial);
+  const id = initial.request?.goal_id;
+  const result = stage.render(view, id, selection === "archive", selection === "trash");
+  root.className = "goals-stage-root workspace";
+  Object.assign(root.dataset, {
+    goalSurface: "", workSurface: GOALS_PLUGIN_ID, workSurfaceLabel: "Goals", boardView: selection,
+    initialGoalId: result.selectedId, directGoal: String(Boolean(id)),
+  });
+  root.innerHTML = prefixLocalLinks(
+    `${result.stage}\n${result.frame}\n${documents.renderCreateDialog(view)}\n${documents.renderGoalTrashDialog()}\n<script id="molis-work-data" type="application/json">${documents.dataJson(view)}</script>`,
+    view.route_prefix,
+  );
+
+  return async (input, signal) => {
+    scope.assertCurrent(signal);
+    const answer = await host.view.readData({ input, signal });
+    scope.assertCurrent(signal);
+    const next = composeGoalsPage(host, answer);
+    if (next.selection !== input.view) throw new Error(uiText.text("goals.page-refresh.state-incomplete"));
+    const html = input.route_kind === "document"
+      ? next.documents.renderGoalDocumentFragment(next.view, input.goal_id, input.view)
+      : input.route_kind === "momentum"
+        ? next.documents.renderMolisWorkMomentumFragment(next.view, input.goal_id ?? "", input.view)
+        : next.stage.renderMolisWorkRefreshFragment(next.view, input.goal_id, input.view === "archive", input.view === "trash", input.projection === "collection");
+    if (!html) throw new Error(uiText.text("goals.page-refresh.state-incomplete"));
+    return html;
+  };
+}
+
+export const FOCUS_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
+export const isAbortError = (error: unknown): boolean => error instanceof DOMException && error.name === "AbortError";
+
+export function requireFormFacts(form: HTMLFormElement, errorBox: HTMLElement | null): boolean {
+  const controls = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("[required]")];
+  const invalid = controls.find((control) => {
+    if (control instanceof HTMLInputElement && (control.type === "checkbox" || control.type === "radio")) return !control.checked;
+    return !String(control.value || "").trim();
+  });
+  if (!invalid) return false;
+  let disclosure = invalid.closest("details");
+  while (disclosure) {
+    disclosure.open = true;
+    disclosure = disclosure.parentElement?.closest("details") ?? null;
+  }
+  form.querySelectorAll('[aria-invalid="true"]').forEach((control) => control.removeAttribute("aria-invalid"));
+  invalid.setAttribute("aria-invalid", "true");
+  const label = invalid.closest("label")?.querySelector(":scope > span")?.textContent?.trim()
+    || globalThis.t.text("goals.factory.required-information");
+  if (errorBox) {
+    errorBox.textContent = globalThis.t.text("goals.factory.complete-field-first-label", { label });
+    errorBox.hidden = false;
+  }
+  requestAnimationFrame(() => invalid.focus());
+  return true;
+}
+
+export function restoreDisclosures(root: Element | null, keys: unknown): void {
+  const open = new Set(Array.isArray(keys) ? keys.map(String) : []);
+  root?.querySelectorAll<HTMLDetailsElement>("[data-persist-open]").forEach((item) => {
+    item.open = open.has(item.dataset.persistOpen ?? "");
+  });
+}
+
+export function revealDetails(target: Element): void {
+  let disclosure = target.matches("details") ? target : target.closest("details");
+  while (disclosure instanceof HTMLDetailsElement) {
+    disclosure.open = true;
+    disclosure = disclosure.parentElement?.closest("details") ?? null;
+  }
+}
+
+export function toFrameAsset(asset: UiSerializedFrameAsset): FrameAsset {
+  return {
+    kind: asset.kind,
+    id: asset.id,
+    title: asset.title,
+    caption: asset.caption,
+    readingSurface: asset.readingSurface,
+    readingObject: asset.readingObject,
+    reading: asset.reading,
+    source: asset.sourceId ? asset : undefined,
+  };
+}
+
+export function activateFocusSection(trigger: Element | null | undefined): boolean {
+  const card = trigger?.closest<HTMLElement>("[data-focus-section-card]");
+  const deck = card?.closest<HTMLElement>("[data-focus-section-deck]");
+  if (!card || !deck) return false;
+  const sectionKey = card.dataset.focusSectionCard;
+  deck.dataset.activeSection = sectionKey;
+  deck.querySelectorAll("[data-focus-section-card-row] > [data-focus-section-card]").forEach((candidate) => {
+    const active = candidate === card;
+    candidate.classList.toggle("is-active", active);
+    candidate.querySelector(":scope > [data-focus-section-trigger]")?.setAttribute("aria-expanded", String(active));
+  });
+  deck.querySelectorAll<HTMLElement>(":scope > [data-focus-section-stage] > [data-focus-section-body]").forEach((body) => {
+    const active = body.dataset.focusSectionBody === sectionKey;
+    body.classList.toggle("is-active", active);
+    body.setAttribute("aria-hidden", String(!active));
+    body.toggleAttribute("inert", !active);
+  });
+  return true;
+}
+
+export function revealFocusTarget(target: Element | null | undefined): boolean {
+  const card = target?.closest<HTMLElement>("[data-focus-section-card]");
+  const body = target?.closest<HTMLElement>("[data-focus-section-body]");
+  const deck = card?.closest("[data-focus-section-deck]") || body?.closest("[data-focus-section-deck]");
+  const sectionKey = card?.dataset.focusSectionCard || body?.dataset.focusSectionBody;
+  const trigger = sectionKey ? deck?.querySelector('[data-focus-section-trigger="' + CSS.escape(sectionKey) + '"]') : null;
+  return trigger ? activateFocusSection(trigger) : false;
+}
+
+export function revealDeepLinkFromId(targetId: string): HTMLElement | null {
+  const target = targetId ? document.getElementById(targetId) : null;
+  if (!target) return null;
+  revealFocusTarget(target);
+  revealDetails(target);
+  requestAnimationFrame(() => target.scrollIntoView({ behavior: "auto", block: "start" }));
+  return target;
+}
+
+export function createFrameAssetService(frameAssets: () => UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLImageElement | HTMLIFrameElement>["frameAssets"]): FrameAssetService {
+  return {
+    async list(readSignal) {
+      const assets = frameAssets();
+      return assets ? (await assets.list(readSignal)).map(toFrameAsset) : [];
+    },
+    async resolve(asset, readSignal) {
+      const assets = frameAssets();
+      if (!assets) return undefined;
+      const serialized = asset.source && typeof asset.source === "object" && "sourceId" in asset.source && "reference" in asset.source
+        ? asset.source as UiSerializedFrameAsset
+        : null;
+      if (!serialized) return asset;
+      const resolved = await assets.resolve(serialized, readSignal);
+      return resolved ? toFrameAsset(resolved) : undefined;
+    },
+    async drag(value, readSignal) {
+      const assets = frameAssets();
+      if (!assets) return undefined;
+      const resolved = await assets.drag(value, readSignal);
+      return resolved ? toFrameAsset(resolved) : undefined;
+    },
+  };
+}
+
+export function showStoredReceipts(goalMoveReceiptKey: string, showToast: ShowToast, showDecisionReceipt: (message: string, context: never) => void): void {
+  const goalMoveReceipt = readStoredJson<{ message?: string } | null>(goalMoveReceiptKey, null, "session");
+  writeStoredText(goalMoveReceiptKey, null, "session");
+  if (goalMoveReceipt?.message) showToast(goalMoveReceipt.message);
+  const storedDecisionReceipt = readStoredJson<{ message?: string; context?: unknown } | null>("molis-work-decision-receipt", null, "session");
+  writeStoredText("molis-work-decision-receipt", null, "session");
+  if (storedDecisionReceipt?.message) showDecisionReceipt(storedDecisionReceipt.message, storedDecisionReceipt.context as never);
+}
+
+export function markSearchHit(root: HTMLElement, needle: string, signal: AbortSignal): boolean {
+  if (!markRecordText(root, needle, { signal })) return false;
+  const lower = needle.trim().toLowerCase();
+  document.documentElement.dataset.searchHit = lower;
+  const clear = () => { if (document.documentElement.dataset.searchHit === lower) delete document.documentElement.dataset.searchHit; };
+  signal.addEventListener("abort", clear, { once: true });
+  setTimeout(clear, 6000);
+  return true;
+}
+
+export function handleCopyTrigger(copyTrigger: HTMLElement, host: Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLImageElement | HTMLIFrameElement>, "copyText">, showToast: ShowToast): void {
+  const value = copyTrigger.dataset.copyValue || "";
+  if (!value) return;
+  const copyFn = (window as Window & {
+    molisCopy?: (button: HTMLElement, text: string, labels?: { done?: string; failed?: string }) => Promise<boolean>;
+  }).molisCopy;
+  if (copyFn) {
+    void copyFn(copyTrigger, value, {
+      done: globalThis.t.text("goals.factory.copied"),
+      failed: globalThis.t.text("goals.factory.could-not-copy"),
+    }).then((ok) => {
+      if (!ok) showToast(globalThis.t.text("goals.factory.clipboard-unavailable-copy-manually"), true);
+    });
+  } else {
+    void host.copyText(value).catch(() => showToast(globalThis.t.text("goals.factory.clipboard-unavailable-copy-manually"), true));
+  }
+}

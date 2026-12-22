@@ -2,7 +2,7 @@ import { t as uiText, escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/u
 import { shelfBoardSpecimens } from "@molis-ai/molis-work-module-shelf/board-specimens";
 import { codingBoardSpecimens } from "@molis-ai/molis-work-plugin-coding/board-specimens";
 import { diffBoardSpecimens } from "@molis-ai/molis-work-plugin-diff/board-specimens";
-import type { DEV_BOARD_PLUGINS } from "../plugin-specimens.js";
+import type { DEV_BOARD_PLUGINS } from "../catalog-examples.js";
 
 type Fixture = keyof typeof DEV_BOARD_PLUGINS;
 const examples = { shelf: shelfBoardSpecimens, coding: codingBoardSpecimens, diff: diffBoardSpecimens } satisfies Record<Fixture, unknown>;

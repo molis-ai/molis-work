@@ -10,7 +10,7 @@ import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/projec
 import { objectSchema, parsePluginManifest, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import { inspectApiConnection, sourceAccountRequests } from "../apps/local-host/dist/connectors/access.js";
 import { resolveActionAccount } from "../apps/local-host/dist/connectors/action-account.js";
-import { materialOwner } from "../apps/local-host/dist/connectors/action-files.js";
+import { materialOwner } from "../apps/local-host/dist/connectors/action-account.js";
 import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
 import { attachConversationFile, readConversationAttachment } from "../apps/local-host/dist/material-attachments.js";
 import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";

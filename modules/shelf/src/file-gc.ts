@@ -1,15 +1,14 @@
 import path from "node:path";
 import type { PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SyncDocumentStorage } from "@molis-ai/molis-work-plugin-sdk";
-import type { CatalogFile } from "./catalog-shape.js";
+import { isStaleJob, type CatalogFile } from "./catalog-shape.js";
 import { removeShelfTree, safeShelfChild } from "./copy-tree.js";
 import { shelfErrors } from "./errors.js";
-import { isStaleJob } from "./job-registry.js";
-import { readShelfPortableFiles } from "./sync-files.js";
+import { readShelfPortableFiles } from "./sync-data.js";
 
-export const SHELF_GC_MAX_REMOVALS = 20;
-export const SHELF_GC_MAX_VISITED = 5000;
-export const SHELF_GC_MAX_DEPTH = 100;
+const SHELF_GC_MAX_REMOVALS = 20;
+const SHELF_GC_MAX_VISITED = 5000;
+const SHELF_GC_MAX_DEPTH = 100;
 
 const ITEM_DIR_RE = /^item_[a-z0-9]+_[a-f0-9]{8}$/;
 const JOB_DIR_RE = /^job_[a-z0-9]+_[a-f0-9]{8}$/;
@@ -23,12 +22,8 @@ export interface ShelfGarbageCollectionResult {
 }
 
 type ShelfGcDirectory = "files" | "jobs";
-
-interface ShelfGcFrame {
-  directory: ShelfGcDirectory;
-  relative: string;
-  after: string | null;
-}
+interface ShelfGcFrame { directory: ShelfGcDirectory; relative: string; after: string | null }
+type ListingCursor<E extends { name: string }> = { entries: readonly E[]; index: number };
 
 interface CatalogGcIndex {
   readonly itemsById: Map<string, CatalogFile["items"][number]>;
@@ -54,14 +49,12 @@ function indexCatalogForGc(catalog: CatalogFile): CatalogGcIndex {
  */
 function isOrphanShelfJob(index: CatalogGcIndex, jobId: string, root?: string): boolean {
   const job = index.jobsById.get(jobId);
-  if (!job) return true;
-  if (job.status === "cancelled") return true;
+  if (!job || job.status === "cancelled") return true;
   if (job.status === "running") return Boolean(root && isStaleJob(job, root));
   const sourceIds = job.item_ids.length ? job.item_ids : job.item_id ? [job.item_id] : [];
-  if (sourceIds.some((id) => !index.itemsById.has(id))) return true;
-  if (job.result_item_id && !index.itemsById.has(job.result_item_id)) return true;
-  if (job.status === "failed" && !index.jobIdsReferencedByItems.has(job.job_id)) return true;
-  return false;
+  return sourceIds.some((id) => !index.itemsById.has(id))
+    || Boolean(job.result_item_id && !index.itemsById.has(job.result_item_id))
+    || (job.status === "failed" && !index.jobIdsReferencedByItems.has(job.job_id));
 }
 
 function isUnsafeOwnerFileError(error: unknown): boolean {
@@ -70,6 +63,22 @@ function isUnsafeOwnerFileError(error: unknown): boolean {
 
 function initialFrames(directories: readonly ShelfGcDirectory[]): ShelfGcFrame[] {
   return [...directories].reverse().map((directory) => ({ directory, relative: "", after: null }));
+}
+
+function openListing<E extends { name: string }>(
+  opened: Map<string, ListingCursor<E>>,
+  frame: ShelfGcFrame,
+  list: () => readonly E[] | null,
+): ListingCursor<E> | null {
+  const key = `${frame.directory}\0${frame.relative}`;
+  const cached = opened.get(key);
+  if (cached) return cached;
+  const entries = list();
+  if (!entries) return null;
+  const start = entries.findIndex((entry) => frame.after === null || entry.name > frame.after);
+  const listing = { entries, index: start < 0 ? entries.length : start };
+  opened.set(key, listing);
+  return listing;
 }
 
 /** Checked CAS must verify reused old staging files after taking the same mutex as collection. */
@@ -95,90 +104,45 @@ export function createLocalShelfCollector(
   const directories: readonly ShelfGcDirectory[] = options.directories ?? ["files", "jobs"];
   let frames: ShelfGcFrame[] = [];
 
-  const safeStat = (writer: PluginOwnerFilesWriter, relative: string) => {
-    try {
-      return writer.stat(relative);
-    } catch (error) {
-      if (isUnsafeOwnerFileError(error)) return null;
-      throw error;
-    }
-  };
-
-  const safeList = (writer: PluginOwnerFilesWriter, relative: string) => {
-    try {
-      return writer.list(relative);
-    } catch (error) {
-      if (isUnsafeOwnerFileError(error)) return null;
-      throw error;
-    }
-  };
-
-  const tryRemoveTree = (writer: PluginOwnerFilesWriter, target: string): boolean => {
-    try {
-      return removeShelfTree(writer, target);
-    } catch (error) {
-      if (isUnsafeOwnerFileError(error)) return false;
+  const allowUnsafe = <T>(run: () => T, fallback: T): T => {
+    try { return run(); }
+    catch (error) {
+      if (isUnsafeOwnerFileError(error)) return fallback;
       throw error;
     }
   };
 
   return (writer: PluginOwnerFilesWriter, read: (writer: PluginOwnerFilesWriter) => CatalogFile): ShelfGarbageCollectionResult => {
     if (!directories.length) return { removed: 0, visited: 0, done: true };
-    const catalog = read(writer);
-    const index = indexCatalogForGc(catalog);
+    const index = indexCatalogForGc(read(writer));
     if (!frames.length) frames = initialFrames(directories);
 
-    let removed = 0;
-    let visited = 0;
-    const opened = new Map<string, { entries: readonly { name: string; kind: "file" | "directory" }[]; index: number }>();
+    let removed = 0, visited = 0;
+    const opened = new Map<string, ListingCursor<{ name: string; kind: "file" | "directory" }>>();
 
     while (frames.length && removed < SHELF_GC_MAX_REMOVALS && visited < SHELF_GC_MAX_VISITED) {
       const frame = frames[frames.length - 1]!;
       const current = frame.relative ? `${frame.directory}/${frame.relative}` : frame.directory;
-      const stat = safeStat(writer, current);
-      if (!stat || stat.kind !== "directory") {
-        frames.pop();
-        continue;
-      }
+      const stat = allowUnsafe(() => writer.stat(current), null);
+      if (!stat || stat.kind !== "directory") { frames.pop(); continue; }
+      const listing = openListing(opened, frame, () => allowUnsafe(() => writer.list(current), null));
+      if (!listing || listing.index >= listing.entries.length) { frames.pop(); continue; }
 
-      const key = `${frame.directory}\0${frame.relative}`;
-      let listing = opened.get(key);
-      if (!listing) {
-        const entries = safeList(writer, current);
-        if (!entries) {
-          frames.pop();
-          continue;
-        }
-        const start = entries.findIndex((entry) => frame.after === null || entry.name > frame.after);
-        listing = { entries, index: start < 0 ? entries.length : start };
-        opened.set(key, listing);
-      }
-
-      if (listing.index >= listing.entries.length) {
-        frames.pop();
-        continue;
-      }
-
-      while (listing.index < listing.entries.length) {
-        if (removed >= SHELF_GC_MAX_REMOVALS || visited >= SHELF_GC_MAX_VISITED) break;
+      while (listing.index < listing.entries.length && removed < SHELF_GC_MAX_REMOVALS && visited < SHELF_GC_MAX_VISITED) {
         const entry = listing.entries[listing.index++]!;
         frame.after = entry.name;
         visited += 1;
 
         if (frame.directory === "jobs") {
-          if (entry.kind !== "directory") continue;
-          if (!JOB_DIR_RE.test(entry.name) && !index.jobsById.has(entry.name)) continue;
-          if (!isOrphanShelfJob(index, entry.name, root)) continue;
-          if (tryRemoveTree(writer, safeShelfChild("jobs", entry.name))) removed += 1;
+          if (entry.kind !== "directory" || (!JOB_DIR_RE.test(entry.name) && !index.jobsById.has(entry.name)) || !isOrphanShelfJob(index, entry.name, root)) continue;
+          if (allowUnsafe(() => removeShelfTree(writer, safeShelfChild("jobs", entry.name)), false)) removed += 1;
           continue;
         }
-
         // `files/` top level: only Shelf-owned `item_*` entries are inspected or reclaimed.
         if (!frame.relative) {
           if (!ITEM_DIR_RE.test(entry.name)) continue;
-          const item = index.itemsById.get(entry.name);
-          if (!item) {
-            if (tryRemoveTree(writer, safeShelfChild("files", entry.name))) removed += 1;
+          if (!index.itemsById.has(entry.name)) {
+            if (allowUnsafe(() => removeShelfTree(writer, safeShelfChild("files", entry.name)), false)) removed += 1;
             continue;
           }
           if (entry.kind === "directory" && frames.length < SHELF_GC_MAX_DEPTH) {
@@ -187,14 +151,9 @@ export function createLocalShelfCollector(
           }
           continue;
         }
-
         // Inside a retained `files/<item_id>/...` directory: keep the active path and displaced edits (and its ancestors/folder children).
-        const itemId = frame.relative.split("/")[0]!;
-        const item = index.itemsById.get(itemId);
-        if (!item) {
-          frames.pop();
-          break;
-        }
+        const item = index.itemsById.get(frame.relative.split("/")[0]!);
+        if (!item) { frames.pop(); break; }
         const keepPaths = [item.relative_path, ...(item.retained_paths ?? [])].filter(Boolean);
         const candidate = `${current}/${entry.name}`;
         if (keepPaths.length) {
@@ -207,7 +166,7 @@ export function createLocalShelfCollector(
             continue;
           }
         }
-        if (tryRemoveTree(writer, candidate)) removed += 1;
+        if (allowUnsafe(() => removeShelfTree(writer, candidate), false)) removed += 1;
       }
     }
 
@@ -225,6 +184,18 @@ export function createShelfFileCollector(
 ): () => number {
   // Ephemeral traversal position only. Restart safely scans again; no open directory handles or business changes.
   let frames: ShelfGcFrame[] = [];
+  const tryRemoveOldFile = (filename: string): boolean => {
+    try {
+      const stat = files.stat(filename);
+      if (!stat || stat.kind !== "file" || stat.modifiedAt > Date.now() - SYNC_STAGING_GRACE_MS) return false;
+      authorize();
+      files.removeFile(filename);
+      return true;
+    } catch {
+      /* Failed candidates stay intact and are considered again after traversal wraps. */
+      return false;
+    }
+  };
   return () => {
     if (!storage.withReadLock || !storage.compareAndSetChecked) return 0;
     try {
@@ -233,8 +204,7 @@ export function createShelfFileCollector(
         const catalog = read();
         const index = indexCatalogForGc(catalog);
         const keep = catalog.items.flatMap(item => [item.relative_path, ...(item.retained_paths ?? [])]).filter(Boolean).map(name => path.normalize(name));
-        let removed = 0;
-        let visited = 0;
+        let removed = 0, visited = 0;
 
         const safeDirectory = (directory: ShelfGcDirectory, relative: string) => {
           let current: string = directory;
@@ -247,31 +217,18 @@ export function createShelfFileCollector(
         };
 
         if (!frames.length) frames = initialFrames(["files", "jobs"]);
-        const opened = new Map<string, { entries: readonly { name: string; kind: string }[]; index: number }>();
+        const opened = new Map<string, ListingCursor<{ name: string; kind: string }>>();
 
         while (frames.length && removed < SHELF_GC_MAX_REMOVALS && visited < SHELF_GC_MAX_VISITED) {
           authorize();
           const frame = frames[frames.length - 1]!;
-          if (!safeDirectory(frame.directory, frame.relative)) {
-            frames.pop();
-            continue;
-          }
+          if (!safeDirectory(frame.directory, frame.relative)) { frames.pop(); continue; }
           const current = path.join(frame.directory, frame.relative);
-          const key = `${frame.directory}\0${frame.relative}`;
-          let listing = opened.get(key);
-          if (!listing) {
-            const entries = files.list(current);
-            listing = { entries, index: entries.findIndex((entry) => frame.after === null || entry.name > frame.after) };
-            if (listing.index < 0) listing.index = entries.length;
-            opened.set(key, listing);
-          }
+          const listing = openListing(opened, frame, () => files.list(current));
           // The cursor advances for retained, unknown and linked entries too, so none can starve later candidates.
-          if (listing.index >= listing.entries.length) {
-            frames.pop();
-            continue;
-          }
-          while (listing.index < listing.entries.length) {
-            if (removed >= SHELF_GC_MAX_REMOVALS || visited >= SHELF_GC_MAX_VISITED) break;
+          if (!listing || listing.index >= listing.entries.length) { frames.pop(); continue; }
+
+          while (listing.index < listing.entries.length && removed < SHELF_GC_MAX_REMOVALS && visited < SHELF_GC_MAX_VISITED) {
             const entry = listing.entries[listing.index++]!;
             authorize();
             frame.after = entry.name;
@@ -282,45 +239,22 @@ export function createShelfFileCollector(
             if (frame.directory === "files") {
               if (keep.some((retained) => retained === filename || filename.startsWith(retained + path.sep))) continue;
               if (entry.kind === "directory") {
-                if (frames.length < SHELF_GC_MAX_DEPTH) {
-                  frames.push({ directory: "files", relative: path.relative("files", filename), after: null });
-                }
+                if (frames.length < SHELF_GC_MAX_DEPTH) frames.push({ directory: "files", relative: path.relative("files", filename), after: null });
                 break;
               }
               const relative = path.relative("files", filename).split(path.sep);
               if (!ITEM_DIR_RE.test(relative[0] ?? "") || (relative[1] === "versions" && !VERSION_DIGEST_RE.test(relative[2] ?? ""))) continue;
-              try {
-                const stat = files.stat(filename);
-                if (!stat || stat.kind !== "file" || stat.modifiedAt > Date.now() - SYNC_STAGING_GRACE_MS) continue;
-                authorize();
-                files.removeFile(filename);
-                removed += 1;
-              } catch {
-                /* Failed candidates stay intact and are considered again after traversal wraps. */
-              }
+              if (tryRemoveOldFile(filename)) removed += 1;
               continue;
             }
-
             // `jobs/`: only traverse Shelf-owned orphaned job directories; keep active/referenced jobs and unknown paths intact.
-            const relative = path.relative("jobs", filename).split(path.sep);
-            const jobId = relative[0] ?? "";
-            if (!JOB_DIR_RE.test(jobId) && !index.jobsById.has(jobId)) continue;
-            if (!isOrphanShelfJob(index, jobId, root)) continue;
+            const jobId = path.relative("jobs", filename).split(path.sep)[0] ?? "";
+            if ((!JOB_DIR_RE.test(jobId) && !index.jobsById.has(jobId)) || !isOrphanShelfJob(index, jobId, root)) continue;
             if (entry.kind === "directory") {
-              if (frames.length < SHELF_GC_MAX_DEPTH) {
-                frames.push({ directory: "jobs", relative: path.relative("jobs", filename), after: null });
-              }
+              if (frames.length < SHELF_GC_MAX_DEPTH) frames.push({ directory: "jobs", relative: path.relative("jobs", filename), after: null });
               break;
             }
-            try {
-              const stat = files.stat(filename);
-              if (!stat || stat.kind !== "file" || stat.modifiedAt > Date.now() - SYNC_STAGING_GRACE_MS) continue;
-              authorize();
-              files.removeFile(filename);
-              removed += 1;
-            } catch {
-              /* Failed candidates stay intact and are considered again after traversal wraps. */
-            }
+            if (tryRemoveOldFile(filename)) removed += 1;
           }
         }
         authorize();

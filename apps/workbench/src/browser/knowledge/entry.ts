@@ -1,6 +1,5 @@
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { bindKnowledgeImport } from "./import.js";
-import { bindKnowledgePicker, takePicked } from "./picker.js";
+import { bindKnowledgeImport, bindKnowledgePicker, takePicked } from "./picker.js";
 import { requestTransfer } from "../shell/spatial-transfer.js";
 import { bindKnowledgeSettings } from "./settings-page.js";
 

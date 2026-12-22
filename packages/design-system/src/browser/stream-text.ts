@@ -1,5 +1,5 @@
 import type { StreamTextOptions, StreamTextResult } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { freshStart } from "../stream-text.js";
+import { freshStart } from "../micro-rules.js";
 
 /**
  * Put a streamed reply's latest HTML into its container (specs/visual-ui-experience §stream-rendering, VUX-14/15):

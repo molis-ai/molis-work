@@ -9,15 +9,15 @@ import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, type Evaluat
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
 import { ModelProviderStore, createModelProviderTables, type ModelProviderStore as Models } from "../model-provider-store.js";
+import { molisWorkHostProjectReference } from "../host-project-reference.js";
 import { MolisWorkLocalHost } from "../project-host.js";
 import type { MolisWorkLocalHostOptions } from "../project-host-options.js";
-import { molisWorkHostProjectReference } from "../host-project-reference.js";
-import { projectActionAvailability } from "../project-action-availability.js";
+import { projectActionAvailability } from "../project-plugin-state.js";
 import { MolisWorkProjectCatalog } from "../project-catalog.js";
 import { ensureSystemAgentService } from "../system-agent-service.js";
 import { installHostUiText } from "../ui-text-provider.js";
 import type { LocalWebCatalogRunner } from "../web-project-settings.js";
-import { evaluationHostErrors, recordedCapabilityErrors } from "./errors.js";
+import { evaluationHostErrors, recordedCapabilityErrors } from "./host.js";
 
 /** The person's model as their Host resolved it for one question: the provider's own settings, the one model to use and its key. Never written down. */
 export type RoomModel = NonNullable<ReturnType<Models["resolveConfiguration"]>>;

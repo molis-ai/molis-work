@@ -1,4 +1,17 @@
-import type { ActionSubject } from "../platform/action-subjects.js";
+import { defineErrorCodes } from "../platform/action-errors-and-client.js";
+import type { ActionSubject } from "../platform/action-presentation.js";
+
+// ── attention-errors.ts ──
+
+/** The Attention module's current refusals; Feed maps its own product edge separately. */
+export const attentionErrors = /* @__PURE__ */ defineErrorCodes("attention", {
+  entry_not_found: "not_found",
+  revision_conflict: "conflict",
+  invalid_reference: "invalid",
+  invalid_transition: "invalid",
+});
+
+// ── attention-resumption.ts ──
 
 /**
  * The shape of a subject type and of a reason. Both are the owner plugin's own words, declared in its Manifest (`attention.subjects`,
@@ -127,6 +140,3 @@ export interface AttentionApi {
   readonly commands: AttentionCommands;
   readonly events: AttentionEvents;
 }
-
-export { attentionErrors } from "./attention-errors.js";
-import { attentionErrors } from "./attention-errors.js";

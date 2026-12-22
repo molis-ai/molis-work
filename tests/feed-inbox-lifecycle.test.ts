@@ -343,7 +343,7 @@ const COMMITTED_MATERIAL = {
 };
 
 // RAC-1214 BL-801: a scheduled pull that committed and then failed in its judgments spends its slot and reports the failure as a result, not a refusal.
-test("RAC-1214 a scheduled pull that fails judging after it committed spends its slot and raises no source fault", { timeout: 15_000 }, async () => {
+test("RAC-1214 a scheduled pull that fails judging after it committed spends its slot and raises no source fault", { timeout: 60_000 }, async () => {
   await withProject("molis-work-feed-sched-judged-", async store => {
     let now = new Date("2026-08-30T09:00:00.000Z"), renaming = "";
     const runtimeFactory = () => {

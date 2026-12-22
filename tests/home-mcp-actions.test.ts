@@ -14,8 +14,8 @@ import { feedSubjectAction, feedRuleActions, type FeedOutRuleRecord, type FeedRu
 import { inboxActions, inboxNextScene, type InboxJudgmentState, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
 import { inboxSubjectAction } from "../plugins/native/inbox/dist/content-actions.js";
 import { homeActions } from "../apps/local-host/dist/home-actions.js";
-import type { HomeEventsResult } from "../apps/local-host/dist/home-event-actions.js";
-import type { HomeActionOffers } from "../apps/local-host/dist/home-offer-actions.js";
+import type { HomeEventsResult } from "../apps/local-host/dist/home-actions.js";
+import type { HomeActionOffers } from "../apps/local-host/dist/home-actions.js";
 import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";

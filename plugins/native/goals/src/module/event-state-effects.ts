@@ -24,13 +24,13 @@ import {
   isEmptyChange,
   normalizeAgreementChange,
   toWireChange,
-} from "./event-agreement-change.js";
+} from "./event-facts-validation.js";
 import { requiredText } from "./event-facts-validation.js";
-import type { GoalEventStateRepository } from "./event-state-repository.js";
-import { agreementView } from "./event-state-owner-records.js";
-import { emptyScope, scopeIsSubset } from "./event-state-scope.js";
-import { listDecisionsByRound } from "./event-state-decision-records.js";
-import type { GoalEventStateCore, GoalEventStateHost } from "./event-state-host.js";
+import type { GoalEventStateRepository } from "./event-state-records.js";
+import { agreementView } from "./event-state-records.js";
+import { emptyScope, scopeIsSubset } from "./event-state-authorization.js";
+import { listDecisionsByRound } from "./event-state-records.js";
+import type { GoalEventStateCore, GoalEventStateHost } from "./event-state-authorization.js";
 import type { GoalsCommandContext } from "./command-support.js";
 import {
   agreementChangeCommitmentCurrent,
@@ -41,8 +41,8 @@ import {
   snapshotAgreementChangeCommitment,
   snapshotCommitment,
 } from "./event-state-authorization.js";
-import { completionUnmetReasons, reopenCompletion, syncClosedState } from "./event-state-completion.js";
-import type { GoalRequirementTerm } from "./event-facts-requirements.js";
+import { completionUnmetReasons, reopenCompletion, syncClosedState } from "./event-state-authorization.js";
+import type { GoalRequirementTerm } from "./event-facts-validation.js";
 
 export class GoalEventStateEffects {
   constructor(

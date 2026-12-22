@@ -1,14 +1,19 @@
-import { isRecord, type SettingsWriteReceipt } from "@molis-ai/molis-work-plugin-sdk";
+import path from "node:path";
+import { isRecord, type SettingsWriteReceipt, type SyncDocumentStorage } from "@molis-ai/molis-work-plugin-sdk";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { readTextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
-import { shelfPreferenceKey, type ShelfPreferenceKey } from "./preference-keys.js";
-import type { ShelfClipboardRecord, ShelfDeviceSettings, ShelfItemRecord, ShelfJobRecord } from './contract.js';
-import { defaultShelfDeviceSettings, normalizeShelfSettings } from './settings.js';
-import { shelfErrors } from './errors.js';
+import { shelfPreferenceKey, type ShelfAiStatus, type ShelfClipboardRecord, type ShelfDeviceSettings, type ShelfItemRecord, type ShelfJobRecord, type ShelfPreferenceKey } from "./contract.js";
+import { defaultShelfDeviceSettings, normalizeShelfSettings } from "./settings.js";
+import { shelfErrors } from "./errors.js";
 
 export const CATALOG_VERSION = 1;
 
-export interface StoredItem extends Omit<ShelfItemRecord, 'hidden' | 'size_bytes' | 'preview_text' | 'relative_path' | 'failure_reason'> {
+export const noAi: Extract<ShelfAiStatus, { available: false }> = {
+  available: false, selected: null, choices: [],
+  code: "actions.model_required", reason: "No usable text model for Shelf", text_key: "common.error.model-required",
+};
+
+export interface StoredItem extends Omit<ShelfItemRecord, "hidden" | "size_bytes" | "preview_text" | "relative_path" | "failure_reason"> {
   failure_reason: ShelfJobRecord["error"];
   hidden: boolean;
   size_bytes: number;
@@ -19,6 +24,7 @@ export interface StoredItem extends Omit<ShelfItemRecord, 'hidden' | 'size_bytes
   retained_paths?: string[];
   origin_realpath: string | null;
 }
+
 export interface CatalogFile {
   version: typeof CATALOG_VERSION;
   seeded_sample: boolean;
@@ -29,9 +35,11 @@ export interface CatalogFile {
   settings: ShelfDeviceSettings;
   preferences: { layers: Partial<Record<ShelfPreferenceKey, { explicit: boolean; revision: number }>>; receipts: Record<string, SettingsWriteReceipt> };
 }
+
 export function emptyShelfCatalog(): CatalogFile {
   return { version: CATALOG_VERSION, seeded_sample: false, items: [], jobs: [], clipboard: [], current_clip_id: null, settings: defaultShelfDeviceSettings(), preferences: { layers: {}, receipts: {} } };
 }
+
 function validReceipt(receipt: unknown): receipt is SettingsWriteReceipt {
   if (!isRecord(receipt) || !isRecord(receipt.request) || !isRecord(receipt.result)) return false;
   const { key, layer, request_id, expected_revision, change } = receipt.request;
@@ -44,6 +52,7 @@ function validReceipt(receipt: unknown): receipt is SettingsWriteReceipt {
   return isRecord(saved) && saved.key === key && saved.state === "ok" && typeof saved.revision === "string"
     && (saved.source === "personal" || saved.source === "provider_default") && Object.hasOwn(saved, "value");
 }
+
 function sanitizePreferences(value: unknown): CatalogFile["preferences"] {
   const layers: CatalogFile["preferences"]["layers"] = {};
   const receipts: CatalogFile["preferences"]["receipts"] = {};
@@ -63,12 +72,14 @@ function sanitizePreferences(value: unknown): CatalogFile["preferences"] {
   }
   return { layers, receipts };
 }
+
 function validFailure(value: unknown): boolean {
   return value === null || (isRecord(value) && typeof value.code === "string"
     && (value.text_key === undefined || typeof value.text_key === "string")
     && (value.text_args === undefined || (isRecord(value.text_args)
       && Object.keys(readTextArgs(value.text_args) ?? {}).length === Object.keys(value.text_args).length)));
 }
+
 function validItem(value: unknown): value is StoredItem {
   if (!isRecord(value) || typeof value.item_id !== "string" || !value.item_id) return false;
   const item = value as Partial<StoredItem>;
@@ -82,18 +93,21 @@ function validItem(value: unknown): value is StoredItem {
     && (item.artifact_source === undefined || isUuid(item.artifact_source?.reference?.version_uuid))
     && (item.reference_only === undefined || typeof item.reference_only === "boolean");
 }
+
 function validJob(value: unknown): value is ShelfJobRecord {
   if (!isRecord(value) || typeof value.job_id !== "string" || !value.job_id) return false;
   const job = value as Partial<ShelfJobRecord>;
   return validFailure(job.error) && Array.isArray(job.item_ids)
     && (job.option_id === null || typeof job.option_id === "string") && typeof job.runtime === "string";
 }
+
 function validClip(value: unknown): value is ShelfClipboardRecord {
   if (!isRecord(value)) return false;
   const clip = value as Partial<ShelfClipboardRecord>;
   return typeof clip.clip_id === "string" && (clip.kind === "url" || clip.kind === "text")
     && typeof clip.body === "string" && typeof clip.created_at === "string" && typeof clip.fingerprint === "string";
 }
+
 function isolateUnique<T>(raw: unknown, check: (entry: unknown) => entry is T, keyOf: (entry: T) => string): T[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
@@ -107,6 +121,7 @@ function isolateUnique<T>(raw: unknown, check: (entry: unknown) => entry is T, k
   }
   return kept;
 }
+
 /**
  * Reads a current-version catalog leniently (D-59 / 3C #53): unknown top-level keys are ignored, missing top-level
  * fields fall back to defaults, and single corrupted or duplicate item/job/clipboard/preference entries are isolated
@@ -128,4 +143,54 @@ export function readCurrentCatalog(value: unknown): CatalogFile {
     settings: normalizeShelfSettings(raw.settings),
     preferences: sanitizePreferences(raw.preferences),
   };
+}
+
+/** Keep device settings at their existing top-level location. Only the logical document is presented to the shared SDK. */
+export function shelfDocumentStorage(storage: SyncDocumentStorage, validate: (value: unknown) => CatalogFile, verify?: (next: CatalogFile, previous: CatalogFile | null) => void): SyncDocumentStorage {
+  let observed: { physical: string | null; logical: string | null; data: CatalogFile | null } | undefined;
+  return {
+    read() {
+      observed = undefined;
+      const physical = storage.read();
+      if (physical === null) { observed = { physical, logical: null, data: null }; return null; }
+      let raw: unknown;
+      try { raw = JSON.parse(physical); } catch { throw shelfErrors.invalid_file("Shelf catalog is not valid JSON", { key: "common.error.invalid" }); }
+      if (!raw || typeof raw !== "object" || Array.isArray(raw) || !("replication" in raw)
+        || !raw.replication || typeof raw.replication !== "object" || Array.isArray(raw.replication)
+        || Object.hasOwn(raw.replication, "data")) throw shelfErrors.invalid_file("Invalid replication format for the Shelf catalog", { key: "common.error.invalid" });
+      const { replication, ...data } = raw;
+      const validated = validate(data);
+      const logical = JSON.stringify({ ...replication, data: validated });
+      observed = { physical, logical, data: validated };
+      return logical;
+    },
+    compareAndSet(expected, next) {
+      const prior = observed;
+      observed = undefined;
+      if (!prior || prior.logical !== expected) throw shelfErrors.conflict("Shelf catalog read precondition changed", { key: "workbench.shelf.error.catalog-changed" });
+      const value: unknown = JSON.parse(next);
+      if (!value || typeof value !== "object" || Array.isArray(value) || !("data" in value)) throw shelfErrors.invalid_file("Invalid Shelf conditional document", { key: "common.error.invalid" });
+      const { data, ...replication } = value;
+      const nextData = validate(data), encoded = JSON.stringify({ ...nextData, replication });
+      return storage.compareAndSetChecked ? storage.compareAndSetChecked(prior.physical, encoded, () => verify?.(nextData, prior.data)) : storage.compareAndSet(prior.physical, encoded);
+    },
+  };
+}
+
+/** The runs this process has under way, so a job the process never finished stops blocking once it cannot still be alive. */
+export const activeJobs = new Map<string, AbortController>();
+export const jobKey = (root: string, jobId: string) => JSON.stringify([path.resolve(root), jobId]);
+
+export function isStaleJob(job: ShelfJobRecord, root: string): boolean {
+  return !activeJobs.has(jobKey(root, job.job_id));
+}
+
+/** R8 one-way deletion veto: an active job still needs its input and output files. */
+export function assertNotBusy(catalog: CatalogFile, itemId: string, root: string): void {
+  const busy = catalog.jobs.some((job) => (
+    job.status === "running"
+    && !isStaleJob(job, root)
+    && (job.item_ids.includes(itemId) || job.item_id === itemId || job.result_item_id === itemId)
+  ));
+  if (busy) throw shelfErrors.busy("Running job still uses this copy", { key: "workbench.shelf.error.copy-busy" });
 }

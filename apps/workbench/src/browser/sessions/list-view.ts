@@ -1,6 +1,7 @@
+import type { ExternalToolEntry } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { escapeHtml as esc, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
-import { formatActivityTime, type SessionToolMeta } from "./api.js";
+import { formatActivityTime } from "./changes.js";
 
 const uiText = globalThis.t;
 
@@ -12,7 +13,7 @@ const marks = new Map<string, string>([
   ["monogram-k", '<g fill="currentColor"><path d="M2 3h4v18H2zm5.4 8.8L14.6 3H20l-7.6 8.8L20 21h-5.4Z"/><circle cx="20.5" cy="5" r="2.1" fill="var(--accent)"/></g>'],
   ["magnifier", '<g stroke="currentColor" stroke-width="2.7" fill="none"><circle cx="11" cy="11" r="8.1"/><path d="m12.5 13 8.6 8"/></g>'],
 ]);
-export function sessionMark(tool: Pick<SessionToolMeta, "display_name" | "session_feature">): string {
+export function sessionMark(tool: { readonly display_name: string; readonly session_feature?: ExternalToolEntry["session_feature"] }): string {
   const glyph = tool.session_feature?.glyph;
   const mark = glyph && marks.get(glyph);
   return mark ? `<svg class="sessions-mark" aria-hidden="true" data-mark="${glyph}" viewBox="0 0 24 24">${mark}</svg>` : icon("book");

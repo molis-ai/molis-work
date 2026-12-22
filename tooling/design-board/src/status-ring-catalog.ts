@@ -1,6 +1,5 @@
-import { catalogTitleKey } from "./catalog-directory.js";
+import { catalogTitleKey, resolveCatalogSay, type CatalogSay } from "./catalog-parts.js";
 import { escapeHtml, renderStateRing, STATE_RING_FAMILIES, type StateRingFamily, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { resolveCatalogSay, type CatalogSay } from "./catalog-parts.js";
 
 const RING_FAMILY_KEY: Record<StateRingFamily, string> = {
   idle: "workbench.catalog-board.ds.ring-fam-idle",

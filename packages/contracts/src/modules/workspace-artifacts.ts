@@ -1,7 +1,9 @@
-import { defineErrorCodes } from "../platform/action-errors.js";
+import { defineErrorCodes } from "../platform/action-errors-and-client.js";
 import { isRecord } from "../platform/json.js";
-import { inputSchemaFor } from "../platform/action-input.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { ActionDefinition, ActionMetadata, ActionSchema } from "../platform/actions.js";
+
+// ── workspace-artifacts.ts ──
 
 /** Host reads are always scoped to a currently linked workspace, never an absolute path. */
 export interface WorkspaceFileQuery {
@@ -433,8 +435,6 @@ export interface CodingChangeSet {
   coverage: "text-reviews";
 }
 
-export type { DiffLine, DiffOp, TextDiff, TextDiffRow, SplitPair } from "./workspace-text-diff.js";
-
 export function parseCodingChangeSet(value: unknown): CodingChangeSet {
   if (!isRecord(value) || value.scope !== "run-frozen"
     || typeof value.run_id !== "string" || !value.run_id || typeof value.applied !== "boolean"
@@ -495,3 +495,42 @@ export const workspaceReadActions = {
         kind: { enum: ["directory", "text", "bytes"], title: "Read a directory, text or a whole file. Only host-run plugins may request bytes." } }, required: ["workspace_id", "path", "kind"] })),
   } as ActionDefinition<WorkspaceFileQuery, WorkspaceFileResult>,
 } as const;
+
+// ── workspace-text-diff.ts ──
+
+/**
+ * Types of the bounded line comparison: what it returns and the rows a view draws.
+ * The code that produces them (compareTexts, splitLines, textDiffRow, alignSplitRows and their budget) is in the plugin SDK.
+ */
+
+export interface DiffLine {
+  readonly text: string;
+  readonly ending: string;
+}
+
+export type DiffOp =
+  | { readonly kind: "equal"; readonly line: DiffLine; readonly before: number; readonly after: number }
+  | { readonly kind: "delete"; readonly line: DiffLine; readonly before: number }
+  | { readonly kind: "insert"; readonly line: DiffLine; readonly after: number };
+
+export interface TextDiff {
+  readonly identical: boolean;
+  readonly empty: boolean;
+  /** True when the budget was exceeded and the middle degraded to delete+insert. */
+  readonly coarse: boolean;
+  readonly ops: readonly DiffOp[];
+}
+
+/** One rendered row. Carries no project, Artifact or source fields. */
+export interface TextDiffRow {
+  readonly kind: DiffOp["kind"];
+  readonly before_number: number | undefined;
+  readonly after_number: number | undefined;
+  readonly text: string;
+  readonly ending: string;
+}
+
+export interface SplitPair {
+  readonly left: TextDiffRow | undefined;
+  readonly right: TextDiffRow | undefined;
+}

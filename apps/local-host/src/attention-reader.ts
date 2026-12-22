@@ -1,26 +1,78 @@
-import { pageSize } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { lstatSync } from "node:fs";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
+import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
-  PLUGIN_ATTENTION_WRITE_PERMISSION, attentionEntryKey,
+  ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, ATTENTION_SYNC_COLLECTION, PLUGIN_ATTENTION_WRITE_PERMISSION, attentionEntryKey,
   type AttentionPage, type PluginAttentionDeclaration, type PluginAttentionEntryRecord, type PluginAttentionEntryReference,
   type PluginAttentionSubjectReference, type PluginInstanceRecord,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { attentionErrors, type AttentionSurfaceEntry } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PluginSyncBusinessDatabase, PluginSyncCollectionDefinition, PluginSyncCollectionOwner } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
+import { pageSize, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { attentionErrors, isAttentionId, type AttentionOwnedEntry, type AttentionSurfaceEntry } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import {
   AttentionDispositions, effectiveAttention, ownedAttentionRows, type AttentionOwnerRows, type AttentionSqliteDatabase,
-} from "@molis-ai/molis-work-module-attention-resumption";
-import { pageCursor, checkAttentionEntry } from "@molis-ai/molis-work-plugin-sdk";
-import { openHomeSqliteFile } from "@molis-ai/molis-work-storage";
+} from "./attention-dispositions.js";
 import { readInstalledManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { hostLog } from "@molis-ai/molis-work-host-base";
+import { checkAttentionEntry, pageCursor, splitFields } from "@molis-ai/molis-work-plugin-sdk";
+import { onEventAppended, openHomeSqliteFile } from "@molis-ai/molis-work-storage";
+import { assertPortableConfig, readReplicaExtras, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import { homePermissionServiceNow, partitionPluginReachNow } from "./home-side.js";
-import { partitionPluginScope } from "./partition-plugin-scope.js";
-import { assertOwnPartitionFile } from "./partition-plugin-scope.js";
+import { assertOwnPartitionFile, partitionPluginScope } from "./partition-plugin-scope.js";
 import { pluginInstallRecords, withInstallArchive } from "./plugin-install-records.js";
-import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
+
+/**
+ * That something a page shows as waiting on the person may have changed (specs/work-line WLN-27; user decision 2026-11-15): the
+ * page's one subscription (`GET /api/events`) says so, and the page reads `GET /api/attention` once again. Nothing is
+ * polled. `null` is a change that belongs to no one project (the Assistant's store, which holds personal and project works): every page hears it.
+ */
+type Listener = () => void;
+const PROJECTS = new Map<string, Set<Listener>>(), HOME = new Set<Listener>();
+const pending = new Set<string | null>();
+const EACH = new Set<(projectId: string | null) => void>();
+let scheduled = false;
+
+const flush = () => {
+  scheduled = false;
+  const changed = [...pending]; pending.clear();
+  const told = new Set<Listener>();
+  const tell = (listeners: Iterable<Listener>) => { for (const listener of listeners) if (!told.has(listener)) { told.add(listener); try { listener(); } catch { /* one page's fault stays its own */ } } };
+  for (const projectId of changed) {
+    if (projectId === null) { for (const listeners of PROJECTS.values()) tell(listeners); }
+    else tell(PROJECTS.get(projectId) ?? []);
+    tell(HOME);
+    for (const listener of EACH) try { listener(projectId); } catch { /* the same */ }
+  }
+};
+
+/** Something under `projectId` (or under no one project, `null`) may have changed; said once per turn of the event loop, after the write's own commit. */
+export function attentionChanged(projectId: string | null): void {
+  pending.add(projectId);
+  if (!scheduled) { scheduled = true; setImmediate(flush); }
+}
+
+/**
+ * Hear the changes a page shows: a project page those of its project (and of no one project), the Home page (`projectId` null)
+ * those of every project, since it lists the background tasks of every open one. The returned function stops it.
+ */
+export function onAttentionChange(projectId: string | null, listener: Listener): () => void {
+  const listeners = projectId === null ? HOME : PROJECTS.get(projectId) ?? new Set<Listener>();
+  if (projectId !== null) PROJECTS.set(projectId, listeners);
+  listeners.add(listener);
+  return () => { listeners.delete(listener); if (projectId !== null && !listeners.size && PROJECTS.get(projectId) === listeners) PROJECTS.delete(projectId); };
+}
+
+/**
+ * Hear which project changed, once a turn for each (`null`: the Assistant's own store): for the Host's own looks that read only
+ * where something changed (the Assistant's reports on tasks no conversation started), not for pages.
+ */
+export function onAttentionChangeOf(listener: (projectId: string | null) => void): () => void {
+  EACH.add(listener);
+  return () => { EACH.delete(listener); };
+}
+
+onEventAppended(projectId => attentionChanged(projectId));
 
 /**
  * The partition's Attention, read from each owner (batch 113 item 20): every installation that declares `attention.subjects` and that the
@@ -74,13 +126,6 @@ export function attentionOwnersOf(connection: PluginRuntimeDatabase, home: strin
   return [...owners.values()].sort((left, right) => compareCodeUnits(left.owner_plugin_uuid, right.owner_plugin_uuid));
 }
 
-/**
- * Whether the person has refused the owner `attention:write` here, as the Home's one permission service holds it (an explicit deny on
- * `plugin:<uuid>`; C-09). Who is an owner is its Manifest's `attention` block, and the installation's own grant list is not asked a second
- * time. Switched off, held or removed comes from the installation's state above (`HIDDEN_STATES`), not from the service's "enabled":
- * that answers whether a supervisor runs the plugin in this process, and reading entries never starts one. Undefined where no Host
- * serves the Home in this process: every declaring installation is then an owner, as with the catalog's reach.
- */
 function attentionPermitNow(home: string, projectId: string): ((owner: string) => boolean) | undefined {
   const service = homePermissionServiceNow(home);
   if (!service) return undefined;
@@ -99,7 +144,6 @@ function attentionPermitNow(home: string, projectId: string): ((owner: string) =
   };
 }
 
-/** The Manifest the installation was started with; one whose archived build cannot be read declares nothing here, and the other owners are still read. */
 function trustedManifestOf(archive: PluginRuntimeDatabase, record: PluginInstanceRecord) {
   try {
     return readInstalledManifest(archive, record);
@@ -111,11 +155,8 @@ function trustedManifestOf(archive: PluginRuntimeDatabase, record: PluginInstanc
 
 function libraryOf(home: string | undefined, projectId: string, owner: string, installId: string,
   databases: { readonly partition?: unknown } | undefined): AttentionOwnerLibrary | null {
-  // A partition library is located by its owner's UUID alone (`libraries/<plugin_uuid>.db`).
-  if (databases?.partition === undefined) return null;
-  if (home === undefined) return null;
+  if (databases?.partition === undefined || home === undefined) return null;
   try {
-    // The partition layout's path, through the same link checks the instance opens it with: never the plugin's word.
     const scope = partitionPluginScope(home, projectId, owner, installId);
     return { kind: "partition", path: assertOwnPartitionFile(home, projectId, scope.assertOwnPath(scope.libraryPath())) };
   } catch (error) {
@@ -124,7 +165,6 @@ function libraryOf(home: string | undefined, projectId: string, owner: string, i
   }
 }
 
-/** Reads one owner's library: its rows, or `null` when this time it could not be read (a link, not a file, damaged). Closed after the read. */
 function withOwnerRows<T>(source: AttentionOwnerSource, read: (rows: AttentionOwnerRows) => T, empty: T): T | null {
   const library = source.library;
   if (library.kind === "unavailable") return null;
@@ -132,7 +172,6 @@ function withOwnerRows<T>(source: AttentionOwnerSource, read: (rows: AttentionOw
   try {
     stat = lstatSync(library.path);
   } catch (error) {
-    // A library not written yet holds nothing.
     return (error as NodeJS.ErrnoException | null)?.code === "ENOENT" ? empty : null;
   }
   if (stat.isSymbolicLink() || !stat.isFile()) return null;
@@ -141,8 +180,6 @@ function withOwnerRows<T>(source: AttentionOwnerSource, read: (rows: AttentionOw
   try { return read(ownedAttentionRows(db)); } catch { return null; } finally { db.close(); }
 }
 
-/** Reported once per owner, entry and problem while the process runs: the owner's row is left out of every read, and never its content. */
-/** What has been reported, so a row read again is not reported again; forgotten in one go once it is large (a memory bound, not a quiet drop: the next read reports again). */
 const reported = new Set<string>();
 const REPORTED_REMEMBERED = 4096;
 function reportOnce(event: string, owner: string, entryId: unknown, fields: Record<string, unknown> = {}): void {
@@ -159,22 +196,15 @@ export const ATTENTION_DEFAULT_PAGE_SIZE = 100;
 export type AttentionMainDatabase = Pick<AttentionSqliteDatabase, "prepare"> & PluginRuntimeDatabase;
 
 export interface AttentionReader {
-  /** The owners this read covers, in order. */
   readonly owners: readonly AttentionOwnerSource[];
   page(request: PageRequest | undefined, include?: (entry: PluginAttentionEntryRecord, owner: AttentionOwnerSource) => boolean): AttentionPage<PluginAttentionEntryRecord>;
   get(reference: PluginAttentionEntryReference): PluginAttentionEntryRecord;
   findForSubject(subject: PluginAttentionSubjectReference): PluginAttentionEntryRecord[];
   findActiveForSubject(subject: PluginAttentionSubjectReference): PluginAttentionEntryRecord | null;
-  /** An entry of a kind its owner declared waiting; any other entry is not found. */
   getWaiting(reference: PluginAttentionEntryReference): PluginAttentionEntryRecord;
-  /** Whether a read entry is of a kind its owner declared as the person's Inbox (`attention.waiting`). */
   waiting(entry: PluginAttentionEntryRecord, owner: AttentionOwnerSource): boolean;
 }
 
-/**
- * The merged read over one partition. `main` is the partition's main database: the person's handling is there, and so are the
- * shared-library owners' entries (that part goes with the Goals-move PR, batch 113 item 20).
- */
 export function attentionReader(main: AttentionMainDatabase, home: string | undefined, projectId: string, readerId = "host", collection: readonly unknown[] = []): AttentionReader {
   const owners = attentionOwnersOf(main, home, projectId);
   const dispositions = new AttentionDispositions(main);
@@ -266,12 +296,10 @@ export function attentionReader(main: AttentionMainDatabase, home: string | unde
   return reader;
 }
 
-/**
- * The partition's "waiting on you" rows for the overview (R13): every entry in effect open or in progress, as `notification` rows, read
- * from the partition's main database opened read-only (`null` while an owner could not be read, so the library stays dirty).
- */
+const active = (entry: PluginAttentionEntryRecord) => entry.status === "open" || entry.status === "in_progress";
+
 export function attentionOverviewNotificationRows(main: AttentionMainDatabase, home: string, projectId: string, request: { cursor?: string | null }) {
-  const page = attentionReader(main, home, projectId).page(request, entry => entry.status === "open" || entry.status === "in_progress");
+  const page = attentionReader(main, home, projectId).page(request, active);
   if (page.unavailable?.length) return null;
   return { next_cursor: page.next_cursor, items: page.items.map(entry => ({
     kind: "notification", row_id: attentionEntryKey(entry), title: entry.reason, level: "info", source: entry.owner_plugin_uuid,
@@ -279,13 +307,6 @@ export function attentionOverviewNotificationRows(main: AttentionMainDatabase, h
   })) };
 }
 
-const active = (entry: PluginAttentionEntryRecord) => entry.status === "open" || entry.status === "in_progress";
-
-/**
- * The partition's active entries for composition (the "waiting on you" slot), newest first, each with the object kind and the category
- * its owner declared; `selected` reads one owner's entries for one object again (a position check before a write). An owner that could not
- * be read this time is left out of this read.
- */
 export function attentionSurfaceEntries(main: AttentionMainDatabase, home: string | undefined, projectId: string,
   selected?: Pick<AttentionSurfaceEntry, "owner_plugin_id" | "subject">): AttentionSurfaceEntry[] {
   const reader = attentionReader(main, home, projectId);
@@ -319,4 +340,107 @@ export function attentionSurfaceEntries(main: AttentionMainDatabase, home: strin
       return [{ owner_plugin_id: entry.owner_plugin_uuid, subject: { kind: subject.object_kind, id: entry.subject_id }, reason: entry.reason,
         ...(category ? { attention: category } : {}), revision: entry.revision, entered_at: entry.created_at }];
     });
+}
+
+// ---- Attention sync collection & replica extras ----
+
+const syncErrors = defineErrorCodes("host", { attention_sync_invalid: "invalid", attention_sync_scope: "forbidden" });
+const COLUMNS = ATTENTION_ENTRY_COLUMNS;
+
+type Extras = { incarnation: unknown; envelope: Record<string, unknown>; entry: Record<string, unknown> };
+
+export function withAttentionExtras(db: ReplicaDatabase, owner: PluginSyncCollectionOwner): PluginSyncCollectionOwner {
+  return {
+    ...owner,
+    read(key) {
+      const value = owner.read(key) as { entry: Record<string, unknown> } | null;
+      if (!value) return null;
+      const extras = readReplicaExtras(db, key) as Extras | undefined;
+      if (!extras || extras.incarnation !== value.entry.incarnation) return value;
+      return { ...extras.envelope, ...value, entry: { ...extras.entry, ...value.entry } };
+    },
+    apply(key, value) {
+      let extras: Extras | undefined;
+      if (value !== null) {
+        const { fields, rest: envelope } = splitFields(value, ["format", "spaceId", "entry"], invalidSync);
+        const { fields: row, rest: entry } = splitFields(fields.entry, COLUMNS, invalidSync);
+        if (Object.keys(envelope).length || Object.keys(entry).length) {
+          extras = { incarnation: row.incarnation, envelope, entry };
+          assertPortableConfig(extras);
+        }
+      }
+      owner.apply(key, value);
+      writeReplicaExtras(db, key, extras);
+    },
+  };
+}
+
+/** Platform-owned projection of the manifest's attention subjects, scoped to their verified partition library. */
+export function attentionCollection(projectId: string, declaration: PluginAttentionDeclaration): PluginSyncCollectionDefinition {
+  return {
+    statusScope: "library",
+    tracking: ATTENTION_SYNC_COLLECTION.tracking!,
+    create(db, context) {
+      const decode = (key: string): string => {
+        let parts: unknown;
+        try { parts = JSON.parse(key); } catch { return invalidSync(); }
+        if (!Array.isArray(parts) || parts.length !== 3 || typeof parts[0] !== "string" || parts[1] !== "attention" || !isAttentionId(parts[2])) invalidSync();
+        if (parts[0] !== projectId) throw syncErrors.attention_sync_scope("Attention sync identity mismatch", { key: "common.error.forbidden" });
+        return parts[2] as string;
+      };
+      const row = (entryId: string) => db.prepare(`SELECT ${COLUMNS.join(", ")} FROM ${ATTENTION_ENTRIES_TABLE} WHERE entry_id = ?`).get(entryId);
+      return {
+        authorizeKey(key) { decode(key); context.authorize(); context.project(projectId); },
+        belongsToProject: (key, target) => { decode(key); return target === projectId; },
+        canUpload: key => { decode(key); return context.canUploadProject(projectId) !== false; },
+        read(key) {
+          const id = decode(key), entry = row(id);
+          if (!entry) return null;
+          const value = { format: 1, spaceId: context.spaceId, entry };
+          wire(value, id, context.spaceId, declaration);
+          return value;
+        },
+        apply(key, value) {
+          const entryId = decode(key);
+          if (value === null) { db.prepare(`DELETE FROM ${ATTENTION_ENTRIES_TABLE} WHERE entry_id = ?`).run(entryId); return; }
+          const entry = wire(value, entryId, context.spaceId, declaration);
+          const twin = db.prepare(`SELECT entry_id FROM ${ATTENTION_ENTRIES_TABLE} WHERE subject_type = ? AND subject_id = ? AND reason = ? AND entry_id <> ?`)
+            .get(entry.subject_type, entry.subject_id, entry.reason, entryId) as { entry_id: string } | undefined;
+          if (twin && twin.entry_id < entryId) return;
+          if (twin) db.prepare(`DELETE FROM ${ATTENTION_ENTRIES_TABLE} WHERE entry_id = ?`).run(twin.entry_id);
+          const local = row(entryId) as Record<string, unknown> | undefined;
+          const written = { ...entry, detail_json: JSON.stringify(entry.detail) } as Record<string, unknown>;
+          const same = local !== undefined && COLUMNS.every(column => column === "revision" || local[column] === written[column]);
+          upsert(db, entry, local === undefined ? entry.revision : Math.max(entry.revision, Number(local.revision) + (same ? 0 : 1)));
+        },
+      };
+    },
+  };
+}
+
+function wire(value: unknown, entryId: string, spaceId: string, declaration: PluginAttentionDeclaration): AttentionOwnedEntry {
+  if (!isPlainRecord(value) || !isPlainRecord(value.entry)) invalidSync();
+  if (value.spaceId !== spaceId) throw syncErrors.attention_sync_scope("Attention sync space mismatch", { key: "common.error.forbidden" });
+  const entry = value.entry;
+  const checked = checkAttentionEntry(Object.fromEntries(COLUMNS.filter(column => Object.hasOwn(entry, column)).map(column => [column, entry[column]])), declaration);
+  if ("problem" in checked || checked.entry.entry_id !== entryId) invalidSync();
+  return checked.entry;
+}
+
+function upsert(db: PluginSyncBusinessDatabase, entry: AttentionOwnedEntry, revision: number): void {
+  if (!Number.isSafeInteger(revision)) invalidSync();
+  const written: Record<string, unknown> = { ...entry, detail_json: JSON.stringify(entry.detail), revision };
+  db.prepare(`INSERT INTO ${ATTENTION_ENTRIES_TABLE} (${COLUMNS.join(", ")}) VALUES (${COLUMNS.map(() => "?").join(", ")})
+    ON CONFLICT (entry_id) DO UPDATE SET ${COLUMNS.filter(column => column !== "entry_id").map(column => `${column} = excluded.${column}`).join(", ")}`)
+    .run(...COLUMNS.map(column => written[column] as string | number | null));
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function invalidSync(): never {
+  throw syncErrors.attention_sync_invalid("Invalid attention sync data", { key: "common.error.invalid" });
 }

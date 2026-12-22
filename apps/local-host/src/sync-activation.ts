@@ -1,5 +1,5 @@
-import { personalDocumentOptions } from './personal-document-options.js';
-import { assertPersonalSpaceAuthority } from './personal-space-authority.js';
+import { personalDocumentOptions } from './personal-space.js';
+import { assertPersonalSpaceAuthority } from './personal-space.js';
 import type { HostSurfaceRegistration, SyncDocumentStorage } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import type { PluginManifest, PluginStartContext, PluginSyncContext } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { ensureStorageSpace } from '@molis-ai/molis-work-storage';

@@ -1,15 +1,48 @@
+import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { codeOf, isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { DraftEntry, DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import type { DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
-import type { WorkspaceForm, ConflictDraft } from "./editing.js";
-import type { readChangeId } from "../changes.js";
-import { required } from "./dom.js";
-import type { GitHost, GitLifetime, HistoryPage, ListItem, OperationRecord, SourceSummary, View } from "./types.js";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { Place, ResultSelection } from "./result-selection.js";
+import { codeOf, createImeGuard, isAbort, pluginRequest, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
+import type { DraftEntry, DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import { changeId, changeTitle, type readChangeId } from "../changes.js";
+import type { ConflictDraft, GitFactoryHost, GitHost, GitLifetime, HistoryPage, ListItem, OperationRecord, Selected, SourceSummary, View, WorkspaceForm } from "./types.js";
+import { required } from "./workbench.js";
 
 const uiText = globalThis.t;
+
+/** The requests Git makes on its own isolated page: Git's routes for itself, and `diff.state` via page actions. */
+export function gitRequests(host: GitFactoryHost): Pick<GitHost, "request" | "diffState"> {
+  const send = pluginRequest(host, { fallback: () => uiText.text("git.error.workspace-unreadable") });
+  const request: GitHost["request"] = (path, method = "GET", body, signal) =>
+    send(method, path, method === "GET" ? undefined : (body as Record<string, unknown> | undefined) ?? {}, signal);
+  const diffState: GitHost["diffState"] = (reference, signal) =>
+    molisWorkRequest(host.route("/api/host/plugin-page-actions"), { body: { reference: { capability_id: "diff.state" }, input: { reference } }, signal });
+  return { request, diffState };
+}
+
+/** An operation outcome that has not settled yet. */
+export const unsettledOutcome = (outcome: string): boolean => outcome === "pending" || outcome === "running" || outcome === "unknown";
+
+/** What can be open, by name: enough to open it again after a decision or a visit elsewhere. */
+export type Place = { readonly kind: "list" } | { readonly kind: "history" } | { readonly kind: "pr" }
+  | { readonly kind: "conflict"; readonly path: string }
+  | { readonly kind: "diff"; readonly path: readonly string[]; readonly side: Selected["side"] };
+
+export interface DiffResult { readonly kind: "diff"; readonly path: readonly string[]; readonly side: Selected["side"]; item: Selected | null }
+type ResultContent = DiffResult | { readonly kind: "conflict"; readonly path: string }
+  | { readonly kind: "history" } | { readonly kind: "pr" } | { readonly kind: "review"; readonly back: Place };
+/** `opened` names one opening: a page hidden and shown again keeps it, opening anything else does not. */
+type ResultContext = { readonly workspace: string; readonly signal: AbortSignal | undefined; readonly opened: object };
+export type ResultSelection = (ResultContent & ResultContext) | { readonly kind: "list" };
+
+export interface ShowOptions {
+  /** The control to give focus back to. */
+  readonly source?: HTMLElement | null;
+  /** Opened on the person's behalf, or from inside the open item: focus stays where it is while that is still on the page. */
+  readonly quiet?: boolean;
+  /** Nobody chose this file, it was the next one: if there is nothing in it to compare, go on to one of these. */
+  readonly following?: readonly string[];
+}
 
 /** An operation this page asked for and has not seen settled. `back` is where the person was when they asked. */
 export interface Prepared {
@@ -18,19 +51,41 @@ export interface Prepared {
   readonly reviewId: string;
   readonly title: string;
   readonly back: Place;
-  /** Staging only: the rows it was asked for, as `changeId` names them. */
   readonly rows?: readonly string[];
-  /** What is left to go on to when it was asked for from an open file: the rest of that file's group, from the one after it. */
   readonly following?: readonly string[];
 }
+
+/** Cross-view callbacks wired once during `mountGit` so browser modules stay acyclic. */
+export interface GitHooks {
+  paintPager(): void;
+  paintFoot(): void;
+  paintSource(): void;
+  refresh(): Promise<void>;
+  loadSource(epoch: number): Promise<boolean>;
+  openDiff(path: readonly string[], side: Selected["side"], options?: ShowOptions): Promise<void>;
+  openConflict(path: string, options?: ShowOptions): Promise<ResultSelection>;
+  openPullRequest(source?: HTMLElement | null): Promise<void>;
+  openReview(source?: HTMLElement | null, back?: Place): Promise<void>;
+  stageFiles(action: "stage" | "unstage", paths: readonly (readonly string[])[] | null, item?: Selected): Promise<void>;
+  prepare(operation: { action: string } & Record<string, unknown>, title: string, source?: HTMLElement | null, revision?: string): Promise<void>;
+  clearOutcome(): void;
+  refusedElsewhere(title: string, error: unknown): void;
+  remember(prepared: Prepared, workspace: string): boolean;
+  settleFocus(): void;
+}
+
+const noopAsync = async () => {};
+const defaultHooks: GitHooks = {
+  paintPager: () => {}, paintFoot: () => {}, paintSource: () => {}, refresh: noopAsync, loadSource: async () => true,
+  openDiff: noopAsync, openConflict: async () => ({ kind: "list" }), openPullRequest: noopAsync, openReview: noopAsync,
+  stageFiles: noopAsync, prepare: noopAsync, clearOutcome: () => {}, refusedElsewhere: () => {}, remember: () => false, settleFocus: () => {},
+};
 
 /** Everything one mounted Git page holds: its elements, and the state every part reads and moves. */
 export interface GitPage {
   readonly host: GitHost;
   readonly lifetime: GitLifetime;
-  /** The list of changes with the message and the commit under it. */
   readonly home: HTMLElement;
-  /** The open item, in the list's place. */
   readonly detail: HTMLElement;
   readonly body: HTMLElement;
   readonly status: HTMLElement;
@@ -40,37 +95,30 @@ export interface GitPage {
   readonly notice: HTMLElement;
   readonly message: HTMLTextAreaElement;
   readonly scStatus: HTMLElement;
-  /** What the page itself already shows, said for a screen reader wherever the person is. */
   readonly heard: HTMLElement;
   readonly operations: HTMLElement;
   readonly conflictText: HTMLTextAreaElement;
-  /** An element of the page's own markup. */
   q<E extends HTMLElement = HTMLElement>(selector: string): E;
+  hooks: GitHooks;
   drafts: DraftStore | null;
   formDraft: { workspace: string; entry: DraftEntry<WorkspaceForm> } | null;
   conflictDraft: { path: string; entry: DraftEntry<ConflictDraft>; disk: string; revision: string } | null;
   viewSignal: AbortSignal | undefined;
   initialRead: boolean;
-  /** Reads and writes under way; a change notice waits for them (`begin`). */
   working: number;
   whenIdle: () => void;
   opener: HTMLElement | null;
-  /** The folder on show, and its name. */
   workspace: string;
   workspaceName: string;
   generation: number;
   resultSelection: ResultSelection;
-  /** What to open again once the list is read: the item on show when the page was left half way. */
   reopen: Place | null;
   view: View | null;
   changeRows: ListItem[];
   changesCursor: string | null;
   picks: Readonly<Record<"staged" | "changes", Set<string>>>;
-  /** Rows a finished staging just moved, marked once. */
   landed: ReadonlySet<string>;
-  /** Rows that turned out to hold nothing a comparison can show: not opened again on the person's behalf. */
   readonly unshown: Set<string>;
-  /** The step the last finished operation offers at the foot: the head does not offer the same one beside it. */
   nextStep: "push" | "pr" | null;
   directoryItem?: ReturnType<typeof readChangeId>;
   records: OperationRecord[];
@@ -78,12 +126,9 @@ export interface GitPage {
   operationsTicket: number;
   summary: SourceSummary | null;
   draft: string;
-  /** A write is being asked for, and the answer is not here yet. */
   busy: boolean;
   lastPrepared: Prepared | null;
-  /** The operation that waits for the person, whoever asked for it. */
   waiting: { readonly reviewId: string; readonly title: string; readonly outcome: string } | null;
-  /** The last staging request that got no answer: asking the same again is the same operation. */
   indexAttempt: { readonly asked: string; readonly operationId: string } | null;
   comparison: DiffView | null;
   layout: "unified" | "split";
@@ -94,7 +139,7 @@ export interface GitPage {
 export function createPage(host: GitHost, lifetime: GitLifetime): GitPage {
   const q = <E extends HTMLElement = HTMLElement>(selector: string) => required<E>(host.root, selector);
   return {
-    host, lifetime, q,
+    host, lifetime, q, hooks: defaultHooks,
     home: q("[data-git-browser]"), detail: q("[data-git-results]"), body: q("[data-git-body]"), status: q("[data-git-status]"),
     refreshButton: q("[data-git-refresh]"), action: q("[data-git-index-action]"), reviews: q("[data-git-reviews]"), notice: q("[data-git-notice]"),
     message: q("[data-git-commit-message]"), scStatus: q("[data-git-sc-status]"), heard: q("[data-git-heard]"), operations: q("[data-git-operations]"), conflictText: q("[data-git-conflict-text]"),
@@ -139,56 +184,61 @@ async function whileShown<T>(page: GitPage, send: (signal: AbortSignal) => Promi
   return value as T;
 }
 
-/** One request to Git's routes. */
 export const request = <T>(page: GitPage, path: string, method: "GET" | "POST" = "GET", body?: unknown): Promise<T> =>
   whileShown<T>(page, signal => page.host.request(path, method, body, signal), method !== "GET");
 
-/** A read of the folder on show (`id`), or of the project's output when none is: where the page looks is its own state. */
 export const inFolder = (path: string, id: string): string => id ? path + (path.includes("?") ? "&" : "?") + "workspace_id=" + encodeURIComponent(id) : path;
 
-/** One page of the folder's operations, or the one record `operation_id` names. */
 export function readHistory(page: GitPage, query: PageRequest & { operation_id?: string }): Promise<HistoryPage<OperationRecord>> {
   const params = new URLSearchParams({ workspace_id: page.workspace });
   for (const [key, value] of Object.entries(query)) if (value != null) params.set(key, String(value));
   return request(page, "/operations?" + params);
 }
 
-/** A refusal that says nothing was recorded. Anything else (a lost answer, a server error) leaves that open. */
 export function wasRefused(error: unknown): boolean {
   const status = statusOf(error);
   return status !== undefined && status >= 400 && status < 500 && status !== 499 && !isAbort(error) && codeOf(error) !== "reviews.conflict";
 }
-/** The answer to a request was lost: whether the review it asked for exists all the same, from the folder's own record of it. */
+
 export async function reviewAsked(page: GitPage, operationId: string): Promise<OperationRecord | null> {
   try { return (await readHistory(page, { operation_id: operationId })).items[0] ?? null; }
   catch { return null; }
 }
 
-/** Read the pinned version through the declared Diff page action. */
 export const diffState = <T>(page: GitPage, reference: ArtifactReference): Promise<T> =>
   whileShown<T>(page, signal => page.host.diffState(reference, signal), false);
 
-/** The Host's reviews of this workspace, drawn in their place. */
 export const showReviews = (page: GitPage): Promise<void> =>
   page.host.showReviews(page.reviews, page.workspace, page.viewSignal);
 
-/** What the open item has to say about itself, above its content; nothing takes the line away. */
 export function note(page: GitPage, text: string, latest = false): void {
   page.notice.textContent = text;
   page.q("[data-git-note]").hidden = !text;
   page.q("[data-git-latest]").hidden = !latest;
 }
 
-/** The same line for a failure, whose words and next step the platform draws. */
 export function noteFailure(page: GitPage, fill: (target: HTMLElement) => void): void {
   note(page, "");
   fill(page.notice);
   page.q("[data-git-note]").hidden = false;
 }
 
+/** Said at the foot of the list and, where an item is open instead, above it. `heard` is for screen readers only. */
+export function tell(page: GitPage, text: string, heard = false): void {
+  page.heard.textContent = heard ? text : "";
+  page.scStatus.textContent = heard ? "" : text;
+  if (text && !heard && inItem(page)) note(page, text);
+}
+
+export function sayFailure(page: GitPage, fill: (target: HTMLElement) => void): void {
+  page.heard.textContent = "";
+  fill(page.scStatus);
+  if (inItem(page)) noteFailure(page, fill);
+}
+
 /**
  * A refusal said in `target`. Git writes only in a read-write folder, so one that the folder is read-only gets 「改成可读写」 beside it:
- * the Host asks the person (the page cannot change a folder's access itself), and once it is read-write `again` reads the folder anew.
+ * the Host asks the person, and once it is read-write `again` reads the folder anew.
  */
 export function sayRefusal(page: GitPage, target: HTMLElement, error: unknown, workspaceId: string, again: () => void): void {
   const said = document.createElement("span");
@@ -206,7 +256,6 @@ export function sayRefusal(page: GitPage, target: HTMLElement, error: unknown, w
   target.append(" ", button);
 }
 
-/** The refresh button's busy look, and the list's. */
 export function reading(page: GitPage, on: boolean): void {
   const { refreshButton } = page;
   refreshButton.disabled = on;
@@ -214,4 +263,170 @@ export function reading(page: GitPage, on: boolean): void {
   const spinner = refreshButton.querySelector<HTMLElement>(".mw-spinner");
   if (spinner) spinner.hidden = !on;
   page.q("[data-git-list]").setAttribute("aria-busy", String(on));
+}
+
+// --- Shared display helpers ---
+
+/** The path of what is open: the folder quietly, the file's own name in full. */
+export function drawPath(page: GitPage, path: string): void {
+  const title = page.q("[data-git-title]"), at = path.lastIndexOf("/") + 1, folder = document.createElement("span");
+  folder.textContent = path.slice(0, at);
+  title.replaceChildren(folder, path.slice(at));
+  title.title = path;
+}
+
+/** Git's own words with an address in them (the pull request that was opened) made a link. */
+export function linked(page: GitPage, words: string): (string | HTMLElement)[] {
+  return words.split(/(https:\/\/[^\s，。）)]+)/).map((part, index) => {
+    if (index % 2 === 0) return part;
+    const link = document.createElement("a");
+    link.href = part; link.textContent = part; link.target = "_blank"; link.rel = "noopener noreferrer";
+    page.lifetime.listen(link, "click", event => {
+      if (!globalThis.molisWorkOpenExternalUrl) return;
+      event.preventDefault();
+      void globalThis.molisWorkOpenExternalUrl(part);
+    });
+    return link;
+  });
+}
+
+/** How a file changed, drawn as one sign and said as one word. Git's letter for the side the row is on. */
+export function changeOf(item: ListItem): { letter: string; sign: string; said: string } {
+  const code = item.code ?? "", letter = item.kind === "conflicts" ? "!" : code === "??" ? "A" : (item.kind === "staged" ? code[0] : code[1]) || "M";
+  switch (letter) {
+    case "!": return { letter, sign: "!", said: uiText.text("git.change.conflict") };
+    case "A": case "C": return { letter: "A", sign: "+", said: uiText.text("git.change.added") };
+    case "D": return { letter, sign: "−", said: uiText.text("git.change.deleted") };
+    case "R": return { letter, sign: "→", said: uiText.text("git.change.renamed") };
+    default: return { letter: "M", sign: "•", said: uiText.text("git.change.edited") };
+  }
+}
+
+/** A staging, by the file it is about or by how many there are. */
+export function indexTitle(action: "stage" | "unstage", paths: readonly string[]): string {
+  const path = paths.length === 1 ? paths[0]!.slice(paths[0]!.lastIndexOf("/") + 1) : "", count = paths.length;
+  if (action === "stage") return path ? uiText.text("git.op.stage-file", { path }) : uiText.text("git.op.stage-files", { count });
+  return path ? uiText.text("git.op.unstage-file", { path }) : uiText.text("git.op.unstage-files", { count });
+}
+
+// --- Popover ---
+
+export interface Popover { toggle(open: boolean, focus?: boolean): void }
+
+/** A box of choices under the button it belongs to. Escape, a press elsewhere or a choice closes it; the arrows go through `choices`. */
+export function bindPopover(page: GitPage, box: HTMLElement, button: HTMLElement, choices: string, opened: () => void): Popover {
+  const { lifetime, host } = page;
+  const toggle = (open: boolean, focus = true): void => {
+    if (box.hidden === !open) return;
+    box.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+    if (!open) { if (focus) button.focus({ preventScroll: true }); return; }
+    const frame = host.root.getBoundingClientRect(), at = button.getBoundingClientRect();
+    box.style.left = Math.max(8, Math.min(at.left - frame.left, frame.width - 368)) + "px";
+    box.style.top = at.bottom - frame.top + 4 + "px";
+    opened();
+  };
+  const ime = createImeGuard();
+  ime.bind(box, lifetime.signal);
+  lifetime.listen(button, "click", () => toggle(box.hidden));
+  lifetime.listen(box, "keydown", event => {
+    const key = event as KeyboardEvent, rows = [...box.querySelectorAll<HTMLButtonElement>(choices)], field = box.querySelector<HTMLElement>("input");
+    if (ime.isActive(key)) return;
+    if (key.key === "Escape") { key.preventDefault(); key.stopPropagation(); toggle(false); }
+    else if (key.key === "Enter" && key.target === field) { key.preventDefault(); rows[0]?.click(); }
+    else if (key.key === "ArrowDown" || key.key === "ArrowUp") {
+      key.preventDefault();
+      const to = rows.indexOf(document.activeElement as HTMLButtonElement) + (key.key === "ArrowDown" ? 1 : -1);
+      (to < 0 ? field ?? rows[0] : rows[Math.min(to, rows.length - 1)])?.focus();
+    }
+  });
+  lifetime.listen(host.root, "pointerdown", event => { const target = event.target as Element; if (!box.hidden && !box.contains(target) && !button.contains(target)) toggle(false, false); });
+  return { toggle };
+}
+
+// --- Result selection ---
+
+/** The list's name for the file that is open. */
+export function openKey(page: GitPage): string | null {
+  const selection = page.resultSelection;
+  return selection.kind === "diff" ? changeId(selection.path, selection.side) : selection.kind === "conflict" ? changeId(selection.path.split("/"), "worktree") : null;
+}
+
+/** Where the person is: what to come back to when they leave it for an answer. */
+export function placeOf(page: GitPage): Place {
+  const selection = page.resultSelection;
+  switch (selection.kind) {
+    case "diff": return { kind: "diff", path: selection.path, side: selection.side };
+    case "conflict": return { kind: "conflict", path: selection.path };
+    case "review": return selection.back;
+    case "history": case "pr": return { kind: selection.kind };
+    default: return { kind: "list" };
+  }
+}
+
+/** One selection owns the open item. Refreshing the list does not change it. */
+export function selectResult<T extends ResultContent>(page: GitPage, content: T, options: ShowOptions = {}): T & ResultContext {
+  page.directoryItem = undefined;
+  page.host.root.removeAttribute("data-assistant-context");
+  const held = document.activeElement, selected = { ...content, workspace: page.workspace, signal: page.viewSignal, opened: {} };
+  page.resultSelection = selected;
+  page.conflictDraft = null;
+  page.conflictText.disabled = true;
+  page.comparison = null;
+  page.action.hidden = true;
+  page.host.root.querySelectorAll<HTMLElement>("[data-git-for]").forEach(part => { part.hidden = !part.dataset.gitFor!.split(" ").includes(selected.kind); });
+  const key = openKey(page);
+  if (key) {
+    const { path } = selected as { path: string | readonly string[] }, parts = typeof path === "string" ? path.split("/") : path;
+    page.host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: page.host.pluginId, surface_title: "Git", object: { kind: "git", id: key, title: parts.join("/") } }));
+    page.host.recordSelected?.(key, changeTitle(parts));
+  }
+  page.q("[data-git-title]").textContent = "";
+  page.q("[data-git-counts]").replaceChildren();
+  page.q("[data-git-diff]").replaceChildren();
+  page.q("[data-git-reading]").textContent = "";
+  page.q("[data-git-layouts]").hidden = page.q("[data-git-copy]").hidden = true;
+  page.detail.dataset.kind = selected.kind;
+  page.detail.setAttribute("aria-busy", "false");
+  note(page, "");
+  page.body.scrollTop = 0;
+  if (options.source !== undefined) page.opener = options.source;
+  showPage(page, "item");
+  page.hooks.paintPager();
+  page.hooks.paintFoot();
+  if (document.hasFocus() && !(options.quiet && held && page.detail.contains(held) && held.checkVisibility())) page.q("[data-git-close]").focus({ preventScroll: true });
+  return selected;
+}
+
+export const currentResult = (page: GitPage, selected: ResultSelection | null): boolean => selected !== null && selected.kind !== "list"
+  && page.resultSelection === selected && page.lifetime.alive && page.lifetime.visible
+  && page.viewSignal === selected.signal && !selected.signal?.aborted && page.workspace === selected.workspace;
+
+export const stillOpen = (page: GitPage, selected: ResultSelection): boolean => {
+  const now = page.resultSelection;
+  return now.kind === "list" || selected.kind === "list" ? now.kind === selected.kind : now.opened === selected.opened;
+};
+
+export function clearResultSelection(page: GitPage, keep = false): void {
+  page.host.root.removeAttribute("data-assistant-context");
+  page.resultSelection = { kind: "list" };
+  page.conflictDraft = null;
+  page.conflictText.disabled = true;
+  page.comparison = null;
+  page.action.hidden = true;
+  page.detail.setAttribute("aria-busy", "false");
+  if (!keep) showPage(page, "list");
+  page.hooks.paintPager();
+  page.hooks.paintFoot();
+}
+
+export function renewSelection(page: GitPage, signal: AbortSignal): void {
+  const selection = page.resultSelection;
+  if (selection.kind === "list") return;
+  if (selection.kind === "diff" && !selection.item || selection.kind === "conflict" && !page.conflictDraft) {
+    page.reopen = placeOf(page);
+    page.resultSelection = { kind: "list" };
+    return;
+  }
+  page.resultSelection = { ...selection, signal };
 }

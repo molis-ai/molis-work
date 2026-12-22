@@ -1309,7 +1309,7 @@ When a built-in plugin adds a route or action, its Manifest change follows the H
 
 ### Registered prompts in this repository
 
-- By convention, a built-in plugin keeps its prompt declarations in `src/prompts.ts`, the Manifest references them, and the build collects the bodies into `prompt_bodies`.
+- By convention, a built-in plugin keeps its prompt declarations in `src/manifest.ts` (or `src/skills.ts` for Coding), the Manifest references them, and the build collects the bodies into `prompt_bodies`.
 - The platform's own prompts are listed in `PLATFORM_PROMPTS` (`builtin-instructions.ts`).
 - Guardrail `tests/prompt-registration.test.ts`: an unregistered prompt, a port that takes a bare string, or a Host module that calls the model directly without registration fails it; anything that genuinely needs a transition goes on its list with a stated reason.
 
@@ -1424,16 +1424,16 @@ How to write work delegation declarations, and the first boundaries for Pages, a
 - [Coding turns](../../plugins/native/coding/src/interaction-data.ts)
 - [Pages grouped by folder](../../plugins/native/pages/src/actions.ts)
 - [Feed grouped by source](../../plugins/native/feed/src/content-actions.ts)
-- [Git grouped by conflicts, staged and changed](../../plugins/native/git/src/projection.ts)
+- [Git grouped by conflicts, staged and changed](../../plugins/native/git/src/porcelain.ts)
 - [Workflows steps](../../plugins/native/workflows/src/browser/run.ts)
 - [Goals](../../plugins/native/goals/src/browser/factory.ts)
 - [platform vocabulary](../../packages/contracts/src/platform/state-vocabulary.ts)
 - [Inbox scenes](../../plugins/native/inbox/src/scenes.ts)
 - [table of shared keys](../../packages/contracts/src/platform/actions.ts)
-- [ACTION_ERROR_KINDS](../../packages/contracts/src/platform/action-errors.ts)
+- [ACTION_ERROR_KINDS](../../packages/contracts/src/platform/action-errors-and-client.ts)
 - [SDK](../../packages/plugin-sdk/src/errors.ts)
-- [SDK reader](../../packages/plugin-sdk/src/skill-frontmatter.ts)
-- [Cognia action contract](../../plugins/native/cognia/src/action-schema.ts)
+- [SDK reader](../../packages/plugin-sdk/src/skill-declarations.ts)
+- [Cognia action contract](../../plugins/native/cognia/src/actions.ts)
 - [`@molis-ai/molis-work-contracts/platform/plugin-readers`](../../packages/contracts/src/platform/plugin-readers.ts)
 - [Dropbox search](../../plugins/official-integrations/catalog/src/services/dropbox/actions.ts)
 - [Linear read](../../plugins/official-integrations/catalog/src/services/linear/actions.ts)
@@ -1446,5 +1446,5 @@ How to write work delegation declarations, and the first boundaries for Pages, a
 - [full declaration](../../plugins/official-integrations/catalog/src/mcp-methods.ts)
 - [Pages comments](../../plugins/native/pages/src/comment-side-client.ts)
 - [Coding work events](../../plugins/native/coding/src/work-events.ts)
-- [Coding background activity](../../plugins/native/coding/src/home-background.ts)
-- [Pages update delegation](../../plugins/native/pages/src/delegation.ts)
+- [Coding background activity](../../plugins/native/coding/src/store.ts)
+- [Pages update delegation](../../plugins/native/pages/src/action-schema.ts)

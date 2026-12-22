@@ -78,6 +78,6 @@ Before adding a setting, settle its scope (project, person or session), its sing
 
 See [Home storage](../system/HOME-DATA.md) for Runtime selection and [Contract changes](../system/CONTRACT-CHANGES.md) for retired project settings.
 
-The read-only/read-write switch is read and written by `apps/local-host/src/directory-access.ts`. The trusted Host UI routes for project folders are in `apps/local-host/src/project-workspace-http.ts`.
+The read-only/read-write switch is read and written by `apps/local-host/src/directory-access.ts`. The trusted Host UI routes for project folders are in `apps/local-host/src/project-workspace-actions.ts`.
 
 Tests: `tests/current-project-settings.test.ts` (permissions, isolation, no browsing choice), `tests/project-directories.test.ts` (folder actions, read-only and read-write, the default working folder), `tests/project-directories-read-only.test.ts` and `tests/security-invariants-directory-read-only.test.ts` (writes refused in a read-only folder), `tests/default-output-first-use.test.ts` (the default location is created on first use), `tests/system-materials-actions.test.ts` and `tests/git-product-http.test.ts` (real consumers and recovery).

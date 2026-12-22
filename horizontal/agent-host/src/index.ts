@@ -1,10 +1,10 @@
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
-import { TASKBOARD_PROMPT } from "./taskboard-prompt.js";
-import { ROLE_SKILLS_PROMPT, assembledSkills, roleSkillsMaterial } from "./role-skills.js";
+import { TASKBOARD_PROMPT } from "./run-prompts.js";
+import { ROLE_SKILLS_PROMPT, assembledSkills, roleSkillsMaterial } from "./run-prompts.js";
 import { CHARACTER_IMPORT, modelPersona, PARKED_ANSWER, REASK_QUESTION, SKILL_BINDINGS, STOPPED_ROUND } from "./run-prompts.js";
-import { stoppedRoundMaterial } from "./continuation-facts.js";
+import { stoppedRoundMaterial } from "./start-materials.js";
 import { randomUUID } from "node:crypto";
-import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { OwnedPrompt, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
@@ -18,18 +18,18 @@ export interface TaskPromptDelivery {
   readonly spans: readonly import("./model-dispatch.js").MaterialSpan[];
 }
 export { dispatchParts, modelDispatch } from "./model-dispatch.js";
-export { readSavedAgentHistory, savedAgentHistoryView, type PrologueSavedHistoryPort } from './adapters/prologue-saved-history.js';
-import { trustedOriginalInput } from "./original-inputs.js";
-import { attachedImages } from "./run-images.js";
+export { readSavedAgentHistory, savedAgentHistoryView, type PrologueSavedHistoryPort } from './adapters/prologue-recovery.js';
+import { trustedOriginalInput } from "./material-instructions.js";
+import { attachedImages } from "./material-instructions.js";
 import { withPickedMaterials, type AgentMaterialReaders } from "./start-materials.js";
-import { subagentExecution } from "./subagent-authority.js";
+import { subagentExecution } from "./run-start.js";
 import { agentErrors } from "./errors.js";
 import { onDemandTextMaterial, planTextMaterial, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { materialInstructions } from "./material-instructions.js";
-import { conversationText } from "./conversation-text.js";
+import { conversationText } from "./material-instructions.js";
 import { turnContext } from "./turn-context.js";
 import { ActionError, parseExactActionReferences, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { importedCharacterInstructions } from "./character-import.js";
+import { importedCharacterInstructions } from "./run-prompts.js";
 import type {
   AgentManifest,
   AgentPromptText,
@@ -37,7 +37,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
-import { freezeRoundSkills, type AgentRoleSkillList, type AgentRoundSkillCatalog, type AgentSkillSource } from "./round-skills.js";
+import { freezeRoundSkills, type AgentRoleSkillList, type AgentRoundSkillCatalog, type AgentSkillSource } from "./start-materials.js";
 import type {
   AgentActionClient,
   AgentSessionOwner,
@@ -54,50 +54,51 @@ import type {
 import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
 
 import { AgentReviewQueue } from "./reviews.js";
-import { freezeExecutionPlan, STEP_TOOLS } from "./execution-plan.js";
+import { freezeExecutionPlan, STEP_TOOLS } from "./tool-catalog.js";
 import {
   assertKnownRoleTools, assertMaySuggest, checkStartRole, checkStartSession, composeRolePrompts, missingRuntimeCapabilities,
   frozenActions, frozenGateway, frozenMcp, frozenCompaction, frozenSubagents, projectLayer, runDirectoriesOf, selectStartCharacter, startGuards, widensFrozen, worktreesFor,
   type ActionSource, type AgentHostWorktree, type AgentProjectGuidance,
 } from "./run-start.js";
 
-export { AgentReviewQueue, assertPluginReviewHeld, pluginOperationOf, type ReviewAuthority } from "./reviews.js";
-export { mcpToolTarget } from "./review-permissions.js";
+export { AgentReviewQueue } from "./reviews.js";
+export { assertPluginReviewHeld, pluginOperationOf, type ReviewAuthority } from "./review-helpers.js";
+export { mcpToolTarget } from "./review-decisions.js";
 export type { ProloguePluginOperationPort } from "./adapters/prologue-plugin-operations.js";
 export { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
-export type { DelegationRefusal } from "./gateway-feedback.js";
+export type { DelegationRefusal } from "./gateway-prompts.js";
 export { withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
 export { fitsModelInput } from "./adapters/prologue-frozen.js";
-export { COORDINATION_PROMPTS } from "./coordination-prompts.js";
-export { SURFACE_PROMPTS } from "./surface-prompts.js";
-export { rolePromptDelivery } from "./adapters/prologue-role-materials.js";
+export { COORDINATION_PROMPTS } from "./run-prompts.js";
+export { SURFACE_PROMPTS } from "./run-prompts.js";
+export { rolePromptDelivery } from "./adapters/prologue-model-switch.js";
 export { promptBody, promptReadResult } from "./material-instructions.js";
-export { hostSupplement, supplementMaterial } from "./supplement-context.js";
-export { JUDGMENT_ANSWER, judgmentInput, judgmentResult, judgmentStructure, type AgentJudgment } from "./judgment.js";
+export { hostSupplement, supplementMaterial } from "./material-instructions.js";
+export { JUDGMENT_ANSWER, judgmentInput, judgmentResult, judgmentStructure, type AgentJudgment } from "./inference.js";
 export { PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
-export { reviewText } from "./review-presentation.js";
+export { reviewText } from "./review-decisions.js";
 export { pickedTextMaterial, readPickedMaterials, type AgentMaterialReaders, type AgentPickFailure, type AgentPickRead, type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
-export type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "./round-skills.js";
+export type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "./start-materials.js";
 export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
-import { WORK_POLICIES } from "./work-policies.js";
+import { WORK_POLICIES } from "./run-prompts.js";
 export { WORK_POLICIES };
-export { TASKBOARD_PROMPT } from "./taskboard-prompt.js";
-export { ROLE_SKILLS_PROMPT } from "./role-skills.js";
+export { TASKBOARD_PROMPT } from "./run-prompts.js";
+export { ROLE_SKILLS_PROMPT } from "./run-prompts.js";
 export { AGENT_RUNTIME, AGENT_TOOLS } from "./tool-catalog.js";
-export { prologueModelConfiguration, prologueProtocolFor, type ResolvedModelSelection } from "./model-configuration.js";
+export { prologueModelConfiguration, prologueProtocolFor, type ResolvedModelSelection } from "./model-dispatch.js";
 export { listProviderModels, type ListedModel, type ModelListSend } from "./model-list.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";
-export type { AsideMaterial } from "./capability-ports.js";
+export type { AsideMaterial } from "./capability-registration.js";
 export { namedSkills } from "./turn-context.js";
-export { subagentExecution } from "./subagent-authority.js";
+export { subagentExecution } from "./run-start.js";
 export { reviewProposalVersion } from "./review-decisions.js";
 export { WorkDelegationStore, workDelegationKey } from "./delegations.js";
 export { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
 export { createPrologueNodeAdapter } from "./adapters/prologue-node.js";
 export { actionCancelledBeforeDispatch } from "./adapters/prologue-action-reviews.js";
-export { runtimeFailureClass, usageFactDetail } from "./adapters/prologue-event-recording.js";
-export { screenModelMaterial } from "./adapters/prologue-screening.js";
-export { boundReferenceKinds, type ReferenceKindCandidate, type ReferenceKindProblem, type ReferenceKindsFor } from "./adapters/prologue-reference-kinds.js";
+export { runtimeFailureClass, usageFactDetail } from "./adapters/prologue-effects.js";
+export { screenModelMaterial } from "./adapters/prologue-common.js";
+export { boundReferenceKinds, type ReferenceKindCandidate, type ReferenceKindProblem, type ReferenceKindsFor } from "./adapters/prologue-model-switch.js";
 export { resolveModelHostname, resolveSystemAddressRecords } from "./adapters/node-model-dns.js";
 export type { PrologueUsageReceipt } from "./adapters/prologue-stream.js";
 export type { PrologueNodeAdapterOptions } from "./adapters/prologue-node.js";
@@ -491,7 +492,7 @@ export class AgentHost implements AgentHostApi {
       const listed = roleSkillsMaterial(roleSkills, resolve.inForce(ROLE_SKILLS_PROMPT.owner_id, ROLE_SKILLS_PROMPT.prompt_id, ROLE_SKILLS_PROMPT), dispatch.tagMaterial);
       resolvedTextMaterials.push(listed.material);
       if (!request.action_gateway) for (const ref of listed.actions) {
-        if (!actionRefs.some(item => item.capability_id === ref.capability_id && item.provider_id === ref.provider_id)) { actionRefs.push(ref); roleSkillReads.push(ref); }
+        if (!actionRefs.some(item => sameActionReference(item, ref))) { actionRefs.push(ref); roleSkillReads.push(ref); }
       }
     }
     assertMaySuggest(characterTools, execution);

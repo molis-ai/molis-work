@@ -129,7 +129,7 @@ function page(options: {
     };
   }
 
-  const module = browserModule("shell/window-active", realm) as { trackWindowActive(): () => void };
+  const module = browserModule("shell/bar-menus", realm) as { trackWindowActive(): () => void };
   const dispose = module.trackWindowActive();
   const flushTimeouts = () => {
     for (const [id, run] of [...timeouts.entries()]) {

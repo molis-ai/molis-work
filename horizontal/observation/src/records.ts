@@ -1,14 +1,88 @@
-import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformErrorKind, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_CONTEXT_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin-context";
+import { EVALUATION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/evaluation";
 import {
-  OBSERVATION_LINK_KEYS, OBSERVATION_OWNER_SOURCE_CLASSES, OBSERVATION_SERVICE_PREFIXES, type ObservationBackgroundOrigin, type ObservationConditions, type ObservationDetail, type ObservationEntry,
-  type ObservationFactInput, type ObservationMissingInput, type ObservationOwner, type ObservationOwnerVersionRef, type ObservationSourceClass, type ObservationSubject,
+  OBSERVATION_LINK_KEYS,
+  OBSERVATION_OWNER_SOURCE_CLASSES,
+  OBSERVATION_PROVIDER_ID,
+  OBSERVATION_SERVICE_PREFIXES,
+  type ObservationBackgroundOrigin,
+  type ObservationConditions,
+  type ObservationDetail,
+  type ObservationEntry,
+  type ObservationFactInput,
+  type ObservationFailureClass,
+  type ObservationMissingInput,
   type ObservationModelBilling,
+  type ObservationOutcome,
+  type ObservationOwner,
+  type ObservationOwnerVersionRef,
+  type ObservationReportInput,
+  type ObservationReportResult,
+  type ObservationSourceClass,
+  type ObservationSubject,
   type ObservationSubjectResolutionStatus,
 } from "@molis-ai/molis-work-contracts/services/observation";
-import { currentToolAttempt, type ToolAttempt } from "./attempt-scope.js";
-import { currentEvaluationReplayId, currentObservationSource } from "./source-scope.js";
+import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { observationErrors } from "./queries.js";
+import type { ObservationWriter } from "./writer.js";
+
+/** The classes a Host entry may set for the work it runs (contract-design §5). `real` is the default; `demo` comes from the project. */
+type ObservationScopeClass = Exclude<ObservationSourceClass, "real" | "demo">;
+interface SourceScope { readonly kind: ObservationScopeClass; readonly replay?: { readonly id: string; open: boolean }; open: boolean }
+const sources = new AsyncLocalStorage<SourceScope>();
+
+/**
+ * Run the Host's own work as one class of source: a first read of a new connection, a catch-up after a break, an import, a platform
+ * self-check, an evaluation replay. Everything recorded inside, the exit's action-call records included, carries it. The scope closes
+ * when `run` settles; an inner scope wins over an outer one.
+ */
+export async function withObservationSource<T>(kind: ObservationScopeClass, run: () => Promise<T> | T, replayId?: string): Promise<T> {
+  const ownReplay = kind === "replay" && replayId ? { id: replayId, open: true } : undefined;
+  const parent = sources.getStore();
+  const scope: SourceScope = { kind, replay: ownReplay ?? (parent?.open ? parent.replay : undefined), open: true };
+  try { return await sources.run(scope, run); }
+  finally {
+    scope.open = false;
+    if (ownReplay) ownReplay.open = false;
+  }
+}
+
+/** The class of the innermost open source scope, if any. */
+export function currentObservationSource(): ObservationScopeClass | undefined {
+  const scope = sources.getStore();
+  return scope?.open ? scope.kind : undefined;
+}
+
+/** One Host-issued run identity, independent of any work/run identifiers reported by the scenario. */
+function currentEvaluationReplayId(): string | undefined {
+  const scope = sources.getStore();
+  return scope?.open && scope.replay?.open ? scope.replay.id : undefined;
+}
+
+/** One tool attempt of an Agent round: the run that asked and the number its model gave the call. */
+export interface ToolAttempt { readonly run_id: string; readonly tool_call_id: string }
+interface AttemptScope { readonly attempt: ToolAttempt; closed_at?: number }
+const attempts = new AsyncLocalStorage<AttemptScope>();
+
+/**
+ * Run one tool attempt so every record made by what it does names it (63-1). The scope closes when `run` settles, while a call
+ * begun before that remains attributed to the attempt whenever it finishes.
+ */
+export async function withToolAttempt<T>(attempt: ToolAttempt, run: () => Promise<T> | T): Promise<T> {
+  const scope: AttemptScope = { attempt };
+  try { return await attempts.run(scope, run); }
+  finally { scope.closed_at = Date.now(); }
+}
+
+/** The tool attempt the running code belongs to, or for a late-finishing call, one that started strictly before it closed. */
+function currentToolAttempt(startedAt?: number): ToolAttempt | undefined {
+  const scope = attempts.getStore();
+  if (!scope) return undefined;
+  return scope.closed_at === undefined || (startedAt !== undefined && startedAt < scope.closed_at) ? scope.attempt : undefined;
+}
 
 /** What the Host tells the observation layer about where it runs. Nothing here is read from a writer. */
 export interface ObservationEnvironment {
@@ -55,8 +129,8 @@ export interface PendingRecord {
   readonly coalesce_key?: string;
 }
 
-/** The columns of `records` (schema.ts) a writer's fact decides; `seq` and `evidence` are the batch's. */
-export interface RecordRow {
+/** The columns of `records` (`lifecycle.ts`) a writer's fact decides; `seq` and `evidence` are the batch's. */
+interface RecordRow {
   readonly record_id: string;
   readonly owner_kind: ObservationOwner["kind"];
   readonly owner_id: string | null;
@@ -69,7 +143,7 @@ export interface RecordRow {
   readonly audience: string;
   readonly delegated_by: string | null;
   readonly entry: ObservationEntry;
-  /** The partition the record happened in (the personal space included); null = 不属于任何分区 (a Home-level event). */
+  /** The partition the record happened in (the personal space included); null = Home-level event. */
   readonly project_id: string | null;
   readonly install_id: string | null;
   readonly occurred_at: string;
@@ -87,16 +161,10 @@ export interface RecordRow {
   readonly detail: string;
 }
 
-/** The owner as the coverage register and the prefix check name it. */
-export const ownerName = (owner: ObservationOwner): string => owner.kind === "shell" ? "shell" : `${owner.kind}:${owner.id}`;
-
+const ownerName = (owner: ObservationOwner): string => owner.kind === "shell" ? "shell" : `${owner.kind}:${owner.id}`;
 const isBackground = (origin: Origin): origin is ObservationBackgroundOrigin => "kind" in origin && origin.kind === "background";
 
-/**
- * The way in, from the trusted caller (contract-design §3). The person's own calls reach the Host only through its local web transport
- * (the workbench) or a management command (the command line), so a `user` call is one of those two; anything else is said by its audience.
- */
-export function entryOf(origin: Origin): ObservationEntry {
+function entryOf(origin: Origin): ObservationEntry {
   if (isBackground(origin)) return origin.entry;
   switch (origin.audience) {
     case "user": return origin.user_action?.source === "management" ? "cli" : "workbench";
@@ -108,7 +176,6 @@ export function entryOf(origin: Origin): ObservationEntry {
   }
 }
 
-/** The prefix an owner's fact names start with: a plugin's `plugin_id`, the shell's `ui`, a service's from the contract. */
 const ownerPrefix = (owner: ObservationOwner): string =>
   owner.kind === "plugin" ? owner.id : owner.kind === "shell" ? OBSERVATION_SERVICE_PREFIXES.shell : OBSERVATION_SERVICE_PREFIXES[owner.id];
 
@@ -119,10 +186,6 @@ export const factOwned = (owner: ObservationOwner, fact: string): boolean => fac
 const LAYER_KEYS: ReadonlySet<string> = new Set(["evaluation_replay_id", "confirmed_by_owner", "confirmed_by_work_ref"]);
 const LINK_KEYS: ReadonlySet<string> = new Set(OBSERVATION_LINK_KEYS);
 
-/**
- * Redact free text, and accept the replay, the delivery reference and the links only from where they are known. A platform service may name the
- * attempt it records (the round's own tool fact does); a plugin or the shell may not, so an attempt it was not part of is never claimed.
- */
 function recordDetail(owner: ObservationOwner, input: ObservationFactInput, links: ObservationDetail, replayId?: string): { value: ObservationDetail; cut: boolean } {
   const entries = Object.entries(input.detail ?? {}).filter(([key]) => !LAYER_KEYS.has(key) && (owner.kind === "service" || !LINK_KEYS.has(key)));
   const allowed = entries.filter(([, value]) => ["string", "number", "boolean"].includes(typeof value));
@@ -132,18 +195,12 @@ function recordDetail(owner: ObservationOwner, input: ObservationFactInput, link
     ...(replayId ? { evaluation_replay_id: replayId } : {}) }, cut: allowed.length !== entries.length };
 }
 
-/**
- * Which round and tool attempt a record belongs to, when it is made while one runs (63-1). A record with no run of its own joins the round's. A
- * platform service's that has its own (a model call an action made) keeps it and names the round as its parent; a plugin or the shell cannot move
- * what it reports there into another round.
- */
 function attemptLinks(owner: ObservationOwner, attempt: ToolAttempt | undefined, saidRun: string | undefined): { readonly run_id?: string; readonly detail: ObservationDetail } {
   if (!attempt) return { ...(saidRun === undefined ? {} : { run_id: saidRun }), detail: {} };
   const ownRun = owner.kind === "service" ? saidRun : undefined, other = ownRun !== undefined && ownRun !== attempt.run_id;
   return { run_id: ownRun ?? attempt.run_id, detail: { tool_call_id: attempt.tool_call_id, ...(other ? { parent_run_id: attempt.run_id } : {}) } };
 }
 
-/** Redact strings/objects recursively for `conditions` and enforce the Host's `platform_version` (never caller-overridable). */
 function redactConditionsValue(value: unknown): unknown {
   if (typeof value === "string") return redactSecrets(value);
   if (Array.isArray(value)) return value.map(redactConditionsValue);
@@ -176,25 +233,17 @@ function recordConditions(raw: ObservationFactInput["conditions"], platformVersi
   return { ...redacted, platform_version: platformVersion } as ObservationConditions;
 }
 
-/** What only the exit knows: which call this was, which provider answered, and how a repeated read folds. */
-export interface CallFacts {
+interface CallFacts {
   readonly invocation_id?: string;
   readonly parent_invocation_id?: string;
   readonly provider_id?: string;
-  /** A class the Host registration fixed for this call (a trial replay); it wins over the ambient source. */
   readonly source_class?: "trial";
   readonly coalesce_key?: string;
-  /** When the call began: a tool attempt that ended while it ran still made it. */
   readonly started_at?: number;
-  /** Evidence the exit made itself (the call's input and result); it replaces `input.evidence`. */
   readonly evidence?: readonly PendingEvidence[];
 }
 
-/**
- * Make one record from a writer's fact (contract-design §3, §5). Who, where and which operation come from `origin`; `owner` from the wiring
- * or the Host-issued caller; the prefix was checked by whoever calls this. The class: a demonstration project, then the Host's source scope,
- * then what a plugin or service said of its own batch (only the three it may know), then `real`.
- */
+/** Make one record from a writer's fact (contract-design §3, §5). */
 export function pendingRecord(env: ObservationEnvironment, owner: ObservationOwner, origin: Origin, input: ObservationFactInput, call: CallFacts = {}): PendingRecord {
   const received = env.now(), receivedAt = received.toISOString();
   const said = input.occurred_at ? Date.parse(input.occurred_at) : NaN;
@@ -231,4 +280,133 @@ export function pendingRecord(env: ObservationEnvironment, owner: ObservationOwn
   };
   return { row, evidence, coverage: { owner: ownerName(owner), fact: input.fact, entry, project_id: projectId ?? "" }, cut: detail.cut,
     ...(call.coalesce_key ? { coalesce_key: replayId ? JSON.stringify([replayId, call.coalesce_key]) : call.coalesce_key } : {}) };
+}
+
+/** The action as the kernel described it to its exit: identity, provider and operation (the kernel's `CallDescription`). */
+export interface ExitAction {
+  readonly capability_id: string;
+  readonly provider_id?: string;
+  readonly operation: string;
+  readonly plugin?: { readonly uuid: string };
+  readonly draft?: true;
+  readonly source_class?: "trial";
+}
+
+/** What the kernel's exit was told of one call (the kernel's `CallObservation`). */
+export interface ExitObservation {
+  readonly invocation_id: string;
+  readonly parent_invocation_id?: string;
+  readonly started_at: number;
+  readonly ended_at: number;
+  readonly handler_started: boolean;
+  readonly input?: unknown;
+  readonly result?: unknown;
+  readonly outcome: { readonly ok: true } | { readonly ok: false; readonly code?: string; readonly refused?: true };
+  readonly aborted: boolean;
+}
+
+/** Calls answered by observation or evaluation itself are never recorded (OCL-17). */
+export const UNRECORDED_PROVIDERS: readonly string[] = [OBSERVATION_PROVIDER_ID, EVALUATION_PROVIDER_ID];
+export const exitSkips = (action: Pick<ExitAction, "provider_id">): boolean => action.provider_id !== undefined && UNRECORDED_PROVIDERS.includes(action.provider_id);
+
+const OUTCOME_UNKNOWN: ReadonlySet<string> = new Set(["actions.outcome_unknown", "actions.delivery_unknown"]);
+/** Structured failure class derived solely from error code (never error text, S-18). */
+const failureClass = (code: string | undefined): ObservationFailureClass =>
+  code === undefined ? "unclassified" : OUTCOME_UNKNOWN.has(code) ? "outcome_unknown" : platformErrorKind(code) ?? "unclassified";
+
+const json = (value: unknown): string | undefined => {
+  try { return value === undefined ? undefined : JSON.stringify(value); }
+  catch { return undefined; }
+};
+
+function outcomeOf(observation: ExitObservation): ObservationOutcome {
+  if (observation.outcome.ok) return "succeeded";
+  if (observation.outcome.refused) return "refused";
+  const code = observation.outcome.code;
+  return observation.aborted || (code !== undefined && platformErrorKind(code) === "cancelled") ? "cancelled" : "failed";
+}
+
+const content = (role: string, value: unknown, digestOnly = false): PendingEvidence => {
+  const text = json(value);
+  if (text === undefined) return { role, ref: { kind: "missing", reason: "not_obtained" } };
+  return { role, content: { media_type: "application/json", text }, ...(digestOnly ? { digest_only: true as const } : {}) };
+};
+
+/**
+ * One `action.call` record from the kernel's exit (contract-design §7, S-12, S-18).
+ * Refusals before handler start keep the minimal row; failures after start keep no content;
+ * person page reads keep only result digests; unsent drafts from the person omit content.
+ */
+export function exitRecord(env: ObservationEnvironment, context: ActionCallContext, action: ExitAction, observation: ExitObservation): PendingRecord {
+  const outcome = outcomeOf(observation), reference = action.capability_id;
+  const detail: Record<string, string | number | boolean> = { action: reference, operation: action.operation };
+  if (!observation.outcome.ok) {
+    if (observation.outcome.code) detail.code = observation.outcome.code;
+    const sort = failureClass(observation.outcome.code);
+    detail.failure_class = sort === "unclassified" && outcome === "cancelled" ? "cancelled" : sort;
+  }
+  if (observation.handler_started) detail.duration_ms = Math.max(0, Math.round(observation.ended_at - observation.started_at));
+  if (context.audit_actor_id) detail.client = context.audit_actor_id;
+  const pageRead = action.operation === "query" && context.audience === "user";
+  // What a plugin read of the person's work: that it read it is the record (which installation, when, which item). The words themselves are
+  // the conversation's and are kept there, not a second time here; `empty` says there was nothing to read. The provider is the Host's own, so no plugin can claim the rule.
+  const contextRead = action.provider_id === PLUGIN_CONTEXT_PROVIDER_ID, reader = contextRead && context.principal.kind === "plugin" ? context.principal.plugin_uuid : undefined;
+  if (contextRead && outcome === "succeeded" && (observation.result as { value?: unknown } | undefined)?.value === null) detail.empty = true;
+  const unsentDraft = action.draft === true && context.audience === "user";
+  const evidence: PendingEvidence[] = outcome === "succeeded" && unsentDraft
+    ? [{ role: "input", ref: { kind: "missing", reason: "by_rule" } }, { role: "result", ref: { kind: "missing", reason: "by_rule" } }]
+    : outcome === "succeeded" ? [content("input", observation.input), content("result", observation.result, pageRead || contextRead)]
+    : outcome === "refused" ? [{ role: "input", ref: { kind: "missing", reason: "by_rule" } }]
+      : [{ role: "input", ref: { kind: "missing", reason: "by_rule" } }, { role: "result", ref: { kind: "missing", reason: "by_rule" } }];
+  const fact: ObservationFactInput = { fact: "action.call", outcome, subjects: [{ kind: "action", id: reference }, ...(reader ? [{ kind: "plugin", id: reader }] : [])], detail, occurred_at: new Date(observation.started_at).toISOString(),
+    ...(action.plugin ? { conditions: { plugin: { id: action.plugin.uuid } } } : {}) };
+  const attempt = currentToolAttempt(observation.started_at);
+  const coalesce = outcome === "succeeded" && action.operation === "query"
+    ? JSON.stringify([context.call_id ?? null, context.runtime_session_id ?? null, context.actor_id, context.audience, action.provider_id ?? null, reference,
+      ...(reader ? [reader] : []), ...(attempt ? [attempt.run_id, attempt.tool_call_id] : [])]) : undefined;
+  return pendingRecord(env, { kind: "service", id: "gateway" }, context, fact, {
+    invocation_id: observation.invocation_id,
+    ...(observation.parent_invocation_id ? { parent_invocation_id: observation.parent_invocation_id } : {}),
+    ...(action.provider_id ? { provider_id: action.provider_id } : {}),
+    ...(action.source_class ? { source_class: action.source_class } : {}),
+    ...(coalesce ? { coalesce_key: coalesce } : {}),
+    started_at: observation.started_at,
+    evidence,
+  });
+}
+
+interface ReportOptions {
+  readonly env: ObservationEnvironment;
+  readonly writer: ObservationWriter;
+  readonly shellEntry: (caller: ActionCallContext) => void;
+}
+
+function reporterOf(caller: ActionCallContext, shellEntry: ReportOptions["shellEntry"]): ObservationOwner {
+  if (caller.audience === "user") {
+    shellEntry(caller);
+    return { kind: "shell" };
+  }
+  if (caller.audience === "plugin" && caller.host_plugin) {
+    return { kind: "plugin", id: caller.host_plugin.plugin_id };
+  }
+  throw observationErrors.reporter_unknown("Unknown observation reporter", { key: "common.error.forbidden" });
+}
+
+/** Check the reporter once and reject only individual facts outside its prefix (contract-design §4). */
+export function handleReport(options: ReportOptions, caller: ActionCallContext, input: ObservationReportInput): ObservationReportResult {
+  const owner = reporterOf(caller, options.shellEntry);
+  const paused = options.writer.isPaused();
+  const rejected: { index: number; code: string }[] = [];
+  input.facts.forEach((fact, index) => {
+    if (!factOwned(owner, fact.fact)) { rejected.push({ index, code: "observation.fact_not_owned" }); return; }
+    // While paused, drop without writing a `lost` stretch (§16.3.6). Ownership errors still report.
+    if (paused) return;
+    const pending = pendingRecord(options.env, owner, caller, fact);
+    if (owner.kind === "shell" && fact.stage === "delivery_unknown" && fact.outcome === "failed") {
+      const count = fact.detail?.count;
+      if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 1) { rejected.push({ index, code: "actions.input_invalid" }); return; }
+      options.writer.gap(pending.coverage, "lost", "ui_delivery_unconfirmed", count);
+    } else options.writer.enqueue(pending);
+  });
+  return { accepted: paused ? 0 : input.facts.length - rejected.length, rejected };
 }

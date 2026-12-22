@@ -1,23 +1,12 @@
 export * from "./contract.js";
-export type { ImageConnectionInput, ImageGenerateInput } from "./action-schema.js";
 export * from "./manifest.js";
 export * from "./service.js";
-export * from "./error.js";
 export * from "./ui.js";
-export * from "./styles.js";
 export * from "./routes.js";
-
-export * from "./actions.js";
-export { IMAGES_DATABASE } from "./store.js";
-export { ImagesConnections, IMAGES_CONNECTIONS_SETTING, IMAGES_PERSON_SETTINGS, type StoredConnection } from "./connections.js";
-export type { ImageGeneration, ImageProviderRequest } from "./providers.js";
-
+export { imagesActions, IMAGES_ACTION_PERMISSIONS, createImagesActionHandlers, type ImagesActionPorts, type ImageConnectionInput, type ImageGenerateInput } from "./actions.js";
+export { imagesErrors, isImagesFailure, type ImageGeneration, type ImageProviderRequest } from "./providers.js";
+export { IMAGES_CONNECTIONS_SETTING, IMAGES_PERSON_SETTINGS, ImagesConnections, type StoredConnection } from "./connections.js";
+export { IMAGES_DATABASE, IMAGES_FILES_WRITE, IMAGES_IMAGE_GENERATION, IMAGES_OWNER_FILES } from "./declarations.js";
+export { createImagesSyncContent, imagesCollection, imagesCopy, imagesSync, imagesTracking } from "./replication.js";
 export { createImagesPlugin } from "./plugin.js";
-export { IMAGES_OWNER_FILES, IMAGES_FILES_WRITE } from "./owner-files.js";
-export { IMAGES_IMAGE_GENERATION } from "./image-generation.js";
-
-export { imagesSync, imagesCollection, imagesTracking } from "./replication.js";
-export { imagesCopy } from "./copy.js";
-export { createImagesSyncContent } from "./sync-files.js";
-export { ENDED_SHOWN_MS, imagesBackgroundTasks, imagesBackgroundTasksOf } from "./background.js";
-export { imagesOverviewRow } from "./overview.js";
+export { ENDED_SHOWN_MS, imagesBackgroundTasks, imagesBackgroundTasksOf, imagesOverviewRow } from "./store.js";

@@ -1,12 +1,10 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { formDraft, type FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { escapeHtml as esc, icon, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { canEditMaterial } from "../types.js";
-import { closeEditor } from "./editor.js";
-import { originOf } from "./labels.js";
-import { draftFacts } from "./list.js";
+import { reload } from "./list.js";
 import { renderBody, renderLink, renderReferences } from "./markdown.js";
-import { domainName, q, whenOf, type CogniaPage } from "./page.js";
-import { libraryUrl } from "./request.js";
-import type { Detail, Draft, Link, Material, Place } from "./types.js";
+import { domainName, domainOptions, draftFacts, filterValue, libraryUrl, notice, noticeFailure, originOf, ownSource, part, q, whenOf, type CogniaPage, type Detail, type Draft, type Editing, type Link, type Material, type Place, type Words } from "./page.js";
 
 const uiText = globalThis.t;
 type Bar = "material" | "draft" | "editor";
@@ -61,16 +59,20 @@ export function fold(page: CogniaPage): void {
 }
 
 /** A line of facts under a title; an empty one is left out. */
-export const metaLine = (facts: readonly string[]): string => `<p class="cognia-meta">${facts.filter(Boolean).map(fact => `<span>${fact}</span>`).join("")}</p>`;
-
+const metaLine = (facts: readonly string[]): string => `<p class="cognia-meta">${facts.filter(Boolean).map(fact => `<span>${fact}</span>`).join("")}</p>`;
 const beside = (title: string, rows: readonly string[]): string => rows.length ? `<section><h2>${uiText(title)}</h2>${rows.map(row => `<div class="cognia-beside">${row}</div>`).join("")}</section>` : "";
 const byTarget = (links: readonly Link[]): Link[] => [...new Map(links.map(link => [link.material_id ?? link.target, link])).values()];
+const aside = (html: string): string => html ? `<aside class="cognia-aside">${html}</aside>` : "";
+/** A reply that cites nothing is the person's to check, so it says so before its text. */
+const uncitedNote = (): string => `<div class="cognia-note" data-wait role="status">${icon("alert")}<span>${uiText("cognia.draft.uncited-note")}</span></div>`;
+const downloadUrl = (page: CogniaPage, material: Material): string => libraryUrl(page.host, `/materials/${encodeURIComponent(material.id)}/download?revision=${material.revision}`);
 
 /** A text whose first heading only repeats the title does not say it twice. */
-const withoutTitle = (body: string, title: string): string => {
-  const first = /^\s*#\s+(.+?)\s*(?:\r?\n|$)/u.exec(body);
-  return first?.[1] === title ? body.slice(first[0].length) : body;
-};
+function bodyOf(material: Material): string {
+  const stripped = material.body.replace(material.frontmatter, "");
+  const first = /^\s*#\s+(.+?)\s*(?:\r?\n|$)/u.exec(stripped);
+  return first?.[1] === material.title ? stripped.slice(first[0].length) : stripped;
+}
 
 /** What stands above a version that is not the library's present one. */
 function versionNote(data: Detail, fixed: number | undefined): string {
@@ -86,10 +88,9 @@ function attachment(page: CogniaPage, material: Material): string {
   return `<div class="cognia-file"><span>${icon("paperclip")}</span><div><strong>${esc(name)}</strong><small>${uiText("cognia.reading.attachment-note")}</small></div>`
     + `<a class="mw-btn mw-btn--secondary" href="${esc(downloadUrl(page, material))}">${icon("download")}<span>${uiText("cognia.reading.download")}</span></a></div>`;
 }
-const downloadUrl = (page: CogniaPage, material: Material): string => libraryUrl(page.host, `/materials/${encodeURIComponent(material.id)}/download?revision=${material.revision}`);
 
 function materialHtml(page: CogniaPage, data: Detail, fixed: number | undefined): string {
-  const { material } = data, text = data.json_invalid ? material.body : withoutTitle(material.body.replace(material.frontmatter, ""), material.title);
+  const { material } = data, text = data.json_invalid ? material.body : bodyOf(material);
   const facts = [esc(originOf(material, page.state.sources)), esc(domainName(page, material.domain_id) || uiText.text("cognia.domain.unfiled")), esc(whenOf(material.updated_at)),
     material.revision > 1 ? esc(uiText.text("cognia.reading.version", { number: material.revision })) : "", material.edited ? uiText("cognia.reading.edited-kept") : "", ...material.tags.map(tag => "#" + esc(tag))];
   return `<article class="cognia-page">${versionNote(data, fixed)}<h2 class="cognia-title">${esc(material.title)}</h2>${metaLine(facts)}`
@@ -99,48 +100,44 @@ function materialHtml(page: CogniaPage, data: Detail, fixed: number | undefined)
       + beside("cognia.reading.outgoing", byTarget(data.outgoing).map(link => renderLink(link, link.label)))
       + beside("cognia.reading.backlinks", data.incoming.map(from => renderLink({ target: "", label: from.title, status: "resolved", material_id: from.id }, from.title))));
 }
-const aside = (html: string): string => html ? `<aside class="cognia-aside">${html}</aside>` : "";
-/** A reply that cites nothing is the person's to check, so it says so before its text. */
-const uncitedNote = (): string => `<div class="cognia-note" data-wait role="status">${icon("alert")}<span>${uiText("cognia.draft.uncited-note")}</span></div>`;
 
 export function readMaterial(page: Pick<CogniaPage, "api">, id: string, revision?: number, signal?: AbortSignal): Promise<Detail> {
   return page.api<Detail>("/materials/" + encodeURIComponent(id) + (revision ? "?revision=" + encodeURIComponent(String(revision)) : ""), undefined, signal);
 }
 
-/** Opens a material (one fixed version when `revision` is given). Only the one opened last takes the reader: an earlier one, or folding, answered late does not. */
-export async function openMaterial(page: CogniaPage, id: string, revision?: number,
-  { refresh, quiet, from }: { refresh?: AbortSignal; quiet?: boolean; from?: Place } = {}): Promise<void> {
+/** Runs one reader fetch so a newer selection or fold cancels it cleanly. */
+async function withOpening<T>(page: CogniaPage, run: (signal: AbortSignal) => Promise<T>,
+  { refresh, quiet }: { refresh?: AbortSignal; quiet?: boolean } = {}): Promise<{ value: T } | null> {
   page.opening?.abort();
-  const opening = new AbortController();
-  page.opening = opening;
+  const opening = page.opening = new AbortController();
   const signal = AbortSignal.any([opening.signal, page.host.scope.signal, ...(refresh ? [refresh] : [])]);
   // A quiet restore yields to interaction in this frame, even after its read has started.
   const stop = (event: Event) => { if (event.isTrusted) opening.abort(); };
-  if (quiet) {
-    document.addEventListener("pointerdown", stop, true);
-    document.addEventListener("keydown", stop, true);
-  }
-  let data: Detail;
+  if (quiet) { document.addEventListener("pointerdown", stop, true); document.addEventListener("keydown", stop, true); }
   try {
-    data = await readMaterial(page, id, revision, signal);
+    const value = await run(signal);
+    return signal.aborted ? null : { value };
   } catch (error) {
-    if (signal.aborted) return;
+    if (signal.aborted) return null;
     throw error;
   } finally {
     if (page.opening === opening) page.opening = undefined;
-    if (quiet) {
-      document.removeEventListener("pointerdown", stop, true);
-      document.removeEventListener("keydown", stop, true);
-    }
+    if (quiet) { document.removeEventListener("pointerdown", stop, true); document.removeEventListener("keydown", stop, true); }
   }
-  // What the page reads by itself never takes a sheet that was being written on since.
-  if (signal.aborted || page.editing && (refresh || quiet)) return;
-  if (refresh) { showMaterial(page, data, revision, true); return; }
-  page.trail = from ? [...page.trail, from] : [];
-  showMaterial(page, data, revision);
 }
 
-export function showMaterial(page: CogniaPage, data: Detail, revision?: number, refresh = false): void {
+/** Opens a material (one fixed version when `revision` is given). Only the one opened last takes the reader: an earlier one, or folding, answered late does not. */
+export async function openMaterial(page: CogniaPage, id: string, revision?: number,
+  { refresh, quiet, from }: { refresh?: AbortSignal; quiet?: boolean; from?: Place } = {}): Promise<void> {
+  const result = await withOpening(page, signal => readMaterial(page, id, revision, signal), { refresh, quiet });
+  // What the page reads by itself never takes a sheet that was being written on since.
+  if (!result || page.editing && (refresh || quiet)) return;
+  if (refresh) { showMaterial(page, result.value, revision, true); return; }
+  page.trail = from ? [...page.trail, from] : [];
+  showMaterial(page, result.value, revision);
+}
+
+function showMaterial(page: CogniaPage, data: Detail, revision?: number, refresh = false): void {
   const { material } = data, html = materialHtml(page, data, revision);
   // Nothing to see has changed: the selection, the open menu and the place being read stay as they are.
   if (refresh && html === page.drawn && page.cur?.material.revision === material.revision) { page.cur = data; return; }
@@ -171,18 +168,14 @@ export function toggleRaw(page: CogniaPage): void {
   if (!data) return;
   raw.setAttribute("aria-pressed", String(on));
   q(page, "[data-cognia-body]").innerHTML = on ? `<pre>${esc(data.material.body)}</pre>`
-    : renderBody(withoutTitle(data.material.body.replace(data.material.frontmatter, ""), data.material.title), data, data.references, data.outgoing);
+    : renderBody(bodyOf(data.material), data, data.references, data.outgoing);
 }
 
 /** A draft the model wrote, read like a material before it is saved or thrown away. */
 export async function openDraft(page: CogniaPage, id: string, from?: Place[]): Promise<void> {
-  page.opening?.abort();
-  const opening = page.opening = new AbortController(), signal = AbortSignal.any([opening.signal, page.host.scope.signal]);
-  let draft: Draft;
-  try { ({ draft } = await page.api<{ draft: Draft }>(`/drafts/${encodeURIComponent(id)}`, undefined, signal)); }
-  catch (error) { if (signal.aborted) return; throw error; }
-  finally { if (page.opening === opening) page.opening = undefined; }
-  if (signal.aborted) return;
+  const result = await withOpening(page, async signal => (await page.api<{ draft: Draft }>(`/drafts/${encodeURIComponent(id)}`, undefined, signal)).draft);
+  if (!result) return;
+  const draft = result.value;
   closeEditor(page);
   page.cur = null;
   page.fixedRevision = undefined;
@@ -216,4 +209,176 @@ export async function stepBack(page: CogniaPage): Promise<void> {
   if ("draft" in place) { await openDraft(page, place.draft, trail); return; }
   await openMaterial(page, place.material, place.revision);
   if (page.cur?.material.id === place.material) page.trail = trail;
+}
+
+/* ---- writing a material on the same sheet ---- */
+
+const editorForm = (page: CogniaPage) => q<HTMLFormElement>(page, "[data-cognia-editor]");
+/** What is on the sheet now. An attachment has no text to write, so its body is never sent back changed. */
+function written(page: CogniaPage): Words {
+  const data = new FormData(editorForm(page)), base = page.editing!.base;
+  return { title: String(data.get("title") ?? ""), body: String(data.get("body") ?? base.body), domain: String(data.get("domain_id") ?? "") };
+}
+const changed = (now: Words, base: Words): boolean => now.title !== base.title || now.body !== base.body || now.domain !== base.domain;
+export const unsaved = (page: CogniaPage): boolean => Boolean(page.editing) && changed(written(page), page.editing!.base);
+
+function follow(page: CogniaPage): void {
+  if (!page.editing) return;
+  const now = written(page), dirty = changed(now, page.editing.base);
+  q<HTMLButtonElement>(page, "[data-cognia-save]").disabled = page.editing.saving || !dirty || !now.title.trim();
+  publishContext(page, dirty);
+}
+
+/** The sheet's heading and its button say whether this is a new material or one of the library. */
+function named(page: CogniaPage): void {
+  q(page, "[data-cognia-heading]").textContent = uiText.text(page.editing?.id ? "cognia.edit.title" : "cognia.action.add");
+  q(page, "[data-cognia-save]").textContent = uiText.text(page.editing?.id ? "cognia.edit.save" : "cognia.add.save");
+}
+
+const keepWords = (page: CogniaPage, id: string | null, sheet: HTMLElement): FormDraft =>
+  formDraft(page.drafts, "material:" + (id ?? "new"), sheet, { status: sheet.querySelector<HTMLElement>("[data-cognia-kept]") ?? undefined });
+
+/**
+ * Writes a material on the sheet it is read on (the open one, or a new one), in place of a box over the page. The words not saved
+ * yet are kept at the platform (`formDraft`): leaving by a link or a reload loses nothing, and they are back the next time.
+ */
+export async function openEditor(page: CogniaPage, material: Material | null): Promise<void> {
+  // A read still under way would take the sheet from under the words.
+  page.opening?.abort();
+  closeEditor(page);
+  const text = material?.role !== "attachment", chosen = filterValue(page, "domain");
+  const base = { title: material?.title ?? "", body: material?.body ?? "", domain: material ? material.domain_id ?? "" : page.state.domains.some(domain => domain.id === chosen) ? chosen : "" };
+  if (!material) { page.cur = null; page.draft = null; page.trail = []; }
+  const sheet = editorForm(page);
+  sheet.innerHTML = `<div class="cognia-page"><textarea class="mw-textarea cognia-title" name="title" rows="1" data-fit spellcheck="false" aria-label="${uiText("cognia.field.title")}" placeholder="${uiText("cognia.field.title")}">${esc(base.title)}</textarea>`
+    + `<div class="cognia-meta"><label>${uiText("cognia.edit.put-in")}<select class="mw-select" name="domain_id">${domainOptions(page.state.domains)}</select></label>${
+      material && text && !ownSource(material.source_id) ? `<span>${uiText("cognia.edit.keeps-yours")}</span>` : ""}</div><p class="cognia-low" data-cognia-kept role="status" hidden></p>`
+    + (text ? `<textarea class="mw-textarea cognia-text" name="body" data-fit aria-label="${uiText("cognia.field.body")}" placeholder="${uiText("cognia.edit.placeholder")}">${esc(base.body)}</textarea>` : "") + "</div>";
+  part<HTMLSelectElement>(sheet, "[name=domain_id]").value = base.domain;
+  const kept = keepWords(page, material?.id ?? null, sheet);
+  page.editing = { id: material?.id ?? null, kept, base, saving: false, follow: () => follow(page) };
+  openSheet(page, "editor", "");
+  named(page);
+  notice(page, "");
+  follow(page);
+  const focus = part<HTMLTextAreaElement>(sheet, material && text ? "[name=body]" : "[name=title]");
+  focus.focus({ preventScroll: true });
+  if (material) focus.setSelectionRange(0, 0);
+  sheet.scrollTop = 0;
+  const editing = page.editing;
+  if (await kept.restore() && page.editing === editing) {
+    for (const field of sheet.querySelectorAll("textarea")) window.molisFit?.(field);
+    follow(page);
+  }
+}
+
+/** Puts the sheet away without asking: what was typed stays kept. */
+function closeEditor(page: CogniaPage): void {
+  if (!page.editing) return;
+  if (unsaved(page)) page.host.showToast(uiText.text("cognia.edit.kept"));
+  putAway(page);
+}
+
+function putAway(page: CogniaPage): void {
+  if (page.editing) {
+    page.editing.left = written(page);
+    page.editing.kept.stop();
+  }
+  page.editing = null;
+  editorForm(page).replaceChildren();
+}
+
+/** Cancel and Back: words not saved yet are given up only on the person's say. */
+export async function leaveEditor(page: CogniaPage): Promise<void> {
+  const editing = page.editing;
+  if (!editing) return;
+  if (unsaved(page)) {
+    if (!await page.host.confirm({ title: uiText.text("cognia.edit.discard"), body: uiText.text("cognia.edit.discard-note"), confirmLabel: uiText.text("cognia.edit.discard-action"),
+      cancelLabel: uiText.text("cognia.edit.keep-writing"), tone: "danger" }) || page.editing !== editing) return;
+    await editing.kept.clear();
+  }
+  putAway(page);
+  const reading = page.cur;
+  if (reading && editing.id) showMaterial(page, reading, page.fixedRevision);
+  else fold(page);
+}
+
+/**
+ * The words typed while a save was out, kept as that material's and measured against what was saved: a new material is no longer a
+ * new one, so its words must not come back on the next new sheet. The person may go on writing, or have left meanwhile.
+ */
+function keepRest(page: CogniaPage, editing: Editing, id: string, sent: Words, rest: Words): Promise<void> {
+  const cleared = editing.kept.clear();
+  editing.kept.stop();
+  // A key's starting values are taken from the first form seen for it, so one holding what was saved goes first.
+  keepWords(page, id, sheetOf(sent)).stop();
+  editing.kept = keepWords(page, id, page.editing === editing ? editorForm(page) : sheetOf(rest));
+  editing.kept.save();
+  if (page.editing !== editing) editing.kept.stop();
+  return cleared;
+}
+
+function sheetOf(words: Words): HTMLElement {
+  const sheet = document.createElement("form");
+  for (const name of ["title", "body"] as const) {
+    const field = sheet.appendChild(document.createElement("textarea"));
+    field.name = name;
+    field.value = words[name];
+  }
+  return sheet;
+}
+
+/** Saves a new version, or a new material, and reads it. Words typed while it was being saved stay on the sheet, not saved yet. */
+async function save(page: CogniaPage, editing: Editing): Promise<void> {
+  const sent = written(page), path = editing.id ? `/materials/${encodeURIComponent(editing.id)}/update` : "/materials";
+  if (!sent.title.trim()) return;
+  const { material } = await page.api<{ material: Material }>(path, { title: sent.title, body: sent.body, domain_id: sent.domain || null });
+  const here = () => page.editing === editing;
+  // The version just written is read before the sheet turns back: editing it again must never start from the old text.
+  const read = here() ? await readMaterial(page, material.id, undefined, page.host.scope.signal).then(detail => ({ detail, error: null }), (error: unknown) => ({ detail: null, error })) : null;
+  const rest = here() ? written(page) : editing.left ?? sent;
+  if (changed(rest, sent)) {
+    const kept = keepRest(page, editing, material.id, sent, rest);
+    if (here()) {
+      Object.assign(editing, { id: material.id, base: sent });
+      // Cancel goes back to reading what was saved; when that could not be read, to the list.
+      page.cur = read?.detail ?? null;
+      page.fixedRevision = undefined;
+    }
+    await kept;
+  } else {
+    await editing.kept.clear();
+    if (here()) {
+      putAway(page);
+      if (read?.detail) showMaterial(page, read.detail); else fold(page);
+    }
+  }
+  await reload(page);
+  if (read?.error && !here()) noticeFailure(page, read.error, { retry: () => void openMaterial(page, material.id).catch((next: unknown) => noticeFailure(page, next)) });
+}
+
+export function installEditor(page: CogniaPage): void {
+  const sheet = editorForm(page), button = q<HTMLButtonElement>(page, "[data-cognia-save]");
+  const send = async (): Promise<void> => {
+    const { editing } = page;
+    if (!editing || editing.saving) return;
+    editing.saving = true;
+    notice(page, "");
+    try { await page.work.press(button, () => page.work.track(() => save(page, editing))); }
+    catch (error) { noticeFailure(page, error, { retry: () => void send(), check_result: () => void reload(page) }); }
+    finally {
+      editing.saving = false;
+      if (page.editing === editing) { named(page); follow(page); }
+    }
+  };
+  sheet.addEventListener("input", () => follow(page));
+  sheet.addEventListener("change", () => follow(page));
+  sheet.addEventListener("submit", event => { event.preventDefault(); if (!button.disabled) void send(); });
+  sheet.addEventListener("keydown", event => {
+    if (composing(event)) return;
+    const title = event.target instanceof HTMLTextAreaElement && event.target.name === "title";
+    // A title is one line: Enter goes on to the text.
+    if (event.key === "Enter" && title && !event.metaKey && !event.ctrlKey) { event.preventDefault(); sheet.querySelector<HTMLElement>("[name=body]")?.focus(); return; }
+    if ((event.metaKey || event.ctrlKey) && (event.key === "Enter" || event.key.toLowerCase() === "s")) { event.preventDefault(); sheet.requestSubmit(); }
+  });
 }

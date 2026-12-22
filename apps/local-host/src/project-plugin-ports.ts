@@ -9,19 +9,28 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExec
 import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentHostComposition } from "./agent-host-composition.js";
-import { observeReviewSettlements, type AgentWritePlaces } from "./review-settlement-events.js";
+import { observeReviewSettlements, type AgentWritePlaces } from "./periodic-tasks.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import { currentInstalledPluginHost, ensureInstalledPlugins, runningInstalledPlugins, type InstalledPluginHostOptions } from "./installed-plugin-host.js";
-import { installedPluginEntries, installedPluginManifest } from "./plugin-installation-directory.js";
+import { installedPluginEntries, installedPluginManifest } from "./installed-stage-identity.js";
 import { recordBuildMemberPermissions } from "./permission-host.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
-import type { InstalledPluginEntry } from "./plugin-installed-view.js";
+import type { InstalledPluginEntry } from "./installed-stage-identity.js";
 import type { InstalledRelease } from "./installed-release.js";
 import type { LocalHost } from "./local-host.js";
 import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
 import { ensureProjectPlugins, refreshRunningProjectPlugins } from "./project-plugins.js";
-import { runningProjectPluginState, type ProjectPluginState } from "./project-plugin-state.js";
-import { readCatalogAccess } from "./team-catalog-access.js";
+import {
+  personalSpaceMembershipOf,
+  projectMembership,
+  projectReachState,
+  readPartitionMembership,
+  readPartitionPluginMembershipSet,
+  runningProjectPluginState,
+  withPartitionMembershipCatalog,
+  type ProjectPluginState,
+} from "./project-plugin-state.js";
+import { readCatalogAccess } from "./team-spaces.js";
 import { partitionMembersMoved } from "./project-workspace-actions.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
 import type { ShelfPart } from "./shelf-part.js";
@@ -32,9 +41,7 @@ import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import type { ProjectPackageControl } from "./plugin-install-service.js";
 import type { SurfaceInstallCatalog } from "./surface-installation.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { projectMembership, projectReachState } from "./project-action-availability.js";
-import { personalSpaceMembershipOf, readPartitionMembership, readPartitionPluginMembershipSet, withPartitionMembershipCatalog } from "./project-plugin-enablement.js";
-import { controlOutcome, type PackageControlOutcome } from "./uninstall-retained.js";
+import { controlOutcome, type PackageControlOutcome } from "./code-package.js";
 import { isPendingUninstall } from "./installed-release.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
 

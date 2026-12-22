@@ -1,9 +1,8 @@
-import { inputSchemaFor } from "../platform/action-input.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { PERSONAL_SPACE_PROJECT_ID, type PartitionLabel } from "../platform/partition-scope.js";
 import type { Page, PageRequest } from "../platform/refresh.js";
-import type { ActionDefinition, ActionSubject } from "../platform/actions.js";
-import { ACTION_SUBJECT_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, type SearchOpenTarget } from "../platform/actions.js";
-import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, type FragmentActionOffer, type FragmentOfferChoice, type FragmentOffersInput } from "../platform/action-fragments.js";
+import { type ActionDefinition, type ActionSubject, ACTION_SUBJECT_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, type SearchOpenTarget } from "../platform/actions.js";
+import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, type FragmentActionOffer, type FragmentOfferChoice, type FragmentOffersInput } from "../platform/action-presentation.js";
 
 /** P10. Rank only the supplied texts and return the original zero-based positions of all full-text matches. */
 export type RankTextCandidates = (query: string, candidates: readonly string[]) => number[];
@@ -308,7 +307,7 @@ export interface OverviewIndexLibrary {
   readonly install_id: string;
   readonly plugin_id: string;
   readonly path: string;
-  readonly kinds: readonly import("../platform/plugin-overview.js").OverviewKind[];
+  readonly kinds: readonly import("../platform/plugin-data-specs.js").OverviewKind[];
   /**
    * Where the rows are: the plugin's own partition library (`molis_overview_rows`, the default), or the platform's own "waiting on you"
    * projection (`attention`), which its owner module projects into `notification` rows; the index never reads that table itself.
@@ -322,7 +321,7 @@ export interface OverviewIndexStoredRow {
   readonly partition_id: string;
   readonly install_id: string;
   readonly plugin_id: string;
-  readonly kind: import("../platform/plugin-overview.js").OverviewKind;
+  readonly kind: import("../platform/plugin-data-specs.js").OverviewKind;
   readonly row_id: string;
   readonly fields: Readonly<Record<string, unknown>>;
 }

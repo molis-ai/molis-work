@@ -15,11 +15,12 @@ The public entry point is [src/index.ts](src/index.ts).
 | File | Purpose |
 | --- | --- |
 | [src/plugin.ts](src/plugin.ts) | `createRiskPlugin()`: the partition database `<partition>/libraries/<plugin_uuid>.db` (`services.database`) and the connection of the action catalog to the action handlers; sync comes from the partition declaration and `syncProjection` |
-| [src/actions.ts](src/actions.ts) | Action contracts (input types are inferred from the schema) and handlers |
-| [src/store.ts](src/store.ts) | Reads and writes of the three tables; each write commits in one transaction with its progress row |
-| [src/search.ts](src/search.ts) | The system search source and the object reader `risk.subject.read` |
-| [src/presentation.ts](src/presentation.ts) | The presentation declaration: the state ring, the row and card fields, the home page overview |
-| [src/methods.ts](src/methods.ts) | The assistant method `risk-review`; its text is in [methods/](methods/) |
+| [src/actions.ts](src/actions.ts) | Action contracts (input types inferred from schemas), handlers, scheduled reviews, search source, object reader (`risk.subject.read`), and presentation declaration |
+| [src/store.ts](src/store.ts) | Partition database schema, error codes (`riskErrors`), and reads/writes across the four tables; each write commits in one transaction with its progress row |
+| [src/manifest.ts](src/manifest.ts) | Plugin manifest, publication declaration, localized action text map, and the assistant method `risk-review` (text in [methods/](methods/)) |
+| [src/model.ts](src/model.ts) | Plugin identity, shared constants, domain types, and `riskSeverity` (zero runtime imports, shared with the browser client) |
+| [src/browser/views.ts](src/browser/views.ts) | Browser page types, shared UI helpers, and pure renderers for the overview, draft form, record, and review calendar |
+| [src/browser/client.ts](src/browser/client.ts) | Browser page lifecycle, data loading, writes, link search, event binding, and `mountRisk` |
 
 ## Development requirements
 

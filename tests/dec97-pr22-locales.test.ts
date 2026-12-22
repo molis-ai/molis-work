@@ -11,11 +11,11 @@ import { buildDraft, builderUiContribution, PLUGIN_STUDIO_AGENT } from "@molis-a
 import { say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { agentDisplayModel, agentSourceTitle } from "../apps/local-host/dist/agent-definitions/display-words.js";
-import { promptOverrideActions } from "../apps/local-host/dist/agent-definitions/prompt-overrides.js";
-import { describeReview } from "../apps/local-host/dist/assistant/assistant-review-words.js";
-import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RULE_ACTIONS, ASSISTANT_RUNS_ACTIONS } from "../apps/local-host/dist/assistant/assistant-rule-actions.js";
-import { assistantSettingActions } from "../apps/local-host/dist/assistant/assistant-settings-actions.js";
-import { tierOf } from "../apps/local-host/dist/computer/app-tiers.js";
+import { promptOverrideActions } from "../apps/local-host/dist/agent-definitions/kit-report.js";
+import { describeReview } from "../apps/local-host/dist/assistant/assistant-present.js";
+import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RULE_ACTIONS, ASSISTANT_RUNS_ACTIONS } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
+import { assistantSettingActions } from "../apps/local-host/dist/assistant/assistant-setting-records.js";
+import { tierOf } from "../apps/local-host/dist/computer/computer-policy.js";
 import { SYSTEM_LIBRARY_WORDS } from "../apps/local-host/dist/system-action-words.js";
 
 const CJK = /[\u4e00-\u9fff\u3040-\u30ff]/u;

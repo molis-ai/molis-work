@@ -1,6 +1,7 @@
 /** The blocks of a Goal frame: what each holds and how its body is read from the item's owner. */
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import type { UiFrameBlockTarget } from "@molis-ai/molis-work-contracts/platform/ui";
+import { svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 
 /** What a row of the page or the frame-asset service offers for a frame. */
 export interface FrameAsset {
@@ -135,8 +136,6 @@ export const fillBody = async (
   }
 };
 
-const closeIcon = '<svg aria-hidden="true"><use href="#icon-x"></use></svg>';
-
 /** The article of one block on the frame. */
 export const blockArticle = (block: FrameBlock, expanded: boolean, pluginTitle?: PluginTitleLookup) => {
   const article = document.createElement("article");
@@ -155,7 +154,7 @@ export const blockArticle = (block: FrameBlock, expanded: boolean, pluginTitle?:
   close.className = "frame-block-close";
   close.dataset.frameBlockClose = "";
   close.setAttribute("aria-label", globalThis.t.text("goals.frame-container-client.collapse-card"));
-  close.innerHTML = closeIcon;
+  close.innerHTML = svgIcon("x");
   handle.append(title, close);
   const caption = document.createElement("p");
   caption.textContent = block.caption || "";
@@ -200,7 +199,7 @@ export const containerTabs = (current: string, openIds: readonly string[], goalT
     close.dataset.containerTabClose = goalId;
     close.setAttribute("aria-label", globalThis.t.text("goals.frame-container-client.close-frame-title", { title: tab.title }));
     close.title = globalThis.t.text("common.control.close");
-    close.innerHTML = closeIcon;
+    close.innerHTML = svgIcon("x");
     tab.append(label, close);
     fragment.append(tab);
   });

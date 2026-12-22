@@ -1,17 +1,30 @@
-import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ProjectDeletionRecord } from "@molis-ai/molis-work-contracts/modules/projects";
-import { pluginManifestRevision } from "./plugin-manifest-changes.js";
-import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { pluginTextOwner, say, t, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { projectDirectoryWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { homeSlot, homeTable } from "./home-tables.js";
+import { pluginManifestRevision } from "./partition-plugin-scope.js";
+import type { HostProjects } from "./project-host-ports.js";
+import { directoryWordResolver } from "./ui-text-provider.js";
 
-export { ProjectDeletedDeferred };
 type CommittedDeletion = Readonly<Pick<ProjectDeletionRecord, "deletion_id" | "project_id">>;
 
 /**
- * One owner's part of deleting a project. Plugins and services keep data of a project in the Home, outside the
- * project's own directory (their stores are partitioned by `project_id`); each of them registers what it clears, and the
- * deletion runs them after the catalog commits. The host never lists an owner's tables or directories.
+ * An owner cannot clear the project's data in this process right now, though the data is still its to clear: the
+ * service that holds it belongs to another process (the Agent runtime, the search index of a running Host), or this
+ * process has no such service at all. It is not a failure: the step stays pending in the receipt, and a process that
+ * has the service runs it.
+ *
+ * `elsewhere` tells the two apart. True: the service is another process's for good (a CLI or a forwarding stdio MCP
+ * never runs the Agent runtime), so waiting here changes nothing. False: this process would clear it and only has to
+ * wait (another process is using the runtime right now), so a retry here can succeed.
  */
+export class ProjectDeletedDeferred extends Error {
+  readonly code = "host.project_deleted_deferred";
+  constructor(message: string, readonly elsewhere = false) { super(message); this.name = "ProjectDeletedDeferred"; }
+}
+
 /**
  * The priority of the steps that forget the project's work records (the `observation` block: the records and their evaluation). They run after
  * every other step, since any other step may still record work of the project; the file-level step and a running service that takes it over
@@ -87,12 +100,12 @@ export class ProjectDeletedHooks implements ProjectDeletedPort {
   private readonly stacks = new Map<string, ProjectDeletedOwner[]>();
   private readonly dynamicBase = new Map<string, ProjectDeletedOwner>();
   private lastRevision = -1;
+  private hasBase = false;
 
   constructor(private readDynamicBase?: () => readonly ProjectDeletedOwner[]) {}
 
   /** Whether the Home's own owners are in it (`projectDeletedHooksFor` puts them there before anything is read or cleared). */
   get based(): boolean { return this.hasBase; }
-  private hasBase = false;
 
   /**
    * Puts the Home's own owners in, once: `declared` is read again after each plugin change, `fixed` stays. They take the places they have
@@ -207,7 +220,7 @@ export class ProjectDeletedHooks implements ProjectDeletedPort {
 // A catalog opened without a Host (the CLI, an MCP call) runs the owners a Host added while it ran (user decision 2026-12-21).
 const registries = homeSlot("project-deleted-owners", () => new ProjectDeletedHooks(), { lifetime: "process" });
 
-/** One Home's registry in this process, as `project-deleted-owners.ts` completes it. It outlives a Host and needs no per-Home listener. */
+/** One Home's registry in this process, as `project-deletion-service.ts` completes it. It outlives a Host and needs no per-Home listener. */
 export const projectDeletedRegistry = (homeDirectory: string): ProjectDeletedHooks => homeTable(homeDirectory, registries);
 
 /**
@@ -215,3 +228,55 @@ export const projectDeletedRegistry = (homeDirectory: string): ProjectDeletedHoo
  * that ran without them would leave their data (`projectDeletedHooksFor`).
  */
 export const projectDeletedRegistrar = (homeDirectory: string): Pick<ProjectDeletedHooks, "register"> => projectDeletedRegistry(homeDirectory);
+
+/**
+ * A deleted project's open runtime is closed first, whichever way the project was deleted (the Web page closes it
+ * before asking; MCP and the demo's remove and rebuild do not). Closing stops what the project's runtime runs
+ * (generated plugins, Plugin Studio's runners) and lets go of its database, so a project made again under the same path
+ * never meets the old, unlinked database through a runtime that was left open.
+ */
+export function registerProjectRuntimeOwner(host: HostProjects, home: string): () => void {
+  return projectDeletedRegistrar(home).register({
+    id: "project-runtime",
+    label: null,
+    priority: -10,
+    alive: () => host.lifecycle() === "running",
+    async clear(projectId) {
+      for (const runtime of host.projects().filter(row => row.project_id === projectId)) await host.closeProject(runtime.storage_key);
+    },
+  });
+}
+
+type DeletionLabel = string | TextRef;
+
+/** Platform words and original author text need no plugin reader. A plugin label uses its exact registration below. */
+export function ownerLabel(owner: Pick<ProjectDeletedOwner, "label" | "readLabel">): string {
+  if (owner.readLabel) return owner.readLabel();
+  if (typeof owner.label === "string" || owner.label === null) return owner.label ?? "";
+  const ref = tryOwnedTextRef(owner.label, WORKBENCH_TEXT_OWNER);
+  return ref ? say.text(ref) : "";
+}
+
+function pluginLabel(label: DeletionLabel, manifest: PluginManifest, reader: PluginTextReader | null): string {
+  if (typeof label === "string") return label;
+  const ref = tryOwnedTextRef(label, pluginTextOwner(manifest));
+  if (ref && "literal" in ref) return ref.literal;
+  const fallback = t.text("workbench.project-deletion.data");
+  return ref && "key" in ref ? directoryWordResolver(reader)(ref, fallback) : fallback;
+}
+
+/** Closing this deletion owner's registration releases the reader that came with it. */
+export function projectDataLabel(label: DeletionLabel, manifest: PluginManifest, reader: PluginTextReader | null) {
+  return { label, readLabel: () => pluginLabel(label, manifest, reader) };
+}
+
+/** The wrapping sentence is the platform's; the name and detail each come from this exact declaration. */
+export function namedProjectDataLabel(key: string, manifest: PluginManifest, reader: PluginTextReader | null, detail?: DeletionLabel) {
+  return {
+    label: { key },
+    readLabel: () => t.text(key, {
+      name: projectDirectoryWords(manifest, directoryWordResolver(reader)).name,
+      ...(detail === undefined ? {} : { detail: pluginLabel(detail, manifest, reader) }),
+    }),
+  };
+}

@@ -1,14 +1,10 @@
-import { RISK_PLUGIN_ID } from "./identity.js";
-import { riskPublication } from "./publication.js";
-import { riskCollection } from "./replication.js";
-import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { readOnlyPluginDatabase, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createRiskActionHandlers, type RiskActionPorts } from "./actions.js";
-import { riskManifest } from "./manifest.js";
-import { riskMethods } from "./methods.js";
-import { createRiskPresentationHandlers } from "./presentation.js";
-import { createRiskSearchHandlers } from "./search.js";
+import { createRiskActionHandlers, createRiskPresentationHandlers, createRiskSearchHandlers, type RiskActionPorts } from "./actions.js";
+import { riskManifest, riskMethods, riskPublication } from "./manifest.js";
+import { RISK_PLUGIN_ID } from "./model.js";
+import { riskCollection } from "./replication.js";
 import { RiskStore } from "./store.js";
 import { riskUiContribution } from "./ui.js";
 
@@ -24,7 +20,7 @@ export function createRiskPlugin(): PluginDefinition {
     const projectId = context.project_id, database = context.services?.database, directory = context.services?.actions?.directory;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "Risk runs only inside a project", { text_key: "common.error.forbidden" });
     if (!database || !directory) throw new ActionError("actions.unredeemed", "Risk needs its plugin database and the action directory", { text_key: "common.error.unavailable" });
-    const reader = new RiskStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters) });
+    const reader = new RiskStore(readOnlyPluginDatabase(database, "Risk"));
     const subjects: ActionClient = { discover: () => directory.discover(), discoverOne: (_caller, reference) => directory.discoverOne(reference), invoke: (_caller, reference, input) => directory.invoke(reference, input) };
     const read: RiskActionPorts["read"] = run => run(reader);
     const ports: RiskActionPorts = {

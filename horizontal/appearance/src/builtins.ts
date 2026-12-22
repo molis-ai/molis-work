@@ -1,9 +1,15 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiAppearanceSelection, UiAppearanceView, UiDefinitionRef, UiEnvironmentProblem, UiFileResult, UiResourceRow, UiSkinFile } from "@molis-ai/molis-work-contracts/platform/ui";
 import { BASELINE_DEFINITIONS, BASELINE_FONT, BASELINE_REGISTRY, BASELINE_SKIN, BASELINE_SPEC, baselinePackageFile } from "@molis-ai/molis-work-design-system";
 import { fontFaceRules, parseFontScheme, parseSkinFile, resolveFontScheme, resolveSkin, type UiResolvedFont, type UiResolvedSkin } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { appearanceErrors } from "./errors.js";
+
+export const appearanceErrors = defineErrorCodes("appearance", {
+  baseline_unavailable: "internal",
+  selection_unavailable: "unavailable",
+  write_failed: "internal",
+});
 
 const refOf = ({ id, revision }: UiDefinitionRef): UiDefinitionRef => ({ id, revision });
 const identity = ({ id, revision }: UiDefinitionRef): string => `${id}@${revision}`;

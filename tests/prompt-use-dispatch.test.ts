@@ -1,6 +1,6 @@
 import { newCallId } from "@molis-ai/molis-work-kernel";
 import { promptDispatch } from "../horizontal/agent-host/dist/model-dispatch.js";
-import { TOOL_PROMPTS, toolReply } from "../horizontal/agent-host/dist/tool-prompts.js";
+import { TOOL_PROMPTS, toolReply } from "../horizontal/agent-host/dist/gateway-prompts.js";
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, TASK_POINTER } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";

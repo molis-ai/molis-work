@@ -4,8 +4,8 @@ import { PRESENTATION_ATTENTION_STATES, PRESENTATION_FIELD_ROLES, PRESENTATION_F
 import { STATE_RING_FAMILIES, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORK_ITEM_PARTS, isItemPartAction, parseItemPartReference, type WorkItemPart } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "./json-value.js";
-import { textRefProblems, tryOwnedTextRef } from "./ui/text-ref.js";
-import { draftTextOwner, type TextOwner } from "./ui/text-owner.js";
+import { textRefProblems, tryOwnedTextRef } from "./ui/text-lookup.js";
+import { draftTextOwner, type TextOwner } from "./ui/text-lookup.js";
 
 // The one check of a Manifest's `presentation` (specs/shared-sources-and-surfaces §5, §7): `parsePluginManifest` runs it at install for
 // every plugin alike, and an author runs the same function on its own Manifest (SSC-06, IUI-01, IUI-22). Each problem names the part by

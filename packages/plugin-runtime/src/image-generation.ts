@@ -1,4 +1,4 @@
-import { platformRefusal } from "./plugin-refusal-door.js";
+import { platformRefusal } from "./lifecycle.js";
 import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginImageConnectionState, PluginImageGenerationClient, PluginImageGenerationDeclaration, PluginImageGenerationRequest, PluginImageTarget, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";

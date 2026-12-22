@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ConnectorCallObservation } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { ASSISTANT_STORE_NAME, AssistantStore } from "./assistant-store.js";
-import { assistantWords } from "./assistant-saved-text.js";
+import { assistantWords } from "./assistant-errors.js";
 import { registerConnectorNoticeCallbacks } from "../connectors/store.js";
 
 /**
@@ -82,3 +82,41 @@ export function settleConnectionNotices(home: string, connectionId: string, keep
 }
 
 registerConnectorNoticeCallbacks({ raise: raiseConnectionNotice, settle: settleConnectionNotices });
+
+/** Where a `plugin` notice opens: the plugin settings, whose list shows the same reason on the plugin's row. */
+const PLUGIN_SETTINGS = `/projects/${PERSONAL_SPACE_PROJECT_ID}/settings/plugins`;
+
+/**
+ * The Assistant's side of a preinstalled plugin the release no longer includes (129-6 ②): one notice for each such plugin and each release
+ * that left it out, raised when the Home's install table is reconciled with that release. Its dedupe key is
+ * `plugin-withdrawn:<release>:<plugin_id>`, so launching the same release again tells nothing new, and a later release that still leaves it
+ * out tells it once more. `plugin` fills the sentence's `{plugin}` slot: the plugin's own name (`name_text` in its words where they can still
+ * be read, else the Manifest's `name` it was installed with), for display only. Never throws: a notice the Assistant cannot write leaves the
+ * plugin's row in the settings to say it.
+ */
+export function raisePluginWithdrawnNotices(home: string, release: string, plugins: readonly { readonly plugin_id: string; readonly plugin: string }[]): void {
+  if (!plugins.length) return;
+  try {
+    withAssistantNotices(home, true, store => {
+      for (const { plugin_id, plugin } of plugins) {
+        store.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "plugin", work_title: plugin, text: assistantWords("workbench.assistant-plugin.withdrawn", { plugin }),
+          settings_path: PLUGIN_SETTINGS }, `plugin-withdrawn:${release}:${plugin_id}`);
+      }
+    });
+  } catch (error) {
+    hostLog.warn("plugins", "withdrawn_notice_unwritten", error, { count: plugins.length });
+  }
+}
+
+/**
+ * The person is told what the Assistant published for them (batch 111-1, publish-and-reference §4): which content, to which project, and where
+ * it is recorded but not finished, so it will be carried out later. One notice for one version in one project, however often it is retried.
+ */
+export function raisePublishedNotices(home: string, version: { readonly version_uuid: string; readonly title: string }, projects: readonly { readonly project_id: string; readonly title: string; readonly finished: boolean }[]): void {
+  withAssistantNotices(home, true, store => {
+    for (const project of projects) {
+      store.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "result", work_title: version.title, text: assistantWords(project.finished ? "workbench.assistant-notice.published" : "workbench.assistant-notice.publish-unfinished", { title: version.title, project: project.title }) },
+        `published:${version.version_uuid}:${project.project_id}:${project.finished}`);
+    }
+  });
+}

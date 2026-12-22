@@ -1,14 +1,13 @@
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { cursorSchema, keyedPage, pageFields } from "./pagination.js";
+import { cursorSchema, keyedPage, pageFields, createRuleInput, id, reference, ruleFields, text, type FeedOutRuleWrite } from "./page-schema.js";
 import { feedCaptureContent } from "./scenes.js";
 import { bindActionHandler, retainActionAuthority, ActionError, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionSceneUsage, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
 import type { FeedOutRuleRecord } from "./projection.js";
-import type { FeedHydrate } from "./item-hydration.js";
+import type { FeedHydrate } from "./helpers.js";
 import { feedErrors } from "./contract/feed.js";
 import { feedOutRuleMatches } from "./out-rules.js";
-import { createRuleInput, id, reference, ruleFields, text, type FeedOutRuleWrite } from "./action-schema.js";
 
 const rule = { type: "object", properties: { ...ruleFields, project_id: id, rule_id: id, created_at: text, updated_at: text, revision: id },
   required: ["project_id", "rule_id", "name", "match", "enabled", "judgment", "admission", "revision", "created_at", "updated_at"] };
@@ -51,7 +50,7 @@ export interface FeedRuleJudgmentSelection {
  * A rule is saved after its judgment has been chosen, which waits (for the scene and the action directory). A Runtime Feed writes that as a
  * commit of the call's own, made after the wait; the Host's write is the transaction it is already in, so it only asks the caller again.
  */
-export type FeedRuleCommit = <T>(caller: ActionExecutionContext, body: () => T) => Promise<T>;
+type FeedRuleCommit = <T>(caller: ActionExecutionContext, body: () => T) => Promise<T>;
 
 export function createFeedRuleHandlers(feed: FeedApplication, projectId: string, hydrate: FeedHydrate, judgments?: FeedRuleJudgmentSelection, commit?: FeedRuleCommit): ActionHandlerBinding[] {
   // Automatic admission writes to Inbox, so a save that makes or keeps it on through a change of its own needs `inbox:write`.

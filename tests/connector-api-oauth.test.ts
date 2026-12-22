@@ -3,7 +3,7 @@ import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
-import { connectorMethodsOf } from "../apps/local-host/dist/host-connector-methods.js";
+import { connectorMethodsOf } from "../apps/local-host/dist/agent-connector-ports.js";
 import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
 import { installHostUiText } from "../apps/local-host/dist/ui-text-provider.js";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

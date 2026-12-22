@@ -8,7 +8,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { createHostPermissions } from "@molis-ai/molis-work-app-local-host";
 import { onHomePermissionRevoked } from "../apps/local-host/dist/permission-host.js";
-import { createStoredServiceAllows } from "../apps/local-host/dist/plugin-service-allow.js";
+import { createStoredServiceAllows } from "../apps/local-host/dist/plugin-callers.js";
 
 const PLUGIN_A = "00000000-0000-4000-8000-000000000010";
 

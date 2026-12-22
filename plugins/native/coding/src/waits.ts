@@ -1,5 +1,5 @@
 import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { codingData, taskFields, noticeFields } from "./model-data.js";
+import { codingData, taskFields, noticeFields } from "./words.js";
 /**
  * A session's step waits on the Host's task graph (a background command, a reply, another session's round); these read
  * one session's wait and decide what the page shows and what the next round is told. They touch no storage: the caller

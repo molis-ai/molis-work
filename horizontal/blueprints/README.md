@@ -4,9 +4,9 @@ Saves a blueprint draft, previews the effect of each setting, and writes to each
 
 ## Development requirements
 
-- Owns: saving drafts, adoption records and per-item progress in `blueprints/blueprints.db`, and coordinating preview, continue and undo.
+- Owns: saving drafts, adoption records and per-item progress in `home/home.db` (`BLUEPRINTS_HOME_TABLES`), and coordinating preview, continue and undo.
 - Does not own: projects and plugins keep their own settings; install, grant and external publish each go through their original entry.
-- Public entry: `blueprintProvider` and `BLUEPRINTS_HOME_TABLES` (including `forgetProject` for project deletion) of `@molis-ai/molis-work-service-blueprints`, and the `AdoptionStore` that project cleanup uses.
+- Public entry: `blueprintProvider`, `createBlueprintsService`, and `BLUEPRINTS_HOME_TABLES` (including `forgetProject` for project deletion) of `@molis-ai/molis-work-service-blueprints` (internal `AdoptionStore` stays package-private).
 - Depends on: `@molis-ai/molis-work-contracts` for the action and settings contracts, `@molis-ai/molis-work-plugin-sdk` to validate blueprints and settings, `@molis-ai/molis-work-storage` to manage the blueprint database, `@molis-ai/molis-work-sync-journal` to record the blueprint's sync changes.
 - Invariants:
   - A nested action keeps the caller's identity, project and grants. After it waits for the owner to return, it checks the grants again, then commits the progress of the matching step.

@@ -12,6 +12,13 @@ export function announceSessionWrite<T>(change: SessionChange, result: T): T {
   return result;
 }
 
+export function formatActivityTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  return globalThis.format.date(iso, "datetime");
+}
+
 export function watchSessionChanges(signal: AbortSignal | undefined, projectId: string, recheck: () => void, clear: (scope: boolean) => void) {
   channel?.addEventListener("message", event => {
     const change: SessionChange = event.data;

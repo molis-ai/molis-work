@@ -10,7 +10,7 @@ import { LocalHostHttpClient, createProject } from "@molis-ai/molis-work-test-ki
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
-import { createWebCatalogAccess } from "../apps/local-host/dist/web-catalog-access.js";
+import { createWebCatalogAccess } from "../apps/local-host/dist/web-routing.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 

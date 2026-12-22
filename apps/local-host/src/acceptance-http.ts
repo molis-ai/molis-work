@@ -9,7 +9,7 @@ import {
 } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ACCEPTANCE_DECIDE_ACTION } from "./acceptance-review.js";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
+import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";

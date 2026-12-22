@@ -1,16 +1,14 @@
-import { imagesCollection } from "./replication.js";
-import { createImagesSyncContent } from "./sync-files.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createImagesActionHandlers } from "./actions.js";
-import { bindImagePublications } from "./publication.js";
+import { createImagesActionHandlers, bindImagePublications } from "./actions.js";
 import { imagesManifest } from "./manifest.js";
-import { IMAGES_FILES_READ, IMAGES_FILES_WRITE } from "./owner-files.js";
+import { IMAGES_FILES_READ, IMAGES_FILES_WRITE } from "./declarations.js";
 import { imagesRoutes } from "./routes.js";
 import { ImagesService } from "./service.js";
 import { ImagesConnections, IMAGES_CONNECTIONS_SETTING } from "./connections.js";
-import { IMAGES_DIRECTORY_TOPIC } from "./refresh.js";
+import { IMAGES_DIRECTORY_TOPIC } from "./constants.js";
 import { imagesUiContribution } from "./ui.js";
+import { imagesCollection, createImagesSyncContent } from "./replication.js";
 
 export function createImagesPlugin(): PluginDefinition {
   const services = new WeakMap<Parameters<PluginDefinition["start"]>[0], ImagesService>();

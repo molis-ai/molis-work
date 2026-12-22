@@ -8,16 +8,24 @@ import {
   type ObservationCleanupScopeInput,
   type ObservationRecordKind,
 } from "@molis-ai/molis-work-contracts/services/observation";
-import { classifyRecordKind } from "./classification.js";
-import { observationErrors } from "./errors.js";
-import { collectUnreferenced } from "./evidence.js";
-import { activeHoldSql, holdsKept } from "./hold-tables.js";
+import { activeHoldSql, collectUnreferenced, holdsKept } from "./lifecycle.js";
 import { readStoredSettings, retentionDaysOf, writeStoredSettings } from "./management-state.js";
-import { BLOB_STORED_BYTES_SQL, RECORD_ROW_BYTES_SQL, parseQueryTimestamp } from "./queries.js";
-
-export { BLOB_STORED_BYTES_SQL, RECORD_ROW_BYTES_SQL };
+import {
+  BLOB_STORED_BYTES_SQL,
+  RECORD_ROW_BYTES_SQL,
+  classifyRecordKind,
+  observationErrors,
+  parseQueryTimestamp,
+  parseTimeBounds,
+  pushProjectWhere,
+} from "./queries.js";
 
 const DAY_MS = 86_400_000;
+const RANGE_DAYS: Partial<Record<ObservationCleanupScopeInput["time_range"], number>> = {
+  before_90d: 90,
+  before_30d: 30,
+  before_7d: 7,
+};
 
 interface ResolvedCleanupScope {
   readonly scope: ObservationCleanupPreview["scope"];
@@ -33,28 +41,19 @@ function resolveCleanupScope(input: ObservationCleanupScopeInput, now: Date): Re
   let resolved_until: string;
   let inclusive_until = false;
 
-  if (input.time_range === "before_90d") {
-    resolved_until = new Date(nowMs - 90 * DAY_MS).toISOString();
-  } else if (input.time_range === "before_30d") {
-    resolved_until = new Date(nowMs - 30 * DAY_MS).toISOString();
-  } else if (input.time_range === "before_7d") {
-    resolved_until = new Date(nowMs - 7 * DAY_MS).toISOString();
+  const rangeDays = RANGE_DAYS[input.time_range];
+  if (rangeDays !== undefined) {
+    resolved_until = new Date(nowMs - rangeDays * DAY_MS).toISOString();
+  } else if (input.since !== undefined || input.until !== undefined) {
+    if (!input.until) throw observationErrors.invalid_query("Custom cleanup range requires an end time", { key: "workbench.observation.error.end-required" });
+    const bounds = parseTimeBounds(input.since, input.until, "Cleanup starts after its end");
+    resolved_since = bounds.since;
+    resolved_until = bounds.until!;
+    inclusive_until = true;
+  } else if (input.before !== undefined) {
+    resolved_until = parseQueryTimestamp(input.before, false);
   } else {
-    if (input.since !== undefined || input.until !== undefined) {
-      if (!input.until) throw observationErrors.invalid_query("Custom cleanup range requires an end time", { key: "workbench.observation.error.end-required" });
-      resolved_until = parseQueryTimestamp(input.until, true);
-      inclusive_until = true;
-      if (input.since !== undefined) {
-        resolved_since = parseQueryTimestamp(input.since, false);
-        if (Date.parse(resolved_since) > Date.parse(resolved_until)) {
-          throw observationErrors.invalid_query("Cleanup starts after its end", { key: "workbench.observation.error.time-order" });
-        }
-      }
-    } else if (input.before !== undefined) {
-      resolved_until = parseQueryTimestamp(input.before, false);
-    } else {
-      throw observationErrors.invalid_query("Custom cleanup has no cutoff", { key: "workbench.observation.error.end-required" });
-    }
+    throw observationErrors.invalid_query("Custom cleanup has no cutoff", { key: "workbench.observation.error.end-required" });
   }
 
   const kinds: readonly ObservationRecordKind[] = input.kinds === undefined
@@ -99,25 +98,8 @@ function scopeWhere(resolved: ResolvedCleanupScope): { readonly sql: string; rea
   }
   where.push(resolved.inclusive_until ? "occurred_at <= ?" : "occurred_at < ?");
   params.push(resolved.resolved_until);
-  if (resolved.scope.project_id !== undefined) {
-    if (resolved.scope.project_id === null) where.push("project_id IS NULL");
-    else { where.push("project_id = ?"); params.push(resolved.scope.project_id); }
-  }
+  pushProjectWhere(where, params, resolved.scope.project_id);
   return { sql: where.join(" AND "), params };
-}
-
-/** Classify one streamed `records` row into its kind (a kind subset cannot be asked in SQL). */
-function kindOf(row: ClassifiedRow, flowOwners?: ReadonlySet<string>): ObservationRecordKind {
-  return classifyRecordKind({
-    owner_kind: row.owner_kind,
-    owner_id: row.owner_id,
-    fact: row.fact,
-    entry: row.entry,
-    audience: row.audience,
-    source_class: row.source_class,
-    provider_id: row.provider_id,
-    ...(row.operation ? { operation: row.operation } : {}),
-  }, flowOwners);
 }
 
 const CLASSIFIED_FIELDS = `seq, owner_kind, owner_id, fact, entry, audience, source_class, provider_id,
@@ -164,7 +146,7 @@ function pickMatching(
   let more = false;
   for (const raw of db.prepare(`SELECT ${CLASSIFIED_FIELDS} FROM records WHERE ${where} ORDER BY seq`).iterate(...params)) {
     const row = raw as unknown as ClassifiedRow;
-    if (!kinds.has(kindOf(row, options.flowOwners))) continue;
+    if (!kinds.has(classifyRecordKind(row, options.flowOwners))) continue;
     if (selected.length === CLEANUP_BATCH_ROWS) { more = true; break; }
     selected.push(row.seq);
   }
@@ -193,7 +175,7 @@ function previewMatching(db: DatabaseSync, resolved: ResolvedCleanupScope, nowIs
   if (kindSet.size > 0) {
     for (const raw of db.prepare(`SELECT ${CLASSIFIED_FIELDS}, ${activeHoldSql(db)} AS held FROM records WHERE ${scope.sql} ORDER BY seq`).iterate(nowIso, ...scope.params)) {
       const row = raw as unknown as ClassifiedRow;
-      if (!kindSet.has(kindOf(row, flowOwners))) continue;
+      if (!kindSet.has(classifyRecordKind(row, flowOwners))) continue;
       (row.held ? held : picked).push(row.seq);
     }
   }
@@ -337,7 +319,7 @@ export function applyCleanup(db: DatabaseSync, input: ObservationCleanupScopeInp
 }
 
 /** One retention sweep: what it removed, and whether expired records are left for a later batch. */
-export interface RetentionSweep {
+interface RetentionSweep {
   readonly result: ObservationCleanupResult;
   readonly more: boolean;
 }

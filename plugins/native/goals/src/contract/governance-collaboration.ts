@@ -6,7 +6,7 @@ import type {
   treeItemInputSchema,
   treeReadInputSchema,
   treeSubmitInputSchema,
-} from "./goal-tree-action-schemas.js";
+} from "./goal-action-schemas.js";
 import type {
   GoalChangeImpact,
   GoalEventTrustedAuthority,

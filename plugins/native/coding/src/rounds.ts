@@ -1,6 +1,6 @@
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { ReaskRef } from "./reask.js";
+import type { ReaskRef } from "./interaction-data.js";
 import type { AgentImageMaterial, AgentPickedMaterial, AgentRunView, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**

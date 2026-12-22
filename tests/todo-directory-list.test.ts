@@ -5,14 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
-import { createTodoActionHandlers, ownTodoStores, todoActions as actions, todoManifest as manifest } from "@molis-ai/molis-work-plugin-todo";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createTodoActionHandlers, todoActions as actions, todoManifest as manifest } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 test("the directory lists active to-dos in the all view's order and never asks the person to act on someone else's turn", async t => {
   const home = await mkdtemp(join(tmpdir(), "todo-directory-"));
   const store = openTodoStore(home);
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
-  const handlers = createTodoActionHandlers(ownTodoStores(run => run(store)));
+  const handlers = createTodoActionHandlers(ownPartitionStores(run => run(store)));
   const id = manifest.plugin_uuid;
   const { boundActions } = createIsolatedPluginHarness({
     defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...new Set(manifest.actions!.flatMap(action => action.action.permissions))] },

@@ -11,7 +11,7 @@ import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/ag
 import { actionCardView, draftActionCard, runActionCard, type ActionCard, type ActionCardPorts } from "@molis-ai/molis-work-plugin-sdk";
 import { assistantCardHtml, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { readText, runWithLocale } from "@molis-ai/molis-work-host-base";
-import { pluginInteraction } from "../apps/local-host/dist/plugin-interaction.js";
+import { pluginInteraction } from "../apps/local-host/dist/plugin-agent-service.js";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { prologueActionGateway } from "@molis-ai/molis-work-service-agent-host/testing";
 import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
@@ -21,7 +21,7 @@ import type { MolisWorkProjectRuntime } from "../apps/local-host/dist/project-ho
 import { connectorMcpResourceCapabilityId, createConnectorMcpDirectory, createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability, mcpInputContract, mcpModelToolDescription, mcpToolDescription } from "../apps/local-host/dist/connectors/outbound-mcp.js";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { mcpToolTarget } from "../horizontal/agent-host/dist/review-permissions.js";
+import { mcpToolTarget } from "../horizontal/agent-host/dist/review-decisions.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";

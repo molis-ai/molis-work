@@ -1,7 +1,7 @@
 import { CONTENT_TAGS, NON_TEXT_TAGS } from "../browser.js";
 import { escapeHtml } from "../ui/html.js";
-import { BLOCK_TAG_PATTERN, HELD_CR } from "../rich-text/constants.js";
-import { safeExternalHref } from "../ui/external-href.js";
+import { BLOCK_TAG_PATTERN, HELD_CR } from "../rich-text/reading.js";
+import { safeExternalHref } from "../ui/html.js";
 import { frameReading } from "../rich-text/reading.js";
 import { citationHtml, citationOf, type Citation } from "../ui/citations.js";
 import type { RichTextOptions } from "../rich-text.js";

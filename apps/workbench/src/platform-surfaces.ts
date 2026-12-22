@@ -1,8 +1,19 @@
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PLATFORM_SURFACES, PLATFORM_SURFACE_CLIENT_PATHS, type PlatformSurfaceClientPath } from "@molis-ai/molis-work-ui-host";
-import { renderMolisWorkCharactersClientScript } from "./characters/client-asset.js";
-import { workbenchNavigationLabel } from "./navigation-label.js";
-import { renderMolisWorkSessionsClientScript } from "./sessions/client-asset.js";
+import { PLATFORM_SURFACES } from "@molis-ai/molis-work-ui-host";
+import { workbenchPlatformText } from "./language-resource.js";
+
+/** Read a platform navigation label from the active UI text context, falling back to the default workbench pack when outside a request scope. */
+export function workbenchNavigationLabel(key: string, read: () => string): string {
+  try {
+    return read();
+  } catch (error) {
+    if (typeof error === "object" && error && "code" in error && error.code === "ui.text_no_context") {
+      const value = workbenchPlatformText.pack(workbenchPlatformText.default)?.messages[key];
+      return typeof value === "string" ? value : key;
+    }
+    throw error;
+  }
+}
 
 /** Only shell pages with a rail placement enter the tab directory. Framed views come from the Manifest. */
 export const PLATFORM_NAVIGATION = PLATFORM_SURFACES.filter(surface => "navigation" in surface).map(surface => ({
@@ -19,13 +30,3 @@ export function platformNavigationLabel(id: NavigationId): string {
 }
 
 export const platformNavigationHint = (id: NavigationId) => say.text(navigation(id).hint);
-
-/** Bind only the programs here. Their URLs and when to load them belong to the surface. */
-const programs: Readonly<Record<PlatformSurfaceClientPath, () => string>> = {
-  [PLATFORM_SURFACE_CLIENT_PATHS.characters]: renderMolisWorkCharactersClientScript,
-  [PLATFORM_SURFACE_CLIENT_PATHS.sessions]: renderMolisWorkSessionsClientScript,
-};
-
-export function platformSurfaceClientScript(path: PlatformSurfaceClientPath): string {
-  return programs[path]();
-}

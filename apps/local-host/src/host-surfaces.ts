@@ -1,5 +1,5 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { HOST_SURFACE_REGISTRATIONS, type HostSurface } from "./host-surface-list.js";
+import { HOST_SURFACE_REGISTRATIONS, type HostSurface } from "./platform-sync-catalog.js";
 import { PREINSTALLED_LIST } from "./preinstalled-packages.js";
 import { catalogProblems } from "./plugin-registry.js";
 

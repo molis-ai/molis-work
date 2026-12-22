@@ -1,7 +1,15 @@
 export { EVALUATION_HOME_TABLES } from "./schema.js";
 export { forgetPluginQuestions } from "./store.js";
-export { EvaluationBenchFailure, type CollectedWork, type EvaluationBench, type EvaluationBenchRequest, type EvaluationBenchResult } from "./bench.js";
-export { collectTaskWork } from "./run-executor.js";
+export {
+  EvaluationBenchFailure,
+  collectTaskWork,
+  externalEffectOf,
+  type CollectedWork,
+  type EvaluationBench,
+  type EvaluationBenchRequest,
+  type EvaluationBenchResult,
+  type EvaluationReplayScenario,
+} from "./run-executor.js";
 export {
   CUI91_3_BASELINE_COMMIT,
   CUI91_3_BASELINE_MODEL,
@@ -52,6 +60,5 @@ export {
   type Skl17RunState,
   type Skl17ScenarioId,
 } from "./bank/index.js";
-export { type EvaluationJudge, type EvaluationJudgeAnswer, type EvaluationJudgeQuestion } from "./judge.js";
-export { externalEffectOf, type EvaluationReplayScenario } from "./replay.js";
+export { type EvaluationJudge, type EvaluationJudgeAnswer, type EvaluationJudgeQuestion } from "./rules.js";
 export { EvaluationService, type EvaluationServiceOptions } from "./service.js";

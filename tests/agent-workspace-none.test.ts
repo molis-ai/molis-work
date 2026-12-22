@@ -4,7 +4,7 @@ import test from "node:test";
 import { AgentHost, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { PrologueAgentAdapter, type PrologueRuntimePort, type PrologueStartInput, type PrologueRestoredSession } from "../horizontal/agent-host/dist/adapters/prologue.js";
 import type { AgentStartRequest, AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { importedCharacterInstructions } from "../horizontal/agent-host/dist/character-import.js";
+import { importedCharacterInstructions } from "../horizontal/agent-host/dist/run-prompts.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

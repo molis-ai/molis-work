@@ -1,11 +1,24 @@
-import { format as uiFormat, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { presentationOwnerHue, renderListColumns, renderPresentationForm } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { goalObject } from "./goal-object.js";
+import { format as uiFormat, t as uiText, presentationOwnerHue, renderListColumns, renderPresentationForm } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { goalObject } from "./goal-state-copy.js";
 import { GOALS_PLUGIN_ID, GOALS_TEXT_PREFIX } from "./identity.js";
 import type { GoalCollectionModel } from "./collection-model.js";
-import type { GoalsTreeItem, GoalsTreeView, GoalsTreeUiPrimitives, GoalVisibleStatus } from "./tree-ui-model.js";
-import { walkGoalTree } from "./tree-order.js";
-import { activeOutgoingDependsOn, findGoalTreeItem as findGoalView, goalWorkSatisfied, isBlockedWorkStatus, unsatisfiedOutgoingDependencies, goalTreeCreatorHue, goalTreeCreatorInitial, treeDependencySearchText, visibleGoalStatus } from "./tree-presentation.js";
+import {
+  GOAL_TREE_STATUS_ORDER, activeOutgoingDependsOn, displayedPassedCriterionIds, findGoalTreeItem, findGoalView,
+  firstBlockedDescendant, goalTreeCreatedLabel, goalTreeCreatedParts, goalTreeCreatorHue, goalTreeCreatorInitial,
+  goalTreeReferenceLabel, goalTreeReferenceLabels, goalWorkSatisfied, isBlockedWorkStatus, partOfChildViews,
+  sortGoalTreeItems, treeDependencySearchText, unsatisfiedOutgoingDependencies, visibleGoalStatus, walkGoalTree,
+  type GoalDisplayStatus, type GoalPresentationState, type GoalVisibleStatus, type GoalsTreeItem,
+  type GoalsTreeUiPrimitives, type GoalsTreeView,
+} from "./view-models.js";
+
+export {
+  GOAL_TREE_STATUS_ORDER, activeOutgoingDependsOn, displayedPassedCriterionIds, findGoalTreeItem,
+  firstBlockedDescendant, goalTreeCreatedLabel, goalTreeCreatedParts, goalTreeCreatorHue, goalTreeCreatorInitial,
+  goalTreeReferenceLabel, goalTreeReferenceLabels, goalWorkSatisfied, isBlockedWorkStatus, partOfChildViews,
+  sortGoalTreeItems, treeDependencySearchText, unsatisfiedOutgoingDependencies, visibleGoalStatus, walkGoalTree,
+  type GoalDisplayStatus, type GoalPresentationState, type GoalVisibleStatus, type GoalsTreeItem,
+  type GoalsTreeUiPrimitives, type GoalsTreeView,
+};
 
 const treeObject = { ...goalObject, owner: GOALS_PLUGIN_ID, owner_prefix: GOALS_TEXT_PREFIX };
 const treeOwner = { name: "Goals", icon: "target", hue: presentationOwnerHue(GOALS_PLUGIN_ID) } as const;

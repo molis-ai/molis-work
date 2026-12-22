@@ -1,27 +1,12 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { GoalsMomentumItem, GoalsMomentumBoardView, GoalsMomentumUiPrimitives } from "./momentum-ui-model.js";
-import { createKanbanRenderer } from "./kanban-ui.js";
-import { sortGoalTreeItems } from "./tree-order.js";
-import { buildGoalMomentumGraph } from "./momentum-view.js";
-import type { GoalMomentumGoalInput } from "./momentum-model.js";
+import { sortGoalTreeItems } from "./view-models.js";
+import { createKanbanRenderer } from "./panel-ui.js";
+import {
+  buildGoalMomentumGraph, goalMomentumInput,
+  type GoalsMomentumBoardView, type GoalsMomentumItem, type GoalsMomentumUiPrimitives,
+} from "./momentum-model.js";
 
-
-/** The facts momentum reads from one Goal of the document collection. */
-export function goalMomentumInput(item: GoalsMomentumItem): GoalMomentumGoalInput {
-  return {
-    goal_id: item.goal.goal_id,
-    title: item.goal.title,
-    status: item.status,
-    work_state: item.work_state ?? item.status,
-    display_status: item.display_status,
-    priority: item.goal.priority,
-    created_at: item.goal.created_at,
-    updated_at: item.goal.updated_at,
-    completed: item.goal.fulfillment_state === "satisfied" || item.status === "archived" || item.work_state === "archived",
-    reasons: (item.reasons ?? []).map((reason) => ({ code: reason.code })),
-    events: item.events.map((event) => ({ type: event.type, at: event.at, payload: event.payload })),
-  };
-}
+export * from "./momentum-model.js";
 
 export function createMomentumRenderer(primitives: GoalsMomentumUiPrimitives) {
   const { escapeHtml, icon, renderVisibleGoalStatus } = primitives;

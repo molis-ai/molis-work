@@ -12,9 +12,9 @@ import { installDatabaseOf, pluginInstallRecords } from "./plugin-install-record
 import { partitionInstanceInstallRecords } from "./plugin-platform.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
-import { PLUGIN_DEVELOPMENT_ACTOR_ID, refuseUnusableDevelopmentLanguage, runPluginDevelopment } from "./plugin-development.js";
-import { refusePayloadIdentity } from "./management-reference.js";
-import { bindProjectArtifacts } from "./declared-types.js";
+import { PLUGIN_DEVELOPMENT_ACTOR_ID, refuseUnusableDevelopmentLanguage, runPluginDevelopment } from "./plugin-executor.js";
+import { refusePayloadIdentity } from "./management-action-client.js";
+import { bindProjectArtifacts } from "./version-bodies.js";
 import type { PluginDevelopmentInput, PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
 import { pluginHomeFor } from "./home-side.js";
 import { installHostUiText } from "./ui-text-provider.js";

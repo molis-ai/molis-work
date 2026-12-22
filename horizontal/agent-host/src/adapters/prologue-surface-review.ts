@@ -3,7 +3,7 @@ import type { Runtime } from "@prologue/sdk";
 import type { AgentReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
-import { reviewField, reviewText } from "../review-presentation.js";
+import { reviewField, reviewText } from "../review-decisions.js";
 import type { ProloguePending } from "./prologue-approvals.js";
 import type { RoundState } from "./prologue-node-kit.js";
 import { readResourceText } from "./prologue-node-kit.js";

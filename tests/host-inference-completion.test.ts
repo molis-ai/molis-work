@@ -120,7 +120,7 @@ test("SUP-06 a request waiting until cancelled has no Host clock and omits max_o
 // A prompt is counted in characters, like a schema's maxLength: 180_000 characters of text, a 20,000-character instruction and Pages' command line fit.
 const PREVIOUS_PROMPT_LIMIT = 180_000 + 20_000 + 100, ASTRAL = "\u{1F7E2}";
 const promptPort = (seen: string[]) => hostCompleteText({ env: env(), resolveInference: resolver(async input => { seen.push(input.prompt); return "ok"; }) })!;
-// What pages.ai sends (plugins/native/pages/src/ai-run.ts:22) with a long instruction and command name: 23 characters (2 + 3 + 16 + 2) around the text.
+// What pages.ai sends (plugins/native/pages/src/operations.ts:22) with a long instruction and command name: 23 characters (2 + 3 + 16 + 2) around the text.
 const pagesPrompt = (text: string) => ["规".repeat(20_000), `命令：比较异同（相同点、不同点、冲突）\n\n${text}`].join("\n\n");
 
 test("RAC-1877 a prompt is counted in characters, not UTF-16 units: 180000 two-unit characters go to the model, and so does a prompt of exactly the limit in three shapes", async () => {

@@ -7,7 +7,6 @@
  * going, so it never jumps or queues. Reduced motion (and still pages) only runs the change.
  */
 import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
-import "../reflow.js";
 
 const ID = "mw-reflow";
 const still = () => document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches;

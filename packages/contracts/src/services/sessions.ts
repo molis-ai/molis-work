@@ -1,12 +1,12 @@
-import { inputSchemaFor } from "../platform/action-input.js";
-import { defineErrorCodes } from "../platform/action-errors.js";
-import { defineSubjectContextAction, type ActionSubjectContext, type SubjectContextRequest } from "../platform/action-subjects.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
+import { defineErrorCodes } from "../platform/action-errors-and-client.js";
+import { defineSubjectContextAction, type ActionSubjectContext, type SubjectContextRequest } from "../platform/action-presentation.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import type { ExternalSessionCapability, ExternalToolEntry, ExternalToolId, ExternalToolRegion, ExternalToolSurface } from "../platform/external-tools.js";
-import { defineSearchEntriesAction, searchRevisionOf, searchText, type SearchEntry } from "../platform/search-sources.js";
+import { defineSearchEntriesAction, searchRevisionOf, searchText, type SearchEntry } from "../platform/search-workflow-types.js";
 import { defineDirectoryListAction } from "../platform/workbench-directory.js";
 import type { ProjectSelection } from "../modules/projects.js";
-import { defineConnectorUsagesAction, type ConnectorUsage, type ConnectorUsagesInput } from "./connector-usages.js";
+import { defineConnectorUsagesAction, type ConnectorUsage, type ConnectorUsagesInput } from "./connector-host.js";
 
 /**
  * Sessions (specs/sessions-rebuild/contract-design.md): what a person did in other AI tools, listed and read where they are kept.

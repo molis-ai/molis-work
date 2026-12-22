@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { codingUsageSummary } from "../usage.js";
+import { codingUsageSummary } from "../words.js";
 import type { AgentRunUsage } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { CodingIdentityView } from "../identity.js";
+import type { CodingIdentityView } from "../projection.js";
 import type { CodingUiPrimitives } from "../page/session-rows.js";
 
 export interface CodingPendingReview {

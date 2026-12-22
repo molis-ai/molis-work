@@ -8,12 +8,12 @@ import type { ActionExecutionContext, ActionHandlerBinding } from "@molis-ai/mol
 import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AgentQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { formActions, createFormActionHandlers, ownFormStores } from "@molis-ai/molis-work-plugin-form";
+import { formActions, createFormActionHandlers, type FormStore } from "@molis-ai/molis-work-plugin-form";
 import { promptCallData, UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { AGENT_TEXT_MATERIAL_CHARS, type AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
-import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { inspectActionDeclarations, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 
 // specs/ai-interaction-experience S1 (AC-26): 「AI 生成题目」 first asks what it needs to know when the request does not say,
 // keeps those questions, checks the person's answer against them, and drafts with the answer; a call that went wrong writes nothing.
@@ -45,7 +45,7 @@ async function fixture(t: import("node:test").TestContext, replies: unknown[], r
   const heard: string[] = [], outputs: unknown[] = [], attachments: AgentOnDemandTextMaterial[] = [];
   const notices: Array<InvalidateTarget | undefined> = [];
   const released: number[] = [];
-  const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownFormStores(run => run(forms)), ui: { invalidate: target => { if (refuseNotice) throw new Error("the caller's access has ended"); notices.push(target); } }, modelAvailability: () => ({ available: true }),
+  const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownPartitionStores(run => run(forms)), ui: { invalidate: target => { if (refuseNotice) throw new Error("the caller's access has ended"); notices.push(target); } }, modelAvailability: () => ({ available: true }),
     complete: async (prompt, request) => {
       heard.push(promptCallData(prompt).text);
       outputs.push(request.output);
@@ -215,7 +215,7 @@ test("LOGIC-05 an unsaved card keeps only its current answers: " + reason, async
   const events: string[] = [];
   const controller = new AbortController();
   let evicting = false;
-  const stores = ownFormStores(run => run(forms));
+  const stores = ownPartitionStores<FormStore>(run => run(forms));
   const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...stores, modelAvailability: () => ({ available: true }),
     write: async (caller, run) => {
       if (failWrite) {
@@ -381,7 +381,7 @@ test("P1-91 Form draft surfaces truncated: true even when JSON closed cleanly, a
     const forms = openFormStore(home, "p");
     t.after(async () => { forms.close(); await rm(home, { recursive: true, force: true }); });
     const handlers = createFormActionHandlers({
-      ...ownFormStores(run => run(forms)),
+      ...ownPartitionStores(run => run(forms)),
       modelAvailability: () => ({ available: true }),
       complete: async () => reply,
     });

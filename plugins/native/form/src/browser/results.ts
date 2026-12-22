@@ -1,26 +1,133 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { answerColumn, DEFAULT_PAGE_SIZE, type ResultAnalysis } from "../pagination.js";
-import { pagePath } from "./directory.js";
 import { dateArg, listArg, renderShareBar } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { FormQuestion, FormSubmissionRecord } from "../contract.js";
-import { make } from "./dom.js";
-import { collectAnswers, missingRequired, questionsDiffer } from "./fields.js";
-import type { FormAnswer, FormPage } from "./page.js";
-import { setTab, showFailure, showNote } from "./status.js";
-import type { Translate } from "./types.js";
+import { answerColumn, DEFAULT_PAGE_SIZE, usesOptions, type ResultAnalysis } from "../pagination.js";
+import type { FormQuestion, FormRecord, FormSubmissionRecord } from "../contract.js";
+import { formPath, make, pagePath, setTab, showFailure, showNote, type FormAnswer, type FormPage } from "./status.js";
 
 const uiText = globalThis.t;
 
 export type Results = Page<FormSubmissionRecord> & { analysis: ResultAnalysis };
 type Statistics = NonNullable<ResultAnalysis["statistics"]>;
 type Imported = { imported: number; skipped: number; rejected: Array<{ name: string; reason: string }> };
-
-/** A submission's source as a person reads it; a source this page does not know is shown as it came. */
-const sourceLabel = (_L: Translate, source: string) => source === "preview" ? uiText.text("form.try.label") : source === "fill" ? uiText.text("form.source.fill") : source === "file" ? uiText.text("form.source.file")
-  : source === "agent" ? uiText.text("form.source.agent") : source === "mcp" ? uiText.text("form.source.mcp") : source === "workflow" ? uiText.text("form.source.workflow") : source === "plugin" ? uiText.text("form.source.plugin") : source;
-
 type ResultQuestion = Pick<FormQuestion, "id" | "title" | "type" | "options">;
 interface Tally { readonly label: string; readonly count: number }
+
+// --- Answer fields (preview & fill page) ---
+
+const radioOrCheckGroup = (question: FormQuestion, multi: boolean, items: readonly string[], extraClass = "") => {
+  const box = make("div", extraClass ? `form-preview-options ${extraClass}` : "form-preview-options");
+  box.dataset.answerId = question.id;
+  box.dataset.answerKind = multi ? "multi" : "single";
+  for (const text of items) {
+    const label = make("label", "form-preview-option");
+    const input = document.createElement("input");
+    input.type = multi ? "checkbox" : "radio";
+    input.className = multi ? "mw-check" : "mw-radio";
+    input.name = "q-" + question.id;
+    input.value = text;
+    label.append(input, document.createTextNode(text));
+    box.append(label);
+  }
+  return box;
+};
+
+const answerField = (question: FormQuestion) => {
+  if (question.type === "singleChoice" || question.type === "multiChoice") {
+    return radioOrCheckGroup(question, question.type === "multiChoice", (question.options || []).map(option => option.label));
+  }
+  if (question.type === "rating") return radioOrCheckGroup(question, false, ["1", "2", "3", "4", "5"], "form-preview-rating");
+  if (question.type === "dropdown") {
+    const input = make("select", "mw-select");
+    input.dataset.answerId = question.id;
+    input.append(new Option("", ""));
+    (question.options || []).forEach(option => input.append(new Option(option.label, option.label)));
+    return input;
+  }
+  if (question.type === "date") {
+    const input = make("input", "mw-input");
+    input.dataset.answerId = question.id;
+    input.type = "date";
+    // The platform dresses and clears every date field the same way (`molisEnhanceDateInputs`); typing a date stays the browser's own.
+    input.dataset.mwDate = "";
+    return input;
+  }
+  const input = make("textarea", "mw-input");
+  input.dataset.answerId = question.id;
+  input.rows = 2;
+  return input;
+};
+
+export const buildFields = (container: Element, questions: readonly FormQuestion[]) => {
+  questions.forEach((question) => {
+    const field = make("div", "form-field");
+    const isGroup = question.type === "singleChoice" || question.type === "multiChoice" || question.type === "rating";
+    const title = document.createElement(isGroup ? "span" : "label");
+    title.id = "form-question-" + crypto.randomUUID();
+    title.textContent = question.required ? uiText.text("form.question.title-required", { title: question.title }) : question.title;
+    const role = question.type === "singleChoice" || question.type === "rating" ? "radiogroup" : "group";
+    field.setAttribute("role", role);
+    field.setAttribute("aria-labelledby", title.id);
+    if (role === "radiogroup") field.setAttribute("aria-required", String(question.required));
+    field.append(title, answerField(question));
+    field.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input:not([type=radio]):not([type=checkbox]),select,textarea").forEach((input) => {
+      input.id = title.id + "-input";
+      if (title instanceof HTMLLabelElement) title.htmlFor = input.id;
+      input.setAttribute("aria-labelledby", title.id);
+      input.setAttribute("aria-required", String(question.required));
+    });
+    container.append(field);
+  });
+  window.molisEnhanceDateInputs?.(container);
+};
+
+/** Whether the questions an answer was filled against differ from the form's questions now, compared by what they ask (not a version). */
+export const questionsDiffer = (shown: readonly FormQuestion[], now: readonly FormQuestion[]) => {
+  const asked = (questions: readonly FormQuestion[]) =>
+    JSON.stringify(questions.map(question => [question.id, question.type, question.title, question.required, (question.options ?? []).map(option => option.label)]));
+  return asked(shown) !== asked(now);
+};
+
+export const collectAnswers = (container: Element) => {
+  const answers: Record<string, string> = Object.create(null);
+  container.querySelectorAll<HTMLElement>("[data-answer-id]").forEach((node) => {
+    const id = node.dataset.answerId!;
+    if (node.dataset.answerKind === "multi") {
+      answers[id] = [...node.querySelectorAll<HTMLInputElement>("input:checked")].map((input) => input.value).join("\n");
+      return;
+    }
+    if (node.dataset.answerKind === "single") {
+      answers[id] = node.querySelector<HTMLInputElement>("input:checked")?.value || "";
+      return;
+    }
+    answers[id] = (node as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement).value;
+  });
+  return answers;
+};
+
+/** The first required question left empty, if any. */
+export const missingRequired = (questions: readonly FormQuestion[], answers: Record<string, string>) =>
+  questions.find((question) => question.required && !String(answers[question.id] || "").trim());
+
+export const renderPreview = (page: FormPage, record: FormRecord) => {
+  const questions = record.questions || [];
+  page.previewQuestions = questions;
+  page.dirty = false;
+  page.submitCall = null;
+  page.previewEl.replaceChildren();
+  const submitBtn = page.previewForm.querySelector<HTMLElement>("[data-form-submit]");
+  if (submitBtn) submitBtn.hidden = !questions.length;
+  if (!questions.length) {
+    page.previewEl.append(make("p", "form-preview-empty", uiText.text("form.preview.empty")));
+    return;
+  }
+  buildFields(page.previewEl, questions);
+};
+
+// --- Results & imports ---
+
+/** A submission's source as a person reads it; a source this page does not know is shown as it came. */
+const sourceLabel = (source: string) => source === "preview" ? uiText.text("form.try.label") : source === "fill" ? uiText.text("form.source.fill") : source === "file" ? uiText.text("form.source.file")
+  : source === "agent" ? uiText.text("form.source.agent") : source === "mcp" ? uiText.text("form.source.mcp") : source === "workflow" ? uiText.text("form.source.workflow") : source === "plugin" ? uiText.text("form.source.plugin") : source;
 
 const people = (count: number) => uiText.text("form.result.people", { count });
 const shareText = (share: number) => globalThis.format.number(share, "percent");
@@ -57,8 +164,7 @@ const questionStat = (question: ResultQuestion, index: number, groups: Statistic
   const caption = (index + 1) + ". " + (question.title || uiText.text("form.result.untitled-question"));
   const answered = groups.reduce((sum, group) => sum + group.count, 0);
   const total = uiText.text("form.result.answered", { count: answered });
-  const choices = ["singleChoice", "multiChoice", "dropdown", "rating"].includes(question.type);
-  if (!answered || !choices) {
+  if (!answered || !(usesOptions(question.type) || question.type === "rating")) {
     card.append(make("strong", "", caption), make("p", "mw-share__total", total));
     if (answered) {
       const list = make("ul", "form-stat-texts");
@@ -84,13 +190,11 @@ const questionStat = (question: ResultQuestion, index: number, groups: Statistic
 
 /** Each question at a glance, under a line that says where the answers came from. */
 const renderStats = (page: FormPage, questions: readonly FormQuestion[]) => {
-  const { readText, statsEl } = page;
+  const { statsEl } = page;
   statsEl.replaceChildren();
   const stats = page.statistics;
   if (!stats?.sources.length) return;
-  const origin = make("p", "form-stats-origin");
-  origin.textContent = stats.sources.map(({ source, count }) => sourceLabel(readText, source) + " " + count).join(" · ");
-  statsEl.append(origin);
+  statsEl.append(make("p", "form-stats-origin", stats.sources.map(({ source, count }) => sourceLabel(source) + " " + count).join(" · ")));
   const columns = new Map<string, { question: ResultQuestion; groups: Statistics["answers"]; texts: string[] }>();
   for (const question of questions) columns.set(answerColumn(question), { question, groups: [], texts: [] });
   for (const group of stats.answers) {
@@ -106,7 +210,7 @@ const renderStats = (page: FormPage, questions: readonly FormQuestion[]) => {
   [...columns.values()].forEach(({ question, groups, texts }, index) => statsEl.append(questionStat(question, index, groups, texts)));
 };
 
-const submissionCard = (_L: Translate, submission: FormSubmissionRecord, index: number) => {
+const submissionCard = (submission: FormSubmissionRecord, index: number) => {
   const card = make("article", "form-result");
   const head = document.createElement("strong");
   head.textContent = submission.submitted_at
@@ -119,7 +223,8 @@ const submissionCard = (_L: Translate, submission: FormSubmissionRecord, index: 
     const question = questions.get(questionId);
     const label = make("span", "", question?.title || questionId);
     const value = document.createElement("span");
-    label.translate = false; value.translate = false;
+    label.translate = false;
+    value.translate = false;
     value.textContent = !answer ? "—" : question?.type === "multiChoice" ? globalThis.format.list.text(answer.split("\n")) : answer;
     row.append(label, value);
     card.append(row);
@@ -133,8 +238,7 @@ export const loadResults = (page: FormPage, more = false, signal = page.host.sco
   const read = page.resultRead.then(async () => {
     if (!id || stale() || (more && page.resultCursor === null)) return;
     if (!page.statistics) page.summaryEl.textContent = uiText.text("form.result.loading");
-    const path = pagePath("/" + encodeURIComponent(id) + "/results", more ? DEFAULT_PAGE_SIZE : page.resultDepth, more ? page.resultCursor : null);
-    const payload = await page.request<Results>("GET", path, undefined, signal);
+    const payload = await page.request<Results>("GET", pagePath(formPath(id, "/results"), more ? DEFAULT_PAGE_SIZE : page.resultDepth, more ? page.resultCursor : null), undefined, signal);
     if (stale()) return;
     if (more) {
       const rows = new Map(page.submissions.map(row => [row.id, row]));
@@ -152,7 +256,7 @@ export const loadResults = (page: FormPage, more = false, signal = page.host.sco
     page.one("[data-form-result-each]")!.hidden = count === 0;
     page.bench.querySelectorAll<HTMLElement>("[data-form-export-csv], [data-form-to-dataset]").forEach(button => { button.hidden = count === 0; });
     const cards = document.createDocumentFragment();
-    page.submissions.forEach((row, index) => cards.append(submissionCard(page.readText, row, index)));
+    page.submissions.forEach((row, index) => cards.append(submissionCard(row, index)));
     page.resultListEl.replaceChildren(cards);
     page.one<HTMLButtonElement>("[data-form-results-more]")!.hidden = page.resultCursor === null;
     renderStats(page, page.sel!.questions);
@@ -169,10 +273,9 @@ export const submitPreview = (page: FormPage) => page.work.press(page.previewFor
   try {
     const answers = collectAnswers(page.previewEl);
     if (missingRequired(page.previewQuestions, answers)) { showNote(page, uiText.text("form.fill.missing-required"), true, "required"); return; }
-    const input = { id: sel.id, answers };
-    const fingerprint = JSON.stringify(input);
+    const fingerprint = JSON.stringify({ id: sel.id, answers });
     if (!page.submitCall || page.submitCall.fingerprint !== fingerprint) page.submitCall = { fingerprint, request_id: crypto.randomUUID() };
-    await page.request("POST", "/" + encodeURIComponent(sel.id) + "/submit", { answers, request_id: page.submitCall.request_id, source: "preview" });
+    await page.request("POST", formPath(sel.id, "/submit"), { answers, request_id: page.submitCall.request_id, source: "preview" });
     page.dirty = false;
     await loadResults(page);
     setTab(page, "results");
@@ -181,7 +284,7 @@ export const submitPreview = (page: FormPage) => page.work.press(page.previewFor
     // Answers are checked against the questions as they are now. When that refusal comes from questions changed elsewhere since the
     // preview was drawn, say so plainly; what was filled in stays on the page.
     const now = (error as { code?: unknown }).code === "form.invalid"
-      ? await page.request<FormAnswer>("GET", "/" + encodeURIComponent(sel.id)).then(answer => answer.form.questions || [], () => null) : null;
+      ? await page.request<FormAnswer>("GET", formPath(sel.id)).then(answer => answer.form.questions || [], () => null) : null;
     if (now && questionsDiffer(page.previewQuestions, now)) showNote(page, uiText.text("form.preview.questions-changed"), true);
     else showFailure(page, error, { fallback: uiText.text("form.fill.failed") });
   }
@@ -194,7 +297,7 @@ export const importAnswers = (page: FormPage, input: HTMLInputElement) => page.w
   if (!files.length || !sel) return;
   try {
     const contents = await Promise.all(files.map(async (file) => ({ name: file.name, content: await file.text() })));
-    const result = await page.request<Imported>("POST", "/" + encodeURIComponent(sel.id) + "/answers", { files: contents });
+    const result = await page.request<Imported>("POST", formPath(sel.id, "/answers"), { files: contents });
     const parts = [uiText.text("form.import.done", { count: result.imported })];
     if (result.skipped) parts.push(uiText.text("form.import.skipped", { count: result.skipped }));
     if (result.rejected.length) {

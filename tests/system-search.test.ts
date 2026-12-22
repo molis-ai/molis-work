@@ -23,12 +23,12 @@ import {
   type SearchEntry,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SEARCH_PROVIDER_ID, searchActions } from "@molis-ai/molis-work-contracts/services/search";
-import { searchEntriesPage, bindSearchEntriesHandler, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { searchEntriesPage, bindSearchEntriesHandler, inspectActionDeclarations, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { acquireStorageOwner, homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
-import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
+import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
@@ -396,7 +396,7 @@ test("a partition plugin's source is searched with its partition: Todo's todos s
     const store = openTodoStore(f.home, () => new Date("2026-10-01T10:00:00Z"), partition);
     t.after(() => store.close());
     f.actions.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin", project_id: partition },
-      definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => "2026-10-01" }) });
+      definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)), today: () => "2026-10-01" }) });
   }
   await f.actions.invoke(person("a"), todoActions.create, { title: "复盘付款节奏（A）" });
   await f.actions.invoke(person("b"), todoActions.create, { title: "复盘付款节奏（B）" });

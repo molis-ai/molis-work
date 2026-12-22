@@ -1,6 +1,6 @@
-import { inputSchemaFor } from "../platform/action-input.js";
+import { objectSchema as object } from "../platform/shared-helpers.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { defineErrorCodes, type ActionDefinition } from "../platform/actions.js";
-import { objectSchema as object } from "../platform/object-schema.js";
 
 /*
  * A project's confirmed guidance (specs/plugin-equal-standing/contract-design.md §9, batch 44 item 2): what the person told this project
@@ -164,7 +164,7 @@ export const PROJECT_GUIDANCE_READ_PERMISSION = "projects:guidance-read";
 export const PROJECT_GUIDANCE_WRITE_PERMISSION = "projects:guidance";
 
 /** The project guidance refusals, under the platform's name `projects.guidance.*`. */
-export const projectGuidanceErrors = defineErrorCodes("projects.guidance", {
+export const projectGuidanceErrors = /* @__PURE__ */ defineErrorCodes("projects.guidance", {
   action_invalid: "invalid",
   already_active: "invalid",
   already_inactive: "invalid",

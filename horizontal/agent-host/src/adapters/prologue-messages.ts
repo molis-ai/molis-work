@@ -1,7 +1,7 @@
 import type { SelectPrompt } from "../model-dispatch.js";
-import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
+import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
-import { SESSION_HANDOFF, hostNote } from "../coordination-prompts.js";
+import { SESSION_HANDOFF, hostNote } from "../run-prompts.js";
 import type { DeliveryAcknowledgment, Envelope, EnvelopeDetail, ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentMessageAttachment, AgentPeopleMessageAction, AgentPeopleMessageInput, AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";

@@ -19,7 +19,7 @@ import { withConnectorsStore } from "../apps/local-host/dist/connectors/store.js
 import { createConnectorMcpHost } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { controlConnectorConnection } from "../apps/local-host/dist/connectors/actions.js";
 import type { PluginInstallPreviewResult } from "../apps/local-host/dist/plugin-install-service.js";
-import { forgetInstallationRecords } from "../apps/local-host/dist/plugin-installation-cleanup.js";
+import { forgetInstallationRecords } from "../apps/local-host/dist/plugin-executor.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";

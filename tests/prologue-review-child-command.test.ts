@@ -13,7 +13,7 @@ import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROMPTS,
   PLUGIN_STUDIO_REVIEWER_ROLE_ID, PLUGIN_STUDIO_ROLE_ID } from "@molis-ai/molis-work-plugin-studio";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
-import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";

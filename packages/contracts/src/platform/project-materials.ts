@@ -1,17 +1,41 @@
-import { inputSchemaFor } from "./action-input.js";
-import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "../modules/artifact-reference.js";
+import { objectSchema as closed } from "./shared-helpers.js";
+import { type ArtifactReference, ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifacts.js";
+import { type ActionSubject, inputSchemaFor } from "./action-types-meta.js";
 import type { DirectoryAccess } from "../modules/projects.js";
 import type { ActionDefinition, ActionSchema } from "./actions.js";
-import { defineFileContentAction, defineFileEntriesAction } from "./file-sources.js";
-import { objectSchema as closed } from "./object-schema.js";
-import { defineSubjectContextAction, type ActionSubject } from "./action-subjects.js";
-import type { MaterialRef } from "./material-ref.js";
+import { defineFileContentAction, defineFileEntriesAction } from "./intake-file-types.js";
+import { defineSubjectContextAction } from "./action-presentation.js";
 import type { SystemOutputSource } from "./plugin-wiring.js";
-import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION,
-  FILES_COLLECTION_TYPE, WORKSPACE_FILE_SUBJECT_KIND, workspaceReadActions, type FileSnapshot, type FileTextSelection, type WorkspaceFileResult } from "../modules/workspace-artifacts.js";
+import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE, WORKSPACE_FILE_SUBJECT_KIND, workspaceReadActions, type FileSnapshot, type FileTextSelection, type WorkspaceFileResult } from "../modules/workspace-artifacts.js";
 import { fileResult, integer as offset, nullable, path as filePath, snapshot as snapshotShape, workspace as workspaceShape } from "../modules/workspace-action-schemas.js";
 
-export type { MaterialPin, MaterialRange, MaterialRef } from "./material-ref.js";
+// ── material-ref.ts ──
+
+/**
+ * What the materials panel, the picker, "add to task", a citation and a provenance line all call one thing
+ * (specs/shared-sources-and-surfaces §2). A reference names a material and says nothing about who may read it: no owner, no project,
+ * no installation. Those come from the call context and the action catalog, and what shows beside a reference is read at the moment
+ * it shows (`MaterialOrigin`), so a revoked or deleted material cannot answer from an old copy.
+ */
+export type MaterialPin =
+  /** The file as it is now; `read_revision` is the revision read, for telling the person it has moved on since. For a local file that is the sha256 of its bytes or `size:<bytes>`, which `assertMaterialRef` checks. */
+  | { mode: "current"; read_revision: string }
+  /** A fixed version in the 成果库. */
+  | { mode: "fixed"; version: ArtifactReference }
+  /** A snapshot or selection: a process item, which never enters the 成果库. */
+  | { mode: "snapshot"; version: ArtifactReference };
+
+/** Where in the material a selection falls, in the terms `horizontal/knowledge` uses for its anchors and 1-based lines. */
+export interface MaterialRange { anchor?: string; line?: number; length?: number; page?: number }
+
+export interface MaterialRef {
+  /** The identity its owner gives. A local file is `WORKSPACE_FILE_SUBJECT_KIND` with id `<workspace_id>:<relative path>`. */
+  subject: ActionSubject;
+  pin: MaterialPin;
+  range?: MaterialRange;
+}
+
+// ── project-materials.ts ──
 
 /** What shows beside a reference. Read by the platform from the `MaterialRef` under the caller's current authority; never stored with it. */
 export interface MaterialOrigin {
@@ -59,8 +83,8 @@ const version = ARTIFACT_REFERENCE_SCHEMA;
 const accesses = ["read", "read_write"] satisfies DirectoryAccess[];
 
 /** The JSON shape only. A workspace file id's path also has to stay inside its folder, and its `read_revision` has to be the sha256 of its bytes or `size:<bytes>`, so an owner runs `assertMaterialRef` on what it accepts. */
-const subject = closed({ kind: text, id: text });
-export const MATERIAL_REF_SCHEMA = closed({
+const subject = /* @__PURE__ */ closed({ kind: text, id: text });
+export const MATERIAL_REF_SCHEMA = /* @__PURE__ */ (() => closed({
   subject,
   pin: { oneOf: [
     closed({ mode: { const: "current" }, read_revision: text }),
@@ -68,10 +92,10 @@ export const MATERIAL_REF_SCHEMA = closed({
     closed({ mode: { const: "snapshot" }, version }),
   ] },
   range: { ...closed({ anchor: text, line: positive, length: positive, page: positive }, []), minProperties: 1 },
-}, ["subject", "pin"]);
+}, ["subject", "pin"]))();
 
 const anyText = { type: "string" };
-export const MATERIAL_ORIGIN_SCHEMA: ActionSchema = {
+export const MATERIAL_ORIGIN_SCHEMA: ActionSchema = /* @__PURE__ */ (() => ({
   ...closed({
     source: { enum: ["directory", "import", "object"] },
     owner: closed({ kind: { enum: ["plugin", "system"] }, id: anyText, title: anyText }),
@@ -87,19 +111,19 @@ export const MATERIAL_ORIGIN_SCHEMA: ActionSchema = {
     then: { if: { properties: { state: { enum: ["missing", "forbidden"] } } }, then: true, else: { required: ["directory"] } },
     else: { not: { required: ["directory"] } },
   },
-};
+}))();
 
-export const MATERIAL_ORIGIN_QUERY_SCHEMA = { oneOf: [closed({ ref: MATERIAL_REF_SCHEMA }), closed({ subject })] } as const;
-export const MATERIAL_ORIGIN_ANSWER_SCHEMA: ActionSchema = closed({ origin: { anyOf: [MATERIAL_ORIGIN_SCHEMA, { type: "null" }] } });
+export const MATERIAL_ORIGIN_QUERY_SCHEMA = /* @__PURE__ */ (() => ({ oneOf: [closed({ ref: MATERIAL_REF_SCHEMA }), closed({ subject })] } as const))();
+export const MATERIAL_ORIGIN_ANSWER_SCHEMA: ActionSchema = /* @__PURE__ */ (() => closed({ origin: { anyOf: [MATERIAL_ORIGIN_SCHEMA, { type: "null" }] } }))();
 
 /** The platform's materials service (Files retirement, specs/batch-06-shared-tools §3): a system provider of actions and of process items. */
 export const MATERIALS_PROVIDER_ID = "system.materials";
 
 /** Its four output ports: the folder being read, a fixed text before and after, and a fixed selection. `before` and `after` share one type. */
-export const MATERIALS_PORTS = Object.freeze({ files: "files", before: "before", after: "after", selection: "selection" } as const);
+export const MATERIALS_PORTS = /* @__PURE__ */ Object.freeze({ files: "files", before: "before", after: "after", selection: "selection" } as const);
 
 /** The one registration of the platform as a producer: what it may write and which ports it offers. */
-export const SYSTEM_MATERIALS_SOURCE: SystemOutputSource = Object.freeze({
+export const SYSTEM_MATERIALS_SOURCE: SystemOutputSource = /* @__PURE__ */ (() => Object.freeze({
   plugin_id: MATERIALS_PROVIDER_ID,
   name: "Materials",
   signature: "molis-work:system.materials",
@@ -114,10 +138,10 @@ export const SYSTEM_MATERIALS_SOURCE: SystemOutputSource = Object.freeze({
     Object.freeze({ port: MATERIALS_PORTS.after, artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }),
     Object.freeze({ port: MATERIALS_PORTS.selection, artifact_type_id: FILE_TEXT_SELECTION_TYPE, schema_version: FILE_TEXT_SELECTION_SCHEMA_VERSION }),
   ]),
-});
+}))();
 
 /** The platform producers a Manifest may name as a port's `default_source` and a binding may read from: today only the materials service. */
-export const SYSTEM_OUTPUT_SOURCES: readonly SystemOutputSource[] = Object.freeze([SYSTEM_MATERIALS_SOURCE]);
+export const SYSTEM_OUTPUT_SOURCES: readonly SystemOutputSource[] = /* @__PURE__ */ Object.freeze([SYSTEM_MATERIALS_SOURCE]);
 export const systemOutputSource = (pluginId: string): SystemOutputSource | undefined => SYSTEM_OUTPUT_SOURCES.find(source => source.plugin_id === pluginId);
 
 /** One of the project's folders as the materials service shows it; `handle` is the folder's id, never a path. */
@@ -202,7 +226,7 @@ const cursorShape = { type: "string", minLength: 1 } as const;
  * The platform's materials service (Files retirement, specs/batch-06-shared-tools §3 and materials-ui-contract §1, §5): open a file of the
  * project's folders, fix what was seen as a process item, and read a reference back. Project, person and calling plugin come from the call.
  */
-export const materialsActions = {
+export const materialsActions = /* @__PURE__ */ (() => ({
   open: {
     capability_id: "materials.open",
     operation: "command",
@@ -251,7 +275,7 @@ export const materialsActions = {
       output_schema: closed({ items: { type: "array", items: closed({ version, ref: nullable(MATERIAL_REF_SCHEMA), title: nullable({ type: "string" }), read_revision: nullable({ type: "string" }) }) } }),
       output_type: "materials.pinned" },
   } as ActionDefinition<MaterialsPinnedInput, MaterialsPinnedResult>,
-};
+}))();
 
 /**
  * The files of the project's folders as a side panel source (materials-ui-contract §6): every folder of the project, listed under its name

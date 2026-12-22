@@ -12,7 +12,7 @@ import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { installedPluginDeclaration, installedPluginDeclarations, homeInstallationDirectory } from "../apps/local-host/dist/effective-plugin-manifests.js";
 import { perPartitionPlugins } from "../apps/local-host/dist/partition-plugin-host.js";
 import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
-import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-initialization.js";
+import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { ASSISTANT_STORE_NAME, AssistantStore, ensurePreinstalled, HomeConsentLedger, existingPartitionPluginHost, installHostUiText, MolisWorkLocalHost, openHomePluginStore, pagePluginDirectory, pluginPackageText, pluginInstallActions, pluginInstallRecords, PREINSTALLED_LIST, preinstallPlan } from "@molis-ai/molis-work-app-local-host";
 
 installHostUiText();

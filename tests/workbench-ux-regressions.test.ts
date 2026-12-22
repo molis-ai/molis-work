@@ -8,7 +8,7 @@ import { setImmediate as settle } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
-import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/dist/arrival/chooser-client.js";
+import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/dist/arrival/shell.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -333,7 +333,7 @@ test("R3-1 the settings editor syncs defaultValue/defaultChecked/defaultSelected
 
   const scope = { alive: true };
   const { submitSetting } = browserModule("settings/editor");
-  const { saveSetting } = browserModule("plugin-frame/setting-parent", {
+  const { saveSetting } = browserModule("plugin-frame/parent-shell", {
     crypto: { randomUUID: () => "req-1" },
     molisWorkRequest: Object.assign(async (url: string, init: { body: Record<string, unknown>; scope: unknown }) => {
       assert.equal(url, "/api/settings/plugin-entries/write");

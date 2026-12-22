@@ -1,16 +1,41 @@
-import { type ActionCallContext, ActionError, type ActionLocale, type ActionUsagesInput, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createHash } from "node:crypto";
+import { actionErrorFromAvailability, ActionError, bindActionHandler, referencesAction, requireSynchronous, type ActionAvailability, type ActionCallContext,
+  type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type ActionReference, type ActionUsage,
+  type ActionUsagesInput, type ActionView, type EffectClass, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KitManageLink, KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { characterErrors, type CharacterDefaultSelection, type CharacterMemberAddInput,
-  type CharacterMemberSaveInput, type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRoleReadInput,
-  type CharacterRoleResolveInput, type CharacterTemplateAdoptionInput, type PluginRoleTemplate, type PluginRoleTemplateRef, type CharacterContentReadInput } from "@molis-ai/molis-work-contracts/modules/characters";
+import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import { resolveProjectRuntime, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { characterErrors, type CharacterContent, type CharacterContentReadInput, type CharacterDefaultSelection, type CharacterImportCandidate,
+  type CharacterImportRuntimeId, type CharacterImportSnapshot, type CharacterMemberAddInput, type CharacterMemberSaveInput,
+  type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRecord, type CharacterRoleReadInput, type CharacterRoleResolveInput,
+  type CharacterTemplateAdoptionInput, type PersonalCharacterRef, type PluginRoleTemplate, type PluginRoleTemplateRef,
+  type ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { pageCaller, searchEntriesPage, subjectContextPage, inspectCharacterTemplateAdoption } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { agentActionCatalog, type CharactersAgentCatalog } from "./agent-actions.js";
-import { characterBrowserPreview, characterFilePreview, characterSnapshotPreview } from "./import-preview.js";
-import type { CharacterLaunchControl, CharactersImportPorts } from "./imports.js";
-import type { CharacterCreateInput, CharacterExecutionInput, CharacterImportFileInput, CharacterImportInput, CharacterLaunchInput, CharacterRunsInput, CharacterSourceFileInput, CharacterStateInput, CharacterUpdateInput } from "./action-schema.js";
+import { charactersActions, type CharacterCreateInput, type CharacterExecutionInput, type CharacterImportFileInput, type CharacterImportInput,
+  type CharacterLaunchInput, type CharacterRunsInput, type CharacterSourceFileInput, type CharacterStateInput, type CharacterUpdateInput } from "./actions.js";
+import type { CharacterNativeRun } from "./open.js";
 import type { CharactersService } from "./service.js";
-import { characterActionUsages } from "./usages.js";
+
+/** What Characters asks the built-in Agent about: which engines exist and which actions an engine may call, as the platform answers it. */
+export interface CharactersAgentCatalog {
+  listRuntimes(): Promise<readonly AgentRuntimeDescriptor[]>;
+  /** The Runtime the person picked in the project's settings, or null for the Home default. */
+  pickedRuntime(): Promise<string | null> | string | null;
+  listActions(runtimeId: string): Promise<readonly ActionView[]>;
+}
+
+/** How the page reaches a run's terminal: its panel, attached only, so reopening never starts the task again. */
+export interface CharacterTerminalAttach { panelId: string; attachOnly: true }
+export interface CharacterLaunchControl { beforeStart(): Promise<void>; assert_current(): void }
+export interface CharactersImportPorts {
+  previewFile(input: CharacterImportFileInput): unknown;
+  discover(input: { runtime_id?: CharacterImportRuntimeId; config_root?: string; project_root?: string }): CharacterImportCandidate[];
+  source(candidateId: string): CharacterImportSnapshot;
+  execution(content: CharacterContent): Promise<{ executable: string | null; workspaces: Array<{ workspace_id: string; canonical_path: string }>; notice: string }>;
+  launch(content: CharacterContent, input: Omit<CharacterLaunchInput, "character_id">, control?: CharacterLaunchControl): Promise<{ run: CharacterNativeRun; spawn: CharacterTerminalAttach; folder_busy?: PluginFolderBusyNotice }>;
+  runs(characterId: string): Promise<CharacterNativeRun[]>;
+}
 
 /** The owner's role store, editor authorization and local Agent imports. */
 export interface CharactersActionPorts {
@@ -37,11 +62,74 @@ export interface CharactersActionRuntime {
   readonly kitManage?: (locale?: ActionLocale) => KitManageLink;
 }
 
+/**
+ * The checks a write makes in the caller's own turn: `current` (still running, still authorized, synchronously) right before the
+ * write itself, and `beforeWrite`, which first waits for the dispatcher's own checks (`beforeEffect`) and then makes it.
+ */
+export interface CharacterCallGuard { beforeWrite(): Promise<void>; current(): void }
+
+export function characterCallGuard(caller: ActionExecutionContext): CharacterCallGuard {
+  const current = () => {
+    caller.signal?.throwIfAborted();
+    requireSynchronous(caller.assert_authority_current?.(), "Final authorization check must be synchronous");
+  };
+  return { current, beforeWrite: async () => { caller.signal?.throwIfAborted(); await caller.beforeEffect(); current(); } };
+}
+
+/** The actions the built-in Agent may be given: those of the project's engine (its pick, else the Home default); empty when unsupported or missing. */
+async function agentActionCatalog(agent: CharactersAgentCatalog | undefined): Promise<readonly ActionView[]> {
+  if (!agent) throw new ActionError("actions.unavailable", "Built-in agent action catalog unavailable", { text_key: "common.error.unavailable" });
+  const { runtime } = resolveProjectRuntime(await agent.listRuntimes(), await agent.pickedRuntime());
+  if (!runtime?.supports_action_tools) return [];
+  return agent.listActions(runtime.runtime_id);
+}
+
+/** File bodies stay in the Host until a person opens that exact preview. */
+function characterSnapshotPreview(snapshot: CharacterImportSnapshot) {
+  return { ...snapshot, skills: snapshot.skills.map(skill => ({ ...skill, files: skill.files.map(file => ({ path: file.path, encoding: file.encoding,
+    bytes: Buffer.byteLength(file.content, file.encoding === "base64" ? "base64" : "utf8"),
+    content_digest: createHash("sha256").update(file.content).digest("hex") })) })) };
+}
+function characterBrowserPreview<T extends CharacterContent | CharacterRecord>(value: T) {
+  return value.import_snapshot ? { ...value, import_snapshot: characterSnapshotPreview(value.import_snapshot) } : value;
+}
+function characterFilePreview(snapshot: CharacterImportSnapshot | undefined, input: { skill_id: string; path: string }) {
+  const file = snapshot?.skills.find(skill => skill.id === input.skill_id)?.files.find(file => file.path === input.path);
+  if (!file) throw characterErrors.invalid("Skill file missing from the selected snapshot", { key: "workbench.characters.error.skill-file-missing" });
+  return file.encoding === "utf8" ? file : { path: file.path, encoding: file.encoding, bytes: Buffer.byteLength(file.content, "base64") };
+}
+
+/** Where an action sits in this person's roles (role-service-design §3): each saved original and each member of this project. */
+function characterActionUsages(drafts: CharactersService, projectId: string, action: ActionReference): ActionUsage[] {
+  const catalog = drafts.roles.catalog(projectId, drafts.list()), usages: ActionUsage[] = [];
+  for (const entry of catalog.originals) {
+    if (!entry.action_tools?.some(ref => referencesAction(ref, action))) continue;
+    usages.push({
+      usage_id: `original:${entry.ref.character_id}`,
+      title: tryUiText("workbench.characters.usage-original-title", { title: entry.title }) ?? `Role "${entry.title}"`,
+      detail: tryUiText("workbench.characters.usage-original-detail") ?? "Available when running a task with this role",
+      enabled: entry.availability.available,
+    });
+  }
+  for (const entry of catalog.members) {
+    if (!entry.action_tools?.some(ref => referencesAction(ref, action))) continue;
+    usages.push({
+      usage_id: `member:${entry.role.current.member_id}`,
+      title: tryUiText("workbench.characters.usage-member-title", { title: entry.title }) ?? `Role "${entry.title}" (this project)`,
+      detail: tryUiText("workbench.characters.usage-member-detail") ?? "Available when running a task with this role in this project",
+      enabled: entry.availability.available,
+    });
+  }
+  return usages;
+}
+
+const untitledRole = () => tryUiText("workbench.characters.untitled") || "Untitled role";
+
 /** Characters the person owns, as System search and the subject reader show them (the reader returns the same current text). */
 function recordHandlers(drafts: CharactersService) {
   return {
     searchEntries: (input: SearchEntriesInput, caller: ActionCallContext) => searchEntriesPage(drafts.list().filter(draft => draft.state !== "tombstoned").map(draft => ({
-      subject: { kind: "character", id: draft.character_id }, revision: draft.updated_at, title: draft.title || tryUiText("workbench.characters.untitled") || "Untitled role", summary: "",
+      subject: { kind: "character", id: draft.character_id }, revision: draft.updated_at, title: draft.title || untitledRole(), summary: "",
       updated_at: draft.updated_at, content: "context" as const, open: { surface: "characters", id: draft.character_id } })), input, pageCaller(caller)),
     subject: (input: SubjectContextRequest, caller: ActionCallContext) => {
       // S-15: plugins may list or resolve roles, never read full character instructions via subject context.
@@ -50,96 +138,37 @@ function recordHandlers(drafts: CharactersService) {
       }
       const draft = drafts.get(input.subject_id);
       if (!draft || draft.state === "tombstoned") throw new ActionError("characters.not_found", "Character deleted", { text_key: "workbench.characters.error.deleted" });
-      return subjectContextPage({ subject: { kind: "character", id: draft.character_id }, revision: draft.updated_at, title: draft.title || tryUiText("workbench.characters.untitled") || "Untitled role",
+      return subjectContextPage({ subject: { kind: "character", id: draft.character_id }, revision: draft.updated_at, title: draft.title || untitledRole(),
         content: draft.instructions, open: { surface: "characters", id: draft.character_id } }, input, caller);
     },
   };
 }
 
 type WriteCharacter = <T>(operation: () => T, ...targets: (string | undefined)[]) => Promise<T>;
-
-function originalHandlers(store: CharactersService, write: WriteCharacter) {
-  return {
-    create: (input: CharacterCreateInput) => write(() => ({ character: characterBrowserPreview(store.create(input)) }), "create"),
-    update: ({ id, ...patch }: CharacterUpdateInput) => write(() => ({ character: characterBrowserPreview(store.update(id, patch)) }), id),
-    state: ({ id, state }: CharacterStateInput) => write(() => ({ character: characterBrowserPreview(store.setState(id, state)) }), id),
-  };
-}
-
-function runHandlers(store: CharactersService, runtime: CharactersActionRuntime, imports: () => CharactersImportPorts) {
-  return {
-    actions: async () => ({ actions: [...await agentActionCatalog(runtime.agent)] }),
-    execution: (input: CharacterExecutionInput) => imports().execution(store.requireActive(input.character_id)),
-    usages: (input: ActionUsagesInput) => ({ usages: characterActionUsages(store, runtime.projectId, input.action) }),
-    launch: (input: CharacterLaunchInput, control: CharacterLaunchControl) => {
-      const current = () => store.requireActive(input.character_id);
-      return imports().launch(current(), input, { ...control, assert_current: () => { control.assert_current(); current(); } });
-    },
-  };
-}
-
-/** Characters taken from local Agent configuration, and the files of its saved snapshot. */
-function importHandlers(drafts: CharactersService, runtime: CharactersActionRuntime, imports: () => CharactersImportPorts, write: WriteCharacter) {
-  const projectId = runtime.projectId;
-  return {
-    runs: (input: CharacterRunsInput) => {
-      if (!drafts.get(input.id)) throw characterErrors.not_found("Character not found", { key: "workbench.characters.error.not-found" });
-      return imports().runs(input.id).then(runs => ({ runs }));
-    },
-    discover: (input: Record<string, unknown>) => ({ candidates: imports().discover(input).map(candidate => ({ ...candidate, snapshot: characterSnapshotPreview(candidate.snapshot) })) }),
-    importFile: (input: CharacterImportFileInput) => imports().previewFile(input),
-    import: ({ candidate_id, selection, existing }: CharacterImportInput) => write(() => {
-      const result = drafts.import(imports().source(candidate_id), selection, existing);
-      return { ...result, character: characterBrowserPreview(result.character) };
-    }, existing?.character_id ?? "create"),
-    sourceFile: (input: CharacterSourceFileInput) => characterFilePreview(drafts.get(input.id)?.import_snapshot, input),
-    kitReport: async (locale?: ActionLocale): Promise<KitReport> => {
-      const catalog = drafts.roles.catalog(projectId, drafts.list()), link = runtime.kitManage?.(locale), manage = link ? { manage: link } : {};
-      const originals = await Promise.all(catalog.originals.map(entry => originalKitEntry(entry, imports, manage)));
-      return { entries: [...originals, ...catalog.members.map(entry => memberKitEntry(entry, manage))] };
-    },
-  };
-}
-
-/**
- * The person's roles as the system pack reads them (role-service-design §3, ROLE-15), read once from the catalog: an original is
- * Home-wide, a member is this project's.
- */
 type CatalogOf = ReturnType<CharactersService["roles"]["catalog"]>;
 
 /**
- * One original as an AI kit role (§4.8): who it is and the tools it declares, never how it works (its instructions
- * are its own content, not a registered prompt). Runs are all kept, so the usage says only the last one. It reports no description
- * line (user 2026-12-12): a sentence put together here could only be shown in the language it was written in.
+ * One original or project member as an AI kit role (§4.8): who it is and the tools it declares, never how it works (its instructions
+ * are its own content, not a registered prompt). Runs report only the last one; no description line is synthesized here.
  */
-async function originalKitEntry(entry: CatalogOf["originals"][number], imports: () => CharactersImportPorts, manage: Pick<KitReportedEntry, "manage">): Promise<KitReportedEntry> {
-  const tools = entry.host_tools ?? [], title = entry.title, role = entry.ref;
-  const last = (await imports().runs(role.character_id))[0];
-  return { kind: "role", entry_id: role.character_id, name: title, description: "",
-    declares: { tools, permissions: [], connector_categories: [] }, scope: "home", where: [],
+function kitRoleEntry(entry: Pick<CatalogOf["members"][number], "title" | "host_tools" | "availability">, scope: "home" | "project",
+  entry_id: string, role: PersonalCharacterRef | ProjectCharacterMemberRef, usage: KitReportedEntry["usage"],
+  manage: Pick<KitReportedEntry, "manage">): KitReportedEntry {
+  const tools = entry.host_tools ?? [];
+  return { kind: "role", entry_id, name: entry.title, description: "",
+    declares: { tools, permissions: [], connector_categories: [] }, scope, where: [],
     availability: entry.availability.available ? { available: true } : { available: false, reason: entry.availability.reason },
-    usage: last ? { kind: "last_only", last_at: last.created_at } : { kind: "none" }, ...manage,
-    export: "reference", ref: role, role: { subagent: false, host_tools: tools },
-    source: { kind: "character", role, title }, pack: "system:characters" };
+    usage, ...manage, export: "reference", ref: role, role: { subagent: false, host_tools: tools },
+    source: { kind: "character", role, title: entry.title }, pack: "system:characters" };
 }
 
-/** A member of this project as a kit role: this project's scope, and whether each section follows the original or is the project's own. */
-function memberKitEntry(entry: CatalogOf["members"][number], manage: Pick<KitReportedEntry, "manage">): KitReportedEntry {
-  const tools = entry.host_tools ?? [], title = entry.title, current = entry.role.current;
-  const role = { kind: "project" as const, member_id: current.member_id };
-  return { kind: "role", entry_id: `member:${current.member_id}`, name: title,
-    description: "",
-    declares: { tools, permissions: [], connector_categories: [] }, scope: "project", where: [],
-    availability: entry.availability.available ? { available: true } : { available: false, reason: entry.availability.reason },
-    usage: { kind: "none" }, ...manage,
-    export: "reference", ref: role, role: { subagent: false, host_tools: tools },
-    source: { kind: "character", role, title }, pack: "system:characters" };
+/** Member actions need a partition (a project or the personal space); the 本人级 layer has no members. */
+function requireProject(projectId: string): string {
+  if (!projectId) throw characterErrors.invalid("Member management requires a project or personal space", { key: "workbench.characters.error.project-required" });
+  return projectId;
 }
 
-/**
- * The person's roles (role-service-design §3): the catalog, the role a new task gets, current content, members of this project, defaults and
- * template adoption. Every write is made after the binding's checks (`beforeWrite`) in one transaction on the store.
- */
+/** The person's roles (role-service-design §3): catalog, resolution, content, members, defaults and template adoption. */
 function roleHandlers(drafts: CharactersService, projectId: string, write: WriteCharacter, templates?: CharactersActionPorts["pluginTemplates"]) {
   const roles = drafts.roles;
   return {
@@ -167,16 +196,14 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
       const selected = templates.read({ plugin_id: input.plugin_id, role_id: input.role_id });
       const adopted: CharacterTemplateAdoptionInput = { origin: selected.origin, layer: "project", selection: { kind: "create" },
         request_id: input.request_id, template: { title: { literal: selected.name }, instructions: selected.body } };
-      const problems = inspectCharacterTemplateAdoption(adopted);
-      if (problems.length) throw characterErrors.invalid("Invalid character template for adoption", { key: "workbench.characters.error.template-invalid" });
+      if (inspectCharacterTemplateAdoption(adopted).length) throw characterErrors.invalid("Invalid character template for adoption", { key: "workbench.characters.error.template-invalid" });
       return write(() => {
         selected.assertCurrent();
         return roles.adopt(requireProject(projectId), adopted, content => drafts.insertSaved(content));
       }, "create");
     },
     fromTemplate: async (input: CharacterTemplateAdoptionInput) => {
-      const problems = inspectCharacterTemplateAdoption(input);
-      if (problems.length) throw characterErrors.invalid("Invalid character template for adoption", { key: "workbench.characters.error.template-invalid" });
+      if (inspectCharacterTemplateAdoption(input).length) throw characterErrors.invalid("Invalid character template for adoption", { key: "workbench.characters.error.template-invalid" });
       const target = input.selection.kind === "reuse"
         ? (input.selection.role.kind === "personal" ? input.selection.role.character_id : input.selection.role.member_id)
         : "create";
@@ -185,16 +212,9 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
   };
 }
 
-/** Member actions need a partition (a project or the personal space); the 本人级 layer has no members. */
-function requireProject(projectId: string): string {
-  if (!projectId) throw characterErrors.invalid("Member management requires a project or personal space", { key: "workbench.characters.error.project-required" });
-  return projectId;
-}
-
 /**
  * Every Characters action as a plain function: the owner's logic, with the ports it needs and none of the binding. The Host's provider
- * binds each one to its registered action (action-bindings.ts: owner check and the final authority check); the second argument of a
- * command that writes is that binding's `beforeWrite`, and a launch is given the binding's launch control.
+ * binds each one to its registered action (`bindCharactersActions`: owner check and final authority check).
  */
 export function createCharactersActionHandlers(ports: CharactersActionPorts, runtime: CharactersActionRuntime, beforeWrite: () => Promise<void> = async () => {}, current: () => void = () => {}) {
   const store = ports.open(), drafts = store.service;
@@ -218,9 +238,96 @@ export function createCharactersActionHandlers(ports: CharactersActionPorts, run
       return result;
     });
   };
-  return { dispose: () => store.close(), ...recordHandlers(drafts), ...originalHandlers(drafts, write),
-    ...roleHandlers(drafts, runtime.projectId, write, ports.pluginTemplates), ...runHandlers(drafts, runtime, imports),
-    ...importHandlers(drafts, runtime, imports, write) };
+  return {
+    dispose: () => store.close(),
+    ...recordHandlers(drafts),
+    create: (input: CharacterCreateInput) => write(() => ({ character: characterBrowserPreview(drafts.create(input)) }), "create"),
+    update: ({ id, ...patch }: CharacterUpdateInput) => write(() => ({ character: characterBrowserPreview(drafts.update(id, patch)) }), id),
+    state: ({ id, state }: CharacterStateInput) => write(() => ({ character: characterBrowserPreview(drafts.setState(id, state)) }), id),
+    ...roleHandlers(drafts, runtime.projectId, write, ports.pluginTemplates),
+    actions: async () => ({ actions: [...await agentActionCatalog(runtime.agent)] }),
+    execution: (input: CharacterExecutionInput) => imports().execution(drafts.requireActive(input.character_id)),
+    usages: (input: ActionUsagesInput) => ({ usages: characterActionUsages(drafts, runtime.projectId, input.action) }),
+    launch: (input: CharacterLaunchInput, control: CharacterLaunchControl) => {
+      const current = () => drafts.requireActive(input.character_id);
+      return imports().launch(current(), input, { ...control, assert_current: () => { control.assert_current(); current(); } });
+    },
+    runs: (input: CharacterRunsInput) => {
+      if (!drafts.get(input.id)) throw characterErrors.not_found("Character not found", { key: "workbench.characters.error.not-found" });
+      return imports().runs(input.id).then(runs => ({ runs }));
+    },
+    discover: (input: Record<string, unknown>) => ({ candidates: imports().discover(input).map(candidate => ({ ...candidate, snapshot: characterSnapshotPreview(candidate.snapshot) })) }),
+    importFile: (input: CharacterImportFileInput) => imports().previewFile(input),
+    import: ({ candidate_id, selection, existing }: CharacterImportInput) => write(() => {
+      const result = drafts.import(imports().source(candidate_id), selection, existing);
+      return { ...result, character: characterBrowserPreview(result.character) };
+    }, existing?.character_id ?? "create"),
+    sourceFile: (input: CharacterSourceFileInput) => characterFilePreview(drafts.get(input.id)?.import_snapshot, input),
+    kitReport: async (locale?: ActionLocale): Promise<KitReport> => {
+      const catalog = drafts.roles.catalog(runtime.projectId, drafts.list()), link = runtime.kitManage?.(locale), manage = link ? { manage: link } : {};
+      const originals = await Promise.all(catalog.originals.map(async entry => {
+        const last = (await imports().runs(entry.ref.character_id))[0];
+        return kitRoleEntry(entry, "home", entry.ref.character_id, entry.ref, last ? { kind: "last_only", last_at: last.created_at } : { kind: "none" }, manage);
+      }));
+      const members = catalog.members.map(entry => kitRoleEntry(entry, "project", `member:${entry.role.current.member_id}`,
+        { kind: "project", member_id: entry.role.current.member_id }, { kind: "none" }, manage));
+      return { entries: [...originals, ...members] };
+    },
+  };
 }
 
 export type CharactersActionHandlers = ReturnType<typeof createCharactersActionHandlers>;
+
+/** Originals and project roles are the person's own: another caller is refused, never served as that person. */
+const ownerAvailability = (actorId: string) => (caller: ActionCallContext): ActionAvailability => caller.actor_id === actorId ? { available: true }
+  : { available: false, code: "actions.owner_mismatch", reason: "Character actions require the local owner", text_key: "common.error.forbidden" };
+
+/**
+ * Every Characters action bound for its owner, for the Host's provider: a command makes its write checks before the handler runs
+ * and hands them on (a handler that waits again checks again), and a launch keeps them up to the start of the native Agent.
+ */
+export function bindCharactersActions(actorId: string, handlersFor: (caller: ActionExecutionContext, guard: CharacterCallGuard, effect: EffectClass) => CharactersActionHandlers): ActionHandlerBinding[] {
+  const availability = ownerAvailability(actorId);
+  const own = <I, O>(definition: ActionDefinition<I, O>, handle: (handlers: CharactersActionHandlers, input: I, guard: CharacterCallGuard, caller: ActionExecutionContext) => O | Promise<O>): ActionHandlerBinding =>
+    bindActionHandler(definition, async (input, caller) => {
+      const owner = availability(caller);
+      if (!owner.available) throw actionErrorFromAvailability(owner);
+      const guard = characterCallGuard(caller);
+      guard.current();
+      const handlers = handlersFor(caller, guard, definition.action.effect);
+      try {
+        if (definition.operation !== "query") await guard.beforeWrite();
+        return await handle(handlers, input, guard, caller);
+      } finally { handlers.dispose(); }
+    }, { availability });
+  const a = charactersActions;
+  return [
+    own(a.searchEntries, (h, input, _guard, caller) => h.searchEntries(input, caller)),
+    own(a.subject, (h, input, _guard, caller) => h.subject(input, caller)),
+    own(a.rolesList, h => h.rolesList()),
+    own(a.resolve, (h, input) => h.resolve(input)),
+    own(a.content, (h, input) => h.content(input)),
+    own(a.rolesRead, (h, input) => h.rolesRead(input)),
+    own(a.memberAdd, (h, input) => h.memberAdd(input)),
+    own(a.memberSave, (h, input) => h.memberSave(input)),
+    own(a.memberSection, (h, input) => h.memberSection(input)),
+    own(a.memberState, (h, input) => h.memberState(input)),
+    own(a.defaults, (h, input) => h.defaults(input)),
+    own(a.pluginTemplates, h => h.pluginTemplates()),
+    own(a.adoptPluginTemplate, (h, input) => h.adoptPluginTemplate(input)),
+    own(a.fromTemplate, (h, input) => h.fromTemplate(input)),
+    own(a.actions, h => h.actions()),
+    own(a.create, (h, input) => h.create(input)),
+    own(a.update, (h, input) => h.update(input)),
+    own(a.state, (h, input) => h.state(input)),
+    own(a.runs, (h, input) => h.runs(input)),
+    own(a.discover, (h, input) => h.discover(input)),
+    own(a.importFile, (h, input) => h.importFile(input)),
+    own(a.import, (h, input) => h.import(input)),
+    own(a.sourceFile, (h, input) => h.sourceFile(input)),
+    own(a.execution, (h, input) => h.execution(input)),
+    own(a.usages, (h, input) => h.usages(input)),
+    own(a.kitReport, (h, _input, _guard, caller) => h.kitReport(caller.locale)),
+    own(a.launch, (h, input, guard) => h.launch(input, { beforeStart: guard.beforeWrite, assert_current: guard.current })),
+  ];
+}

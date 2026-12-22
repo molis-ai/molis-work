@@ -15,7 +15,7 @@ import { renderModelSettingsDocument as drawModelSettingsDocument, type ModelSet
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
-import { replyTokens, reservedOutputTokens, runModelParams } from "../horizontal/agent-host/dist/adapters/prologue-run-params.js";
+import { replyTokens, reservedOutputTokens, runModelParams } from "../horizontal/agent-host/dist/adapters/prologue-common.js";
 
 /**
  * 思考档是用户对每个供应商的选择：多花用量和时间，所以没选过就是关着，关着时请求里一个字段都没有；

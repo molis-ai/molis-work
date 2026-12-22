@@ -6,7 +6,7 @@
  * (`runtime_settings_get`; login at start is the system's own answer), and a change goes back the same way (`runtime_settings_set`); a
  * refusal puts the switch back and says why. Without them the section stays hidden.
  */
-import { confirmUnsavedLeave } from "./unsaved-leave.js";
+import { confirmUnsavedLeave } from "./page-dialog.js";
 
 interface RunningSettings { launch_at_login: boolean; keep_running: boolean }
 interface TauriBridge { core: { invoke(command: string, args?: Record<string, unknown>): Promise<unknown> } }

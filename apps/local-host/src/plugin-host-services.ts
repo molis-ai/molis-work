@@ -1,16 +1,16 @@
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
-import { givenService } from "./plugin-declared-services.js";
-import { pluginEvidenceFor } from "./plugin-evidence-service.js";
+import { givenService } from "./plugin-local-tools-service.js";
+import { pluginEvidenceFor } from "./plugin-attention-service.js";
 import { installHostUiText, pluginDisplayName } from "./ui-text-provider.js";
-import { savedHistoryFor } from "./saved-history-host.js";
+import { savedHistoryFor } from "./configured-text-port.js";
 import { PROLOGUE_RUNTIME_ID, savedAgentHistoryView, readSavedAgentHistory } from "@molis-ai/molis-work-service-agent-host";
-import { pluginInteraction } from "./plugin-interaction.js";
+import { pluginInteraction } from "./plugin-agent-service.js";
 import { pluginNotificationsFor } from "./plugin-notification-service.js";
-import { pluginInstallationsFor } from "./plugin-installation-directory.js";
-import { pluginProjectsFor } from "./plugin-projects-service.js";
+import { pluginInstallationsFor } from "./installed-stage-identity.js";
+import { pluginProjectsFor } from "./plugin-local-tools-service.js";
 import { pluginAgentsFor } from "./plugin-agent-service.js";
 import { installedPageRelease, pluginPagesFor } from "./plugin-page-authority.js";
-import { pluginPageActions } from "./plugin-page-actions.js";
+import { pluginPageActions } from "./plugin-actions-client.js";
 import { ActionError, type ActionInvokeTransport } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginContextLedgerClient, type PluginDatabase, type PluginDefinition, type PluginExecutionControl, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -37,24 +37,24 @@ import { pluginAttentionFor, pluginContextLedgerFor } from "./plugin-attention-s
 import { homePermissionServiceNow, pluginAgentRuntime } from "./home-side.js";
 import { pluginPredecessorFor } from "./plugin-predecessor.js";
 import { pluginReviewsFor, pluginSourceRunResolver } from "./plugin-reviews-service.js";
-import { pluginScenesFor } from "./plugin-scene-service.js";
-import { pluginJudgmentsFor } from "./plugin-judgments-service.js";
+import { pluginScenesFor } from "./plugin-attention-service.js";
+import { pluginJudgmentsFor } from "./plugin-attention-service.js";
 import type { PluginHostExecutorOptions } from "./plugin-executor.js";
 import { registerPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginModelFor } from "./plugin-model-service.js";
-import { pluginDueFor, pluginPersonSettingsFor } from "./plugin-partition-services.js";
+import { pluginDueFor, pluginPersonSettingsFor } from "./partition-platform-services.js";
 import { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
-import { pluginPageFiles } from "./plugin-page-files.js";
-import { pluginOwnerFilesFor } from "./plugin-sandbox-owner-files.js";
-import { pluginMaterialsFor } from "./plugin-materials-service.js";
+import { pluginPageFiles } from "./plugin-owner-files.js";
+import { pluginOwnerFilesFor } from "./plugin-owner-files.js";
+import { pluginMaterialsFor } from "./plugin-local-tools-service.js";
 import { pluginLocalToolsFor } from "./plugin-local-tools-service.js";
-import { pluginConnectionsFor } from "./plugin-connections-service.js";
+import { pluginConnectionsFor } from "./plugin-local-tools-service.js";
 import { pluginSourcePullFor } from "./plugin-source-pull-service.js";
-import { pluginBackgroundFor } from "./plugin-background-service.js";
+import { pluginBackgroundFor } from "./plugin-agent-service.js";
 import { syncActivation, copyActivation } from "./sync-activation.js";
 import { directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
-import { DIRECTORY_READ_PERMISSION } from "./plugin-service-permissions.js";
-import { servicesUntilStopped } from "./plugin-stopped-services.js";
+import { DIRECTORY_READ_PERMISSION } from "./plugin-callers.js";
+import { servicesUntilStopped } from "./plugin-database-client.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
 import { createVcsWriteClient, pluginVcsFor, pluginVcsInstall } from "./plugin-vcs-service.js";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
@@ -173,40 +173,15 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     // review's `source_run` (the reviews service's resolver over the agent host's run places).
     vcs = options.home ? pluginVcsFor({ home: options.home.directory, manifest, context, project_id: options.project_id ?? null,
       assertActive, storedAllows: () => options.home?.storedServiceAllows(), sourceRuns: pluginSourceRunResolver(reviewPorts) }) : undefined;
-    const images = projectImageGenerationFor(options, definition, context, assertActive);
-    const imageGeneration = images?.client;
-    const syncLibrary = library?.sync;
-    const hosted = hostedContext(options, manifest, context, { pluginCaller, artifactService, ui, assertActive, settingsLifetime: settingsLifetime.signal, isActive: () => active,
-      agents: agents?.client, sync: syncLibrary && { retain: syncLibrary.retain },
-      database: library?.client, contextLedger: library?.contextLedger,
-      fixedVersions: options.home && options.project_id && library?.fixedVersions && library.client ? pluginFixedVersionsFor({ homeDirectory: options.home.directory,
-        partitionId: options.project_id, manifest, context, connections: library.fixedVersions, database: library.client,
-        permissions: () => homePermissionServiceNow(options.home!.directory), assertActive, record: () => options.record?.(context.install_id) ?? null,
-        // The 成果库 indexes the version right away; one it misses it picks up from this library when it next rebuilds.
-        registered: (partitionId, _ref, version) => { if (partitionId === options.project_id) options.artifacts.commands.registerVersion(ownerVersionRegistration({ project_id: partitionId,
-          owner_plugin_id: manifest.plugin_uuid, owner_binding_signature: manifest.plugin_uuid, version })); } }) : undefined,
-      ownerFiles: ownerFiles?.client, predecessor: predecessor?.client, model: pluginModelFor(options.home, definition, context, assertActive),
-      imageGeneration,
-      // This machine's tools, by declaration and grant, in whatever partition the instance runs (spec §4.2③).
-      localTools: pluginLocalToolsFor(definition, context, assertActive),
-      materials: pluginMaterialsFor(options.home, definition, context, assertActive, options.project_id), connections: pluginConnectionsFor(options.home, definition, context, assertActive),
-      sourcePull: pluginSourcePullFor(definition, context, assertActive, options.projectLibrary?.db,
-        { partitionId: options.project_id, ...(options.sourcePullFetch ? { fetch: options.sourcePullFetch } : {}), ...(options.sourcePullGit ? { git: options.sourcePullGit } : {}), ...(options.sourcePullIntegrations ? { integrations: options.sourcePullIntegrations } : {}), ...(options.home ? { home: options.home.directory } : {}) }),
-      evidence: pluginEvidenceFor(context, options.project_id, options.home?.directory, assertActive),
-      background: background?.client, directory: directory?.client, terminal: terminal?.client, vcs: vcs?.client,
-      // Person-reviewed operations of the plugin's own declared kinds (batch 109-2, S-50). An approved execution gets the writing executor
-      // bound to that one execution (S-git-plugin-command-scope ⑩); the service closes it when it settles.
-      reviews: !options.home && !options.reviewPorts ? undefined : pluginReviewsFor({ manifest, context, caller: pluginCaller, project_id: options.project_id,
-        home: options.home?.directory, assertActive, ports: reviewPorts,
-        vcsWriteClientFor: execution => {
-          const install = vcs ? pluginVcsInstall(context) : undefined;
-          return install ? platformClient(createVcsWriteClient({ install, signal: execution.signal, beforeEffect: () => execution.beforeEffect(), check: () => execution.check(), calling: execution.calling,
-            review: { workspace_id: execution.review.workspace_id, paths: execution.review.paths, document: execution.review.document, remove_derived: execution.review.remove_derived } })) : undefined;
-        } })?.client,
-      projects: pluginProjectsFor(context, options.home?.directory, assertActive, options.projects) });
+    const hosted = hostedContext(options, manifest, context, buildSessionParts({
+      options, definition, manifest, context, pluginCaller, artifactService, ui, assertActive,
+      settingsLifetime: settingsLifetime.signal, isActive: () => active, library, ownerFiles, predecessor,
+      agents, background, directory, terminal, vcs, reviewPorts,
+    }));
     const record = readRecord();
     // The page's connection card keys this instance's image connections (ASC-70, §13.5): the namespace its own image service binds under.
     const authorizePage = (permission?: string) => { assertActive(); if (permission) pageGrant(context, permission); };
+    const images = projectImageGenerationFor(options, definition, context, assertActive);
     withdrawPages = options.home ? pluginPagesFor(options.home.directory).connect({ manifest, provider_id: providerId, install_id: context.install_id, instance: context, project_id: options.project_id, actor_id: options.actor_id,
       ...(images ? { image_generation: images.declaration } : {}),
       release: record && definition.package_digest !== undefined ? installedPageRelease(record) : undefined,
@@ -214,6 +189,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       // A page whose installation does not hold the permission it uses has lost its authority: the same 403 a Home instance's page answers.
       resolveFiles: ownerFiles && manifest.owner_files ? pluginPageFiles(ownerFiles.base, manifest.owner_files, authorizePage) : undefined,
       assertCurrent: authorizePage }) : undefined;
+    const syncLibrary = library?.sync;
     return { syncLibrary, context: servicesUntilStopped(hosted, () => stopped, stoppedCalls), starting: run => background ? background.starting(run) : run(),
       stopProjectJobs: async projectId => { await background?.stopProjectJobs(projectId); },
       hasProjectWork: projectId => !!background?.hasProjectWork(projectId) || !!terminal?.live(),
@@ -227,18 +203,69 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
           terminal?.dispose();
           void vcs?.dispose();
         } finally {
-          withdrawPages?.();
-          predecessor?.dispose();
-          directory?.dispose();
-          agents?.dispose();
-          background?.close();
-          withdrawCaller?.();
+          withdrawPages?.(); predecessor?.dispose(); directory?.dispose(); agents?.dispose(); background?.close(); withdrawCaller?.();
         }
       }, dispose };
   } catch (error) {
     await dispose();
     throw error;
   }
+}
+
+function buildSessionParts(input: {
+  options: PluginHostExecutorOptions;
+  definition: PluginDefinition;
+  manifest: PluginManifest;
+  context: PluginStartContext;
+  pluginCaller: HostPluginCaller;
+  artifactService: ArtifactService;
+  ui: PluginUi;
+  assertActive: () => void;
+  settingsLifetime: AbortSignal;
+  isActive: () => boolean;
+  library: OpenedPluginDatabase | undefined;
+  ownerFiles: ReturnType<typeof pluginOwnerFilesFor>;
+  predecessor: ReturnType<typeof pluginPredecessorFor>;
+  agents: ReturnType<typeof pluginAgentsFor>;
+  background: ReturnType<typeof pluginBackgroundFor>;
+  directory: ReturnType<DirectoryGrantService["connect"]> | undefined;
+  terminal: ReturnType<typeof pluginTerminalFor>;
+  vcs: ReturnType<typeof pluginVcsFor>;
+  reviewPorts: NonNullable<PluginHostExecutorOptions["reviewPorts"]>;
+}): SessionParts {
+  const { options, definition, manifest, context, pluginCaller, artifactService, ui, assertActive, settingsLifetime, isActive, library, ownerFiles, predecessor, agents, background, directory, terminal, vcs, reviewPorts } = input;
+  const images = projectImageGenerationFor(options, definition, context, assertActive);
+  const syncLibrary = library?.sync;
+  return {
+    pluginCaller, artifactService, ui, assertActive, settingsLifetime, isActive,
+    agents: agents?.client, sync: syncLibrary && { retain: syncLibrary.retain },
+    database: library?.client, contextLedger: library?.contextLedger,
+    fixedVersions: options.home && options.project_id && library?.fixedVersions && library.client ? pluginFixedVersionsFor({ homeDirectory: options.home.directory,
+      partitionId: options.project_id, manifest, context, connections: library.fixedVersions, database: library.client,
+      permissions: () => homePermissionServiceNow(options.home!.directory), assertActive, record: () => options.record?.(context.install_id) ?? null,
+      // The 成果库 indexes the version right away; one it misses it picks up from this library when it next rebuilds.
+      registered: (partitionId, _ref, version) => { if (partitionId === options.project_id) options.artifacts.commands.registerVersion(ownerVersionRegistration({ project_id: partitionId,
+        owner_plugin_id: manifest.plugin_uuid, owner_binding_signature: manifest.plugin_uuid, version })); } }) : undefined,
+    ownerFiles: ownerFiles?.client, predecessor: predecessor?.client, model: pluginModelFor(options.home, definition, context, assertActive),
+    imageGeneration: images?.client,
+    // This machine's tools, by declaration and grant, in whatever partition the instance runs (spec §4.2③).
+    localTools: pluginLocalToolsFor(definition, context, assertActive),
+    materials: pluginMaterialsFor(options.home, definition, context, assertActive, options.project_id), connections: pluginConnectionsFor(options.home, definition, context, assertActive),
+    sourcePull: pluginSourcePullFor(definition, context, assertActive, options.projectLibrary?.db,
+      { partitionId: options.project_id, ...(options.sourcePullFetch ? { fetch: options.sourcePullFetch } : {}), ...(options.sourcePullGit ? { git: options.sourcePullGit } : {}), ...(options.sourcePullIntegrations ? { integrations: options.sourcePullIntegrations } : {}), ...(options.home ? { home: options.home.directory } : {}) }),
+    evidence: pluginEvidenceFor(context, options.project_id, options.home?.directory, assertActive),
+    background: background?.client, directory: directory?.client, terminal: terminal?.client, vcs: vcs?.client,
+    // Person-reviewed operations of the plugin's own declared kinds (batch 109-2, S-50). An approved execution gets the writing executor
+    // bound to that one execution (S-git-plugin-command-scope ⑩); the service closes it when it settles.
+    reviews: !options.home && !options.reviewPorts ? undefined : pluginReviewsFor({ manifest, context, caller: pluginCaller, project_id: options.project_id,
+      home: options.home?.directory, assertActive, ports: reviewPorts,
+      vcsWriteClientFor: execution => {
+        const install = vcs ? pluginVcsInstall(context) : undefined;
+        return install ? platformClient(createVcsWriteClient({ install, signal: execution.signal, beforeEffect: () => execution.beforeEffect(), check: () => execution.check(), calling: execution.calling,
+          review: { workspace_id: execution.review.workspace_id, paths: execution.review.paths, document: execution.review.document, remove_derived: execution.review.remove_derived } })) : undefined;
+      } })?.client,
+    projects: pluginProjectsFor(context, options.home?.directory, assertActive, options.projects),
+  };
 }
 
 /**

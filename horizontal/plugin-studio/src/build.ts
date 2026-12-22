@@ -4,13 +4,34 @@ import { copyFile, type FileHandle, lstat, mkdir, mkdtemp, open, readdir, readFi
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { manifestAdvisories, manifestSvgIconPaths, parseJson, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { build, type Message, type Plugin } from "esbuild";
-import { studioErrors } from "./errors.js";
+
+export const studioErrors = defineErrorCodes("plugin_builder", {
+  /** C-03: a file, link or import leaves the draft's real directory. */
+  build_path_escape: "invalid",
+  /** The draft changed while it was being copied (a file or folder went away); building again reads it afresh. */
+  build_draft_changed: "conflict",
+  /** A file in the draft could not be read (permissions and the like); named inside the draft, never by an absolute path. */
+  build_draft_unreadable: "invalid",
+  draft_missing: "not_found",
+  /** There is no build to package yet, or it has no Manifest or no plugin entry: build the draft first. */
+  package_unbuilt: "not_found",
+  /** A build replaced the one being packaged; packaging again reads the new one. */
+  package_changed: "conflict",
+  /** The Home's Agent service is not running in this Host (a forwarding CLI, a Host without a Home). */
+  agent_unavailable: "unavailable",
+  /** The Home's ExtensionHost, and with it the sandbox, is not available in this Host. */
+  sandbox_unavailable: "unavailable",
+  /** Only the person answers a question the builder stopped on. */
+  answer_person_only: "forbidden",
+  /** A control the builder's round cannot take as written. */
+  control_invalid: "invalid",
+});
 
 // Building a draft (specs/slimming-and-unified-permissions/spec.md §5.5, pillar one). Input and output are plain data, so the
 // Studio's action and the Agent's build tool call the same function. One refusal only, the C-03 floor (row S-studio-build-contained):
@@ -373,49 +394,7 @@ async function bundle(root: string, out: string, platforms: readonly { name: str
   }
   // The Manifest, its words and its Agent prompt bodies (`prompts/<id>.md`) go into the package as written; a link is not a file and is not
   // copied. Nor is a linked `locales/` or `prompts/` folder read (C-03): the folder itself must be a real folder whose real path stays in the draft.
-  const realRoot = await realpath(root);
-  const listed = async (folder: string, suffix: string) => {
-    if (!(await lstat(join(root, folder)).catch(() => null))?.isDirectory()) return [];
-    const real = await realpath(join(root, folder)).catch(() => null);
-    if (real === null || real === realRoot || !inside(realRoot, real)) return [];
-    return (await readdir(join(root, folder)).catch(() => [] as string[])).filter(name => name.endsWith(suffix)).map(name => folder + "/" + name);
-  };
-  const listedTree = async (folder: string): Promise<string[]> => {
-    const start = join(root, folder);
-    if (!(await lstat(start).catch(() => null))?.isDirectory()) return [];
-    const realStart = await realpath(start).catch(() => null);
-    if (realStart === null || realStart === realRoot || !inside(realRoot, realStart)) return [];
-    const collected: string[] = [];
-    const walk = async (relDir: string): Promise<void> => {
-      const entries = (await readdir(join(root, relDir)).catch(() => [] as string[])).sort();
-      for (const name of entries) {
-        const relPath = `${relDir}/${name}`;
-        const fullPath = join(root, relPath);
-        const info = await lstat(fullPath).catch(() => null);
-        if (!info || info.isSymbolicLink()) continue;
-        const realPath = await realpath(fullPath).catch(() => null);
-        if (realPath === null || !inside(realStart, realPath)) continue;
-        if (info.isDirectory()) await walk(relPath);
-        else if (info.isFile()) collected.push(relPath);
-      }
-    };
-    await walk(folder);
-    return collected;
-  };
-  const manifestRaw = await readFile(join(root, "manifest.json"), "utf8").catch(() => null);
-  const parsedManifest = manifestRaw ? parseJson<{ ui?: Parameters<typeof manifestSvgIconPaths>[0]["ui"] } | null>(manifestRaw, null) : null;
-  const declaredSvgIcons: string[] = [];
-  if (parsedManifest && typeof parsedManifest === "object" && parsedManifest.ui && typeof parsedManifest.ui === "object") {
-    for (const svgPath of manifestSvgIconPaths(parsedManifest as Parameters<typeof manifestSvgIconPaths>[0])) {
-      const fullPath = join(root, svgPath);
-      const info = await lstat(fullPath).catch(() => null);
-      if (!info || info.isSymbolicLink() || !info.isFile()) continue;
-      const realPath = await realpath(fullPath).catch(() => null);
-      if (realPath === null || !inside(realRoot, realPath)) continue;
-      declaredSvgIcons.push(svgPath);
-    }
-  }
-  for (const file of new Set(["manifest.json", ...await listed("locales", ".json"), ...await listed("prompts", ".md"), ...await listedTree("skills"), ...declaredSvgIcons])) {
+  for (const file of await collectPackageFiles(root)) {
     if (!(await lstat(join(root, file)).catch(() => null))?.isFile()) {
       if (file === "manifest.json") result.errors.push({ code: "manifest_missing", file, text_key: "workbench.plugin-studio.error.description-missing" });
       continue;
@@ -437,4 +416,49 @@ async function bundle(root: string, out: string, platforms: readonly { name: str
   }
   result.ok = result.errors.length === 0;
   return result;
+}
+
+async function collectPackageFiles(root: string): Promise<Set<string>> {
+  const realRoot = await realpath(root);
+  const realDirectory = async (folder: string): Promise<string | null> => {
+    const start = join(root, folder);
+    if (!(await lstat(start).catch(() => null))?.isDirectory()) return null;
+    const real = await realpath(start).catch(() => null);
+    return real !== null && real !== realRoot && inside(realRoot, real) ? real : null;
+  };
+  const safeEntry = async (base: string, rel: string) => {
+    const info = await lstat(join(root, rel)).catch(() => null);
+    if (!info || info.isSymbolicLink()) return null;
+    const real = await realpath(join(root, rel)).catch(() => null);
+    return real !== null && inside(base, real) ? info : null;
+  };
+  const listed = async (folder: string, suffix: string) =>
+    await realDirectory(folder)
+      ? (await readdir(join(root, folder)).catch(() => [] as string[])).filter(name => name.endsWith(suffix)).map(name => `${folder}/${name}`)
+      : [];
+  const listedTree = async (folder: string): Promise<string[]> => {
+    const realStart = await realDirectory(folder);
+    if (!realStart) return [];
+    const collected: string[] = [];
+    const walk = async (relDir: string): Promise<void> => {
+      for (const name of (await readdir(join(root, relDir)).catch(() => [] as string[])).sort()) {
+        const relPath = `${relDir}/${name}`;
+        const info = await safeEntry(realStart, relPath);
+        if (!info) continue;
+        if (info.isDirectory()) await walk(relPath);
+        else if (info.isFile()) collected.push(relPath);
+      }
+    };
+    await walk(folder);
+    return collected;
+  };
+  const manifestRaw = await readFile(join(root, "manifest.json"), "utf8").catch(() => null);
+  const parsedManifest = manifestRaw ? parseJson<{ ui?: Parameters<typeof manifestSvgIconPaths>[0]["ui"] } | null>(manifestRaw, null) : null;
+  const declaredSvgIcons: string[] = [];
+  if (parsedManifest?.ui && typeof parsedManifest.ui === "object") {
+    for (const svgPath of manifestSvgIconPaths(parsedManifest as Parameters<typeof manifestSvgIconPaths>[0])) {
+      if ((await safeEntry(realRoot, svgPath))?.isFile()) declaredSvgIcons.push(svgPath);
+    }
+  }
+  return new Set(["manifest.json", ...await listed("locales", ".json"), ...await listed("prompts", ".md"), ...await listedTree("skills"), ...declaredSvgIcons]);
 }

@@ -1,5 +1,5 @@
 import type { MediaZoom, MediaZoomOptions, MediaZoomState } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { mediaAxis } from "../media-zoom.js";
+import { mediaAxis } from "../micro-rules.js";
 
 /**
  * Zoom about the point looked at, and bounded panning, for one image in a clipping viewport (specs/visual-ui-experience

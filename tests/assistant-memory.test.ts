@@ -1,6 +1,6 @@
 import { roundMaterial } from "./fixtures/round-parts.js";
 import { roundEvent } from "./fixtures/round-parts.js";
-import { GATEWAY_FEEDBACK } from "../horizontal/agent-host/dist/gateway-feedback.js";
+import { GATEWAY_FEEDBACK } from "../horizontal/agent-host/dist/gateway-prompts.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";

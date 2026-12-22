@@ -1,18 +1,158 @@
-import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { TOOL_PROMPTS } from "../tool-prompts.js";
-import { rolePromptReader } from "./prologue-role-materials.js";
-import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
+import { listBuiltInProtocols, type JsonSchema, type ModelParams, type ToolCall, type ToolSpec, type DynamicTool, type ResourceBinding, type Runtime, collectRun, type ExactRef, type ModelDispatchAttempt, type ModelProtocol, type ModelTarget, type UsageReceipt } from "@prologue/sdk";
+import { checkPrologueLocalStructure, type PrologueStructuredRequest, PrologueInferenceError, type PrologueExecutionReceipt, type PrologueInputImage, isDispatchRefusal, markDispatchRefusal, modelFailureReason, promptIncludesCache, type PrologueAttemptReceipt, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
+import { ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type SelectPrompt, dispatchParts } from "../model-dispatch.js";
+import { TEXT_MATERIAL_READER } from "../run-prompts.js";
+import { textPageForModel, roundTextReader } from "./prologue-common.js";
+import { type AssistantBudgets, DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { addMaterialBytes } from "./prologue-frozen.js";
+import { isAbsolute } from "node:path";
+import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { modelIdleMsOf } from "./prologue-common.js";
+import { rolePromptReader } from "./prologue-model-switch.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { constants as bufferLimits } from "node:buffer";
-import { collectRun, type ExactRef, type ModelDispatchAttempt, type ModelProtocol, type ModelTarget, type Runtime, type UsageReceipt } from "@prologue/sdk";
-import { roundTextReader } from "./prologue-text-reader.js";
-import { locallyChecked, structuredRoute, submittedCall } from "./prologue-structured-answer.js";
-import { inferenceRefusal, inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
-import { dispatchParts } from "../model-dispatch.js";
-import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, modelFailureReason, promptIncludesCache, type PrologueAttemptReceipt, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
 
+/**
+ * How a schema-shaped answer is asked for (decision Q7, hardcoding remediation W0-1b; user 2026-12-14, decision 99). `tool`: the model is
+ * given exactly one tool whose input schema is the requested one, and must call it (`toolChoice: "required"`); its arguments are the
+ * answer, checked by Prologue against the schema. `local`: the call cannot carry that tool, so the schema goes in the instructions and the
+ * text is checked against it after the fact. The answer is never dug out of free text.
+ * A protocol's own structured-output field is never asked for: a protocol declares only what its wire can carry, and Anthropic- and
+ * OpenAI-compatible services accept the field and answer in prose anyway (MiniMax, 2026-12-14). Asking for it per model, where a model
+ * is known to honour it, belongs to the project model settings (62-2/3).
+ */
+type StructuredRoute =
+  | { readonly kind: "local"; readonly params: ModelParams; readonly schema: JsonSchema }
+  | { readonly kind: "tool"; readonly params: ModelParams; readonly tools: readonly ToolSpec[]; readonly schema: JsonSchema;
+    /** The answer inside the tool's arguments: tool arguments are always an object, so another shape travels under `answer`. */
+    readonly answerOf: (call: ToolCall) => unknown };
+
+const PROTOCOL_KNOBS: ReadonlyMap<string, readonly string[]> = new Map(listBuiltInProtocols().map(described => [described.protocol, described.supports]));
+
+/** The one tool the model is given on the `tool` route. Model-visible text, English (batch 127). */
+const SUBMIT_ANSWER = { name: "submit_answer", description: TOOL_PROMPTS.submitAnswer.body } as const;
+
+function structuredRoute(protocol: string, request: PrologueStructuredRequest, options: { readonly tool?: boolean } = {}): StructuredRoute {
+  const knobs = PROTOCOL_KNOBS.get(protocol) ?? [];
+  const { schema } = request, name = request.name ?? "answer";
+  if (options.tool !== false && knobs.includes("toolChoice")) {
+    const isObject = schema.type === "object";
+    const parameters: JsonSchema = isObject ? schema : { type: "object", properties: { answer: schema }, required: ["answer"] };
+    return { kind: "tool", schema, params: { toolChoice: "required" }, tools: [{ ...SUBMIT_ANSWER, parameters }],
+      answerOf: call => isObject ? call.input : call.input.answer };
+  }
+  return { kind: "local", schema, params: { structured: { mode: "local", schema, name } } };
+}
+
+/** The submitted answer's call: the first call of the one declared tool (Prologue already refused any other name). */
+function submittedCall(calls: readonly ToolCall[]): ToolCall | undefined {
+  return calls.find(call => call.name === SUBMIT_ANSWER.name);
+}
+
+/** The text checked against the schema the way Prologue's local check reads it; undefined when it does not fit. */
+function locallyChecked(text: string, schema: JsonSchema, accepts?: PrologueStructuredRequest["accepts"]): { value: unknown } | undefined {
+  try { return checkPrologueLocalStructure(text, schema, accepts); } catch { return undefined; }
+}
+
+/** Keep the adapter code and execution receipt on local failures. Provider failures get their words from PrologueInferenceError itself. */
+function inferenceRefusal(code: string, message: string, text: ActionErrorText, execution?: PrologueExecutionReceipt) {
+  return Object.assign(new PrologueInferenceError(code, message, undefined, execution), {
+    text_key: text.key, ...(text.args ? { text_args: text.args } : {}),
+  });
+}
+
+/**
+ * Original bytes stay in Node Host intake; no file tools or workspace roots enter the model session. How many pictures and how large is
+ * the caller's (D-30). What remains is a memory floor Work sets on the runtime (`RUN_MATERIAL_BYTES` in `prologue-frozen.ts`: bytes per
+ * image and per batch, no count), which the runtime enforces as `RESOURCE_LIMIT_EXCEEDED` / `RESOURCE_CAPACITY_FULL`.
+ */
+async function withInferenceImages<T>(runtime: Runtime, images: readonly PrologueInputImage[] | undefined,
+  check: () => Promise<void>, operation: (attachments?: readonly ResourceBinding[]) => Promise<T>): Promise<T> {
+  if (!images?.length) return operation();
+  const groups = new Map<string, (PrologueInputImage & { index: number })[]>();
+  for (const [index, image] of images.entries()) {
+    if (!isAbsolute(image.root_path)) throw inferenceRefusal("agent.inference.image_path", "Image root path is not absolute", { key: "common.error.invalid" });
+    const group = groups.get(image.root_path) ?? []; group.push({ ...image, index }); groups.set(image.root_path, group);
+  }
+  const batches: ReturnType<Runtime["beginIntake"]>[] = [];
+  const attachments: ResourceBinding[] = [];
+  try {
+    for (const [rootPath, group] of groups) {
+      await check();
+      const root = await runtime.workspace.authorize({ path: rootPath, posture: "read-only" });
+      await check();
+      const batch = runtime.beginIntake(root.ref); batches.push(batch);
+      for (const image of group) {
+        await check();
+        const item = await batch.add(image.relative_path, image.label);
+        if (!["image/png", "image/jpeg", "image/gif", "image/webp"].includes(item.mediaType)) {
+          throw inferenceRefusal("agent.inference.image_format", "Unsupported image media type", { key: "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can" });
+        }
+        attachments[image.index] = { ref: item.ref, as: "original" };
+      }
+      await check();
+      await batch.publish();
+    }
+    await check();
+    return await operation(attachments);
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && (error.code === "RESOURCE_LIMIT_EXCEEDED" || error.code === "RESOURCE_CAPACITY_FULL")) {
+      throw inferenceRefusal("agent.inference.image_limit", "Image intake exceeded the resource limit", { key: "workbench.agent-host.error.image-input-limit" });
+    }
+    throw error;
+  } finally {
+    // Cancel also discards staged bytes after a partial/failed batch; revoke destroys published bytes.
+    const cleanup = await Promise.allSettled(batches.map(async batch => {
+      if (batch.state === "published") await Promise.all(batch.items.map(item => runtime.resources.revoke(item.ref)));
+      else await batch.cancel();
+    }));
+    const rejected = cleanup.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+    if (rejected.length) throw new AggregateError(rejected.map(result => result.reason), "Failed to release staged images");
+  }
+}
+
+/** The only read authority for this ephemeral run is its caller's frozen set of text materials. */
+export function inferenceMaterialReader(materials: readonly AgentOnDemandTextMaterial[], check: () => Promise<void>, timeoutMs: number,
+  budgets: AssistantBudgets, session: string, windowTokens?: number, select?: (id: string, start: number, end: number) => void, selectPrompt?: SelectPrompt, outputTokens?: number): DynamicTool {
+  const pageForModel = textPageForModel(budgets, windowTokens, selectPrompt, outputTokens);
+  const byId = new Map<string, AgentOnDemandTextMaterial>();
+  let bytes = 0;
+  for (const material of materials) {
+    bytes = addMaterialBytes(bytes, material.text);
+    byId.set(material.material_id, material);
+  }
+  return {
+    registration: {
+      name: TEXT_MATERIAL_READER,
+      description: TOOL_PROMPTS.readMaterial.body,
+      effectKind: "read", timeoutMs,
+      parameters: { type: "object", additionalProperties: false, required: ["material_id", "page_size"], properties: {
+        material_id: { type: "string", enum: [...byId.keys()] }, page_size: { type: "integer", minimum: 1, maximum: budgets.untrustedChars }, cursor: { type: "string" },
+      } },
+    },
+    async run({ args, signal, origin }) {
+      if (origin?.session !== session) throw new Error(toolReply(TOOL_PROMPTS.materialSession, selectPrompt));
+      signal?.throwIfAborted();
+      await check();
+      signal?.throwIfAborted();
+      const material = byId.get(String(args.material_id));
+      if (!material) throw new Error(toolReply(TOOL_PROMPTS.materialMissing, selectPrompt));
+      if (typeof args.page_size !== "number" || (args.cursor !== undefined && typeof args.cursor !== "string")) throw new Error(toolReply(TOOL_PROMPTS.materialShape, selectPrompt));
+      const cursor = pageCursor(["integer"], session, ["text_material", material.material_id]);
+      const start = cursor.decode(args.cursor,
+        () => new ActionError("actions.input_invalid", toolReply(TOOL_PROMPTS.materialCursor, selectPrompt), { text_key: "common.error.invalid" }))?.[0] ?? 0;
+      const { page, end } = pageForModel(material.text, start, args.page_size,
+        (text, next) => JSON.stringify({ next_cursor: next === null ? null : cursor.encode(next), text }));
+      if (end > start) select?.(material.material_id, start, end);
+      return page;
+    },
+  };
+}
 
 /**
  * One inference call's lifecycle. By default there is no wall-clock deadline (Decision 88 / Ruling 28 D8): only explicit
@@ -21,6 +161,7 @@ import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, modelFa
  * cut off by the clock (decision 70); cancellation and revocation still apply (C-09).
  */
 interface InferenceWait { readonly signal: AbortSignal; readonly closeSignal: AbortSignal; readonly timeoutMs: number; answered(): void }
+
 /**
  * The longest delay a 32-bit JS timer holds (`L5-12`); passed to Prologue when no wall-clock deadline is set (Decision 88 D8): a model
  * call then waits until it is cancelled, revoked or its runtime shuts down. A finite whole number, so it survives being written down
@@ -28,6 +169,7 @@ interface InferenceWait { readonly signal: AbortSignal; readonly closeSignal: Ab
  */
 // Allow long single-token vocabulary entries and fragmentary deltas. Lifecycle and usage events also occur for a one-token reply.
 const TEXT_UNITS_PER_TOKEN = 128;
+
 const RUN_CONTROL_EVENTS = 16;
 
 /** A private inference session has one start. The SDK can list it before the start hands us its run id. */
@@ -103,9 +245,7 @@ export function createPrologueInference(runtime: Runtime,
     };
     try {
       await guard();
-      const idleMinutes = wait.timeoutMs >= MAX_TIMER_MS ? modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
-      if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
-      const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
+      const modelIdleMs = modelIdleMsOf(wait.timeoutMs >= MAX_TIMER_MS ? modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined);
       const runBackupCheck = async (check: () => Promise<void>) => {
         try { await waitForInference(check(), wait.signal); }
         catch (error) { if (!wait.signal.aborted && error instanceof Error) refused = markDispatchRefusal(error); throw error; }
@@ -406,6 +546,7 @@ export function createPrologueInference(runtime: Runtime,
     async close() { closed = true; for (const controller of active.keys()) controller.abort(); await Promise.allSettled([...active.values()]); },
   };
 }
+
 /** Provider refusals already have words. For local failures, keep the original words when adding the run receipt. */
 function withRequestWords(failure: PrologueInferenceError, original?: Pick<ActionError, "text_key" | "text_args">) {
   if (failure.text_key) return failure;

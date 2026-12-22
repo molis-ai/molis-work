@@ -1,5 +1,6 @@
-import { pptPrompts } from "./prompts.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import {
   PPT_ARTIFACT_SCHEMA_VERSION,
   PPT_ARTIFACT_TYPE_ID,
@@ -7,15 +8,55 @@ import {
   PPT_SUBJECT_KIND,
 } from "./contract.js";
 import { PPT_UI_CONTRIBUTION_ID } from "./ui.js";
-import { pptActions, PPT_ACTION_PERMISSIONS } from "./actions.js";
-import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
-import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
-import { pptContentActions } from "./content-actions.js";
-import { pptSync } from "./replication.js";
-import { PPT_DATABASE } from "./database.js";
-
+import { pptActions, PPT_ACTION_PERMISSIONS, pptContentActions } from "./actions.js";
+import { PPT_DATABASE, pptSync } from "./store.js";
 
 export { PPT_PLUGIN_ID };
+
+/** Everything PPT tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
+export const pptPrompts: readonly PromptDeclaration[] = [
+  // A slide outline drafted from text the person pasted. The text is the data.
+  { prompt_id: "ppt.draft-outline", kind: "instruction", class: "editable", reply_language: "follow",
+    title: { key: "ppt.agent-prompt.ppt-draft-outline.title" }, purpose: { key: "ppt.agent-prompt.ppt-draft-outline.purpose" },
+    used_by: [{ key: "ppt.agent-prompt.ppt-draft-outline.used-by-1" }] },
+];
+
+const ACTION_TEXT = {
+  "ppt.artifacts.preview": ["ppt.cap.artifacts-preview.title", "ppt.cap.artifacts-preview.description"],
+  "ppt.artifacts.pin": ["ppt.cap.artifacts-pin.title", "ppt.cap.artifacts-pin.description"],
+  "ppt.artifacts.compare": ["ppt.cap.artifacts-compare.title", "ppt.cap.artifacts-compare.description"],
+  "ppt.artifacts.continue": ["ppt.cap.artifacts-continue.title", "ppt.cap.artifacts-continue.description"],
+  "ppt.list": ["ppt.cap.list.title", "ppt.cap.list.description"],
+  "ppt.get": ["ppt.cap.get.title", "ppt.cap.get.description"],
+  "ppt.create": ["ppt.cap.create.title", "ppt.cap.create.description"],
+  "ppt.update": ["ppt.cap.update.title", "ppt.cap.update.description"],
+  "ppt.delete": ["ppt.cap.delete.title", "ppt.cap.delete.description"],
+  "ppt.export": ["ppt.cap.export.title", "ppt.cap.export.description"],
+  "ppt.promote": ["ppt.cap.promote.title", "ppt.cap.promote.description"],
+  "ppt.pptx": ["ppt.cap.pptx.title", "ppt.cap.pptx.description"],
+  "ppt.outline": ["ppt.cap.outline.title", "ppt.cap.outline.description"],
+  "ppt.outline_ai": ["ppt.cap.outline-ai.title", "ppt.cap.outline-ai.description"],
+  "ppt.outline_pages": ["ppt.cap.outline-pages.title", "ppt.cap.outline-pages.description"],
+  "ppt.placement.export": ["ppt.cap.placement-export.title", "ppt.cap.placement-export.description"],
+  "ppt.placement.put": ["ppt.cap.placement-put.title", "ppt.cap.placement-put.description"],
+  "ppt.placement.remove": ["ppt.cap.placement-remove.title", "ppt.cap.placement-remove.description"],
+  "ppt.search.entries": ["ppt.cap.search-entries.title", "ppt.cap.search-entries.description"],
+  "ppt.files.entries": ["ppt.cap.files-entries.title", "ppt.cap.files-entries.description"],
+  "ppt.subject.read": ["ppt.cap.subject-read.title", "ppt.cap.subject-read.description"],
+  "ppt.content.list": ["ppt.cap.content-list.title", "ppt.cap.content-list.description"],
+  "ppt.content.read": ["ppt.cap.content-read.title", "ppt.cap.content-read.description"],
+  "ppt.content.receive": ["ppt.cap.content-receive.title", "ppt.cap.content-receive.description"],
+  "ppt.content.create": ["ppt.cap.content-create.title", "ppt.cap.content-create.description"],
+} as const;
+
+const PERMISSION_REASONS = {
+  "ppt:read": { reason: "查看当前项目的演示稿、幻灯片与配色设置", key: "ppt.permission.ppt-read.reason" },
+  "ppt:write": { reason: "新建、编辑、删除演示稿，以及按大纲生成或替换幻灯片", key: "ppt.permission.ppt-write.reason" },
+  "model:invoke": { reason: "在你明确触发 AI 整理大纲时调用已配置的文字模型", key: "ppt.permission.model-invoke.reason" },
+  "actions:delegate": { reason: "从项目里已安装的文档插件读取文字来生成大纲", key: "ppt.permission.actions-delegate.reason" },
+  "storage:private": { reason: "在这台电脑上保存当前项目的演示稿", key: "ppt.permission.storage-private.reason" },
+  "artifact:write": { reason: "把演示稿保存为成果库里的固定版本", key: "ppt.permission.artifact-write.reason" },
+} as const;
 
 const PPT_BODY_BYTES = 1_000_000;
 

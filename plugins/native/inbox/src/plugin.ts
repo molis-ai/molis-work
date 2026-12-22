@@ -1,25 +1,17 @@
+import { randomUUID } from "node:crypto";
 import { actionErrorKind, bindDirectoryListHandler, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { randomUUID } from "node:crypto";
 import { ActionError, actionErrorFromAvailability, DOCUMENT_GENERATION_ROLES, documentGenerationRoleOf, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type DocumentGenerationRole, type WorkflowItemRef, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { attentionEntryKey, attentionEntryOfKey, type PluginAttentionEntryReference } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { inboxErrors } from "./errors.js";
-import { FEED_PLUGIN_ID } from "./identity.js";
-import { INBOX_NEXT_SCENE_ID } from "./scene-options.js";
-import type { InboxPagesGeneration, InboxPagesInputSnapshot, InboxPagesDocument } from "./pages-shapes.js";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createInboxActionHandlers, readInboxStageSubjects, type InboxActionEntry } from "./actions.js";
-import { createInboxContentHandlers, inboxDirectoryListAction, type InboxContentPorts, type InboxBriefs, type InboxSourceBrief, type InboxItemBrief } from "./content-actions.js";
-import { inboxEntryTitle, inboxOrigin, isActiveInboxStatus } from "./projection.js";
-import { INBOX_PAGE_SIZE } from "./pagination.js";
-import { createInboxPresentationHandlers } from "./presentation.js";
+import { FEED_PLUGIN_ID, INBOX_NEXT_SCENE_ID } from "./identity.js";
+import { allInboxPages, createInboxActionHandlers, createInboxPagesHandlers, createInboxRouteHandlers, entryOrUndefined, inboxErrors, INBOX_PAGE_SIZE, isFeedMissingError, readInboxStageSubjects, recheckFeedSource, type InboxActionEntry, type InboxPagesDocument, type InboxPagesGeneration, type InboxPagesInputSnapshot } from "./actions.js";
+import { createInboxContentHandlers, createInboxPresentationHandlers, inboxDirectoryListAction, type InboxBriefs, type InboxContentPorts, type InboxItemBrief, type InboxSourceBrief } from "./content-actions.js";
+import { inboxEntryTitle, inboxOrigin, isActiveInboxStatus, isInboxFeedItem, sortWaitingEntries } from "./projection.js";
 import { inboxManifest } from "./manifest.js";
-import { createInboxPagesHandlers, recheckFeedSource } from "./pages.js";
-import { createInboxRouteHandlers } from "./route-handlers.js";
-import { InboxSceneBindings } from "./scene-bindings.js";
-import { createInboxSceneRuntime, type InboxFeedContent } from "./scene-runtime.js";
+import { createInboxSceneRuntime, InboxSceneBindings, type InboxFeedContent, type InboxSceneEntry } from "./scenes.js";
 import { inboxUiContribution } from "./ui.js";
 
 /**
@@ -35,6 +27,9 @@ const FEED = {
 } as const satisfies Record<string, ActionReference>;
 
 type DocumentGeneratorRefs = Record<DocumentGenerationRole, ActionReference>;
+type Ask = <Output>(reference: ActionReference, input: unknown) => Promise<Output>;
+type Invalidate = (topics: readonly InvalidateTopic[], keys?: readonly string[]) => void;
+
 /** A results-only caller can still read a provider when it cannot generate documents. */
 async function documentListReference(discover: () => Promise<readonly ActionView[]>): Promise<ActionReference> {
   const views = await discover();
@@ -74,12 +69,88 @@ function discoverDocumentGenerator(views: readonly ActionView[]): DocumentGenera
 
 /** Feed answers at most this many ids at once. */
 const BRIEF_BATCH = 200;
+const ENTRY_TOPICS = ["self", "search", "home", "mainline"] as const;
 
 /** Inbox's two statements over the plugin's own transaction. */
 const sqlOf = (tx: { get(sql: string, parameters?: readonly never[]): unknown; run(sql: string, parameters?: readonly never[]): { changes: number | bigint } }) => ({
   get: (statement: string, ...parameters: unknown[]) => tx.get(statement, parameters as never[]) ?? undefined,
   run: (statement: string, ...parameters: unknown[]) => tx.run(statement, parameters as never[]),
 });
+
+const sceneEntryOf = (entry: AttentionEntryRecord & { entry_key?: string }): InboxSceneEntry => ({
+  entry_key: entry.entry_key ?? attentionEntryKey(entry),
+  owner_plugin_uuid: entry.owner_plugin_uuid,
+  revision: entry.revision,
+  status: entry.status,
+  reason: entry.reason,
+  detail: entry.detail,
+  subject_type: entry.subject_type,
+  subject_id: entry.subject_id,
+});
+
+function createBriefsReader(ask: Ask) {
+  return async (_caller: ActionCallContext, ids: { item_ids: readonly string[]; source_ids: readonly string[] }): Promise<InboxBriefs> => {
+    const items = new Map<string, InboxItemBrief>(), sources = new Map<string, InboxSourceBrief>();
+    for (const [kind, all] of [["item_ids", ids.item_ids], ["source_ids", ids.source_ids]] as const) {
+      for (let from = 0; from < all.length; from += BRIEF_BATCH) {
+        // Without Feed installed the entries are still Inbox's to list; they just carry no names.
+        const read = await ask<{ items: InboxItemBrief[]; sources: InboxSourceBrief[] }>(FEED.briefs, { [kind]: all.slice(from, from + BRIEF_BATCH) })
+          .catch(error => { if (isFeedMissingError(error)) return { items: [], sources: [] }; throw error; });
+        for (const item of read.items) items.set(item.item_id, item);
+        for (const source of read.sources) sources.set(source.source_id, source);
+      }
+    }
+    return { items, sources };
+  };
+}
+
+function createPagesPortFactory(ask: Ask, discover: () => Promise<readonly ActionView[]>, entryOf: (key: string) => AttentionEntryRecord, invalidate: Invalidate) {
+  const feedMaterialEntry = async (entryKey: string, caller: ActionCallContext) => {
+    await caller.validate_permissions?.(["inbox:read"]);
+    caller.signal?.throwIfAborted();
+    const entry = entryOf(entryKey);
+    if (!isInboxFeedItem(entry)) throw inboxErrors.invalid("Document material must be a Feed item", { key: "inbox.error.original-required" });
+    return entry;
+  };
+  return () => {
+    let selected: Promise<DocumentGeneratorRefs> | undefined;
+    const docGen = () => selected ??= discover().then(discoverDocumentGenerator);
+    return createInboxPagesHandlers({
+      resultsChanged: keys => invalidate(["self"], keys),
+      generation: async requestId => (await ask<{ record: InboxPagesGeneration | null }>((await docGen())["generations.get"], { request_id: requestId })).record,
+      generations: async () => {
+        // The provider pages its records; Inbox's results read every page under the same role reference.
+        const list = await documentListReference(discover);
+        const records: InboxPagesGeneration[] = [];
+        let cursor: string | null = null;
+        do {
+          const page: Page<InboxPagesGeneration> = await ask<Page<InboxPagesGeneration>>(list, { cursor });
+          records.push(...page.items);
+          cursor = page.next_cursor;
+        } while (cursor !== null);
+        return records;
+      },
+      readDocument: async id => (await ask<{ document: InboxPagesDocument }>((await docGen())["document.get"], { id })).document,
+      generate: async input => ask((await docGen()).generate, { ...input, inputs: [...input.inputs] }),
+      generateReference: async () => (await docGen()).generate,
+      readMaterial: async (entryKey, caller): Promise<InboxPagesInputSnapshot> => {
+        const entry = await feedMaterialEntry(entryKey, caller);
+        if (!isActiveInboxStatus(entry.status)) throw new ActionError("actions.subject_unavailable", "Document material refers to a closed Inbox entry", { text_key: "inbox.error.reopen-required" });
+        const material = await ask<{ item_id: string; revision: number; title: string; body: string; url: string | null; source_label: string | null; provenance: unknown[] }>(FEED.material, { item_id: entry.subject_id });
+        if (entryOf(entryKey).revision !== entry.revision) throw new ActionError("actions.offer_changed", "Inbox entry changed while reading document material", { text_key: "inbox.error.material-changed" });
+        caller.signal?.throwIfAborted();
+        // `entry_id` is the Pages snapshot's own field (its link back to the entry): Inbox puts its key there.
+        return { entry_plugin_uuid: inboxManifest.plugin_uuid, entry_id: entryKey, item_id: material.item_id, revision: material.revision, title: material.title, body: material.body, url: material.url,
+          source_label: material.source_label, captured_at: new Date().toISOString(), provenance: material.provenance } as InboxPagesInputSnapshot;
+      },
+      recheckSource: async (entryKey, caller) => {
+        const entry = await feedMaterialEntry(entryKey, caller);
+        await recheckFeedSource(item_id => ask(FEED.material, { item_id }), entry.subject_id);
+        caller.signal?.throwIfAborted();
+      },
+    });
+  };
+}
 
 /**
  * Inbox as a Plugin Runtime plugin, one instance per project (specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md). The
@@ -94,37 +165,24 @@ export function createInboxPlugin(): PluginDefinition {
     const attention = services?.attention, database = services?.database, scenes = services?.scenes, judgments = services?.judgments, own = services?.actions, directory = own?.directory;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "Inbox runs only inside a project", { text_key: "common.error.forbidden" });
     if (!services || !attention || !database?.journal || !scenes || !judgments || !own || !directory) throw new ActionError("actions.unredeemed", "Inbox needs attention, a journaled database, scenes, judgments and the action directory", { text_key: "common.error.unavailable" });
-    const ask = <Output>(reference: ActionReference, input: unknown) => directory.invoke<Output>(reference, input);
-    const feedMissing = (error: unknown) => error instanceof ActionError && (error.code === "actions.dependency_missing" || error.code === "actions.plugin_disabled");
+    const ask: Ask = (reference, input) => directory.invoke(reference, input);
     const recordOf = (entry: AttentionEntryRecord): InboxActionEntry => ({ ...entry, project_id: projectId, entry_key: attentionEntryKey(entry) });
     const listEntries = ({ cursor, page_size = INBOX_PAGE_SIZE }: PageRequest) => {
       const page = attention.listWaiting({ cursor, page_size });
       return { items: page.items.map(recordOf), next_cursor: page.next_cursor, ...(page.unavailable?.length && { partial: true }) };
     };
-    const waitingEntries = () => {
-      const items: InboxActionEntry[] = [];
-      let cursor: string | null = null;
-      do {
-        const page = attention.listWaiting({ cursor, page_size: 200 });
-        for (const item of page.items) items.push(recordOf(item));
-        cursor = page.next_cursor;
-      } while (cursor !== null);
-      return items.sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.entry_id.localeCompare(b.entry_id));
-    };
+    const waitingEntries = () => sortWaitingEntries(allInboxPages(request => {
+      const page = attention.listWaiting(request);
+      return { items: page.items.map(recordOf), next_cursor: page.next_cursor };
+    }, undefined, 200));
     /** A notice after a commit: once the caller's access has ended the Host refuses it, and the committed write and its result stand. */
-    const invalidate = (topics: readonly InvalidateTopic[], keys?: readonly string[]) => {
+    const invalidate: Invalidate = (topics, keys) => {
       try { services.ui.invalidate({ topics, ...(keys && { subjects: keys.map(id => ({ kind: "inbox_entry", id })) }) }); }
       catch { /* No notice for a caller whose access ended. */ }
     };
-    const entryTopics = ["self", "search", "home", "mainline"] as const;
     /** The entry as Attention has it; one that is not Inbox's to show is `inbox.entry_not_found`, the code the pages and callers know. */
     const asInbox = (error: unknown): unknown =>
       error instanceof ActionError && error.code === "attention.entry_not_found" ? inboxErrors.entry_not_found("Inbox entry not found", { key: "inbox.error.entry-not-found" }) : error;
-    /**
-     * The entry by Inbox's key for it (`attentionEntryKey`: the owner's UUID and the owner's own id), read from that owner. The owner in the
-     * key only says where to look: what this caller may read or change is the call's, and a key that is not one, or names an entry that is
-     * not waiting there, is not found.
-     */
     const entryOf = (entryKey: string): AttentionEntryRecord => {
       const reference = attentionEntryOfKey(entryKey);
       if (!reference) throw inboxErrors.entry_not_found("Invalid Inbox entry key", { key: "common.error.not-found" });
@@ -151,8 +209,8 @@ export function createInboxPlugin(): PluginDefinition {
         },
       },
       judgmentActions: () => directory.discover(),
-      entry: entryKey => { const entry = entryOf(entryKey), { owner_plugin_uuid, revision, status, reason, detail, subject_type, subject_id } = entry; return { entry_key: attentionEntryKey(entry), owner_plugin_uuid, revision, status, reason, detail, subject_type, subject_id }; },
-      entries: () => waitingEntries().map(({ entry_key, owner_plugin_uuid, revision, status, reason, detail, subject_type, subject_id }) => ({ entry_key, owner_plugin_uuid, revision, status, reason, detail, subject_type, subject_id })),
+      entry: entryKey => sceneEntryOf(entryOf(entryKey)),
+      entries: () => waitingEntries().map(sceneEntryOf),
       content: itemId => ask<InboxFeedContent>(FEED.content, { item_id: itemId }),
       recordEvent: async (caller, judgment) => {
         // The ledger has already committed this recommendation. The journal below owns a separate transaction.
@@ -162,75 +220,19 @@ export function createInboxPlugin(): PluginDefinition {
             objectId: judgment.judgment_id, reason: judgment.outcome, payload: { judgment_id: judgment.judgment_id }, at: judgment.created_at });
         });
       } });
-    const briefs = async (_caller: ActionCallContext, ids: { item_ids: readonly string[]; source_ids: readonly string[] }): Promise<InboxBriefs> => {
-      const items = new Map<string, InboxItemBrief>(), sources = new Map<string, InboxSourceBrief>();
-      for (const [kind, all] of [["item_ids", ids.item_ids], ["source_ids", ids.source_ids]] as const) {
-        for (let from = 0; from < all.length; from += BRIEF_BATCH) {
-          // Without Feed installed the entries are still Inbox's to list; they just carry no names.
-          const read = await ask<{ items: InboxItemBrief[]; sources: InboxSourceBrief[] }>(FEED.briefs, { [kind]: all.slice(from, from + BRIEF_BATCH) })
-            .catch(error => { if (feedMissing(error)) return { items: [], sources: [] }; throw error; });
-          for (const item of read.items) items.set(item.item_id, item);
-          for (const source of read.sources) sources.set(source.source_id, source);
-        }
-      }
-      return { items, sources };
-    };
-    const pagesForRequest = () => {
-      let selected: Promise<DocumentGeneratorRefs> | undefined;
-      const docGen = () => selected ??= directory.discover().then(discoverDocumentGenerator);
-      return createInboxPagesHandlers({
-        resultsChanged: keys => invalidate(["self"], keys),
-        generation: async requestId => (await ask<{ record: InboxPagesGeneration | null }>((await docGen())["generations.get"], { request_id: requestId })).record,
-        generations: async () => {
-          // The provider pages its records; Inbox's results read every page under the same role reference.
-          const list = await documentListReference(() => directory.discover());
-          const records: InboxPagesGeneration[] = [];
-          let cursor: string | null = null;
-          do {
-            const page: Page<InboxPagesGeneration> = await ask<Page<InboxPagesGeneration>>(list, { cursor });
-            records.push(...page.items);
-            cursor = page.next_cursor;
-          } while (cursor !== null);
-          return records;
-        },
-        readDocument: async id => (await ask<{ document: InboxPagesDocument }>((await docGen())["document.get"], { id })).document,
-        generate: async input => ask((await docGen()).generate, { ...input, inputs: [...input.inputs] }),
-        generateReference: async () => (await docGen()).generate,
-        readMaterial: async (entryKey, caller): Promise<InboxPagesInputSnapshot> => {
-          await caller.validate_permissions?.(["inbox:read"]);
-          caller.signal?.throwIfAborted();
-          const entry = entryOf(entryKey);
-          if (entry.owner_plugin_uuid !== FEED_PLUGIN_ID || entry.subject_type !== "feed_item") throw inboxErrors.invalid("Document material must be a Feed item", { key: "inbox.error.original-required" });
-          if (entry.status !== "open" && entry.status !== "in_progress") throw new ActionError("actions.subject_unavailable", "Document material refers to a closed Inbox entry", { text_key: "inbox.error.reopen-required" });
-          const material = await ask<{ item_id: string; revision: number; title: string; body: string; url: string | null; source_label: string | null; provenance: unknown[] }>(FEED.material, { item_id: entry.subject_id });
-          if (entryOf(entryKey).revision !== entry.revision) throw new ActionError("actions.offer_changed", "Inbox entry changed while reading document material", { text_key: "inbox.error.material-changed" });
-          caller.signal?.throwIfAborted();
-          // `entry_id` is the Pages snapshot's own field (its link back to the entry): Inbox puts its key there.
-          return { entry_plugin_uuid: inboxManifest.plugin_uuid, entry_id: entryKey, item_id: material.item_id, revision: material.revision, title: material.title, body: material.body, url: material.url,
-            source_label: material.source_label, captured_at: new Date().toISOString(), provenance: material.provenance } as InboxPagesInputSnapshot;
-        },
-        recheckSource: async (entryKey, caller) => {
-          await caller.validate_permissions?.(["inbox:read"]);
-          caller.signal?.throwIfAborted();
-          const entry = entryOf(entryKey);
-          if (entry.owner_plugin_uuid !== FEED_PLUGIN_ID || entry.subject_type !== "feed_item") throw inboxErrors.invalid("Source recheck requires a Feed item", { key: "inbox.error.original-required" });
-          await recheckFeedSource(item_id => ask(FEED.material, { item_id }), entry.subject_id);
-          caller.signal?.throwIfAborted();
-        },
-      });
-    };
+    const briefs = createBriefsReader(ask);
+    const pagesForRequest = createPagesPortFactory(ask, () => directory.discover(), entryOf, invalidate);
     const content: InboxContentPorts = {
       entries: waitingEntries, entry: entryOf, briefs,
       readSubject: async (subject, caller, owner) => (await resolveActionSubject(subjects, caller, subject, undefined, owner ? { plugin_id: owner } : undefined)).context,
       readFeed: id => ask<WorkflowPayload>(FEED.read, { item_id: id }),
       receiveFeed: input => ask<WorkflowItemRef>(FEED.receive, input),
       admit: async (itemId, caller) => {
-        const manualEntry = () => attention.findForSubject({ owner_plugin_uuid: FEED_PLUGIN_ID, subject_type: "feed_item", subject_id: itemId })
-          .find(entry => entry.reason === "manual");
+        const manualEntry = () => attention.findForSubject({ owner_plugin_uuid: FEED_PLUGIN_ID, subject_type: "feed_item", subject_id: itemId }).find(entry => entry.reason === "manual");
         const before = manualEntry();
         const notifyChange = (current?: AttentionEntryRecord) => {
           if (current && (!before || before.entry_id !== current.entry_id || before.incarnation !== current.incarnation
-            || before.revision !== current.revision || before.status !== current.status)) invalidate(entryTopics, [attentionEntryKey(current)]);
+            || before.revision !== current.revision || before.status !== current.status)) invalidate(ENTRY_TOPICS, [attentionEntryKey(current)]);
         };
         let saved: PluginAttentionEntryReference;
         try { saved = await ask<PluginAttentionEntryReference>(FEED.admit, { item_id: itemId }); }
@@ -266,25 +268,18 @@ export function createInboxPlugin(): PluginDefinition {
       generatePages: (input, caller) => pagesForRequest().generatePages(input, caller),
       pagesResults: caller => pagesForRequest().pagesResults(caller),
       listEntries,
-      entry: key => {
-        try { return recordOf(entryOf(key)); }
-        catch (error) { if (error instanceof ActionError && error.code === "inbox.entry_not_found") return undefined; throw error; }
-      },
+      entry: key => entryOrUndefined(() => recordOf(entryOf(key))),
       stageSubjects,
       setStatus: async (entryKey, status, caller, seenRevision) => {
         const entry = entryOf(entryKey);
         // Reopening is admission too: an ignored item's entries stay closed until the person restores the item, and only Feed can say so.
-        if ((status === "open" || status === "in_progress") && entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item") {
+        if (isActiveInboxStatus(status) && isInboxFeedItem(entry)) {
           const admission = await ask<{ admissible: boolean }>(FEED.admission, { item_id: entry.subject_id })
-            .catch(error => { if (feedMissing(error)) throw inboxErrors.invalid("Feed is unavailable for the reopen check", { key: "inbox.error.reopen-unavailable" }); throw error; });
+            .catch(error => { if (isFeedMissingError(error)) throw inboxErrors.invalid("Feed is unavailable for the reopen check", { key: "inbox.error.reopen-unavailable" }); throw error; });
           if (!admission.admissible) throw inboxErrors.invalid("Cannot reopen an ignored Feed item", { key: "inbox.error.restore-message" });
         }
         await caller.beforeEffect();
-        // The person's handling, recorded by the platform apart from the owner's row, as of the revision they acted on: the one the page showed
-        // them when it says, else the one read now. On this machine the last action wins (spec slimming §5.8), and a later write of the owner's
-        // is a new state, shown again.
         const current = entryOf(entryKey);
-        // An owner switched off since that read has its entries gone from the write too: the same not-found as a read.
         const saved = await attention.setStatus({ owner_plugin_uuid: current.owner_plugin_uuid, entry_id: current.entry_id }, status, seenRevision ?? current.revision)
           .catch((error: unknown) => { throw asInbox(error); });
         return recordOf(saved);

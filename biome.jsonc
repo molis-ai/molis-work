@@ -59,7 +59,7 @@
   "overrides": [
     {
       // Command-line programs and repository scripts: printing is what they do.
-      "includes": ["scripts/**", "apps/cli/**", "apps/desktop/launchers/**", "tooling/plugin-cli/**"],
+      "includes": ["scripts/**", "apps/local-host/src/cli-protocol.ts", "apps/desktop/launchers/**", "tooling/plugin-cli/**"],
       "linter": { "rules": { "suspicious": { "noConsole": "off" } } }
     }
   ]

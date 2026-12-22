@@ -1,9 +1,31 @@
-import type { ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { IntegrationProviderItem } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { asList, asRecord, bearer, USER_AGENT } from "./http.js";
-import { catalogCloudOrigin } from "./targets.js";
-import type { CatalogAuthContext, CatalogHttpRequest, CatalogServiceSpec } from "./types.js";
+import { connectorGatewayBase, type ConnectorRequestTenant, type PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { oauthTenantSiteOrigin } from "@molis-ai/molis-work-plugin-sdk/oauth";
+import { asList, asRecord, CatalogLiveError, USER_AGENT, type CatalogAuthContext, type CatalogHttpRequest, type CatalogServiceSpec } from "./http.js";
+
+/**
+ * Where an Atlassian OAuth token is sent for a site (`ConnectorRequestTenant.gateway`). It lives here, not with the request profiles, so the
+ * workers that check it do not carry every service's profile.
+ */
+export const ATLASSIAN_GATEWAY: NonNullable<ConnectorRequestTenant["gateway"]> = { origin: "https://api.atlassian.com", path: "/ex/{service}/{cloud_id}" };
+
+/** Cloud origins only: no URL-normalized paths, credentials, ports or look-alike suffixes. */
+export function catalogCloudOrigin(raw: string, domain: "atlassian.net" | "salesforce.com"): string {
+  const origin = oauthTenantSiteOrigin(domain, raw);
+  if (!origin) throw new CatalogLiveError("configuration", undefined, "Invalid tenant origin");
+  return origin;
+}
+
+export function atlassianBase(ctx: CatalogAuthContext, service: "jira" | "confluence"): string {
+  const site = catalogCloudOrigin(ctx.extra.site_url ?? ctx.extra.site ?? "", "atlassian.net");
+  if (!ctx.extra.base) return site;
+  if (ctx.extra.auth_method !== "oauth" || !/^[a-zA-Z0-9-]{1,128}$/u.test(ctx.extra.cloud_id ?? "")
+    || ctx.extra.base !== connectorGatewayBase(ATLASSIAN_GATEWAY, service, ctx.extra.cloud_id ?? "")) {
+    throw new CatalogLiveError("configuration", undefined, "Invalid Atlassian gateway configuration");
+  }
+  return ctx.extra.base;
+}
 
 /*
  * What the services' catalog entries (`services/<service>/spec.ts`) are written with. Each entry is its own module, so a service's plugin
@@ -60,14 +82,6 @@ export function spec<Id extends string>(
     inbound,
     ...rest,
   };
-}
-
-export function googleBearer(ctx: CatalogAuthContext): Record<string, string> {
-  return bearer(ctx);
-}
-
-export function graphHeaders(ctx: CatalogAuthContext): Record<string, string> {
-  return bearer(ctx);
 }
 
 export function nestedTextList(record: Record<string, unknown> | null, path: string[]): unknown {

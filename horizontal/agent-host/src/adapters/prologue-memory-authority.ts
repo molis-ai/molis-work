@@ -1,4 +1,4 @@
-import { prologueMemoryRecaller, type MemorySelection } from "./prologue-memory-recaller.js";
+import { prologueMemoryRecaller, type MemorySelection } from "./prologue-memory-values.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryPromotion, AgentMemorySourceRequest, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentSessionView, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -6,8 +6,8 @@ import { isTerminalEventType, type Run } from "@prologue/sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isMemoryClassRestrictions } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryAuthority, MemoryAuthorizationRequest, MemoryCallerContext, MemoryExtractor, MemoryPolicyConfig, MemoryReadRestriction, MemorySourcePort, MemoryPromotionPolicy } from "@prologue/sdk";
-import { prologueMemoryPromotion } from "./prologue-memory-promotion.js";
-import { prologueMemoryExtractor } from "./prologue-memory-formation.js";
+import { prologueMemoryPromotion } from "./prologue-memory-values.js";
+import { prologueMemoryExtractor } from "./prologue-memory-values.js";
 import { dimensionTags, sourceIdentityToSdk, sourceIdentityView } from "./prologue-memory-values.js";
 import { agentErrors } from "../errors.js";
 import type { PrologueMemoryBinding, PrologueMemoryCallFrame, PrologueMemoryWriteTarget } from "./prologue-memory.js";
@@ -38,7 +38,7 @@ export interface PrologueMemoryOptions {
 }
 
 /** The App's answer to one memory operation (see `PrologueMemoryOptions.authorize`). */
-export interface PrologueMemoryDecision {
+interface PrologueMemoryDecision {
   allowed: boolean;
   restrictions?: readonly MemoryReadRestriction[];
   current?(): boolean;
@@ -63,25 +63,33 @@ function revokedWhen(stillCurrent: () => boolean): AbortSignal {
 }
 
 /** Live source proofs belong to one existing call/Run; later reads cannot refresh an invalidated proof. */
-class SourceObservations {
-  private readonly seen = new Set<string>();
-  private readonly held: AgentSessionWriteObservation[] = [];
-  private closed = false;
-  constructor(private readonly observe: NonNullable<PrologueMemoryOptions["sources"]>["capture"]) {}
-  assertCurrent = () => {
-    if (this.closed) throw agentErrors.memory_read_changed("The original source call has ended", { key: "common.error.conflict" });
-    for (const observation of this.held) observation.assert_current();
+type SourceObservations = {
+  assertCurrent(): void;
+  capture(caller: AgentMemoryCaller, request: AgentMemorySourceRequest & { refs: readonly AgentMemorySourceRef[] }): void;
+  close(): void;
+};
+
+function createSourceObservations(observe: NonNullable<PrologueMemoryOptions["sources"]>["capture"]): SourceObservations {
+  const seen = new Set<string>();
+  const held: AgentSessionWriteObservation[] = [];
+  let closed = false;
+  const assertCurrent = () => {
+    if (closed) throw agentErrors.memory_read_changed("The original source call has ended", { key: "common.error.conflict" });
+    for (const observation of held) observation.assert_current();
   };
-  capture(caller: AgentMemoryCaller, request: AgentMemorySourceRequest & { refs: readonly AgentMemorySourceRef[] }) {
-    this.assertCurrent();
-    const refs = request.refs.filter(ref => !this.seen.has(JSON.stringify([ref.event_id, ref.version])));
-    if (!refs.length || !this.observe) return;
-    const observation = this.observe(caller, { ...request, refs });
-    this.held.push(observation);
-    for (const ref of refs) this.seen.add(JSON.stringify([ref.event_id, ref.version]));
-    this.assertCurrent();
-  }
-  close() { this.closed = true; for (const observation of this.held) observation.dispose(); this.held.length = 0; this.seen.clear(); }
+  return {
+    assertCurrent,
+    capture(caller, request) {
+      assertCurrent();
+      const refs = request.refs.filter(ref => !seen.has(JSON.stringify([ref.event_id, ref.version])));
+      if (!refs.length || !observe) return;
+      const observation = observe(caller, { ...request, refs });
+      held.push(observation);
+      for (const ref of refs) seen.add(JSON.stringify([ref.event_id, ref.version]));
+      assertCurrent();
+    },
+    close() { closed = true; for (const observation of held) observation.dispose(); held.length = 0; seen.clear(); },
+  };
 }
 
 /** A started SDK Run outlives its start promise; its published terminal event releases this frame. */
@@ -173,7 +181,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
     },
     async forAttempt(sessionId, attemptIndex, work, prepareDispatch, disposeDispatch, clone) {
       assertOpen();
-      const sources = new SourceObservations(sourcePort?.capture);
+      const sources = createSourceObservations(sourcePort?.capture);
       return retainRunSources(sources, activeRuns, async () => {
         const saved = await index.read(sessionId), attempt = saved?.attempts[attemptIndex];
         assertOpen();
@@ -203,7 +211,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
       return requested ? callerFor(requested) : Promise.resolve(bound);
     }) } : {}),
     binding: { context, run: (caller, work, call = {}) => {
-      const frame = { caller: Object.freeze(structuredClone(caller)), sources: new SourceObservations(sourcePort?.capture),
+      const frame = { caller: Object.freeze(structuredClone(caller)), sources: createSourceObservations(sourcePort?.capture),
         ...(call.formation ? { formation: structuredClone(call.formation) } : {}), ...(call.validateContext ? { validateContext: call.validateContext } : {}),
         ...(call.target ? { target: Object.freeze(structuredClone(call.target)) } : {}) };
       return calls.run(frame, async () => { try { return await work(); } finally { frame.sources.close(); } });

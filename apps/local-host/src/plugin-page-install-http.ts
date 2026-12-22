@@ -1,20 +1,111 @@
-import type { PluginArtifactReadView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { randomUUID } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { type ActionCallContext, ActionError, type BoundActionClient, defineErrorCodes, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import {
-  ActionError,
-  defineErrorCodes,
-  type BoundActionClient,
-} from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import type { PluginArtifactReadView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { skillAuthoringActions, skillImportActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
-import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
-import { pluginInstallActions } from "./plugin-install-actions.js";
-import type { PluginInstallConfirmResult } from "./plugin-install-service.js";
-import type { WebRequestContext } from "./web-route-table.js";
 import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable } from "./home-tables.js";
+import { PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions } from "./installed-plugin-consent-actions.js";
+import { currentInstalledPluginHost } from "./installed-plugin-host.js";
+import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
+import { localWebActionContext } from "./local-web-actions.js";
+import { dispatchNativePluginJsonHttp, matchesNativePluginPrefix } from "./native-plugin-http.js";
+import { perPartitionPlugins } from "./partition-plugin-host.js";
+import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
+import { directoryForHome } from "./plugin-directory-service.js";
+import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
+import type { PluginInstallConfirmResult } from "./plugin-install-service.js";
+import { pluginPageRequest } from "./plugin-page-authority.js";
+import type { HostPersonEntry } from "./project-host-ports.js";
+import { homePluginPermissionSettingsDoor, pluginConsentSettingsDoor, pluginPermissionSettingsDoor } from "./board-permission.js";
+import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
+import type { WebRequestContext } from "./web-routing.js";
+
+async function withRequestAbort<T>(request: IncomingMessage, response: ServerResponse, message: string, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const abort = requestAbortSignal(request, response, new ActionError("actions.cancelled", message, { text_key: "common.error.cancelled" }));
+  try { return await run(abort.signal); }
+  finally { abort.dispose(); }
+}
+
+/** The Host settings transport has already passed the shared local control guard. It dispatches only these original actions: the person's agreements. */
+export async function handlePluginConsentSettingsHttp({ request, response, url, localHost }: WebRequestContext, project?: LocalHostProjectReference): Promise<boolean> {
+  const definition = url.pathname === "/api/settings/plugin-consents/list" ? pluginConsentActions.list
+    : url.pathname === "/api/settings/plugin-consents/revoke" ? pluginConsentActions.revoke
+    : url.pathname === "/api/settings/plugin-consents/grant-default-source" ? pluginConsentActions.grantDefaultSource : undefined;
+  if (request.method !== "POST" || !definition) return false;
+  await withRequestAbort(request, response, "Settings request ended", async signal => {
+    try {
+      if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot manage personal consent", { text_key: "common.error.forbidden" });
+      if (project) throw new ActionError("actions.forbidden", "Plugin consent settings cannot be scoped to a project", { text_key: "common.error.forbidden" });
+      const input = await readLocalWebBody(request);
+      const caller = await localWebActionContext(localHost, project, PLUGIN_CONSENT_PERMISSIONS, signal);
+      sendLocalWebJson(response, 200, await pluginConsentSettingsDoor.enter(caller, null, entry => localHost.homeActionClient().invoke(entry, definition, input)));
+    } catch (error) { sendLocalWebRefusal(response, error); }
+  });
+  return true;
+}
+
+const GRANTS = "/api/host/directory-grants";
+
+/** No filesystem path or trusted identity comes from the page. The OS chooser is the person's authorization. */
+export async function handleDirectoryGrantHttp(context: WebRequestContext, project?: LocalHostProjectReference): Promise<boolean> {
+  const { request, response, url } = context;
+  if (url.pathname === GRANTS && request.method === "POST") { await selectDirectory(context, project); return true; }
+  // Settings › 本机目录 is the platform's page, on the Home's own address: no plugin page and no project page lists or takes back grants.
+  if (!project && (url.pathname === GRANTS && request.method === "GET" || url.pathname.startsWith(GRANTS + "/") && request.method === "DELETE")) {
+    try {
+      if (!context.serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "Directory grant management requires a Home", { text_key: "common.error.unavailable" });
+      if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot inspect or revoke directory grants", { text_key: "common.error.forbidden" });
+      const service = directoryForHome(context.serverOptions.homeDirectory);
+      if (request.method === "GET") { sendLocalWebJson(response, 200, { grants: await listGrants(context, await service.list()) }); return true; }
+      const [kind, id] = url.pathname.slice(GRANTS.length + 1).split("/").map(decodeURIComponent);
+      if (!id || !["grant", "plugin"].includes(kind!)) throw new ActionError("actions.input_invalid", "Invalid directory grant revocation target", { text_key: "common.error.invalid" });
+      sendLocalWebJson(response, 200, { revoked: service.revoke(kind === "grant" ? { grant_id: id } : { plugin_id: id },
+        { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }) });
+    } catch (error) {
+      sendLocalWebRefusal(response, error);
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Each grant as the person reads it: which plugin, which folder, in which project, and what read it lately. `every_space`: a grant of a
+ * plugin that runs in each partition, which is the person's and serves it in every space (batch 108); a Home-level plugin's grant holds no
+ * project either, but serves only calls outside one.
+ */
+async function listGrants(context: WebRequestContext, grants: Awaited<ReturnType<ReturnType<typeof directoryForHome>["list"]>>) {
+  const names = grants.some(grant => grant.project_id) ? new Map(await context.composition.withCatalog({ homeDirectory: context.serverOptions.homeDirectory },
+    catalog => catalog.listPartitions().map(project => [project.project_id, project.display_name] as const))) : new Map<string, string>();
+  const perPartition = perPartitionPlugins(context.serverOptions.homeDirectory!);
+  return grants.map(({ actor_id: _actor, ...grant }) => ({ ...grant,
+    project_name: grant.project_id ? names.get(grant.project_id) ?? grant.project_id : null, every_space: grant.project_id === null && perPartition.has(grant.plugin_id) }));
+}
+
+async function selectDirectory(context: WebRequestContext, project?: LocalHostProjectReference): Promise<void> {
+  const { request, response, serverOptions, localHost } = context;
+  await withRequestAbort(request, response, "Directory selection was cancelled", async signal => {
+    try {
+      if (!serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "Directory authorization requires a Home", { text_key: "common.error.unavailable" });
+      const body = await readLocalWebBody(request);
+      if (!body || Object.keys(body).some(key => key !== "plugin_id") || !isPluginUuid(body.plugin_id))
+        throw new ActionError("actions.input_invalid", "Invalid plugin directory picker request", { text_key: "common.error.invalid" });
+      const page = pluginPageRequest(request);
+      if (page && (page.plugin_id !== body.plugin_id || page.project_id !== (project?.project_id ?? null))) throw new ActionError("actions.forbidden", "Page requested a directory for another plugin or project", { text_key: "common.error.forbidden" });
+      await localHost.shelf?.ready();
+      if (project) await localHost.withProject(project, async () => {});
+      const grant = await directoryForHome(serverOptions.homeDirectory).select({ plugin_id: body.plugin_id,
+        project_id: project?.project_id ?? null, actor_id: LOCAL_PERSON_ACTOR_ID }, serverOptions.chooseDirectory, page ? AbortSignal.any([signal, page.signal]) : signal);
+      sendLocalWebJson(response, 200, grant ? { status: "picked", ...grant } : { status: "cancelled" });
+    } catch (error) { sendLocalWebRefusal(response, error); }
+  });
+}
 
 // 原处的安装单的宿主路由 (specs/plugin-builder-upgrade/spec.md §7.0, S-package-install-sheet). Only the trusted shell calls it, with the outer
 // document's `x-molis-context-page` (the transport guard refuses the child's `x-molis-plugin-page`). A page hands the shell a package;
@@ -126,12 +217,12 @@ export async function pagePackageInstall(
     keys.length === 2 &&
     isRecord(body.bundle)
   ) {
-    const client = await sheetClient(context, project, page);
-    const shown = await client.invoke(pluginInstallActions.preview, { bundle: body.bundle });
+    const sheetActions = await sheetClient(context, project, page);
+    const shown = await sheetActions.invoke(pluginInstallActions.preview, { bundle: body.bundle });
     const home = shown.runtime_scope === "home";
     const { plugins } = home
-      ? await client.invoke(pluginInstallActions.homeInstalled, {})
-      : await client.invoke(pluginInstallActions.installed, {});
+      ? await sheetActions.invoke(pluginInstallActions.homeInstalled, {})
+      : await sheetActions.invoke(pluginInstallActions.installed, {});
     const installed = plugins.find(
       (row) =>
         row.plugin_id === shown.preview.plugin_id &&
@@ -186,9 +277,9 @@ export async function pagePackageInstall(
     sheets!.delete(body.preview_id);
     dropIfEmpty();
     const preview_id = body.preview_id;
-    const client = await sheetClient(context, project, page);
+    const sheetActions = await sheetClient(context, project, page);
     await page.beforeEffect();
-    const done = await client.invoke(pluginInstallActions.confirm, {
+    const done = await sheetActions.invoke(pluginInstallActions.confirm, {
       preview_id,
       consent: true,
       ...(body.inherit_predecessor_grants === true ? { inherit_predecessor_grants: true } : {}),
@@ -207,4 +298,101 @@ export async function pagePackageInstall(
     };
   }
   throw new ActionError("actions.input_invalid", "Invalid install sheet request", { text_key: "common.error.invalid" });
+}
+
+const DOOR: Readonly<Record<string, { capability_id: string }>> = {
+  "/api/settings/plugin-permissions/list": pluginInstallActions.homeInstalled,
+};
+
+/**
+ * The Host settings door for the plugins that run as the Home's own instance (BL-700, S-94), shared by every project: what they hold. Installing
+ * is the one consent for every declared permission (install means grant), so there is nothing to switch here. A package is installed in a
+ * partition (batch 109-3): it is switched off, on and taken off at that partition's settings door, never here. The Host settings transport has
+ * already passed the shared local control guard. The person's act has no project, and a plugin's page is refused.
+ */
+export async function handlePluginPermissionSettingsHttp({ request, response, url, localHost }: WebRequestContext): Promise<boolean> {
+  const definition = Object.hasOwn(DOOR, url.pathname) ? DOOR[url.pathname] : undefined;
+  if (request.method !== "POST" || !definition) return false;
+  await withRequestAbort(request, response, "Permission settings request ended", async signal => {
+    try {
+      if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot inspect permissions on behalf of the user", { text_key: "workbench.plugin-page.error.permissions" });
+      const input = await readLocalWebBody(request);
+      const caller = await localWebActionContext(localHost, undefined, PLUGIN_INSTALL_PERMISSIONS, signal);
+      const target = { capability_id: definition.capability_id, provider_id: PLUGIN_INSTALL_PROVIDER_ID };
+      sendLocalWebJson(response, 200, await homePluginPermissionSettingsDoor.enter(caller, null, entry => localHost.homeActionClient().invoke(entry, target, input)));
+    } catch (error) { sendLocalWebRefusal(response, error); }
+  });
+  return true;
+}
+
+/**
+ * The workbench's door to a project's plugins (ac-trust T7): what is installed here with its permissions and agreements, installing a
+ * package (preview, then confirm; a newer package of an installed plugin is its upgrade), switching it off and on, taking it off. Each route invokes the shared actions as the person, and says so itself: the entry stamps the
+ * person's own page request (`user_action`, S-58) and nothing in the request body is read for it. Taking an agreement back is not here:
+ * `plugins.consents.revoke@1` takes only the Host's settings door (`/api/settings/plugin-consents/revoke`, S-77), so the page calls that.
+ * Installing is the one consent for every permission a package declares (install means grant): there is no switch per permission after it.
+ * Taking a plugin off or repairing it is the person's own act in this project's settings: the project is the route's, the credential is the
+ * entry's own (a different one from the consent door's), and a plugin's page is refused (S-94, BL-915).
+ */
+export async function handlePluginTrustHttp(request: IncomingMessage, response: ServerResponse, url: URL,
+  ports: { localHost: HostPersonEntry; projectRef: LocalHostProjectReference }): Promise<boolean> {
+  const prefix = "/api/plugin-trust";
+  if (!matchesNativePluginPrefix(url.pathname, prefix)) return false;
+  return withRequestAbort(request, response, "Plugin management request ended", signal => dispatchNativePluginJsonHttp(request, response, url, {
+    prefix, maxBodyBytes: PAGE_INSTALL_MAX_BYTES,
+    async handle({ method, pathname, body }) {
+      const client = ports.localHost.actionClient(ports.projectRef);
+      const installCaller = () => localWebActionContext(ports.localHost, ports.projectRef, PLUGIN_INSTALL_PERMISSIONS, signal);
+      const route = pathname.slice("/api/plugin-trust/".length);
+      // N42: build the person's context only once a route is known to call an action. An unknown route, or a body the route refuses,
+      // answers without taking the project directory and permissions apart.
+      let person: Promise<ActionCallContext> | undefined;
+      const personContext = () => person ??= localWebActionContext(ports.localHost, ports.projectRef, LOCAL_OWNER_PERMISSIONS, signal)
+        .then(context => ({ ...context, user_action: { source: "web", conversation_ref: `web:${ports.projectRef.project_id}`, message_ref: `web:request:${randomUUID()}` } }));
+      const call = async (provider_id: string, definition: { capability_id: string }, input: unknown) =>
+        client.invoke(await personContext(), { capability_id: definition.capability_id, provider_id }, input);
+      if (method === "GET" && route === "overview") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.installed, {}) as object };
+      if (method !== "POST") return null;
+      if (route === "skills/import/preview" || route === "skills/import/confirm" || route === "skills/import/directory") {
+        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot import skills for the person", { text_key: "workbench.skill-catalog.error.personal" });
+        return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, route.endsWith("/directory") ? skillImportActions.selectDirectory : route.endsWith("/preview") ? skillImportActions.preview : skillImportActions.confirm, body) };
+      }
+      // Writing and saving a Skill of one's own (batch 41): the person's page alone, as importing is. Removing asks the settings door's entry, since
+      // taking the last one away takes the package off (S-94).
+      if (route === "skills/authored/save" || route === "skills/authored/draft" || route === "skills/authored/remove") {
+        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot edit or remove skills for the person", { text_key: "workbench.skill-catalog.error.personal" });
+        if (route.endsWith("/remove")) {
+          const { capability_id } = skillAuthoringActions.remove, entered = await personContext();
+          return { status: 200, body: await pluginPermissionSettingsDoor.enter(entered, null, entry =>
+            client.invoke(entry, { capability_id, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };
+        }
+        return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, route.endsWith("/save") ? skillAuthoringActions.save : skillAuthoringActions.draft, body) };
+      }
+      if (route === "bundled/list") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.bundled, {}) };
+      if (route === "install/preview") {
+        try { return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.preview, body) }; }
+        catch (error) {
+          // The Host owns this refusal. The generic plugin route only resolves shared words.
+          if (error instanceof ActionError && error.text_key) return localizeActionErrorResponse(error);
+          throw error;
+        }
+      }
+      if (route === "install/confirm") {
+        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot confirm an installation", { text_key: "workbench.plugin-install.error.person-required" });
+        return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.confirm, body) };
+      }
+      if (route === "installed/disable") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.disable, body) };
+      if (route === "installed/enable") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.enable, body) };
+      if (route === "installed/uninstall" || route === "installed/repair" || route === "installed/restore") {
+        // Taking a plugin off is the project settings door's (S-94, BL-915): a plugin's own page cannot.
+        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot repair, restore or uninstall plugins", { text_key: "workbench.plugin-trust.error.manage-in-settings" });
+        const caller = await installCaller();
+        const { capability_id } = route.endsWith("/restore") ? pluginControlActions.restore
+          : route.endsWith("/repair") ? pluginControlActions.repair : pluginControlActions.uninstall;
+        return { status: 200, body: await pluginPermissionSettingsDoor.enter(caller, null, entry =>
+          client.invoke(entry, { capability_id, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };
+      }
+      return null;
+    },
+  }));
 }

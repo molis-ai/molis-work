@@ -1,4 +1,4 @@
-import { readPagesText as localized } from "./ui-text-safe.js";
+import { readPagesText as localized } from "./schema-attrs.js";
 import { TEMPLATE_CARDS } from "./template-cards.js";
 import type { PagesBody } from "./contract.js";
 

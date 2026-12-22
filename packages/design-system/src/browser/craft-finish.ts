@@ -5,7 +5,7 @@
  * plugins to mark their own moments.
  */
 import type { MolisCraft } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { createTransfer, Transfer } from "./transfer.js";
+import type { createTransfer, Transfer } from "./transfer-client.js";
 
 const flags = globalThis as typeof globalThis & { __molisCraftFinish?: boolean };
 

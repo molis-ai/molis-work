@@ -1,4 +1,4 @@
-import type { DatasetUpdate } from "./action-schema.js";
+import type { DatasetUpdate } from "./actions.js";
 
 export const DATASET_PLUGIN_ID = "2c190cf4-acdf-4090-b805-ddfbc6327da3";
 export const DATASET_ARTIFACT_TYPE_ID = "io.molis.work.dataset.table";
@@ -41,7 +41,7 @@ export interface DatasetRow extends DatasetStamps {
   readonly cells: Readonly<Record<string, string>>;
 }
 
-export type { DatasetEditedCell } from "./action-schema.js";
+export type { DatasetEditedCell } from "./actions.js";
 
 /** What a rollback snapshot or an export holds: no merge stamps. */
 export function datasetContent<T extends { readonly columns: readonly DatasetColumn[]; readonly rows: readonly DatasetRow[] }>(table: T): T {

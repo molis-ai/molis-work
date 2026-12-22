@@ -1,11 +1,38 @@
 import { ActionError, defineErrorCodes, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ImportSkipReason } from "./import-reasons.js";
+import { isSkippedFolder, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
+
 export const COGNIA_PLUGIN_ID = "1057ecf4-58a6-4c70-9d49-8f55c16483f6";
-export { COGNIA_LIMITS } from "./import-file-type.js";
+
+/** Shared by file selection, directory scanning and the host's checks on decoded bytes. */
+export const COGNIA_LIMITS = { files: 1000, text_bytes: 2_000_000, attachment_bytes: 8_000_000, batch_bytes: 32_000_000 } as const;
+
+export const SKIP_REASON = {
+  hidden: "hidden",
+  unsupported: "unsupported",
+  tooLarge: "too_large",
+  unreadable: "unreadable",
+  missing: "missing",
+  truncated: "truncated",
+} as const;
+
+export type ImportSkipReason = typeof SKIP_REASON[keyof typeof SKIP_REASON];
+
+export const isBuiltInSource = (id: string): boolean => id === "manual" || id === "knowledge";
+
+export function ignoredPath(path: string): boolean {
+  return path.split("/").some(part => isSkippedFolder(part, "linked"));
+}
+
+export function fileType(path: string) {
+  const format = materialFormatOf(path);
+  if (format?.extractor === "text") return { text: true, limit: COGNIA_LIMITS.text_bytes, mime: "text/plain; charset=utf-8" };
+  return format?.linked_media && format.mime ? { text: false, limit: COGNIA_LIMITS.attachment_bytes, mime: format.mime } : null;
+}
+
 export type SourceKind = "obsidian" | "llm-wiki" | "markdown";
 export interface Domain { id: string; name: string }
 export interface Source { id: string; name: string; kind: SourceKind; locator: string; domain_id: string | null }
-export type { ImportFile } from "./action-schema.js";
+export interface ImportFile { path: string; data?: string; reason?: ImportSkipReason }
 export interface Metadata { title: string; tags: string[]; aliases: string[]; frontmatter: string }
 /** `edited`: an imported material the person changed here; importing its source again keeps their version. */
 export interface Material extends Metadata { id: string; source_id: string; path: string; domain_id: string | null; role: "material" | "wiki" | "index" | "log" | "attachment"; revision: number; hash: string; bytes: number; updated_at: string; mime: string; body: string; edited?: true }
@@ -26,6 +53,7 @@ export interface ImportEntry { path: string; status: "new" | "update" | "unchang
 export interface Preview { id: string; source: Source; entries: ImportEntry[]; expires_at: number }
 export interface Receipt { id: string; source_id: string; added: number; updated: number; unchanged: number; kept: number; skipped: number; material_ids: string[]; entries: ImportEntry[] }
 export interface Link { target: string; label: string; status: "resolved" | "missing" | "ambiguous" | "external" | "unsafe"; material_id?: string }
+
 /**
  * Cognia's own error codes, every one `cognia.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status (plugin SDK
  * `actionHttpStatus`), so Cognia keeps no status table of its own. Before, the code followed the status the caller picked (404, 409 and 499 had a
@@ -41,6 +69,7 @@ export const cogniaErrors = defineErrorCodes("cognia", {
   too_large: "too_large",
   directory_unavailable: "unavailable",
 });
+
 export function requireCognia(condition: unknown, message: string, text: ActionErrorText, raise = cogniaErrors.invalid): asserts condition {
   if (!condition) throw raise(message, text);
 }
@@ -57,6 +86,7 @@ export function importSkipReason(error: unknown): ImportSkipReason | undefined {
 export function requireImportFile(condition: unknown, reason: ImportSkipReason, message: string, text: ActionErrorText): asserts condition {
   if (!condition) throw importSkipped(reason, message, text);
 }
+
 /** A required text, taken whole apart from whitespace at the edges. */
 export function stringField(value: string, message: string, text: ActionErrorText): string {
   requireCognia(value.trim().length > 0, message, text);

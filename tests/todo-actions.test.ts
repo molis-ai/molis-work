@@ -8,11 +8,11 @@ import { join } from "node:path";
 import { PERSONAL_SPACE_PROJECT_ID, actionFieldOptions, isIrreversible, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { parsePluginManifest, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { installTextForTest, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { TODO_DATABASE, TODO_ACTIONS as TODO_ALL_ACTIONS, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, readQuickDates, resolveTodoDate, todoDateActions, todoDateExpression, todoActions as actions, todoDue, todoManifest, todoSearchActions, type TodoListResult, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
+import { TODO_DATABASE, TODO_ACTIONS as TODO_ALL_ACTIONS, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, readQuickDates, resolveTodoDate, todoDateActions, todoDateExpression, todoActions as actions, todoDue, todoManifest, todoSearchActions, type TodoListResult } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
@@ -33,7 +33,7 @@ function partition(t: { after(fn: () => void): void }, home: string, project_id:
   const service = new ActionService();
   const notices: InvalidateTarget[] = [];
   service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
-    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY, now,
+    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)), today: () => TODAY, now,
       ui: { invalidate: target => notices.push(target ?? {}) } }) });
   t.after(() => store.close());
   const as = (audience: ActionCallContext["audience"]) =>
@@ -500,7 +500,7 @@ test("todo.dates.read asks the registered instruction with the page's wall clock
   const service = (model: boolean, raw?: string) => {
     const value = new ActionService();
     value.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
-      definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY,
+      definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)), today: () => TODAY,
         ...(model ? { complete: async (prompt, { output }) => {
           assert.ok(output.name);
           assert.equal(prompt.data, "");

@@ -1,12 +1,70 @@
-import { parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
-import { parseSkillRefs } from "@molis-ai/molis-work-contracts/services/skills";
+import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
+import type { DatabaseSync } from "node:sqlite";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import type { CharacterImportSnapshot, CharacterImportSelection, CharacterRecord, CharacterMemberSaveInput, CharacterRoleContent, CharacterState, CharactersCommand, CharactersQuery } from "@molis-ai/molis-work-contracts/modules/characters";
-import { parseCharacterTools, selectCharacterImportSnapshot } from "@molis-ai/molis-work-contracts/modules/characters";
-import type { CharacterCreateInput, CharacterUpdateInput } from "./action-schema.js";
-import type { CharactersRepository } from "./repository.js";
-import { normalizeMemberSections, type CharacterRoles } from "./roles.js";
-import { characterErrors } from "@molis-ai/molis-work-contracts/modules/characters";
+import { characterErrors, selectCharacterImportSnapshot, type CharacterImportSnapshot, type CharacterImportSelection, type CharacterRecord,
+  type CharacterMemberSaveInput, type CharacterRoleContent, type CharacterState, type CharactersCommand, type CharactersQuery } from "@molis-ai/molis-work-contracts/modules/characters";
+import type { OwnPromptTextStore } from "@molis-ai/molis-work-contracts/services/prompts";
+import type { CharacterCreateInput, CharacterUpdateInput } from "./actions.js";
+import { normalizeCapabilities, normalizeMemberSections, optionalCapabilities, type CharacterRoles } from "./roles.js";
+
+// A Character's instructions are the person's own prompt: the store the Host hands in keeps their text, the record here holds everything else.
+export const CHARACTER_TEXTS_OWNER = "system:characters";
+export const originalText = (characterId: string): string => `character.${characterId}`;
+
+/** The stored record with its text, whole again. */
+export function characterFromRow(texts: OwnPromptTextStore, id: string, record: string): CharacterRecord {
+  return { ...JSON.parse(record) as Omit<CharacterRecord, "instructions">, instructions: texts.read(originalText(id)) };
+}
+
+/** The two halves of a save, written inside the caller's transaction. */
+export function characterToRow(texts: OwnPromptTextStore, { instructions, ...record }: CharacterRecord): string {
+  texts.write(originalText(record.character_id), instructions);
+  return JSON.stringify(record);
+}
+
+/** The single current record for each personal role. */
+export class CharactersRepository {
+  private savepoints = 0;
+  constructor(private readonly db: DatabaseSync, private readonly actorId: string, private readonly texts: OwnPromptTextStore) {}
+
+  list(): CharacterRecord[] {
+    return (this.db.prepare("SELECT character_id, record FROM character_records WHERE owner_actor_id = ? ORDER BY updated_at DESC, character_id")
+      .all(this.actorId) as { character_id: string; record: string }[]).map(row => characterFromRow(this.texts, row.character_id, row.record));
+  }
+
+  get(id: string): CharacterRecord | null {
+    const row = this.db.prepare("SELECT record FROM character_records WHERE character_id = ? AND owner_actor_id = ?")
+      .get(id, this.actorId) as { record: string } | undefined;
+    return row ? characterFromRow(this.texts, id, row.record) : null;
+  }
+
+  insert(record: CharacterRecord): void {
+    this.immediate(() => this.db.prepare("INSERT INTO character_records (character_id, owner_actor_id, updated_at, record) VALUES (?, ?, ?, ?)")
+      .run(record.character_id, this.actorId, record.updated_at, characterToRow(this.texts, record)));
+  }
+
+  replace(record: CharacterRecord): void {
+    this.immediate(() => this.db.prepare("UPDATE character_records SET updated_at = ?, record = ? WHERE character_id = ? AND owner_actor_id = ?")
+      .run(record.updated_at, characterToRow(this.texts, record), record.character_id, this.actorId));
+  }
+
+  /** Keep edits to an original and its project sections atomic, including nested saves. */
+  immediate<T>(operation: () => T): T {
+    const nested = this.db.isTransaction, name = `_char_tx_${this.savepoints + 1}`;
+    this.db.exec(nested ? `SAVEPOINT ${name}` : "BEGIN IMMEDIATE");
+    this.savepoints += 1;
+    try {
+      const result = operation();
+      this.db.exec(nested ? `RELEASE ${name}` : "COMMIT");
+      return result;
+    } catch (error) {
+      rollbackPreservingError(error, () => {
+        if (this.db.isTransaction) this.db.exec(nested ? `ROLLBACK TO ${name}; RELEASE ${name}` : "ROLLBACK");
+      });
+      throw error;
+    } finally { this.savepoints -= 1; }
+  }
+}
 
 export class CharactersService implements CharactersQuery, CharactersCommand {
   constructor(private readonly repository: CharactersRepository, private readonly actorId: string, readonly roles: CharacterRoles,
@@ -25,8 +83,7 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
     const at = this.now();
     const record: CharacterRecord = { character_id: crypto.randomUUID(), owner_actor_id: this.actorId, state: "active",
       title: content.title, instructions: content.instructions, host_tools: content.host_tools,
-      ...(content.action_tools === undefined ? {} : { action_tools: content.action_tools }), ...(content.skills?.length ? { skills: content.skills } : {}),
-      ...(content.import_snapshot ? { import_snapshot: content.import_snapshot } : {}), created_at: at, updated_at: at };
+      ...optionalCapabilities(content), ...(content.import_snapshot ? { import_snapshot: content.import_snapshot } : {}), created_at: at, updated_at: at };
     this.repository.insert(record);
     return record;
   }
@@ -45,7 +102,6 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
       if (existing) {
         const current = this.current(existing.character_id);
         if (!sameSource(current.import_snapshot)) throw characterErrors.invalid("Character import source changed", { key: "workbench.characters.error.source-changed" });
-
         return { character: this.save({ ...current, import_snapshot: selected }), replayed: false };
       }
       const previous = this.list().find(draft => draft.state !== "tombstoned" && sameSource(draft.import_snapshot));
@@ -65,9 +121,7 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
     return this.repository.immediate(() => {
       const current = this.current(id), content = this.content(patch, current.action_tools, current.skills);
       const { action_tools: _previous, skills: _skills, ...rest } = current;
-
-      return this.save({ ...rest, title: content.title, instructions: content.instructions, host_tools: content.host_tools,
-        ...(content.action_tools === undefined ? {} : { action_tools: content.action_tools }), ...(content.skills?.length ? { skills: content.skills } : {}) });
+      return this.save({ ...rest, title: content.title, instructions: content.instructions, host_tools: content.host_tools, ...optionalCapabilities(content) });
     });
   }
 
@@ -89,23 +143,12 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
   private content(patch: CharacterCreateInput, previousActions?: CharacterRecord["action_tools"], previousSkills?: CharacterRecord["skills"]): CharacterRoleContent {
     const title = patch.title.trim();
     if (!title) throw characterErrors.invalid("Character name is empty", { key: "workbench.characters.error.name-required" });
-    let host_tools: string[] | null;
-    try { host_tools = parseCharacterTools(patch.host_tools); }
-    catch { throw characterErrors.invalid("Invalid character tool selection", { key: "workbench.characters.error.tools-invalid" }); }
-    let action_tools = previousActions;
-    try { if (patch.action_tools !== undefined) action_tools = patch.action_tools === null ? null : parseExactActionReferences(patch.action_tools); }
-    catch { throw characterErrors.invalid("Invalid character action references", { key: "workbench.characters.error.actions-invalid" }); }
-    let skills = previousSkills;
-    try { if (patch.skills !== undefined) skills = parseSkillRefs(patch.skills); }
-    catch { throw characterErrors.invalid("Invalid character skill references", { key: "workbench.characters.error.skills-invalid" }); }
-    return { title, instructions: patch.instructions, host_tools, ...(action_tools === undefined ? {} : { action_tools }),
-      ...(skills?.length ? { skills } : {}) };
+    return { title, instructions: patch.instructions, ...normalizeCapabilities(patch, { action_tools: previousActions, skills: previousSkills }, "character") };
   }
 
   setState(id: string, state: CharacterState): CharacterRecord {
     const current = this.current(id);
-    if (current.state === state) return current;
-    return this.save({ ...current, state });
+    return current.state === state ? current : this.save({ ...current, state });
   }
 
   /** Disabled/deleted profiles cannot start new tasks; old frozen Runs need no lookup here. */

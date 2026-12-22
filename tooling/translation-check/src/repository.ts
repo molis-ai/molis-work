@@ -5,7 +5,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { roleDisplayKeys, SKILL_DISPLAY_FIELDS, skillDisplayKey } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { parseLocalePack, parseUiLanguageCatalog, textRefProblems, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { literalText, nameOf, sourceOf, title, unwrap } from "./scan.js";
-import type { TranslationSnapshot } from "./types.js";
+import type { TranslationSnapshot } from "./index.js";
 
 export interface PackDefinition {
   directory: string;

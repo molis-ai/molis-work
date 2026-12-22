@@ -1,6 +1,6 @@
 import { handoffFacts, selectHandoff } from "../apps/local-host/dist/assistant/assistant-handoff.js";
 import { assistantGateway } from "./fixtures/assistant-gateway.js";
-import { holdRoundFolder } from "../apps/local-host/dist/assistant/assistant-round-start.js";
+import { holdRoundFolder } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
 import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
@@ -20,7 +20,7 @@ import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionDefinition, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homePrompts, assistantRoundActions, AssistantStore, installHostUiText, LocalHost, stopOriginalRun, stopOriginalRunWithSettlement } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, presentActivity } from "../apps/local-host/dist/assistant/assistant-service.js";
-import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-questions.js";
+import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-store.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";

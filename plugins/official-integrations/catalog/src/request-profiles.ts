@@ -4,7 +4,7 @@ import type {
   IntegrationSourceReadMethod,
   PluginConnectionServiceDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { ATLASSIAN_GATEWAY } from "./targets.js";
+import { ATLASSIAN_GATEWAY } from "./catalog-entry.js";
 
 export type CatalogServiceRequestProfile = Pick<
   PluginConnectionServiceDeclaration,

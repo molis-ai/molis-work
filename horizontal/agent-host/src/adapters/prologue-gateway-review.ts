@@ -1,13 +1,13 @@
-import { feedbackFor, type GatewayFeedback } from "../gateway-feedback.js";
+import { feedbackFor, type GatewayFeedback } from "../gateway-prompts.js";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { listArg, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isIrreversible, ActionError, type ServiceSelection, type COMMON_ACTION_FIELD_KEYS, actionFieldChoiceTextRef, actionFieldItemsSchema, actionFieldLabelSource, actionFieldOptions, actionFieldValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { reviewField, reviewText } from "../review-presentation.js";
+import { reviewField, reviewText } from "../review-decisions.js";
 import type { AgentActionOffer, AgentReviewWords, AgentToolOperationReviewDocument, AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { toolFeedback } from "./prologue-action-invocation.js";
-import { parseCapability, gatewayInput } from "./prologue-gateway-input.js";
+import { parseCapability, gatewayInput } from "./prologue-action-invocation.js";
 
 /** What the person reviews of a gateway or single-action call: a suggestion's words, the exact input, and each field of it under the action's own labels. */
 

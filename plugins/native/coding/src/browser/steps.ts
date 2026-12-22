@@ -1,10 +1,10 @@
-import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, readStoredText, stepOf, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { stepActorText } from "./step-actor.js";
+import { stepActorText } from "./dom.js";
 import { el, showFailure } from "./dom.js";
-import type { PlanEntry, SessionRead, StepNode, StepVerdict } from "./shapes.js";
-import type { PagePorts, ReceiptLinks } from "./types.js";
+import type { PlanEntry, SessionRead, StepNode, StepVerdict } from "./dom.js";
+import type { PagePorts, ReceiptLinks } from "./dom.js";
 
 export interface StepPorts extends PagePorts {
   /** Puts the reason for a rework in the composer (a failure is an Error that says why not). */
@@ -31,9 +31,7 @@ export function stepReports(ports: StepPorts): StepReports {
   };
   const stateText = (state: string) => stateKeys[state] ? uiText.text(stateKeys[state]!) : uiText.text("coding.step.state.unknown");
   const key = () => "molis-coding-step-notes:" + location.pathname + ":" + owner + ":" + runId + ":" + stepId;
-  const remember = () => {
-    try { sessionStorage.setItem(key(), notes.value); } catch { /* storage closed: the notes stay in the box */ }
-  };
+  const remember = () => { writeStoredText(key(), notes.value, "session"); };
   const update = () => {
     const run = data?.runs.find(item => item.ref.run_id === runId), ended = run && isTerminalAgentPhase(run.phase);
     const available = Boolean(ended && node?.reports.length && !entry?.board_error && !data?.recovery_required && !data?.checkpoint_busy);
@@ -110,7 +108,7 @@ export function stepReports(ports: StepPorts): StepReports {
         action, notes: notes.value, expected_revision: verdict?.revision || 0, taskboard_id: board.taskboard_id, board_version: board.version,
       });
       if (at !== ticket) return;
-      try { sessionStorage.removeItem(key()); } catch { /* storage closed: nothing was kept */ }
+      writeStoredText(key(), null, "session");
       await read();
       if (!entry || at !== ticket) return;
       if (id === current()) await refresh();
@@ -151,8 +149,7 @@ export function stepReports(ports: StepPorts): StepReports {
       owner = id; runId = run; stepId = step;
       data = null; entry = null; node = null; verdict = null;
       detail.replaceChildren();
-      notes.value = "";
-      try { notes.value = sessionStorage.getItem(key()) || ""; } catch { /* storage closed: start empty */ }
+      notes.value = readStoredText(key(), "session") || "";
       dialog.showModal();
       await read();
     },

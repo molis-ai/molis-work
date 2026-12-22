@@ -1,10 +1,10 @@
-import { actionRefusalText } from "./action-availability.js";
+import { actionRefusalText } from "./permission-words.js";
 import { listArg, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SCENE_MISMATCH_KEYS, type ActionSceneUsage, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { SettingsRenderPrimitives } from "./settings-renderer.js";
 import type { WebProjectNavigation } from "./settings-navigation.js";
-import { renderCallRow, type CallRowView } from "./call-row.js";
+import { renderCallRow, type CallRowView } from "./settings-call-diagnostics.js";
 
 /**
  * The two settings pages drawn from the action directory: 设置 › 能力包 › 全部能力 (`library`) and 设置 › 诊断 › 调用记录 (`history`).

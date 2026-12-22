@@ -9,9 +9,9 @@ import { createPluginSourcePullClient, requirePluginReadGrant, type PluginConnec
 import { createEvidenceContentStore, createLazyFileSecretStore, runWithMolisWorkHome, type EvidenceContentStore, type SecretStore, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { PluginDatabaseConnection } from "./plugin-database-client.js";
-import type { SnapshotGit } from "./source-git-snapshot.js";
+import type { SnapshotGit } from "./configured-sources.js";
 import { accountSources, type ConnectorSourcePortOptions } from "./connectors/access.js";
-import { pullWebQuery, webQueryFingerprint } from "./web-query-pull.js";
+import { pullWebQuery, webQueryFingerprint } from "./web-search-actions.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import type { IntegrationRegistry } from "./integration-registry.js";
 

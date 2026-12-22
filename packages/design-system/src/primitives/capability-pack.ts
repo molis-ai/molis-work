@@ -3,8 +3,7 @@
 // (board/catalog-capability-packs.ts) and the 「能力包」 settings page draws them (apps/workbench/src/browser/kit): one set of rules and
 // renderers for both. Every control inside them is an existing one (button, status mark, badge, menu); the rules only place them,
 // on tokens only. Browser-safe: a page's program imports this file alone (`@molis-ai/molis-work-design-system/capability-pack`).
-import { cx, escapeHtml, icon, renderAttrs, renderButton, renderStateRing, type AttrValue, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderMenu } from "./overlay.js";
+import { cx, escapeHtml, icon, renderAttrs, renderButton, renderMenu, renderMenuItem, renderStateRing, type AttrValue, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export const CAPABILITY_PACK_STYLES = `
   /* 1 · State and next steps: the status line (08's), an optional note, then a row of buttons; one of them may open a menu anchored
@@ -324,4 +323,10 @@ export function renderPlaceholderList(options: { id: string; title: string; lead
     `<li><code>${escapeHtml(row.placeholder)}</code>${icon("arrow")}<input class="mw-input" data-slot="input" type="text" autocomplete="off" value="${escapeHtml(row.value)}" placeholder="${
       escapeHtml(row.hint)}" aria-label="${escapeHtml(row.label)}"${renderAttrs(row.attrs)}></li>`).join("")}</ul>${options.after ?? ""}</section>`;
 }
-export { renderMenuGroup, renderMenuItem } from "./overlay.js";
+/** Items that belong together, under an optional quiet heading; consecutive groups are divided by a hairline. */
+export function renderMenuGroup(options: { items: string; label?: string }): string {
+  return `<div class="mw-menu__group" role="group"${options.label ? ` aria-label="${escapeHtml(options.label)}"` : ""}>${
+    options.label ? `<div class="mw-menu__label" aria-hidden="true">${escapeHtml(options.label)}</div>` : ""
+  }${options.items}</div>`;
+}
+export { renderMenuItem };

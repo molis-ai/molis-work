@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { allPages, cursorParts, pageOf, pageSize } from "./pagination.js";
-import { isRecord, mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { ActionError, collectPagesSync, defineErrorCodes, finishMappedPage, isRecord, mergeUnseenItems, pageWindow, sha256Json, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
@@ -14,11 +13,52 @@ import type {
   DatasetSummary,
   DatasetVersionRecord,
 } from "./contract.js";
-import type { DatasetCreate, DatasetEditedCell, DatasetUpdate } from "./action-schema.js";
+import type { DatasetCreate, DatasetEditedCell, DatasetUpdate } from "./actions.js";
 import { DATASET_TABLE_BODY_BYTES, datasetContent, datasetSaveBodyBytes } from "./contract.js";
-import { datasetErrors } from "./error.js";
-import { DATASET_DATABASE } from "./database.js";
-export { DATASET_DATABASE };
+
+/**
+ * Dataset's own error codes, every one `dataset.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status
+ * (SDK `actionHttpStatus`), so Dataset keeps no status table of its own. Every status is the one Dataset's own route answered before.
+ */
+export const datasetErrors = defineErrorCodes("dataset", {
+  invalid: "invalid",
+  not_found: "not_found",
+  /** The record changed since the caller read it. */
+  conflict: "conflict",
+  /** The table would be larger than its save route takes, so it could not be saved again; refused before anything is written. */
+  too_large: "too_large",
+  unavailable: "conflict",
+});
+
+export const pageFields = PAGE_REQUEST_PROPERTIES;
+
+const invalidInput = (message: string) => datasetErrors.invalid(message, { key: "common.error.invalid" });
+
+const failDatasetPage = (reason: "page_size" | "cursor"): never => {
+  if (reason === "cursor") throw invalidInput("Invalid dataset page cursor");
+  throw new ActionError("actions.input_invalid", "Invalid page_size", { text_key: "common.error.invalid" });
+};
+
+/** Full projections, including the workflow picker and the search index, consume every page. */
+function allPages<T>(read: (page: PageRequest) => Page<T>, signal?: AbortSignal): T[] {
+  return collectPagesSync(cursor => read({ cursor: cursor ?? null }), signal ? { signal } : undefined);
+}
+
+function appendMapEntry<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
+function clearDatasetChildren(db: DatasetSql, id: string): void {
+  db.run("DELETE FROM dataset_versions WHERE dataset_id = ?", [id]);
+  db.run("DELETE FROM dataset_source_bindings WHERE dataset_id = ?", [id]);
+}
+
+function createWith(store: DatasetStore, title: string, patch: Omit<DatasetUpdate, "id">): DatasetRecord {
+  const created = store.create({ title });
+  return store.update(created.id, patch);
+}
 
 type DatasetRowDb = {
   id: string;
@@ -48,11 +88,6 @@ export interface DatasetStores {
   write<T>(caller: ActionExecutionContext, run: (store: DatasetStore) => T): Promise<T>;
 }
 
-/** Reads and writes on a store opened for each run, for tests and maintenance. */
-export function ownDatasetStores(withStore: <T>(run: (store: DatasetStore) => T) => T): DatasetStores {
-  return { read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
-}
-
 /** One partition's tables: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */
 export class DatasetStore {
   constructor(private readonly db: DatasetSql, readonly partition: string, private readonly atomically: <T>(run: () => T) => T = run => run(), private readonly release: () => void = () => {}) {}
@@ -67,18 +102,18 @@ export class DatasetStore {
   }
 
   listPage(page: PageRequest): Page<DatasetSummary> {
-    const after = page.cursor == null ? null : cursorParts(page.cursor, 3);
-    const size = pageSize(page);
+    const { size, after } = pageWindow(page, 50, ["string", "string", "string"], failDatasetPage);
     const rows = this.rows<Omit<DatasetRowDb, "columns_json" | "rows_json"> & { column_count: number; row_count: number }>(`SELECT id, title, description, status,
       created_at, updated_at, version,
       json_array_length(columns_json) AS column_count, json_array_length(rows_json) AS row_count
       FROM datasets ${after ? "WHERE updated_at < ? OR (updated_at = ? AND (title COLLATE NOCASE, id) > (?, ?))" : ""}
       ORDER BY updated_at DESC, title COLLATE NOCASE, id LIMIT ?`,
-      after ? [after[0]!, after[0]!, after[1]!, after[2]!, size + 1] : [size + 1]).map(({ column_count, row_count, ...row }) => {
-      const { columns: _columns, rows: _rows, ...summary } = fromRow({ ...row, columns_json: "[]", rows_json: "[]" }, this.partition);
-      return { ...summary, column_count: Number(column_count), row_count: Number(row_count) };
-    });
-    return pageOf(rows, size, row => [row.updated_at, row.title, row.id]);
+      after ? [after[0], after[0], after[1], after[2], size + 1] : [size + 1]);
+    return finishMappedPage(rows, size, row => [row.updated_at, row.title, row.id], ({ column_count, row_count, ...row }) => ({
+      ...recordBase(row, this.partition),
+      column_count: Number(column_count),
+      row_count: Number(row_count),
+    }));
   }
 
   get(id: string): DatasetRecord {
@@ -138,7 +173,7 @@ export class DatasetStore {
     const { title, description, columns, rows, created_at, updated_at, version } = current;
     // A move must include child writes which do not advance the parent's edit version.
     const record = { title, description, columns_json: JSON.stringify(columns), rows_json: JSON.stringify(rows), created_at, updated_at, version, versions };
-    const revision = createHash("sha256").update(JSON.stringify(record)).digest("hex");
+    const revision = sha256Json(record);
     return { subject: { kind: "dataset", id }, revision, record };
   }
 
@@ -150,10 +185,7 @@ export class DatasetStore {
   putRecord(record: PlacementRecord, requestId: string, targetId?: string): DatasetRecord {
     const carried = carriedDataset(record);
     if (targetId === undefined) {
-      return this.once("copy:" + requestId, () => {
-        const created = this.create({ title: carried.title });
-        return this.update(created.id, { description: carried.description, columns: carried.columns, rows: carried.rows });
-      });
+      return this.once("copy:" + requestId, () => createWith(this, carried.title, { description: carried.description, columns: carried.columns, rows: carried.rows }));
     }
     return this.atomically(() => {
       const columns = normalizeColumns(carried.columns), rows = normalizeRows(carried.rows, columns);
@@ -182,8 +214,7 @@ export class DatasetStore {
       const row = this.db.get("SELECT version FROM datasets WHERE id = ?", [id]);
       if (!row) return false;
       if (this.exportRecord(id).revision !== revision) throw datasetErrors.conflict("The source dataset changed during the move", { key: "dataset.error.changed-before-move" });
-      this.db.run("DELETE FROM dataset_versions WHERE dataset_id = ?", [id]);
-      this.db.run("DELETE FROM dataset_source_bindings WHERE dataset_id = ?", [id]);
+      clearDatasetChildren(this.db, id);
       return this.db.run("DELETE FROM datasets WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
     });
   }
@@ -194,10 +225,7 @@ export class DatasetStore {
       const table = sourceKey && csv.trimStart().startsWith("{") ? parseKeyedTable(csv) : null;
       const parsed = table ?? parseCsv(csv);
       if (parsed.columns.length === 0) throw datasetErrors.invalid("The incoming CSV has no header", { key: "dataset.error.csv-header-required" });
-      if (!sourceKey) {
-        const created = this.create({ title });
-        return this.update(created.id, { ...parsed });
-      }
+      if (!sourceKey) return createWith(this, title, parsed);
       const binding = this.db.get(`SELECT dataset_source_bindings.dataset_id FROM dataset_source_bindings
         JOIN datasets ON datasets.id = dataset_source_bindings.dataset_id
         WHERE source_key = ?`, [sourceKey]);
@@ -224,11 +252,10 @@ export class DatasetStore {
   /** Start a new editable table. Column positions, including duplicate names, decide where each cell goes. */
   saveFixed(content: FixedDataset, versionUuid: string, requestId?: string): DatasetRecord {
     const make = () => {
-      const { id } = this.create({ title: content.title });
       // Each cell repeats its column key in an edit request. Keep it table-local and short, as for CSV imports.
       const columns = content.columns.map(({ name, type }, i) => ({ id: "c" + i, name, type }));
       const rows = content.rows.map(cells => ({ cells: Object.fromEntries(columns.map((column, j) => [column.id, cells[j]!])) }));
-      return this.update(id, { description: content.description, columns, rows });
+      return createWith(this, content.title, { description: content.description, columns, rows });
     };
     return requestId ? this.once("continue:" + requestId, make, versionUuid) : this.atomically(make);
   }
@@ -249,8 +276,7 @@ export class DatasetStore {
   delete(id: string): void {
     this.atomically(() => {
       this.get(id);
-      this.db.run("DELETE FROM dataset_versions WHERE dataset_id = ?", [id]);
-      this.db.run("DELETE FROM dataset_source_bindings WHERE dataset_id = ?", [id]);
+      clearDatasetChildren(this.db, id);
       this.db.run("DELETE FROM datasets WHERE id = ?", [id]);
     });
   }
@@ -297,18 +323,16 @@ export class DatasetStore {
 
   versionPage(id: string, page: PageRequest): Page<DatasetVersionRecord> {
     if (!this.db.get("SELECT id FROM datasets WHERE id = ?", [id])) throw datasetErrors.not_found("Dataset not found", { key: "dataset.error.not-found" });
-    const after = page.cursor == null ? null : cursorParts(page.cursor, 2);
-    const size = pageSize(page);
+    const { size, after } = pageWindow(page, 50, ["string", "string"], failDatasetPage);
     const rows = this.db.all(`SELECT id, dataset_id, note, snapshot_json, created_at FROM dataset_versions WHERE dataset_id = ?
       ${after ? "AND (created_at, id) < (?, ?)" : ""} ORDER BY created_at DESC, id DESC LIMIT ?`, [id, ...after ?? [], size + 1]);
-    const versions = rows.map((row) => ({
+    return finishMappedPage(rows, size, row => [String(row.created_at), String(row.id)], (row) => ({
       id: String(row.id),
       dataset_id: String(row.dataset_id),
       note: String(row.note),
       snapshot: JSON.parse(String(row.snapshot_json)) as DatasetRecord,
       created_at: String(row.created_at),
     }));
-    return pageOf(versions, size, version => [version.created_at, version.id]);
   }
 
   rollback(id: string, versionId: string): DatasetRecord {
@@ -346,12 +370,12 @@ export class DatasetStore {
 /** Keyed table conversion preserves column identity independently of display labels, including duplicate headings. */
 function parseKeyedTable(body: string) {
   let table: { format?: unknown; keys?: unknown; header?: unknown; rows?: unknown };
-  try { table = JSON.parse(body); } catch { throw datasetErrors.invalid("Could not parse the keyed response table", { key: "common.error.invalid" }); }
+  try { table = JSON.parse(body); } catch { throw invalidInput("Could not parse the keyed response table"); }
   const { format, keys, header, rows } = table;
   const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(cell => typeof cell === "string");
   if (format !== "molis.keyed-table.v1" || !strings(keys) || keys[0] !== "request_id" || new Set(keys).size !== keys.length
     || !strings(header) || keys.length !== header.length || !Array.isArray(rows)
-    || !rows.every(row => strings(row) && row.length === keys.length)) throw datasetErrors.invalid("Invalid keyed response table structure", { key: "common.error.invalid" });
+    || !rows.every(row => strings(row) && row.length === keys.length)) throw invalidInput("Invalid keyed response table structure");
   return rowsFromTable(header, rows, keys.map(key => "key-" + createHash("sha256").update(key).digest("hex")));
 }
 
@@ -359,12 +383,7 @@ function mergeAppendedCsvIntoDataset(existing: DatasetRecord, parsed: { columns:
   const columns = [...existing.columns];
   const identity = (column: DatasetColumn) => keyed ? column.id : column.name.trim();
   const existingByKey = new Map<string, DatasetColumn[]>();
-  for (const column of existing.columns) {
-    const name = identity(column);
-    const matches = existingByKey.get(name);
-    if (matches) matches.push(column);
-    else existingByKey.set(name, [column]);
-  }
+  for (const column of existing.columns) appendMapEntry(existingByKey, identity(column), column);
   const isRequestId = (column: DatasetColumn) => keyed ? column.id === parsed.columns[0]?.id : column.name.trim().toLowerCase() === "request_id";
   const incomingKey = parsed.columns.find(isRequestId);
   const existingKey = existing.columns.find(isRequestId);
@@ -452,13 +471,12 @@ export function fixedDatasetContent({ title, description, columns, rows }: Datas
 
 /** A version unreadable as a whole table cannot be previewed or saved as an empty or partial table. */
 export function readFixedDataset(value: unknown): FixedDataset {
-  const invalid = () => datasetErrors.invalid("Invalid fixed dataset content", { key: "common.error.invalid" });
   if (!isRecord(value) || typeof value.title !== "string" || typeof value.description !== "string"
-    || !Array.isArray(value.columns) || !Array.isArray(value.rows)) throw invalid();
+    || !Array.isArray(value.columns) || !Array.isArray(value.rows)) throw invalidInput("Invalid fixed dataset content");
   const width = value.columns.length;
   if (!value.columns.every(column => isRecord(column) && typeof column.name === "string" && column.name.trim()
     && COLUMN_TYPES.some(type => type === column.type))
-    || !value.rows.every(row => Array.isArray(row) && row.length === width && row.every(cell => typeof cell === "string"))) throw invalid();
+    || !value.rows.every(row => Array.isArray(row) && row.length === width && row.every(cell => typeof cell === "string"))) throw invalidInput("Invalid fixed dataset content");
   return { title: value.title, description: value.description, columns: value.columns, rows: value.rows };
 }
 
@@ -503,18 +521,24 @@ function csvRecords(text: string): string[][] {
   return records;
 }
 
-function fromRow(row: DatasetRowDb, partition: string): DatasetRecord {
+function recordBase(row: Omit<DatasetRowDb, "columns_json" | "rows_json">, partition: string): Omit<DatasetRecord, "columns" | "rows"> {
   return {
     id: row.id,
     project_id: partition,
     title: row.title,
     description: row.description,
     status: row.status as DatasetRecord["status"],
-    columns: JSON.parse(row.columns_json) as DatasetColumn[],
-    rows: JSON.parse(row.rows_json) as DatasetRow[],
     created_at: row.created_at,
     updated_at: row.updated_at,
     version: row.version,
+  };
+}
+
+function fromRow(row: DatasetRowDb, partition: string): DatasetRecord {
+  return {
+    ...recordBase(row, partition),
+    columns: JSON.parse(row.columns_json) as DatasetColumn[],
+    rows: JSON.parse(row.rows_json) as DatasetRow[],
   };
 }
 
@@ -523,7 +547,7 @@ const stamp = (key: "added_at_version" | "changed_at_version", value: unknown) =
 const stamps = (item: DatasetColumnInput | DatasetRowInput) => ({ ...stamp("added_at_version", item.added_at_version), ...stamp("changed_at_version", item.changed_at_version) });
 
 function normalizeColumns(value: readonly DatasetColumnInput[]): DatasetColumn[] {
-  if (!Array.isArray(value)) throw datasetErrors.invalid("Dataset columns must be an array", { key: "common.error.invalid" });
+  if (!Array.isArray(value)) throw invalidInput("Dataset columns must be an array");
   return value.map((column: DatasetColumnInput, index) => ({
     id: column.id || crypto.randomUUID(),
     name: normalizeColumnName(column.name, index),
@@ -564,15 +588,11 @@ function mergeRows(current: readonly DatasetRow[], input: readonly DatasetRowInp
   edited: ReadonlySet<string> | undefined, editedCells: readonly DatasetEditedCell[] | undefined, version: number): DatasetRow[] {
   let rows: readonly DatasetRow[] = current;
   if (input !== undefined) {
-    if (!Array.isArray(input)) throw datasetErrors.invalid("Dataset rows must be an array", { key: "common.error.invalid" });
+    if (!Array.isArray(input)) throw invalidInput("Dataset rows must be an array");
     const body = input.map((row: DatasetRowInput) => ({ id: row.id || crypto.randomUUID(), cells: Object.fromEntries(Object.entries(row.cells ?? {}).map(([key, value]) => [key, String(value ?? "")])), ...stamps(row) }));
     const fresh = body.filter((_, index) => !input[index]?.id).map(row => row.id);
     const cellsOf = new Map<string, string[]>();
-    for (const cell of editedCells ?? []) {
-      const columns = cellsOf.get(cell.row_id);
-      if (columns) columns.push(cell.column_id);
-      else cellsOf.set(cell.row_id, [cell.column_id]);
-    }
+    for (const cell of editedCells ?? []) appendMapEntry(cellsOf, cell.row_id, cell.column_id);
     const combine = (theirs: DatasetRow, mine: DatasetRow): DatasetRow => {
       const changed = cellsOf.get(mine.id);
       const own = changed ? Object.fromEntries(changed.filter(key => key in mine.cells).map(key => [key, mine.cells[key]!])) : mine.cells;
@@ -594,7 +614,7 @@ function normalizeColumnName(value: string | undefined, index: number): string {
 }
 
 function normalizeRows(rows: readonly DatasetRowInput[], columns: readonly DatasetColumn[]): DatasetRow[] {
-  if (!Array.isArray(rows)) throw datasetErrors.invalid("Dataset rows must be an array", { key: "common.error.invalid" });
+  if (!Array.isArray(rows)) throw invalidInput("Dataset rows must be an array");
   return rows.map((row: DatasetRowInput) => ({
     id: row.id || crypto.randomUUID(),
     cells: Object.fromEntries(columns.map((column) => [column.id, String(row.cells?.[column.id] ?? "")])),
@@ -606,7 +626,7 @@ function normalizeRows(rows: readonly DatasetRowInput[], columns: readonly Datas
 function carriedDataset(record: PlacementRecord): { title: string; description: string; columns: DatasetColumnInput[]; rows: DatasetRowInput[]; created_at: string;
   updated_at: string; version: number; versions: Array<{ id: string; note: string; snapshot: DatasetRecord; created_at: string }> } {
   const { title, description, columns_json, rows_json, created_at, updated_at, version, versions } = record;
-  const invalid = () => datasetErrors.invalid("Invalid dataset placement record", { key: "common.error.invalid" });
+  const invalid = () => invalidInput("Invalid dataset placement record");
   if (typeof title !== "string" || typeof description !== "string" || typeof columns_json !== "string" || typeof rows_json !== "string"
     || typeof created_at !== "string" || typeof updated_at !== "string" || !Number.isSafeInteger(version) || (version as number) < 1
     || !Array.isArray(versions) || versions.some(row => typeof row !== "string")) throw invalid();

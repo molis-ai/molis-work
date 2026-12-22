@@ -1,9 +1,7 @@
 import { Session } from "node:inspector/promises";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { launchHeadlessChrome, type LaunchedChrome } from "./launch.js";
-import { locateTestChrome } from "./locate.js";
-import { ChromePage } from "./page.js";
+import { ChromePage, launchHeadlessChrome, locateTestChrome, type LaunchedChrome } from "./page.js";
 
 export type CdpParams = Record<string, unknown>;
 /** Receives an event's parameters and, for events of an attached page, its session id. */

@@ -1,7 +1,7 @@
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { FeedOutRuleMatch, FeedOutRuleWrite } from "./action-schema.js";
+import type { FeedOutRuleMatch, FeedOutRuleWrite } from "./page-schema.js";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { cursorPair, pageOf, pageSize } from "./pagination.js";
+import { cursorPair, pageOf, pageSize } from "./page-schema.js";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { feedErrors } from "./contract/feed.js";
@@ -10,8 +10,8 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import type { FeedItemRecord, FeedOutRuleRecord } from "./projection.js";
 import type { FeedSql } from "./store/sql.js";
 
-import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CAPTURE_SCHEMA_VERSION } from "./identity.js";
-export { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CAPTURE_SCHEMA_VERSION } from "./identity.js";
+import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CAPTURE_SCHEMA_VERSION } from "./constants.js";
+export { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CAPTURE_SCHEMA_VERSION } from "./constants.js";
 
 export type FeedOutRulePatch = Partial<Omit<FeedOutRuleWrite, "judgment"> & Pick<FeedOutRuleRecord, "judgment">>;
 

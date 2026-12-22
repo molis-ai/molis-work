@@ -10,7 +10,7 @@ Package name: `@molis-ai/molis-work-app-workbench`. Internal workspace package c
 
 ## Where to read the code
 
-Public entries are [src/index.ts](src/index.ts) (plus `./board` for the dev-only component board). Production code imports the package name or declared subpaths, never deep `src/` paths.
+Public entries are [src/index.ts](src/index.ts) and the declared subpaths `./terminal`, `./board` and `./board-parts`. Production code imports the package name or declared subpaths, never deep `src/` paths.
 
 | Path | Responsibility |
 | --- | --- |
@@ -47,7 +47,7 @@ Browser scripts under `src/browser/` are bundled by [tooling/build-client.mjs](t
 
 - Owns: HTML/CSS composition, browser interaction controllers, client plugin directory projection, and platform locale dictionaries.
 - Does not own: persistence, credentials, permission decisions, plugin runtime assembly, or second domain state machines.
-- Public entry: `@molis-ai/molis-work-app-workbench` (`src/index.ts`, `./board`).
+- Public entry: `@molis-ai/molis-work-app-workbench` (`src/index.ts`, `./terminal`, `./board`, `./board-parts`).
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-design-system`, `@molis-ai/molis-work-module-artifacts`, `@molis-ai/molis-work-module-shelf`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-plugin-studio`, `@molis-ai/molis-work-ui-host`.
 - Invariants:
   - Built-in and installed plugins follow the same `Manifest.ui` registration and `srcdoc` frame contract (no cross-plugin DOM injection; `catalogProblems` validates duplicates and `enable_with`).

@@ -1,14 +1,45 @@
+import type { UiPageMessage, UiPageMessages, UiSideContext } from "@molis-ai/molis-work-contracts/platform/ui";
+import { make, readAllPages, statusOf } from "./browser/dom.js";
+import type { PagesHost } from "./browser/dom.js";
 import { PAGES_PLUGIN_ID } from "./contract.js";
+import type { PagesCommentThread } from "./contract.js";
 import { dateArg, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { keepDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import { composing, readStoredJson, stepOf, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import type { UiSideContext, UiPageMessage } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { PagesCommentThread } from "./contract.js";
-import type { CommentSideHost, CommentDraft, CommentElements, CommentOpening, CommentCommandResult, PendingCommentCommand } from "./comment-browser-types.js";
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { make, statusOf } from "./browser/dom.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { readAllPages } from "./browser/read-pages.js";
+
+/** Browser-only ports and view state; Pages owns the corresponding HTTP records. */
+export interface CommentSideHost extends Pick<PagesHost, "onRefresh" | "mountPluginClient"> {
+  drafts?: PagesHost["drafts"];
+  messages: UiPageMessages;
+  translate(value: string): string;
+  projectId: string | (() => string);
+  /** A path under this plugin's own routes in the current project. */
+  pluginRoute(path: string): string;
+}
+export interface CommentDraft {
+  body: string; ai: boolean; reply_to: string | null; request_id: string; message_id?: string;
+  includeDraft?: boolean; anchor?: { kind: "document" | "text"; mark_id?: string }; excerpt?: string;
+}
+export interface CommentOpening { open_id: string; page_id: string; mark_id: string | null; excerpt?: string }
+export interface CommentCommandResult {
+  text?: string; saved?: boolean; version: number; notes: Array<{ blockId: string; index: number; text: string; note: string }>;
+}
+export interface PendingCommentCommand {
+  resolve(value: CommentCommandResult): void; reject(reason: Error): void; timeout: number; page: string;
+  /** What was asked and under which context epoch: a command the page refused as asked under an older context goes again. */
+  value: object; epoch: number; stale?: boolean;
+}
+export interface CommentElements {
+  draft: HTMLTextAreaElement; "include-draft": HTMLInputElement; form: HTMLFormElement;
+  ai: HTMLButtonElement; send: HTMLButtonElement;
+  reload: HTMLButtonElement; new: HTMLButtonElement; reply: HTMLButtonElement; locate: HTMLButtonElement;
+  error: HTMLElement; title: HTMLElement; threads: HTMLElement; quote: HTMLElement; messages: HTMLElement;
+  start: HTMLElement; picker: HTMLDetailsElement; count: HTMLElement; anchor: HTMLElement; detached: HTMLElement;
+  replying: HTMLElement; preview: HTMLElement; shortcut: HTMLElement; failure: HTMLElement;
+  run: HTMLElement; notes: HTMLElement; discussion: HTMLElement; scope: HTMLElement; unsaved: HTMLElement;
+}
 
 /** Side document client. Drafts and pending sends are keyed by project, document and thread. */
 export function mountComments(host: CommentSideHost): void {
@@ -18,7 +49,10 @@ export function mountComments(host: CommentSideHost): void {
   const keyFor=()=>'molis.pages.comments:'+projectId();
   const teamDrafts = host.drafts?.teamRecovery ? host.drafts : undefined;
   let saved: Record<string, unknown>={};
-  if (!teamDrafts) try{saved=JSON.parse(localStorage.getItem(keyFor())||'{}');}catch{/* A broken local draft does not replace server comments. */}
+  if (!teamDrafts) {
+    const stored = readStoredJson<unknown>(keyFor(), {});
+    if (stored && typeof stored === "object" && !Array.isArray(stored)) saved = stored as Record<string, unknown>;
+  }
   let context: UiSideContext|null=null, threads: readonly PagesCommentThread[]=[], handed=false, opening: CommentOpening|null=null;
   let epoch=0,active='',mode='comments',busy=false,loadSeq=0,notesSeq=0,lastOpening: string|null=null,loaded: string|null=null;
   // Only unsent top-level comments are resumable by target. Replies always belong to a posted thread.
@@ -36,7 +70,7 @@ export function mountComments(host: CommentSideHost): void {
   const draftKey=()=>context?.object_ref.id+':'+active;
   const draft=(): CommentDraft=>savedDraft(draftKey()) ?? (saved[draftKey()]={body:'',ai:false,reply_to:null,request_id:crypto.randomUUID()});
   const persist=()=>{
-    if (!teamDrafts) try{localStorage.setItem(keyFor(),JSON.stringify(saved));}catch{draftFailed();}
+    if (!teamDrafts && !writeStoredJson(keyFor(), saved)) draftFailed();
   };
   const serialize = ({body, ...draft}: CommentDraft) => JSON.stringify({fields:{body}, original:{body:""}, draft});
   const persistComment = () => {
@@ -298,7 +332,7 @@ export function mountComments(host: CommentSideHost): void {
   q('new').addEventListener('click', () => fresh(null));
   q('reply').addEventListener('click', () => changeReply(null));
   q('form').addEventListener('submit',event=>{event.preventDefault();void send();});
-  q('draft').addEventListener('keydown',event=>{if(!event.isComposing&&event.keyCode!==229&&event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();void send();}});
+  q('draft').addEventListener('keydown',event=>{if(!composing(event)&&event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();void send();}});
   const send=async()=>{
     if (busy || !active || !context || needsSave() || !draft().body.trim()) return;
     busy = true;

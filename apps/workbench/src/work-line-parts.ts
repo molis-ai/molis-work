@@ -46,7 +46,7 @@ export const workListName = (id: WorkListId) => uiText.text(LIST_WORD[id]);
 
 export type LineEventState = "" | "queued" | "running" | "wait" | "failed" | "stopped" | "verify" | "done" | "gone" | "denied";
 
-const ATTENTION: ReadonlySet<LineEventState> = new Set(["wait", "failed", "stopped", "verify", "gone", "denied"]);
+const ATTENTION: ReadonlySet<LineEventState> = /* @__PURE__ */ new Set(["wait", "failed", "stopped", "verify", "gone", "denied"]);
 
 export interface LineEventView {
   readonly id: string;
@@ -92,11 +92,11 @@ export function plainLine(value: string): string {
  */
 export type StateGlyph = "you" | "bad" | "run" | "wait" | "next" | "sug" | "done";
 export const renderStateGlyph = (glyph: StateGlyph) => glyph === "done" ? `<span class="work-dg" data-g="done" aria-hidden="true">${icon("check")}</span>` : `<i class="work-dg" data-g="${glyph}" aria-hidden="true"></i>`;
-const RING_RUN: ReadonlySet<StateRingState> = new Set(["doing", "starting", "running", "generating", "saving", "indexing", "syncing", "retrying"]);
-const RING_YOU: ReadonlySet<StateRingState> = new Set(["answer", "approval", "reauth", "verify", "conflict", "partial", "interrupted"]);
-const RING_BAD: ReadonlySet<StateRingState> = new Set(["failed", "blocked", "unavailable", "quarantined", "disconnected"]);
-const RING_DONE: ReadonlySet<StateRingState> = new Set(["done", "saved", "round-ended", "staged"]);
-const RING_WAIT: ReadonlySet<StateRingState> = new Set(["queued", "waiting"]);
+const RING_RUN: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["doing", "starting", "running", "generating", "saving", "indexing", "syncing", "retrying"]);
+const RING_YOU: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["answer", "approval", "reauth", "verify", "conflict", "partial", "interrupted"]);
+const RING_BAD: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["failed", "blocked", "unavailable", "quarantined", "disconnected"]);
+const RING_DONE: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["done", "saved", "round-ended", "staged"]);
+const RING_WAIT: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["queued", "waiting"]);
 /** The mark a task's ring reads as. */
 export const glyphOfRing = (state: StateRingState): StateGlyph => RING_RUN.has(state) ? "run" : RING_YOU.has(state) ? "you" : RING_BAD.has(state) ? "bad" : RING_DONE.has(state) ? "done" : RING_WAIT.has(state) ? "wait" : "next";
 const GLYPH_OF: Readonly<Record<LineEventState, StateGlyph>> = { "": "next", queued: "wait", running: "run", wait: "you", failed: "bad", stopped: "next", verify: "you", done: "done", gone: "next", denied: "next" };

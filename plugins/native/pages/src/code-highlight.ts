@@ -1,5 +1,6 @@
-import { codeTokens, type CodeTokenKind } from "@molis-ai/molis-work-plugin-sdk/highlight";
-import { safePagesLanguage } from "./code-language.js";
+import { codeTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
+import type { CodeTokenKind } from "@molis-ai/molis-work-plugin-sdk/highlight";
+import { safePagesLanguage } from "./schema-attrs.js";
 
 export interface CodeTokenRange {
   readonly from: number;

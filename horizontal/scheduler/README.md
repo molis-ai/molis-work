@@ -14,8 +14,7 @@ The public entry is [src/index.ts](src/index.ts). Production callers use the pac
 
 | File | Purpose |
 | --- | --- |
-| [src/index.ts](src/index.ts) | The package's public entry; exports `DueRegistry`, `DueTimer`, `openDueRegistry`, `DUE_REGISTRY_STORE` |
-| [src/due-registry.ts](src/due-registry.ts) | The Home due registry, cursor paging, overview reminder sync and `DueTimer` |
+| [src/index.ts](src/index.ts) | The package's public entry, Home due registry, cursor paging, overview reminder sync and `DueTimer` |
 
 To compare with an existing caller, read [apps/local-host/src/partition-platform-services.ts](../../apps/local-host/src/partition-platform-services.ts).
 
@@ -49,7 +48,7 @@ The due list pages stably by time, install, partition, entry key and source. The
 - Public entry: `@molis-ai/molis-work-service-scheduler` (`src/index.ts`, exported through `dist`; do not import into `src/`); contract `@molis-ai/molis-work-contracts/services/scheduler`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-storage`. Direction: contracts, shared utilities and storage adapter ports; it decides no business state ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
 - Invariants:
-  - The due registry (`src/due-registry.ts`, unified work partition §6.1): one `due-registry` database per Home registers plugins' own due entries and the reminders read from the overview table's reminder column, by (install, partition, key). One `DueTimer` wakes, at the due time, only that one (plugin, partition) through per-partition assembly and starts no other partition (`S-partition-wake-scope`). An entry missed while the machine was off or asleep (beyond the grace period `RUN_MISSED_GRACE_MS`) is never run late; it is recorded as expired directly and nothing wakes (ruled by the user, 2026-12-06 §5.3). An overview reminder fires once per key and time. When a partition is deleted, or a plugin is disabled in a partition or uninstalled, its entries here are cleared with it (`tests/partition-platform-services.test.ts`).
+  - The due registry (`src/index.ts`, unified work partition §6.1): one `due-registry` database per Home registers plugins' own due entries and the reminders read from the overview table's reminder column, by (install, partition, key). One `DueTimer` wakes, at the due time, only that one (plugin, partition) through per-partition assembly and starts no other partition (`S-partition-wake-scope`). An entry missed while the machine was off or asleep (beyond the grace period `RUN_MISSED_GRACE_MS`) is never run late; it is recorded as expired directly and nothing wakes (ruled by the user, 2026-12-06 §5.3). An overview reminder fires once per key and time. When a partition is deleted, or a plugin is disabled in a partition or uninstalled, its entries here are cleared with it (`tests/partition-platform-services.test.ts`).
   - It runs no business logic; it only wakes the matching plugin instance as registered.
 - Run after a change: `node scripts/run-tests.mjs tests/scheduler.test.ts tests/partition-platform-services.test.ts tests/schedule-conversation-tasks.test.ts`
 - Related handbooks: [docs/horizontal/scheduler.md](../../docs/horizontal/scheduler.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).

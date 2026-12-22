@@ -1,12 +1,7 @@
 import { readFileSync } from "node:fs";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderSideBrowser } from "./side-panel-browser.js";
-import { renderSideComputer } from "./side-panel-computer.js";
-import { renderSideFiles } from "./side-panel-files.js";
-import { renderSideHelp } from "./side-panel-help.js";
-import { BACKGROUND_TASKS_STYLES } from "./styles/background-tasks.js";
+import { t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderBarTools, renderSideBlock, renderSideColumn } from "@molis-ai/molis-work-design-system";
+import { BACKGROUND_TASKS_STYLES } from "./styles/workbench-frame.js";
 import { DISCUSSION_UNIFIED_STYLES, renderDiscussionDockedPane } from "./discussion-unified.js";
 
 /**
@@ -15,9 +10,6 @@ import { DISCUSSION_UNIFIED_STYLES, renderDiscussionDockedPane } from "./discuss
  * wide the column is are kept in the tab workspace's state (`state.side`, the rules in tab-workspace-ops.ts `withSidePane`). What a
  * block shows belongs to its owner: the discussion to `discussion-unified.ts` and the shared server, the browser to the local
  * browser service, 资料 to the plugins that declare file sources, a plugin view to that plugin.
- *
- * Every view is drawn once, hidden, and keeps its own document once opened (browser/shell/side-panel.ts). Other surfaces open
- * one with `molis:side-open`.
  */
 export interface SidePanelPrimitives {
   readText(value: string): string;
@@ -28,28 +20,17 @@ export interface SidePanelPrimitives {
 /** A page of the platform's own that the Host draws in the column. */
 type SidePage = "item-contents" | "files" | "browser" | "computer" | "discussion" | "conversation" | "help" | "tasks";
 
-/**
- * One view of the right side, the platform's or a plugin's (91B-0a): its tool, its place among the others and where its document
- * comes from. A plugin view is a declared `ui.views[slot="side"]` the Host serves in a frame, never positioned by the plugin; a
- * platform view is a page the Host draws here. Both open, order and close the same way.
- */
 export interface SideTab {
-  /** Its identity in `molis:side-open` and in the workspace's `state.side`: a platform page's name, or `<plugin_id>/<view_id>`. */
   readonly key: string;
   readonly title: string;
   readonly icon: PluginIconName;
-  /** Its place among all the tools (a plugin's Manifest `order`): no tool is first by being the Host's. */
   readonly order: number;
-  /** A summon chord (`Mod+Shift+I`): opens and focuses the block from anywhere; again closes it. */
   readonly keys?: string;
-  /** Opened only by something that asks for it (a parked card, help, the work item's contents); no tool of its own stands in the bar. */
   readonly onRequest?: true;
-  /** The plugin whose focused object this view follows (`context_binding: "focused-object"`); offered while that plugin is in front. */
   readonly follows?: string;
   readonly mount: { readonly page: SidePage } | { readonly src: string };
 }
 
-/** Which of the side's own views a page offers: a project's tools, and the background tasks where the page reads them. */
 export interface SideViews {
   readonly projectTools?: boolean;
   readonly tasks?: boolean;
@@ -68,28 +49,438 @@ const PAGE_LABEL = {
   tasks: "workbench.side-panel-tab.background-tasks",
 } as const satisfies Record<SidePage, string>;
 
-/** The platform's own pages among the plugins' (side-shelf §3.1: Shelf · 灵光 · 资料 · 浏览器 · 电脑 · 讨论; 资料 was 文件, specs/project-knowledge §8.1). */
 const PROJECT_PAGES: readonly PlatformPage[] = [
   { page: "files", icon: "folder", order: 20 },
   { page: "browser", icon: "globe", order: 30 },
   { page: "computer", icon: "system", order: 40 },
-  // Right-sidebar IM stays beside the work (Decision 66 R21).
   { page: "discussion", icon: "message", order: 50 },
-  // 「这件事的东西」: what belongs to the current work item (specs/work-mainline §4.3, Batch 37-2).
   { page: "item-contents", icon: "folder-tree", order: 52, onRequest: true },
-  // 「对话」: the event cards parked beside the work (specs/work-line §4.4, WLN-14), while one is parked there.
   { page: "conversation", icon: "panel", order: 55, onRequest: true },
-  // 「帮助」: on-demand help moved here ("在右栏继续看", Batch 03/40 VUX-55).
   { page: "help", icon: "question", order: 58, onRequest: true },
 ];
-/** The background tasks, after them: what was the title bar's button (workbench-navigation「三个方案共用的部分」3). */
 const TASKS_PAGE: PlatformPage = { page: "tasks", icon: "activity", order: 60 };
+
+/** The reader toolbar for the project's folders (design A「就地预览」), in the side panel and in the main area. */
+export function renderMaterialsTools(name: "side-materials" | "stage-materials"): string {
+  return `<div class="side-materials-tools" data-${name}-tools role="toolbar" aria-label="${uiText("workbench.picker.use-material")}" hidden>
+          <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-${name}="quote">${uiText("workbench.picker.quote-selection")}</button>
+          <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-${name}="pin" aria-haspopup="menu" aria-expanded="false">${uiText("workbench.picker.pin-snapshot")}</button>
+          <span class="side-materials-held" data-${name}-held hidden></span>
+          <button class="mw-btn mw-btn--secondary mw-btn--sm side-materials-add" type="button" data-${name}="add">${uiText("workbench.materials-reader.add-task")}</button>
+          <p class="side-materials-problem" data-${name}-problem role="status" hidden></p>
+        </div>`;
+}
+
+/** The main area's reader of the project's folders (design A「展开到主区」). */
+export function renderMaterialsStage(): string {
+  return `<section class="desktop-work-surface materials-stage" data-work-surface="materials" data-work-surface-label="${uiText("workbench.settings-agent-diagnostics.materials")}" hidden>
+        <header class="materials-stage-head"><div class="side-files-preview-title"><strong data-materials-stage-title></strong><small data-materials-stage-meta></small></div></header>
+        ${renderMaterialsTools("stage-materials")}
+        <div class="side-files-body materials-stage-body" data-materials-stage-body tabindex="0"></div>
+      </section>`;
+}
+
+export const MATERIALS_STAGE_STYLES = String.raw`
+.materials-stage{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--paper)}
+.materials-stage[hidden]{display:none}
+.materials-stage-head{display:flex;align-items:center;gap:8px;flex:none;padding:10px 20px;border-bottom:1px solid var(--line)}
+.materials-stage .side-materials-tools{padding:6px 20px}
+.materials-stage-body{width:100%;max-width:960px;margin:0 auto}
+`;
+
+export function renderSideBrowser({ icon }: SidePanelPrimitives): string {
+  const tool = (action: string, label: string, glyph: Parameters<SidePanelPrimitives["icon"]>[0], extra = "") =>
+    `<button class="side-browser-tool" type="button" data-browser-action="${action}" aria-label="${label}" title="${label}"${extra}>${icon(glyph)}</button>`;
+  return `<div class="side-browser" data-browser>
+      <form class="side-browser-bar" data-browser-bar role="toolbar" aria-label="${uiText("workbench.side-panel-browser.browser-address-navigation")}">
+        ${tool("back", uiText.text("workbench.side-panel-browser.back"), "back", " disabled")}${tool("forward", uiText.text("workbench.side-panel-browser.forward"), "arrow", " disabled")}${tool("reload", uiText.text("workbench.side-panel-browser.refresh"), "refresh")}${tool("stop", uiText.text("workbench.side-panel-browser.stop-loading"), "x", " hidden")}
+        <label class="side-browser-address" data-browser-address-field>
+          <span class="side-browser-identity" data-browser-identity aria-hidden="true">${icon("globe")}</span>
+          <span class="side-browser-lock" data-browser-lock hidden aria-hidden="true">${icon("lock")}</span>
+          <input type="text" inputmode="url" data-mw-plain-input data-browser-address placeholder="${uiText("workbench.side-panel-browser.enter-address-search")}" aria-label="${uiText("workbench.side-panel-browser.address")}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+        </label>
+        ${tool("sites", uiText.text("workbench.side-panel-browser.what-assistant-may-do-sites"), "shield", ' aria-haspopup="true" aria-expanded="false"')}${tool("give", uiText.text("workbench.side-panel-browser.hand-page-assistant"), "sparkles")}
+      </form>
+      <div class="side-browser-search" data-search-picker hidden role="group" aria-labelledby="browser-search-prompt">
+        <strong id="browser-search-prompt">${uiText("workbench.side-panel-browser.choose-engine")}</strong>
+        <div class="side-browser-actions-row" data-search-choices></div>
+      </div>
+      <div class="side-browser-sites" data-browser-sites hidden role="dialog" aria-label="${uiText("workbench.side-panel-browser.what-assistant-may-do-sites")}"></div>
+      <div class="side-browser-approval" data-browser-approval hidden role="alertdialog" aria-live="assertive" aria-label="${uiText("workbench.side-panel-browser.assistant-asks-confirm")}"></div>
+      <div class="side-browser-strip" data-browser-strip hidden></div>
+      <div class="side-browser-view" data-browser-view role="application" aria-roledescription="${uiText("workbench.side-panel-browser.web-page")}" aria-label="${uiText("workbench.side-panel-browser.web-page")}">
+        <canvas data-browser-canvas aria-hidden="true"></canvas>
+        <textarea class="side-browser-keys-textarea" data-browser-keys aria-label="${uiText("workbench.side-panel-browser.type-into-page")}" autocomplete="off" autocapitalize="off" spellcheck="false" tabindex="-1"></textarea>
+        <span class="side-browser-marker" data-browser-marker hidden aria-hidden="true"></span>
+        <div class="side-browser-cover" data-browser-cover>
+          <div class="side-browser-cover-copy" data-browser-cover-copy>
+            <p class="side-browser-cover-title">${uiText("workbench.side-panel-browser.enter-address-above-start-browsing")}</p>
+            <p>${uiText("workbench.side-panel-browser.sign-ins-here-separate-own-browser-site-sign")}</p>
+          </div>
+        </div>
+        <div class="side-browser-sheet" data-browser-sheet hidden role="dialog" aria-modal="false" aria-labelledby="side-browser-sheet-title"></div>
+      </div>
+      <div class="side-browser-control" data-browser-control hidden role="status" aria-live="polite"></div>
+      <p class="side-browser-live" data-browser-live role="alert" hidden></p>
+      <input type="file" data-browser-file hidden tabindex="-1">
+    </div>`;
+}
+
+export const SIDE_BROWSER_STYLES = String.raw`
+.side-browser{position:relative;display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
+.side-browser-search{padding:8px;border-bottom:1px solid var(--line)}
+.side-browser-search[hidden]{display:none}
+.side-browser-bar{display:flex;align-items:center;gap:2px;flex:none;padding:6px 8px;border-bottom:1px solid var(--line)}
+.side-browser-tool{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
+.side-browser-tool svg{width:16px;height:16px}
+.side-browser-tool:hover:not(:disabled){background:var(--nav-hover);color:var(--ink)}
+.side-browser-tool:disabled{opacity:.4;cursor:default}
+.side-browser-tool[hidden]{display:none}
+.side-browser-tool:focus-visible,.side-browser-address:focus-within{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
+.side-browser-address{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:32px;margin:0 4px;padding:0 10px;border-radius:8px;background:var(--wash,var(--nav-hover));color:var(--ink)}
+.side-browser-address svg{width:14px;height:14px;flex:none;color:var(--muted)}
+.side-browser-address [hidden]{display:none}
+.side-browser-address input{flex:1;min-width:0;border:0;padding:0;background:transparent;color:inherit;font:inherit;font-size:13px;outline:none}
+.side-browser-address input::placeholder{color:var(--faint,var(--muted))}
+.side-browser-strip{display:flex;align-items:center;gap:8px;flex:none;padding:8px 12px;border-bottom:1px solid var(--line);font-size:12px;color:var(--ink-soft,var(--ink))}
+.side-browser-strip[hidden]{display:none}
+.side-browser-strip p{flex:1;min-width:0;margin:0;line-height:1.5}
+.side-browser-strip[data-tone=problem]{background:color-mix(in srgb,var(--red) 8%,var(--paper))}
+.side-browser-view{position:relative;flex:1;min-height:0;overflow:hidden;background:var(--paper);outline:none;cursor:default}
+.side-browser-view:focus-within{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent) 40%,transparent)}
+.side-browser-view canvas{position:absolute;inset:0;display:block;width:100%;height:100%}
+.side-browser-keys-textarea{position:absolute;left:0;top:0;width:1px;height:1px;padding:0;border:0;opacity:0;resize:none;overflow:hidden;font-size:16px;pointer-events:none}
+.side-browser-marker{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 18%,transparent);pointer-events:none;transition:transform var(--dur-move) var(--ease-quint),opacity var(--dur-move) var(--ease-quint)}
+.side-browser-marker[hidden]{display:none}
+.side-browser-cover{position:absolute;inset:0;display:grid;place-items:center;padding:24px;background:var(--paper);color:var(--muted);font-size:13px;line-height:1.7;text-align:center}
+.side-browser-cover[hidden]{display:none}
+.side-browser-cover-copy{max-width:340px}
+.side-browser-cover-copy p{margin:0 0 8px}
+.side-browser-cover-title{color:var(--ink);font-size:15px;font-weight:500}
+.side-browser-cover .mw-btn{margin-top:8px}
+.side-browser-sheet{position:absolute;left:12px;right:12px;top:12px;display:grid;gap:10px;padding:16px;border:0;border-radius:12px;background:var(--paper);box-shadow:var(--lift-3);font-size:13px;line-height:1.6}
+.side-browser-sheet[hidden]{display:none}
+.side-browser-sheet h2{margin:0;font-size:13px;font-weight:600}
+.side-browser-sheet p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;max-height:40vh;overflow:auto}
+.side-browser-sheet input[type=text]{height:32px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:13px}
+.side-browser-sheet .side-browser-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.side-browser-control{display:flex;align-items:center;gap:8px;flex:none;padding:8px 12px;border-top:1px solid var(--line);font-size:12px}
+.side-browser-control[hidden]{display:none}
+.side-browser-control p{flex:1;min-width:0;margin:0;line-height:1.5;overflow-wrap:anywhere}
+.side-browser-control[data-mode=assistant]{background:var(--surface-soft)}
+.side-browser-live{flex:none;margin:0;padding:6px 10px;border-top:1px solid var(--line);font:12px/1.4 var(--font);color:var(--red);overflow-wrap:anywhere}
+.side-browser-live[hidden]{display:none}
+.side-browser-approval,.side-browser-sites{display:grid;gap:8px;flex:none;padding:12px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.6}
+.side-browser-approval{grid-template-columns:minmax(0,1fr);background:var(--amber-soft);max-height:100%;overflow:auto;overflow-wrap:anywhere}
+.side-browser-approval .side-browser-actions-row{justify-content:flex-end}
+.side-browser :is(.side-browser-approval,.side-browser-control,.side-browser-strip) .mw-btn{max-width:100%;white-space:normal;height:auto}
+@media(pointer:coarse){
+  .side-browser :is(.mw-btn,.side-browser-tool,.side-browser-address,.side-browser-address input){min-width:44px;min-height:44px}
+  .side-browser-address{margin:0;padding-inline:6px}
+  @container side-panel (max-width:400px){
+    .side-browser-bar{flex-wrap:wrap}
+    .side-browser-address{order:-1;flex-basis:100%}
+    .side-browser-tool[data-browser-action=sites]{margin-inline-start:auto}
+    .side-browser-approval{flex-shrink:1;min-height:0}
+  }
+}
+.side-browser-approval[hidden],.side-browser-sites[hidden]{display:none}
+.side-browser-approval-note{margin:0;color:var(--muted)}
+.side-browser-approval h2,.side-browser-sites h2{margin:0;font-size:13px;font-weight:600}
+.side-browser-approval p,.side-browser-sites p{margin:0;overflow-wrap:anywhere}
+.side-browser-approval-copy{display:contents}
+.side-browser-approval dl{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);gap:2px 12px;margin:0;font-size:12px}
+.side-browser-approval dt{color:var(--muted)}.side-browser-approval dd{margin:0;overflow-wrap:anywhere}
+.side-browser-actions-row{display:flex;flex-wrap:wrap;gap:8px}
+.side-browser-sites ul{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.side-browser-sites li{display:flex;align-items:center;gap:8px;font-size:12px}
+.side-browser-toggle{display:flex;align-items:center;gap:8px;font-size:12px}
+.side-browser-sites li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(pointer:coarse), (min-width:601px) and (max-width:760px){
+  @container side-panel (max-width:420px){
+    .side-browser-approval{gap:6px;padding-block:8px}
+    .side-browser-approval .side-browser-actions-row{flex-wrap:nowrap;gap:6px}
+    .side-browser-approval .mw-btn{flex:1 1 0;min-width:0;padding-inline:6px;white-space:normal;overflow-wrap:anywhere;line-height:1.2;text-align:center}
+    .side-browser-approval [data-browser-action=approve-site]{flex-grow:1.6}
+  }
+}
+@media(min-width:601px) and (max-width:760px){
+  @container side-panel (max-width:420px){
+    .side-browser-approval-copy{display:block;max-height:clamp(26px,calc(33dvh - 159px),120px);overflow:auto}
+    .side-browser-approval-copy:focus-visible{outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset,-1px)}
+    .side-browser-approval-copy dl{margin-block-start:4px}
+    .side-browser:has(.side-browser-sites:not([hidden])){display:grid;grid-template:min-content min-content min-content minmax(0,1fr) min-content/minmax(0,1fr)}
+    .side-browser>*{grid-column:1}
+    .side-browser-bar{grid-row:1}
+    .side-browser-approval{grid-row:2}
+    .side-browser-strip{grid-row:3}
+    .side-browser-view,.side-browser-sites{grid-row:4}
+    .side-browser-control{grid-row:5}
+    .side-browser-sites{z-index:1;align-self:start;min-height:0;max-height:100%;grid-template-columns:minmax(0,1fr);overflow:auto;background:var(--paper)}
+    .side-browser-sites ul{grid-template-columns:minmax(0,1fr)}
+    @media(max-height:750px){
+      .side-browser-bar,.side-browser-control{padding-block:4px}
+      .side-browser-control p{line-height:1.35;max-height:3lh;overflow:auto;overflow-wrap:anywhere}
+      .side-browser-control .mw-btn{flex:none;max-width:52%;white-space:normal;line-height:1.25;text-align:center}
+    }
+  }
+}
+@media(prefers-reduced-motion:reduce){.side-browser-marker{transition:none}}
+`;
+
+/** Runs once per workbench document; connects the first time the browser tab shows. */
+export const SIDE_BROWSER_SCRIPT = readFileSync(new URL("../dist/side-browser-client.js", import.meta.url), "utf8");
+
+export function renderSideComputer({ icon }: SidePanelPrimitives): string {
+  const control = (action: string, label: string, glyph: Parameters<SidePanelPrimitives["icon"]>[0]) =>
+    `<button class="side-computer-btn" type="button" data-computer-action="${action}" hidden>${icon(glyph)}<span>${label}</span></button>`;
+  return `<div class="side-computer" data-computer>
+      <div class="side-computer-approval" data-computer-approval hidden role="alertdialog" aria-live="assertive" aria-label="${uiText("workbench.side-panel-computer.assistant-asks-confirm")}"></div>
+      <div class="side-computer-view" data-computer-view role="application" aria-roledescription="${uiText("workbench.side-panel-computer.computer-screen")}" aria-label="${uiText("workbench.side-panel-computer.computer-screen")}">
+        <canvas data-computer-canvas aria-hidden="true"></canvas>
+        <span class="side-computer-marker" data-computer-marker hidden aria-hidden="true"></span>
+        <div class="side-computer-cover" data-computer-cover>
+          <div class="side-computer-cover-copy" data-computer-cover-copy>
+            <p class="side-computer-cover-title">${uiText("workbench.side-panel-computer.assistant-has-not-started-using-computer-yet")}</p>
+            <p>${uiText("workbench.side-panel-computer.when-ask-assistant-use-app-computer-shows-app")}</p>
+          </div>
+        </div>
+      </div>
+      <div class="side-computer-strip" data-computer-strip hidden role="status" aria-live="polite">
+        <div class="side-computer-doing"><span class="side-computer-app" data-computer-app></span><span class="side-computer-activity" data-computer-activity></span></div>
+        <div class="side-computer-controls">
+          ${control("pause", uiText.text("workbench.side-panel-computer.pause"), "pause")}${control("handback", uiText.text("workbench.side-panel-computer.hand-back-assistant"), "play")}${control("takeover", uiText.text("workbench.side-panel-computer.take-over"), "switch")}${control("shelf", uiText.text("workbench.side-panel-computer.add-shelf"), "archive")}${control("stop", uiText.text("workbench.side-panel-computer.stop"), "x")}
+        </div>
+      </div>
+      <div class="side-computer-status" data-computer-status hidden></div>
+      <p class="side-computer-live" data-computer-live role="status" aria-live="polite"></p>
+    </div>`;
+}
+
+export const SIDE_COMPUTER_STYLES = String.raw`
+.side-computer{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow-wrap:anywhere}
+.side-computer-view{position:relative;flex:1;min-height:0;display:grid;place-items:center;background:var(--terminal);overflow:hidden}
+.side-computer-view canvas{max-width:100%;max-height:100%;object-fit:contain;image-rendering:auto}
+.side-computer-marker{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 25%,transparent);pointer-events:none;animation:side-computer-ping var(--dur-move) var(--ease-quint)}
+@keyframes side-computer-ping{from{transform:scale(1.8);opacity:0}to{transform:scale(1);opacity:1}}
+@media (prefers-reduced-motion: reduce){.side-computer-marker{animation:none}}
+.side-computer-cover{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;background:var(--paper);color:var(--muted)}
+.side-computer-cover[hidden]{display:none}
+.side-computer-cover-title{font:var(--weight-title,600) 15px/1.3 var(--font);color:var(--ink);margin:0 0 6px}
+.side-computer-strip{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-top:1px solid var(--line)}
+.side-computer-doing{display:flex;flex-direction:column;gap:2px;min-width:0}
+.side-computer-app{font:var(--weight-title,600) 12px/1.2 var(--font);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-computer-activity{font:13px/1.3 var(--font);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-computer-activity[data-repeating]{white-space:normal;overflow-wrap:anywhere}
+.side-computer-controls{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:100%}
+.side-computer-btn{display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer;font:var(--weight-title,600) 12px/1 var(--font)}
+.side-computer-btn[hidden]{display:none}
+.side-computer-btn[data-computer-action="stop"]{color:var(--red)}
+.side-computer-status{flex:0 1 auto;min-height:0;overflow-wrap:anywhere;padding:12px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;font:13px/1.45 var(--font);color:var(--ink);overflow:auto}
+.side-computer-status[hidden]{display:none}
+.side-computer-status h3{font:var(--weight-title,600) 14px/1.3 var(--font);margin:0}
+.side-computer-status .side-computer-perm{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.side-computer-approval{position:absolute;left:10px;right:10px;top:10px;z-index:3;padding:12px 14px;max-height:calc(100% - 20px);overflow:auto;overflow-wrap:anywhere;border-radius:var(--r-card);background:var(--amber-soft);box-shadow:var(--lift-2);display:flex;flex-direction:column;gap:10px}
+.side-computer-approval[hidden]{display:none}
+.side-computer-approval-row{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.side-computer :is(.side-computer-approval,.side-computer-status) .mw-btn{max-width:100%;white-space:normal;height:auto}
+@media(pointer:coarse){.side-computer .side-computer-btn,.side-computer .mw-btn{min-height:44px;min-width:44px}}
+.side-computer-live{flex:none;margin:0;padding:6px 10px;font:12px/1.3 var(--font);color:var(--muted);min-height:1.3em}
+`;
+
+export const SIDE_COMPUTER_SCRIPT = readFileSync(new URL("../dist/side-computer-client.js", import.meta.url), "utf8");
+
+function renderKnowledgeImportDialog(_L: SidePanelPrimitives["readText"]): string {
+  return `<dialog class="mw-dialog mw-dialog--form knowledge-import" data-knowledge-import-dialog aria-labelledby="knowledge-import-title">
+        <form method="dialog" class="knowledge-import-form" data-knowledge-import-form>
+          <header><h2 id="knowledge-import-title">${uiText("workbench.side-panel-files.import")}</h2><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-knowledge-import-close>${uiText("common.control.close")}</button></header>
+          <p class="knowledge-import-intro">${uiText("workbench.side-panel-files.imported-files-documents-saved-project-where-its-agents")}</p>
+          <div class="knowledge-import-kinds" role="radiogroup" aria-label="${uiText("workbench.side-panel-files.sources")}">
+            <label><input type="radio" name="kind" value="files" checked> ${uiText("workbench.side-panel-files.local-file")}</label>
+            <label><input type="radio" name="kind" value="online"> ${uiText("workbench.side-panel-files.online-document")}</label>
+          </div>
+          <div class="knowledge-import-files" data-knowledge-import-local>
+            <div class="knowledge-import-drop" data-knowledge-import-drop>
+              <span>${uiText("workbench.side-panel-files.drop-files-folders-here")}</span>
+              <label class="mw-btn mw-btn--secondary mw-btn--sm">${uiText("workbench.side-panel-files.choose-file")}<input type="file" multiple hidden data-knowledge-import-pick></label>
+              <label class="mw-btn mw-btn--secondary mw-btn--sm">${uiText("workbench.side-panel-files.choose-folder")}<input type="file" multiple webkitdirectory hidden data-knowledge-import-folder></label>
+            </div>
+            <p class="knowledge-import-help">${uiText("workbench.side-panel-files.import-help")}</p>
+            <ul class="knowledge-import-picked" data-knowledge-import-picked></ul>
+          </div>
+          <div class="knowledge-import-online" data-knowledge-import-online hidden>
+            <label>${uiText("workbench.side-panel-files.document-source")}<select class="mw-select" name="source" data-knowledge-import-source></select></label>
+            <label>${uiText("workbench.side-panel-files.account-connection")}<select class="mw-select" name="connection_id" data-knowledge-import-connection></select></label>
+            <p class="knowledge-import-help" data-knowledge-import-connection-note></p>
+            <label>${uiText("workbench.side-panel-files.document-url")}<input class="mw-input" name="url" type="url" autocomplete="off" spellcheck="false" placeholder="https://" data-knowledge-import-url></label>
+          </div>
+          <p class="knowledge-import-status" data-knowledge-import-status role="status" aria-live="polite"></p>
+          <footer><button class="mw-btn mw-btn--secondary mw-btn--md" type="button" data-knowledge-import-close>${uiText("common.control.cancel")}</button>
+            <button class="mw-btn mw-btn--primary mw-btn--md" type="button" data-knowledge-import-submit>${uiText("workbench.side-panel-files.imported")}</button></footer>
+        </form>
+      </dialog>`;
+}
+
+export function renderSideFiles({ readText, icon }: SidePanelPrimitives): string {
+  return `<div class="side-files" data-side-files-root>
+      <section class="side-files-browse" data-side-files-browse aria-label="${uiText("workbench.side-panel-files.file-list")}">
+        <div class="side-files-head">
+          <label class="side-files-filter">${icon("search")}<input type="search" data-mw-plain-input data-side-files-filter placeholder="${uiText("workbench.side-panel-files.find-knowledge")}" aria-label="${uiText("workbench.side-panel-files.find-knowledge")}" autocomplete="off"></label>
+          <button class="side-files-tool" type="button" data-knowledge-import-open aria-label="${uiText("workbench.side-panel-files.import")}" title="${uiText("workbench.side-panel-files.import")}">${icon("upload")}</button>
+          <button class="side-files-tool" type="button" data-side-files-action="refresh" aria-label="${uiText("workbench.side-panel-files.refresh-list")}" title="${uiText("workbench.side-panel-files.refresh-list")}">${icon("refresh")}</button>
+        </div>
+        <div class="side-files-list" data-side-files-list aria-busy="true"><p class="side-files-note">${uiText("workbench.side-panel-files.loading-materials")}</p></div>
+      </section>
+      ${renderKnowledgeImportDialog(readText)}
+      <template data-side-files-icon>${icon("file")}</template>
+      <section class="side-files-preview" data-side-files-preview aria-label="${uiText("workbench.side-panel-files.file-preview")}" hidden>
+        <header class="side-files-preview-head">
+          <button class="side-files-tool side-files-back" type="button" data-side-files-action="back" aria-label="${uiText("workbench.side-panel-files.back-files")}" title="${uiText("workbench.side-panel-files.back-files")}">${icon("chevron-left")}</button>
+          <div class="side-files-preview-title"><strong data-side-files-title></strong><small data-side-files-meta></small></div>
+          <span class="side-files-handlers" data-side-files-handlers hidden></span>
+          <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-side-files-action="open" hidden>${icon("external")}<span>${uiText("workbench.side-panel-files.open-its-plugin")}</span></button>
+        </header>
+        <section class="side-files-card" data-side-files-card aria-label="${uiText("workbench.side-panel-files.card")}" hidden></section>
+        ${renderMaterialsTools("side-materials")}
+        <div class="side-files-body" data-side-files-body tabindex="0"></div>
+      </section>
+    </div>`;
+}
+
+export const SIDE_FILES_STYLES = String.raw`
+.side-files{display:grid;grid-template-columns:minmax(0,1fr);flex:1;min-height:0}
+.side-files-browse,.side-files-preview{display:flex;flex-direction:column;min-height:0;min-width:0}
+.side-files-browse.is-over{outline:var(--focus-stroke);outline-offset:-2px;background:var(--accent-soft)}
+.side-files-browse[hidden],.side-files-preview[hidden]{display:none}
+.side-files-head{display:flex;align-items:center;gap:4px;flex:none;padding:8px;border-bottom:1px solid var(--line)}
+.side-files-filter{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:32px;padding:0 10px;border-radius:8px;background:var(--wash,var(--nav-hover));color:var(--muted)}
+.side-files-filter svg{width:14px;height:14px;flex:none}
+.side-files-filter input{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;outline:none}
+.side-files-filter:focus-within{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
+.side-files-tool{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
+.side-files-tool svg{width:16px;height:16px}
+.side-files-tool:hover{background:var(--nav-hover);color:var(--ink)}
+.side-files-tool:focus-visible,.side-files-row:focus-visible,.side-files-body:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
+.side-files-list{flex:1;min-height:0;overflow:auto;padding:4px 0 12px}
+.side-files-note{margin:16px;color:var(--muted);font-size:13px;line-height:1.6}
+.side-files-group{margin:8px 0 0}
+.side-files-group>h3{display:flex;align-items:center;gap:6px;margin:0;padding:8px 14px 4px;color:var(--muted);font-size:12px;font-weight:500}
+.side-files-folder{margin:0;padding:6px 14px 2px 22px;color:var(--faint,var(--muted));font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-files-row{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:4px 14px 4px 22px;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;text-align:left;cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint)}
+.side-files-row:hover{background:var(--nav-hover)}
+.side-files-row[aria-current=true]{background:var(--nav-active)}
+.side-files-row svg{width:15px;height:15px;flex:none;color:var(--muted)}
+.side-files-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-files-row small{flex:none;color:var(--faint,var(--muted));font-size:11px}
+.side-files-more{margin:4px 14px;font-size:12px}
+.side-files-preview-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:none;padding:6px 8px;border-bottom:1px solid var(--line)}
+.side-files-preview-title{display:grid;flex:1;min-width:4em}
+.side-files-preview-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500}
+.side-files-preview-title small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:11px}
+.side-files-preview-head .mw-btn[hidden]{display:none}
+.side-files-handlers{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:100%}
+.side-files-handlers[hidden]{display:none}
+.side-files-body{position:relative;flex:1;min-height:0;overflow:auto;padding:16px 20px 32px;font-size:13px;line-height:1.7;color:var(--ink)}
+.side-files-body pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace)}
+.side-files-preview[data-returnable] .file-preview-text{background:transparent;font:inherit}
+.side-files-preview[data-returnable] mark{background:var(--accent-soft);color:var(--ink);box-shadow:0 0 0 2px var(--accent-soft);border-radius:var(--r-xs,4px)}
+.side-files-image{height:100%;min-height:96px;border-radius:var(--r-row)}
+.side-files-body iframe{display:block;width:100%;height:100%;min-height:480px;border:0;border-radius:8px}
+.side-files-body.is-frame{padding:0;overflow:hidden}
+.side-files-body.is-frame iframe{border-radius:0;min-height:0}
+.side-files-body h1,.side-files-body h2,.side-files-body h3{margin:1.2em 0 .5em;line-height:1.35;font-weight:600}
+.side-files-body h1{font-size:20px}.side-files-body h2{font-size:17px}.side-files-body h3{font-size:15px}
+.side-files-body :is(p,ul,ol,blockquote){margin:0 0 .8em}
+.side-files-body blockquote{padding-left:12px;border-left:3px solid var(--line);color:var(--ink-soft,var(--ink))}
+.side-files-body code{padding:1px 4px;border-radius:4px;background:var(--wash,var(--nav-hover));font:12px var(--font-mono,ui-monospace,monospace)}
+.side-files-body a{color:var(--accent)}
+.side-files-body .file-preview-table{overflow:auto;border:1px solid var(--line);border-radius:8px}
+.side-files-body .file-preview-table table{border-collapse:collapse;min-width:100%;font-size:12px}
+.side-files-body .file-preview-table :is(th,td){border-width:0 0 1px;padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis}
+.side-files-body .file-preview-table th{position:sticky;top:0;background:var(--paper);font-weight:600}
+.side-files-truncated,.side-files-problem{margin:0 0 12px;padding:8px 12px;border-radius:8px;background:var(--wash,var(--nav-hover));color:var(--ink-soft,var(--ink));font-size:12px}
+.side-files-source{margin:0 0 12px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.side-files-link{padding:0;border:0;background:none;color:var(--accent);font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.side-files-link:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:2px}
+.side-files-state{max-width:42%;overflow-wrap:anywhere}
+.side-files-state[data-tone=problem]{color:var(--red)}
+.side-files-state[data-tone=attention]{color:var(--amber)}
+.side-files-hit span{display:grid;gap:1px}
+.side-files-hit strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.side-files-hit em{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px;font-style:normal}
+.side-files-card{flex:none;display:grid;gap:6px;padding:10px 20px;border-bottom:1px solid var(--line);font-size:12px}
+.side-files-card[hidden]{display:none}
+.side-files-card p{margin:0;overflow-wrap:anywhere}
+.side-files-card-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.side-files-card-error{color:var(--tone-blocked,var(--red))}
+.side-files-card-error[hidden]{display:none}
+.side-files-card-brief{color:var(--ink);line-height:1.6}
+.side-files-card-words{color:var(--muted)}
+.side-files-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.side-files-card-keep{display:inline-flex;align-items:center;gap:6px;margin-left:auto;color:var(--ink-soft,var(--ink))}
+.side-files-card-form{display:grid;gap:8px}
+.side-files-card-form label{display:grid;gap:4px;color:var(--ink-soft,var(--ink))}
+.side-files-card-form :is(.mw-input,.mw-textarea){width:100%;font-size:13px}
+.side-materials-tools{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:none;padding:6px 12px;border-bottom:1px solid var(--line)}
+.side-materials-tools[hidden],.side-materials-held[hidden]{display:none}
+.side-materials-menu:popover-open{position:fixed;inset:auto;margin:0}
+.side-materials-held{display:inline-flex;align-items:center;gap:2px;min-width:0;max-width:100%;padding-left:8px;border-radius:6px;background:var(--wash,var(--nav-hover));color:var(--ink-soft,var(--ink));font-size:12px}
+.side-materials-held>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(pointer:coarse){.side-files :is(.side-files-tool,.side-files-row,.side-files-filter,.side-files-filter input,.mw-btn){min-height:44px;min-width:44px}}
+.side-materials-add{margin-left:auto}
+.side-materials-problem{flex-basis:100%;margin:2px 0 0;color:var(--tone-blocked,var(--red));font-size:12px}
+.side-materials-problem[hidden]{display:none}
+.side-materials-passages{position:absolute;z-index:2;top:100%;left:8px;right:8px;max-height:260px;margin:4px 0 0;padding:4px;overflow:auto;list-style:none;border:0;border-radius:8px;background:var(--paper);box-shadow:var(--lift-3);font-size:12px}
+.side-materials-passages:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
+.side-materials-passages li{padding:6px 8px;border-radius:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.side-materials-passages li:is([aria-selected="true"],:hover){background:var(--nav-hover)}
+.side-files-body .side-materials-text+.side-materials-text{margin-top:0}
+.side-materials-more{margin:12px 0 0}
+dialog.mw-dialog.knowledge-import{width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:20px}
+.knowledge-import-form{display:grid;gap:14px}
+.knowledge-import-form header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.knowledge-import-form h2{margin:0;font-size:15px;font-weight:var(--weight-title,600)}
+.knowledge-import-intro,.knowledge-import-help{margin:0;color:var(--muted);font-size:12px;line-height:1.6}
+.knowledge-import-kinds{display:flex;gap:16px;font-size:13px}
+.knowledge-import-files,.knowledge-import-online{display:grid;gap:10px}
+.knowledge-import-files[hidden],.knowledge-import-online[hidden]{display:none}
+.knowledge-import-drop{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;padding:20px 12px;border:1px dashed var(--line);border-radius:10px;color:var(--muted);font-size:13px;text-align:center}
+.knowledge-import-drop.is-over{border-color:var(--action,var(--accent));background:var(--nav-hover)}
+.knowledge-import-picked{display:grid;gap:2px;max-height:180px;margin:0;padding:0;overflow:auto;list-style:none;font-size:12px}
+.knowledge-import-picked li{display:flex;justify-content:space-between;gap:8px;padding:3px 0}
+.knowledge-import-picked li span{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.knowledge-import-picked li small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.knowledge-import-picked li.is-failed small{color:var(--tone-blocked,var(--red))}
+.knowledge-import-picked li.is-done small{color:var(--tone-done,var(--green))}
+.knowledge-import-online label{display:grid;gap:6px;font-size:13px}
+.knowledge-import-online :is(.mw-select,.mw-input){width:100%}
+.knowledge-import-status{margin:0;min-height:1em;color:var(--muted);font-size:12px}
+.knowledge-import-form footer{display:flex;justify-content:flex-end;gap:8px}
+@container side-panel (min-width:720px){
+ .side-files{grid-template-columns:minmax(220px,300px) minmax(0,1fr)}
+ .side-files-browse{border-right:1px solid var(--line)}
+ .side-files-browse[hidden]{display:flex}
+ [data-side-files-preview]:not([data-returnable]) .side-files-back{display:none}
+}
+`;
+
+export function renderSideHelp(): string {
+  return `<div class="mw-help-side" data-side-help tabindex="-1" role="region" aria-label="${uiText("workbench.side-panel-tab.help")}">
+    <strong class="mw-help-side__title" data-side-help-title hidden></strong>
+    <div class="mw-help-side__ctx" data-side-help-ctx hidden></div>
+    <div class="mw-help-side__body" data-side-help-body></div>
+  </div>`;
+}
+
+export const SIDE_HELP_SCRIPT = readFileSync(new URL("../dist/side-help-client.js", import.meta.url), "utf8");
 
 /** A plugin's declared side view as a tab; `src` is where the Host serves its document. */
 export function pluginSideTab(view: { readonly plugin_id: string; readonly view_id: string; readonly title: string; readonly icon?: string | null;
   readonly order?: number; readonly keys?: string; readonly context_binding?: "focused-object" }, src: string): SideTab {
-  return { key: `${view.plugin_id}/${view.view_id}`, title: view.title, icon: (view.icon ?? "package") as PluginIconName, order: view.order ?? 100,
-    ...(view.keys ? { keys: view.keys } : {}), ...(view.context_binding ? { follows: view.plugin_id } : {}), mount: { src } };
+  return {
+    key: `${view.plugin_id}/${view.view_id}`, title: view.title, icon: (view.icon ?? "package") as PluginIconName, order: view.order ?? 100,
+    ...(view.keys ? { keys: view.keys } : {}), ...(view.context_binding ? { follows: view.plugin_id } : {}), mount: { src },
+  };
 }
 
 function sideTabs(pluginTabs: readonly SideTab[], views: SideViews): SideTab[] {
@@ -98,19 +489,22 @@ function sideTabs(pluginTabs: readonly SideTab[], views: SideViews): SideTab[] {
   return [...pages, ...pluginTabs].sort((a, b) => a.order - b.order);
 }
 
-/** A view's id in the page: a platform page by its name, a plugin view under `plugin:`, so neither can take the other's. */
 const domId = (tab: SideTab) => "page" in tab.mount ? tab.key : `plugin:${tab.key}`;
 
-/** The tools at the right end of the bottom bar, one per view; what does not fit goes behind the last one (browser/shell/bar-tools.ts). */
 export function renderSideTools(pluginTabs: readonly SideTab[] = [], views: SideViews = {}): string {
   const tools = sideTabs(pluginTabs, views).map(entry => {
     const id = domId(entry), page = "page" in entry.mount ? entry.mount.page : null;
-    // A view with a chord says it where it is named: ⌘⇧I in the tip (rewritten to Ctrl+Shift+I off a Mac in the page), and the chord for a screen reader.
-    const keys = entry.keys ? { title: `${entry.title} ${entry.keys.replace("Mod+", "⌘").replace("Shift+", "⇧").replace("Alt+", "⌥")}`,
-      "aria-keyshortcuts": entry.keys.replace("Mod+", "Meta+"), "data-side-keys": entry.keys } : {};
-    return { icon: entry.icon, label: entry.title, attrs: { "data-side-tool": id, ...keys, ...(page ? {} : { "data-side-plugin": entry.key }),
-      ...(entry.follows ? { "data-side-context-owner": entry.follows, "data-side-context-surface": entry.follows } : {}),
-      ...(entry.onRequest ? { "data-side-on-request": "" } : {}), ...(entry.onRequest || entry.follows ? { hidden: true } : {}) } };
+    const keys = entry.keys ? {
+      title: `${entry.title} ${entry.keys.replace("Mod+", "⌘").replace("Shift+", "⇧").replace("Alt+", "⌥")}`,
+      "aria-keyshortcuts": entry.keys.replace("Mod+", "Meta+"), "data-side-keys": entry.keys,
+    } : {};
+    return {
+      icon: entry.icon, label: entry.title, attrs: {
+        "data-side-tool": id, ...keys, ...(page ? {} : { "data-side-plugin": entry.key }),
+        ...(entry.follows ? { "data-side-context-owner": entry.follows, "data-side-context-surface": entry.follows } : {}),
+        ...(entry.onRequest ? { "data-side-on-request": "" } : {}), ...(entry.onRequest || entry.follows ? { hidden: true } : {}),
+      },
+    };
   });
   const more = { icon: "more" as const, label: uiText.text("workbench.side-panel.more-tools"), attrs: { "data-side-more": "", "aria-haspopup": "menu", "aria-expanded": "false", hidden: true } };
   return renderBarTools({ label: uiText.text("workbench.side-panel.tools"), items: [...tools, more] }).replace("<div ", "<div data-side-tools ");
@@ -130,14 +524,14 @@ export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: rea
   const blocks = sideTabs(pluginTabs, views).map(entry => {
     const id = domId(entry), page = "page" in entry.mount ? pages[entry.mount.page] : null;
     const frame = "src" in entry.mount ? `<iframe title="${primitives.escapeHtml(entry.title)}" data-src="${primitives.escapeHtml(entry.mount.src)}" data-side-frame></iframe>` : "";
-    return renderSideBlock({ id, title: entry.title, closeLabel: uiText.text("common.control.close"), fill: page ? page.fill === true : true, flush: page ? page.flush === true : true,
-      body: page ? page.body() : frame, attrs: { hidden: true }, bodyAttrs: { "data-side-body": id, ...page?.attrs } });
+    return renderSideBlock({
+      id, title: entry.title, closeLabel: uiText.text("common.control.close"), fill: page ? page.fill === true : true, flush: page ? page.flush === true : true,
+      body: page ? page.body() : frame, attrs: { hidden: true }, bodyAttrs: { "data-side-body": id, ...page?.attrs },
+    });
   });
   return renderSideColumn({ label: uiText.text("workbench.side-panel.right"), blocks, attrs: { id: "side-panel", "data-side-panel": "", hidden: true } });
 }
 
-/* The column stands between the top strip and the bottom bar, the work gives way to it (styles/workbench-frame.ts owns the room),
- * and each block is a small sheet of its own. At 760 and under it lies beneath the work instead, one block at a time. */
 export const SIDE_PANEL_STYLES = String.raw`
 html body.immersive-workbench .mw-side-column{position:fixed;z-index:10;top:var(--side-top);right:var(--frame-gap);bottom:var(--side-bottom);width:var(--side-panel-width,320px)}
 html body.immersive-workbench .mw-side-column[hidden]{display:none}

@@ -1,5 +1,5 @@
 import { activeLeafSteps } from "../active-steps.js";
-import { materialLabels } from "../material-labels.js";
+import { materialLabels } from "../words.js";
 import { languageRow, missingLanguages } from "./code-intelligence-parts.js";
 import type {
   AgentMaterialChecklistItem,
@@ -16,7 +16,7 @@ import {
   type MwEnvCheckRowOptions,
   t as uiText,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { CodingEnvironmentFacts, CodingEnvironmentReadiness } from "../environment-state.js";
+import type { CodingEnvironmentFacts, CodingEnvironmentReadiness } from "../executor.js";
 
 export type CodingBoardProgressSummary = AgentStepProgressSummary;
 

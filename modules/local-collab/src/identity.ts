@@ -1,7 +1,6 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { ServerDatabase } from "./database.js";
-import { transaction } from "./database.js";
+import { sha256Hex, transaction, type ServerDatabase } from "./database.js";
 import { ImError, textInput } from "./errors.js";
 
 export interface Member { id: string; display_name: string }
@@ -12,7 +11,6 @@ const ANONYMOUS_WINDOW_MS = 60_000;
 const ANONYMOUS_MAX_PER_WINDOW = 30;
 const ANONYMOUS_MAX_TRACKED_KEYS = 4096;
 const ANONYMOUS_PURGE_INTERVAL_MS = 60_000;
-const hash = (value: string): string => createHash("sha256").update(value).digest("hex");
 export const memberClientId = (id: string): string => `runtime:cross-device:${id}`;
 
 export class Identity {
@@ -25,7 +23,7 @@ export class Identity {
   session(request: IncomingMessage): Session | null {
     const token = request.headers.cookie?.split(";").map(v => v.trim()).find(v => v.startsWith(this.cookieName + "="))?.slice(this.cookieName.length + 1);
     if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
-    return this.db.prepare("SELECT id,member_id,expires_at FROM mw_sessions WHERE token_hash=? AND revoked=0 AND expires_at>?").get(hash(token), this.now()) as Session ?? null;
+    return this.db.prepare("SELECT id,member_id,expires_at FROM mw_sessions WHERE token_hash=? AND revoked=0 AND expires_at>?").get(sha256Hex(token), this.now()) as Session ?? null;
   }
   active(session: Session): Session {
     const fresh = this.db.prepare("SELECT id,member_id,expires_at FROM mw_sessions WHERE id=? AND revoked=0 AND expires_at>?").get(session.id, this.now()) as Session | undefined;
@@ -63,7 +61,7 @@ export class Identity {
   private issue(memberId: string | null, label: string, response: ServerResponse, secure: boolean): Session {
     const token = randomBytes(32).toString("base64url");
     const session = { id: randomUUID(), member_id: memberId, expires_at: this.now() + AGE * 1000 };
-    this.db.prepare("INSERT INTO mw_sessions(id,member_id,token_hash,label,expires_at) VALUES (?,?,?,?,?)").run(session.id, memberId, hash(token), label, session.expires_at);
+    this.db.prepare("INSERT INTO mw_sessions(id,member_id,token_hash,label,expires_at) VALUES (?,?,?,?,?)").run(session.id, memberId, sha256Hex(token), label, session.expires_at);
     response.setHeader("set-cookie", `${this.cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${AGE}${secure ? "; Secure" : ""}`);
     return session;
   }
@@ -115,7 +113,7 @@ export class Identity {
     if (input.session) this.requireMember(input.session);
     const code = randomBytes(24).toString("base64url"), expires_at = this.now() + 10 * 60 * 1000;
     this.db.prepare("INSERT INTO mw_codes(hash,kind,member_id,project_id,role,creator_session,expires_at) VALUES (?,?,?,?,?,?,?)")
-      .run(hash(code), kind, memberId, input.projectId ?? null, input.role ?? null, input.session?.id ?? null, expires_at);
+      .run(sha256Hex(code), kind, memberId, input.projectId ?? null, input.role ?? null, input.session?.id ?? null, expires_at);
     return { code, expires_at };
   }
   connect(
@@ -128,7 +126,7 @@ export class Identity {
     const code = textInput(input.code, "code", 80), label = textInput(input.device_label, "device"), name = textInput(input.display_name, "name");
     let revokedSessionId: string | null = null;
     const next = transaction(this.db, () => {
-      const invitation = this.db.prepare("SELECT * FROM mw_codes WHERE hash=? AND consumed=0 AND expires_at>?").get(hash(code), this.now()) as {kind:string; member_id:string; project_id:string|null; role:Role; creator_session:string|null} | undefined;
+      const invitation = this.db.prepare("SELECT * FROM mw_codes WHERE hash=? AND consumed=0 AND expires_at>?").get(sha256Hex(code), this.now()) as {kind:string; member_id:string; project_id:string|null; role:Role; creator_session:string|null} | undefined;
       if (!invitation) throw new ImError("im.identity.code_invalid", "Pairing or invitation code used or expired", 401, { text_key: "workbench.local-collab.error.code-expired" });
       if (invitation.creator_session && !this.db.prepare("SELECT 1 FROM mw_sessions WHERE id=? AND revoked=0 AND expires_at>?").get(invitation.creator_session, this.now())) throw new ImError("im.identity.code_invalid", "Issuing device disconnected", 401, { text_key: "workbench.local-collab.error.issuer-disconnected" });
       const existing = this.session(request);
@@ -140,7 +138,7 @@ export class Identity {
         this.db.prepare("INSERT INTO mw_access VALUES (?,?,?) ON CONFLICT(project_id,member_id) DO UPDATE SET role=CASE WHEN role='owner' THEN role ELSE excluded.role END")
           .run(invitation.project_id, memberId, invitation.role);
       }
-      this.db.prepare("UPDATE mw_codes SET consumed=1 WHERE hash=?").run(hash(code));
+      this.db.prepare("UPDATE mw_codes SET consumed=1 WHERE hash=?").run(sha256Hex(code));
       if (existing) {
         this.db.prepare("UPDATE mw_sessions SET revoked=1 WHERE id=?").run(existing.id);
         revokedSessionId = existing.id;

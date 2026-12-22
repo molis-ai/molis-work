@@ -1,0 +1,403 @@
+import { OFFICE_ARCHIVE_LIMITS, type OfficeArchiveLimits } from "./directory-access.js";
+import {
+  inspectOfficeZip,
+  OoxmlExtractionError,
+  OutputBudget,
+  parseRels,
+  readZipEntryBytes,
+  scanXml,
+  type InflateAccounting,
+  type OoxmlErrorReason,
+  type ZipEntry,
+} from "./ooxml-archive.js";
+
+export { OoxmlExtractionError, type OoxmlErrorReason };
+
+/** Excel's valid column range: A (1) .. XFD (16,384). */
+const MAX_XLSX_COLUMNS = 16_384;
+
+/** Show isolated cells beyond the tabular area by address instead of padding out thousands of blank columns. */
+function columnName(index: number): string {
+  let name = "";
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + (n - 1) % 26) + name;
+  return name;
+}
+
+/** Check an OOXML part before handing its bytes to a third-party reader. */
+export function checkOfficeXml(name: string, bytes: Buffer): void {
+  if (/\.(?:xml|rels)$/iu.test(name)) scanXml(bytes.toString("utf8"), OFFICE_ARCHIVE_LIMITS, {});
+}
+
+/** Third-party readers unpack the whole archive. Verify its actual expansion before dispatch. */
+export function checkOfficeArchive(bytes: Buffer): void {
+  const accounting: InflateAccounting = { totalExpandedBytes: 0, totalCompressedBytes: 0 };
+  for (const entry of inspectOfficeZip(bytes).values()) {
+    const content = readZipEntryBytes(bytes, entry, accounting, OFFICE_ARCHIVE_LIMITS);
+    if (content.length !== entry.uncompressedSize) throw new OoxmlExtractionError("invalid_zip", "ZIP entry size mismatch");
+    checkOfficeXml(entry.name, content);
+  }
+}
+
+function columnIndexFromCellRef(ref: string | undefined): number | null {
+  if (!ref) return null;
+  const match = /^([A-Za-z]{1,3})(?:\d|$)/u.exec(ref);
+  if (!match) return null;
+  let col = 0;
+  const letters = match[1]!.toUpperCase();
+  for (let i = 0; i < letters.length; i += 1) {
+    col = col * 26 + (letters.charCodeAt(i) - 64);
+  }
+  return col >= 1 && col <= MAX_XLSX_COLUMNS ? col - 1 : null;
+}
+
+function numericSuffix(name: string): number {
+  const match = /(\d+)\.xml$/iu.exec(name);
+  return match ? Number.parseInt(match[1]!, 10) : Number.MAX_SAFE_INTEGER;
+}
+
+type EntryTextReader = (entryPath: string) => string | null;
+
+function createEntryTextReader(
+  bytes: Buffer,
+  entries: Map<string, ZipEntry>,
+  accounting: InflateAccounting,
+  limits: OfficeArchiveLimits,
+  signal?: AbortSignal,
+): EntryTextReader {
+  return (entryPath: string): string | null => {
+    const entry = entries.get(entryPath);
+    return entry ? readZipEntryBytes(bytes, entry, accounting, limits, signal).toString("utf8") : null;
+  };
+}
+
+const normalizeCellText = (raw: string): string => raw.replace(/\r\n?/gu, "\n").replace(/\t/gu, " ").trim();
+
+function parseSharedStrings(sharedXml: string, limits: OfficeArchiveLimits, signal?: AbortSignal): string[] {
+  const sharedStrings: string[] = [];
+  let inSi = false;
+  let phoneticDepth = 0;
+  let inText = false;
+  let buf = "";
+  scanXml(sharedXml, limits, {
+    onOpen(_tag, local, _attrs, selfClosing) {
+      if (local === "si") {
+        inSi = true;
+        buf = "";
+        if (selfClosing) {
+          sharedStrings.push("");
+          inSi = false;
+        }
+      } else if (inSi && local === "rPh" && !selfClosing) {
+        phoneticDepth += 1;
+      } else if (inSi && phoneticDepth === 0 && local === "t" && !selfClosing) {
+        inText = true;
+      }
+    },
+    onText(text) {
+      if (inSi && inText && phoneticDepth === 0) buf += text;
+    },
+    onClose(_tag, local) {
+      if (local === "t") inText = false;
+      else if (local === "rPh" && phoneticDepth > 0) phoneticDepth -= 1;
+      else if (local === "si" && inSi) {
+        sharedStrings.push(normalizeCellText(buf));
+        inSi = false;
+      }
+    },
+  }, signal);
+  return sharedStrings;
+}
+
+function extractSheetRows(
+  sheetXml: string,
+  sharedStrings: readonly string[],
+  budget: OutputBudget,
+  limits: OfficeArchiveLimits,
+  signal?: AbortSignal,
+): string[] {
+  const rows: string[] = [];
+  let rowNumber = 0, tableWidth = 0;
+  let inRow = false;
+  let cells = new Map<number, string>();
+  let nextCol = 0;
+  let inCell = false;
+  let cellType = "";
+  let cellCol: number | null = null;
+  let inValue = false;
+  let inInline = false;
+  let inInlineText = false;
+  let valueBuf = "";
+  let inlineBuf = "";
+
+  scanXml(sheetXml, limits, {
+    onOpen(_tag, local, attrs, selfClosing) {
+      if (local === "row") {
+        rowNumber = Number.isSafeInteger(Number(attrs.r)) && Number(attrs.r) > 0 ? Number(attrs.r) : rowNumber + 1;
+        inRow = !selfClosing;
+        cells = new Map<number, string>();
+        nextCol = 0;
+      } else if (inRow && local === "c") {
+        inCell = !selfClosing;
+        cellType = attrs.t ?? "";
+        cellCol = columnIndexFromCellRef(attrs.r);
+        valueBuf = "";
+        inlineBuf = "";
+        inValue = false;
+        inInline = false;
+        inInlineText = false;
+      } else if (inCell && local === "v" && !selfClosing) {
+        inValue = true;
+      } else if (inCell && local === "is" && !selfClosing) {
+        inInline = true;
+      } else if (inCell && inInline && local === "t" && !selfClosing) {
+        inInlineText = true;
+      }
+    },
+    onText(text) {
+      if (!inCell) return;
+      if (inValue) valueBuf += text;
+      else if (inInlineText) inlineBuf += text;
+    },
+    onClose(_tag, local) {
+      if (local === "v") {
+        inValue = false;
+      } else if (local === "t") {
+        inInlineText = false;
+      } else if (local === "is") {
+        inInline = false;
+      } else if (local === "c" && inCell) {
+        let normalized = "";
+        if (cellType === "s") {
+          const idx = Number.parseInt(valueBuf.trim(), 10);
+          normalized = Number.isInteger(idx) && idx >= 0 && idx < sharedStrings.length ? sharedStrings[idx]! : "";
+        } else if (cellType === "inlineStr") {
+          normalized = normalizeCellText(inlineBuf);
+        } else if (cellType === "b") {
+          const trimmed = valueBuf.trim();
+          normalized = trimmed === "1" ? "TRUE" : trimmed === "0" ? "FALSE" : trimmed;
+        } else {
+          normalized = normalizeCellText(valueBuf || inlineBuf);
+        }
+        const targetCol = cellCol ?? nextCol;
+        nextCol = targetCol + 1;
+        if (normalized) {
+          // Charge cell text + separator immediately so sharedStrings fan-out aborts before row assembly.
+          budget.consume(normalized.length + 1);
+          cells.set(targetCol, normalized);
+        }
+        inCell = false;
+      } else if (local === "row" && inRow) {
+        if (cells.size > 0) {
+          const ordered = [...cells.entries()].sort((a, b) => a[0] - b[0]);
+          const parts: string[] = [];
+          let prevCol = -1;
+          // A dense heading establishes the width for later rows. Never move a value under a nearer heading.
+          const addressed = ordered.some(([col], i) => col >= tableWidth && col - (ordered[i - 1]?.[0] ?? -1) - 1 > 64);
+          if (!addressed) tableWidth = Math.max(tableWidth, nextCol);
+          for (const [col, text] of ordered) {
+            const gap = col - prevCol - 1;
+            budget.consume(gap);
+            if (addressed) {
+              const address = "[" + columnName(col) + rowNumber + "] ";
+              budget.consume(address.length);
+              if (prevCol !== -1) parts.push(" ");
+              parts.push(address);
+            } else {
+              parts.push("\t".repeat(col - Math.max(0, prevCol)));
+            }
+            parts.push(text);
+            prevCol = col;
+          }
+          rows.push(parts.join(""));
+        }
+        inRow = false;
+      }
+    },
+  }, signal);
+
+  return rows;
+}
+
+function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: InflateAccounting, limits: OfficeArchiveLimits, signal?: AbortSignal): string {
+  const budget = new OutputBudget(limits.maxExpandedBytes);
+  const readEntryText = createEntryTextReader(bytes, entries, accounting, limits, signal);
+
+  // Validate workbook or at least one worksheet exists.
+  const workbookXml = readEntryText("xl/workbook.xml");
+  const fallbackSheets = [...entries.keys()]
+    .filter(name => /^xl\/worksheets\/[^/]+\.xml$/iu.test(name))
+    .sort((a, b) => numericSuffix(a) - numericSuffix(b) || a.localeCompare(b));
+  if (!workbookXml && fallbackSheets.length === 0) {
+    throw new OoxmlExtractionError("invalid_zip", "Invalid XLSX workbook");
+  }
+
+  // Parse shared strings (if present), pre-normalized so repeated cell references do not re-allocate.
+  const sharedXml = readEntryText("xl/sharedStrings.xml");
+  const sharedStrings = sharedXml ? parseSharedStrings(sharedXml, limits, signal) : [];
+
+  // Determine ordered sheet list.
+  const sheets: Array<{ name: string; path: string }> = [];
+  if (workbookXml) {
+    const relsXml = readEntryText("xl/_rels/workbook.xml.rels");
+    const rels = relsXml ? parseRels(relsXml, "xl/", limits, signal) : new Map<string, { target: string; type: string }>();
+    scanXml(workbookXml, limits, {
+      onOpen(_tag, local, attrs) {
+        if (local !== "sheet") return;
+        const relId = attrs["r:id"] ?? attrs.id;
+        const name = attrs.name?.trim() || `Sheet${sheets.length + 1}`;
+        const target = relId ? rels.get(relId)?.target : undefined;
+        if (target && entries.has(target)) sheets.push({ name, path: target });
+      },
+    }, signal);
+  }
+  if (sheets.length === 0) {
+    for (let idx = 0; idx < fallbackSheets.length; idx += 1) {
+      sheets.push({ name: `Sheet${idx + 1}`, path: fallbackSheets[idx]! });
+    }
+  }
+
+  const sections: string[] = [];
+  for (const sheet of sheets) {
+    signal?.throwIfAborted();
+    const sheetXml = readEntryText(sheet.path);
+    if (!sheetXml) continue;
+    const rows = extractSheetRows(sheetXml, sharedStrings, budget, limits, signal);
+    if (rows.length > 0) {
+      budget.consume(sheet.name.length + 3 + (sections.length > 0 ? 2 : 0));
+      sections.push(`# ${sheet.name}\n${rows.join("\n")}`);
+    }
+  }
+  return sections.join("\n\n").trim();
+}
+
+function extractDrawingParagraphs(
+  xml: string,
+  limits: OfficeArchiveLimits,
+  skipSlideNumber: boolean,
+  budget: OutputBudget,
+  signal?: AbortSignal,
+): string[] {
+  const paragraphs: string[] = [];
+  let inParagraph = false;
+  let inText = false;
+  let skipFieldDepth = 0;
+  let buf = "";
+
+  scanXml(xml, limits, {
+    onOpen(_tag, local, attrs, selfClosing) {
+      if (skipSlideNumber && local === "fld" && attrs.type === "slidenum" && !selfClosing) {
+        skipFieldDepth += 1;
+        return;
+      }
+      if (local === "p") {
+        inParagraph = !selfClosing;
+        buf = "";
+      } else if (inParagraph && skipFieldDepth === 0) {
+        if (local === "t" && !selfClosing) inText = true;
+        else if (local === "br") buf += "\n";
+        else if (local === "tab") buf += "\t";
+      }
+    },
+    onText(text) {
+      if (inParagraph && inText && skipFieldDepth === 0) buf += text;
+    },
+    onClose(_tag, local) {
+      if (local === "t") inText = false;
+      else if (local === "fld" && skipFieldDepth > 0) skipFieldDepth -= 1;
+      else if (local === "p" && inParagraph) {
+        const cleaned = buf.replace(/\r\n?/gu, "\n").trim();
+        if (cleaned) {
+          budget.consume(cleaned.length + 1);
+          paragraphs.push(cleaned);
+        }
+        inParagraph = false;
+      }
+    },
+  }, signal);
+
+  return paragraphs;
+}
+
+function extractPptx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: InflateAccounting, limits: OfficeArchiveLimits, signal?: AbortSignal): string {
+  const budget = new OutputBudget(limits.maxExpandedBytes);
+  const readEntryText = createEntryTextReader(bytes, entries, accounting, limits, signal);
+
+  const presentationXml = readEntryText("ppt/presentation.xml");
+  const fallbackSlides = [...entries.keys()]
+    .filter(name => /^ppt\/slides\/slide\d+\.xml$/iu.test(name))
+    .sort((a, b) => numericSuffix(a) - numericSuffix(b) || a.localeCompare(b));
+  if (!presentationXml && fallbackSlides.length === 0) {
+    throw new OoxmlExtractionError("invalid_zip", "Invalid PPTX presentation");
+  }
+
+  const slidePaths: string[] = [];
+  if (presentationXml) {
+    const relsXml = readEntryText("ppt/_rels/presentation.xml.rels");
+    const rels = relsXml ? parseRels(relsXml, "ppt/", limits, signal) : new Map<string, { target: string; type: string }>();
+    scanXml(presentationXml, limits, {
+      onOpen(_tag, local, attrs) {
+        if (local !== "sldId") return;
+        const relId = attrs["r:id"] ?? attrs.id;
+        const target = relId ? rels.get(relId)?.target : undefined;
+        if (target && entries.has(target)) slidePaths.push(target);
+      },
+    }, signal);
+  }
+  if (slidePaths.length === 0) slidePaths.push(...fallbackSlides);
+
+  const slides: string[] = [];
+  for (let idx = 0; idx < slidePaths.length; idx += 1) {
+    signal?.throwIfAborted();
+    const slidePath = slidePaths[idx]!;
+    const slideXml = readEntryText(slidePath);
+    if (!slideXml) continue;
+
+    const lines = extractDrawingParagraphs(slideXml, limits, false, budget, signal);
+
+    // Check slide notes (if linked from slide's .rels).
+    const slash = slidePath.lastIndexOf("/");
+    const dir = slash >= 0 ? slidePath.slice(0, slash + 1) : "";
+    const file = slash >= 0 ? slidePath.slice(slash + 1) : slidePath;
+    const slideRelsXml = readEntryText(`${dir}_rels/${file}.rels`);
+    if (slideRelsXml) {
+      const slideRels = parseRels(slideRelsXml, dir, limits, signal);
+      for (const rel of slideRels.values()) {
+        if (!rel.type.endsWith("/notesSlide")) continue;
+        const notesXml = readEntryText(rel.target);
+        if (!notesXml) continue;
+        const noteLines = extractDrawingParagraphs(notesXml, limits, true, budget, signal);
+        if (noteLines.length > 0) lines.push(...noteLines);
+      }
+    }
+
+    if (lines.length > 0) {
+      const heading = `## Slide ${idx + 1}\n`;
+      budget.consume(heading.length + (slides.length > 0 ? 2 : 0));
+      slides.push(`${heading}${lines.join("\n")}`);
+    }
+  }
+  return slides.join("\n\n").trim();
+}
+
+export interface ExtractOoxmlOptions {
+  signal?: AbortSignal;
+  limits?: Partial<OfficeArchiveLimits>;
+}
+
+/**
+ * Extracts readable text from an `.xlsx` workbook or `.pptx` presentation using pure JS ZIP/XML parsing
+ * with strict L5 decompression-bomb, entry-count, size, path, entity, and XML-depth guards.
+ */
+export function extractOoxmlText(
+  bytes: Uint8Array,
+  kind: "xlsx" | "pptx",
+  options: ExtractOoxmlOptions = {},
+): string {
+  const limits: OfficeArchiveLimits = { ...OFFICE_ARCHIVE_LIMITS, ...options.limits };
+  const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const entries = inspectOfficeZip(buffer, limits, options.signal);
+  const accounting: InflateAccounting = { totalExpandedBytes: 0, totalCompressedBytes: 0 };
+  return kind === "xlsx"
+    ? extractXlsx(buffer, entries, accounting, limits, options.signal)
+    : extractPptx(buffer, entries, accounting, limits, options.signal);
+}

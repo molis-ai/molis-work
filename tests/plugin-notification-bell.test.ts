@@ -10,7 +10,7 @@ test("waiting plugin notifications reach the notifications menu, which opens the
   const document = new EventTarget();
   let revealed = false;
   document.addEventListener("molis-work:plugin-events-reveal", () => { revealed = true; });
-  browserModule("shell/plugin-notifications", {document, CustomEvent}).bindPluginNotifications({projectId: ""});
+  browserModule("shell/pane-messages", {document, CustomEvent}).bindPluginNotifications({projectId: ""});
   document.dispatchEvent(new CustomEvent("molis-work:plugin-events-open"));
   assert.equal(revealed, false);
   const english = pageText("en");
@@ -30,7 +30,7 @@ test("RAC-1824 the notification opens the market through its entry in the Dock m
     },
   });
   document.addEventListener("molis-work:plugin-events-reveal", () => calls.push("reveal"));
-  browserModule("shell/plugin-notifications", {document, CustomEvent}).bindPluginNotifications({projectId: "p"});
+  browserModule("shell/pane-messages", {document, CustomEvent}).bindPluginNotifications({projectId: "p"});
   document.dispatchEvent(new CustomEvent("molis-work:plugin-events-open"));
   document.body.dataset.desktopSurface = "market";
   document.dispatchEvent(new CustomEvent("molis-work:plugin-events-open"));

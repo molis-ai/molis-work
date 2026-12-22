@@ -3,7 +3,8 @@ import { registerCatalogBoardText } from "@molis-ai/molis-work-design-board";
 import { activeUiLocale, createTextReader, matchLocale, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiLanguageTag, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { readWorkbenchSubPacks, WORKBENCH_LANGUAGES, workbenchPlatformText } from "@molis-ai/molis-work-app-workbench/board-parts";
+import { BASELINE_SKIN, renderSkinScope } from "@molis-ai/molis-work-design-system";
+import { DEFAULT_WEB_LOCALE, readWorkbenchSubPacks, WORKBENCH_LANGUAGES, workbenchPlatformText, type WebLocale } from "@molis-ai/molis-work-app-workbench/board-parts";
 
 const { owner, textOwner } = workbenchPlatformText;
 
@@ -66,3 +67,27 @@ registerCatalogBoardText((key, values) => {
   }
   return say(key, values);
 });
+
+// The board opens in the skin a new Home wears, whatever this Home has chosen; the choice stays on <html> and one press shows it.
+const { id, revision } = BASELINE_SKIN.ref;
+export const studio = { scope: `${id}@${revision}`, css: renderSkinScope(BASELINE_SKIN) };
+
+// The workbench normally owns the whole viewport. In a catalog iframe a vertical
+// gesture at either edge should continue into the board, even over an empty list.
+export const CATALOG_FRAME_SCROLL = `
+  html:root:has(> body.immersive-workbench),
+  html:root body.immersive-workbench,
+  html:root body.immersive-workbench :is(.assistant-thread, .info-pane, .info-details-body, .work-lists-body),
+  .mw-cond-plugin[data-place=column] > .mw-cond-plugin__body > * {
+    overscroll-behavior-y: auto;
+  }
+`;
+
+export type BoardSampleText = WebLocale | "mixed";
+export type SampleWord = (key: string, mixedKey?: string) => string;
+
+/** The frame can preview a different body language. Mixed samples alternate Chinese and English by design. */
+export function boardSampleText(text: BoardSampleText = activeUiLocale() ?? DEFAULT_WEB_LOCALE): SampleWord {
+  const say = catalogBoardSay(text === "mixed" ? "zh" : text);
+  return (key, mixedKey) => say(text === "mixed" && mixedKey ? mixedKey : key);
+}

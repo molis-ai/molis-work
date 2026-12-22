@@ -1,13 +1,45 @@
-import { workflowPublication } from "./publication.js";
-import { workflowsPrompts } from "./prompts.js";
+import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { WORKFLOWS_PLUGIN_ID } from "./model.js";
+import { WORKFLOWS_PLUGIN_ID, workflowPublication } from "./model.js";
 import { WORKFLOWS_UI_CONTRIBUTION_ID } from "./ui.js";
 import { WORKFLOWS_ACTIONS } from "./actions.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
-import { ACTION_TEXT } from "./manifest-action-text.js";
 import { workflowsSync } from "./replication.js";
-import { WORKFLOWS_DATABASE } from "./database.js";
+import { WORKFLOWS_DATABASE } from "./store.js";
+
+/** Everything Workflows tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
+export const workflowsPrompts: readonly PromptDeclaration[] = [
+  // One AI handoff between two steps of a workflow. The steps, this link's requirements and the handed content are the data.
+  { prompt_id: "workflows.ai-handoff", kind: "instruction", class: "editable", reply_language: "follow",
+    title: { key: "workflows.agent-prompt.workflows-ai-handoff.title" }, purpose: { key: "workflows.agent-prompt.workflows-ai-handoff.purpose" },
+    used_by: [{ key: "workflows.agent-prompt.workflows-ai-handoff.used-by-1" }] },
+];
+
+const ACTION_TEXT = {
+  "workflows.definition.pin": ["workflows.definition.artifact.pin.title", "workflows.definition.artifact.pin.description"],
+  "workflows.definition.preview": ["workflows.definition.artifact.preview.title", "workflows.definition.artifact.preview.description"],
+  "workflows.definition.compare": ["workflows.definition.artifact.compare.title", "workflows.definition.artifact.compare.description"],
+  "workflows.definition.continue": ["workflows.definition.artifact.continue.title", "workflows.definition.artifact.continue.description"],
+  "workflows.list": ["workflows.actions.list.title", "workflows.actions.list.description"],
+  "workflows.get": ["workflows.actions.get.title", "workflows.actions.get.description"],
+  "workflows.instances.list": ["workflows.actions.instances-list.title", "workflows.actions.instances-list.description"],
+  "workflows.create": ["workflows.actions.create.title", "workflows.actions.create.description"],
+  "workflows.update": ["workflows.actions.update.title", "workflows.actions.update.description"],
+  "workflows.delete": ["workflows.actions.delete.title", "workflows.actions.delete.description"],
+  "workflows.stations.items": ["workflows.actions.stations-items.title", "workflows.actions.stations-items.description"],
+  "workflows.instances.start": ["workflows.actions.instances-start.title", "workflows.actions.instances-start.description"],
+  "workflows.instances.get": ["workflows.actions.instances-get.title", "workflows.actions.instances-get.description"],
+  "workflows.instances.preview": ["workflows.actions.instances-preview.title", "workflows.actions.instances-preview.description"],
+  "workflows.instances.continue": ["workflows.actions.instances-continue.title", "workflows.actions.instances-continue.description"],
+  "workflows.steps.actions": ["workflows.actions.steps-actions.title", "workflows.actions.steps-actions.description"],
+  "workflows.judgments.list": ["workflows.actions.judgments-list.title", "workflows.actions.judgments-list.description"],
+  "workflows.usages": ["workflows.actions.usages.title", "workflows.actions.usages.description"],
+  "workflows.instances.stop": ["workflows.actions.instances-stop.title", "workflows.actions.instances-stop.description"],
+  "workflows.instances.retry": ["workflows.actions.instances-retry.title", "workflows.actions.instances-retry.description"],
+  "workflows.runs.undo-step": ["workflows.actions.runs-undo-step.title", "workflows.actions.runs-undo-step.description"],
+  "workflows.search.entries": ["workflows.actions.search-entries.title", "workflows.actions.search-entries.description"],
+  "workflows.subject.read": ["workflows.actions.subject-read.title", "workflows.actions.subject-read.description"],
+} as const;
 
 
 /** The largest body any Workflows route reads: the same 400 000 bytes the Host's own route gave them. */

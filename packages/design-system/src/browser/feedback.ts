@@ -1,4 +1,4 @@
-import { readLocaleText } from "../ui-text-safe.js";
+import { readLocaleText } from "../micro-rules.js";
 import { announce, installAnnouncer } from "./announce.js";
 import type {
   AutosaveController,

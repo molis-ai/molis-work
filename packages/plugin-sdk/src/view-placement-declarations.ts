@@ -1,8 +1,8 @@
-import { textRefProblems } from "./ui/text-ref.js";
+import { textRefProblems } from "./ui/text-lookup.js";
 import { isRecord } from "./json-value.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { UI_VIEW_GROUPS, UI_VIEW_RAILS, type UiIconDeclaration, type UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PLUGIN_ICON_NAMES } from "./ui/icon-names.js";
+import { PLUGIN_ICON_NAMES } from "./ui/html.js";
 import { isSafePackagedSvgPath } from "./ui/svg-sanitize.js";
 
 // The checks for where a view says its plugin is listed, made new and started from (W5-06 2b): its icon, its rail `group`,

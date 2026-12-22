@@ -1,12 +1,15 @@
-import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { browserErrors } from "./errors.js";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { randomUUID } from "node:crypto";
-import type { BrowserClientMessage, BrowserDownload, BrowserLoadFailureDetail, BrowserPageCapture, BrowserPageProblem, BrowserPageState, BrowserViewport, BrowserAssistantActivity, BrowserControlMode } from "@molis-ai/molis-work-contracts/services/browser";
-import { CdpConnection, CdpError, type CdpParams } from "./cdp.js";
-import type { BrowserHost } from "./browser-host.js";
+import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import type {
+  BrowserAssistantActivity, BrowserClientMessage, BrowserControlMode, BrowserDownload,
+  BrowserLoadFailureDetail, BrowserPageCapture, BrowserPageProblem, BrowserPageState, BrowserViewport,
+} from "@molis-ai/molis-work-contracts/services/browser";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { hostLog } from "@molis-ai/molis-work-host-base";
+import type { BrowserHost } from "./browser-host.js";
+import { CdpConnection, CdpError, type CdpParams } from "./cdp.js";
+import { browserErrors } from "./errors.js";
 
 export interface BrowserListener {
   state(state: BrowserPageState): void;
@@ -14,18 +17,107 @@ export interface BrowserListener {
   copied?(text: string): void;
 }
 
+type BrowserDialogType = "alert" | "confirm" | "prompt" | "beforeunload";
+interface Layer { readonly targetId: string; readonly sessionId: string }
+type LoadProblem = BrowserPageProblem & { readonly detail: BrowserLoadFailureDetail };
+type PageControl = { mode: BrowserControlMode; work_id: string | null; activity: BrowserAssistantActivity | null };
+
+export interface BrowserPageSession {
+  send(method: string, params?: CdpParams, beforeSend?: () => void): Promise<Record<string, unknown>>;
+  targetId: string;
+  assertCurrent(): void;
+}
+
+/** One project's page: a stack of the page and any sign-in or other windows it opened, the top one shown. */
+export interface BrowserPage {
+  readonly projectId: string;
+  readonly listening: boolean;
+  readonly controlMode: BrowserControlMode;
+  readonly documentGeneration: number;
+  readonly sourceKnown: boolean;
+  readonly pixelRatio: number;
+  readonly takeoverCount: number;
+  owns(targetId: string): boolean;
+  adopting(targetId: string): boolean;
+  snapshot(): BrowserPageState;
+  attach(listener: BrowserListener, viewport: BrowserViewport): () => void;
+  watch(listener: BrowserListener): () => void;
+  setVisible(listener: BrowserListener, visible: boolean): void;
+  ensure(assertCurrent?: () => void): Promise<Layer>;
+  hostChanged(): void;
+  targetInfo(info: { targetId: string; url: string; title: string }): void;
+  targetGone(targetId: string, crashed: boolean): void;
+  adoptPopup(targetId: string, preAttached?: { sessionId: string; waitingForDebugger?: boolean }): Promise<void>;
+  resize(viewport: BrowserViewport): Promise<void>;
+  resolveAddress(input: string): { url: string } | { blocked: string } | { query: string };
+  navigate(input: string, assertCurrent?: () => void, onDispatch?: () => void, afterResponse?: () => void): Promise<{ problem?: LoadProblem; query?: string } | void>;
+  history(delta: -1 | 1): Promise<void>;
+  reload(): Promise<void>;
+  stop(): Promise<void>;
+  closePopup(): Promise<void>;
+  input(message: Extract<BrowserClientMessage, { type: "mouse" | "key" | "text" | "compose" }>): Promise<void>;
+  selectedText(): Promise<string>;
+  answerDialog(id: string, accept: boolean, promptText?: string): Promise<void>;
+  chooseFiles(id: string, files: readonly string[], assertCurrent?: () => void, onDispatch?: () => void): Promise<void>;
+  cancelFileChooser(id: string): void;
+  downloadBegan(params: CdpParams): void;
+  downloadProgressed(params: CdpParams): void;
+  download(id: string): BrowserDownload | undefined;
+  capture(assertCurrent?: () => void): Promise<BrowserPageCapture>;
+  evaluate(expression: string, assertCurrent?: () => void): Promise<unknown>;
+  session(assertCurrent?: () => void): Promise<BrowserPageSession>;
+  setControl(control: PageControl): void;
+  emit(): void;
+}
+
+interface PageState {
+  readonly projectId: string;
+  readonly host: BrowserHost;
+  stack: Layer[];
+  starting: Promise<Layer> | null;
+  readonly listeners: Map<BrowserListener, { visible: boolean }>;
+  viewport: BrowserViewport;
+  url: string;
+  title: string;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  status: BrowserPageState["status"];
+  problem: BrowserPageProblem | null;
+  dialog: BrowserPageState["dialog"];
+  fileChooser: (BrowserPageState["file_chooser"] & { backendNodeId: number; sessionId: string }) | null;
+  readonly downloads: Map<string, BrowserDownload>;
+  control: PageControl;
+  takeovers: number;
+  screencasting: string | null;
+  screencastTurn: Promise<void>;
+  emitQueued: boolean;
+  readonly unsubscribe: Array<() => void>;
+  connection: CdpConnection | null;
+  /** The address to return to after the browser or the page had to be started again. */
+  resumeUrl: string;
+  navigation: number;
+  knownSource: boolean;
+  readonly pendingSessions: Set<string>;
+  readonly pendingTargets: Set<string>;
+}
+
 const DEFAULT_VIEWPORT: BrowserViewport = { width: 1024, height: 720, dpr: 1 };
+const topLayer = (page: PageState): Layer | undefined => page.stack.at(-1);
 
 function inputFailure(error: unknown, method: string): never {
   hostLog.warn("browser", "input_dispatch_failed", error, { method });
   throw browserErrors.load_failed("Browser input dispatch unconfirmed", { key: "workbench.browser.error.check-result" });
 }
 
+const originOf = (url: string): string => {
+  try { const parsed = new URL(url); return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.origin : ""; } catch { return ""; }
+};
+
 /** What the person typed into the address bar → where to go. Only web addresses load; other schemes are refused. */
 export function browserAddress(input: string): { url: string } | { blocked: string } | { query: string } {
   const text = input.trim();
-  if (!text) return { url: "about:blank" };
-  if (/^about:blank$/iu.test(text)) return { url: "about:blank" };
+  if (!text || /^about:blank$/iu.test(text)) return { url: "about:blank" };
   if (/^https?:\/\//iu.test(text)) {
     try { return { url: new URL(text).href }; } catch { return { query: text }; }
   }
@@ -43,611 +135,505 @@ export function browserAddress(input: string): { url: string } | { blocked: stri
   return { query: text };
 }
 
-const originOf = (url: string): string => {
-  try { const parsed = new URL(url); return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.origin : ""; } catch { return ""; }
-};
+function pageSnapshot(page: PageState): BrowserPageState {
+  const hostProblem = page.host.hostProblem;
+  return {
+    project_id: page.projectId,
+    status: hostProblem && !page.stack.length ? (hostProblem.code === "browser.not_found" ? "unavailable" : "stopped") : page.status,
+    url: page.url === "about:blank" ? "" : page.url,
+    origin: originOf(page.url),
+    title: page.title,
+    secure: page.url.startsWith("https://"),
+    loading: page.loading,
+    can_go_back: page.canGoBack,
+    can_go_forward: page.canGoForward,
+    viewport: { width: page.viewport.width, height: page.viewport.height },
+    popup_depth: Math.max(0, page.stack.length - 1),
+    dialog: page.dialog,
+    file_chooser: page.fileChooser ? { id: page.fileChooser.id, multiple: page.fileChooser.multiple } : null,
+    downloads: [...page.downloads.values()].slice(-5),
+    control: { ...page.control },
+    problem: (page.stack.length ? null : hostProblem) ?? page.problem,
+    engine: page.host.engineName,
+  };
+}
 
-interface Layer { readonly targetId: string; readonly sessionId: string }
-type LoadProblem = BrowserPageProblem & { readonly detail: BrowserLoadFailureDetail };
+function emitPageState(page: PageState): void {
+  if (page.emitQueued) return;
+  page.emitQueued = true;
+  queueMicrotask(() => {
+    page.emitQueued = false;
+    const state = pageSnapshot(page);
+    for (const listener of page.listeners.keys()) listener.state(state);
+  });
+}
 
-/** One project's page: a stack of the page and any sign-in or other windows it opened, the top one shown. */
-export class BrowserPage {
-  private stack: Layer[] = [];
-  private starting: Promise<Layer> | null = null;
-  private readonly listeners = new Map<BrowserListener, { visible: boolean }>();
-  private viewport: BrowserViewport = DEFAULT_VIEWPORT;
-  private url = "";
-  private title = "";
-  private loading = false;
-  private canGoBack = false;
-  private canGoForward = false;
-  private status: BrowserPageState["status"] = "stopped";
-  private problem: BrowserPageProblem | null = null;
-  private dialog: BrowserPageState["dialog"] = null;
-  private fileChooser: (BrowserPageState["file_chooser"] & { backendNodeId: number; sessionId: string }) | null = null;
-  private readonly downloads = new Map<string, BrowserDownload>();
-  private control: { mode: BrowserControlMode; work_id: string | null; activity: BrowserAssistantActivity | null } = { mode: "person", work_id: null, activity: null };
-  private takeovers = 0;
-  private screencasting: string | null = null;
-  private emitQueued = false;
-  private readonly unsubscribe: Array<() => void> = [];
-  private connection: CdpConnection | null = null;
-  /** The address to return to after the browser or the page had to be started again. */
-  private resumeUrl = "";
-  private navigation = 0;
-  private knownSource = true;
-  private readonly pendingSessions = new Set<string>();
-  private readonly pendingTargets = new Set<string>();
+async function applyViewport(page: PageState, sessionId: string): Promise<void> {
+  await page.connection!.send("Emulation.setDeviceMetricsOverride", {
+    width: page.viewport.width, height: page.viewport.height, deviceScaleFactor: page.viewport.dpr, mobile: false,
+  }, sessionId);
+}
 
-  constructor(readonly projectId: string, private readonly host: BrowserHost) {}
+/**
+ * One screencast change at a time. Two overlapping starts made Chrome refuse the second ("Screencast is already active")
+ * while the record said nothing was casting, so the next resize skipped the stop, its start was refused too, and the
+ * page kept the old size's frames (BL-side-browser-stale-frame-after-resize). Each turn reads the page as it is when it
+ * runs and settles on its own; a turn that fails does not hold up the ones behind it.
+ */
+function screencastStep(page: PageState, step: () => Promise<void>): Promise<void> {
+  const turn = page.screencastTurn.then(step);
+  page.screencastTurn = turn.catch(() => undefined);
+  return turn;
+}
 
-  get listening(): boolean { return this.listeners.size > 0; }
-  owns(targetId: string): boolean { return this.stack.some(layer => layer.targetId === targetId); }
-  adopting(targetId: string): boolean { return this.pendingTargets.has(targetId); }
-  private get top(): Layer | undefined { return this.stack.at(-1); }
+async function endScreencast(page: PageState): Promise<void> {
+  if (!page.screencasting || !page.connection) { page.screencasting = null; return; }
+  const sessionId = page.screencasting.split(":")[0]!;
+  page.screencasting = null;
+  await page.connection.send("Page.stopScreencast", {}, sessionId).catch(() => undefined);
+}
 
-  snapshot(): BrowserPageState {
-    const hostProblem = this.host.hostProblem;
-    return {
-      project_id: this.projectId,
-      status: hostProblem && !this.stack.length ? (hostProblem.code === "browser.not_found" ? "unavailable" : "stopped") : this.status,
-      url: this.url === "about:blank" ? "" : this.url,
-      origin: originOf(this.url),
-      title: this.title,
-      secure: this.url.startsWith("https://"),
-      loading: this.loading,
-      can_go_back: this.canGoBack,
-      can_go_forward: this.canGoForward,
-      viewport: { width: this.viewport.width, height: this.viewport.height },
-      popup_depth: Math.max(0, this.stack.length - 1),
-      dialog: this.dialog,
-      file_chooser: this.fileChooser ? { id: this.fileChooser.id, multiple: this.fileChooser.multiple } : null,
-      downloads: [...this.downloads.values()].slice(-5),
-      control: { ...this.control },
-      problem: (this.stack.length ? null : hostProblem) ?? this.problem,
-      engine: this.host.engineName,
-    };
-  }
+async function syncScreencast(page: PageState): Promise<void> {
+  const top = topLayer(page);
+  const wanted = !!top && [...page.listeners.values()].some(held => held.visible);
+  if (!wanted) { await endScreencast(page); return; }
+  const key = `${top!.sessionId}:${page.viewport.width}x${page.viewport.height}@${page.viewport.dpr}`;
+  if (page.screencasting === key) return;
+  await endScreencast(page);
+  page.screencasting = key;
+  await page.connection!.send("Page.startScreencast", {
+    format: "jpeg", quality: 78, everyNthFrame: 1,
+    maxWidth: Math.round(page.viewport.width * page.viewport.dpr), maxHeight: Math.round(page.viewport.height * page.viewport.dpr),
+  }, top!.sessionId).catch(() => { page.screencasting = null; });
+}
 
-  /** Receive the page's state and, while visible, its frames. Starts the browser and the page if needed. */
-  attach(listener: BrowserListener, viewport: BrowserViewport): () => void {
-    this.listeners.set(listener, { visible: true });
-    this.viewport = clampViewport(viewport);
-    listener.state(this.snapshot());
-    void this.ensure().then(() => this.refreshScreencast()).catch(() => this.emit());
-    return () => { this.listeners.delete(listener); void this.refreshScreencast(); };
-  }
+const refreshScreencast = (page: PageState) => screencastStep(page, () => syncScreencast(page));
+const stopScreencast = (page: PageState) => screencastStep(page, () => endScreencast(page));
 
-  /**
-   * Hear the page's state without starting anything: the panel listens from the moment the workbench loads, so it can
-   * open itself when the Assistant starts looking at or using the page.
-   */
-  watch(listener: BrowserListener): () => void {
-    if (!this.listeners.has(listener)) this.listeners.set(listener, { visible: false });
-    listener.state(this.snapshot());
-    return () => { this.listeners.delete(listener); void this.refreshScreencast(); };
-  }
-
-  setVisible(listener: BrowserListener, visible: boolean): void {
-    const held = this.listeners.get(listener);
-    if (!held || held.visible === visible) return;
-    held.visible = visible;
-    void this.refreshScreencast();
-  }
-
-  /** The page exists; a retained address on restart uses the same caller fence as the requested navigation. */
-  async ensure(assertCurrent?: () => void): Promise<Layer> {
-    const top = await this.ensureTarget(assertCurrent);
-    if (this.resumeUrl) await this.navigateTo(this.resumeUrl, assertCurrent);
-    return top;
-  }
-
-  private async ensureTarget(assertCurrent?: () => void): Promise<Layer> {
-    requireSynchronous(assertCurrent?.());
-    let top = this.top;
-    if (!top || !this.connection || this.connection.closed) {
-      this.starting ??= this.start().finally(() => { this.starting = null; });
-      top = await this.starting;
-    }
-    requireSynchronous(assertCurrent?.());
-    return top;
-  }
-
-  private async start(): Promise<Layer> {
-    this.status = "starting"; this.problem = null; this.emit();
-    const running = await this.host.browser();
-    this.connection = running.cdp;
-    this.stack = [];
-    this.pendingSessions.clear();
-    this.pendingTargets.clear();
-    for (const off of this.unsubscribe.splice(0)) off();
-    this.listenTo(running.cdp);
-    const { targetId } = await running.cdp.send("Target.createTarget", { url: "about:blank" }) as { targetId: string };
-    let layer: Layer;
-    try { layer = await this.attachTarget(targetId); }
-    catch (error) {
-      await running.cdp.send("Target.closeTarget", { targetId }).catch(() => undefined);
-      throw error;
-    }
-    this.stack = [layer];
-    this.pendingSessions.delete(layer.sessionId);
-    this.navigation++;
-    this.knownSource = !this.resumeUrl;
-    this.status = "ready";
-    this.emit();
-    return layer;
-  }
-
-  private async attachTarget(targetId: string, preAttached?: { sessionId: string; waitingForDebugger?: boolean }): Promise<Layer> {
-    const cdp = this.connection!;
-    const sessionId = preAttached?.sessionId
-      ?? ((await cdp.send("Target.attachToTarget", { targetId, flatten: true }) as { sessionId: string }).sessionId);
-    this.pendingSessions.add(sessionId);
-    try {
-      // Enable Fetch interception before any other domain or resuming a paused popup so forbidden local origins cannot race ahead.
-      await this.blockHostOrigins(sessionId);
-      await Promise.all([
-        cdp.send("Page.enable", {}, sessionId),
-        cdp.send("Runtime.enable", {}, sessionId),
-        cdp.send("Inspector.enable", {}, sessionId).catch(() => undefined),
-        cdp.send("Page.setInterceptFileChooserDialog", { enabled: true }, sessionId).catch(() => undefined),
-        cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }, sessionId).catch(() => undefined),
-        this.applyViewport(sessionId),
-      ]);
-      if (preAttached?.waitingForDebugger) {
-        await cdp.send("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => undefined);
-      }
-      return { targetId, sessionId };
-    } catch (error) {
-      this.pendingSessions.delete(sessionId);
-      throw error;
+async function readHistory(page: PageState): Promise<void> {
+  const top = topLayer(page), connection = page.connection, generation = page.navigation;
+  if (top && connection) {
+    const history = await connection.send("Page.getNavigationHistory", {}, top.sessionId).catch(() => null) as { currentIndex: number; entries: Array<{ url: string; title: string }> } | null;
+    if (topLayer(page) !== top || page.connection !== connection || page.navigation !== generation) return;
+    if (history) {
+      page.canGoBack = history.currentIndex > 0; page.canGoForward = history.currentIndex < history.entries.length - 1;
+      // The title as the page settled: Chrome names a loading page after its host and does not always say when the real
+      // title arrives, while the history entry has it.
+      const entry = history.entries[history.currentIndex];
+      if (entry) page.title = entry.title && entry.title !== entry.url && !entry.url.endsWith(`//${entry.title}/`) ? entry.title : page.title;
     }
   }
+  emitPageState(page);
+}
 
-  /**
-   * The local Host's own pages never load here: every request to them is paused before it leaves and failed as blocked
-   * (Fetch interception; the Network block list does not stop a top-level navigation in current Chrome).
-   */
-  private async blockHostOrigins(sessionId: string): Promise<void> {
-    const origins = this.host.forbiddenOrigins();
-    if (!origins.length) return;
-    await this.connection!.send("Fetch.enable", { patterns: origins.map(origin => ({ urlPattern: `${origin}/*`, requestStage: "Request" })) }, sessionId);
+async function refreshTop(page: PageState): Promise<void> {
+  const top = topLayer(page), connection = page.connection, generation = page.navigation;
+  if (!top || !connection) return;
+  const current = () => page.connection === connection && topLayer(page) === top && page.navigation === generation;
+  const info = await connection.send("Target.getTargetInfo", { targetId: top.targetId }).catch(() => null) as { targetInfo?: { url: string; title: string } } | null;
+  if (!current() || !info?.targetInfo?.url) return;
+  page.url = info.targetInfo.url; page.knownSource = true;
+  page.title = info.targetInfo.title && info.targetInfo.title !== info.targetInfo.url ? info.targetInfo.title : "";
+  await applyViewport(page, top.sessionId).catch(() => undefined);
+  if (!current()) return;
+  await readHistory(page);
+  if (current()) await refreshScreencast(page);
+}
+
+function handleTargetGone(page: PageState, targetId: string, crashed: boolean): void {
+  const at = page.stack.findIndex(layer => layer.targetId === targetId);
+  if (at < 0) return;
+  page.navigation++; page.knownSource = false;
+  if (at === 0) {
+    if (page.url && page.url !== "about:blank") page.resumeUrl = page.url;
+    page.stack = []; page.screencasting = null; page.loading = false;
+    page.status = crashed ? "crashed" : "stopped";
+    page.problem = crashed ? { code: "browser.page_crashed" } : null;
+    emitPageState(page);
+    return;
   }
+  // A sign-in or other window the page opened has closed: show the page below it again.
+  page.stack.splice(at, 1); page.url = ""; page.title = "";
+  page.dialog = null; page.fileChooser = null;
+  void refreshTop(page);
+}
 
-  private listenTo(cdp: CdpConnection): void {
-    const mine = (sessionId: string | undefined) => !!sessionId && (this.stack.some(layer => layer.sessionId === sessionId) || this.pendingSessions.has(sessionId));
-    const isTop = (sessionId: string | undefined) => !!sessionId && this.top?.sessionId === sessionId;
-    this.unsubscribe.push(
-      cdp.on("Page.screencastFrame", (params, sessionId) => {
-        if (!isTop(sessionId)) return;
-        void cdp.send("Page.screencastFrameAck", { sessionId: params.sessionId }, sessionId).catch(() => undefined);
-        const jpeg = Buffer.from(String(params.data), "base64");
-        for (const [listener, held] of this.listeners) if (held.visible) listener.frame(jpeg);
-      }),
-      cdp.on("Page.frameStartedLoading", (params, sessionId) => { if (isTop(sessionId) && params.frameId === this.top?.targetId) { this.loading = true; this.emit(); } }),
-      cdp.on("Page.frameStoppedLoading", (params, sessionId) => { if (isTop(sessionId) && params.frameId === this.top?.targetId) { this.loading = false; void this.readHistory(); } }),
-      cdp.on("Page.frameNavigated", (params, sessionId) => {
-        const frame = params.frame as { id: string; parentId?: string; url: string; urlFragment?: string; unreachableUrl?: string };
-        if (!isTop(sessionId) || frame.parentId) return;
-        this.navigation++;
-        this.knownSource = true;
-        // Chrome commits its own error page for an address that could not load: the address stays what was asked for.
-        this.url = frame.unreachableUrl ?? frame.url + (frame.urlFragment ?? "");
-        this.problem = frame.unreachableUrl
-          ? {
-              code: "browser.load_failed",
-              detail: this.host.forbiddenOrigins().includes(originOf(frame.unreachableUrl))
-                ? "forbidden_origin"
-                : "unreachable",
-            }
-          : null;
-        this.dialog = null; this.fileChooser = null;
-        void this.readHistory();
-      }),
-      cdp.on("Page.navigatedWithinDocument", (params, sessionId) => { if (isTop(sessionId) && params.frameId === this.top?.targetId) { this.url = String(params.url); void this.readHistory(); } }),
-      cdp.on("Page.javascriptDialogOpening", (params, sessionId) => {
-        if (!isTop(sessionId)) return;
-        this.dialog = { id: randomUUID(), type: params.type as BrowserDialogType, message: String(params.message ?? "").slice(0, 2000), default_prompt: String(params.defaultPrompt ?? "") };
-        this.emit();
-      }),
-      cdp.on("Page.javascriptDialogClosed", (_params, sessionId) => { if (isTop(sessionId)) { this.dialog = null; this.emit(); } }),
-      cdp.on("Page.fileChooserOpened", (params, sessionId) => {
-        if (!mine(sessionId) || typeof params.backendNodeId !== "number") return;
-        this.fileChooser = { id: randomUUID(), multiple: params.mode === "selectMultiple", backendNodeId: params.backendNodeId, sessionId: sessionId! };
-        this.emit();
-      }),
-      cdp.on("Fetch.requestPaused", (params, sessionId) => {
-        if (!mine(sessionId)) return;
-        void cdp.send("Fetch.failRequest", { requestId: params.requestId, errorReason: "BlockedByClient" }, sessionId).catch(() => undefined);
-      }),
-      cdp.on("Inspector.targetCrashed", (_params, sessionId) => {
-        const layer = this.stack.find(entry => entry.sessionId === sessionId);
-        if (layer) this.targetGone(layer.targetId, true);
-      }),
-    );
-  }
+function listenToCdp(page: PageState, cdp: CdpConnection): void {
+  const mine = (sessionId: string | undefined) => !!sessionId && (page.stack.some(layer => layer.sessionId === sessionId) || page.pendingSessions.has(sessionId));
+  const isTop = (sessionId: string | undefined) => !!sessionId && topLayer(page)?.sessionId === sessionId;
+  page.unsubscribe.push(
+    cdp.on("Page.screencastFrame", (params, sessionId) => {
+      if (!isTop(sessionId)) return;
+      void cdp.send("Page.screencastFrameAck", { sessionId: params.sessionId }, sessionId).catch(() => undefined);
+      const jpeg = Buffer.from(String(params.data), "base64");
+      for (const [listener, held] of page.listeners) if (held.visible) listener.frame(jpeg);
+    }),
+    cdp.on("Page.frameStartedLoading", (params, sessionId) => { if (isTop(sessionId) && params.frameId === topLayer(page)?.targetId) { page.loading = true; emitPageState(page); } }),
+    cdp.on("Page.frameStoppedLoading", (params, sessionId) => { if (isTop(sessionId) && params.frameId === topLayer(page)?.targetId) { page.loading = false; void readHistory(page); } }),
+    cdp.on("Page.frameNavigated", (params, sessionId) => {
+      const frame = params.frame as { id: string; parentId?: string; url: string; urlFragment?: string; unreachableUrl?: string };
+      if (!isTop(sessionId) || frame.parentId) return;
+      page.navigation++;
+      page.knownSource = true;
+      // Chrome commits its own error page for an address that could not load: the address stays what was asked for.
+      page.url = frame.unreachableUrl ?? frame.url + (frame.urlFragment ?? "");
+      page.problem = frame.unreachableUrl
+        ? { code: "browser.load_failed", detail: page.host.forbiddenOrigins().includes(originOf(frame.unreachableUrl)) ? "forbidden_origin" : "unreachable" }
+        : null;
+      page.dialog = null; page.fileChooser = null;
+      void readHistory(page);
+    }),
+    cdp.on("Page.navigatedWithinDocument", (params, sessionId) => { if (isTop(sessionId) && params.frameId === topLayer(page)?.targetId) { page.url = String(params.url); void readHistory(page); } }),
+    cdp.on("Page.javascriptDialogOpening", (params, sessionId) => {
+      if (!isTop(sessionId)) return;
+      page.dialog = { id: randomUUID(), type: params.type as BrowserDialogType, message: String(params.message ?? "").slice(0, 2000), default_prompt: String(params.defaultPrompt ?? "") };
+      emitPageState(page);
+    }),
+    cdp.on("Page.javascriptDialogClosed", (_params, sessionId) => { if (isTop(sessionId)) { page.dialog = null; emitPageState(page); } }),
+    cdp.on("Page.fileChooserOpened", (params, sessionId) => {
+      if (!mine(sessionId) || typeof params.backendNodeId !== "number") return;
+      page.fileChooser = { id: randomUUID(), multiple: params.mode === "selectMultiple", backendNodeId: params.backendNodeId, sessionId: sessionId! };
+      emitPageState(page);
+    }),
+    cdp.on("Fetch.requestPaused", (params, sessionId) => {
+      if (!mine(sessionId)) return;
+      void cdp.send("Fetch.failRequest", { requestId: params.requestId, errorReason: "BlockedByClient" }, sessionId).catch(() => undefined);
+    }),
+    cdp.on("Inspector.targetCrashed", (_params, sessionId) => {
+      const layer = page.stack.find(entry => entry.sessionId === sessionId);
+      if (layer) handleTargetGone(page, layer.targetId, true);
+    }),
+  );
+}
 
-  /** The browser process came or went; the page shows the host's problem until it is started again. */
-  hostChanged(): void {
-    if (this.connection?.closed) {
-      if (this.url && this.url !== "about:blank") this.resumeUrl = this.url;
-      this.stack = [];
-      this.pendingSessions.clear();
-      this.pendingTargets.clear();
-      this.connection = null;
-      this.screencasting = null;
-      this.loading = false;
-      this.status = "stopped";
+async function attachTarget(page: PageState, targetId: string, preAttached?: { sessionId: string; waitingForDebugger?: boolean }): Promise<Layer> {
+  const cdp = page.connection!;
+  const sessionId = preAttached?.sessionId
+    ?? ((await cdp.send("Target.attachToTarget", { targetId, flatten: true }) as { sessionId: string }).sessionId);
+  page.pendingSessions.add(sessionId);
+  try {
+    // Enable Fetch interception before any other domain or resuming a paused popup so forbidden local origins cannot race ahead.
+    const origins = page.host.forbiddenOrigins();
+    if (origins.length) {
+      await cdp.send("Fetch.enable", { patterns: origins.map(origin => ({ urlPattern: `${origin}/*`, requestStage: "Request" })) }, sessionId);
     }
-    this.emit();
-  }
-
-  targetInfo(info: { targetId: string; url: string; title: string }): void {
-    if (info.targetId !== this.top?.targetId) return;
-    this.title = info.title && info.title !== info.url ? info.title : "";
-    if (info.url) { if (this.url !== info.url) this.navigation++; this.url = info.url; this.knownSource = true; }
-    this.emit();
-  }
-
-  targetGone(targetId: string, crashed: boolean): void {
-    const at = this.stack.findIndex(layer => layer.targetId === targetId);
-    if (at < 0) return;
-    this.navigation++; this.knownSource = false;
-    if (at === 0) {
-      if (this.url && this.url !== "about:blank") this.resumeUrl = this.url;
-      this.stack = []; this.screencasting = null; this.loading = false;
-      this.status = crashed ? "crashed" : "stopped";
-      this.problem = crashed ? { code: "browser.page_crashed" } : null;
-      this.emit();
-      return;
+    await Promise.all([
+      cdp.send("Page.enable", {}, sessionId),
+      cdp.send("Runtime.enable", {}, sessionId),
+      cdp.send("Inspector.enable", {}, sessionId).catch(() => undefined),
+      cdp.send("Page.setInterceptFileChooserDialog", { enabled: true }, sessionId).catch(() => undefined),
+      cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }, sessionId).catch(() => undefined),
+      applyViewport(page, sessionId),
+    ]);
+    if (preAttached?.waitingForDebugger) {
+      await cdp.send("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => undefined);
     }
-    // A sign-in or other window the page opened has closed: show the page below it again.
-    this.stack.splice(at, 1); this.url = ""; this.title = "";
-    this.dialog = null; this.fileChooser = null;
-    void this.refreshTop();
-  }
-
-  async adoptPopup(targetId: string, preAttached?: { sessionId: string; waitingForDebugger?: boolean }): Promise<void> {
-    const connection = this.connection, parent = this.top, generation = this.navigation;
-    if (this.owns(targetId) || this.pendingTargets.has(targetId) || !connection) return;
-    this.pendingTargets.add(targetId);
-    let sessionId = preAttached?.sessionId;
-    const closeRejected = async () => {
-      if (sessionId) this.pendingSessions.delete(sessionId);
-      await connection.send("Target.closeTarget", { targetId }).catch(() => undefined);
-      if (sessionId) await connection.send("Target.detachFromTarget", { sessionId }).catch(() => undefined);
-    };
-    try {
-      const current = () => this.connection === connection && this.top === parent && this.navigation === generation;
-      if (!current()) {
-        await closeRejected();
-        return;
-      }
-      const layer = await this.attachTarget(targetId, preAttached).catch(() => null);
-      if (!layer) {
-        await closeRejected();
-        return;
-      }
-      sessionId = layer.sessionId;
-      if (!current()) {
-        await closeRejected();
-        return;
-      }
-      await this.stopScreencast();
-      if (!current()) {
-        await closeRejected();
-        return;
-      }
-      this.stack.push(layer);
-      this.pendingSessions.delete(layer.sessionId);
-      this.navigation++; this.knownSource = false;
-      this.url = ""; this.title = ""; this.dialog = null; this.fileChooser = null; this.emit();
-      await this.refreshTop();
-    } finally {
-      this.pendingTargets.delete(targetId);
-      if (sessionId && !this.stack.some(entry => entry.sessionId === sessionId)) {
-        this.pendingSessions.delete(sessionId);
-      }
-    }
-  }
-
-  private async refreshTop(): Promise<void> {
-    const top = this.top, connection = this.connection, generation = this.navigation;
-    if (!top || !connection) return;
-    const current = () => this.connection === connection && this.top === top && this.navigation === generation;
-    const info = await connection.send("Target.getTargetInfo", { targetId: top.targetId }).catch(() => null) as { targetInfo?: { url: string; title: string } } | null;
-    if (!current() || !info?.targetInfo?.url) return;
-    this.url = info.targetInfo.url; this.knownSource = true;
-    this.title = info.targetInfo.title && info.targetInfo.title !== info.targetInfo.url ? info.targetInfo.title : "";
-    await this.applyViewport(top.sessionId).catch(() => undefined);
-    if (!current()) return;
-    await this.readHistory();
-    if (current()) await this.refreshScreencast();
-  }
-
-  private async readHistory(): Promise<void> {
-    const top = this.top, connection = this.connection, generation = this.navigation;
-    if (top && connection) {
-      const history = await connection.send("Page.getNavigationHistory", {}, top.sessionId).catch(() => null) as { currentIndex: number; entries: Array<{ url: string; title: string }> } | null;
-      if (this.top !== top || this.connection !== connection || this.navigation !== generation) return;
-      if (history) {
-        this.canGoBack = history.currentIndex > 0; this.canGoForward = history.currentIndex < history.entries.length - 1;
-        // The title as the page settled: Chrome names a loading page after its host and does not always say when the real
-        // title arrives, while the history entry has it.
-        const entry = history.entries[history.currentIndex];
-        if (entry) this.title = entry.title && entry.title !== entry.url && !entry.url.endsWith(`//${entry.title}/`) ? entry.title : this.title;
-      }
-    }
-    this.emit();
-  }
-
-  /**
-   * One screencast change at a time. Two overlapping starts made Chrome refuse the second ("Screencast is already active")
-   * while the record said nothing was casting, so the next resize skipped the stop, its start was refused too, and the
-   * page kept the old size's frames (BL-side-browser-stale-frame-after-resize). Each turn reads the page as it is when it
-   * runs and settles on its own; a turn that fails does not hold up the ones behind it.
-   */
-  private screencastTurn: Promise<void> = Promise.resolve();
-  private screencastStep(step: () => Promise<void>): Promise<void> {
-    const turn = this.screencastTurn.then(step);
-    this.screencastTurn = turn.catch(() => undefined);
-    return turn;
-  }
-
-  private refreshScreencast(): Promise<void> { return this.screencastStep(() => this.syncScreencast()); }
-
-  private stopScreencast(): Promise<void> { return this.screencastStep(() => this.endScreencast()); }
-
-  private async syncScreencast(): Promise<void> {
-    const top = this.top;
-    const wanted = !!top && [...this.listeners.values()].some(held => held.visible);
-    if (!wanted) { await this.endScreencast(); return; }
-    const key = `${top!.sessionId}:${this.viewport.width}x${this.viewport.height}@${this.viewport.dpr}`;
-    if (this.screencasting === key) return;
-    await this.endScreencast();
-    this.screencasting = key;
-    await this.connection!.send("Page.startScreencast", {
-      format: "jpeg", quality: 78, everyNthFrame: 1,
-      maxWidth: Math.round(this.viewport.width * this.viewport.dpr), maxHeight: Math.round(this.viewport.height * this.viewport.dpr),
-    }, top!.sessionId).catch(() => { this.screencasting = null; });
-  }
-
-  private async endScreencast(): Promise<void> {
-    if (!this.screencasting || !this.connection) { this.screencasting = null; return; }
-    const sessionId = this.screencasting.split(":")[0]!;
-    this.screencasting = null;
-    await this.connection.send("Page.stopScreencast", {}, sessionId).catch(() => undefined);
-  }
-
-  private async applyViewport(sessionId: string): Promise<void> {
-    await this.connection!.send("Emulation.setDeviceMetricsOverride", {
-      width: this.viewport.width, height: this.viewport.height, deviceScaleFactor: this.viewport.dpr, mobile: false,
-    }, sessionId);
-  }
-
-  async resize(viewport: BrowserViewport): Promise<void> {
-    this.viewport = clampViewport(viewport);
-    const top = this.top;
-    if (top && this.connection) { await this.applyViewport(top.sessionId).catch(() => undefined); await this.refreshScreencast(); }
-    this.emit();
-  }
-
-  resolveAddress(input: string) {
-    const address = browserAddress(input);
-    return "query" in address ? this.host.search.resolve(address.query) : address;
-  }
-
-  /** Go where the person or Assistant asked; an original caller fence is checked after startup and before changing the destination. */
-  async navigate(input: string, assertCurrent?: () => void, onDispatch?: () => void, afterResponse?: () => void): Promise<{ problem?: LoadProblem; query?: string } | void> {
-    requireSynchronous(assertCurrent?.());
-    const address = this.resolveAddress(input);
-    if ("query" in address) return address;
-    if ("blocked" in address) {
-      this.problem = { code: "browser.blocked_scheme", scheme: address.blocked };
-      this.emit();
-      return;
-    }
-    await this.ensureTarget(assertCurrent);
-    return this.navigateTo(address.url, assertCurrent, onDispatch, afterResponse);
-  }
-
-  private async navigateTo(url: string, assertCurrent?: () => void, onDispatch?: () => void, afterResponse?: () => void): Promise<{ problem?: LoadProblem }> {
-    requireSynchronous(assertCurrent?.());
-    const top = this.top!, connection = this.connection!;
-    let navigation = this.navigation, sent = false;
-    const problem = await connection.send("Page.navigate", { url }, top.sessionId, undefined, () => {
-      requireSynchronous(assertCurrent?.());
-      if (this.top !== top || this.connection !== connection) {
-        throw browserErrors.load_failed("Original page is no longer available.", { key: "common.error.unavailable" });
-      }
-      requireSynchronous(onDispatch?.());
-      navigation = ++this.navigation; sent = true;
-      this.problem = null; this.resumeUrl = ""; this.loading = true; this.url = url; this.emit();
-    }).then(result => typeof result.errorText === "string" && result.errorText ? loadFailureProblem(result.errorText) : undefined, (error): LoadProblem => {
-      if (!sent || assertCurrent) throw error;
-      return { code: "browser.load_failed", detail: error instanceof CdpError && error.kind === "timeout" ? "timed_out" : "unreachable" };
-    });
-    if (!problem) return {};
-    if (this.connection === connection && this.top === top && this.navigation === navigation) {
-      try { requireSynchronous(afterResponse?.()); } catch { return { problem }; /* Known CDP refusal stays known; stale callers cannot update the page. */ }
-      this.loading = false;
-      this.problem = problem;
-      this.emit();
-    }
-    return { problem };
-  }
-
-  async history(delta: -1 | 1): Promise<void> {
-    const top = await this.ensure();
-    const history = await this.connection!.send("Page.getNavigationHistory", {}, top.sessionId) as { currentIndex: number; entries: Array<{ id: number }> };
-    const entry = history.entries[history.currentIndex + delta];
-    if (entry) { this.navigation++; await this.connection!.send("Page.navigateToHistoryEntry", { entryId: entry.id }, top.sessionId); }
-  }
-
-  async reload(): Promise<void> {
-    if (!this.top) { await this.ensure(); return; }
-    this.navigation++; this.problem = null;
-    await this.connection!.send("Page.reload", {}, this.top.sessionId);
-  }
-
-  async stop(): Promise<void> { if (this.top) await this.connection!.send("Page.stopLoading", {}, this.top.sessionId).catch(() => undefined); }
-
-  async closePopup(): Promise<void> {
-    if (this.stack.length < 2) return;
-    await this.connection!.send("Target.closeTarget", { targetId: this.top!.targetId }).catch(() => undefined);
-  }
-
-  /** The person's input. While the assistant drives the page, the socket first turns it into a takeover (spec D09). */
-  async input(message: Extract<BrowserClientMessage, { type: "mouse" | "key" | "text" | "compose" }>): Promise<void> {
-    const top = this.top;
-    if (!top || !this.connection) return;
-    const send = (method: string, params: CdpParams) => this.connection!.send(method, params, top.sessionId).catch((error: unknown) => inputFailure(error, method));
-    if (message.type === "mouse") {
-      const type = { down: "mousePressed", up: "mouseReleased", move: "mouseMoved", wheel: "mouseWheel" }[message.event];
-      await send("Input.dispatchMouseEvent", {
-        type, x: message.x, y: message.y, button: message.button, buttons: message.buttons, clickCount: message.click_count,
-        modifiers: message.modifiers, ...(message.event === "wheel" ? { deltaX: message.delta_x ?? 0, deltaY: message.delta_y ?? 0 } : {}),
-      });
-      return;
-    }
-    if (message.type === "key") {
-      const commands = editingCommands(message);
-      const text = message.event === "down" && message.text && !(message.modifiers & (2 | 4)) ? message.text : undefined;
-      await send("Input.dispatchKeyEvent", {
-        type: message.event === "up" ? "keyUp" : text ? "keyDown" : "rawKeyDown",
-        key: message.key, code: message.code, windowsVirtualKeyCode: message.key_code, nativeVirtualKeyCode: message.key_code,
-        modifiers: message.modifiers, ...(text ? { text, unmodifiedText: text } : {}), ...(commands.length ? { commands } : {}),
-      });
-      return;
-    }
-    if (message.type === "text") { await send("Input.insertText", { text: message.text }); return; }
-    await send("Input.imeSetComposition", { text: message.text, selectionStart: message.text.length, selectionEnd: message.text.length });
-  }
-
-  /** The page's selected text, for the person's own clipboard. */
-  async selectedText(): Promise<string> {
-    const value = await this.evaluate("String(getSelection?.() ?? '')");
-    return typeof value === "string" ? value : "";
-  }
-
-  async answerDialog(id: string, accept: boolean, promptText?: string): Promise<void> {
-    if (!this.dialog || this.dialog.id !== id || !this.top) return;
-    this.dialog = null; this.emit();
-    await this.connection!.send("Page.handleJavaScriptDialog", { accept, ...(promptText !== undefined ? { promptText } : {}) }, this.top.sessionId).catch(() => undefined);
-  }
-
-  /** The caller fence runs before consuming the chooser or handing files to CDP; rejection leaves the chooser available. */
-  async chooseFiles(id: string, files: readonly string[], assertCurrent?: () => void, onDispatch?: () => void): Promise<void> {
-    const chooser = this.fileChooser, connection = this.connection;
-    if (!chooser || chooser.id !== id || !connection) throw browserErrors.load_failed("File chooser unavailable", { key: "workbench.browser.error.file-chooser" });
-    await connection.send("DOM.setFileInputFiles", { files: [...files], backendNodeId: chooser.backendNodeId }, chooser.sessionId, undefined, () => {
-      requireSynchronous(assertCurrent?.());
-      if (this.fileChooser !== chooser || this.connection !== connection || (assertCurrent && this.top?.sessionId !== chooser.sessionId)) throw browserErrors.load_failed("File chooser changed before upload", { key: "workbench.browser.error.file-chooser" });
-      requireSynchronous(onDispatch?.());
-      this.fileChooser = null; this.emit();
-    });
-  }
-
-  cancelFileChooser(id: string): void { if (this.fileChooser?.id === id) { this.fileChooser = null; this.emit(); } }
-
-  downloadBegan(params: CdpParams): void {
-    if (!this.stack.some(layer => layer.targetId === params.frameId)) return;
-    this.downloads.set(String(params.guid), { id: String(params.guid), filename: safeFilename(String(params.suggestedFilename ?? "download")), state: "in-progress", received_bytes: 0, total_bytes: 0 });
-    this.emit();
-  }
-
-  downloadProgressed(params: CdpParams): void {
-    const held = this.downloads.get(String(params.guid));
-    if (!held) return;
-    this.downloads.set(held.id, { ...held, state: params.state as BrowserDownload["state"], received_bytes: Number(params.receivedBytes ?? 0), total_bytes: Number(params.totalBytes ?? 0) });
-    this.emit();
-  }
-
-  download(id: string): BrowserDownload | undefined { return this.downloads.get(id); }
-
-  /** What 交给助理 takes: the selection if there is one, otherwise the page's main readable text. */
-  async capture(assertCurrent?: () => void): Promise<BrowserPageCapture> {
-    const value = await this.evaluate(`(() => {
-      const selected = String(getSelection?.() ?? '').trim();
-      const root = document.querySelector('main, article, [role=main]') || document.body;
-      const text = selected || (root ? root.innerText : '');
-      return JSON.stringify({ selection: !!selected, text, title: document.title });
-    })()`, assertCurrent);
-    requireSynchronous(assertCurrent?.());
-    const parsed = typeof value === "string" ? JSON.parse(value) as { selection: boolean; text: string; title: string } : { selection: false, text: "", title: "" };
-    const text = parsed.selection ? parsed.text : parsed.text.replace(/\n{3,}/gu, "\n\n").trim();
-    return { url: this.url, origin: originOf(this.url), title: parsed.title || this.title, captured_at: new Date().toISOString(),
-      selection: parsed.selection, text };
-  }
-
-  /** Evaluate an expression in the shown page; the value must be JSON-serializable. */
-  async evaluate(expression: string, assertCurrent?: () => void): Promise<unknown> {
-    const session = assertCurrent ? await this.session(assertCurrent) : undefined;
-    const top = session ? undefined : await this.ensure();
-    const current = session ? () => { requireSynchronous(assertCurrent!()); session.assertCurrent(); } : undefined;
-    const result = (session ? await session.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, current)
-      : await this.connection!.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, top!.sessionId)) as { result?: { value?: unknown }; exceptionDetails?: unknown };
-    current?.();
-    if (result.exceptionDetails) throw browserErrors.load_failed("Page script evaluation failed", { key: "common.error.invalid" });
-    return result.result?.value;
-  }
-
-  /** The raw CDP session of the shown page, for the assistant's driver in this package. */
-  async session(assertCurrent?: () => void): Promise<{ send(method: string, params?: CdpParams, beforeSend?: () => void): Promise<Record<string, unknown>>; targetId: string; assertCurrent(): void }> {
-    const top = await this.ensureTarget(assertCurrent);
-    const connection = this.connection!;
-    const generation = this.navigation;
-    const current = () => {
-      if (this.connection !== connection || this.top !== top || this.navigation !== generation || !this.knownSource)
-        throw browserErrors.load_failed("Original page document unavailable", { key: "workbench.browser.error.page-unavailable" });
-    };
-    requireSynchronous(assertCurrent?.()); current();
-    return { targetId: top.targetId, assertCurrent: current, send: (method, params = {}, beforeSend) => connection.send(method, params, top.sessionId, undefined, beforeSend) };
-  }
-
-  setControl(control: { mode: BrowserControlMode; work_id: string | null; activity: BrowserAssistantActivity | null }): void {
-    if (control.mode === "taken-over" && this.control.mode !== "taken-over") this.takeovers += 1;
-    this.control = control; this.emit();
-  }
-
-  get controlMode(): BrowserControlMode { return this.control.mode; }
-  get documentGeneration(): number { return this.navigation; }
-  get sourceKnown(): boolean { return this.knownSource; }
-
-  /** The page's device pixel ratio as the viewer's screen set it. */
-  get pixelRatio(): number { return this.viewport.dpr; }
-
-  /**
-   * How many times the person has taken the page over. Part of what the Assistant saw: anything it looked at before
-   * the person reached in describes a page that may have changed under its hands, so it is not acted on afterwards.
-   */
-  get takeoverCount(): number { return this.takeovers; }
-
-  copyTo(listener: BrowserListener, text: string): void { listener.copied?.(text); }
-
-  emit(): void {
-    if (this.emitQueued) return;
-    this.emitQueued = true;
-    queueMicrotask(() => {
-      this.emitQueued = false;
-      const state = this.snapshot();
-      for (const listener of this.listeners.keys()) listener.state(state);
-    });
+    return { targetId, sessionId };
+  } catch (error) {
+    page.pendingSessions.delete(sessionId);
+    throw error;
   }
 }
 
-type BrowserDialogType = "alert" | "confirm" | "prompt" | "beforeunload";
+async function startPage(page: PageState): Promise<Layer> {
+  page.status = "starting"; page.problem = null; emitPageState(page);
+  const running = await page.host.browser();
+  page.connection = running.cdp;
+  page.stack = [];
+  page.pendingSessions.clear();
+  page.pendingTargets.clear();
+  for (const off of page.unsubscribe.splice(0)) off();
+  listenToCdp(page, running.cdp);
+  const { targetId } = await running.cdp.send("Target.createTarget", { url: "about:blank" }) as { targetId: string };
+  let layer: Layer;
+  try { layer = await attachTarget(page, targetId); }
+  catch (error) {
+    await running.cdp.send("Target.closeTarget", { targetId }).catch(() => undefined);
+    throw error;
+  }
+  page.stack = [layer];
+  page.pendingSessions.delete(layer.sessionId);
+  page.navigation++;
+  page.knownSource = !page.resumeUrl;
+  page.status = "ready";
+  emitPageState(page);
+  return layer;
+}
+
+async function ensureTarget(page: PageState, assertCurrent?: () => void): Promise<Layer> {
+  requireSynchronous(assertCurrent?.());
+  let top = topLayer(page);
+  if (!top || !page.connection || page.connection.closed) {
+    page.starting ??= startPage(page).finally(() => { page.starting = null; });
+    top = await page.starting;
+  }
+  requireSynchronous(assertCurrent?.());
+  return top;
+}
+
+async function navigateTo(page: PageState, url: string, assertCurrent?: () => void, onDispatch?: () => void, afterResponse?: () => void): Promise<{ problem?: LoadProblem }> {
+  requireSynchronous(assertCurrent?.());
+  const top = topLayer(page)!, connection = page.connection!;
+  let navigation = page.navigation, sent = false;
+  const problem = await connection.send("Page.navigate", { url }, top.sessionId, undefined, () => {
+    requireSynchronous(assertCurrent?.());
+    if (topLayer(page) !== top || page.connection !== connection) {
+      throw browserErrors.load_failed("Original page is no longer available.", { key: "common.error.unavailable" });
+    }
+    requireSynchronous(onDispatch?.());
+    navigation = ++page.navigation; sent = true;
+    page.problem = null; page.resumeUrl = ""; page.loading = true; page.url = url; emitPageState(page);
+  }).then(result => typeof result.errorText === "string" && result.errorText ? loadFailureProblem(result.errorText) : undefined, (error): LoadProblem => {
+    if (!sent || assertCurrent) throw error;
+    return { code: "browser.load_failed", detail: error instanceof CdpError && error.kind === "timeout" ? "timed_out" : "unreachable" };
+  });
+  if (!problem) return {};
+  if (page.connection === connection && topLayer(page) === top && page.navigation === navigation) {
+    try { requireSynchronous(afterResponse?.()); } catch { return { problem }; /* Known CDP refusal stays known; stale callers cannot update the page. */ }
+    page.loading = false;
+    page.problem = problem;
+    emitPageState(page);
+  }
+  return { problem };
+}
+
+async function ensurePage(page: PageState, assertCurrent?: () => void): Promise<Layer> {
+  const top = await ensureTarget(page, assertCurrent);
+  if (page.resumeUrl) await navigateTo(page, page.resumeUrl, assertCurrent);
+  return top;
+}
+
+async function adoptPopup(page: PageState, targetId: string, preAttached?: { sessionId: string; waitingForDebugger?: boolean }): Promise<void> {
+  const connection = page.connection, parent = topLayer(page), generation = page.navigation;
+  if (page.stack.some(layer => layer.targetId === targetId) || page.pendingTargets.has(targetId) || !connection) return;
+  page.pendingTargets.add(targetId);
+  let sessionId = preAttached?.sessionId;
+  const closeRejected = async () => {
+    if (sessionId) page.pendingSessions.delete(sessionId);
+    await connection.send("Target.closeTarget", { targetId }).catch(() => undefined);
+    if (sessionId) await connection.send("Target.detachFromTarget", { sessionId }).catch(() => undefined);
+  };
+  try {
+    const current = () => page.connection === connection && topLayer(page) === parent && page.navigation === generation;
+    if (!current()) { await closeRejected(); return; }
+    const layer = await attachTarget(page, targetId, preAttached).catch(() => null);
+    if (!layer) { await closeRejected(); return; }
+    sessionId = layer.sessionId;
+    if (!current()) { await closeRejected(); return; }
+    await stopScreencast(page);
+    if (!current()) { await closeRejected(); return; }
+    page.stack.push(layer);
+    page.pendingSessions.delete(layer.sessionId);
+    page.navigation++; page.knownSource = false;
+    page.url = ""; page.title = ""; page.dialog = null; page.fileChooser = null; emitPageState(page);
+    await refreshTop(page);
+  } finally {
+    page.pendingTargets.delete(targetId);
+    if (sessionId && !page.stack.some(entry => entry.sessionId === sessionId)) {
+      page.pendingSessions.delete(sessionId);
+    }
+  }
+}
+
+async function dispatchPageInput(page: PageState, message: Extract<BrowserClientMessage, { type: "mouse" | "key" | "text" | "compose" }>): Promise<void> {
+  const top = topLayer(page);
+  if (!top || !page.connection) return;
+  const send = (method: string, params: CdpParams) => page.connection!.send(method, params, top.sessionId).catch((error: unknown) => inputFailure(error, method));
+  if (message.type === "mouse") {
+    const type = { down: "mousePressed", up: "mouseReleased", move: "mouseMoved", wheel: "mouseWheel" }[message.event];
+    await send("Input.dispatchMouseEvent", {
+      type, x: message.x, y: message.y, button: message.button, buttons: message.buttons, clickCount: message.click_count,
+      modifiers: message.modifiers, ...(message.event === "wheel" ? { deltaX: message.delta_x ?? 0, deltaY: message.delta_y ?? 0 } : {}),
+    });
+    return;
+  }
+  if (message.type === "key") {
+    const commands = message.event === "down" ? shortcutCommands(message.code, message.modifiers, 4) : [];
+    const text = message.event === "down" && message.text && !(message.modifiers & (2 | 4)) ? message.text : undefined;
+    await send("Input.dispatchKeyEvent", {
+      type: message.event === "up" ? "keyUp" : text ? "keyDown" : "rawKeyDown",
+      key: message.key, code: message.code, windowsVirtualKeyCode: message.key_code, nativeVirtualKeyCode: message.key_code,
+      modifiers: message.modifiers, ...(text ? { text, unmodifiedText: text } : {}), ...(commands.length ? { commands } : {}),
+    });
+    return;
+  }
+  if (message.type === "text") { await send("Input.insertText", { text: message.text }); return; }
+  await send("Input.imeSetComposition", { text: message.text, selectionStart: message.text.length, selectionEnd: message.text.length });
+}
+
+async function createPageSession(page: PageState, assertCurrent?: () => void): Promise<BrowserPageSession> {
+  const top = await ensureTarget(page, assertCurrent);
+  const connection = page.connection!;
+  const generation = page.navigation;
+  const current = () => {
+    if (page.connection !== connection || topLayer(page) !== top || page.navigation !== generation || !page.knownSource)
+      throw browserErrors.load_failed("Original page document unavailable", { key: "workbench.browser.error.page-unavailable" });
+  };
+  requireSynchronous(assertCurrent?.()); current();
+  return { targetId: top.targetId, assertCurrent: current, send: (method, params = {}, beforeSend) => connection.send(method, params, top.sessionId, undefined, beforeSend) };
+}
+
+async function evaluatePage(page: PageState, expression: string, assertCurrent?: () => void): Promise<unknown> {
+  const session = assertCurrent ? await createPageSession(page, assertCurrent) : undefined;
+  const top = session ? undefined : await ensurePage(page);
+  const current = session ? () => { requireSynchronous(assertCurrent!()); session.assertCurrent(); } : undefined;
+  const result = (session ? await session.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, current)
+    : await page.connection!.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, top!.sessionId)) as { result?: { value?: unknown }; exceptionDetails?: unknown };
+  current?.();
+  if (result.exceptionDetails) throw browserErrors.load_failed("Page script evaluation failed", { key: "common.error.invalid" });
+  return result.result?.value;
+}
+
+async function capturePage(page: PageState, assertCurrent?: () => void): Promise<BrowserPageCapture> {
+  const value = await evaluatePage(page, `(() => {
+    const selected = String(getSelection?.() ?? '').trim();
+    const root = document.querySelector('main, article, [role=main]') || document.body;
+    const text = selected || (root ? root.innerText : '');
+    return JSON.stringify({ selection: !!selected, text, title: document.title });
+  })()`, assertCurrent);
+  requireSynchronous(assertCurrent?.());
+  const parsed = typeof value === "string" ? JSON.parse(value) as { selection: boolean; text: string; title: string } : { selection: false, text: "", title: "" };
+  const text = parsed.selection ? parsed.text : parsed.text.replace(/\n{3,}/gu, "\n\n").trim();
+  return { url: page.url, origin: originOf(page.url), title: parsed.title || page.title, captured_at: new Date().toISOString(),
+    selection: parsed.selection, text };
+}
+
+export function createBrowserPage(projectId: string, host: BrowserHost): BrowserPage {
+  const state: PageState = {
+    projectId, host, stack: [], starting: null, listeners: new Map(), viewport: DEFAULT_VIEWPORT,
+    url: "", title: "", loading: false, canGoBack: false, canGoForward: false, status: "stopped",
+    problem: null, dialog: null, fileChooser: null, downloads: new Map(),
+    control: { mode: "person", work_id: null, activity: null }, takeovers: 0,
+    screencasting: null, screencastTurn: Promise.resolve(), emitQueued: false, unsubscribe: [],
+    connection: null, resumeUrl: "", navigation: 0, knownSource: true,
+    pendingSessions: new Set(), pendingTargets: new Set(),
+  };
+  const resolveAddress = (input: string) => {
+    const address = browserAddress(input);
+    return "query" in address ? host.search.resolve(address.query) : address;
+  };
+  return {
+    projectId,
+    get listening() { return state.listeners.size > 0; },
+    get controlMode() { return state.control.mode; },
+    get documentGeneration() { return state.navigation; },
+    get sourceKnown() { return state.knownSource; },
+    get pixelRatio() { return state.viewport.dpr; },
+    get takeoverCount() { return state.takeovers; },
+    owns: targetId => state.stack.some(layer => layer.targetId === targetId),
+    adopting: targetId => state.pendingTargets.has(targetId),
+    snapshot: () => pageSnapshot(state),
+    attach(listener, viewport) {
+      state.listeners.set(listener, { visible: true });
+      state.viewport = clampViewport(viewport);
+      listener.state(pageSnapshot(state));
+      void ensurePage(state).then(() => refreshScreencast(state)).catch(() => emitPageState(state));
+      return () => { state.listeners.delete(listener); void refreshScreencast(state); };
+    },
+    watch(listener) {
+      if (!state.listeners.has(listener)) state.listeners.set(listener, { visible: false });
+      listener.state(pageSnapshot(state));
+      return () => { state.listeners.delete(listener); void refreshScreencast(state); };
+    },
+    setVisible(listener, visible) {
+      const held = state.listeners.get(listener);
+      if (!held || held.visible === visible) return;
+      held.visible = visible;
+      void refreshScreencast(state);
+    },
+    ensure: assertCurrent => ensurePage(state, assertCurrent),
+    hostChanged() {
+      if (state.connection?.closed) {
+        if (state.url && state.url !== "about:blank") state.resumeUrl = state.url;
+        state.stack = []; state.pendingSessions.clear(); state.pendingTargets.clear();
+        state.connection = null; state.screencasting = null; state.loading = false; state.status = "stopped";
+      }
+      emitPageState(state);
+    },
+    targetInfo(info) {
+      if (info.targetId !== topLayer(state)?.targetId) return;
+      state.title = info.title && info.title !== info.url ? info.title : "";
+      if (info.url) { if (state.url !== info.url) state.navigation++; state.url = info.url; state.knownSource = true; }
+      emitPageState(state);
+    },
+    targetGone: (targetId, crashed) => handleTargetGone(state, targetId, crashed),
+    adoptPopup: (targetId, preAttached) => adoptPopup(state, targetId, preAttached),
+    async resize(viewport) {
+      state.viewport = clampViewport(viewport);
+      const top = topLayer(state);
+      if (top && state.connection) { await applyViewport(state, top.sessionId).catch(() => undefined); await refreshScreencast(state); }
+      emitPageState(state);
+    },
+    resolveAddress,
+    async navigate(input, assertCurrent, onDispatch, afterResponse) {
+      requireSynchronous(assertCurrent?.());
+      const address = resolveAddress(input);
+      if ("query" in address) return address;
+      if ("blocked" in address) { state.problem = { code: "browser.blocked_scheme", scheme: address.blocked }; emitPageState(state); return; }
+      await ensureTarget(state, assertCurrent);
+      return navigateTo(state, address.url, assertCurrent, onDispatch, afterResponse);
+    },
+    async history(delta) {
+      const top = await ensurePage(state);
+      const history = await state.connection!.send("Page.getNavigationHistory", {}, top.sessionId) as { currentIndex: number; entries: Array<{ id: number }> };
+      const entry = history.entries[history.currentIndex + delta];
+      if (entry) { state.navigation++; await state.connection!.send("Page.navigateToHistoryEntry", { entryId: entry.id }, top.sessionId); }
+    },
+    async reload() {
+      const top = topLayer(state);
+      if (!top) { await ensurePage(state); return; }
+      state.navigation++; state.problem = null;
+      await state.connection!.send("Page.reload", {}, top.sessionId);
+    },
+    async stop() { const top = topLayer(state); if (top) await state.connection!.send("Page.stopLoading", {}, top.sessionId).catch(() => undefined); },
+    async closePopup() { if (state.stack.length >= 2) await state.connection!.send("Target.closeTarget", { targetId: topLayer(state)!.targetId }).catch(() => undefined); },
+    input: message => dispatchPageInput(state, message),
+    async selectedText() { const value = await evaluatePage(state, "String(getSelection?.() ?? '')"); return typeof value === "string" ? value : ""; },
+    async answerDialog(id, accept, promptText) {
+      const top = topLayer(state);
+      if (!state.dialog || state.dialog.id !== id || !top) return;
+      state.dialog = null; emitPageState(state);
+      await state.connection!.send("Page.handleJavaScriptDialog", { accept, ...(promptText !== undefined ? { promptText } : {}) }, top.sessionId).catch(() => undefined);
+    },
+    async chooseFiles(id, files, assertCurrent, onDispatch) {
+      const chooser = state.fileChooser, connection = state.connection;
+      if (!chooser || chooser.id !== id || !connection) throw browserErrors.load_failed("File chooser unavailable", { key: "workbench.browser.error.file-chooser" });
+      await connection.send("DOM.setFileInputFiles", { files: [...files], backendNodeId: chooser.backendNodeId }, chooser.sessionId, undefined, () => {
+        requireSynchronous(assertCurrent?.());
+        if (state.fileChooser !== chooser || state.connection !== connection || (assertCurrent && topLayer(state)?.sessionId !== chooser.sessionId)) throw browserErrors.load_failed("File chooser changed before upload", { key: "workbench.browser.error.file-chooser" });
+        requireSynchronous(onDispatch?.());
+        state.fileChooser = null; emitPageState(state);
+      });
+    },
+    cancelFileChooser(id) { if (state.fileChooser?.id === id) { state.fileChooser = null; emitPageState(state); } },
+    downloadBegan(params) {
+      if (!state.stack.some(layer => layer.targetId === params.frameId)) return;
+      state.downloads.set(String(params.guid), { id: String(params.guid), filename: safeFilename(String(params.suggestedFilename ?? "download")), state: "in-progress", received_bytes: 0, total_bytes: 0 });
+      emitPageState(state);
+    },
+    downloadProgressed(params) {
+      const held = state.downloads.get(String(params.guid));
+      if (!held) return;
+      state.downloads.set(held.id, { ...held, state: params.state as BrowserDownload["state"], received_bytes: Number(params.receivedBytes ?? 0), total_bytes: Number(params.totalBytes ?? 0) });
+      emitPageState(state);
+    },
+    download: id => state.downloads.get(id),
+    capture: assertCurrent => capturePage(state, assertCurrent),
+    evaluate: (expression, assertCurrent) => evaluatePage(state, expression, assertCurrent),
+    session: assertCurrent => createPageSession(state, assertCurrent),
+    setControl(control) {
+      if (control.mode === "taken-over" && state.control.mode !== "taken-over") state.takeovers += 1;
+      state.control = control; emitPageState(state);
+    },
+    emit: () => emitPageState(state),
+  };
+}
 
 function clampViewport(viewport: BrowserViewport): BrowserViewport {
   const width = Math.round(Math.min(Math.max(Number(viewport.width) || DEFAULT_VIEWPORT.width, 240), 3840));
   const height = Math.round(Math.min(Math.max(Number(viewport.height) || DEFAULT_VIEWPORT.height, 200), 2400));
   const dpr = Math.min(Math.max(Number(viewport.dpr) || 1, 1), 2);
   return { width, height, dpr };
-}
-
-/** macOS editing shortcuts a headless page does not map on its own. */
-function editingCommands(message: Extract<BrowserClientMessage, { type: "key" }>): string[] {
-  return message.event === "down" ? shortcutCommands(message.code, message.modifiers, 4) : [];
 }
 
 /**

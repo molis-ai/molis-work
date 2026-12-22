@@ -1,30 +1,32 @@
 import { PAGES_ARTIFACT_TYPE_ID } from "./contract.js";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { pagesCollection } from "./replication.js";
-import { createPagesSyncContent } from "./sync-content.js";
-import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, isSharedRefusalTextKey, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createPagesSyncContent, pagesCollection } from "./replication.js";
+import { createPartitionStores, createPluginRouteBinder, modelAvailabilityOf } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginMaterialsClient, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pagesManifest } from "./manifest.js";
-import { createPagesActionHandlers, pagesActions, PAGES_SUBJECT_KIND, type PagesActionPorts } from "./actions.js";
+import { pagesManifest, pagesSkills } from "./manifest.js";
+import { PAGES_SUBJECT_KIND, createPagesActionHandlers, pagesActions } from "./actions.js";
+import type { PagesActionPorts } from "./actions.js";
 import { pagesCommentActions } from "./comment-actions.js";
 import { createPagesContentHandlers } from "./content-actions.js";
-import { pagesErrors } from "./error.js";
+import { pagesErrors } from "./document.js";
 import type { PagesImportFile } from "./action-schema.js";
-import { preparePagesImport, type PreparedPagesImport } from "./import-files.js";
-import { PagesStore, type PagesSql, type PagesStores } from "./store.js";
+import { preparePagesImport } from "./import-content.js";
+import type { PreparedPagesImport } from "./import-content.js";
+import { PagesStore } from "./store.js";
+import type { PagesStores } from "./store.js";
 import { pagesUiContribution } from "./ui.js";
-import { promotePagesDocument, readPagesFixedVersion } from "./promote.js";
-import { pagesSkills } from "./skills.js";
+import { promotePagesDocument, readPagesFixedVersion } from "./operations.js";
 import { promptBodies } from "./native-markdown.js";
-import { PagesChanges } from "./refresh.js";
+import { createPagesChanges } from "./store-support.js";
 
 /**
  * Pages as a Plugin Runtime plugin, one instance per partition. Its library is that partition's
  * own (`databases.partition`); the 成果 it pins, the model and the uploaded-file reader come from the Runtime's services.
  */
 export function createPagesPlugin(): PluginDefinition {
-  const saves = new WeakMap<PluginStartContext, PagesStores["pendingSaves"]>();
+  const saves = new WeakMap<PluginStartContext, NonNullable<PagesStores["pendingSaves"]>>();
   return { manifest: pagesManifest,
     syncProjection: (_id, scope) => ({ records: pagesCollection(scope.projectId), content: createPagesSyncContent(scope) }),
     prompt_bodies: promptBodies, methods: pagesSkills, async start(context) {
@@ -48,19 +50,21 @@ export function createPagesPlugin(): PluginDefinition {
     } finally {
       recovering = false;
     }
-    const readOnly: PagesSql = { get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
-      run: () => { throw new ActionError("actions.execution_failed", "Cannot write through the read-only Pages store", { text_key: "common.error.internal" }); } };
     const fixedOrdinals = (ids: readonly string[]) => new Map([...fixed.latest(PAGES_SUBJECT_KIND, ids)].map(([id, version]) => [id, version.ordinal] as const));
+    const pendingChanges = new WeakMap<PagesStore, ReturnType<typeof createPagesChanges>>();
+    const pendingSaves: NonNullable<PagesStores["pendingSaves"]> = new Map();
     const stores: PagesStores = {
-      pendingSaves: new Map(),
-      read: run => run(new PagesStore(readOnly, partition, attempts).withFixedVersions(fixedOrdinals)),
-      async write(caller, run) {
-        const changes = new PagesChanges();
-        const result = await database.transaction(() => caller.beforeEffect(), transaction =>
-          run(new PagesStore(transaction, partition, attempts, undefined, undefined, changes.record).withFixedVersions(fixedOrdinals)));
-        changes.publish(context.services?.ui, caller);
-        return result;
-      },
+      pendingSaves,
+      ...createPartitionStores<PagesStore, Parameters<PagesStores["write"]>[0]>(database, (db, readonly) => {
+        if (readonly) return new PagesStore(db, partition, attempts).withFixedVersions(fixedOrdinals);
+        const changes = createPagesChanges();
+        const store = new PagesStore(db, partition, attempts, undefined, undefined, changes.record).withFixedVersions(fixedOrdinals);
+        pendingChanges.set(store, changes);
+        return store;
+      }, {
+        label: "Pages",
+        afterWrite: (caller, store) => pendingChanges.get(store)?.publish(context.services?.ui, caller),
+      }),
     };
     const model = context.services?.model;
     const ports: PagesActionPorts = { ...stores,
@@ -70,18 +74,16 @@ export function createPagesPlugin(): PluginDefinition {
       kept: versionUuid => fixed.readJson(versionUuid, PAGES_ARTIFACT_TYPE_ID),
       async promote(id, goalId, caller) {
         const result = await promotePagesDocument(stores, fixed, id, caller, goalId);
-        const changes = new PagesChanges();
+        const changes = createPagesChanges();
         changes.record("document", result.document.id);
         changes.publish(context.services?.ui, caller);
         return result;
       },
-      modelAvailability: (): ActionAvailability => model?.availability() ?? {
-        available: false, code: "actions.model_required", reason: "Pages has no text model", text_key: "common.error.model-required",
-      },
+      modelAvailability: (): ActionAvailability => modelAvailabilityOf(model, "Pages has no text model"),
       ...(model ? { complete: async (prompt, { beforeDispatch, ...options }) => { await beforeDispatch?.(); return model.complete(prompt, options); } } : {}),
       prepareImport: (files, caller) => prepareImport(context.services?.materials, files, caller),
     };
-    saves.set(context, stores.pendingSaves);
+    saves.set(context, pendingSaves);
     return { views: [pagesUiContribution],
       actions: [...createPagesActionHandlers(ports), ...createPagesContentHandlers(actions)],
       routes: pagesRoutes(context) };
@@ -123,22 +125,15 @@ async function prepareImport(materials: PluginMaterialsClient | undefined, files
 
 /** The routes only map the request to an action; a `project_id` the page sends must be this project's. */
 function pagesRoutes(context: PluginStartContext) {
-  const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
-    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id)), routeId);
+  const { route, id, identified, page } = createPluginRouteBinder(context, { projectScoped: true });
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
-  const pageRequest = ({ query }: PluginRouteRequest) => ({
-    ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
-    ...(query.page_size !== undefined ? { page_size: Number(query.page_size) } : {}),
-  });
-  const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
-  const id = (request: PluginRouteRequest) => ({ id: request.params.id });
   return [
-    route(pagesCommentActions.list, "pages.comments.list", request => ({ page_id: request.params.id, ...pageRequest(request) })),
+    route(pagesCommentActions.list, "pages.comments.list", request => ({ page_id: request.params.id, ...page(request) })),
     route(pagesCommentActions.append, "pages.comments.append", (request, value) => ({ ...value, page_id: request.params.id })),
-    route(pagesActions.list, "pages.list", pageRequest),
-    route(pagesActions.folders, "pages.folders.list", pageRequest),
+    route(pagesActions.list, "pages.list", page),
+    route(pagesActions.folders, "pages.folders.list", page),
     route(pagesActions.folderSubject, "pages.folders.get", request => ({ subject_id: request.params.id })),
-    route(pagesActions.templates, "pages.templates", pageRequest),
+    route(pagesActions.templates, "pages.templates", page),
     route(pagesActions.create, "pages.create", fields),
     route(pagesActions.previewImport, "pages.import.preview", fields),
     route(pagesActions.import, "pages.import", fields),
@@ -148,7 +143,7 @@ function pagesRoutes(context: PluginStartContext) {
     route(pagesActions.ai, "pages.ai", identified),
     route(pagesActions.promote, "pages.promote", identified),
     route(pagesActions.extract, "pages.extract", identified),
-    route(pagesActions.versions, "pages.versions.list", request => ({ ...id(request), ...pageRequest(request) })),
+    route(pagesActions.versions, "pages.versions.list", request => ({ ...id(request), ...page(request) })),
     route(pagesActions.artifactDiff, "pages.versions.diff", request => ({
       id: request.params.id, before_version: versionFromQuery(request.query.before), after_version: versionFromQuery(request.query.after),
     })),

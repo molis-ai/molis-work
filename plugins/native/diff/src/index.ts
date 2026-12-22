@@ -1,11 +1,18 @@
+/**
+ * The change-set shape is a Contract, owned by the comparison rather than by
+ * any producer. Git and Coding conform to what a comparison needs, which is
+ * what keeps one surface able to render all of them instead of growing a
+ * branch per upstream.
+ */
 export {
   DIFF_CHANGESET_SCHEMA_VERSION,
   DIFF_CHANGESET_TYPE,
   parseChangeSet,
   type ChangeSet,
   type ChangeSetSource,
-} from "./changeset.js";
+} from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 export {
+  DIFF_LABELS,
   compareChangeSet,
   compareRunChangeSet,
   compareSnapshots,
@@ -23,6 +30,7 @@ export {
 } from "./comparison.js";
 export {
   DIFF_AFTER_INPUT_PORT,
+  DIFF_ACTIONS,
   DIFF_BEFORE_INPUT_PORT,
   DIFF_CHANGESET_GROUP,
   DIFF_CHANGESET_INPUT_PORT,
@@ -30,14 +38,10 @@ export {
   DIFF_GIT_INPUT_PORT,
   DIFF_PLUGIN_ID,
   DIFF_SNAPSHOTS_GROUP,
-  diffManifest,
-} from "./manifest.js";
-export { DIFF_LABELS } from "./labels.js";
-export {
   DIFF_UI_CONTRIBUTION_ID,
+  diffActions,
+  diffManifest,
   diffUiContribution,
   diffUiDescriptor,
-} from "./ui.js";
+} from "./manifest.js";
 export { createDiffPlugin, type DiffPluginPorts } from "./plugin.js";
-
-export { diffActions, DIFF_ACTIONS } from "./actions.js";

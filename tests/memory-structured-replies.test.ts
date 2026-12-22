@@ -5,7 +5,7 @@ import type { AgentMemoryExtractionRequest } from "@molis-ai/molis-work-contract
 import { createHostObservation, hostTextGeneration, memoryExtractor, MolisWorkLocalHost, type HostTextGeneration } from "@molis-ai/molis-work-app-local-host";
 import { readRecords, snapshotText } from "@molis-ai/molis-work-service-observation";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { modelMemorySelection } from "../apps/local-host/dist/memory/memory-selection.js";
+import { modelMemorySelection } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { runUpkeep } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { memoryServiceHome, originalMemorySources } from "./fixtures/memory-service-home.js";

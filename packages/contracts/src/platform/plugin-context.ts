@@ -1,7 +1,7 @@
-import { inputSchemaFor, type DeepReadonly, type InferActionInput } from "./action-input.js";
+import { inputSchemaFor, type DeepReadonly, type InferActionInput } from "./action-types-meta.js";
 import type { ActionDefinition } from "./actions.js";
-import { objectSchema as object } from "./object-schema.js";
-import type { TextRef } from "./ui-text.js";
+import { objectSchema as object } from "./shared-helpers.js";
+import type { TextRef } from "./ui-surface-types.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type PageRequest } from "./refresh.js";
 
 /*

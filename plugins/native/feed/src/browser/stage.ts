@@ -1,12 +1,54 @@
-import { isCraftStill, reflow, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { GOALS_PLUGIN_ID } from "../identity.js";
+import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
+import { composing, isCraftStill, readStoredJson, reflow, waitForMotion, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { FEED_PAGE_SIZE, GOALS_PLUGIN_ID } from "../constants.js";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { FEED_PAGE_SIZE } from "../contract/feed-page.js";
-import type { FeedPage } from "./factory.js";
-import { feedDetail } from "./refresh.js";
-import { feedFocusReplacement } from "./focus.js";
+import type { FeedStageData, FeedReaderData } from "../query-actions.js";
+import type { FeedHost, FeedPage } from "./factory.js";
+import { buildFeedStageUiModel, buildFeedReaderUiModel } from "./stage-ui.js";
+import { renderFeedWorkbench, renderPersistedFeedItemDetail, renderSourceWorkbench } from "./workbench.js";
 
 const uiText = globalThis.t;
+
+const CONTROL_KEYS = ["data-feed-view", "data-feed-filter-trigger", "data-feed-filter-reset", "data-feed-current-sync", "data-feed-entry-id", "data-feed-page", "data-feed-material-page",
+  "data-feed-action", "data-open-source-record", "data-retry-feed-detail"] as const;
+
+/** Find the same reading control after a refresh or a language change. */
+export function feedFocusReplacement(focused: Element, next: ParentNode): HTMLElement | null {
+  if (focused.hasAttribute("data-feed-filter-option")) {
+    const group = CSS.escape(focused.getAttribute("data-feed-filter-option")!);
+    const value = CSS.escape(focused.getAttribute("data-feed-filter-value")!);
+    return next.querySelector<HTMLElement>(`[data-feed-filter-option="${group}"][data-feed-filter-value="${value}"]`);
+  }
+  const key = CONTROL_KEYS.find(name => focused.hasAttribute(name));
+  if (key === "data-feed-page" || key === "data-feed-material-page") return next.querySelector<HTMLElement>(`[${key}]:not([hidden])`);
+  if (key) return next.querySelector<HTMLElement>(`[${key}="${CSS.escape(focused.getAttribute(key)!)}"]`);
+  if (focused.localName !== "summary") return null;
+  const details = focused.parentElement;
+  if (details?.matches(".feed-materials")) return next.querySelector<HTMLElement>(".feed-materials > summary");
+  const material = details?.dataset.feedMaterialContent;
+  return material === undefined ? null : next.querySelector<HTMLElement>(`[data-feed-material-content="${CSS.escape(material)}"] > summary`);
+}
+
+/** Initial mount, source history and subsequent updates use the same detached page. */
+export function feedSurface(host: FeedHost, reply: UiPageData<unknown>): HTMLElement {
+  const model = buildFeedStageUiModel(reply as UiPageData<FeedStageData>, host.route(""));
+  const template = document.createElement("template");
+  const draw = host.mount?.surface === "source-workbench" ? renderSourceWorkbench : renderFeedWorkbench;
+  template.innerHTML = draw(model);
+  const element = template.content.firstElementChild;
+  if (!(element instanceof HTMLElement)) throw new Error(globalThis.t.text("feed.factory.could-not-refresh-feed"));
+  return element;
+}
+
+export async function refreshSurface(host: FeedHost, input: Record<string, string>, signal: AbortSignal): Promise<HTMLElement> {
+  const page = await host.view.readData({ input, signal });
+  signal.throwIfAborted();
+  return feedSurface(host, page);
+}
+
+function feedDetail(host: FeedHost, reply: UiPageData<unknown>): string {
+  return renderPersistedFeedItemDetail(buildFeedReaderUiModel(reply as UiPageData<FeedReaderData>, host.route("")));
+}
 
 const ENTRY = "[data-feed-entry-id]";
 /** How long typing in search pauses before the list is read again (the same pause as Todo's search). */
@@ -77,8 +119,7 @@ export function feedStage(page: FeedPage) {
     }
   };
   const restoreFilters = () => {
-    try { setFilters(JSON.parse(sessionStorage.getItem(preferences) || "null")); }
-    catch { setFilters(); }
+    setFilters(readStoredJson<{ quick?: string; fields?: Record<string, string> } | undefined>(preferences, undefined, "session") ?? undefined);
   };
   restoreFilters();
   const value = (name: string, fallback: string) => q<HTMLInputElement | HTMLSelectElement>("[data-feed-" + name + "]")?.value || fallback;
@@ -191,7 +232,7 @@ export function feedStage(page: FeedPage) {
     if (badge) { badge.textContent = String(activeCount); badge.hidden = activeCount === 0; } if (reset) reset.disabled = activeCount === 0;
     const clear = q("[data-feed-clear-filters]"); if (clear) clear.hidden = !query && activeCount === 0 && quick === "all";
     q("[data-feed-filter-trigger]")?.classList.toggle("is-active", activeCount > 0);
-    if (q("[data-feed-list]") && host.scope.alive && host.scope.visible) try { sessionStorage.setItem(preferences, JSON.stringify({ quick, fields: { search: value("search", ""), "source-filter": source, "type-filter": provider, "time-filter": time, "status-filter": status, sort } })); } catch { /* Keep the current controls even when storage is unavailable. */ }
+    if (q("[data-feed-list]") && host.scope.alive && host.scope.visible) writeStoredJson(preferences, { quick, fields: { search: value("search", ""), "source-filter": source, "type-filter": provider, "time-filter": time, "status-filter": status, sort } }, "session");
   };
   const queryInput = (): Record<string, string> => {
     if (focusedItem) return { filter: JSON.stringify({ item_id: focusedItem, status: "all" }) };
@@ -208,12 +249,12 @@ export function feedStage(page: FeedPage) {
   const reload = () => { focusedItem = ""; depth = FEED_PAGE_SIZE; page.change(); filter(); void page.refresh().catch(page.error); };
   // Search reads the list once typing pauses, not on every key (UXP-21); a composition (Chinese input) counts once it ends. What
   // was typed is kept for this place at once, so leaving within the pause loses nothing.
-  let composing = false, searchTimer = 0;
+  let inComposition = false, searchTimer = 0;
   const searchSoon = () => { filter(); clearTimeout(searchTimer); searchTimer = window.setTimeout(() => { searchTimer = 0; if (host.scope.alive) reload(); }, SEARCH_PAUSE_MS); };
   host.scope.own(() => { clearTimeout(searchTimer); searchTimer = 0; });
-  page.listen("compositionstart", event => { if (event.target instanceof Element && event.target.matches("[data-feed-search]")) composing = true; });
-  page.listen("compositionend", event => { if (event.target instanceof Element && event.target.matches("[data-feed-search]")) { composing = false; searchSoon(); } });
-  page.listen("input", event => { if (!composing && !(event instanceof InputEvent && event.isComposing) && event.target instanceof Element && event.target.matches("[data-feed-search]")) searchSoon(); });
+  page.listen("compositionstart", event => { if (event.target instanceof Element && event.target.matches("[data-feed-search]")) inComposition = true; });
+  page.listen("compositionend", event => { if (event.target instanceof Element && event.target.matches("[data-feed-search]")) { inComposition = false; searchSoon(); } });
+  page.listen("input", event => { if (!inComposition && !(event instanceof InputEvent && composing(event)) && event.target instanceof Element && event.target.matches("[data-feed-search]")) searchSoon(); });
   page.listen("change", event => { if (event.target instanceof Element && event.target.matches(FILTER_FIELDS)) reload(); });
   page.listen("scroll", event => { if (event.target instanceof HTMLElement && event.target.matches(".feed-stage-item-detail")) event.target.toggleAttribute("data-scrolled", event.target.scrollTop > 4); });
   const rowOf = (itemId: string) => all(ENTRY).find(node => (node.dataset.feedItemId || node.dataset.feedEntryId) === itemId);
@@ -328,7 +369,7 @@ export function feedStage(page: FeedPage) {
   };
   page.listen("keydown", event => {
     const target = event.target instanceof Element ? event.target : null;
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && !composing(event)) {
       const panel = q("[data-feed-filter-panel]");
       if (panel && !panel.hidden) { setFilterOpen(false); q("[data-feed-filter-trigger]")?.focus(); event.preventDefault(); return; }
       const sourcesDialog = q("[data-feed-sources-dialog]");

@@ -1,26 +1,56 @@
-import {transferSyncParts} from './sync-parts.js';
-import { constants as bufferConstants } from 'node:buffer';
-import { createHash } from 'node:crypto';
-import { deflateRaw, deflateRawSync, inflateRaw } from 'node:zlib';
-import type { SyncBlobReference, SyncBlobSource, SyncContentCodec } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { promisify } from 'node:util';
-import { syncError } from './sync-errors.js';
+import { constants as bufferConstants } from "node:buffer";
+import { createHash } from "node:crypto";
+import { deflateRaw, deflateRawSync, inflateRaw } from "node:zlib";
+import type { SyncBlobReference, SyncBlobSource, SyncContentCodec } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import { promisify } from "node:util";
+import { syncError } from "./sync-errors.js";
+
+/** Run up to four parts at once, refilling each slot as soon as it becomes free. */
+export async function transferSyncParts(
+  count: number,
+  transfer: (part: number, signal: AbortSignal) => Promise<void>,
+  parent?: AbortSignal,
+): Promise<void> {
+  const controller = new AbortController();
+  const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal;
+  let next = 0;
+
+  async function worker() {
+    while (!signal.aborted && next < count) {
+      try {
+        await transfer(next++, signal);
+      } catch (error) {
+        controller.abort(error);
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(4, count) }, worker));
+  signal.throwIfAborted();
+}
 
 const deflate = promisify(deflateRaw);
+
 const inflate = promisify(inflateRaw);
+
 const PART = 1024 * 1024, INLINE = 64 * 1024, COMPRESS_MIN = 4 * 1024;
+
 /** [L5] Physical V8 single-Buffer ceiling (`buffer.constants.MAX_LENGTH`); account quota is enforced dynamically by the sync server. */
 const V8_MAX_BUFFER_BYTES = bufferConstants.MAX_LENGTH;
+
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw syncError('invalid', 'sync.content_format_invalid');
   return value as Record<string, unknown>;
 }
+
 function reference(value: unknown): SyncBlobReference {
   const ref = object(value);
   if (Object.keys(ref).length !== 2 || typeof ref.digest !== 'string' || !/^[a-f0-9]{64}$/.test(ref.digest) || !Number.isSafeInteger(ref.size) || Number(ref.size) < 1) throw syncError('invalid', 'sync.content_reference_invalid');
   return { digest: ref.digest, size: Number(ref.size) };
 }
+
 async function inflateBounded(compressed: Uint8Array, expectedSize: number, expectedDigest: string): Promise<Buffer> {
   let raw: Buffer;
   try {
@@ -31,6 +61,7 @@ async function inflateBounded(compressed: Uint8Array, expectedSize: number, expe
   if (raw.length !== expectedSize || hash(raw) !== expectedDigest) throw syncError('invalid', 'sync.content_checksum_failed');
   return raw;
 }
+
 export interface SyncJsonContentOptions {
   spaceId: string;
   authorize(): void;
@@ -170,4 +201,14 @@ export function createSyncJsonContent(options: SyncJsonContentOptions): SyncCont
       options.authorize(); return restored;
     },
   };
+}
+
+/** The owner declares its stable tuple and navigation target; a location never grants authority. */
+export function syncTupleLocation(surface:string,project:boolean,index:number|undefined=undefined,itemTab=false):(key:string)=>string|null {
+ return key=>{
+  const parts:unknown=JSON.parse(key);if(!Array.isArray(parts)||parts.some(part=>typeof part!=='string'||part.length>500)||project&&parts.length!==3)return null;
+  const base=project?'/projects/'+encodeURIComponent(String(parts[0]))+'/':'/',query=new URLSearchParams({openPlugin:surface});
+  if(index!==undefined&&typeof parts[index]==='string')query.set(itemTab?'openItem':'openRecord',parts[index]);
+  return base+'?'+query;
+ };
 }

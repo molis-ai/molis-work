@@ -1,9 +1,8 @@
-import { RISK_PLUGIN_ID } from "./identity.js";
-import { readFields, splitFields } from "@molis-ai/molis-work-plugin-sdk";
+import { isIsoTimestamp, mergeOwnFields, mergeRowExtras, readFields, setOwnProperty, splitFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncCollectionDefinition, SyncPortableRow } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
-import { riskErrors } from "./error.js";
-import { RISK_EDIT_FIELDS, RISK_EVENT_KINDS, RISK_LEVELS, RISK_STATUSES } from "./model.js";
+import { RISK_EDIT_FIELDS, RISK_EVENT_KINDS, RISK_LEVELS, RISK_PLUGIN_ID, RISK_STATUSES } from "./model.js";
+import { riskErrors } from "./store.js";
 
 const collection = "risks";
 const itemColumns = ["risk_id", "title", "statement", "impact", "likelihood", "treatment", "owner_name", "status",
@@ -32,16 +31,6 @@ function requiredSplit<F extends string>(value: unknown, keys: readonly F[]): { 
   for (const key of keys) requireValue(Object.hasOwn(split.fields, key));
   return split as { fields: Record<F, unknown>; rest: Record<string, unknown> };
 }
-function put(target: Record<string, unknown>, key: string, value: unknown): void {
-  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
-}
-function mergeOwn(extras: Record<string, unknown> | undefined, known: Record<string, unknown>): Record<string, unknown> {
-  if (!extras) return known;
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(extras)) put(out, key, value);
-  for (const [key, value] of Object.entries(known)) put(out, key, value);
-  return out;
-}
 const nonEmpty = (value: Record<string, unknown>): Record<string, unknown> | undefined => Object.keys(value).length ? value : undefined;
 const linkIdentity = (row: Record<string, unknown>): string => JSON.stringify([row.subject_kind, row.subject_id]);
 type RiskExtras = {
@@ -52,19 +41,14 @@ type RiskExtras = {
 };
 function withExtras(value: { spaceId: string; item: Record<string, unknown>; links: Record<string, unknown>[]; events: Record<string, unknown>[] }, extras: RiskExtras | undefined) {
   if (!extras) return value;
-  const links = value.links.map(row => {
-    const id = linkIdentity(row);
-    return mergeOwn(extras.links && Object.hasOwn(extras.links, id) ? extras.links[id] : undefined, row);
-  });
-  const events = value.events.map(row => {
-    const id = String(row.event_id);
-    return mergeOwn(extras.events && Object.hasOwn(extras.events, id) ? extras.events[id] : undefined, row);
-  });
-  return mergeOwn(extras.envelope, { spaceId: value.spaceId, item: mergeOwn(extras.item, value.item), links, events });
+  const links = mergeRowExtras(value.links, linkIdentity, extras.links);
+  const events = mergeRowExtras(value.events, row => String(row.event_id), extras.events);
+  return mergeOwnFields(extras.envelope, { spaceId: value.spaceId, item: mergeOwnFields(extras.item, value.item), links, events });
 }
+const hasIn = <T extends string>(list: readonly T[], value: unknown): boolean => list.some(item => item === value);
 const text = (value: unknown) => typeof value === "string";
 const identity = (value: unknown) => typeof value === "string" && /\S/u.test(value) && !/^(?:[\\/]|[a-z]:[\\/]|file:)/iu.test(value);
-const stamp = (value: unknown) => typeof value === "string" && value.length <= 40 && Number.isFinite(Date.parse(value));
+const stamp = (value: unknown) => typeof value === "string" && value.length <= 40 && isIsoTimestamp(value);
 
 function json(value: unknown): unknown {
   requireValue(typeof value === "string");
@@ -82,13 +66,13 @@ function eventDetail(kind: unknown, value: unknown, riskId: string): void {
   }
   if (kind === "updated") {
     const { fields } = readFields(value, ["fields"], refuse);
-    requireValue(Array.isArray(fields) && fields.length > 0 && fields.length <= RISK_EDIT_FIELDS.length && fields.every(field => RISK_EDIT_FIELDS.some(key => key === field)));
+    requireValue(Array.isArray(fields) && fields.length > 0 && fields.length <= RISK_EDIT_FIELDS.length && fields.every(field => hasIn(RISK_EDIT_FIELDS, field)));
     return;
   }
   if (kind === "status") {
     const { fields: detail } = splitFields(value, ["status", "previous_status", "text"], refuse);
     requireValue(Object.hasOwn(detail, "status") && Object.hasOwn(detail, "previous_status"));
-    requireValue(RISK_STATUSES.some(status => status === detail.status) && RISK_STATUSES.some(status => status === detail.previous_status)
+    requireValue(hasIn(RISK_STATUSES, detail.status) && hasIn(RISK_STATUSES, detail.previous_status)
       && (detail.text === undefined || text(detail.text)));
     return;
   }
@@ -112,8 +96,8 @@ function portable(value: unknown, riskId: string, spaceId: string, projectId: st
   requireValue(typeof item.title === "string" && item.title.trim() && text(item.title)
     && text(item.statement) && text(item.treatment)
     && (item.owner_name === null || text(item.owner_name)));
-  requireValue(RISK_LEVELS.some(level => level === item.impact) && RISK_LEVELS.some(level => level === item.likelihood)
-    && RISK_STATUSES.some(status => status === item.status) && identity(item.created_by) && stamp(item.created_at) && stamp(item.updated_at)
+  requireValue(hasIn(RISK_LEVELS, item.impact) && hasIn(RISK_LEVELS, item.likelihood)
+    && hasIn(RISK_STATUSES, item.status) && identity(item.created_by) && stamp(item.created_at) && stamp(item.updated_at)
     && (item.status === "closed" ? stamp(item.closed_at) : item.closed_at === null));
   requireValue(Array.isArray(wire.links) && Array.isArray(wire.events));
   const linkExtras: Record<string, Record<string, unknown>> = {};
@@ -122,16 +106,16 @@ function portable(value: unknown, riskId: string, spaceId: string, projectId: st
     const row = split.fields;
     checkSubject(row.subject_kind, row.subject_id, riskId);
     requireValue(identity(row.added_by) && stamp(row.added_at));
-    if (Object.keys(split.rest).length) put(linkExtras, linkIdentity(row), split.rest);
+    if (Object.keys(split.rest).length) setOwnProperty(linkExtras, linkIdentity(row), split.rest);
     return row as SyncPortableRow;
   });
   const eventExtras: Record<string, Record<string, unknown>> = {};
   const events = wire.events.map(entry => {
     const split = requiredSplit(entry, eventColumns);
     const row = split.fields;
-    requireValue(identity(row.event_id) && identity(row.actor_id) && stamp(row.at) && RISK_EVENT_KINDS.some(kind => kind === row.kind));
+    requireValue(identity(row.event_id) && identity(row.actor_id) && stamp(row.at) && hasIn(RISK_EVENT_KINDS, row.kind));
     eventDetail(row.kind, json(row.detail_json), riskId);
-    if (Object.keys(split.rest).length) put(eventExtras, String(row.event_id), split.rest);
+    if (Object.keys(split.rest).length) setOwnProperty(eventExtras, String(row.event_id), split.rest);
     return row as SyncPortableRow;
   });
   const extras: RiskExtras = {};
@@ -154,7 +138,7 @@ export function riskCollection(projectId: string): PluginSyncCollectionDefinitio
       return db.prepare(`SELECT ${itemColumns.join(", ")}, revision FROM risk_items WHERE risk_id = ?`).get(id);
     };
     const addRows = (table: string, columns: readonly string[], id: string, rows: readonly SyncPortableRow[]) => {
-      const insert = db.prepare(`INSERT INTO ${table} (risk_id, ${columns.join(", ")}) VALUES (${["?", ...columns.map(() => "?")].join(", ")})`);
+      const insert = db.prepare(`INSERT INTO ${table} (risk_id, ${columns.join(", ")}) VALUES (${sqlPlaceholders(columns.length + 1)})`);
       for (const row of rows) insert.run(id, ...columns.map(column => row[column] ?? null));
     };
     return {
@@ -194,7 +178,7 @@ export function riskCollection(projectId: string): PluginSyncCollectionDefinitio
         const { item, links, events } = portable(value, id, context.spaceId, projectId);
         const high = db.prepare("SELECT revision FROM risk_editor_versions WHERE risk_id = ?").get(id)?.revision;
         const revision = Math.max(Number(high ?? 0), Number(current?.revision ?? 0)) + 1;
-        db.prepare(`INSERT INTO risk_items (${itemColumns.join(", ")}, revision) VALUES (${[...itemColumns.map(() => "?"), "?"].join(", ")})
+        db.prepare(`INSERT INTO risk_items (${itemColumns.join(", ")}, revision) VALUES (${sqlPlaceholders(itemColumns.length + 1)})
           ON CONFLICT(risk_id) DO UPDATE SET ${itemColumns.slice(1).map(column => `${column} = excluded.${column}`).join(", ")}, revision = excluded.revision`)
           .run(...itemColumns.map(column => item[column] ?? null), revision);
         db.prepare("DELETE FROM risk_links WHERE risk_id = ?").run(id);

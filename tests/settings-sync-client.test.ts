@@ -6,7 +6,7 @@ import { setImmediate as settle } from 'node:timers/promises';
 import { renderMolisWorkKnowledgeClientScript, settingsClientAsset, SYNC_SETTINGS_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
 import { numberArg } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
-import { SYNC_INDICATOR_SCRIPT } from '../apps/workbench/dist/sync-indicator.js';
+import { SYNC_INDICATOR_SCRIPT } from '../apps/workbench/dist/page-assets.js';
 import { pageText } from './fixtures/page-text.js';
 
 const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = browserExport("shell/plugin-membership", "createMembership");

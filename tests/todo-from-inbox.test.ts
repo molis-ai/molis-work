@@ -1,3 +1,4 @@
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { renderInboxWorkbench } from "../plugins/native/inbox/dist/browser/workbench.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -9,7 +10,7 @@ import { join } from "node:path";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { InboxUiEntry } from "@molis-ai/molis-work-plugin-inbox";
-import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, ownTodoStores, type TodoCreateInput } from "@molis-ai/molis-work-plugin-todo";
+import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, type TodoCreateInput } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 
@@ -37,7 +38,7 @@ test("a todo made from an Inbox entry or a 灵光 keeps it as its source; conver
   const store = openTodoStore(home);
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
-    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)) }) });
+    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)) }) });
   t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
   const inA = bindActionClient(service, () => ({ actor_id: "web-user", project_id: "project-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: TODO_ACTION_PERMISSIONS }));
   const fromInbox = { title: "回复供应商报价", request_id: "inbox:entry-1",
@@ -89,7 +90,7 @@ test("RAC-1668 a selection made into a todo loses nothing: the title is its whol
   const store = openTodoStore(home);
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
-    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)) }) });
+    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)) }) });
   t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
   const inA = bindActionClient(service, () => ({ actor_id: "web-user", project_id: "project-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: TODO_ACTION_PERMISSIONS }));
   const wide = (count: number) => "🟢".repeat(count);

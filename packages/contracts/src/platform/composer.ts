@@ -1,8 +1,7 @@
-import { defineErrorCodes } from "./action-errors.js";
-import { inputSchemaFor } from "./action-input.js";
-import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
+import { objectSchema as closed } from "./shared-helpers.js";
+import { defineErrorCodes } from "./action-errors-and-client.js";
+import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionSubject } from "./action-types-meta.js";
 import type { ActionSchema } from "./actions.js";
-import { objectSchema as closed } from "./object-schema.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "./project-materials.js";
 
 /**
@@ -70,7 +69,7 @@ export type ComposerMaterial =
  * pick it cannot read is its `not_found`, `forbidden` or `conflict`), and the client says it as `subject_unreadable`. Every one of
  * them leaves the way out to the person (pick again, fill the gap); the client never retries the same send by itself.
  */
-export const composerErrors = defineErrorCodes("composer", {
+export const composerErrors = /* @__PURE__ */ defineErrorCodes("composer", {
   /** A source the menu listed is off, uninstalled or no longer granted. */
   source_unavailable: "unavailable",
   /** The target cannot read a picked reference at send time; the send stops with the draft and the pick kept. */

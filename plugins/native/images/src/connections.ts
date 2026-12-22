@@ -2,7 +2,7 @@ import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/mo
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PersonSettingDeclaration, PluginPersonSettingsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ImageConnection } from "./contract.js";
-import { imagesErrors } from "./error.js";
+import { imagesErrors } from "./providers.js";
 
 /**
  * One image service as the person set it up: no key and no account (the person connects one on the platform's connection card, which

@@ -1,15 +1,21 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
-import { homeSqlitePath, homeTransaction, withHomeDatabase, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, homeTransaction, sqlPlaceholders, withHomeDatabase, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { OBSERVATION_LIMITS, type ObservationCoverageState } from "@molis-ai/molis-work-contracts/services/observation";
-import { observationErrors } from "./errors.js";
-import { collectUnreferenced, resolveEvidence } from "./evidence.js";
-import type { ObservationKeys } from "./keys.js";
-import { OBSERVATION_HOLDS_HOME_TABLES, holdsKept } from "./hold-tables.js";
-import { OBSERVATION_HOME_TABLES, purgePluginRows, type PluginPurge } from "./lifecycle.js";
 import { enforceDiskCap, measureStoredBytes, sweepExpiredRecords } from "./cleanup.js";
-import { readStoredSettings } from "./management-state.js";
+import {
+  OBSERVATION_HOLDS_HOME_TABLES,
+  OBSERVATION_HOME_TABLES,
+  collectUnreferenced,
+  holdsKept,
+  purgePluginRows,
+  resolveEvidence,
+  type ObservationKeys,
+  type PluginPurge,
+} from "./lifecycle.js";
+import { readStoredSettings, setWriterState } from "./management-state.js";
+import { observationErrors } from "./queries.js";
 import type { CoverageKey, ObservationEnvironment, PendingRecord } from "./records.js";
 
 export interface ObservationWriterOptions {
@@ -37,6 +43,32 @@ const GAP_JOIN_MS = 60_000;
 const OPEN_RETRY_BACKOFF_MS = 1_000;
 const keyId = (key: CoverageKey) => JSON.stringify([key.owner, key.fact, key.entry, key.project_id]);
 const WRITER_KEY: Omit<CoverageKey, "project_id"> = { owner: "observation", fact: "*", entry: "host" };
+
+type RunStmt = (sql: string, ...values: (string | number | bigint | null | Uint8Array)[]) => { changes: number | bigint; lastInsertRowid: number | bigint };
+
+/** Matches `RECORD_ROW_BYTES_SQL` in `queries.ts`. */
+const recordRowBytes = (row: Pick<PendingRecord["row"], "record_id" | "fact" | "subjects" | "conditions" | "detail">, evidenceJson: string): number =>
+  64 + Buffer.byteLength(row.record_id, "utf8") + Buffer.byteLength(row.fact, "utf8")
+  + Buffer.byteLength(row.subjects, "utf8") + Buffer.byteLength(row.conditions, "utf8")
+  + Buffer.byteLength(row.detail, "utf8") + Buffer.byteLength(evidenceJson, "utf8");
+
+function upsertCoverage(run: RunStmt, tally: Tally, platformVersion: string, now: string): void {
+  const { key } = tally;
+  run(`INSERT INTO coverage (owner, fact, entry, project_id, state, since, since_version, reason, truncated, redacted, by_rule, updated_at)
+    VALUES (?, ?, ?, ?, 'complete', ?, ?, NULL, ?, ?, ?, ?)
+    ON CONFLICT (owner, fact, entry, project_id) DO UPDATE SET state = 'complete', reason = NULL, truncated = truncated + excluded.truncated,
+      redacted = redacted + excluded.redacted, by_rule = by_rule + excluded.by_rule, updated_at = excluded.updated_at`,
+    key.owner, key.fact, key.entry, key.project_id, now, platformVersion, tally.truncated, tally.redacted, tally.by_rule, now);
+}
+
+function insertGap(run: RunStmt, gap: Gap, platformVersion: string): void {
+  const { key } = gap;
+  run("INSERT INTO coverage_gaps (owner, fact, entry, project_id, state, started_at, ended_at, count, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    key.owner, key.fact, key.entry, key.project_id, gap.state, gap.started, gap.ended, gap.count, gap.reason);
+  run(`INSERT INTO coverage (owner, fact, entry, project_id, state, since, since_version, reason, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (owner, fact, entry, project_id) DO UPDATE SET state = excluded.state, reason = excluded.reason, updated_at = excluded.updated_at`,
+    key.owner, key.fact, key.entry, key.project_id, gap.state, gap.started, platformVersion, gap.reason, gap.ended);
+}
 
 /**
  * The queue and its write batches (contract-design §6, §8, §9). `enqueue` only appends: it never reads, waits or throws, so no call is slowed
@@ -164,9 +196,10 @@ export class ObservationWriter {
           const tallies = new Map<string, Tally>();
           let batchBytes = 0;
           for (const record of effectiveBatch) batchBytes += this.write(db, record, now, tallies);
-          for (const tally of tallies.values()) this.cover(db, tally, now);
+          const run: RunStmt = (sql, ...values) => this.run(db, sql, ...values);
+          for (const tally of tallies.values()) upsertCoverage(run, tally, this.options.env.platformVersion, now);
           pendingGaps = [...gaps, ...this.gaps.splice(0)];
-          for (const gap of pendingGaps) this.writeGap(db, gap);
+          for (const gap of pendingGaps) insertGap(run, gap, this.options.env.platformVersion);
           if (effectiveBatch.length > 0) {
             nextStoredBytes = nextStoredBytes === undefined ? measureStoredBytes(db) : nextStoredBytes + batchBytes;
             if (nextStoredBytes > maxDiskBytes) {
@@ -175,7 +208,7 @@ export class ObservationWriter {
               if ((capped.result?.deleted_records ?? 0) > 0) clearedFolds = true;
             }
           }
-          this.run(db, "INSERT INTO writer_state (key, value) VALUES ('last_write_at', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", now);
+          setWriterState(db, "last_write_at", now);
         }, OBSERVATION_HOME_TABLES.owner);
         if (needsRetentionSweep && !sweepMore) this.lastRetentionSweepDay = today;
         this.sweepPending = sweepMore;
@@ -215,36 +248,9 @@ export class ObservationWriter {
     const evidenceJson = JSON.stringify(resolved.evidence);
     const row = { ...record.row, evidence: evidenceJson };
     const columns = Object.keys(row);
-    const inserted = this.run(db, `INSERT INTO records (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`, ...Object.values(row));
+    const inserted = this.run(db, `INSERT INTO records (${columns.join(", ")}) VALUES (${sqlPlaceholders(columns.length)})`, ...Object.values(row));
     for (const digest of resolved.kept) this.run(db, "INSERT OR IGNORE INTO record_evidence (seq, digest) VALUES (?, ?)", inserted.lastInsertRowid, digest);
-    return (
-      64
-      + Buffer.byteLength(row.record_id, "utf8")
-      + Buffer.byteLength(row.fact, "utf8")
-      + Buffer.byteLength(row.subjects, "utf8")
-      + Buffer.byteLength(row.conditions, "utf8")
-      + Buffer.byteLength(row.detail, "utf8")
-      + Buffer.byteLength(evidenceJson, "utf8")
-      + resolved.stored_blob_bytes
-    );
-  }
-
-  private cover(db: DatabaseSync, tally: Tally, now: string): void {
-    const { key } = tally;
-    this.run(db, `INSERT INTO coverage (owner, fact, entry, project_id, state, since, since_version, reason, truncated, redacted, by_rule, updated_at)
-      VALUES (?, ?, ?, ?, 'complete', ?, ?, NULL, ?, ?, ?, ?)
-      ON CONFLICT (owner, fact, entry, project_id) DO UPDATE SET state = 'complete', reason = NULL, truncated = truncated + excluded.truncated,
-        redacted = redacted + excluded.redacted, by_rule = by_rule + excluded.by_rule, updated_at = excluded.updated_at`,
-      key.owner, key.fact, key.entry, key.project_id, now, this.options.env.platformVersion, tally.truncated, tally.redacted, tally.by_rule, now);
-  }
-
-  private writeGap(db: DatabaseSync, gap: Gap): void {
-    const { key } = gap;
-    this.run(db, "INSERT INTO coverage_gaps (owner, fact, entry, project_id, state, started_at, ended_at, count, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      key.owner, key.fact, key.entry, key.project_id, gap.state, gap.started, gap.ended, gap.count, gap.reason);
-    this.run(db, `INSERT INTO coverage (owner, fact, entry, project_id, state, since, since_version, reason, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (owner, fact, entry, project_id) DO UPDATE SET state = excluded.state, reason = excluded.reason, updated_at = excluded.updated_at`,
-      key.owner, key.fact, key.entry, key.project_id, gap.state, gap.started, this.options.env.platformVersion, gap.reason, gap.ended);
+    return recordRowBytes(row, evidenceJson) + resolved.stored_blob_bytes;
   }
 
   /** Records that could not be written: counted per key and kept as stretches until a write succeeds (OCL-15). */
@@ -287,7 +293,7 @@ export class ObservationWriter {
     const state = (key: string) => (db.prepare("SELECT value FROM writer_state WHERE key = ?").get(key) as { value: string } | undefined)?.value;
     const now = this.options.env.now().toISOString();
     if (state("open") === "1") this.gaps.push({ key: { ...WRITER_KEY, project_id: "" }, state: "lost", reason: "unknown_exit", started: state("last_write_at") ?? now, ended: now, count: 0 });
-    db.prepare("INSERT INTO writer_state (key, value) VALUES ('open', '1') ON CONFLICT (key) DO UPDATE SET value = '1'").run();
+    setWriterState(db, "open", "1");
     // Asked inside a later batch's transaction, so it reads through that borrow's connection and never borrows again.
     this.keys = this.options.keys(() => {
       if (this.borrowed === undefined) throw new Error("observation keys asked outside a borrow of the block");
@@ -334,7 +340,7 @@ export class ObservationWriter {
     this.cleared.add(projectId);
     this.queue = this.queue.filter(record => record.row.project_id !== projectId);
     this.gaps = this.gaps.filter(gap => gap.key.project_id !== projectId);
-    for (const [fold] of this.folds) this.folds.delete(fold);
+    this.folds.clear();
     this.approxStoredBytes = undefined;
     this.flush();
     if (!this.borrow(db => homeTransaction(db, () => {

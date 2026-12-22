@@ -1,10 +1,8 @@
 import { EXTERNAL_SESSION_KEY_PATTERN, type ExternalSessionHistoryAuthorizeInput } from "@molis-ai/molis-work-contracts/services/sessions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OnboardingModelAnswer } from "./configured-text-port.js";
-import { contextOnboardingErrors } from "./context-onboarding-errors.js";
-import type { SessionPosition } from "./context-onboarding-sessions.js";
-import { readStagedText } from "./context-onboarding-staging.js";
-import type { ContextJourney, ContextReference, SessionSummaryItem } from "./context-onboarding-store.js";
+import { contextOnboardingErrors, readStagedText, type ContextJourney, type ContextReference, type SessionSummaryItem } from "./context-onboarding-store.js";
+import type { SessionPosition } from "./context-onboarding-sources.js";
 
 const invalid = (message: string) => contextOnboardingErrors.invalid(message, { key: "common.error.invalid" });
 const sessionKey = new RegExp(EXTERNAL_SESSION_KEY_PATTERN, "u");

@@ -1,17 +1,19 @@
-import type { AgentSubagentConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentSubagentConversation, agentHostNoticeText, isAgentPeerNotice, readReviewWords, isTerminalOrReconcilingAgentPhase, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { renderInteractionNextSteps } from "@molis-ai/molis-work-design-system";
-import type { AssistantCard, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { renderInteractionNextSteps, renderInteractionOperation, type InteractionOperationView, type InteractionField } from "@molis-ai/molis-work-design-system";
+import type { AssistantCard, AssistantWorkView, AssistantActivity, AssistantRound, AssistantWorkObject, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantTextHtml, assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
-import { agentHostNoticeText, isAgentPeerNotice, readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { escapeHtml, renderSkillLine, say as uiSay } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, renderSkillLine, say as uiSay, say as stored } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentQuestionHtml } from "../agent-question-card.js";
-import { interactionNextSteps, type NextStep, type NextStepSay } from "../agent-next-steps.js";
-import { assistantOutcomeSteps } from "./assistant-outcome.js";
-import { deliveryNote, deliveryNoteHtml, type DeliveryNote } from "./assistant-delivery.js";
-import { assistantReviewDisplay } from "./assistant-review-words.js";
+import { interactionNextSteps, type NextStep, type NextStepSay, NEXT_STEP, cardOutcomeSteps, CARD_RESULT_OPEN } from "../agent-question-card.js";
+import { assistantReviewDisplay } from "./assistant-present.js";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
+import type { AgentInputQuestion, AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { isIrreversible, validActionResultSummaryRef } from "@molis-ai/molis-work-contracts/platform/actions";
+import { automationAdoptionActions } from "@molis-ai/molis-work-contracts/services/automation-recommender";
+import { actionCardView, wallClockIn } from "@molis-ai/molis-work-plugin-sdk";
+import type { StoredCard } from "./assistant-store.js";
 
 /**
  * A reply's text drawn as HTML, by language, the work's objects and the text itself (B-08): every read of a view drew every reply
@@ -20,9 +22,13 @@ import { activeLocale } from "@molis-ai/molis-work-host-base";
  * than all of it is drawn and not kept.
  */
 const DRAWN_TEXT_CHARS = 4 * 1024 * 1024;
+
 const drawnText = new Map<string, string>();
+
 let drawnChars = 0;
+
 type SourceMaterials = AssistantWorkView["rounds"][number]["materials"];
+
 function replyHtml(text: string, objects: AssistantWorkView["objects"], objectsKey: string, say: (text: string, values?: Record<string, string | number>) => string, materials?: SourceMaterials): string {
   const locale = activeLocale();
   if (!locale) return assistantTextHtml(text, objects, say, materials);
@@ -52,6 +58,7 @@ const NOTICE = {
   "task-unavailable": "workbench.subtask-conversation.notice.task-unavailable",
   "subagent-input": "workbench.subtask-conversation.notice.subagent-input",
 } as const;
+
 interface NextWord { readonly value: string; readonly ref: { key: string; args?: Record<string, string | number> } }
 
 function projectNextStep({ label, source, waitingLabel, ...state }: NextStep<NextWord>) {
@@ -95,6 +102,7 @@ export function assistantStepRow(view: AssistantWorkView, say: NextStepSay, note
 }
 
 const isCard = (value: unknown): value is AssistantCard => Boolean(value) && typeof (value as AssistantCard).card_id === "string" && Array.isArray((value as AssistantCard).fields);
+
 const isView = (value: unknown): value is AssistantWorkView => Boolean(value) && Array.isArray((value as AssistantWorkView).rounds) && Array.isArray((value as AssistantWorkView).cards);
 
 /**
@@ -143,4 +151,342 @@ export function drawAssistantTurn(turn: AssistantWorkView["rounds"][number]["tur
   if (turn.kind === "notice" && !turn.text) turn.text = isAgentPeerNotice(turn.notice) ? say(NOTICE[turn.notice]) : agentHostNoticeText(turn, say) ?? turn.text;
   if (turn.kind === "assistant") Object.assign(turn, { html: replyHtml(turn.text, objects, objectsKey, say, materials) });
   return turn;
+}
+
+const FACT = {
+  applied: "common.input-receipts.fact.applied",
+  read: "common.input-receipts.fact.read",
+  received: "common.input-receipts.fact.received",
+  unread: "common.input-receipts.fact.unread",
+  withdrawn: "common.input-receipts.fact.withdrawn",
+} as const;
+
+const QUESTION = {
+  cancelled: "common.input-receipts.question.cancelled",
+  expired: "common.input-receipts.question.expired",
+  open: "common.input-receipts.question.open",
+  settled: "common.input-receipts.question.settled",
+  unresolved: "common.input-receipts.question.unresolved",
+} as const;
+
+/** Whether the person can open this object from where the work shows it: it has a place to open, and its owner still has it. One test for the delivery note and the round outcome. */
+export function isOpenable(object: AssistantWorkObject): boolean {
+  return Boolean(object.open) && object.state !== "missing";
+}
+
+/** How the latest round ended, as the delivery note says it. */
+type DeliveryEnd = "completed" | "failed" | "stopped";
+
+/** One supplement of the person, as the runtime's ledger has it. Facts only; the words are `deliveryNoteHtml`'s. */
+interface DeliverySupplement {
+  id: string;
+  text: string;
+  state: AgentTurnSteer["state"];
+  /** The earlier supplement this one corrects: its words when that one is shown, null when only the ledger names it. */
+  about: { text: string | null } | null;
+  questions: AgentInputQuestion[];
+}
+
+interface DeliveryResult {
+  /** The place in `view.objects`, which is where the page's `data-assistant-object` finds the object. */
+  index: number;
+  kind: string;
+  id: string;
+  title: string;
+  state: AssistantWorkObject["state"];
+  movedTo: string | null;
+  /** Decided by `isOpenable`, the test the round outcome uses too. */
+  open: boolean;
+}
+
+/**
+ * What a work's delivery note says (specs/ai-input-receipts §9.2, stage 3e-2a): facts only, no wording. Every part stands on
+ * its own record: the ledger for the supplements, the AI's statement kept apart, the round's activity, the sub-tasks, the
+ * `result` edges, the session's queue. Which result came of which supplement is not here: nothing records it.
+ */
+export interface DeliveryNote {
+  /** The note's key in the conversation (`data-ix-record`), which the outcome slot's steps name as well. */
+  record: string;
+  end: DeliveryEnd;
+  supplements: DeliverySupplement[];
+  /** The step list the latest round keeps for itself: the AI's own report of what it means to do, never a check. */
+  steps: Array<{ text: string; state: NonNullable<AssistantRound["steps"]>[number]["state"] }>;
+  changes: Array<Pick<AssistantActivity, "call_id" | "target" | "state">>;
+  subtasks: Array<{ title: string; state: AssistantWorkState }>;
+  results: DeliveryResult[];
+  /** Null: the queue was not read this time. `[]`: it was read, and nothing waits. */
+  queue: Array<{ text: string; source: AgentQueuedInput["source"] }> | null;
+}
+
+/** The verbs of what the Assistant or its professional Agent changed; reading and looking things up are not a delivery. */
+const CHANGES: ReadonlySet<string> = new Set(["change", "file-change"]);
+
+/** Null while any round is live, or while the latest one is not settled (`unknown`, `reconcile-required`); otherwise how the latest one ended. A work that needs checking after a continuation does not change how that round ended. */
+function endOf(view: AssistantWorkView): DeliveryEnd | null {
+  const last = view.rounds.at(-1);
+  if (!last) return null;
+  if (view.rounds.some(round => round.phase !== "unknown" && !isTerminalOrReconcilingAgentPhase(round.phase))) return null;
+  if (last.phase === "unknown" || last.phase === "reconcile-required") return null;
+  return last.phase === "completed" ? "completed" : last.phase === "failed" ? "failed" : "stopped";
+}
+
+/**
+ * The delivery note's facts, or null: nothing to say while a round is live, and no note for a work the person never added
+ * to. A `notice` turn is the Host's own line and is not listed; the Host's and other sessions' words show only on the queue.
+ */
+export function deliveryNote(view: AssistantWorkView): DeliveryNote | null {
+  const end = endOf(view);
+  if (!end) return null;
+  // The same supplement is on every round that carries it; it keeps its first place and its latest facts.
+  const sent = new Map<string, { text: string; steer: AgentTurnSteer }>();
+  for (const round of view.rounds) for (const turn of round.turns) if (turn.kind === "user" && turn.steer) sent.set(turn.steer.id, { text: turn.text, steer: turn.steer });
+  if (!sent.size) return null;
+  const supplements = [...sent.values()].map(({ text, steer }): DeliverySupplement => ({
+    id: steer.id, text, state: steer.state, questions: steer.questions ?? [],
+    about: steer.about ? { text: sent.get(steer.about)?.text ?? null } : null,
+  }));
+  return {
+    record: NEXT_STEP.record("delivery", view.work.work_id), end, supplements, steps: (view.rounds.at(-1)?.steps ?? []).map(({ text, state }) => ({ text, state })),
+    changes: view.rounds.flatMap(round => round.activity.filter(item => CHANGES.has(item.verb)).map(({ call_id, target, state }) => ({ call_id, target, state }))),
+    subtasks: (view.delegated ?? []).filter(child => !child.taken_back).map(child => ({ title: child.title, state: child.state })),
+    results: view.objects.flatMap((object, index): DeliveryResult[] => object.relation !== "result" ? []
+      : [{ index, kind: object.subject.kind, id: object.subject.id, title: object.title, state: object.state, movedTo: object.moved_to?.title ?? null, open: isOpenable(object) }]),
+    queue: view.queued_inputs ? view.queued_inputs.map(item => ({ text: item.text, source: item.source })) : null,
+  };
+}
+
+const DOT = " · ";
+
+const esc = escapeHtml;
+
+/** A bit of the person's words, for a button or a line: enough to know which one. */
+const clip = (text: string, max = 24) => { const chars = Array.from(text.replace(/\s+/g, " ").trim()); return chars.length > max ? chars.slice(0, max).join("") + "…" : chars.join(""); };
+
+/** The words for a work's state, short and unlike 「已完成」: a part that ended is only said to have ended. */
+function workWords(say: (text: string, values?: Record<string, string | number>) => string): Record<AssistantWorkState, string> {
+  return { idle: say("workbench.assistant-delivery.not-started"), running: say("workbench.assistant-delivery.progress"), "waiting-input": say("workbench.assistant-delivery.needs-answer"), "waiting-review": say("workbench.assistant-delivery.needs-approval"), paused: say("workbench.assistant-delivery.paused"),
+    completed: say("workbench.assistant-delivery.ended"), failed: say("workbench.assistant-delivery.failed"), stopped: say("workbench.assistant-delivery.stopped"), "needs-check": say("workbench.assistant-delivery.needs-checking"),
+    unreadable: say("workbench.assistant-delivery.unreadable") };
+}
+
+/** How a result stands now, in the words the card in the conversation uses; empty when it is as recorded. */
+function resultState(result: DeliveryResult, say: (text: string, values?: Record<string, string | number>) => string): string {
+  if (result.state === "changed") return say("workbench.assistant-delivery.changed-since");
+  if (result.state === "missing") return say("workbench.assistant-delivery.no-longer-exists");
+  if (result.state === "unavailable") return say("workbench.assistant-delivery.cannot-be-read-now");
+  if (result.state !== "moved") return "";
+  return result.movedTo === null ? say("workbench.assistant-delivery.another-project") : say("workbench.assistant-delivery.moved-to", { name: result.movedTo });
+}
+
+/**
+ * The note as html: the record the page puts in the conversation as it is, every piece of text escaped. Two groups stay apart: what the runtime's record says, and what the AI says
+ * of itself (never checked by Molis); then what was done, the results, and what is still missing. Never a word that says a
+ * supplement was followed or a thing completed.
+ */
+export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?: Record<string, string | number>) => string): string {
+  const states = workWords(say);
+  // The AI's report of its own steps: done is only "the model reports done".
+  const stepWords = { pending: say("workbench.assistant-delivery.not-started"), "in-progress": say("workbench.assistant-delivery.progress"), done: say("common.input-receipts.step.succeeded"), abandoned: say("common.input-receipts.step.cancelled") };
+  const quoted = (text: string) => say("workbench.assistant-delivery.quoted-supplement", { text: clip(text) });
+  // The page binds a supplement's button to its receipt (`shared.link`) by the input id.
+  const supplement = (one: DeliverySupplement) => `<button class="mw-btn mw-btn--sm mw-btn--link" type="button" data-input="${esc(one.id)}">${esc(quoted(one.text))}</button>`;
+  const line = (...parts: string[]) => parts.join(DOT);
+  const group = (title: string, items: string[], attrs = "") => items.length
+    ? `<div${attrs}><p class="mw-receipt__who">${esc(title)}</p><ul class="mw-tray__list">${items.map(item => `<li>${item}</li>`).join("")}</ul></div>` : "";
+  const change = (item: DeliveryNote["changes"][number]) => esc(say("workbench.assistant-delivery.change", { target: item.target, state: item.state === "completed" ? say("workbench.assistant-delivery.edited") : item.state === "failed" ? say("workbench.assistant-delivery.not-finished") : say("workbench.assistant-delivery.result-unconfirmed") }));
+  const part = (item: DeliveryNote["subtasks"][number]) => esc(say("workbench.assistant-delivery.sub-task", { title: item.title, state: states[item.state] }));
+  const ended = (item: DeliveryNote["subtasks"][number]) => item.state === "completed" || item.state === "failed" || item.state === "stopped";
+  const unsure = (item: DeliveryNote["changes"][number]) => item.state !== "completed" && item.state !== "failed";
+  const result = (item: DeliveryResult) => {
+    const word = resultState(item, say), name = item.open
+      ? `<button class="assistant-inline-object" type="button" data-assistant-object="${item.index}" data-ix-press="open:${esc(item.kind)}:${esc(item.id)}">${esc(item.title)}</button>` : esc(item.title);
+    return word ? line(name, esc(word)) : name;
+  };
+  const recorded = note.supplements.map(one => line(supplement(one), esc(say(FACT[one.state])),
+    ...one.about ? [esc(say("workbench.assistant-delivery.corrects", { target: one.about.text === null ? say("workbench.assistant-delivery.earlier-one") : quoted(one.about.text) }))] : [],
+    ...one.questions.map(question => esc(say("workbench.assistant-delivery.question-about", { state: say(QUESTION[question.state]) })))));
+  const claimed = note.steps.map(item => esc(say("workbench.assistant-delivery.step-ai-reports", { text: clip(item.text, 80), state: stepWords[item.state] })));
+  const missing = [
+    ...note.supplements.filter(one => one.state !== "read" && one.state !== "withdrawn").map(one => line(supplement(one), esc(say(FACT[one.state])))),
+    ...note.supplements.flatMap(one => one.questions.filter(question => question.state === "open" || question.state === "unresolved")
+      .map(question => line(supplement(one), esc(say("workbench.assistant-delivery.question-about", { state: say(QUESTION[question.state]) }))))),
+    ...note.subtasks.filter(item => !ended(item)).map(part),
+    ...note.changes.filter(unsure).map(change),
+    ...note.results.filter(item => item.state === "missing" || item.state === "unavailable").map(item => esc(say("workbench.assistant-delivery.result-that-can-t-be-read", { title: item.title, state: resultState(item, say) }))),
+    ...note.queue === null ? [] : note.queue.length ? note.queue.map(item => esc(say("workbench.assistant-delivery.waiting-queue", { text: quoted(item.text) }))
+      + (item.source === "host" ? DOT + esc(say("workbench.assistant-delivery.written-molis")) : item.source === "peer" ? DOT + esc(say("workbench.assistant-delivery.written-another-session")) : "")) : [esc(say("workbench.assistant-delivery.nothing-waiting-queue"))],
+  ];
+  const title = note.end === "completed" ? say("workbench.assistant-delivery.latest-turn-has-ended") : note.end === "failed" ? say("workbench.assistant-delivery.latest-turn-failed") : say("workbench.assistant-delivery.latest-turn-was-stopped");
+  return `<div class="mw-receipt" data-ix-record="${esc(note.record)}" aria-live="off"><div class="mw-receipt__body"><p class="mw-receipt__who">${esc(title)}</p>`
+    + group(say("workbench.assistant-delivery.records"), recorded) + group(say("workbench.assistant-delivery.what-ai-says-itself-molis-has-not-checked"), claimed, ' class="mw-receipt__claimed"')
+    + group(say("workbench.assistant-delivery.what-was-done"), [...note.changes.filter(item => !unsure(item)).map(change), ...note.subtasks.filter(ended).map(part)])
+    + group(say("workbench.assistant-delivery.what-work-made"), note.results.map(result)) + group(say("workbench.assistant-delivery.what-still-missing"), missing) + "</div></div>";
+}
+
+/**
+ * The delivery note's steps in the outcome slot (specs/context-program §21.9): one to bring the note into view, and the
+ * first result that opens, pressed through the note's own button. None when the latest round failed: the slot then gives
+ * only the retry, and the note is still drawn. The note is the record `delivery:<work>` in the conversation. A caller that
+ * has the view's note already passes it (null for none), so a reply works it out once.
+ */
+export function deliverySteps<Word>(view: AssistantWorkView, say: NextStepSay<Word>, note: DeliveryNote | null = deliveryNote(view)): NextStep<Word>[] {
+  if (!note || view.rounds.at(-1)?.phase === "failed") return [];
+  const { record } = note, first = note.results.find(item => item.open);
+  return [{ id: record, label: say("workbench.assistant-delivery.see-delivery-note"), source: say("workbench.assistant-delivery.what-was-added-work-what-came") },
+    ...first ? [{ id: NEXT_STEP.press(record, `open:${first.kind}:${first.id}`), label: say("workbench.assistant-delivery.open-title", { title: first.title }), source: say("workbench.assistant-delivery.what-work-made"), primary: false }] : []];
+}
+
+/** The most steps the outcome slot gives the row; the row shows three in all and folds the rest. */
+const OUTCOME_STEPS = 2;
+
+/**
+ * The outcome slot of the row above the input (specs/context-program §21.9, SLOT-01): what the latest finished thing came
+ * to, placed after whatever waits on the person. One outcome at a time, the first that has something: the work's delivery
+ * note (receipts 3e), then the result of the card that ran last (interaction AC-06), then the work's results, or
+ * its retry when it failed. Each owner adds its own branch here and draws its record in the conversation; nothing else
+ * draws an outcome. A step leads to that record by `NEXT_STEP.record` or `NEXT_STEP.press`, so pressing it does only what
+ * the record's own control does. A caller that has the view's delivery note already passes it (null for none).
+ */
+export function assistantOutcomeSteps<Word>(view: AssistantWorkView, say: NextStepSay<Word>, note: DeliveryNote | null = deliveryNote(view)): NextStep<Word>[] {
+  const delivery = deliverySteps(view, say, note);
+  if (delivery.length) return delivery.slice(0, OUTCOME_STEPS);
+  for (const outcome of [cardOutcome, roundOutcome]) {
+    const steps = outcome(view, say);
+    if (steps.length) return steps.slice(0, OUTCOME_STEPS);
+  }
+  return [];
+}
+
+/**
+ * The result of the card that ran last, once the latest round is over, and only a card that ran since that round began.
+ * A failed round leaves the slot to its retry alone (context-program §21.9); the card still shows its result in the conversation.
+ */
+function cardOutcome<Word>(view: AssistantWorkView, say: NextStepSay<Word>): NextStep<Word>[] {
+  const last = view.rounds.at(-1);
+  if (last && (last.phase === "unknown" || last.phase === "failed" || !isTerminalAgentPhase(last.phase))) return [];
+  return cardOutcomeSteps(view.cards, last?.started_at ?? "", say);
+}
+
+/** Result edges belong to the work. A failed round offers a retry instead. */
+function roundOutcome<Word>(view: AssistantWorkView, say: NextStepSay<Word>): NextStep<Word>[] {
+  const last = view.rounds.at(-1);
+  if (last?.phase === "failed") return [{ id: "retry", label: say("workbench.assistant-outcome.try-the-same-words-again"), source: last.text }];
+  if (last?.phase !== "completed") return [];
+  return view.objects.filter(object => object.relation === "result" && isOpenable(object)).slice(0, OUTCOME_STEPS)
+    .map((object, index) => ({ id: `open:${object.subject.kind}:${object.subject.id}`, label: say("workbench.assistant-outcome.open-title", { title: object.title }), source: say("workbench.works-client.work-result"),
+      ...(index ? { primary: false } : {}) }));
+}
+
+/**
+ * An action card as the person sees it (specs/ai-interaction-experience H2): its fields as they read them (the SDK's
+ * `actionCardView`, which every keeper of cards uses), and the card drawn on the Host with the design system's operation card, so
+ * the page only binds its buttons. What the card's controls send back is turned into the strings its input takes here, beside the
+ * card that drew them.
+ */
+export const cardView = (card: StoredCard): AssistantCard => actionCardView(card);
+
+const EFFECT = { read: "workbench.assistant-card-view.reads-only-changes-nothing", local_write: "workbench.assistant-card-view.changes-data-can-be-taken-back",
+  exec: "workbench.assistant-card-view.runs-a-program", external_send: "workbench.assistant-card-view.sends-out-cannot-be-undone",
+  destructive: "workbench.assistant-card-view.changes-data-cannot-be-undone" } as const;
+
+const CARD_RING = { ready: "ready", running: "running", done: "done", failed: "failed", unknown: "verify", stale: "stale", dismissed: "cancelled", "needs-input": "answer" } as const;
+
+const STATUS: Partial<Record<AssistantCard["status"], string>> = {
+  running: "workbench.assistant-card-view.status-running", done: "workbench.assistant-card-view.status-done", failed: "workbench.assistant-card-view.status-failed",
+  unknown: "workbench.assistant-card-view.status-unknown", stale: "workbench.assistant-card-view.status-stale", dismissed: "workbench.assistant-card-view.status-dismissed",
+  "needs-input": "workbench.assistant-card-view.status-needs-input",
+};
+
+const canPrepare = (card: AssistantCard) => card.status === "ready" || card.status === "needs-input" || card.status === "failed";
+
+/** The weekday beside a day, as the page's client writes it while the person types. */
+const WEEKDAYS = ["workbench.assistant-card-view.sun", "workbench.assistant-card-view.mon", "workbench.assistant-card-view.tue", "workbench.assistant-card-view.wed", "workbench.assistant-card-view.thu", "workbench.assistant-card-view.fri", "workbench.assistant-card-view.sat"] as const;
+
+const weekdayOf = (day: string, say: (text: string, values?: Record<string, string | number>) => string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(`${day}T12:00:00Z`)) ? say(WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()]!) : "";
+
+/** One field the person may still change: picked from its choices, a day typed, a moment as a day and a time in their zone. */
+function cardField(field: AssistantCard["fields"][number], question: string | undefined, say: (text: string, values?: Record<string, string | number>) => string, zone: string | undefined): InteractionField {
+  const label = question ?? field.label;
+  if (field.options) {
+    // Several may be picked when the field takes several: what it holds now (its prepared value) starts picked.
+    let picked: unknown = field.raw;
+    if (field.multiple) { try { picked = JSON.parse(field.raw ?? "[]"); } catch { picked = []; } }
+    const on = (value: string) => Array.isArray(picked) ? picked.includes(value) : value === picked;
+    return { id: field.key, label, control: { kind: "choice", ...(field.multiple ? { multiple: true } : {}),
+      options: field.options.map(option => ({ value: option.value, label: option.label, ...(option.description ? { description: option.description } : {}), selected: on(option.value) })) } };
+  }
+  if (field.input === "date") return { id: field.key, label, control: { kind: "date", value: field.raw ?? "", weekday: weekdayOf(field.raw ?? "", say) } };
+  if (field.input === "datetime") {
+    const at = Date.parse(field.raw ?? ""), clock = wallClockIn(Number.isFinite(at) ? at : Date.now(), zone);
+    return { id: field.key, label, control: { kind: "datetime", date: Number.isFinite(at) ? clock.day : "", time: Number.isFinite(at) ? clock.time : "", zone: clock.offset,
+      weekday: Number.isFinite(at) ? weekdayOf(clock.day, say) : "",
+      dateLabel: say("workbench.assistant-card-view.date"), timeLabel: say("workbench.assistant-card-view.time-24-hour") } };
+  }
+  return { id: field.key, label, control: { kind: "text", value: field.value, multiline: field.value.includes("\n") || field.value.length > 60 } };
+}
+
+/**
+ * The card drawn: what it does and to what, the fields the person may change while it can run, the rest as the exact
+ * values that would run, and once it ran (or could not), how it stands, with its result's 「打开」 as the control the row's
+ * outcome step presses (AC-06, `cardOutcomeSteps`). A stale card offers only a fresh preparation, where
+ * its keeper can make one (`redo`; the Assistant can, a plugin's round card cannot); one whose outcome was never confirmed offers only
+ * putting it away.
+ */
+export function assistantCardView(card: AssistantCard, say: (text: string, values?: Record<string, string | number>) => string, zone?: string, redo = true): InteractionOperationView {
+  const open = canPrepare(card);
+  const asked = (key: string) => card.missing.find(item => item.field === key)?.question;
+  const editable = open ? card.fields.filter(field => field.editable) : [];
+  const shown = card.fields.filter(field => !editable.includes(field));
+  const state = STATUS[card.status], outcome = card.outcome ? stored.text(card.outcome) : "";
+  const result = card.status === "done" ? card.presentation : undefined;
+  const resultSummary = result ? (validActionResultSummaryRef(result.summary_text) ? stored.text(result.summary_text) : result.summary) : "";
+  const dismiss = { id: "dismiss", label: say("workbench.assistant-card-view.dismiss") };
+  // An unconfirmed outcome is never run again as it stands; once the person has checked at the owner's, they put the card away.
+  const actions = open ? [{ id: "run", label: card.status === "failed" ? say("workbench.assistant-card-view.try-again", { title: card.title }) : card.title, variant: "primary" as const }, dismiss]
+    : card.status === "unknown" ? [dismiss] : [];
+  const origin = card.from ? say("workbench.assistant-card-view.title-page", { title: card.from.title || card.from.surface })
+    + (card.source_object?.title ? ` · ${say("workbench.assistant-card-view.selected-title", { title: card.source_object.title })}` : "") : "";
+  const adoption = card.capability_id === automationAdoptionActions.adopt.capability_id;
+  return {
+    id: card.card_id, kicker: open ? say("workbench.assistant-card-view.ready-run") : say("workbench.assistant-card-view.action"), state: CARD_RING[card.status], title: card.title,
+    // The badge names one of the five effects. A value outside them (a card stored before 113 W1-d held `write` or `irreversible`; the
+    // development Home is rebuilt, not migrated) draws no badge rather than a blank word; running the card reads the action's own effect anyway.
+    ...(Object.hasOwn(EFFECT, card.effect) ? { badge: { label: say(EFFECT[card.effect]), tone: isIrreversible(card.effect) ? "failed" as const : "quiet" as const, state: null } } : {}),
+    target: { prefix: card.provider, label: card.capability_title }, ...(origin ? { about: origin } : {}), impact: card.summary,
+    ...(editable.length ? { fields: editable.map(field => cardField(field, asked(field.key), say, zone)) } : {}),
+    // The buttons come after everything that would run: under the exact values when there are any, else under the fields.
+    ...(shown.length ? { preview: { title: say("workbench.assistant-card-view.what-will-be-used"), rows: shown.map((field): [string, string] => [asked(field.key) ?? field.label, field.value]), ...(actions.length ? { actions } : {}) } }
+      : actions.length ? { actions } : {}),
+    ...((state && !open) || outcome ? { status: { text: state && outcome ? say("workbench.assistant-card-view.outcome", { state: say(STATUS[card.status]!), outcome }) : state ? say(STATUS[card.status]!) : outcome, busy: card.status === "running",
+      ...(card.status === "failed" ? { tone: "failed" as const } : ["unknown", "stale", "needs-input"].includes(card.status) ? { tone: "waiting" as const } : {}) } } : {}),
+    ...(result ? { result: { title: result.title ?? resultSummary, body: result.text ?? "",
+      ...(result.truncated ? { note: say("common.model.answer-truncated") } : {}),
+      ...(result.link ? { actions: [{ id: "result", label: adoption ? say("workbench.automation-adoption.open-kit") : result.link.label,
+        href: result.link.href, variant: "primary" as const, press: CARD_RESULT_OPEN,
+        // 继续接入 names what the settings must make true, so the way back waits for it (specs/draft-and-return §4, R4): never read from the address.
+        ...(!adoption && result.pending_connection ? { return_setup: result.pending_connection.authorization_id } : {}) }] } : {}) } } : {}),
+    ...(card.status === "stale" && redo ? { recovery: [{ id: "redo", label: say("workbench.assistant-card-view.ask-assistant-prepare-again-latest-state") }] } : {}),
+  };
+}
+
+/** The Assistant additionally binds its own adoption dialog and connection area. */
+export function assistantCardHtml(...args: Parameters<typeof assistantCardView>): string {
+  const [card, say] = args, view = assistantCardView(...args);
+  const result = card.status === "done" ? card.presentation : undefined;
+  // A result that left a connection to finish gets the platform's connection card under it (ASC-69); the page fills it from the
+  // request's real state, and until then, or when it cannot be drawn, the result's own 「继续接入」 link stays the way on.
+  const pending = result?.pending_connection ? '<div class="mw-platform-area connection-need-area assistant-connection-need" data-assistant-connection hidden></div>' : "";
+  const confirm = card.capability_id === automationAdoptionActions.adopt.capability_id && canPrepare(card);
+  return renderInteractionOperation(view) + (confirm ? adoptionConfirmation(card, say) : "") + pending;
+}
+
+function adoptionConfirmation(card: AssistantCard, say: (text: string, values?: Record<string, string | number>) => string): string {
+  const title = say("workbench.automation-adoption.review-title");
+  return `<div data-assistant-adoption-confirm hidden>${renderInteractionOperation({
+    id: `${card.card_id}-confirm`, kicker: "", title, target: { prefix: card.provider, label: card.capability_title },
+    preview: { title: say("workbench.automation-adoption.review-changes"), rows: card.fields.map(field => [field.label, ""]),
+      actions: [{ id: "edit-adoption", label: say("common.control.back") },
+        { id: "confirm-adoption", label: say("common.control.confirm"), variant: "primary" }] },
+  })}</div>`;
 }

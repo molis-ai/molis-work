@@ -1,4 +1,8 @@
+import type { ContextActionChosen } from "@molis-ai/molis-work-contracts/services/contextual";
+import { createPortRpc, errorMessage, plainRecord } from "./port-rpc.js";
 import type { FrameConfig, FrameDown, FrameScope, FrameUp } from "./types.js";
+
+/* ─── Shortcut normalization & navigation ─── */
 
 export function isMacPlatform(): boolean {
   const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
@@ -66,14 +70,9 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
   }
   const shortcuts = [...owner.querySelectorAll<HTMLElement>("[data-side-keys]")].map(node => node.dataset.sideKeys!).filter(Boolean);
   if (owner.querySelector("[data-global-search-dialog]")) shortcuts.push("Mod+K", "Mod+F");
-  // ⌘\ / Ctrl+\ collapses or opens the shell's right side wherever the keyboard is.
   if (owner.querySelector("[data-side-tools]")) shortcuts.push("Mod+Backslash");
-  // Only a document with a tab workspace handles navigation. Standalone side views must leave those shortcuts alone.
   const WORKSPACE_SHORTCUTS = ["Mod+BracketLeft", "Mod+BracketRight", "Alt+ArrowLeft", "Alt+ArrowRight", "Mod+Shift+T", "Mod+Shift+Enter"];
   const ownsWorkspace = Boolean(document.querySelector("[data-tab-workspace], .workspace-history"));
-  // BLIND-23: ⌥[ goes back to the work item before (the mainline switcher's), ⌥L puts the focus on the work bar's card, ⌘W closes the
-  // current tab, ⌘1…⌘9 show a tab of the strip and ⌘, opens settings. Like the workspace chords, each is offered only by the document
-  // that draws the corresponding control.
   const local = [
     ...(ownsWorkspace ? [...WORKSPACE_SHORTCUTS, "Mod+W", ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => "Mod+Digit" + n)] : []),
     ...(document.querySelector("[data-project-matters]") ? ["Alt+BracketLeft"] : []),
@@ -82,19 +81,10 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
   ];
   if (settingsForm && ownsWorkspace) local.push("Escape");
   shortcuts.push(...local);
-  // The channel keeps focus after the visibility message, including a previously hidden side view.
-  // Hand DOM and WindowProxy focus into the opaque child iframe only after it reports ready so an
-  // uncommitted OOPIF swap never drops focus while Chromium 158+ still allows its internal .focus() call.
-  // This document may have lost the focus while its side frame is still the shell's focus target: the plugin frame below was
-  // mounted again, or the window was not focused when it got ready. The handoff follows the target, so a frame mounted again
-  // gets the focus back, and a focus the person moved anywhere else is never taken back. An unreachable shell is no target.
   const targeted = () => {
     if (document.hasFocus()) return true;
     try { return frameElement !== null && parent.document.activeElement === frameElement; } catch { return false; }
   };
-  // Within this document the focus may sit on a control of its own, such as the workbench's paste field over the page (C-04 D-19): its
-  // window gets the focus when the person clicks there, and that click is where they are typing. Only the frame itself, or nothing,
-  // is a focus the frame may take.
   const elsewhere = () => {
     const here = document.activeElement;
     return here !== null && here !== document.body && here !== frame;
@@ -107,11 +97,6 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
     }
     port.postMessage({ type: "focus" } satisfies FrameDown);
   };
-  // The shell focuses its side frame from script, and this window's focus event and the shell's focusin both run inside that call,
-  // before the browser hears that the side frame holds the focus. A handoff made there reaches a plugin frame in another process
-  // first, and the browser then puts the focus back on this frame. So the handoff runs in the next task, after that call, and checks
-  // everything again then. When the shell's focus has not reached the side frame yet, it first waits for that focusin. Whatever it
-  // waits for is dropped when it hands over, on the next focus, or when hidden; it never waits on time.
   let pending: (() => void) | null = null;
   const settle = () => {
     const stop = pending;
@@ -150,11 +135,7 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
       if (side && parent !== window) parent.postMessage({ type: "molis:side-close" }, location.origin);
     } else if (shortcuts.includes(message.keys)) {
       if (parent !== window && !local.includes(message.keys)) parent.postMessage({ type: "molis:side-key", keys: message.keys }, location.origin);
-      else {
-        // Dispatch on `document` with `bubbles: true` so both `document` listeners (tab-workspace, plugin-tab-groups,
-        // context-bar, mainline switcher, work bar) and `window` listeners (global-search, side-panel) receive the forwarded shortcut.
-        document.dispatchEvent(new KeyboardEvent("keydown", shortcutKeyboardEventInit(message.keys)));
-      }
+      else document.dispatchEvent(new KeyboardEvent("keydown", shortcutKeyboardEventInit(message.keys)));
     }
   } };
 }
@@ -189,8 +170,6 @@ export function childNavigation(port: MessagePort, scope: FrameScope, config: Fr
     window.addEventListener(name, openBehind, true);
     scope.own(() => window.removeEventListener(name, openBehind, true));
   }
-  // Only a key the person pressed is handed up: one a script made (`isTrusted` false) stays in the frame. This holds back synthetic
-  // events in the frame; a plugin that posts on the port itself is not stopped here, only by what the shell checks on receipt.
   scope.listen(window, "keydown", event => {
     const key = event as KeyboardEvent;
     if (!key.isTrusted || key.repeat || key.isComposing || key.defaultPrevented) return;
@@ -203,9 +182,7 @@ export function childNavigation(port: MessagePort, scope: FrameScope, config: Fr
       || Boolean(target instanceof HTMLElement && target.isContentEditable)
       || Boolean(target?.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"],[contenteditable="plaintext-only"]'));
     if (inTerminal && ["Mod+K", "Mod+F", "Mod+BracketLeft", "Mod+BracketRight", "Mod+Shift+T", "Mod+Shift+Enter", "Alt+ArrowLeft", "Alt+ArrowRight", "Alt+BracketLeft", "Alt+L", "Mod+W", "Mod+Comma"].includes(chord)) return;
-    // A terminal keeps Ctrl+W (it deletes a word there) and the digit chords too, as it does in the shell.
     if (inTerminal && /^Mod\+Digit[1-9]$/.test(chord)) return;
-    // ⌥[ types a character in a field, which keeps it as the shell's own fields do; ⌥L is the shell's everywhere but a terminal.
     if (inEditable && ["Mod+Shift+T", "Mod+Shift+Enter", "Alt+ArrowLeft", "Alt+ArrowRight", "Alt+BracketLeft"].includes(chord)) return;
     if (config.settingsForm && chord === "Escape" && (inEditable || document.querySelector("form button[type=submit]:disabled"))) return;
     if (!mac && (chord === "Mod+BracketLeft" || chord === "Mod+BracketRight")) return;
@@ -215,4 +192,234 @@ export function childNavigation(port: MessagePort, scope: FrameScope, config: Fr
       key.preventDefault(); port.postMessage({ type: "close-side" } satisfies FrameUp);
     }
   });
+}
+
+/* ─── Context toolbar & character-run relay ─── */
+
+type Report = "focus" | "landing" | "tools";
+export type ContextUp = { type: "context-key" } | { type: "context-report"; report: Report; value: unknown }
+  | { type: "context-unreadable"; itemId: unknown }
+  | { type: "context-taken"; choice: string; taken: boolean }
+  | { type: "context-call"; choice: string; id: number; operation: "prepare" | "run" }
+  | { type: "context-placement-flushed"; id: number; error?: string };
+export type ContextDown = { type: "context-choice"; choice: string; value: Omit<ContextActionChosen, "prepare" | "run" | "handled">; runnable: boolean }
+  | { type: "context-result"; id: number; value?: unknown; error?: string }
+  | { type: "context-tool"; value: unknown } | { type: "context-flash" } | { type: "context-return" }
+  | { type: "context-effect" | "context-placement"; value: unknown }
+  | { type: "context-placement-flush"; id: number; mode: string; object: Record<string, unknown> };
+
+function cloneRecord(value: unknown): Record<string, unknown> | null {
+  return plainRecord(value) ? (JSON.parse(JSON.stringify(value)) as Record<string, unknown>) : null;
+}
+
+function focusInParent(value: Record<string, unknown>, frame: HTMLIFrameElement): void {
+  const screen = cloneRecord(value.screen), rect = cloneRecord(screen?.rect);
+  if (!rect) return;
+  const box = frame.getBoundingClientRect();
+  const clamp = (coord: string, max: number) => typeof rect[coord] === "number" && Number.isFinite(rect[coord]) ? Math.max(0, Math.min(max, rect[coord])) : 0;
+  const left = box.left + clamp("left", box.width), top = box.top + clamp("top", box.height);
+  const right = Math.max(left, box.left + clamp("right", box.width));
+  const bottom = Math.max(top, box.top + clamp("bottom", box.height));
+  value.screen = { rect: { left, top, right, bottom }, placement: screen?.placement };
+}
+
+/** The real toolbar offers a closure, not an endpoint. Each choice belongs to exactly this mounted page and runs once. */
+export function frameContext(
+  port: MessagePort,
+  scope: FrameScope,
+  root: HTMLElement,
+  frame: HTMLIFrameElement,
+  pluginId: string,
+  pageId: string,
+  options?: { readonly canFlushPlacement?: () => boolean },
+) {
+  let chosen: { id: string; value: ContextActionChosen; reply(taken: boolean): void; pending: Partial<Record<"prepare" | "run", Promise<unknown>>> } | undefined;
+  let flushSequence = 0;
+  const pendingFlushes = new Map<number, { resolve(): void; reject(error: Error): void }>();
+  const send = (message: ContextDown) => port.postMessage(message);
+  scope.own(() => {
+    chosen?.reply(false);
+    chosen = undefined;
+    for (const pending of pendingFlushes.values()) pending.resolve();
+    pendingFlushes.clear();
+  });
+  const returnFocus = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !(event.target instanceof Element) || !event.target.closest(".mw-ctx")) return;
+    setTimeout(() => { if (scope.alive && scope.visible && document.activeElement === frame) send({ type: "context-return" }); }, 0);
+  };
+  document.addEventListener("keydown", returnFocus, true);
+  scope.own(() => document.removeEventListener("keydown", returnFocus, true));
+  scope.listen(window, "molis:assistant-context-action-chosen", event => {
+    const value = (event as CustomEvent<ContextActionChosen & { _surface?: Element }>).detail;
+    if (value?._surface && value._surface !== root) return;
+    if (value?.plugin_id !== pluginId || !scope.visible || value.handled || typeof value.prepare !== "function") return;
+    if (!value._surface && value.object?.id) {
+      try {
+        const own = JSON.parse(root.getAttribute("data-assistant-context") || "null") as { object?: { id?: string } } | null;
+        if (own?.object?.id && own.object.id !== value.object.id) return;
+      } catch { /* Ignore unreadable assistant context while matching target object. */ }
+    }
+    chosen?.reply(false);
+    let reply!: (taken: boolean) => void;
+    value.handled = new Promise<boolean>(resolve => { reply = resolve; });
+    chosen = { id: crypto.randomUUID(), value, reply, pending: {} };
+    const { prepare: _prepare, run: _run, handled: _handled, _surface: _target, ...plain } = value;
+    send({ type: "context-choice", choice: chosen.id, value: plain, runnable: typeof value.run === "function" });
+  });
+  scope.listen(root, "molis:context-tool-invoke", event => send({ type: "context-tool", value: (event as CustomEvent).detail }));
+  scope.listen(root, "molis:surface-landing-flash", () => send({ type: "context-flash" }));
+  scope.listen(window, "molis:assistant-effect", event => send({ type: "context-effect", value: (event as CustomEvent).detail }));
+  scope.listen(window, "molis:placement-changed", event => send({ type: "context-placement", value: (event as CustomEvent).detail }));
+  scope.listen(window, "molis:placement-flush", event => {
+    if (!scope.alive || !root.isConnected || (options?.canFlushPlacement && !options.canFlushPlacement())) return;
+    const detail = (event as CustomEvent<{ mode?: unknown; object?: unknown; settle?: Promise<unknown>[] }>).detail;
+    if (!detail || typeof detail.mode !== "string" || !Array.isArray(detail.settle)) return;
+    const object = cloneRecord(detail.object);
+    if (!object) return;
+    const id = ++flushSequence;
+    const wait = new Promise<void>((resolve, reject) => { pendingFlushes.set(id, { resolve, reject }); });
+    detail.settle.push(wait);
+    send({ type: "context-placement-flush", id, mode: detail.mode, object });
+  });
+  return async (message: ContextUp): Promise<void> => {
+    if (!scope.alive) return;
+    if (message.type === "context-placement-flushed") {
+      const pending = pendingFlushes.get(message.id);
+      if (!pending) return;
+      pendingFlushes.delete(message.id);
+      if (message.error) pending.reject(new Error(message.error)); else pending.resolve();
+      return;
+    }
+    if (message.type === "context-key") {
+      if (scope.visible) document.dispatchEvent(new KeyboardEvent("keydown", shortcutKeyboardEventInit("Mod+Period")));
+      return;
+    }
+    if (message.type === "context-unreadable") {
+      if (typeof message.itemId === "string" && message.itemId.length > 0 && message.itemId.length <= 1000)
+        root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: message.itemId } }));
+      return;
+    }
+    if (message.type === "context-report") {
+      const value = cloneRecord(message.value);
+      if (value) { value.plugin_id = pluginId; delete value.place; delete value.side_tab; delete value.pane_id; }
+      if (message.report === "focus") {
+        if (value) focusInParent(value, frame);
+        root.dispatchEvent(new CustomEvent("molis:surface-focus", { bubbles: true, detail: value }));
+      } else if (message.report === "landing") root.dispatchEvent(new CustomEvent("molis:surface-landing", { bubbles: true, detail: value }));
+      else if (message.report === "tools") root.dispatchEvent(new CustomEvent("molis:context-tools", { bubbles: true, detail: value }));
+      return;
+    }
+    const current = chosen;
+    if (message.type === "context-taken") { if (current?.id === message.choice) current.reply(message.taken === true); return; }
+    if (message.type !== "context-call" || !Number.isSafeInteger(message.id)) return;
+    try {
+      if (!current || current.id !== message.choice || !["prepare", "run"].includes(message.operation)) throw new Error("Choice expired");
+      const callback = current.value[message.operation];
+      if (typeof callback !== "function") throw new Error("Choice unavailable");
+      const value = await (current.pending[message.operation] ??= callback({ signal: scope.signal, page_id: pageId }));
+      scope.assertCurrent();
+      if (chosen !== current) throw new Error("Choice expired");
+      send({ type: "context-result", id: message.id, value });
+    } catch (error) {
+      if (scope.alive) send({ type: "context-result", id: message.id, error: error instanceof Error ? error.message : "Choice unavailable" });
+    }
+  };
+}
+
+/** Surface events stay in the child; only their data and callbacks for a choice the shell actually offered cross the port. */
+export function childContext(port: MessagePort, scope: FrameScope, root: HTMLElement): void {
+  let returnFocus: HTMLElement | null = null;
+  let landing: Element | null = null, tools: Element | null = null;
+  const send = (message: ContextUp) => port.postMessage(message);
+  const rpc = createPortRpc<unknown>(port, scope, raw => {
+    const message = raw as ContextDown;
+    if (!message || message.type !== "context-result") return null;
+    return { id: message.id, ...(message.error ? { error: new Error(message.error) } : { resolveValue: message.value }) };
+  });
+  scope.listen(document, "keydown", event => {
+    const key = event as KeyboardEvent;
+    if (key.repeat || key.isComposing || key.defaultPrevented) return;
+    const mac = isMacPlatform();
+    const mod = mac ? (key.metaKey && !key.ctrlKey) : (key.ctrlKey !== key.metaKey);
+    const inTerminal = key.target instanceof Element && Boolean(key.target.closest(".xterm"));
+    if (!inTerminal && !document.querySelector("dialog[open],:popover-open:not(.mw-transfer-stage)") && mod && !key.shiftKey && !key.altKey && key.key === ".") {
+      returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      key.preventDefault(); send({ type: "context-key" });
+    }
+  });
+  scope.listen(document, "molis-work:item-unreadable", event => send({ type: "context-unreadable", itemId: (event as CustomEvent<{ itemId?: unknown }>).detail?.itemId }));
+  scope.listen(document, "molis:surface-focus", event => {
+    let value: unknown = (event as CustomEvent).detail;
+    if (value && typeof value === "object" && !("screen" in value)) {
+      const selection = getSelection();
+      if (selection?.rangeCount && !selection.isCollapsed) value = { ...value, screen: { rect: selection.getRangeAt(0).getBoundingClientRect().toJSON() } };
+    }
+    send({ type: "context-report", report: "focus", value });
+  });
+  scope.listen(document, "molis:surface-landing", event => {
+    landing = event.target instanceof Element ? event.target : null;
+    send({ type: "context-report", report: "landing", value: (event as CustomEvent).detail });
+  });
+  scope.listen(document, "molis:context-tools", event => {
+    tools = event.target instanceof Element ? event.target : null;
+    send({ type: "context-report", report: "tools", value: (event as CustomEvent).detail });
+  });
+  const invoke = (choice: string, operation: "prepare" | "run") => rpc(id => send({ type: "context-call", id, choice, operation }));
+  scope.listen(port, "message", event => {
+    const message = (event as MessageEvent<ContextDown>).data;
+    if (message.type === "context-return") { if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true }); returnFocus = null; }
+    else if (message.type === "context-choice") {
+      const detail = { ...message.value, prepare: () => invoke(message.choice, "prepare") as ReturnType<ContextActionChosen["prepare"]>,
+        ...(message.runnable ? { run: () => invoke(message.choice, "run") } : {}) };
+      const chosen = new CustomEvent("molis:assistant-context-action-chosen", { cancelable: true, detail });
+      window.dispatchEvent(chosen);
+      send({ type: "context-taken", choice: message.choice, taken: chosen.defaultPrevented });
+    } else if (message.type === "context-tool") (tools ?? root).dispatchEvent(new CustomEvent("molis:context-tool-invoke", { bubbles: true, detail: message.value }));
+    else if (message.type === "context-flash") landing?.dispatchEvent(new CustomEvent("molis:surface-landing-flash"));
+    else if (message.type === "context-effect") window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: message.value }));
+    else if (message.type === "context-placement") window.dispatchEvent(new CustomEvent("molis:placement-changed", { detail: message.value }));
+    else if (message.type === "context-placement-flush") {
+      const settle: unknown[] = [];
+      window.dispatchEvent(new CustomEvent("molis:placement-flush", { detail: { mode: message.mode, object: message.object, settle } }));
+      if (!settle.length) { send({ type: "context-placement-flushed", id: message.id }); return; }
+      void Promise.all(settle).then(
+        () => { if (scope.alive) send({ type: "context-placement-flushed", id: message.id }); },
+        (error: unknown) => { if (scope.alive) send({ type: "context-placement-flushed", id: message.id, error: errorMessage(error) }); },
+      );
+    }
+  });
+}
+
+function plainCharacterRunDetail(value: unknown): { character_id: string; title?: string; task?: string; workspace_id?: string; skill_ids?: string[] } | null {
+  const input = plainRecord(value);
+  if (!input || typeof input.character_id !== "string" || !input.character_id) return null;
+  return {
+    character_id: input.character_id,
+    ...(typeof input.title === "string" ? { title: input.title } : {}),
+    ...(typeof input.task === "string" ? { task: input.task } : {}),
+    ...(typeof input.workspace_id === "string" ? { workspace_id: input.workspace_id } : {}),
+    ...(Array.isArray(input.skill_ids) ? { skill_ids: input.skill_ids.filter((item): item is string => typeof item === "string") } : {}),
+  };
+}
+
+/**
+ * Mirrors an isolated main-workbench surface's `data-character-run-target` declaration onto its parent container
+ * and relays `molis-work:character-run-open` announcements across the `MessagePort` as plain sanitized data (M6, 129-2).
+ */
+export function pageCharacterRun(port: MessagePort, scope: FrameScope, root: HTMLElement, enabled: boolean): (active: boolean) => void {
+  if (!enabled) return () => {};
+  scope.own(() => { root.removeAttribute("data-character-run-target"); });
+  scope.listen(window, "molis-work:character-run-open", event => {
+    if (!scope.alive || !root.isConnected || !root.hasAttribute("data-character-run-target") || event.defaultPrevented) return;
+    if (document.querySelector("[data-character-run-target]") !== root) return;
+    const detail = plainCharacterRunDetail((event as CustomEvent).detail);
+    if (!detail) return;
+    if (event.cancelable) event.preventDefault();
+    port.postMessage({ type: "character-run-open", detail });
+  });
+  return (active: boolean) => {
+    if (!scope.alive || !root.isConnected) return;
+    if (active === true) root.setAttribute("data-character-run-target", "");
+    else root.removeAttribute("data-character-run-target");
+  };
 }

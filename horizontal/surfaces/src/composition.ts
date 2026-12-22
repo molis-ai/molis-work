@@ -1,16 +1,14 @@
 import { createHash } from "node:crypto";
 import { ActionError, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { type SurfaceCorrectionInput, type SurfaceDescription, type SurfaceGroup, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { type HomeLayout, type SurfaceCorrectionInput, type SurfaceDescription, type SurfaceGroup, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSurfaceDescription } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import type { SurfaceCorrectionsSnapshot } from "./corrections.js";
-import { surfaceErrors } from "./errors.js";
 import { composeHome } from "./home.js";
-import { homeLayoutRowOverridesAsCorrections } from "./layout.js";
 import { composeObjects, groupState, readAttention, retainDisplayedOperations, type ObjectSource } from "./objects.js";
-import { checkCurrent, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "./ports.js";
-import { deliveredSubjects, positionFor, type Position } from "./position.js";
+import { deliveredSubjects, positionFor, type Position } from "./operations.js";
+import { checkCurrent, invalidInput, surfaceErrors, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "./ports.js";
+import { homeLayoutRowOverridesAsCorrections, type SurfaceCorrectionsSnapshot } from "./stores.js";
 import { startDeadline } from "./values.js";
 
 export interface ComposeRead {
@@ -46,6 +44,11 @@ const reasonKeys = {
   discussion: "workbench.surfaces.reason.discussion",
   "plugin-slot": "workbench.surfaces.reason.plugin-slot",
 } as const;
+
+function homeOverridesSnapshot(layout: HomeLayout | null | undefined): SurfaceCorrectionsSnapshot {
+  const items = homeLayoutRowOverridesAsCorrections(layout);
+  return { revision: items.length ? revisionFor(items) : "0", corrections: items };
+}
 
 function compositionReason(read: ComposeRead, simpler: boolean, adjusted: boolean): SurfaceDescription["reason"] {
   const position = reasonKeys[read.request.slot.kind as keyof typeof reasonKeys];
@@ -96,11 +99,8 @@ export class SurfaceCompositionService {
         }
         current();
       };
-      const corrections: SurfaceCorrectionsSnapshot = home && ports.homeLayout
-        ? (() => {
-            const items = homeLayoutRowOverridesAsCorrections(ports.homeLayout());
-            return { revision: items.length ? revisionFor(items) : "0", corrections: items };
-          })()
+      const corrections = home && ports.homeLayout
+        ? homeOverridesSnapshot(ports.homeLayout())
         : ports.corrections.read(request.slot);
       const read = { request, ports, position, plugins, views, delivered, corrections, deadline, current, retain };
       const result = home ? await composeHome(read, home) : await composeGroup(read);
@@ -124,27 +124,24 @@ export class SurfaceCompositionService {
     const position = positionFor(input.slot, plugins);
     if (!position.forms.length) throw surfaceErrors.mount_not_declared("Mount declares no accepted forms", { key: "common.error.not-found" });
     if ((input.form && !position.forms.includes(input.form)) || (input.subject && position.refuse.has(input.subject.kind))) {
-      throw new ActionError("actions.input_invalid", "Form or subject not allowed at this position", { text_key: "common.error.invalid" });
+      throw invalidInput("Form or subject not allowed at this position");
     }
     if (input.slot.kind === "home") {
       if (!ports.homeLayouts) throw new ActionError("actions.forbidden", "Home layout requires the direct user", { text_key: "workbench.surfaces.error.home-person-only" });
       const { layout } = await ports.homeLayouts.correct(input, ports, () => ports.now());
-      const items = homeLayoutRowOverridesAsCorrections(layout);
-      return { corrections_revision: items.length ? revisionFor(items) : "0" };
+      return { corrections_revision: homeOverridesSnapshot(layout).revision };
     }
     return ports.corrections.correct(input, ports, () => ports.now());
   }
 
   private checked(candidate: SurfaceDescription): SurfaceDescription {
-    try {
-      const { description, dropped } = assertSurfaceDescription(candidate, candidate);
-      if (dropped.length) throw surfaceErrors.compose_failed("Surface candidate failed validation", { key: "common.error.internal" });
-      this.#cache.set(candidate.revision, structuredClone(description));
-      if (this.#cache.size > CACHE_LIMIT) this.#cache.delete(this.#cache.keys().next().value!);
-      return description;
-    } catch {
-      throw surfaceErrors.compose_failed("Surface candidate failed validation", { key: "common.error.internal" });
-    }
+    let result: ReturnType<typeof assertSurfaceDescription>;
+    try { result = assertSurfaceDescription(candidate, candidate); }
+    catch { throw surfaceErrors.compose_failed("Surface candidate failed validation", { key: "common.error.internal" }); }
+    if (result.dropped.length) throw surfaceErrors.compose_failed("Surface candidate failed validation", { key: "common.error.internal" });
+    this.#cache.set(candidate.revision, structuredClone(result.description));
+    if (this.#cache.size > CACHE_LIMIT) this.#cache.delete(this.#cache.keys().next().value!);
+    return result.description;
   }
 }
 

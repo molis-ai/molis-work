@@ -1,14 +1,13 @@
 import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { renderRecordPath, renderRecordTabs, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { sessionTitle } from "../session-title.js";
-import { subtaskRecord } from "../subtask-conversation.js";
+import { renderRecordPath, renderRecordTabs, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { sessionTitle } from "../dom.js";
+import { subtaskRecord } from "../subagents.js";
 import { boardVerified, drawBoardTab, tasksOf, tellColumn } from "./board.js";
-import { controls } from "./controls.js";
-import { following } from "./helpers.js";
+import { controls, following, status } from "./helpers.js";
 import type { Page } from "./page.js";
 import { closeReport } from "./report.js";
-import { status } from "./request.js";
 
 /** What a record shows: a subtask's own conversation, a round of this one, the plan a round carries out, or the task board itself. */
 export type RecordTarget =
@@ -184,6 +183,6 @@ export function mountRecords(page: Page) {
   });
   lifetime.listen(root, "keydown", event => {
     const key = event as KeyboardEvent;
-    if (s.record && key.key === "Escape" && !key.defaultPrevented && !key.isComposing && !document.querySelector("dialog[open]")) { key.preventDefault(); closeRecord(page, s.record); }
+    if (s.record && key.key === "Escape" && !key.defaultPrevented && !composing(key) && !document.querySelector("dialog[open]")) { key.preventDefault(); closeRecord(page, s.record); }
   });
 }

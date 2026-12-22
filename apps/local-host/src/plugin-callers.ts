@@ -1,8 +1,21 @@
+import { type ActionCallContext, type ActionMetadata, actionReachesAudience, type ActionReference, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { LOCAL_PERSON_ACTOR_ID, actionReachesAudience, type ActionCallContext, type ActionMetadata } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { capability, type EffectClass, type PermissionRevokedEvent, type PermissionScope, permissionScopeKey, type PermissionScopeKey, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginModelResult, type PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import { hostErrors } from "@molis-ai/molis-work-host-base";
+import { PLUGIN_CONTEXT_ITEM_IDS, pluginContextPermission } from "@molis-ai/molis-work-contracts/platform/plugin-context";
+import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentQuestion, AgentQuestionProblem, InteractionRequestResult } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";
+import { hostErrors, hostLog, readText } from "@molis-ai/molis-work-host-base";
+import { compileActionSchema } from "@molis-ai/molis-work-kernel";
+import { readInstalledManifest, readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { agentQuestionView, questionErrors } from "./agent-question-card.js";
+import { openReadOnlyHomePluginStore } from "./home-plugin-store.js";
 
 /**
  * The plugin callers the Host has issued and not yet withdrawn (S-15): a started session's (project or Home), the copy a Home
@@ -148,3 +161,358 @@ export function assertIssuedArtifactReader(caller: HostPluginCaller, projectId: 
   caller.signal?.throwIfAborted();
   caller.assertActive();
 }
+
+// What the Home's shared data (a plugin's default rules) asks before it goes: does another installation of the plugin still depend on it?
+// Read-only and synchronous (cleanup runs inside the install boundary), over the Home's install records as they are on disk.
+
+/** An installation still has a claim on what its plugin declared while it is installed, or uninstalled with its data kept for a reinstall. */
+const holdsInstall = (record: PluginInstanceRecord): boolean => record.state !== "uninstalled" || record.retain_private_data;
+
+/** Where an installation lives: the Home's own plugin store, or one project's library. */
+export type InstallScope = { readonly kind: "home" } | { readonly kind: "project"; readonly project_id: string };
+
+/** The installation that is asking: its scope and its `install_id`, so it alone is left out of what others hold. */
+export interface InstallRef { readonly scope: InstallScope; readonly install_id: string }
+
+/** An installation that still holds its plugin's names, with the Manifest it was started with (null: no release row kept it) and where it lives. */
+export interface HeldInstall { readonly record: PluginInstanceRecord; readonly manifest: PluginManifest | null; readonly scope: InstallScope }
+
+type RuntimeDatabase = Parameters<typeof readPluginRuntimeRecords>[0];
+type IncludeInstall = (record: PluginInstanceRecord, scope: InstallScope) => boolean;
+interface InstallScopeSelection {
+  readonly home: boolean;
+  readonly projects: "all" | ReadonlySet<string>;
+}
+
+const heldIn = (db: RuntimeDatabase, scope: InstallScope, include: IncludeInstall): HeldInstall[] =>
+  readPluginRuntimeRecords(db).filter(record => holdsInstall(record) && include(record, scope))
+    .map(record => ({ record, manifest: readInstalledManifest(db, record), scope }));
+
+/**
+ * Whether the plugin is held anywhere in `holders` other than the installation being cleaned (`installId` in `excludeScopes` or the
+ * Home's single install table). A Home that could not be read (`holders === null`) counts as holding: a rule kept is harmless, and
+ * one deleted under another installation is not.
+ */
+export function pluginHeldElsewhereExcluding(holders: InstallHolders, pluginId: string, installId: string | null, excludeScopes: readonly InstallScope[]): boolean {
+  // Every row is the Home's one install table's since batch 109 (scope `home`), so the installation being cleaned is its own row whichever
+  // partition cleans it: it never holds the rules against itself. Another installation of the plugin still holds.
+  return holders === null || holders.some(held => held.record.plugin_id === pluginId
+    && !(installId !== null && held.record.install_id === installId && (held.scope.kind === "home" || excludeScopes.some(scope => sameInstallScope(held.scope, scope)))));
+}
+
+/**
+ * One read of what every installation in the Home holds, for a step that decides several things on it (an uninstall, a reinstall's clean-up):
+ * every decision gets the same answer, so one that kept something because the Home could not be read is not taken back by a later read in the
+ * same step (B27-UN-02). null: the Home could not be read all the way through, logged once (`installation_holders_unreadable`); every
+ * decision on it keeps.
+ */
+export type InstallHolders = readonly HeldInstall[] | null;
+
+export function readHolders(home: string, installId: string | null): InstallHolders {
+  try {
+    return heldInstalls(home);
+  } catch (error) {
+    hostLog.warn("connections", "installation_holders_unreadable", error, { install_id: installId });
+    return null;
+  }
+}
+
+/** The identities installed (state not `uninstalled`) in what was read, but for `without`. */
+export function installedIn(holders: readonly HeldInstall[], without?: InstallRef): Set<string> {
+  return new Set(holders.filter(held => held.record.state !== "uninstalled"
+    && !(without !== undefined && held.record.install_id === without.install_id && sameInstallScope(held.scope, without.scope))).map(held => held.record.install_id));
+}
+
+export const sameInstallScope = (a: InstallScope, b: InstallScope): boolean => a.kind === b.kind && (a.kind === "home" || (b.kind === "project" && a.project_id === b.project_id));
+
+/**
+ * Every installation that holds a claim anywhere in the Home, with the scope it lives in: the Home's one install table (every partition's
+ * installations, batch 109-3), or the standalone table of a homeless library a caller passes as `current`, read as they are on disk. This is where
+ * the last holder of a plugin's rules and bindings is told, so what cannot be read is not guessed at: it throws, and the caller
+ * refuses (or counts the plugin as held). `current` is the database of the installation scope asking, read as it is open.
+ * The selection limits which libraries are opened. The optional filter runs before any release Manifest is read.
+ */
+export function heldInstalls(home: string | null, current?: { readonly db: RuntimeDatabase; readonly scope: InstallScope },
+  selection: InstallScopeSelection = { home: true, projects: "all" }, include: IncludeInstall = () => true): HeldInstall[] {
+  const { projects } = selection;
+  const wantsProject = (id: string) => projects === "all" || projects.has(id);
+  const readsCurrent = current && (current.scope.kind === "home" ? selection.home : wantsProject(current.scope.project_id));
+  const found = readsCurrent ? heldIn(current.db, current.scope, include) : [];
+  if (home === null) return found;
+  if (selection.home && current?.scope.kind !== "home") {
+    const store = openReadOnlyHomePluginStore(home);
+    if (store) try { found.push(...heldIn(store, { kind: "home" }, include)); } finally { store.close(); }
+  }
+  // A partition's library holds no installation since batch 109-3 (every one is in the Home's one install table above), so none is opened:
+  // a partition library that cannot be read must not stop every install that declares a setting, artifact or rule across the Home.
+  return found;
+}
+
+const isQuestion = (value: unknown): value is AgentQuestion => isRecord(value) && Number.isInteger(value.index) && typeof value.prompt === "string" && Array.isArray(value.options);
+const isProblem = (value: unknown): value is AgentQuestionProblem => isRecord(value) && Number.isInteger(value.question) && typeof value.reason === "string";
+
+/** A plugin answer that asks the person first (contracts `InteractionRequestResult`), whichever plugin gave it. */
+function isInteractionRequest(body: Record<string, unknown>): body is Record<string, unknown> & InteractionRequestResult {
+  const interaction = body.interaction;
+  return body.status === "needs_input" && isRecord(interaction) && typeof interaction.interaction_id === "string" && typeof interaction.why === "string"
+    && Array.isArray(interaction.questions) && interaction.questions.length > 0 && interaction.questions.every(isQuestion);
+}
+
+/**
+ * What the Host adds to a plugin route's answer on its way to the page, for every plugin alike (specs/ai-interaction-experience
+ * S1): a plugin action that asks the person first gets the shared question data the Assistant and Coding show, with the
+ * plugin's own footer line; a refusal whose `details.problems` are question problems gets each field's line in the reader's
+ * language, worded as the Assistant's card words them. Anything else passes through unchanged. The plugin decides what to ask
+ * and checks the answer; the Host supplies localized labels.
+ */
+export function withPluginInteraction(body: unknown): unknown {
+  if (!isRecord(body)) return body;
+  if (isInteractionRequest(body)) {
+    const { interaction } = body;
+    const view = agentQuestionView({ pending_id: interaction.interaction_id, kind: "plugin-interaction", prompt: interaction.why, options: [], allows_free_text: false,
+      questions: interaction.questions }, readText, {}, interaction.note ? interaction.note : uiText.text("workbench.plugin-interaction-answer.once-answer-goes"));
+    return { ...body, interaction: { ...interaction, view } };
+  }
+  const details = body.details;
+  if (!isRecord(details) || details.errors !== undefined || !Array.isArray(details.problems) || !details.problems.length || !details.problems.every(isProblem)) return body;
+  // The questions refused, when the plugin sends them back, let each line name the limit it crossed.
+  const asked = Array.isArray(details.questions) && details.questions.every(isQuestion) ? details.questions : [];
+  return { ...body, details: { ...details, errors: questionErrors(details.problems, readText, asked) } };
+}
+
+/** In-process plugins can reuse their request while the action client is still looking up the provider. */
+export function snapshotDraftInput<T>(reference: ActionReference, input: T): T {
+  if (reference.capability_id !== agentHostCapabilities.draftText.capability_id || !isRecord(input)) return input;
+  return { ...input, ...(isRecord(input.output) && { output: structuredClone(input.output) }) };
+}
+
+// The SDK supports primitive enum members. JSON Schema also permits arrays and objects, compared by value.
+function includesCompositeChoice(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some(includesCompositeChoice);
+  if (!isRecord(node)) return false;
+  return (Array.isArray(node.enum) && node.enum.some(item => typeof item === "object" && item !== null))
+    || Object.values(node).some(includesCompositeChoice);
+}
+
+/** Both plugin model entry points ask the same way (decision Q7, routed by the Agent Host) under the same default provider-facing name. */
+export function pluginModelStructure(output: PluginModelSchemaOutput): PrologueStructuredRequest {
+  const request = { name: output.name ?? "plugin_output", schema: output.schema };
+  if (!includesCompositeChoice(output.schema)) return request;
+  const validate = compileActionSchema(output.schema);
+  return { ...request, accepts: value => validate(value) === true };
+}
+
+/** Only an absent checked value signals a mismatch. JSON null is a valid answer (decision 70). */
+export function pluginModelValue(structured: PrologueStructuredRequest | undefined, value: unknown): Pick<PluginModelResult, "value" | "json_invalid"> {
+  if (!structured) return {};
+  return value === undefined ? { json_invalid: true } : { value };
+}
+
+/**
+ * The plugin whose own open page sent the request a call acts for, by the act the route's entry made (`user_action.message_ref`, one per
+ * request, made by the Host's entry and carried into every call the route makes), while that route runs. Host-only, never read from input
+ * or written anywhere.
+ */
+const pageCommands = new Map<string, string>();
+
+/** Notes that the request with this act came from this plugin's own page, until `end` is called. */
+export function notePageCommand(messageRef: string, pluginId: string): () => void {
+  pageCommands.set(messageRef, pluginId);
+  return () => { if (pageCommands.get(messageRef) === pluginId) pageCommands.delete(messageRef); };
+}
+
+/**
+ * The plugin whose own page set off this call's request, if one did, however deep the call is made under that request (it is read by the
+ * act the request's entry made, which every call of the request carries). The permission service reads it: the Host cannot prove the
+ * person clicked in a plugin's page, so a call such a page set off is no trusted act of the person's (统筹 12-05 security review, option 1
+ * only for the person's own act in the Host's trusted UI). The page echo of a refresh is another question, answered only for the direct
+ * call (`commandFromPluginPage` in plugin-actions-client.ts, X1).
+ */
+export function setOffByPluginPage(caller: Pick<ActionCallContext, "user_action">): string | undefined {
+  return caller.user_action ? pageCommands.get(caller.user_action.message_ref) : undefined;
+}
+
+/**
+ * The platform services a plugin uses only on the person's stored allow (`service:<permission>`, recorded by the install sheet's agreement,
+ * turned off on the plugin's settings), on one Home's permission service: `createHostPermissions` makes it with that service and hands it to
+ * the Host's plugin services through the Home a platform is given (`PluginPlatformHome.storedServiceAllows`).
+ */
+export interface StoredServiceAllows {
+  /**
+   * Something a call is about to start that keeps running on the plugin's stored allow of `permission` in the space its Runtime asks in
+   * (a partition, or the Home for a Home instance; C-09): asks for
+   * the allow and, in the same synchronous step, registers `end`, so a revocation either comes first (and this throws `plugin.grant_denied`)
+   * or comes after and calls `end`; none falls in between. Call it right before the side effect (the spawn), with nothing awaited between,
+   * and call the returned function if the effect then fails. `end` is called when the person turns that allow off or revokes it, so the
+   * thing stops then, not only at the next call. The returned function forgets it (closed, exited, disposed, failed); calling it more than
+   * once is harmless.
+   */
+  whileAllowed(pluginUuid: string, projectId: string | null | undefined, permission: string, effect: EffectClass, end: () => void): () => void;
+  /** The permission service heard a revocation: everything running on that very allow ends now (`createHostPermissions` calls it). */
+  end(event: PermissionRevokedEvent): void;
+  /** The Host is closing its permission service: every later ask is refused. */
+  close(): void;
+}
+
+interface RunningAllow {
+  readonly scopeKey: PermissionScopeKey;
+  readonly pluginUuid: string;
+  readonly space: string | null;
+  readonly permission: string;
+  readonly effect: EffectClass;
+  readonly end: () => void;
+}
+
+const HOME_SCOPE_KEY = permissionScopeKey({ kind: "home" });
+// The space the call works in, as the Host's service answers ask it (`servicePermission`): the personal owner is the personal space.
+const callScope = (projectId: string | null | undefined): PermissionScope => projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
+const subjectCapKey = (subjectKey: string, capabilityName: string) => JSON.stringify([subjectKey, capabilityName]);
+
+export function createStoredServiceAllows(service: UnifiedPermissionService): StoredServiceAllows {
+  let closed = false;
+  /** What keeps running on a stored allow once a call is done (a terminal's program), indexed by plugin and capability so Home revocations reach partition entries. */
+  const running = new Map<string, Set<RunningAllow>>();
+  const stillAllowed = (pluginUuid: string, space: string | null, permission: string, effect: EffectClass): boolean => {
+    if (closed) return false;
+    // The permission service's one answer for a platform service (`holdsService`), the same every other Host path asks.
+    try {
+      return service.holdsService({ plugin_uuid: pluginUuid, space, permission, effect });
+    } catch {
+      return false;
+    }
+  };
+  const assert = (pluginUuid: string, projectId: string | null | undefined, permission: string, effect: EffectClass) => {
+    if (!stillAllowed(pluginUuid, projectId || null, permission, effect)) {
+      throw pluginErrors.grant_denied(`Plugin lacks the stored grant for ${permission}`, { key: "workbench.plugin-runtime.error.permission-required" });
+    }
+  };
+  return {
+    whileAllowed(pluginUuid, projectId, permission, effect, end) {
+      assert(pluginUuid, projectId, permission, effect);
+      const space = projectId || null;
+      const entry: RunningAllow = {
+        scopeKey: permissionScopeKey(callScope(projectId)),
+        pluginUuid,
+        space,
+        permission,
+        effect,
+        end,
+      };
+      const key = subjectCapKey(pluginSubjectKey(pluginUuid), capability.service(permission));
+      const entries = running.get(key) ?? new Set<RunningAllow>();
+      entries.add(entry);
+      running.set(key, entries);
+      return () => {
+        entries.delete(entry);
+        if (entries.size === 0 && running.get(key) === entries) running.delete(key);
+      };
+    },
+    end(event) {
+      const key = subjectCapKey(event.subjectKey, event.capability), entries = running.get(key);
+      if (!entries) return;
+      const matched: RunningAllow[] = [];
+      for (const entry of [...entries]) {
+        const affected = event.scopeKey === HOME_SCOPE_KEY
+          ? entry.scopeKey === HOME_SCOPE_KEY || !stillAllowed(entry.pluginUuid, entry.space, entry.permission, entry.effect)
+          : entry.scopeKey === event.scopeKey;
+        if (!affected) continue;
+        entries.delete(entry);
+        matched.push(entry);
+      }
+      if (entries.size === 0 && running.get(key) === entries) running.delete(key);
+      const endErrors: unknown[] = [];
+      for (const entry of matched) {
+        try { entry.end(); } catch (error) { endErrors.push(error); }
+      }
+      if (endErrors.length) throw endErrors[0];
+    },
+    close() {
+      closed = true;
+      running.clear();
+    },
+  };
+}
+
+/** The stored allows of the Home a service runs in, read on each call; none (no Home, no Host permission service yet) refuses every ask. */
+export type StoredServiceAllowsOf = () => StoredServiceAllows | undefined;
+
+/** `whileAllowed` on the Home's stored allows, or `plugin.grant_denied` when there are none. */
+export function whileStoredServiceAllowed(allows: StoredServiceAllowsOf, pluginUuid: string, projectId: string | null | undefined, permission: string,
+  effect: EffectClass, end: () => void): () => void {
+  return storedAllowsOrRefuse(allows, permission).whileAllowed(pluginUuid, projectId, permission, effect, end);
+}
+
+function storedAllowsOrRefuse(allows: StoredServiceAllowsOf, permission: string): StoredServiceAllows {
+  const current = allows();
+  if (!current) throw pluginErrors.grant_denied(`Stored service grants unavailable for ${permission}`, { key: "common.error.invalid" });
+  return current;
+}
+
+export const AGENT_RUN_PERMISSION = "agent:run";
+export const NOTIFICATIONS_WRITE_PERMISSION = "notifications:write";
+export const PLUGINS_READ_PERMISSION = "plugins:read";
+export const TERMINAL_RUN_PERMISSION = "terminal:run";
+export const DIRECTORY_READ_PERMISSION = "directory:read";
+/** The Manifest permission that gives a plugin `services.actions.directory`. Declared and granted like any other; never implied by who published the plugin. */
+export const ACTIONS_DELEGATE_PERMISSION = "actions:delegate";
+
+/**
+ * What a platform service does with the work it is asked to do (batch 113 P3): whether the Host's permission service lets a plugin through on its scope's default, or only on what the plugin holds.
+ * `local_read` only looks at this computer (which of its declared command-line tools are installed) and runs nothing: it is asked as a read,
+ * yet held like running a command, since what it sees is the machine rather than the space's work (12-05 review).
+ */
+export type HostServiceEffect = "read" | "local_write" | "local_read" | "exec" | "external_send";
+
+/**
+ * One table of the Host's plugin services, by Manifest permission string (batch 113 P3; the capability is `service:<string>`, no new names).
+ * Reading and ordinary local writes follow the scope's default like any action. Looking at this computer, running a command, or sending out, passes only
+ * on what the plugin holds: declared in its Manifest and granted at install. A string the table does not list is no platform service.
+ */
+export const HOST_SERVICE_EFFECTS: Readonly<Record<string, HostServiceEffect>> = {
+  "artifact:read": "read", "artifacts:read": "read", "projects:exist": "read", [PLUGINS_READ_PERMISSION]: "read", [DIRECTORY_READ_PERMISSION]: "read",
+  "attention:read": "read", "context-ledger:read": "read", "model:read": "read",
+  "materials:read": "read", "materials:original": "read",
+  // What the person is working on (62-4B-2c): an ordinary read, so every enabled plugin has it until the person turns it off. No Manifest names it.
+  ...Object.fromEntries(PLUGIN_CONTEXT_ITEM_IDS.map(id => [pluginContextPermission(id), "read" as const])),
+  "artifact:write": "local_write", [NOTIFICATIONS_WRITE_PERMISSION]: "local_write",
+  "attention:write": "local_write", "context-ledger:write": "local_write", "storage:private": "local_write",
+  "model:invoke": "local_write", [AGENT_RUN_PERMISSION]: "local_write", "evidence:collect": "local_write",
+  "materials:fetch_local": "exec", [TERMINAL_RUN_PERMISSION]: "exec", "vcs:run": "exec", "local-tools:read": "local_read",
+  // The person's own command files in their home folder (~/.molis/commands, ~/.claude/commands): reading this computer itself, so only the
+  // person's agreement lets a plugin read them (统筹 12-05 security review, 口径二十四「读这台电脑本身的不放开」).
+  [PROMPT_COMMANDS_READ_PERMISSION]: "local_read",
+  "materials:fetch": "external_send", "connections:use": "external_send", "sources:read_repository": "external_send",
+  "sources:pull_public_feed": "external_send", "sources:pull_query": "external_send", "sources:pull_connector": "external_send",
+};
+
+/**
+ * The effect a platform service string is asked with; none for a string the table does not list (one a plugin names itself for its own
+ * actions or slots, such as `notes:read` of a plugin named notes), which is no platform service and is answered from the installation's grants as before.
+ */
+export function hostServiceEffect(permission: string): HostServiceEffect | undefined {
+  return Object.hasOwn(HOST_SERVICE_EFFECTS, permission) ? HOST_SERVICE_EFFECTS[permission] : undefined;
+}
+
+/**
+ * The permissions a call carries for a plugin's installation (perm-11b): what it declares (`declared`, its installation's list), less each
+ * permission of its own (no platform service) the permission service refuses it now (`holds`), so a target needing one is not reached at all.
+ * A platform service of the Host's table stays on the call: the permission service answers it where it is used, the service's own check or
+ * the action's door (`actions.plugin_permission`, 统筹 12-05 ruling A; S-103), never by leaving it off the call.
+ */
+export function carriedPermissions(declared: readonly string[], holds: (permission: string) => boolean): string[] {
+  return declared.filter(permission => carries(permission, holds));
+}
+
+/** Whether one declared permission stays on the call (`carriedPermissions`). */
+export function carries(permission: string, holds: (permission: string) => boolean): boolean {
+  return hostServiceEffect(permission) !== undefined || holds(permission);
+}
+
+/** Whether a service's effect passes only on what the plugin holds (looking at this computer, running a command, sending out), never on the scope's default. */
+export const isHeldEffect = (effect: HostServiceEffect | undefined): effect is "local_read" | "exec" | "external_send" => effect === "local_read" || effect === "exec" || effect === "external_send";
+
+/** The effect class the permission service is asked with: looking at this computer is a read (its hold comes from `THIS_COMPUTER_SERVICES`). */
+export const serviceEffectClass = (effect: HostServiceEffect): "read" | "local_write" | "exec" | "external_send" => effect === "local_read" ? "read" : effect;
+
+/** Every service of the table a plugin uses only on a stored allow: the strings the install sheet's agreement is recorded for. */
+export const HELD_SERVICES: readonly string[] = Object.keys(HOST_SERVICE_EFFECTS).filter(permission => isHeldEffect(HOST_SERVICE_EFFECTS[permission]));

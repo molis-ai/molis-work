@@ -1,4 +1,4 @@
-import { ActionError, defineErrorCodes } from "./action-errors.js";
+import { ActionError, defineErrorCodes } from "./action-errors-and-client.js";
 
 /** Namespaces the Host owns. A Plugin can never declare or publish into them. */
 export const RESERVED_EVENT_NAMESPACES = ["molis.", "host."] as const;

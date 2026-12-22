@@ -4,6 +4,7 @@ import {
   ActionError,
   actionErrorFromAvailability,
   actionReachesAudience,
+  actionViewFor,
   bindActionClient,
   isReadOnlyEffects,
   LOCAL_PERSON_ACTOR_ID,
@@ -14,7 +15,6 @@ import {
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_CONTEXT_ITEM_IDS, PLUGIN_CONTEXT_PROVIDER_ID, pluginContextActions, pluginTurnAction, type PluginContextItem, type PluginContextValue, type PluginTurnFacts } from "@molis-ai/molis-work-contracts/platform/plugin-context";
-import { actionViewFor, fakeActionClient } from "./action-fakes.js";
 
 /** A lightweight plugin definition mounted inside `createIsolatedPluginHarness` with zero unrelated built-in plugins. */
 export interface IsolatedPluginDefinition {
@@ -509,6 +509,17 @@ export function createIsolatedPluginHarness(options: IsolatedPluginHarnessOption
       for (const store of stores.values()) store.clear();
     },
   };
+}
+
+/** A test double of `ActionClient` written with `discover` and `invoke` only: `discoverOne` reads its own `discover`. */
+export function fakeActionClient(client: Omit<ActionClient, "discoverOne"> & Partial<Pick<ActionClient, "discoverOne">>): ActionClient {
+  return { ...client, discoverOne: client.discoverOne
+    ?? (async (caller: ActionCallContext, reference: ActionReference) => actionViewFor(await client.discover(caller), reference)) };
+}
+
+/** A test double of `BoundActionClient` written with `discover` and `invoke` only: `discoverOne` reads its own `discover`. */
+export function fakeBoundActionClient(client: Omit<BoundActionClient, "discoverOne"> & Partial<Pick<BoundActionClient, "discoverOne">>): BoundActionClient {
+  return { ...client, discoverOne: client.discoverOne ?? (async reference => actionViewFor(await client.discover(), reference)) };
 }
 
 export { actionViewFor };

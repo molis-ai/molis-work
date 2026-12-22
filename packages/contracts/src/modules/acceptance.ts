@@ -1,8 +1,8 @@
-import { ARTIFACT_REFERENCE_SCHEMA } from "./artifact-reference.js";
+import { ARTIFACT_REFERENCE_SCHEMA } from "./artifacts.js";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA } from "../services/project-approvals.js";
-import { inputSchemaFor } from "../platform/action-input.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { ACTION_SUBJECT_SCHEMA, defineErrorCodes, type ActionDefinition, type ActionSubject } from "../platform/actions.js";
-import { REVIEW_REFERENCE_SCHEMA, type ReviewOwner, type ReviewReference } from "../platform/reviews.js";
+import { REVIEW_REFERENCE_SCHEMA, type ReviewOwner, type ReviewReference } from "../platform/placement-review-types.js";
 
 /**
  * Requirements, what was delivered against them, how each was checked and what the person decided (specs/proactive-assistant §7.3.1,
@@ -167,7 +167,7 @@ export interface AcceptanceReviewRequest {
   draft?: Readonly<Record<string, unknown>>;
 }
 
-export const acceptanceErrors = defineErrorCodes("acceptance", {
+export const acceptanceErrors = /* @__PURE__ */ defineErrorCodes("acceptance", {
   /** Not called in a project, or the subject is not well formed. */
   scope: "invalid",
   invalid: "invalid",

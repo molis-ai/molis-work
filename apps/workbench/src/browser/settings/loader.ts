@@ -1,6 +1,4 @@
-import { findPage, type SettingsContainer } from "./elements.js";
-import { load, prepare } from "./load.js";
-import { mount as bindPluginEnableSettings } from "./plugins/enable.js";
+import { bindPluginEnableSettings, findPage, load, prepare, type SettingsContainer } from "./elements.js";
 
 type Bind = (container?: SettingsContainer) => void;
 declare global {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { FeedChange } from "./refresh.js";
+import type { FeedChange } from "./application-support.js";
 import type { ContextEdge, ContextEdgeQuery, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { attentionErrors, type AttentionEntryRecord, type AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -9,8 +9,8 @@ import {
   type PluginContextLedgerClient, type PluginContextLedgerWriter, type PluginDatabase, type PluginDatabaseTransaction,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertAttentionEntryInput, attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
-import type { FeedAssemblyPorts } from "./application-assembly.js";
-import { FEED_PLUGIN_ID } from "./identity.js";
+import type { FeedAssemblyPorts } from "./application.js";
+import { FEED_PLUGIN_ID } from "./constants.js";
 import { feedManifest } from "./manifest.js";
 import type { FeedItemRecord, FeedOutRuleRecord } from "./projection.js";
 import { fromPluginReader, fromPluginTransaction, type FeedAttentionPort, type FeedLedgerPort, type FeedSql } from "./store/index.js";

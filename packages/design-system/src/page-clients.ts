@@ -1,4 +1,18 @@
 import { readFileSync } from "node:fs";
+import type { ActionSubject, WorkEventView, WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { FormKind, OwnedPresentationObject, PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { HomeCustomPageAsset, HomeLayoutState, SurfaceCorrectionInput, SurfaceDescription, SurfaceInstallationRef, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { PresentationFormValues } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { VISUAL_FOUNDATION_CLIENT_SCRIPT as PREFERENCE_CLIENT_SCRIPT } from "./preferences.js";
+import { SELECT_MENU_CLIENT_SCRIPT } from "./select-menu-client.js";
+import { STATE_RING_CLIENT_SCRIPT } from "./state-ring-client.js";
+import { DESKTOP_TITLEBAR_STYLES, DIRECTORY_LEDGER_STYLES, NAVIGATION_OWNERSHIP_STYLES, WORKSPACE_PANES_STYLES } from "./styles/chrome-layout.js";
+import { COSS_CONTROL_STYLES } from "./styles/controls.js";
+import { FOUNDATION_STYLES } from "./styles/foundation.js";
+import { MICRO_INTERACTION_CLIENT_SCRIPT } from "./styles/micro-interactions.js";
+import { ARRIVAL_COMPONENT_STYLES } from "./styles/motion-finish.js";
+import { PRIMITIVE_STYLES } from "./styles/primitives.js";
 
 /**
  * The design system's page programs written as TypeScript (`src/browser/`, tsconfig.browser.json), bundled by esbuild into
@@ -48,3 +62,83 @@ export const COMPOSER_CLIENT_SCRIPT = readFileSync(new URL("../dist/composer-cli
 export const COMPOSER_LOADER_CLIENT_SCRIPT = readFileSync(new URL("../dist/composer-loader-client.js", import.meta.url), "utf8").trim();
 /** The Workbench document's draft sweep (`browser/composer-sweep.ts`, UIC-10). */
 export const COMPOSER_SWEEP_CLIENT_SCRIPT = readFileSync(new URL("../dist/composer-sweep-client.js", import.meta.url), "utf8").trim();
+
+export {
+  MOLIS_WORK_DENSITY_STORAGE_KEY,
+  MOLIS_WORK_TERMINAL_THEME_STORAGE_KEY,
+  MOLIS_WORK_THEME_STORAGE_KEY,
+  THEME_BOOTSTRAP_SCRIPT,
+  type MolisWorkDensity,
+  type MolisWorkTerminalTheme,
+  type MolisWorkTheme,
+} from "./preferences.js";
+
+export { VISUAL_FOUNDATION_CLIENT_SCRIPT as DEVICE_PREFERENCES_CLIENT_SCRIPT } from "./preferences.js";
+
+/** Shared foundation, before the control overlay. */
+const FOUNDATION_LAYERS = [
+  "\n",
+  FOUNDATION_STYLES,
+  WORKSPACE_PANES_STYLES,
+  DIRECTORY_LEDGER_STYLES,
+  NAVIGATION_OWNERSHIP_STYLES,
+  DESKTOP_TITLEBAR_STYLES,
+].join("");
+
+/** Complete pages place their control overlay after product CSS, exactly once. */
+export const VISUAL_FOUNDATION_PAGE_STYLES = FOUNDATION_LAYERS + ARRIVAL_COMPONENT_STYLES;
+/** Standalone consumers, including the catalog, retain the complete original cascade. */
+export const VISUAL_FOUNDATION_STYLES = FOUNDATION_LAYERS + COSS_CONTROL_STYLES + PRIMITIVE_STYLES + ARRIVAL_COMPONENT_STYLES;
+
+/** Theme preferences plus the measured micro-interactions; every page renderer inlines this. */
+export const VISUAL_FOUNDATION_CLIENT_SCRIPT = `${PREFERENCE_CLIENT_SCRIPT}${MICRO_INTERACTION_CLIENT_SCRIPT}${OVERFLOW_FADE_CLIENT_SCRIPT}
+${COPY_FEEDBACK_CLIENT_SCRIPT}${FEEDBACK_CLIENT_SCRIPT}${SCROLL_FOLLOW_CLIENT_SCRIPT}${SHOW_MORE_CLIENT_SCRIPT}${MEDIA_ZOOM_CLIENT_SCRIPT}${STREAM_TEXT_CLIENT_SCRIPT}${FIELD_FIT_CLIENT_SCRIPT}${ROVING_FOCUS_CLIENT_SCRIPT}${FLOATING_DETAILS_CLIENT_SCRIPT}${TIP_CLIENT_SCRIPT}${REFLOW_CLIENT_SCRIPT}${SELECT_MENU_CLIENT_SCRIPT}${CRAFT_FINISH_CLIENT_SCRIPT}${TRANSFER_CLIENT_SCRIPT}${STATE_RING_CLIENT_SCRIPT}${ON_DEMAND_HELP_CLIENT_SCRIPT}`;
+
+export { COSS_CONTROL_STYLES, PLUGIN_COSS_CONTROL_STYLES } from "./styles/controls.js";
+export { PLUGIN_FOUNDATION_STYLES } from "./styles/foundation.js";
+export { PRIMITIVE_STYLES, PRIMITIVE_PLUGIN_STYLES } from "./styles/primitives.js";
+export { MOTION_STYLES, PLUGIN_MOTION_STYLES } from "./styles/motion-finish.js";
+export { ARRIVAL_COMPONENT_STYLES, FILE_LIST_STYLES } from "./styles/motion-finish.js";
+export { INTERACTION_TEXTURE_STYLES } from "./styles/interaction.js";
+export { MICRO_INTERACTION_STYLES, MICRO_INTERACTION_CLIENT_SCRIPT } from "./styles/micro-interactions.js";
+export { CRAFT_FINISH_STYLES } from "./styles/craft-finish.js";
+
+/** Display data attached to the workbench HTTP response. The composition contract itself still carries references. */
+export interface SurfaceHomeRowDisplay {
+  owner: string;
+  subject: ActionSubject;
+  installation: SurfaceInstallationRef;
+  declaration: OwnedPresentationObject;
+  /** A title projected from the original reader for an object without a presentation declaration. */
+  fallback?: true;
+  read: Pick<PresentationValueItem, "revision" | "state" | "values" | "read_at"> | { state: "unreadable" };
+}
+/**
+ * Which shown positions take their words from one exact source, by an opaque grant the shell reads only through the locale entry
+ * (surface-composition §14.6). It is not a page, an action or a form credential.
+ */
+export interface SurfaceHomeText { ref: string; owner: string; positions: readonly string[]; partition_id?: string | null }
+export interface HomeRecentOwner { owner: string; partition: string | null }
+export interface SurfaceHomeDisplay extends SurfaceDescription {
+  /** Source-declared events read by Home, with the same window used to recheck a click. Absent on other surfaces. */
+  recent?: { window: WorkEventWindow; events: Array<HomeRecentOwner & Pick<WorkEventView, "id" | "event_id" | "source" | "origin" | "title" | "summary" | "occurred_at" | "open">>; issues: Array<HomeRecentOwner & { message: string }> };
+  /** The actual installation partitions represented by the visible plugin cards. */
+  slice_partitions?: Readonly<Record<string, readonly (string | null)[]>>;
+  /** The unique overview reader, including one still finishing after the first screen. */
+  overview_partitions?: Readonly<Record<string, string | null>>;
+  surface_text?: readonly SurfaceHomeText[];
+  position?: { kind: SurfaceSlot["kind"]; forms: readonly FormKind[]; pin: boolean; reasons?: readonly (OwnedTextRef | null | undefined)[] };
+  object_restore_available?: true;
+  /** The home only, on a whole read: the person's layout (`surfaces.home-layout.read@1`). A slice keeps the one the page has. */
+  layout?: HomeLayoutState;
+  /** The home only, on a whole read: actor-owned custom web block assets referenced by visible `custom_page` blocks. */
+  custom_pages?: Readonly<Record<string, HomeCustomPageAsset>>;
+  display: {
+    owners: Record<string, PresentationFormValues["ownerDisplay"]>;
+    /** Where each owner's own page is in the shell (the key of its row on the start page), for the owners that have one. */
+    shell_keys?: Record<string, string>;
+    rows: SurfaceHomeRowDisplay[];
+  };
+}
+
+export type SurfaceDisplayCorrection = Omit<SurfaceCorrectionInput, "slot" | "position">;

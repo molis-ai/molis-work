@@ -15,7 +15,7 @@ import { runV1Cli, createHomeSnapshot, createMolisWorkLocalHost, MolisWorkUninst
 import { createDesktopUninstallService, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { isCompletePrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
-import { cliAccountUncertain, connectResidentAccount } from "../apps/local-host/dist/resident-account-connection.js";
+import { cliAccountUncertain, connectResidentAccount } from "../apps/local-host/dist/management-action-client.js";
 import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { smallSnapshotHome, snapshotBusinessFingerprint } from "./fixtures/home-snapshot-small.js";

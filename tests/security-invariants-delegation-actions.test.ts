@@ -9,8 +9,8 @@ import type { AgentActionDelegationScope, AgentDelegationScope, AgentDelegationS
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import { WorkDelegationStore, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
 import { type WorkDelegationStorage, type ReviewDecisionControl } from "@molis-ai/molis-work-service-agent-host/testing";
-import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
-import { createPagesActionHandlers, ownPagesStores, pagesActions, pagesManifest, PagesStore, PAGES_DATABASE, PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
+import { canonicalJsonText, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createPagesActionHandlers, pagesActions, pagesManifest, PagesStore, PAGES_DATABASE, PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 
 type Proposal = Parameters<WorkDelegationStore["actionDecision"]>[1];
 const subject: AgentDelegationSubject = { kind: "work", actor_id: "person", project_id: "a",
@@ -51,7 +51,7 @@ async function fixture(t: TestContext) {
     try { const value = run(); db.exec("COMMIT"); return value; } catch (error) { db.exec("ROLLBACK"); throw error; }
   });
   const service = new ActionService(), provider = { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin" as const, project_id: "a" };
-  const unregister = service.registerProvider({ provider, definitions: PAGES_ACTIONS, handlers: createPagesActionHandlers({ ...ownPagesStores(run => run(pages)),
+  const unregister = service.registerProvider({ provider, definitions: PAGES_ACTIONS, handlers: createPagesActionHandlers({ ...ownPartitionStores(run => run(pages)),
     modelAvailability: () => ({ available: false, code: "actions.connection_required", reason: "fixture" }),
     prepareImport: async () => { throw new Error("unused"); },
     promote: async () => assert.fail("a permission decision must not publish a document") }) });

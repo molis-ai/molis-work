@@ -1,40 +1,42 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostPluginReach, HostProjects } from "../project-host-ports.js";
-import { memoryWorkEvents, memoryWorkEventsAction } from "./memory-work-events.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { StorageOwner } from "@molis-ai/molis-work-storage";
-import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
-import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemorySourceRef, AgentMemoryUseReceipt, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { readMemoryInputSource } from "./memory-source-identity.js";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { ActionError, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
+import type {
+  AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemorySourceRef,
+  AgentMemoryUseReceipt, AgentRuntimeAdapter, AgentScheduledTask, AgentSessionView,
+} from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
-  isMemorySessionBindingAction,
-  MEMORY_PROVIDER_ID,
-  memoryActions,
-  memoryLearningActions,
-  type MemoryPageResponse,
+  isMemorySessionBindingAction, MEMORY_PROVIDER_ID, memoryActions, memoryLearningActions, type MemoryPageResponse,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import { decodePreferenceSetting, MEMORY_SETTING_KEYS, memorySettingActions, memorySettingHandlers, memoryErrors,
-  MemoryService, type MemoryCaller, type MemoryServicePorts, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
+import type { AgentHost, PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
+import {
+  decodePreferenceSetting, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, MEMORY_SETTING_KEYS,
+  MemoryService, memoryErrors, memorySettingActions, memorySettingHandlers, openMemoryLedger,
+  type MemoryCaller, type MemoryServicePorts,
+} from "@molis-ai/molis-work-service-memory";
+import type { StorageOwner } from "@molis-ai/molis-work-storage";
+import { assistantMemorySources, assistantMemorySourceWork, type AssistantMemoryLearningRequest } from "../assistant/assistant-memory-bridge.js";
+import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
-import { localizeActionErrorResponse, hostLog } from "@molis-ai/molis-work-host-base";
-import { localWebActionContext } from "../local-web-actions.js";
-import { LOCAL_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
-import { pluginMemoryLearning } from "./memory-learning-owner.js";
-import { learnFromQueuedWork } from "./memory-learning.js";
-import { assistantMemorySources, assistantMemorySourceWork, type AssistantMemoryLearningRequest } from "../assistant/assistant-memory-sources.js";
-import { objectTitles, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from "./memory-upkeep.js";
-import { controlledMemoryService, memoryCallService, memoryCaller, memoryCommandBody, memoryEditBinding, memoryEditCheck } from "./memory-effect.js";
+import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostPluginReach, HostProjects } from "../project-host-ports.js";
+import {
+  controlledMemoryService, memoryCallService, memoryCaller, memoryCommandBody,
+  memoryEditBinding, memoryEditCheck, prologueMemoryBackend, registerMemoryProjectDeletion,
+} from "./memory-effect.js";
+import { learnFromQueuedWork, pluginMemoryLearning } from "./memory-learning.js";
+import {
+  memorySceneChoices, memoryWorkEvents, memoryWorkEventsAction, pluginMemoryScene, readMemoryInputSource,
+} from "./memory-plugin-scene.js";
+import { memoryRuntimePolicy, memorySources, type MemoryRuntimePolicyOwner } from "./memory-runtime-policy.js";
 import { bindMemorySession, type AssistantMemoryBindingReader, type MemorySessionOwnerView } from "./memory-session-binding.js";
-import { memorySources } from "./memory-sources.js";
-import { prologueMemoryBackend } from "./memory-backend.js";
-import { memorySceneChoices, pluginMemoryScene } from "./memory-plugin-scene.js";
-import type { MemoryRuntimePolicyOwner } from "./memory-runtime-policy.js";
-import { registerMemoryProjectDeletion } from "./memory-project-deletion.js";
-export { prologueMemoryBackend } from "./memory-backend.js";
+import { memoryExtractor, modelMemorySelection, objectTitles, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from "./memory-upkeep.js";
+
+export { prologueMemoryBackend } from "./memory-effect.js";
 
 /**
  * Host wiring of the platform memory (specs/archive/memory-system §5.2): Prologue Memory of this Home's one runtime as the
@@ -228,19 +230,19 @@ function memoryBackgroundWork(input: {
  * this Home's person and the run's project, under the Agent consumer's switch. Null when there is no memory host yet.
  */
 export async function memoryForAgentRun(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, input: { project_id: string | null; task: string; used_for: string; plugin_id?: string;
-  memory_scene?: string; character?: { character_id: string; title: string } }) {
+  memory_scene?: string; character?: { character_id: string; title: string } }): ReturnType<MemoryService["forRun"]> {
   const held = hosts.get(localHost);
   if (!held) return null;
   return held.host.service.forRun({ actor_id: LOCAL_PERSON, project_id: input.project_id, consumer: "agent", current_scene: pluginMemoryScene(input.plugin_id, input.memory_scene, input.project_id, held.home), ...(input.plugin_id ? { plugin_id: input.plugin_id } : {}), ...(input.character ? { character: { id: input.character.character_id, title: input.character.title } } : {}) },
     { query: input.task, used_for: input.used_for, ...(input.plugin_id ? { situation: { plugin_id: input.plugin_id } } : {}) });
 }
 
-/** Registered once per Local Host, next to the Agent service that owns the runtime. */
 /** A learning pass, for `MOLIS_WORK_DEBUG=memory`: whether it ran and how many memories it kept, never what they say. */
 export function logMemoryLearning(outcome: { ran: boolean; learned: readonly unknown[] }): void {
   hostLog.debug("memory", "learned", { ran: outcome.ran, learned: outcome.learned.length });
 }
 
+/** Registered once per Local Host, next to the Agent service that owns the runtime. */
 export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const existing = hosts.get(ports.localHost);
   if (existing && existing.home === ports.homeDirectory) return existing.host;
@@ -290,7 +292,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     bindActionHandler(memoryActions.erase, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.change(caller(context), { ...input, action: "erase" }); }),
     bindActionHandler(memoryActions.history, (input, context) => forCall(context).history(caller(context), input.memory_id)),
-    bindActionHandler(memoryActions.candidates, async (input, context) => { return { candidates: await forCall(context).candidates(caller(context), input) }; }),
+    bindActionHandler(memoryActions.candidates, async (input, context) => ({ candidates: await forCall(context).candidates(caller(context), input) })),
     bindActionHandler(memoryActions.accept, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.accept(caller(context), input.candidate_id, input); }),
     bindActionHandler(memoryActions.discard, async (input, context) => { const call = forCall(context); await context.beforeEffect();
@@ -301,7 +303,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     bindActionHandler(memoryActions.savePrefs, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.savePrefs(caller(context), input.scope, input.preset ?? input.prefs); }),
     bindActionHandler(memoryActions.signal, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.signal(caller(context), input); }),
-    bindActionHandler(memoryActions.pairs, async (input, context) => { return { pairs: await forCall(context).pairs(caller(context), input) }; }),
+    bindActionHandler(memoryActions.pairs, async (input, context) => ({ pairs: await forCall(context).pairs(caller(context), input) })),
     bindActionHandler(memoryActions.resolvePair, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.resolvePair(caller(context), input.pair_id, input.keep); }),
     bindActionHandler(memoryActions.upkeep, async (_input, context) => { if (!isDirectPerson(context)) throw memoryErrors.forbidden("Only the person can start memory upkeep", { key: "workbench.memory.error.person-only" }); const call = forCall(context); await context.beforeEffect(); return upkeepNow(call, context); }),
@@ -309,7 +311,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     bindActionHandler(memoryActions.sessionClear, async (_input, context) => { const call = forCall(context); await context.beforeEffect(); return call.sessionClear.clear(caller(context)); }),
     bindActionHandler(memoryActions.operations, (input, context) => forCall(context).listOperations(caller(context), input)),
     bindActionHandler(memoryActions.clear, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.clearScope(caller(context), input.scope); }),
-    bindActionHandler(memoryActions.export, async (input, context) => { return { package: await forCall(context).exportScope(caller(context), input.scope) }; }),
+    bindActionHandler(memoryActions.export, async (input, context) => ({ package: await forCall(context).exportScope(caller(context), input.scope) })),
     bindActionHandler(memoryActions.import, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.importScope(caller(context), input.scope, input.package); }),
   ];
@@ -368,6 +370,50 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   } });
   return host;
 }
+
+// --- Prologue runtime memory assembly ---
+
+/**
+ * Reads the installation owner without starting a stopped plugin or creating/upgrading a project database. Running is a partition instance's
+ * state held in memory (batch 109-3): the Home install row never says so, so the owner counts only while the instance that runs it in that
+ * project's partition reports it running.
+ */
+async function sourceSessionAllowed(owner: AgentSessionView["owner"], home: string, projectPath: (projectId: string) => Promise<string | undefined>): Promise<boolean> {
+  if (owner.actor_id !== LOCAL_PERSON_ACTOR_ID) return false;
+  if (owner.plugin_id === ASSISTANT_PLUGIN_ID) return owner.install_id === ASSISTANT_INSTALL_ID;
+  if (!owner.plugin_id) return false;
+  const path = await projectPath(owner.project_id);
+  if (!path) return false;
+  const platform = existingPartitionPluginHost(home)?.platform(owner.plugin_id, owner.project_id);
+  const record = platform?.runtime.list().find(row => row.install_id === owner.install_id);
+  return !!record && record.plugin_id === owner.plugin_id && record.state === "running";
+}
+
+/** One assembly of live permission, canonical sources and the existing Memory ledger's promotion owner. */
+export function memoryRuntime(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, home: string, adapter: () => AgentRuntimeAdapter,
+  projectPath: (projectId: string) => Promise<string | undefined>): NonNullable<PrologueNodeAdapterOptions["memory"]> {
+  const current = () => {
+    const memory = memoryHostFor(localHost);
+    if (!memory?.policy.alive()) throw memoryErrors.unavailable("Memory service is not running", { key: "workbench.settings-assistant.memory-not-ready-yet-look-again-shortly" });
+    return memory;
+  };
+  return {
+    ...memoryRuntimePolicy(() => memoryHostFor(localHost)?.policy, memoryExtractor(home), home, modelMemorySelection(home)),
+    sources: memorySources(home, () => {
+      const memory = memoryHostFor(localHost);
+      if (!memory?.policy.alive()) return undefined;
+      return { adapter: adapter(), policy: memory.policy,
+        sourceAllowed: (actor, scope, owner, refs) => memory.service.sourceAllowed(actor, scope, owner, refs),
+        sessionAllowed: owner => sourceSessionAllowed(owner, home, projectPath) };
+    }),
+    promotion: {
+      policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
+      decide: (caller, request) => current().service.promotion.decide(caller, request),
+    },
+  };
+}
+
+// --- HTTP routes (`/api/memory/*`) ---
 
 function parseMemorySessionRoute(parts: string[], url: URL): { kind: string; id: string; pluginId?: string; providerId?: string; rest: string[] } {
   const providers = url.searchParams.getAll("memory_session_provider");

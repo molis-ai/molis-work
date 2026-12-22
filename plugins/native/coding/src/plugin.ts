@@ -1,5 +1,5 @@
-import { codingSyncProjection } from "./session-replication.js";
-import { tellSessionChanged } from "./session-notice.js";
+import { codingSyncProjection } from "./events.js";
+import { tellSessionChanged } from "./store.js";
 import { HOST_AGENT_CONTINUATION_READY_EVENT, type HostAgentContinuationReadyPayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   PluginContribution,
@@ -8,18 +8,18 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 import { codingEventTypes } from "./events.js";
-import { createCodingPresentationHandlers } from "./presentation.js";
+import { createCodingPresentationHandlers } from "./manifest.js";
 import { codingManifest } from "./manifest.js";
 import { codingMethods, codingSkills } from "./skills.js";
-import { codingSettingsContribution, codingUiContribution } from "./ui.js";
+import { codingSettingsContribution, codingUiContribution } from "./skills.js";
 import { CodingSessionStore } from "./store.js";
 import { codingSurface } from "./routes.js";
 import { codingGoalTitles } from "./goal-titles.js";
-import { codingArtifactPreviewHandler } from "./artifact-preview.js";
+import { codingArtifactPreviewHandler } from "./report.js";
 import { CODING_REPORT_TYPE } from "./artifacts.js";
 import { codingFixedVersions } from "./report.js";
-import { codingResultDocumentHandler } from "./results-document.js";
-import { codingBackgroundTasksHandler } from "./home-background.js";
+import { codingResultDocumentHandler } from "./report.js";
+import { codingBackgroundTasksHandler } from "./store.js";
 import { codingWorkEventsHandler } from "./work-events.js";
 import { promptBodies } from "./native-markdown.js";
 

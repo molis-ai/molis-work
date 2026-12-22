@@ -1,5 +1,5 @@
 import { withSidePane } from "../../tab-workspace-ops.js";
-import { createBarTools } from "./bar-tools.js";
+import { createBarTools } from "./bar-menus.js";
 import { createSidePane } from "./side-panel.js";
 
 // The project list has no tab workspace, so its right column keeps a state of its own for as long as the page stands.

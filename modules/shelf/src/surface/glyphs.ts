@@ -31,7 +31,6 @@ export function toneForKind(kind: string, group = "material"): "slate" | "blue" 
   if (kind === "image") return "plum";
   if (kind === "url" || kind === "website") return "blue";
   if (kind === "markdown" || kind === "text") return "slate";
-  if (kind === "folder") return "ochre";
   return "ochre";
 }
 
@@ -44,4 +43,8 @@ export function glyphForKind(kind: string): string {
   if (kind === "website") return SHELF_GLYPH.website;
   if (kind === "folder") return SHELF_GLYPH.folder;
   return SHELF_GLYPH.file;
+}
+
+export function emptyMaterials(label: string): string {
+  return `<li data-shelf-empty><button class="shelf-empty-line shelf-drop-line" type="button" data-shelf-pick>${SHELF_GLYPH.tray}<span>${label}</span></button></li>`;
 }

@@ -1,10 +1,9 @@
 import type { ProjectPluginId } from "@molis-ai/molis-work-contracts/modules/projects";
-import { directoryRegistry as registryFor, placedDirectoryViews, stageOnlyDirectoryViews, type DirectoryRegistry, type PlacedDirectoryView, type UiPlacedView } from "@molis-ai/molis-work-ui-host";
+import { directoryRegistry as registryFor, placedDirectoryViews, stageOnlyDirectoryViews, type DirectoryRegistry, type PlacedDirectoryView, type UiPlacedView, projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { type PluginMarketCategory } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiViewGroup, UiViewRail } from "@molis-ai/molis-work-contracts/platform/ui";
 import { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 import { PLATFORM_NAVIGATION, platformNavigationLabel } from "./platform-surfaces.js";
-import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { sanitizePluginDirectory, type PluginDirectory } from "./plugin-directory.js";
 import { drawCatalogText } from "./plugin-text.js";
 
@@ -230,4 +229,19 @@ export function pluginTabTitles(market: PluginDirectory = []): Record<string, st
     ...[...market, ...hosted].map(entry => [entry.plugin_id, entry.name]),
     ...[...navigationEntries(enabled, market), ...hostSurfaceTabs(hosted)].map(entry => [entry.surface, entry.label]),
   ]);
+}
+
+/** Every settings link is resolved against the Host directory of this request. */
+export class RuntimePluginDirectory {
+  readonly entries: PluginDirectory;
+
+  constructor(running?: PluginDirectory) { this.entries = pluginDirectoryFor(running); }
+
+  /**
+   * The plugin a page may point at for a platform service: the first, in the directory's order, whose Manifest declares it uses it (a
+   * service block such as `image_generation`, or a permission such as `sources:pull_connector`; `PluginDirectoryEntry.uses`).
+   */
+  using(service: string): PluginDirectory[number] | undefined {
+    return this.entries.find(entry => entry.uses?.includes(service));
+  }
 }

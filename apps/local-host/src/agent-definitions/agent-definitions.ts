@@ -3,9 +3,7 @@ import { resolveHomeDirectory, applySqliteBaseline, onHeldHomeSqliteReleased, op
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { WORK_POLICIES } from "@molis-ai/molis-work-service-agent-host";
 import { PROMPT_BASELINE, PromptRegister } from "@molis-ai/molis-work-service-prompts";
-import { AgentDeclarations, notRunning } from "./agent-declarations.js";
-import { SkillSettingsStore } from "./skill-settings.js";
-import { SkillCaseStore } from "./skill-cases.js";
+import { AgentDeclarations, notRunning, SkillCaseStore, SkillSettingsStore } from "./skill-settings.js";
 import type { AgentManifest, AgentSkillDeclaration, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { OwnedPrompt, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { hostLog, readWorkbenchText, activeLocale } from "@molis-ai/molis-work-host-base";
@@ -22,7 +20,7 @@ type DatabaseSync = ReturnType<typeof openHomeBlockDatabase>;
 
 export const AGENT_DEFINITIONS_STORE = "home";
 
-import { AGENT_DEFINITIONS_BASELINE, AGENT_DEFINITIONS_HOME_TABLES } from "../home-table-schemas.js";
+import { AGENT_DEFINITIONS_BASELINE, AGENT_DEFINITIONS_HOME_TABLES } from "../home-plugin-store.js";
 
 export { AGENT_DEFINITIONS_BASELINE, AGENT_DEFINITIONS_HOME_TABLES };
 

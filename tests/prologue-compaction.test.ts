@@ -2,7 +2,7 @@ import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_I
 import { compactionAnswer, compactionPath, userBlocks } from "./fixtures/compaction.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { currentMemoryOptions } from "./fixtures/current-memory.js";
-import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { agentPrompt, declaredPrompts, offeredAction, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { homePrompts } from "@molis-ai/molis-work-app-local-host";
 import { until, write } from "./fixtures/assistant-gateway.js";
@@ -18,7 +18,7 @@ import { DatabaseSync } from "node:sqlite";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { PROMPT_TABLES_SQL, PromptRegister, promptHash } from "@molis-ai/molis-work-service-prompts";
 import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
-import { createPrologueCompactor } from "../horizontal/agent-host/dist/adapters/prologue-compaction.js";
+import { createPrologueCompactor } from "../horizontal/agent-host/dist/adapters/prologue-round-lifecycle.js";
 import { createRequire } from "node:module";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";

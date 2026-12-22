@@ -1,10 +1,17 @@
+import { activeLeafSteps } from "../active-steps.js";
+import {
+  formatBoardProgressSummary,
+  parseStepProgressPercent,
+  planStepOf as stepOf,
+  scopeRemovedStep as scopeRemoved,
+  settledStep as settled,
+  skippedStep as skipped,
+  stepPointsBadge,
+} from "../page/recovery-parts.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isValidFibonacciStoryPoints } from "../plan-content.js";
-import { stepActorText } from "./step-actor.js";
-import { el } from "./dom.js";
-import type { Amendment, PlanEntry, StepNode } from "./shapes.js";
-import { activeLeafSteps, formatBoardProgressSummary, parseStepProgressPercent, scopeRemoved, settled, skipped, stepOf, stepPointsBadge } from "./plan-steps.js";
-import type { PagePorts, Translate } from "./types.js";
+import { composing, svgIcon as svg } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isValidFibonacciStoryPoints } from "../active-steps.js";
+import { stepActorText, el, type Amendment, type PlanEntry, type StepNode, type PagePorts, type Translate } from "./dom.js";
 
 /** The round the progress belongs to, as far as the card reads it. */
 export interface ProgressRun {
@@ -52,7 +59,6 @@ const MARK: Readonly<Record<string, string>> = { succeeded: "done", running: "ru
 const TONE: Readonly<Record<string, string>> = { succeeded: "done", running: "progress", failed: "blocked", blocked: "blocked", cancelled: "quiet", ready: "ready", "not-started": "idle" };
 const WAITING = ["not-started", "ready"];
 
-const svg = (name: string) => '<svg aria-hidden="true"><use href="#icon-' + name + '"></use></svg>';
 const pad = (n: number) => String(n).padStart(2, "0");
 const clock = (ms: number) => {
   const date = new Date(ms);
@@ -119,7 +125,7 @@ function openForm(ports: ProgressPorts, card: HTMLElement, row: HTMLElement, fie
   };
   lifetime.listen(cancel, "click", close);
   lifetime.listen(box, "keydown", event => {
-    if (event instanceof KeyboardEvent && event.key === "Escape") {
+    if (event instanceof KeyboardEvent && event.key === "Escape" && !composing(event)) {
       event.preventDefault();
       event.stopPropagation();
       close();
@@ -336,3 +342,4 @@ export function planProgress(ports: ProgressPorts): PlanProgress {
     },
   };
 }
+

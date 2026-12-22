@@ -3,59 +3,55 @@ import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { readWorkbenchText, runBackgroundWork, hostLog } from "@molis-ai/molis-work-host-base";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
-import { readWorkView, listWorkViews, type WorkSnapshotOptions } from "./assistant-work-view.js";
-import { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";
-import { AssistantWorkSubtasks } from "./assistant-work-subtasks.js";
-import { AssistantSubtaskReports } from "./assistant-subtask-reports.js";
-import { assertSubtaskWork } from "./assistant-subtask-binding.js";
-import { subtaskInputSessions } from "./assistant-subtask-inputs.js";
-import { changeAssistantSessionLifecycle } from "./assistant-session-lifecycle.js";
+import { isDispatchRefusal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { readWorkView, listWorkViews, type WorkSnapshotOptions, AssistantWorkReads } from "./assistant-work-reads.js";
+import { AssistantSdkSubtasks, AssistantWorkSubtasks, AssistantSubtaskReports, subtaskInputSessions } from "./assistant-work-subtasks.js";
+import { assertSubtaskWork, controlAssistantWork } from "./assistant-work-control.js";
+import { changeAssistantSessionLifecycle, assistantEndControl, holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
-import { assertStoredCharacter, catalogChoice, parseRoleRef, roleKey, storedCharacter } from "./assistant-characters.js";
-import { sentOriginal } from "./assistant-round-start.js";
-import { memoryInputSource } from "../memory/memory-source-identity.js";
-import { assistantFailure } from "./assistant-error.js";
+import { assertStoredCharacter, catalogChoice, parseRoleRef, roleKey, storedCharacter, sentOriginal, workPartition, workReference, RUNTIME, sessionRef, checkText, assertSendCurrent, type AssistantServicePorts, type AssistantSendCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
+import { memoryInputSource } from "../memory/memory-plugin-scene.js";
+import { assistantFailure, assistantErrors } from "./assistant-errors.js";
 import { AssistantContinuations } from "./assistant-continuations.js";
-import { controlAssistantWork } from "./assistant-work-control.js";
 import { AssistantFollowUps } from "./assistant-followups.js";
-import type { AgentDelegation, AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentDelegation, AgentDelivery, AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { WebLocale } from "../web-locale.js";
 import { AssistantDelegations } from "./assistant-delegation.js";
 import { AssistantOffers } from "./assistant-offers.js";
 import type { AssistantCharacterRef, AssistantContextSnapshot, AssistantControl, AssistantTakeBack, AssistantRecovery, AssistantRoundsPage, AssistantSendInput, AssistantSendResult, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { adoptSession } from "./assistant-executor-session.js";
+import { adoptSession } from "./assistant-executor.js";
 import { linkSentMaterials, linkWorkOrigin } from "./assistant-relations.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { AssistantJobs } from "./assistant-jobs.js";
-import { assistantErrors } from "./assistant-errors.js";
-import { renameWork, titleWork } from "./assistant-work-title.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { assertRoundToAddress, checkDelivery, inputsOf, withdrawInput } from "./assistant-inputs.js";
-import { hasExternalSessionContext } from "./assistant-external-sessions.js";
-import { checkLanding } from "./assistant-landing.js";
-import { reaskMaterial } from "./assistant-reask.js";
-import { checkMaterialEdition, readComposerMaterials } from "./assistant-composer-materials.js";
+import { hasExternalSessionContext, checkLanding } from "./assistant-external-sessions.js";
+import { reaskMaterial, AssistantRoundMaterials, assertRoleMaterials } from "./assistant-round-materials.js";
+import { checkMaterialEdition, readComposerMaterials, AssistantMaterialAccess } from "./assistant-attachments.js";
 import { assertSameWorkItem, eventServes, lineEventsFor, verifyWorkItem, workItemIdOf } from "./assistant-line-actions.js";
 import { AssistantReportRounds, REPORT_SURFACE } from "./assistant-task-reports.js";
-import { AssistantMaterialAccess } from "./assistant-attachments.js";
-import { workPartition, workReference, RUNTIME, sessionRef, checkText, assertSendCurrent, type AssistantServicePorts, type AssistantSendCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
 import { recoveryView, stateOf, type CapabilityTitles } from "./assistant-present.js";
-import { AssistantWorkReads } from "./assistant-work-reads.js";
 import { AssistantDispatch } from "./assistant-dispatch.js";
 import { AssistantOutcomes } from "./assistant-outcomes.js";
-import { AssistantRoundMaterials, assertRoleMaterials } from "./assistant-round-materials.js";
 import { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
-import { AssistantUsageStats } from "./assistant-budget.js";
+import { AssistantUsageStats } from "./assistant-usage-ledger.js";
 import { AssistantNotices } from "./assistant-notices.js";
-import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { assistantEndControl, holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
+import { randomUUID } from "node:crypto";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { ASSISTANT_WORK_TITLE } from "../agent-definitions/system-prompts.js";
+import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
+import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
+import { hostTextOrigin, observeHostTextUsage } from "../host-complete-text.js";
 
 export type { AssistantServicePorts, AssistantCaller } from "./assistant-service-shared.js";
+
 export { holdingRule } from "./assistant-notices.js";
+
 export { spokenTurns, stopInWords, presentActivity, TOOL_ACTIVITY_VERBS } from "./assistant-present.js";
+
 /** Recall words: the platform memory's own (Chinese two-character pieces and Latin words). */
 export { sameLocalTimeLater } from "./assistant-followups.js";
 
@@ -117,96 +113,16 @@ export class AssistantService {
   constructor(private readonly store: AssistantStore, private readonly ports: AssistantServicePorts, private readonly actorId: string,
     private readonly now = () => new Date()) {
     if (typeof ports.personalSpace !== "function") throw new Error("Assistant requires a personalSpace partition resolver");
-    this.continuations = new AssistantContinuations({ store, actorId, host: () => ports.host(),
-      ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
-      notify: (work, text, key) => void this.store.raiseNotice(actorId, { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
-      start: (work, wait, current, continued_from) => this.hostStarted(() => this.dispatcher.dispatch(work, wait.reason, [], null, undefined, "host", current, undefined, undefined,
-        { byHost: true, resume_wait: wait.background_subtasks ? "subtask-update" : "explicit", continued_from })),
-      changed: async (work, alive) => { const current = store.get(actorId, work.work_id), state = await this.reads.stateSafely(current); if (alive() && store.get(actorId, work.work_id).revision === current.revision) this.notices.notice(current, state); void this.delegations.roundEnded(current).catch(() => undefined); } });
-    this.jobs = new AssistantJobs({ store, actorId, host: () => ports.host(), actions: async work => (await ports.authority(work)).actions?.(RUNTIME) });
-    this.offers = new AssistantOffers({ store, actorId, now: () => this.now(), ...(ports.timeZone ? { timeZone: ports.timeZone } : {}), ...(ports.scopeActions ? { personActions: ports.scopeActions } : {}),
-      personUndo: (work, view, output) => this.outcomes.recordUndo(work, view, output),
-      readSubject: (work, subject) => this.materials.readSubject(work, subject), authority: (work, round) => ports.authority(work, { source: "card" }, undefined, undefined, undefined, undefined, round), jobs: this.jobs, personRan: (work, view, input, output) => this.outcomes.recordResult(work, view, input, output, false),
-      createWork: async (title, scope, context, caller) => this.createWork(title, context, caller, await this.partitionOf(caller.project_ref, scope), undefined) });
-    this.followUps = new AssistantFollowUps<StoredWork>({ actorId, records: store.followUps, now: () => this.now(), ...(ports.timeZone ? { timeZone: ports.timeZone } : {}),
-      work: workId => store.get(actorId, workId), notify: (notice, dedupe) => store.raiseNotice(actorId, notice, dedupe) !== null,
-      holdWork: async work => {
-        const local = store.permissionTransitions.holdWorkInput(work.work_id);
-        try {
-          const host = await ports.host(), lifetime = await holdAssistantWorkLifetime(host, work);
-          return { release: local.release, assertCurrent: () => { local.assertCurrent(); lifetime?.(); } };
-        } catch (error) { local.release(); throw error; }
-      },
-      setting: key => store.setting(actorId, key), setSetting: (key, value) => store.setSetting(actorId, key, value),
-      rules: () => store.rules(actorId), setRules: rules => store.setRules(actorId, rules), pages: () => ports.pages(),
-      host: () => ports.host(), state: (host, work) => this.reads.stateFor(host, work), executorGone: work => this.reads.executorGone(work), schedule: () => this.notices.schedule(),
-      send: (work, { label, text }, request_id, stillCurrent) => this.hostStarted(() =>
-        this.send({ work_id: work.work_id, text, request_id }, { schedule_label: label }, "host", stillCurrent)) });
-    this.delegations = new AssistantDelegations({ store, actorId, subtaskReports: { read: (...args) => this.subtaskReports.read(...args), kick: id => this.subtaskReports.kick(id), attach: () => this.subtaskReports.attach() }, stepGate: this.continuations.stepGate, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
-      stateOf: (host, work) => this.reads.stateFor(host, work), latestRun: (host, work) => this.reads.latestRun(host, work), chooseCharacter: (work, choice, assertCurrent) => this.chooseCharacter(work, choice, assertCurrent),
-      lastReply: async work => [...((await this.reads.assistantPart(work)).rounds.at(-1)?.turns ?? [])].reverse().find(turn => turn.kind === "assistant" && turn.text?.trim())?.text,
-      read: workId => this.read(workId),
-      lineEvents: async work => lineEventsFor(await (await ports.authority(work)).actions?.(RUNTIME)),
-      // As the work itself: its own authority (an action the person switched off for the Assistant is refused here too) and its session.
-      acceptance: async (work, signal) => {
-        const actions = await (await ports.authority(work)).actions?.(RUNTIME);
-        return actions ? { invoke: async (action, input) => await actions.invoke({ capability_id: action.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, input, signal) as never } : undefined;
-      },
-      notify: (work, text, key) => void this.store.raiseNotice(actorId, { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
-      // A start the Host writes happens once per key: a repeated settle finds it claimed.
-      dispatch: async (work, event, materials, writtenBy, request, stillCurrent) => {
-        const text = event.source === "delegation" ? event.brief : event.results.join("\n");
-        assertSendCurrent(stillCurrent);
-        if (request && !store.requests.claimRequest(actorId, request, work.work_id).claimed) return;
-        let handed = false;
-        const { signal } = this.background;
-        // Return an unstarted hand-back while the store is still open. A handed-off request may already be running.
-        const release = () => { if (request && !handed) store.requests.releaseRequest(actorId, request); };
-        if (request) signal.addEventListener("abort", release, { once: true });
-        try {
-          const result = await this.hostStarted(() => this.dispatcher.dispatch(work, text, materials, null, undefined, writtenBy, stillCurrent, undefined, undefined, { byHost: true, event, handed: () => { handed = true; } }));
-          if (request && !signal.aborted) store.requests.finishRequest(actorId, request, result);
-          return result;
-        } catch (error) {
-          if (!signal.aborted) release();
-          throw error;
-        } finally { if (request) signal.removeEventListener("abort", release); }
-      } });
-    this.materialAccess = new AssistantMaterialAccess(store, actorId, ports.attachments, (work, item, signal) => checkMaterialEdition(work, item, ports, signal));
-    this.reads = new AssistantWorkReads(store, ports, actorId, now, { startingAt: (...a) => this.dispatcher.startingAt(...a), capabilityTitles: (...a) => this.outcomes.capabilityTitles(...a), executorOf: (...a) => this.dispatcher.executorOf(...a), holdsImage: (...a) => this.materialAccess.holdsImage(...a), continuations: this.continuations, delegations: this.delegations });
-    this.handoff = new AssistantHandoff(store, actorId, () => ports.host(), this, (id, control, transfer) => this.archive(id, true, control, transfer));
-    this.dispatcher = new AssistantDispatch(store, ports, actorId, now, this.starting, this.titles, this.recalled, this.chosenMemory, { assistantPart: (...a) => this.reads.assistantPart(...a), workObjects: (...a) => this.reads.workObjects(...a), stateSafely: (...a) => this.reads.stateSafely(...a), executorGone: (...a) => this.reads.executorGone(...a), summary: work => this.reads.summary(work), roundMaterials: (...a) => this.materials.roundMaterials(...a), memoryForRound: (...a) => this.memory.memoryForRound(...a), notice: (...a) => this.notices.notice(...a), read: (...a) => this.read(...a), continuations: this.continuations, delegations: this.delegations });
-    this.outcomes = new AssistantOutcomes(store, ports, actorId, now, this.titles, { signal: this.background.signal, executorOf: (...a) => this.dispatcher.executorOf(...a), dispatch: (...a) => this.dispatcher.dispatch(...a), latestRun: (...a) => this.reads.latestRun(...a), read: (...a) => this.read(...a), jobs: this.jobs, stepGate: this.continuations.stepGate });
-    this.workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes: this.outcomes, dispatch: (...args) => this.dispatcher.dispatch(...args), executorOf: (...args) => this.dispatcher.executorOf(...args), parentOf: work => this.delegations.parentOf(work), read: workId => this.read(workId), summary: work => this.reads.summary(work),
-      publicWork: (work, state) => this.reads.publicWork(work, state),
-      applyControl: (work, control, caller) => controlAssistantWork(work, control, this.controlPorts(), caller) });
-    this.materials = new AssistantRoundMaterials(store, ports, actorId, now, this.starting, this.chosenMemory, { workObjects: (...a) => this.reads.workObjects(...a), related: (...a) => this.reads.related(...a), methods: (...a) => this.reads.methods(...a), readRole: (...a) => this.reads.readRole(...a), readSkills: (...a) => this.reads.readSkills(...a), memoryTools: (...a) => this.memory.memoryTools(...a), jobs: this.jobs, delegations: this.delegations });
-    this.memory = new AssistantMemoryBridge(store, ports, actorId, this.recalled, this.chosenMemory, this.memorySourceWithdrawals, { assistantPart: (...a) => this.reads.assistantPart(...a), continuations: this.continuations });
-    this.usage = new AssistantUsageStats(store, ports, actorId, now, this.delegations);
-    this.notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => this.reads.assistantPart(...a), workObjects: (...a) => this.reads.workObjects(...a), continuations: this.continuations, followUps: this.followUps, jobs: this.jobs, delegations: this.delegations }, this.background.signal);
-    this.sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, (...args) => this.notices.subtaskResult(...args), (run, workId) => this.continuations.watchSubagent(run, workId));
-    this.subtaskReports = new AssistantSubtaskReports({ store, actorId, signal: this.continuations.signal, host: () => ports.host(), authority: (...args) => ports.authority(...args),
-      settled: (work, phase) => this.reads.publicWork(work, stateOf(phase, false)),
-      parent: work => this.delegations.parentOf(work), inputSessions: work => subtaskInputSessions(work, { store, actorId, adapter: ports.host().then(host => host.adapter(RUNTIME)), personActions: ports.personActions, executor: (current, pluginId) => this.dispatcher.executorOf(current, pluginId) }), watch: (work, run) => this.continuations.watch(work, run), result: (...args) => this.notices.subtaskResult(...args) });
-    this.reports = new AssistantReportRounds({ store, actorId,
-      // A conversation the system opens for the person in the project; titled by what ended, like any conversation by its first words.
-      firstRun: async work => {
-        const adapter = (await ports.host()).adapter(RUNTIME);
-        const { runs, latest_run } = await adapter.readSession(sessionRef(work));
-        const first = runs[0];
-        return first && first.run_id !== latest_run?.ref.run_id ? adapter.read(first) : latest_run;
-      },
-      open: async (project, title, pending) => {
-        const scopeTitle = await this.ports.projectTitle?.(project.project_id).catch(() => null);
-        return this.store.create({ actor_id: actorId, title, scope: project.project_id, origin: { surface: REPORT_SURFACE }, report: { pending }, project_ref: project, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
-      },
-      start: (work, text, tasks) => this.hostStarted(() => this.dispatcher.dispatch(work, text, [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true, event: { source: "report", tasks } })),
-      followed: async projectId => new Set((await Promise.all(
-        store.list(actorId, { archived: "any", limit: -1 })
-          .filter(work => workPartition(work) === projectId)
-          .map(work => this.jobs.followedJobKeys(work)),
-      )).flat()),
+    const wired = wireAssistantCollaborators(this, store, ports, actorId, () => this.now(), {
+      starting: this.starting, titles: this.titles, recalled: this.recalled,
+      chosenMemory: this.chosenMemory, memorySourceWithdrawals: this.memorySourceWithdrawals,
+      background: this.background,
+      createWork: (...args) => this.createWork(...args), controlPorts: () => this.controlPorts(),
     });
+    ({ continuations: this.continuations, jobs: this.jobs, offers: this.offers, followUps: this.followUps, delegations: this.delegations,
+      materialAccess: this.materialAccess, reads: this.reads, handoff: this.handoff, dispatcher: this.dispatcher, outcomes: this.outcomes,
+      workSubtasks: this.workSubtasks, materials: this.materials, memory: this.memory, usage: this.usage, notices: this.notices,
+      sdkSubtasks: this.sdkSubtasks, subtaskReports: this.subtaskReports, reports: this.reports } = wired);
   }
 
   list(): Promise<AssistantWork[]> { return listWorkViews(this.store.list(this.actorId), this.ports, this.reads, this.notices); }
@@ -245,186 +161,14 @@ export class AssistantService {
   close(): void { this.background.abort(); this.jobs.close(); this.delegations.close(); }
 
   /**
-   * Work the Host starts by itself runs in a language scope of its own, the one last used as of now, so it does not keep the language of the
-   * page whose request its async chain happened to begin in (FSS-69).
-   */
-  private hostStarted<T>(fn: () => T): T {
-    const locale = this.ports.lastLocale?.();
-    return locale ? runBackgroundWork(locale, fn) : fn();
-  }
-
-  /**
    * One press of Send starts an idle round or supplements the current one, including while a question waits.
    * A repeated press returns the first outcome and does nothing more. A round whose words the person did not write is marked (`writtenBy` for Host code, `input.written_by` from a page).
    */
   async send(input: AssistantSendInput, caller: AssistantSendCaller, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean): Promise<AssistantSendResult> {
-    const author = writtenBy ?? input?.written_by ?? (input?.reask !== undefined ? "host" : undefined);
-    const text = input?.reask !== undefined ? readWorkbenchText("workbench.agent-question-card.ask-again", caller.reply_locale ?? this.ports.lastLocale?.()) : checkText(input?.text, "message");
-    checkDelivery(input);
-    if (input?.work_id && input.work_item_id !== undefined) assertSameWorkItem(this.store.get(this.actorId, input.work_id), workItemIdOf(input.work_item_id));
-    const original_input = sentOriginal(input, caller.original_input, writtenBy);
-    let materials = this.materialAccess.checkSend(input.materials);
-    const context = checkContext(input.context);
-    const choice = input.executor;
-    if (choice !== undefined && choice.kind !== "assistant" && !(choice.kind === "plugin" && typeof choice.plugin_id === "string" && choice.plugin_id)) throw assistantErrors.invalid("Unknown executor", { key: "common.error.invalid" });
-    if (input.mode !== undefined && (input.work_id || choice?.kind !== "plugin" || typeof input.mode !== "string" || !input.mode)) throw assistantErrors.invalid("Initial mode requires new plugin work", { key: "common.error.invalid" });
-    if (input.executor_session_id !== undefined && (input.work_id || choice?.kind !== "plugin" || typeof input.executor_session_id !== "string" || !input.executor_session_id)) {
-      throw assistantErrors.invalid("Existing session requires new plugin work", { key: "workbench.assistant.error.new-session-only" });
-    }
-    if (input.submission_id !== undefined && (typeof input.submission_id !== "string" || !/^[A-Za-z0-9-]{8,}$/.test(input.submission_id))) throw assistantErrors.invalid("Invalid submission ID", { key: "common.error.invalid" });
-    if (input.draft_revision !== undefined && (!input.work_id || !Number.isSafeInteger(input.draft_revision) || input.draft_revision < 1)) throw assistantErrors.invalid("Invalid draft revision", { key: "common.error.invalid" });
-    if (input.subtask) {
-      if (input.work_id !== input.subtask.binding?.work_id || !["send", "continue"].includes(input.subtask.operation)
-        || input.character !== undefined || input.delivery !== undefined) throw assistantErrors.invalid("Invalid subtask input target", { key: "common.error.invalid" });
-      this.store.get(this.actorId, input.work_id);
-    }
-    const claim = this.store.requests.claimRequest(this.actorId, String(input.request_id ?? ""), input.work_id);
-    if (!claim.claimed) { if (input.work_id) this.subtaskReports.kick(input.work_id); return claim.result; }
-    let handed = false, accepted = false;
-    let delivered: Pick<AssistantSendResult, "outcome" | "run_id"> | undefined;
-    let assignment: Awaited<ReturnType<AssistantWorkSubtasks["observe"]>> | undefined;
-    let work: StoredWork | undefined, inputHold: ReturnType<AssistantContinuations["begin"]> | undefined, draftCurrent = () => false;
-    let originalInput: ReturnType<AssistantStore["permissionTransitions"]["holdWorkInput"]> | undefined, assertInput: (() => void) | undefined;
-    try {
-      const created = !input.work_id;
-      const existing = input.work_id ? this.store.get(this.actorId, input.work_id) : undefined;
-      if (existing) originalInput = this.store.permissionTransitions.holdWorkInput(existing.work_id);
-      if (input.subtask) assignment = await this.workSubtasks.observe(input.subtask.binding);
-      const assertLifetime = existing && existing.executor.kind === "assistant" && !existing.reply_target && input.delivery !== "after-run"
-        ? await holdExistingWorkLifetime(this.ports, existing) : undefined;
-      const partition = existing ? workReference(existing) : await this.partitionOf(caller.project_ref, input.scope);
-      if (input.workspace_id !== undefined && (!caller.holdFolder || !original_input || author || caller.thread_context || input.subtask
-        || input.delivery || input.steer_run_id || input.about || choice?.kind === "plugin" || existing?.reply_target || existing?.delegated_by
-        || existing?.executor.kind === "plugin" || caller.project_ref?.project_id !== partition.project_id))
-        throw assistantErrors.scope("A project folder requires a personal Assistant send in this project", { key: "common.error.forbidden" });
-      const folder = input.workspace_id !== undefined ? caller.holdFolder!(partition.project_id, input.workspace_id) : undefined;
-      materials = await this.materialAccess.documentInputs(materials);
-      materials = await readComposerMaterials(materials, { project_ref: partition }, this.ports);
-      if (caller.thread_context) materials = [...materials, caller.thread_context];
-      await caller.beforeStart?.();
-      assertSendCurrent(stillCurrent);
-      const assertOrigin = () => {
-        originalInput?.assertCurrent(); assertLifetime?.(); assignment?.assertCurrent();
-        requireSynchronous(caller.assertBeforeStart?.(), "Final authority check must be synchronous");
-      };
-      assertOrigin();
-      const scopeActions = this.ports.scopeActions && (() => this.ports.scopeActions!({ project_ref: partition }));
-      const serves = existing ? undefined : await eventServes(input, scopeActions);
-      const workItemId = existing ? existing.work_item_id : await verifyWorkItem(input.work_item_id, scopeActions);
-      assertOrigin();
-      work = existing ? this.store.get(this.actorId, existing.work_id) : await this.createWork(text, context, caller, partition, choice, serves, workItemId);
-      // A new work can be archived and restored while the first executor is still replying.
-      originalInput ??= this.store.permissionTransitions.holdWorkInput(work.work_id);
-      if (!existing && this.ports.workTitle) titleWork(this.store, this.actorId, work, text, this.ports.workTitle, { locale: caller.reply_locale ?? this.ports.lastLocale?.(), signal: this.background.signal },
-        error => hostLog.warn("assistant", "work_title_failed", error));
-      this.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
-      if (work.archived || work.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });
-      const workId = work.work_id;
-      const original = work;
-      assertInput = () => {
-        assertOrigin();
-        const current = this.store.get(this.actorId, workId);
-        if (current.archived || current.delegated_by?.taken_back_at || current.executor.kind !== original.executor.kind)
-          throw assistantErrors.state("Original work ended or transferred", { key: "workbench.assistant.error.work-ended" });
-      };
-      assertInput();
-      this.store.requests.bindWork(this.actorId, input.request_id, work.work_id);
-      if (created) {
-        assertSendCurrent(stillCurrent);
-        const delegated = input.origin_material_id ? materials.find(item => item.material_id === input.origin_material_id) : undefined;
-        linkWorkOrigin(this.store.relations, work, context, delegated);
-      }
-      if (input.subtask) await this.workSubtasks.assert(input.subtask.binding, input.subtask.operation);
-      const draftWorkId = work.work_id;
-      // Only a message from the composer owns its draft. Receipt corrections,
-      // questions asked again and words sent by a page or Host are independent.
-      const ownsDraft = !author && input.about === undefined && (input.draft_revision === undefined
-        ? !work.draft || input.work_id === work.work_id : input.draft_revision === work.draft_revision);
-      let savedDraft = work.draft_revision; draftCurrent = () => ownsDraft && (!inputHold || inputHold.current())
-        && this.store.get(this.actorId, draftWorkId).draft_revision === savedDraft;
-      // Before the input hold and the material links: a work with no session yet has no round to interrupt or wait behind.
-      if (!created) assertRoundToAddress(Boolean(work.executor.kind === "plugin" ? work.executor.session_id : work.session_id), input);
-      if (work.reply_target && caller.thread_request !== work.thread_round?.attempt_id) throw assistantErrors.scope("Reply must continue in the original thread", { key: "workbench.assistant.error.original-comment" });
-      if (created && input.executor_session_id) work = await adoptSession(this.store, this.actorId, work, await this.dispatcher.executorOf(work), input.executor_session_id, assertInput);
-      if ((!author || input.reask !== undefined) && work.executor.kind === "assistant") {
-        inputHold = this.continuations.begin(work, input.reask === undefined ? text : undefined, { writeDraft: draftCurrent() });
-        work = inputHold.work; savedDraft = work.draft_revision;
-        // A newer draft can supersede preparation, never an accepted turn. The
-        // original caller, assignment, work lifetime and authority still apply.
-        const previous = stillCurrent;
-        stillCurrent = () => (accepted || inputHold!.current()) && (!previous || previous());
-      }
-      work = await this.chooseCharacter(work, input.character, assertInput);
-      // A new work of the Assistant's own takes the role a new task gets (task → project default → my default → the Assistant), once.
-      if (created && input.character === undefined && !work.delegated_by && work.executor.kind === "assistant" && this.ports.resolveRole) work = await defaultCharacter(this.store, this.actorId, this.ports.resolveRole, work, assertInput);
-      if (materials.some(item => item.reference)) materials = await this.materials.readReferences(work, materials);
-      const methods = await this.materials.chosenMethods(work, materials);
-      if (input.reask !== undefined) methods.chosen.push(await reaskMaterial(work, input.reask, this.store.rounds(work.work_id), (await this.ports.host()).adapter(RUNTIME)));
-      assertRoleMaterials(methods.chosen, this.store.preferences.budgets(this.actorId).untrustedChars);
-      await caller.beforeStart?.();
-      assertSendCurrent(stillCurrent);
-      assertInput();
-      const beforeStart = async () => { await caller.beforeStart?.(); if (input.subtask && !accepted) await this.workSubtasks.assert(input.subtask.binding, input.subtask.operation); };
-      const assertBeforeStart = () => { assertInput!(); if (input.subtask) assertSubtaskWork(this.store, this.actorId, input.subtask.binding); };
-      const result = await this.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, folder, submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
-        delivered: (run_id, outcome) => { delivered = { run_id, outcome }; }, steer_run_id: input.steer_run_id, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });
-      delivered = undefined;
-      if (input.submission_id !== undefined) result.submission_id = input.submission_id;
-      try {
-        // Settle only this input's existing hold before checking whether its
-        // page may still attach material links or receive a refreshed view.
-        inputHold?.accept();
-        assertInput();
-        linkSentMaterials(this.store.relations, work, methods.chosen);
-        if (inputHold) result.work = await this.reads.summary(this.store.get(this.actorId, work.work_id));
-        return result;
-      } finally {
-        // The owner has already returned a receipt. A closed page or a failed
-        // refresh must not make the same request appear safe to submit again.
-        this.store.requests.finishRequest(this.actorId, input.request_id, result);
-      }
-    } catch (error) {
-      // A closed page cannot undo receipt by an existing round. Store the current local
-      // snapshot without another executor call. An explicitly cancelled assignment stays
-      // claimed for reconciliation, since its authority to continue was withdrawn.
-      if (work && delivered && !(error instanceof ActionError && error.code === "assistant.cancelled")) {
-        try { inputHold?.accept(); }
-        finally {
-          this.store.requests.finishRequest(this.actorId, input.request_id, {
-            ...delivered, work: this.reads.publicWork(this.store.get(this.actorId, work.work_id), "unreadable"),
-            ...(input.submission_id !== undefined ? { submission_id: input.submission_id } : {}),
-          });
-        }
-        // The input owner acknowledged this request. If the subsequent work read
-        // fails, the page must reconcile the receipt instead of repeating the input.
-        assertSendCurrent(stillCurrent);
-        const failure = assistantErrors.pending_request("Accepted input could not be presented", { key: "workbench.assistant.error.pending-request" });
-        failure.cause = error;
-        throw failure;
-      }
-      inputHold?.release();
-      // Unknown only once the input left this Host (the runtime took the round, or a running round was sent the words): a refusal
-      // before that, a missing model included, is a known no and frees the request; after it, nothing is replayed.
-      // A marked Host refusal while staging materials or checking a tool declaration precedes SDK acceptance of this start.
-      const stagingRefused = work?.executor.kind === "assistant" && !accepted && isDispatchRefusal(error)
-        && error instanceof ActionError && ["agent.material_too_large", "agent.material_batch_too_large", "agent.material_capacity_full", "prompts.not_found"].includes(error.code);
-      const uncertain = handed && !stagingRefused;
-      if (!uncertain) this.store.requests.releaseRequest(this.actorId, input.request_id);
-      if (stillCurrent && !stillCurrent()) throw error;
-      // Nothing the person typed is lost: an unsent message stays as the work's draft (a re-ask's words are the Host's: the draft stays).
-      if (work && !work.reply_target) {
-        const canKeep = () => {
-          try { assertInput?.(); return true; } catch { return false; }
-        };
-        const kept = draftCurrent() && canKeep() ? this.store.update(this.actorId, work.work_id, null, { draft: text }, false) : this.store.get(this.actorId, work.work_id);
-        const cause = assistantFailure(error);
-        const failure = uncertain ? assistantErrors.pending_request("Request acceptance unconfirmed, no replay", { key: "workbench.assistant.error.pending-request" }, { source_code: cause.code }) : cause;
-        throw new ActionError(failure.code, "Assistant send failed", { kind: failure.kind, cause, recovery: failure.recovery,
-          text_key: failure.text_key ?? ACTION_ERROR_TEXT_KEYS[actionErrorKind(failure)], text_args: failure.text_args,
-          details: { ...failure.details, work: await this.reads.summary(kept) } });
-      }
-      throw assistantFailure(error);
-    } finally { assignment?.dispose(); inputHold?.end(); originalInput?.release(); if (work?.delegated_by) this.subtaskReports.kick(work.work_id); }
+    return executeAssistantSend({
+      service: this, store: this.store, ports: this.ports, actorId: this.actorId, background: this.background,
+      materials: this.materials, createWork: (...args) => this.createWork(...args),
+    }, input, caller, writtenBy, stillCurrent);
   }
 
   readSubtask(workId: string) { return this.workSubtasks.conversation(workId); }
@@ -560,11 +304,306 @@ export class AssistantService {
     if (!this.ports.characters || work?.executor.kind === "plugin") return null;
     return this.ports.characters(work ? workReference(work) : await this.partitionOf(page));
   }
+}
 
-  /** The person's choice of Character for this work from its next round on: checked now, never swapped for another. */
-  private chooseCharacter(work: StoredWork, choice: AssistantCharacterRef | null | undefined, assertCurrent?: () => void): Promise<StoredWork> {
-    return chooseCharacter(this.store, this.actorId, this.ports.characters, work, choice, assertCurrent);
+type CreateWorkFn = (text: string, context: AssistantContextSnapshot | null, caller: AssistantRoundControl, partition: LocalHostProjectReference, choice: AssistantSendInput["executor"], serves?: StoredWork["serves"], workItemId?: string) => Promise<StoredWork>;
+
+function wireAssistantCollaborators(
+  service: AssistantService,
+  store: AssistantStore,
+  ports: AssistantServicePorts,
+  actorId: string,
+  now: () => Date,
+  w: {
+    starting: Map<string, string>;
+    titles: Map<string, CapabilityTitles>;
+    recalled: Map<string, string>;
+    chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>;
+    memorySourceWithdrawals: Set<(eventId: string) => void>;
+    background: AbortController;
+    createWork: CreateWorkFn;
+    controlPorts: () => Parameters<typeof controlAssistantWork>[2];
+  },
+) {
+  const { background } = w;
+  // Work the Host starts by itself runs in a language scope of its own, the one last used as of now, so it does not keep the language of the
+  // page whose request its async chain happened to begin in (FSS-69).
+  const hostStarted = <T>(fn: () => T): T => {
+    const locale = ports.lastLocale?.();
+    return locale ? runBackgroundWork(locale, fn) : fn();
+  };
+  const continuations = new AssistantContinuations({ store, actorId, host: () => ports.host(),
+    ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
+    notify: (work, text, key) => void store.raiseNotice(actorId, { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
+    start: (work, wait, current, continued_from) => hostStarted(() => service.dispatcher.dispatch(work, wait.reason, [], null, undefined, "host", current, undefined, undefined,
+      { byHost: true, resume_wait: wait.background_subtasks ? "subtask-update" : "explicit", continued_from })),
+    changed: async (work, alive) => { const current = store.get(actorId, work.work_id), state = await service.reads.stateSafely(current); if (alive() && store.get(actorId, work.work_id).revision === current.revision) service.notices.notice(current, state); void delegations.roundEnded(current).catch(() => undefined); } });
+  const jobs = new AssistantJobs({ store, actorId, host: () => ports.host(), actions: async work => (await ports.authority(work)).actions?.(RUNTIME) });
+  const offers = new AssistantOffers({ store, actorId, now, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}), ...(ports.scopeActions ? { personActions: ports.scopeActions } : {}),
+    personUndo: (work, view, output) => service.outcomes.recordUndo(work, view, output),
+    readSubject: (work, subject) => materials.readSubject(work, subject), authority: (work, round) => ports.authority(work, { source: "card" }, undefined, undefined, undefined, undefined, round), jobs, personRan: (work, view, input, output) => service.outcomes.recordResult(work, view, input, output, false),
+    createWork: async (title, scope, context, caller) => w.createWork(title, context, caller, await service.partitionOf(caller.project_ref, scope), undefined) });
+  const followUps = new AssistantFollowUps<StoredWork>({ actorId, records: store.followUps, now, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}),
+    work: workId => store.get(actorId, workId), notify: (notice, dedupe) => store.raiseNotice(actorId, notice, dedupe) !== null,
+    holdWork: async work => {
+      const local = store.permissionTransitions.holdWorkInput(work.work_id);
+      try {
+        const host = await ports.host(), lifetime = await holdAssistantWorkLifetime(host, work);
+        return { release: local.release, assertCurrent: () => { local.assertCurrent(); lifetime?.(); } };
+      } catch (error) { local.release(); throw error; }
+    },
+    setting: key => store.setting(actorId, key), setSetting: (key, value) => store.setSetting(actorId, key, value),
+    rules: () => store.rules(actorId), setRules: rules => store.setRules(actorId, rules), pages: () => ports.pages(),
+    host: () => ports.host(), state: (host, work) => service.reads.stateFor(host, work), executorGone: work => service.reads.executorGone(work), schedule: () => service.notices.schedule(),
+    send: (work, { label, text }, request_id, stillCurrent) => hostStarted(() =>
+      service.send({ work_id: work.work_id, text, request_id }, { schedule_label: label }, "host", stillCurrent)) });
+  const delegations = new AssistantDelegations({ store, actorId, subtaskReports: { read: (...args) => service.subtaskReports.read(...args), kick: id => service.subtaskReports.kick(id), attach: () => service.subtaskReports.attach() }, stepGate: continuations.stepGate, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
+    stateOf: (host, work) => service.reads.stateFor(host, work), latestRun: (host, work) => service.reads.latestRun(host, work), chooseCharacter: (work, choice, assertCurrent) => chooseCharacter(store, actorId, ports.characters, work, choice, assertCurrent),
+    lastReply: async work => [...((await service.reads.assistantPart(work)).rounds.at(-1)?.turns ?? [])].reverse().find(turn => turn.kind === "assistant" && turn.text?.trim())?.text,
+    read: workId => service.read(workId),
+    lineEvents: async work => lineEventsFor(await (await ports.authority(work)).actions?.(RUNTIME)),
+    // As the work itself: its own authority (an action the person switched off for the Assistant is refused here too) and its session.
+    acceptance: async (work, signal) => {
+      const actions = await (await ports.authority(work)).actions?.(RUNTIME);
+      return actions ? { invoke: async (action, input) => await actions.invoke({ capability_id: action.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, input, signal) as never } : undefined;
+    },
+    notify: (work, text, key) => void store.raiseNotice(actorId, { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
+    // A start the Host writes happens once per key: a repeated settle finds it claimed.
+    dispatch: async (work, event, materialsList, writtenBy, request, stillCurrent) => {
+      const text = event.source === "delegation" ? event.brief : event.results.join("\n");
+      assertSendCurrent(stillCurrent);
+      if (request && !store.requests.claimRequest(actorId, request, work.work_id).claimed) return;
+      let handed = false;
+      const { signal } = background;
+      // Return an unstarted hand-back while the store is still open. A handed-off request may already be running.
+      const release = () => { if (request && !handed) store.requests.releaseRequest(actorId, request); };
+      if (request) signal.addEventListener("abort", release, { once: true });
+      try {
+        const result = await hostStarted(() => service.dispatcher.dispatch(work, text, materialsList, null, undefined, writtenBy, stillCurrent, undefined, undefined, { byHost: true, event, handed: () => { handed = true; } }));
+        if (request && !signal.aborted) store.requests.finishRequest(actorId, request, result);
+        return result;
+      } catch (error) {
+        if (!signal.aborted) release();
+        throw error;
+      } finally { if (request) signal.removeEventListener("abort", release); }
+    } });
+  const materialAccess = new AssistantMaterialAccess(store, actorId, ports.attachments, (work, item, signal) => checkMaterialEdition(work, item, ports, signal));
+  const reads = new AssistantWorkReads(store, ports, actorId, now, { startingAt: (...a) => service.dispatcher.startingAt(...a), capabilityTitles: (...a) => service.outcomes.capabilityTitles(...a), executorOf: (...a) => service.dispatcher.executorOf(...a), holdsImage: (...a) => materialAccess.holdsImage(...a), continuations, delegations });
+  const handoff = new AssistantHandoff(store, actorId, () => ports.host(), service, (id, control, transfer) => service.archive(id, true, control, transfer));
+  const dispatcher = new AssistantDispatch(store, ports, actorId, now, w.starting, w.titles, w.recalled, w.chosenMemory, { assistantPart: (...a) => reads.assistantPart(...a), workObjects: (...a) => reads.workObjects(...a), stateSafely: (...a) => reads.stateSafely(...a), executorGone: (...a) => reads.executorGone(...a), summary: work => reads.summary(work), roundMaterials: (...a) => materials.roundMaterials(...a), memoryForRound: (...a) => memory.memoryForRound(...a), notice: (...a) => notices.notice(...a), read: (...a) => service.read(...a), continuations, delegations });
+  const outcomes = new AssistantOutcomes(store, ports, actorId, now, w.titles, { signal: background.signal, executorOf: (...a) => dispatcher.executorOf(...a), dispatch: (...a) => dispatcher.dispatch(...a), latestRun: (...a) => reads.latestRun(...a), read: (...a) => service.read(...a), jobs, stepGate: continuations.stepGate });
+  const workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes, dispatch: (...args) => dispatcher.dispatch(...args), executorOf: (...args) => dispatcher.executorOf(...args), parentOf: work => delegations.parentOf(work), read: workId => service.read(workId), summary: work => reads.summary(work),
+    publicWork: (work, state) => reads.publicWork(work, state),
+    applyControl: (work, control, caller) => controlAssistantWork(work, control, w.controlPorts(), caller) });
+  const materials = new AssistantRoundMaterials(store, ports, actorId, now, w.starting, w.chosenMemory, { workObjects: (...a) => reads.workObjects(...a), related: (...a) => reads.related(...a), methods: (...a) => reads.methods(...a), readRole: (...a) => reads.readRole(...a), readSkills: (...a) => reads.readSkills(...a), memoryTools: (...a) => memory.memoryTools(...a), jobs, delegations });
+  const memory = new AssistantMemoryBridge(store, ports, actorId, w.recalled, w.chosenMemory, w.memorySourceWithdrawals, { assistantPart: (...a) => reads.assistantPart(...a), continuations });
+  const usage = new AssistantUsageStats(store, ports, actorId, now, delegations);
+  const notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => reads.assistantPart(...a), workObjects: (...a) => reads.workObjects(...a), continuations, followUps, jobs, delegations }, background.signal);
+  const sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, (...args) => notices.subtaskResult(...args), (run, workId) => continuations.watchSubagent(run, workId));
+  const subtaskReports = new AssistantSubtaskReports({ store, actorId, signal: continuations.signal, host: () => ports.host(), authority: (...args) => ports.authority(...args),
+    settled: (work, phase) => reads.publicWork(work, stateOf(phase, false)),
+    parent: work => delegations.parentOf(work), inputSessions: work => subtaskInputSessions(work, { store, actorId, adapter: ports.host().then(host => host.adapter(RUNTIME)), personActions: ports.personActions, executor: (current, pluginId) => dispatcher.executorOf(current, pluginId) }), watch: (work, run) => continuations.watch(work, run), result: (...args) => notices.subtaskResult(...args) });
+  const reports = new AssistantReportRounds({ store, actorId,
+    // A conversation the system opens for the person in the project; titled by what ended, like any conversation by its first words.
+    firstRun: async work => {
+      const adapter = (await ports.host()).adapter(RUNTIME);
+      const { runs, latest_run } = await adapter.readSession(sessionRef(work));
+      const first = runs[0];
+      return first && first.run_id !== latest_run?.ref.run_id ? adapter.read(first) : latest_run;
+    },
+    open: async (project, title, pending) => {
+      const scopeTitle = await ports.projectTitle?.(project.project_id).catch(() => null);
+      return store.create({ actor_id: actorId, title, scope: project.project_id, origin: { surface: REPORT_SURFACE }, report: { pending }, project_ref: project, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
+    },
+    start: (work, text, tasks) => hostStarted(() => dispatcher.dispatch(work, text, [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true, event: { source: "report", tasks } })),
+    followed: async projectId => new Set((await Promise.all(
+      store.list(actorId, { archived: "any", limit: -1 })
+        .filter(work => workPartition(work) === projectId)
+        .map(work => jobs.followedJobKeys(work)),
+    )).flat()),
+  });
+  return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtaskReports, reports };
+}
+
+interface SendDeps {
+  service: AssistantService;
+  store: AssistantStore;
+  ports: AssistantServicePorts;
+  actorId: string;
+  background: AbortController;
+  materials: AssistantRoundMaterials;
+  createWork: CreateWorkFn;
+}
+
+function validateSendInput(deps: SendDeps, input: AssistantSendInput, caller: AssistantSendCaller, writtenBy?: StoredRound["written_by"]) {
+  const author = writtenBy ?? input?.written_by ?? (input?.reask !== undefined ? "host" : undefined);
+  const text = input?.reask !== undefined ? readWorkbenchText("workbench.agent-question-card.ask-again", caller.reply_locale ?? deps.ports.lastLocale?.()) : checkText(input?.text, "message");
+  checkDelivery(input);
+  if (input?.work_id && input.work_item_id !== undefined) assertSameWorkItem(deps.store.get(deps.actorId, input.work_id), workItemIdOf(input.work_item_id));
+  const original_input = sentOriginal(input, caller.original_input, writtenBy);
+  const materials = deps.service.materialAccess.checkSend(input.materials);
+  const context = checkContext(input.context);
+  const choice = input.executor;
+  if (choice !== undefined && choice.kind !== "assistant" && !(choice.kind === "plugin" && typeof choice.plugin_id === "string" && choice.plugin_id)) throw assistantErrors.invalid("Unknown executor", { key: "common.error.invalid" });
+  if (input.mode !== undefined && (input.work_id || choice?.kind !== "plugin" || typeof input.mode !== "string" || !input.mode)) throw assistantErrors.invalid("Initial mode requires new plugin work", { key: "common.error.invalid" });
+  if (input.executor_session_id !== undefined && (input.work_id || choice?.kind !== "plugin" || typeof input.executor_session_id !== "string" || !input.executor_session_id)) {
+    throw assistantErrors.invalid("Existing session requires new plugin work", { key: "workbench.assistant.error.new-session-only" });
   }
+  if (input.submission_id !== undefined && (typeof input.submission_id !== "string" || !/^[A-Za-z0-9-]{8,}$/.test(input.submission_id))) throw assistantErrors.invalid("Invalid submission ID", { key: "common.error.invalid" });
+  if (input.draft_revision !== undefined && (!input.work_id || !Number.isSafeInteger(input.draft_revision) || input.draft_revision < 1)) throw assistantErrors.invalid("Invalid draft revision", { key: "common.error.invalid" });
+  if (input.subtask) {
+    if (input.work_id !== input.subtask.binding?.work_id || !["send", "continue"].includes(input.subtask.operation)
+      || input.character !== undefined || input.delivery !== undefined) throw assistantErrors.invalid("Invalid subtask input target", { key: "common.error.invalid" });
+    deps.store.get(deps.actorId, input.work_id);
+  }
+  return { author, text, original_input, materials, context, choice };
+}
+
+async function handleSendFailure(
+  deps: SendDeps,
+  error: unknown,
+  state: { input: AssistantSendInput; text: string; work?: StoredWork; delivered?: Pick<AssistantSendResult, "outcome" | "run_id">; inputHold?: ReturnType<AssistantContinuations["begin"]>; handed: boolean; accepted: boolean; stillCurrent?: () => boolean; draftCurrent: () => boolean; assertInput?: () => void },
+): Promise<never> {
+  const { input, text, work, delivered, inputHold, handed, accepted, stillCurrent, draftCurrent, assertInput } = state;
+  // A closed page cannot undo receipt by an existing round. Store the current local
+  // snapshot without another executor call. An explicitly cancelled assignment stays
+  // claimed for reconciliation, since its authority to continue was withdrawn.
+  if (work && delivered && !(error instanceof ActionError && error.code === "assistant.cancelled")) {
+    try { inputHold?.accept(); }
+    finally {
+      deps.store.requests.finishRequest(deps.actorId, input.request_id, {
+        ...delivered, work: deps.service.reads.publicWork(deps.store.get(deps.actorId, work.work_id), "unreadable"),
+        ...(input.submission_id !== undefined ? { submission_id: input.submission_id } : {}),
+      });
+    }
+    assertSendCurrent(stillCurrent);
+    const failure = assistantErrors.pending_request("Accepted input could not be presented", { key: "workbench.assistant.error.pending-request" });
+    failure.cause = error;
+    throw failure;
+  }
+  inputHold?.release();
+  // Unknown only once the input left this Host (the runtime took the round, or a running round was sent the words): a refusal
+  // before that, a missing model included, is a known no and frees the request; after it, nothing is replayed.
+  const stagingRefused = work?.executor.kind === "assistant" && !accepted && isDispatchRefusal(error)
+    && error instanceof ActionError && ["agent.material_too_large", "agent.material_batch_too_large", "agent.material_capacity_full", "prompts.not_found"].includes(error.code);
+  const uncertain = handed && !stagingRefused;
+  if (!uncertain) deps.store.requests.releaseRequest(deps.actorId, input.request_id);
+  if (stillCurrent && !stillCurrent()) throw error;
+  // Nothing the person typed is lost: an unsent message stays as the work's draft (a re-ask's words are the Host's: the draft stays).
+  if (work && !work.reply_target) {
+    const canKeep = () => { try { assertInput?.(); return true; } catch { return false; } };
+    const kept = draftCurrent() && canKeep() ? deps.store.update(deps.actorId, work.work_id, null, { draft: text }, false) : deps.store.get(deps.actorId, work.work_id);
+    const cause = assistantFailure(error);
+    const failure = uncertain ? assistantErrors.pending_request("Request acceptance unconfirmed, no replay", { key: "workbench.assistant.error.pending-request" }, { source_code: cause.code }) : cause;
+    throw new ActionError(failure.code, "Assistant send failed", { kind: failure.kind, cause, recovery: failure.recovery,
+      text_key: failure.text_key ?? ACTION_ERROR_TEXT_KEYS[actionErrorKind(failure)], text_args: failure.text_args,
+      details: { ...failure.details, work: await deps.service.reads.summary(kept) } });
+  }
+  throw assistantFailure(error);
+}
+
+async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, caller: AssistantSendCaller, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean): Promise<AssistantSendResult> {
+  const { service, store, ports, actorId } = deps;
+  const validated = validateSendInput(deps, input, caller, writtenBy);
+  const { author, text, original_input, context, choice } = validated;
+  let materials = validated.materials;
+  const claim = store.requests.claimRequest(actorId, String(input.request_id ?? ""), input.work_id);
+  if (!claim.claimed) { if (input.work_id) service.subtaskReports.kick(input.work_id); return claim.result; }
+  let handed = false, accepted = false;
+  let delivered: Pick<AssistantSendResult, "outcome" | "run_id"> | undefined;
+  let assignment: Awaited<ReturnType<AssistantWorkSubtasks["observe"]>> | undefined;
+  let work: StoredWork | undefined, inputHold: ReturnType<AssistantContinuations["begin"]> | undefined, draftCurrent = () => false;
+  let originalInput: ReturnType<AssistantStore["permissionTransitions"]["holdWorkInput"]> | undefined, assertInput: (() => void) | undefined;
+  try {
+    const created = !input.work_id;
+    const existing = input.work_id ? store.get(actorId, input.work_id) : undefined;
+    if (existing) originalInput = store.permissionTransitions.holdWorkInput(existing.work_id);
+    if (input.subtask) assignment = await service.workSubtasks.observe(input.subtask.binding);
+    const assertLifetime = existing && existing.executor.kind === "assistant" && !existing.reply_target && input.delivery !== "after-run"
+      ? await holdExistingWorkLifetime(ports, existing) : undefined;
+    const partition = existing ? workReference(existing) : await service.partitionOf(caller.project_ref, input.scope);
+    if (input.workspace_id !== undefined && (!caller.holdFolder || !original_input || author || caller.thread_context || input.subtask
+      || input.delivery || input.steer_run_id || input.about || choice?.kind === "plugin" || existing?.reply_target || existing?.delegated_by
+      || existing?.executor.kind === "plugin" || caller.project_ref?.project_id !== partition.project_id))
+      throw assistantErrors.scope("A project folder requires a personal Assistant send in this project", { key: "common.error.forbidden" });
+    const folder = input.workspace_id !== undefined ? caller.holdFolder!(partition.project_id, input.workspace_id) : undefined;
+    materials = await service.materialAccess.documentInputs(materials);
+    materials = await readComposerMaterials(materials, { project_ref: partition }, ports);
+    if (caller.thread_context) materials = [...materials, caller.thread_context];
+    await caller.beforeStart?.();
+    assertSendCurrent(stillCurrent);
+    const assertOrigin = () => {
+      originalInput?.assertCurrent(); assertLifetime?.(); assignment?.assertCurrent();
+      requireSynchronous(caller.assertBeforeStart?.(), "Final authority check must be synchronous");
+    };
+    assertOrigin();
+    const scopeActions = ports.scopeActions && (() => ports.scopeActions!({ project_ref: partition }));
+    const serves = existing ? undefined : await eventServes(input, scopeActions);
+    const workItemId = existing ? existing.work_item_id : await verifyWorkItem(input.work_item_id, scopeActions);
+    assertOrigin();
+    work = existing ? store.get(actorId, existing.work_id) : await deps.createWork(text, context, caller, partition, choice, serves, workItemId);
+    // A new work can be archived and restored while the first executor is still replying.
+    originalInput ??= store.permissionTransitions.holdWorkInput(work.work_id);
+    if (!existing && ports.workTitle) titleWork(store, actorId, work, text, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal },
+      error => hostLog.warn("assistant", "work_title_failed", error));
+    store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
+    if (work.archived || work.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });
+    const workId = work.work_id, original = work;
+    assertInput = () => {
+      assertOrigin();
+      const current = store.get(actorId, workId);
+      if (current.archived || current.delegated_by?.taken_back_at || current.executor.kind !== original.executor.kind)
+        throw assistantErrors.state("Original work ended or transferred", { key: "workbench.assistant.error.work-ended" });
+    };
+    assertInput();
+    store.requests.bindWork(actorId, input.request_id, work.work_id);
+    if (created) {
+      assertSendCurrent(stillCurrent);
+      const delegated = input.origin_material_id ? materials.find(item => item.material_id === input.origin_material_id) : undefined;
+      linkWorkOrigin(store.relations, work, context, delegated);
+    }
+    if (input.subtask) await service.workSubtasks.assert(input.subtask.binding, input.subtask.operation);
+    const draftWorkId = work.work_id;
+    const ownsDraft = !author && input.about === undefined && (input.draft_revision === undefined
+      ? !work.draft || input.work_id === work.work_id : input.draft_revision === work.draft_revision);
+    let savedDraft = work.draft_revision; draftCurrent = () => ownsDraft && (!inputHold || inputHold.current())
+      && store.get(actorId, draftWorkId).draft_revision === savedDraft;
+    if (!created) assertRoundToAddress(Boolean(work.executor.kind === "plugin" ? work.executor.session_id : work.session_id), input);
+    if (work.reply_target && caller.thread_request !== work.thread_round?.attempt_id) throw assistantErrors.scope("Reply must continue in the original thread", { key: "workbench.assistant.error.original-comment" });
+    if (created && input.executor_session_id) work = await adoptSession(store, actorId, work, await service.dispatcher.executorOf(work), input.executor_session_id, assertInput);
+    if ((!author || input.reask !== undefined) && work.executor.kind === "assistant") {
+      inputHold = service.continuations.begin(work, input.reask === undefined ? text : undefined, { writeDraft: draftCurrent() });
+      work = inputHold.work; savedDraft = work.draft_revision;
+      const previous = stillCurrent;
+      stillCurrent = () => (accepted || inputHold!.current()) && (!previous || previous());
+    }
+    work = await chooseCharacter(store, actorId, ports.characters, work, input.character, assertInput);
+    if (created && input.character === undefined && !work.delegated_by && work.executor.kind === "assistant" && ports.resolveRole) work = await defaultCharacter(store, actorId, ports.resolveRole, work, assertInput);
+    if (materials.some(item => item.reference)) materials = await deps.materials.readReferences(work, materials);
+    const methods = await deps.materials.chosenMethods(work, materials);
+    if (input.reask !== undefined) methods.chosen.push(await reaskMaterial(work, input.reask, store.rounds(work.work_id), (await ports.host()).adapter(RUNTIME)));
+    assertRoleMaterials(methods.chosen, store.preferences.budgets(actorId).untrustedChars);
+    await caller.beforeStart?.();
+    assertSendCurrent(stillCurrent);
+    assertInput();
+    const beforeStart = async () => { await caller.beforeStart?.(); if (input.subtask && !accepted) await service.workSubtasks.assert(input.subtask.binding, input.subtask.operation); };
+    const assertBeforeStart = () => { assertInput!(); if (input.subtask) assertSubtaskWork(store, actorId, input.subtask.binding); };
+    const result = await service.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, folder, submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
+      delivered: (run_id, outcome) => { delivered = { run_id, outcome }; }, steer_run_id: input.steer_run_id, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });
+    delivered = undefined;
+    if (input.submission_id !== undefined) result.submission_id = input.submission_id;
+    try {
+      inputHold?.accept();
+      assertInput();
+      linkSentMaterials(store.relations, work, methods.chosen);
+      if (inputHold) result.work = await service.reads.summary(store.get(actorId, work.work_id));
+      return result;
+    } finally {
+      store.requests.finishRequest(actorId, input.request_id, result);
+    }
+  } catch (error) {
+    return handleSendFailure(deps, error, { input, text, work, delivered, inputHold, handed, accepted, stillCurrent, draftCurrent, assertInput });
+  } finally { assignment?.dispose(); inputHold?.end(); originalInput?.release(); if (work?.delegated_by) service.subtaskReports.kick(work.work_id); }
 }
 
 /** The effective role for a new work, kept as its stable choice; the Assistant itself keeps none. */
@@ -604,4 +643,68 @@ async function chooseCharacter(store: AssistantStore, actorId: string, character
   if (held && roleKey(held.ref) === roleKey(ref) && held.title === found.character.title && held.character_id === found.character.character_id) return work;
   assertCurrent?.();
   return store.update(actorId, work.work_id, null, { character: found.character }, false);
+}
+
+/** The one structured answer the `assistant.work-title` instruction asks for (CODE-QUALITY §8 R3): the title as its own field. */
+const WORK_TITLE_SCHEMA = { type: "object", properties: { title: { type: "string" } }, required: ["title"], additionalProperties: false } satisfies PrologueStructuredRequest["schema"];
+
+/**
+ * The person names a work: every conversation can be renamed (there is no main conversation named by who it is with). An automatic title never
+ * replaces theirs. A local save, so the last name wins, also while a round is running (Decision 88 / D6): no revision is compared.
+ */
+export function renameWork(store: Pick<AssistantStore, "update">, actorId: string, workId: string, title: string): StoredWork {
+  return store.update(actorId, workId, null, { title: checkText(title, "title").trim(), renamed: true, title_kept: undefined });
+}
+
+/**
+ * A title the text model wrote. `kept` marks an answer that is not all it was asked to be (decision 70: the prompt's `title` field did not
+ * come back as asked, or the reply was cut off): it is still the work's title, as the model wrote it, and the mark is stored beside it.
+ */
+export interface DraftedWorkTitle { readonly title: string; readonly kept?: StoredWork["title_kept"] }
+
+/** Asks the text model for a work's title; null when there is no model or the model wrote nothing. */
+export type AssistantWorkTitler = (request: string, control: { locale?: WebLocale; signal: AbortSignal; actorId?: string; projectId?: string | null }) => Promise<DraftedWorkTitle | null>;
+
+/**
+ * The Home's titler: the registered `assistant.work-title` instruction (Settings › Prompts) with the reply language, the request as
+ * fenced data, on the configured text model, answered as structured output `{ title }`. A withdrawn model or a cancel drops the answer
+ * (C-09). The title is read only from the structured field, never picked out of the reply's text; an answer that does not fit the
+ * structure is kept whole as the title and marked (`kept`), not discarded. A title has no length of its own (decision 91): nothing is cut.
+ */
+export function hostWorkTitler(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory })): AssistantWorkTitler {
+  return async (request, { locale, signal, actorId, projectId }) => {
+    const generate = generation();
+    if (!generate) return null;
+    const prompt = materialPrompt(homeDirectory, ASSISTANT_WORK_TITLE, fencedMaterials({ request }, `REQUEST_${randomUUID().replaceAll("-", "")}`), undefined, locale);
+    const onReceipt = observeHostTextUsage(homeDirectory, hostTextOrigin({ ...(actorId ? { actor_id: actorId } : {}), ...(projectId !== undefined ? { project_id: projectId } : {}) }), ASSISTANT_WORK_TITLE.prompt_id);
+    const result = await generate(prompt.user, promptRequest(prompt, { signal, maxOutputTokens: "model-window",
+      structured: { name: "work_title", schema: WORK_TITLE_SCHEMA }, ...(onReceipt ? { onReceipt } : {}) }));
+    result.validateResult();
+    signal.throwIfAborted();
+    const answer = result.structured as { title?: unknown } | undefined;
+    const field = answer && typeof answer === "object" && typeof answer.title === "string" ? answer.title.trim() : "";
+    const kept = result.kept ?? (result.structured === undefined ? "structure_invalid" : undefined);
+    if (field) return { title: field, ...(kept ? { kept } : {}) };
+    // No title field at all: the model's whole reply is kept as the title, edges trimmed, and marked; the person can rename it.
+    const whole = result.structured === undefined ? result.value.trim() : "";
+    return whole ? { title: whole, kept: kept ?? "structure_invalid" } : null;
+  };
+}
+
+/**
+ * Writes an automatic title on a work in the background once it is created, never holding up the Send. It writes only while the work
+ * still has the title it started with, the person has not renamed it and it is not put away; a cancel (`signal`) or a failure writes nothing.
+ */
+export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId: string, work: StoredWork, request: string, titler: AssistantWorkTitler,
+  control: { locale?: WebLocale; signal: AbortSignal }, failed: (error: unknown) => void): void {
+  const untouched = () => {
+    let now: StoredWork;
+    try { now = store.get(actorId, work.work_id); } catch (error) { if (error instanceof ActionError && error.code === "assistant.not_found") return null; throw error; }
+    return now.title === work.title && !now.renamed && !now.archived ? now : null;
+  };
+  void titler(request, { ...control, actorId, projectId: workPartition(work) }).then(drafted => {
+    control.signal.throwIfAborted();
+    const now = drafted ? untouched() : null;
+    if (drafted && now) store.update(actorId, work.work_id, now.revision, { title: drafted.title, title_kept: drafted.kept }, false);
+  }).catch(error => { if (!control.signal.aborted) failed(error); });
 }

@@ -1,26 +1,22 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { codingArtifacts, CODING_REPORT_TYPE, CODING_CHANGESET_TYPE } from "./artifacts.js";
-import { withRound } from "./rounds.js";
+import { withRound, roundTask, type CodingRunView } from "./rounds.js";
 import { codingChangeSetLine, codingChangeSetPreview, readCodingChangeSet, createCodingChangeSet, codingChangeFeedback, codingChangeStats } from "./changeset.js";
-import { codingOutputs } from "./outputs.js";
-import { COMMIT_DRAFT_OUTPUT, commitDraftMaterial, composeCommitMessage, type CommitMessageDraft } from "./commit-draft.js";
-import { codingDraft } from "./drafts.js";
+import { codingOutputs, codingReportSteps, codingReportEntry, codingReportKept, createCodingExecutionReport, keepCodingReport, readCodingExecutionReport, type CodingSavedReport } from "./report.js";
+import { codingDraft, codingActions, type CodingBeforeWrite, bodyOf } from "./route-entry.js";
 import { runGoalContext } from "./goal-context.js";
 import { artifactReferenceOf } from "./materials.js";
-import { codingReportSteps } from "./report-steps.js";
-import { codingReportEntry, codingReportKept, createCodingExecutionReport, keepCodingReport, readCodingExecutionReport, type CodingSavedReport } from "./report.js";
 import { codingRouteActions } from "./route-actions.js";
 import { type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
 import { rethrowIfCancelledOrDenied } from "./errors.js";
-import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
-import { bodyOf } from "./route-selections.js";
 import { text } from "./run-inputs.js";
-import { sessionTitleFor } from "./session-title.js";
+import { sessionTitleFor, codingErrors, codingText } from "./words.js";
 import type { CodingSessionRecord } from "./store.js";
 import type { PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { codingErrors, codingText } from "./words.js";
-import { GIT_ACTIONS, gitAnswers, type WriterIntegrationResult } from "./git-actions.js";
+import { GIT_ACTIONS, gitAnswers, type WriterIntegrationResult } from "./executor.js";
+import type { CodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { compareTexts } from "@molis-ai/molis-work-plugin-sdk";
 
 /** The integrations Coding asked Git for, as Git records them now; none without Git (a round then wrote in the main workspace alone). */
 async function integrationResults(a: CodingActivation, beforeWrite: CodingBeforeWrite): Promise<readonly WriterIntegrationResult[]> {
@@ -205,3 +201,41 @@ const ROUTES: RouteMaker[] = [
 
 /** The change-set and report routes of one activation. */
 export const changesetsRoutes = (a: CodingActivation): PluginRouteBinding[] => ROUTES.flatMap(make => make(a));
+
+// Merged from commit-draft.ts
+/** A file change as unified-diff text, from the original review's before and after text, with three lines of context around each change. */
+function fileDiff(review: { before_text: string | null; after_text: string }): string {
+  const ops = compareTexts(review.before_text ?? "", review.after_text).ops, keep = new Set<number>();
+  ops.forEach((op, index) => { if (op.kind !== "equal") for (let near = Math.max(0, index - 3); near <= Math.min(ops.length - 1, index + 3); near++) keep.add(near); });
+  const lines: string[] = [];
+  ops.forEach((op, index) => {
+    if (!keep.has(index)) { if (lines.at(-1) !== "…") lines.push("…"); return; }
+    lines.push((op.kind === "insert" ? "+ " : op.kind === "delete" ? "- " : "  ") + op.line.text);
+  });
+  return lines.join("\n");
+}
+
+/** The Host supplies oversized input as on-demand material. Keep every applied round of this workspace. */
+export function commitDraftMaterial(input: { planTitle?: string; rounds: ReadonlyArray<{ number: number; run: CodingRunView; change: CodingChangeSet }> }): { material: string; rounds: number[] } {
+  const round = ({ number, run, change }: { number: number; run: CodingRunView; change: CodingChangeSet }) => {
+    const answer = run.turns.filter(turn => turn.kind === "assistant").at(-1)?.text.trim() ?? "";
+    const files = change.files.filter(file => file.review.execution === "applied").map(file =>
+      `#### ${file.path} (${file.kind}, +${file.added_lines} −${file.removed_lines})\n${fileDiff(file.review)}`);
+    return [`### Round ${number}`, `Request: ${roundTask(run).trim()}`, `Conclusion: ${answer}`, "Changes:", ...files].join("\n");
+  };
+  const head = input.planTitle ? [`Plan: ${input.planTitle}`] : [];
+  const included = input.rounds.map(entry => ({ number: entry.number, text: round(entry) }));
+  return { material: [...head, ...included.map(entry => entry.text)].join("\n\n"), rounds: included.map(entry => entry.number) };
+}
+
+export const COMMIT_DRAFT_OUTPUT = {
+  name: "coding_commit_message",
+  schema: { type: "object", additionalProperties: false, required: ["title", "bullets"],
+    properties: { title: { type: "string" }, bullets: { type: "array", items: { type: "string" } } } },
+};
+
+export interface CommitMessageDraft { title: string; bullets: string[] }
+
+export function composeCommitMessage({ title, bullets }: CommitMessageDraft): string {
+  return bullets.length ? [title, "", ...bullets.map(bullet => `- ${bullet}`)].join("\n") : title;
+}

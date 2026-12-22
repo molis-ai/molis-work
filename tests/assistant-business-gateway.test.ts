@@ -2,9 +2,9 @@ import { assistantGateway as fixture, count, until, write } from "./fixtures/ass
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
-import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { agentActions, capabilityDirectory, subjectReaderDirectory } from "../apps/local-host/dist/assistant/assistant-directory.js";
+import { agentActions, capabilityDirectory, subjectReaderDirectory } from "../apps/local-host/dist/assistant/assistant-round-materials.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { personalPartition } from "./fixtures/assistant-partition.js";
@@ -42,9 +42,9 @@ import { presentActivity, TOOL_ACTIVITY_VERBS } from "../apps/local-host/dist/as
 import { workReference } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
 import { projectGuidanceEntries } from "../apps/local-host/dist/project-guidance-actions.js";
 import { actionKey } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
-import { feedbackFor, GATEWAY_FEEDBACK } from "../horizontal/agent-host/dist/gateway-feedback.js";
+import { feedbackFor, GATEWAY_FEEDBACK } from "../horizontal/agent-host/dist/gateway-prompts.js";
 import { HOST_GOVERNED_TOOLS, gatewayProblem } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
-import { capabilityInput } from "../horizontal/agent-host/dist/adapters/prologue-gateway-input.js";
+import { capabilityInput } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
 import { actionToolReview, inputFields } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import { withObservedSdk, type ObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
@@ -3237,7 +3237,7 @@ test("decision 61: erase-from-memory runs the person's own memory erase at once,
 
 test("P2-2d: gateway reviews emit structured value_text for oneOf/anyOf and array i18n choices in background context and render in en/ja/zh", async () => {
   const { assistantReviewHtml, renderAgentReviewSurface } = await import("@molis-ai/molis-work-app-workbench");
-  const { assistantReviewDisplay, projectAssistantReview } = await import("../apps/local-host/dist/assistant/assistant-review-words.js");
+  const { assistantReviewDisplay, projectAssistantReview } = await import("../apps/local-host/dist/assistant/assistant-present.js");
   const { reviewPrimitives } = await import("./fixtures/agent-review-row.js");
 
   // Run outside any UI locale (background agent turn: no active UI locale, so tryUiText returns undefined).

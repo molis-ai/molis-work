@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { changeOfferRecord, readOfferRecord } from "../apps/local-host/src/automation-recommender/offers.ts";
+import { changeOfferRecord, readOfferRecord } from "../apps/local-host/src/automation-recommender/index.ts";
 
 test("later project suggestions cannot evict the first reminder or an undoable adoption", async t => {
   const home = await mkdtemp(join(tmpdir(), "offer-history-"));

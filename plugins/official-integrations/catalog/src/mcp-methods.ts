@@ -12,13 +12,22 @@ const lark = (endpoint: string): PluginMcpMethodDeclaration => ({
   },
 });
 
+const agent365 = (server: string): PluginMcpMethodDeclaration => ({
+  kind: "mcp",
+  endpoint: `https://agent365.svc.cloud.microsoft/agents/tenants/{tenantId}/servers/${server}`,
+  auth: "either",
+  registration: "manual",
+  endpoint_pattern: { source: `^https:\\/\\/agent365\\.svc\\.cloud\\.microsoft\\/agents\\/tenants\\/[0-9a-f-]{36}\\/servers\\/${server}$`, flags: "iu" },
+});
+const ATLASSIAN_MCP: PluginMcpMethodDeclaration = { kind: "mcp", endpoint: "https://mcp.atlassian.com/v2/mcp", auth: "oauth" };
+
 const METHODS: Readonly<Record<string, PluginMcpMethodDeclaration>> = {
   "google-drive": { kind: "mcp", endpoint: "https://drivemcp.googleapis.com/mcp/v1", auth: "either", registration: "manual" },
   "google-calendar": { kind: "mcp", endpoint: "https://calendarmcp.googleapis.com/mcp/v1", auth: "either", registration: "manual" },
-  "outlook": { kind: "mcp", endpoint: "https://agent365.svc.cloud.microsoft/agents/tenants/{tenantId}/servers/mcp_MailTools", auth: "either", registration: "manual", endpoint_pattern: { source: "^https:\\/\\/agent365\\.svc\\.cloud\\.microsoft\\/agents\\/tenants\\/[0-9a-f-]{36}\\/servers\\/mcp_MailTools$", flags: "iu" } },
-  "onedrive": { kind: "mcp", endpoint: "https://agent365.svc.cloud.microsoft/agents/tenants/{tenantId}/servers/mcp_OneDriveRemoteServer", auth: "either", registration: "manual", endpoint_pattern: { source: "^https:\\/\\/agent365\\.svc\\.cloud\\.microsoft\\/agents\\/tenants\\/[0-9a-f-]{36}\\/servers\\/mcp_OneDriveRemoteServer$", flags: "iu" } },
-  "sharepoint": { kind: "mcp", endpoint: "https://agent365.svc.cloud.microsoft/agents/tenants/{tenantId}/servers/mcp_SharePointRemoteServer", auth: "either", registration: "manual", endpoint_pattern: { source: "^https:\\/\\/agent365\\.svc\\.cloud\\.microsoft\\/agents\\/tenants\\/[0-9a-f-]{36}\\/servers\\/mcp_SharePointRemoteServer$", flags: "iu" } },
-  "teams": { kind: "mcp", endpoint: "https://agent365.svc.cloud.microsoft/agents/tenants/{tenantId}/servers/mcp_TeamsServer", auth: "either", registration: "manual", endpoint_pattern: { source: "^https:\\/\\/agent365\\.svc\\.cloud\\.microsoft\\/agents\\/tenants\\/[0-9a-f-]{36}\\/servers\\/mcp_TeamsServer$", flags: "iu" } },
+  "outlook": agent365("mcp_MailTools"),
+  "onedrive": agent365("mcp_OneDriveRemoteServer"),
+  "sharepoint": agent365("mcp_SharePointRemoteServer"),
+  "teams": agent365("mcp_TeamsServer"),
   "salesforce": { kind: "mcp", endpoint: "https://api.salesforce.com/platform/mcp/v1/{serverName}", auth: "either", registration: "manual", endpoint_pattern: { source: "^https:\\/\\/api\\.salesforce\\.com\\/platform\\/mcp\\/v1\\/(?:sandbox\\/)?[A-Za-z0-9_-]+$", flags: "u" } },
   "canva": { kind: "mcp", endpoint: "https://mcp.canva.com/mcp", auth: "oauth", registration: "manual" },
   "notion": { kind: "mcp", endpoint: "https://mcp.notion.com/mcp", auth: "oauth" },
@@ -36,10 +45,10 @@ const METHODS: Readonly<Record<string, PluginMcpMethodDeclaration>> = {
   "clickup": { kind: "mcp", endpoint: "https://mcp.clickup.com/mcp", auth: "oauth" },
   "monday": { kind: "mcp", endpoint: "https://mcp.monday.com/mcp", auth: "either" },
   "airtable": { kind: "mcp", endpoint: "https://mcp.airtable.com/mcp", auth: "either" },
-  "jira": { kind: "mcp", endpoint: "https://mcp.atlassian.com/v2/mcp", auth: "oauth" },
-  "confluence": { kind: "mcp", endpoint: "https://mcp.atlassian.com/v2/mcp", auth: "oauth" },
-  "bitbucket": { kind: "mcp", endpoint: "https://mcp.atlassian.com/v2/mcp", auth: "oauth" },
-  "loom": { kind: "mcp", endpoint: "https://mcp.atlassian.com/v2/mcp", auth: "oauth" },
+  "jira": ATLASSIAN_MCP,
+  "confluence": ATLASSIAN_MCP,
+  "bitbucket": ATLASSIAN_MCP,
+  "loom": ATLASSIAN_MCP,
   "stripe": { kind: "mcp", endpoint: "https://mcp.stripe.com", auth: "either" },
   "intercom": { kind: "mcp", endpoint: "https://mcp.intercom.com/mcp", auth: "either" },
   "hubspot": { kind: "mcp", endpoint: "https://mcp.hubspot.com", auth: "oauth", registration: "manual" },

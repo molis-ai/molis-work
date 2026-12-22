@@ -1,4 +1,4 @@
-import type { LibraryTransactionHooks } from "./library-commit.js";
+import type { LibraryTransactionHooks } from "./partition-library.js";
 
 /** What deriving one owner did: read and replaced, or failed (what the index held of it stays, and it stays stale). */
 export type DerivedResult = "derived" | "failed" | "pending";

@@ -1,6 +1,4 @@
-import { findPage, type SettingsContainer } from "../elements.js";
-import { load, prepare } from "../load.js";
-import { ownPage, type SettingsPage } from "../page.js";
+import { findPage, load, ownPage, prepare, type SettingsContainer, type SettingsPage } from "../elements.js";
 
 declare global {
   var molisWorkBindConnectorsSettings: typeof bind;

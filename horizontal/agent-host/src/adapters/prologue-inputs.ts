@@ -1,4 +1,4 @@
-import { supplementContext, supplementIdentity, type SupplementContext } from "../supplement-context.js";
+import { supplementContext, supplementIdentity, type SupplementContext } from "../material-instructions.js";
 import { projectInputReceipts, type InputReceipt, type ModelEvent, type SteerWithdrawal } from "@prologue/sdk";
 import type { AgentRunRef, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentInputSend, AgentInputsPort, AgentInputWithdrawal, AgentSteerReceipt, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
@@ -74,7 +74,7 @@ export function closeInputs(state: InputLedger): void {
 }
 
 /** A supplement as the runtime takes it; `app` is the Host speaking, never the person. */
-export interface SteerInput { original?: import("@prologue/sdk").InputOriginal; text: string; source?: "person" | "app"; key?: string; interrupt?: boolean; about?: string }
+interface SteerInput { original?: import("@prologue/sdk").InputOriginal; text: string; source?: "person" | "app"; key?: string; interrupt?: boolean; about?: string }
 /** The session's own queue: what waits there for the next round, under the same keys the round's supplements use. */
 type QueueInput = (input: Omit<SteerInput, "interrupt">) => Promise<{ inputId: string; replayed: boolean }>;
 /** A live round's supplements: hand one over, or take back one it has not put in the context; a restored round has no withdraw. */
@@ -89,7 +89,7 @@ const codeOf = (error: unknown) => (error as { code?: unknown } | null)?.code;
  * Host's read and the runtime taking it (`RUN_NOT_RUNNING`), it waits in the session under the same key — so one the round
  * did take is answered with its own id and never lands twice (specs/ai-input-receipts §7). Nothing starts a round here.
  */
-export async function deliverSteer(input: AgentInputSend, ended: boolean, steer: (input: SteerInput) => Promise<{ steerId: string; replayed: boolean }>,
+async function deliverSteer(input: AgentInputSend, ended: boolean, steer: (input: SteerInput) => Promise<{ steerId: string; replayed: boolean }>,
   queue: QueueInput | undefined, beforeQueue?: () => void): Promise<AgentSteerReceipt> {
   const one = { ...(input.original ? { original: { ...input.original } } : {}), text: input.text, ...(input.source === "host" ? { source: "app" as const } : {}), ...(input.key ? { key: input.key } : {}), ...(input.about ? { about: input.about } : {}) };
   if (input.require_running && input.mode === "after-run") throw agentErrors.control_failed("A running-only input cannot be queued for a later run", { key: "common.error.internal" });

@@ -1,9 +1,9 @@
-import { renderButton, type MwButtonOptions } from "./button.js";
+import { renderButton, type MwButtonOptions } from "./state-ring.js";
 import { renderAlert, renderBadge, renderStatusMark, type MwStatusTone, type MwTone } from "./feedback.js";
 import { cx, escapeHtml, renderAttrs, type AttrValue } from "./html.js";
-import { icon, type PluginIconName } from "./icon.js";
+import { icon, type PluginIconName } from "./state-ring.js";
 import { renderStateRing } from "./state-ring.js";
-import type { StateRingState } from "./state-ring-states.js";
+import type { StateRingState } from "./state-ring.js";
 
 export type MwBadgeTone = MwTone;
 

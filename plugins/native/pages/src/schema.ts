@@ -1,11 +1,5 @@
 import { MarkSpec, Node, NodeSpec, Schema } from "prosemirror-model";
-import { EMPTY_PAGES_BODY } from "./empty.js";
-import { calloutIconFor, safePagesCalloutIcon, safePagesCalloutTone } from "./callout.js";
-import { safePagesLanguage } from "./code-language.js";
-import { bookmarkLabel, imageAlt, safePagesBookmarkTitle, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesImageWidth } from "./link.js";
-import { safePagesTone } from "./tone.js";
-import { cardDom } from "./card-content.js";
-import { readPagesText as localized } from "./ui-text-safe.js";
+import { EMPTY_PAGES_BODY, bookmarkLabel, calloutIconFor, cardDom, imageAlt, readPagesText as localized, safePagesBookmarkTitle, safePagesCalloutIcon, safePagesCalloutTone, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesImageWidth, safePagesLanguage, safePagesTone } from "./schema-attrs.js";
 
 const MIN_COLUMN_WIDTH = 80;
 const MAX_COLUMN_WIDTH = 640;

@@ -10,20 +10,20 @@ import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInsta
 import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost, type PermissionSyncOp } from "@molis-ai/molis-work-service-permissions";
 import { onCallEnded, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { homeKey, resolveHomeDirectory, homeSqlitePath, isPathWithin, onHeldHomeSqliteReleased, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import { catalogWorkspaceRoots } from "./catalog-workspace-roots.js";
+import { catalogWorkspaceRoots } from "./catalog-lookup.js";
 import { bindHomeDirectoryAccess } from "./directory-access.js";
-import { createPersonalAccessRequests, type PersonalAccessRequests } from "./personal-access-requests.js";
+import { createPersonalAccessRequests, type PersonalAccessRequests } from "./personal-space.js";
 import { recordedPublishing } from "./publishing-record.js";
 import { activeIssuedPluginCallers, heldPermissions } from "./plugin-callers.js";
-import { HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-service-permissions.js";
+import { HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-callers.js";
 import { currentProjectPluginPlatforms } from "./project-plugin-state.js";
 import { installedPluginDeclarations, type PluginDeclaration } from "./effective-plugin-manifests.js";
-import { setOffByPluginPage } from "./plugin-page-commands.js";
-import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-service-allow.js";
+import { setOffByPluginPage } from "./plugin-callers.js";
+import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-callers.js";
 import { registerActivePermissionServiceReader } from "./home-plugin-store.js";
 import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
-import type { LocalProjectDatabase } from "./project-database.js";
 import { dropHomeTable, existingHomeTable, homeBinding, homeSlot, homeTable } from "./home-tables.js";
+import type { LocalProjectDatabase } from "./project-database-schema.js";
 
 /**
  * A supervisor's in-memory set of the plugins it counts as enabled (active, not revoked, not blocked), and for each of them its Manifest and

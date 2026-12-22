@@ -3,7 +3,7 @@ import { fencedMaterialText, sceneRulePrompt } from "@molis-ai/molis-work-contra
 import { homePrompts, preparePrompt } from "./agent-definitions/instructions.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { createPrologueTypeSafeProvider } from "./typesafe-prologue.js";
-import { typeSafeSource } from "./typesafe-connection.js";
+import { typeSafeSource } from "./configured-models.js";
 import { HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleRecord, type JudgmentRuleSceneMap, type JudgmentRuleSettingsStatus } from "@molis-ai/molis-work-contracts/modules/functions";
 import { SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type ActionMetadata, type ActionProvider, type ActionSceneDefaultRule, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";

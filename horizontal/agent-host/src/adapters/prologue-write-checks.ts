@@ -1,16 +1,20 @@
 import { savedRefusal } from "./prologue-refusals.js";
-import { GATEWAY_FEEDBACK } from "../gateway-feedback.js";
+import { GATEWAY_FEEDBACK, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { createHash } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
-import path from "node:path";
+import path, { dirname, isAbsolute, join, resolve } from "node:path";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
-import type { ResolveCheck, Runtime, WriteCheckContext } from "@prologue/sdk";
-import type { AgentWriteCheckNote, AgentWriteCheckerStore, AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type ResolveCheck, type Runtime, type WriteCheckContext, isPrologueError } from "@prologue/sdk";
+import type { AgentWriteCheckNote, AgentWriteCheckerStore, AgentWriteChecks, SavedAgentWriteChecker, AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SelectPrompt } from "../model-dispatch.js";
-import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
-import { isProtectedWorkspacePath } from "./prologue-protected-paths.js";
+import { isProtectedWorkspacePath, stripNtfsPathDecorations } from "./prologue-common.js";
 import type { CodeIntelligence } from "@molis-ai/molis-work-service-code-intelligence";
+import { agentErrors } from "../errors.js";
+import { realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 
 /**
  * The check before review of a round's writes (Coding A4-2): before a `write` or `edit` is proposed, the round's language server
@@ -27,7 +31,7 @@ export function writeCheckKey(sessionId: string, file: string, text: string): st
 }
 
 /** Keep `checks` for a card to find, forgetting the oldest beyond the bound. */
-export function keepWriteCheck(store: Map<string, AgentWriteChecks>, key: string, checks: AgentWriteChecks): void {
+function keepWriteCheck(store: Map<string, AgentWriteChecks>, key: string, checks: AgentWriteChecks): void {
   store.delete(key); store.set(key, checks);
   for (const old of store.keys()) { if (store.size <= KEPT) break; store.delete(old); }
 }
@@ -122,6 +126,7 @@ function proposedText(tool: "write" | "edit", args: { text?: unknown; find?: unk
 
 /** At most this many checks in one round (§6.0p.3); the next round counts from zero. */
 const CHECKS_PER_ROUND = 10;
+
 const FILE = "{file}";
 
 /** One Coding round's after-write checks. */
@@ -171,3 +176,123 @@ export function afterWriteResolver(round: AfterWriteRound): ResolveCheck {
       ...(checker.timeout_ms === undefined ? {} : { timeoutMs: checker.timeout_ms }) };
   };
 }
+
+const KIND = "molis-write-checkers";
+
+/** One record per project and workspace. */
+const recordId = (projectId: string, workspaceId: string) => sha256Json([projectId, workspaceId]);
+
+const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === "string");
+
+const KEPT_FIELDS = new Set(["applies_to", "args", "checker_id", "cwd", "display_name", "executable", "timeout_ms"]);
+
+function keptChecker(value: unknown): value is SavedAgentWriteChecker {
+  if (typeof value !== "object" || value === null) return false;
+  const row: Record<string, unknown> = { ...value };
+  return Object.keys(row).every(key => KEPT_FIELDS.has(key)) && ["checker_id", "display_name", "executable", "cwd"].every(key => typeof row[key] === "string")
+    && strings(row.args) && strings(row.applies_to) && (row.timeout_ms === undefined ||
+      (typeof row.timeout_ms === "number" && Number.isSafeInteger(row.timeout_ms) && row.timeout_ms > 0));
+}
+
+/**
+ * The person's after-write checkers, kept in an App collection beside the MCP configuration (specs/prologue-adoption §6.0p.2).
+ * The collection's version counts saves from 1; single-user local saves apply directly (LWW) without blocking on a stale
+ * `expectedVersion` (Decision 88 / P1-06).
+ */
+export function createPrologueWriteCheckers(runtime: Pick<Runtime, "collections">): AgentWriteCheckerStore {
+  const collection = () => {
+    if (!runtime.collections.list().some(one => one.id === KIND)) runtime.collections.register({ id: KIND, sensitivity: "header-only" });
+    return runtime.collections.open(KIND);
+  };
+  const read = async (projectId: string, workspaceId: string): Promise<AgentWriteCheckerList> => {
+    const record = await collection().get(recordId(projectId, workspaceId));
+    if (!record) return { workspace_id: workspaceId, version: 0, checkers: [] };
+    const { project_id, workspace_id, checkers } = record.header;
+    if (project_id !== projectId || workspace_id !== workspaceId || !Array.isArray(checkers) || !checkers.every(keptChecker)) {
+      throw agentErrors.write_checker_unreadable("Unsupported stored write-checker record", { key: "common.error.internal" });
+    }
+    return { workspace_id: workspaceId, version: record.version, checkers: structuredClone(checkers) };
+  };
+  return {
+    read,
+    async save(projectId, workspaceId, _expectedVersion, checkers) {
+      const id = recordId(projectId, workspaceId);
+      const snapshot = structuredClone(checkers);
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const current = await read(projectId, workspaceId);
+        try {
+          const header = { project_id: projectId, workspace_id: workspaceId, checkers: structuredClone(snapshot) };
+          const committed = current.version === 0 ? await collection().create({ id, header })
+            : await collection().update({ id, expectedVersion: current.version, header });
+          return { workspace_id: workspaceId, version: committed.version, checkers: structuredClone(snapshot) };
+        } catch (error) {
+          if (isPrologueError(error) && error.code === "APPDATA_COLLECTION_CONFLICT" && attempt < 4) continue;
+          throw error;
+        }
+      }
+      throw new Error("Unreachable write-checker save retry state");
+    },
+  };
+}
+
+/**
+ * The package managers' caches every sandboxed command may write (decision 99): sandboxed commands read and run the whole disk and
+ * write only their workspace, their own temporary directory and these caches. Only caches that exist now, and none the Host would
+ * refuse (the home directory or anything above it, the Host's store, a `.git` or `node_modules` tree, a protected path). A cache
+ * that is, holds or sits in a PATH entry is never writable: a command could plant a program the person later runs outside the
+ * sandbox (pnpm's global bin lives in its home, so only its store is a cache).
+ */
+export function commandCaches(input: { readonly path: string | undefined; readonly storageRoot: string; readonly home?: string; readonly platform?: NodeJS.Platform }) {
+  const realpathNative = realpathSync.native ?? realpathSync;
+  const platform = input.platform ?? process.platform;
+  const fold = (p: string) => {
+    const slash = platform === "win32" ? p.replaceAll("\\", "/") : p;
+    return platform === "darwin" || platform === "win32" ? slash.toLowerCase() : slash;
+  };
+  const realDir = (target: string) => { try { return statSync(target).isDirectory() ? realpathNative(target) : undefined; } catch { return undefined; } };
+  const canonicalPath = (target: string): string | undefined => {
+    let current = resolve(target);
+    const missing: string[] = [];
+    for (;;) {
+      try {
+        const resolved = realpathNative(current);
+        return missing.length ? join(resolved, ...missing.reverse()) : resolved;
+      } catch {
+        const parent = dirname(current);
+        if (parent === current) return undefined;
+        missing.push(current.slice(parent.length + (parent.endsWith("/") || parent.endsWith("\\") ? 0 : 1)));
+        current = parent;
+      }
+    }
+  };
+  const within = (candidate: string, root: string) => {
+    const a = fold(candidate), b = fold(root);
+    return a === b || a.startsWith(b.endsWith("/") ? b : `${b}/`);
+  };
+  const home = realDir(input.home ?? homedir());
+  const store = canonicalPath(input.storageRoot) ?? input.storageRoot;
+  const pathEntries = (input.path ?? "").split(platform === "win32" ? ";" : ":")
+    .filter(entry => isAbsolute(entry))
+    .flatMap(entry => canonicalPath(entry) ?? entry);
+  const writable = (candidate: string | undefined): candidate is string => candidate !== undefined && home !== undefined && !within(home, candidate)
+    && !within(candidate, store) && !within(store, candidate)
+    && !isCredentialPath(candidate) && !isCredentialPath(stripNtfsPathDecorations(candidate.replaceAll("\\", "/")))
+    && !segments(candidate).some(part => part === ".git" || part === "node_modules")
+    && !pathEntries.some(dir => within(dir, candidate) || within(candidate, dir));
+  const caches: string[] = [];
+  if (home) for (const relative of PACKAGE_CACHES[platform] ?? PACKAGE_CACHES.linux!) {
+    const cache = realDir(join(home, relative));
+    if (writable(cache) && !caches.includes(cache)) caches.push(cache);
+  }
+  return { commandCaches: caches };
+}
+
+const segments = (path: string) => stripNtfsPathDecorations(path.replaceAll("\\", "/")).toLowerCase().split("/");
+
+/** The package managers' caches under the home directory, as each platform keeps them. */
+const PACKAGE_CACHES: Readonly<Partial<Record<NodeJS.Platform, readonly string[]>>> = {
+  darwin: [".npm", "Library/pnpm/store", "Library/Caches/pnpm", "Library/Caches/pip", "Library/Caches/Yarn", ".cargo/registry", ".cargo/git",
+    "go/pkg/mod", "Library/Caches/go-build", ".bun/install/cache", ".gradle/caches", ".m2/repository"],
+  linux: [".npm", ".local/share/pnpm/store", ".cache/pnpm", ".cache/pip", ".cache/yarn", ".cargo/registry", ".cargo/git",
+    "go/pkg/mod", ".cache/go-build", ".bun/install/cache", ".gradle/caches", ".m2/repository"],
+};

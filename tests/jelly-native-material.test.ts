@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { extractUploadedMaterial } from "../apps/local-host/src/material-upload.js";
+import { extractUploadedMaterial } from "../apps/local-host/src/material-extraction.js";
 /** A refusal of the material reader: an ActionError under the platform's material name, whose status comes from its kind. */
 const isMaterialFailure = (error: unknown): error is ActionError => error instanceof ActionError && error.code.startsWith("material.");
 const helper = fileURLToPath(new URL("../apps/local-host/native/materials/bin/molis-material", import.meta.url));
@@ -100,7 +100,7 @@ process.stdout.write(${JSON.stringify(JSON.stringify({ ...answer, text: "retired
     const emptyEntry = pathToFileURL(path.join(directory, "empty-install", "dist", "index.js")).href;
     let discoveries = 0;
     discovery = registerHooks({ resolve(specifier, context, nextResolve) {
-      if (specifier === "@molis-ai/molis-work-app-local-host" && /\/material-native\.[jt]s$/.test(context.parentURL ?? "")) {
+      if (specifier === "@molis-ai/molis-work-app-local-host" && /\/material-extraction\.[jt]s$/.test(context.parentURL ?? "")) {
         discoveries++; return { url: emptyEntry, shortCircuit: true };
       }
       return nextResolve(specifier, context);

@@ -1,18 +1,18 @@
 import type { AttentionState, FormKind, OwnedPresentationObject, PresentationField, PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { type OwnedTextRef, type TextDateStyle, UI_VIEW_HUES, type UiViewHue } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceConsequence } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { PLATFORM_TEXT_OWNER } from "./text-keys.js";
+import { PLATFORM_TEXT_OWNER } from "./text-lookup.js";
 import { presentationFormFields } from "../presentation.js";
-import { renderButton } from "./button.js";
+import { renderButton } from "./state-ring.js";
 import { renderProgress, renderStatusMark, type MwStatusTone } from "./feedback.js";
 import { type AttrValue, escapeHtml, renderAttrs } from "./html.js";
-import { icon, PLUGIN_ICON_NAMES, type PluginIconName } from "./icon.js";
+import { icon, PLUGIN_ICON_NAMES, type PluginIconName } from "./state-ring.js";
 import { formatDate, formatNumber } from "./message-format.js";
-import { renderMenu, renderMenuItem, renderPreviewCard } from "./overlay.js";
-import { stateRingFamily, type StateRingState } from "./state-ring-states.js";
+import { renderMenu, renderMenuItem, renderPreviewCard } from "./feedback.js";
+import { stateRingFamily, type StateRingState } from "./state-ring.js";
 import { ownerFormatLocale, say } from "./text.js";
-import { tryOwnedTextRef } from "./text-ref.js";
-import { sentTextOwner } from "./text-owner.js";
+import { tryOwnedTextRef } from "./text-lookup.js";
+import { sentTextOwner } from "./text-lookup.js";
 import { isRecord } from "../json-value.js";
 
 interface PresentationControl {

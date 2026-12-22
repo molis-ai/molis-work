@@ -1,16 +1,11 @@
-import { SHELF_PLUGIN_ID } from "../../contract.js";
-import { admitFiles, showAdmissionError } from "./admit.js";
-import { renderBar } from "./bar.js";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { closest } from "./dom.js";
-import { copySelection, shelveClipboard } from "./clips.js";
-import { stopEdit } from "./edit.js";
-import { isConcealed, matchesPanelKey, stageBusy } from "./model.js";
-import { showProblem } from "./panes.js";
-import { post } from "./request.js";
-import { selectClip, selectItem } from "./select.js";
-import { applySnapshot, load } from "./snapshot.js";
-import type { ShelfPage, SnapshotAnswer } from "./types.js";
+import { SHELF_PLUGIN_ID } from "../../contract.js";
+import { admitFiles, copySelection, shelveClipboard, showAdmissionError } from "./admit.js";
+import { selectClip, selectItem } from "./controls.js";
+import { closest, post } from "./dom.js";
+import { isConcealed, matchesPanelKey, renderBar, stageBusy, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { showProblem, stopEdit } from "./preview.js";
+import { applySnapshot, load } from "./rows.js";
 
 const uiText = globalThis.t;
 

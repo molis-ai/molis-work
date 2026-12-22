@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, LocalProjectDatabase, openProjectVersionStores, openVersionBody, restoreWorkAssets, readRestoredAssets, versionBodyJson, type VersionBodyRecord } from "@molis-ai/molis-work-app-local-host";
 import { installProducers } from "./fixtures/installed-producers.js";
-import { openServerDatabase, Identity, ServerEvents, ContinuityService, CONTINUITY_BASE_ACTIONS, startServer, memberClientId } from "@molis-ai/molis-work-module-local-collab";
+import { createLocalCollabService, CONTINUITY_BASE_ACTIONS, startServer, memberClientId } from "@molis-ai/molis-work-module-local-collab";
 import type { ActionFactory } from "@molis-ai/molis-work-module-local-collab";
 import { ARTIFACTS_PLUGIN_ID, artifactContentDigest, canonicalArtifactJson, libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import { WORK_ASSET_BUNDLE_MAX_BYTES, WORK_ASSET_VERSION_MAX_BYTES, type ArtifactVersionRecord, type WorkAssetBundle } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -68,13 +68,12 @@ test("BLIND-25 real Artifact continuity survives pairing, two members, revocatio
       return client.invoke(c,a,i);
     }})};
   };
-  let storage=openServerDatabase(join(directory,'server'));
-  let identity=new Identity(storage.db),events=new ServerEvents(storage.db),service=new ContinuityService(storage.db,identity,events,factory);
+  let collab=createLocalCollabService({directory:join(directory,'server'),actions:factory});
+  let {identity,events,continuity:service}=collab;
   const owner=identity.createMember('桌面用户');
   const manyRefs=Array.from({length:101},()=>({version_uuid:crypto.randomUUID()}));
   service.registerProject({id:'catalog-only',title:'共享资料',item_ids:[],artifacts:manyRefs},owner.id);
-  const catalog=storage.db.prepare('SELECT scope_json FROM mw_projects WHERE id=?').get('catalog-only') as { scope_json?: unknown } | undefined;
-  assert.deepEqual(JSON.parse(String(catalog?.scope_json)).artifacts,manyRefs);
+  assert.deepEqual(service.scope('catalog-only').artifacts,manyRefs);
   service.registerProject({id:projectId,title:'设备接续',item_ids:[],artifacts:[{version_uuid:artifact.version_uuid}]},owner.id);
   let running=await startServer({identity,events,continuity:service,port:0});
   const desktop=new Client(()=>running.origin),phone=new Client(()=>running.origin),member=new Client(()=>running.origin),viewer=new Client(()=>running.origin);
@@ -92,9 +91,9 @@ test("BLIND-25 real Artifact continuity survives pairing, two members, revocatio
     assert.equal(first.artifacts[0].version_uuid,artifact.version_uuid);
     assert.match(first.artifacts[0].content,/实际固定成果正文/);
     assert.doesNotMatch(JSON.stringify(first),/never-export|database_path/);
-    await running.close();storage.close();await host.close();
+    await running.close();collab.close();await host.close();
     host=new MolisWorkLocalHost({homeDirectory:directory,membersWithoutCatalog:"every shipped plugin",completeText:null});
-    storage=openServerDatabase(join(directory,'server'));identity=new Identity(storage.db);events=new ServerEvents(storage.db);service=new ContinuityService(storage.db,identity,events,factory);
+    collab=createLocalCollabService({directory:join(directory,'server'),actions:factory});({identity,events,continuity:service}=collab);
     running=await startServer({identity,events,continuity:service,port:0});
     assert.match((await desktop.get(path)).artifacts[0].content,/实际固定成果正文/);
     const invitation=await desktop.post(path+'/invite',{role:'editor'});
@@ -163,31 +162,32 @@ test("BLIND-25 real Artifact continuity survives pairing, two members, revocatio
     // There is one version of the format: any other is refused.
     await assert.rejects(()=>restoreWorkAssets({...personalBundle,version:1},join(directory,'old-format')),{ code: "assets.invalid", text_key: "workbench.work-assets.error.invalid" });
     assert.ok(!(await readdir(directory)).some(name=>name==='bad-reference'||name==='old-format'));
-  } finally {await running.close();storage.close();await host.close();await rm(directory,{recursive:true,force:true});}
+  } finally {await running.close();collab.close();await host.close();await rm(directory,{recursive:true,force:true});}
 });
 
 test("BLIND-25 Continuity serves artifacts-only projects cleanly and refuses retired Goals progress lookups without invoking Goals actions", async () => {
   const directory = await mkdtemp(join(tmpdir(), "molis-continuity-role-"));
-  const storage = openServerDatabase(join(directory, "server"));
-  const identity = new Identity(storage.db), events = new ServerEvents(storage.db);
+  const invoked: string[] = [];
+  const collab = createLocalCollabService({
+    directory: join(directory, "server"),
+    actions: ({ projectId, memberId, validate, signal }) => ({
+      caller: { actor_id: memberClientId(memberId), project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: memberClientId(memberId) }, permissions: [], validate_authority: validate, signal },
+      client: fakeActionClient({
+        discover: async () => [],
+        invoke: async (_caller, action) => {
+          invoked.push(action.capability_id);
+          throw new Error(`unexpected action ${action.capability_id}`);
+        },
+      }),
+    }),
+  });
+  const { identity, continuity: service } = collab;
   const longName = "名".repeat(41);
   const owner = identity.createMember(longName);
   assert.equal(owner.display_name, longName);
   assert.throws(() => identity.createMember("   "), { code: "im.invalid_input", status: 400, text_key: "workbench.local-collab.error.name-required" });
   const bootstrap = identity.code("bootstrap", owner.id).code;
   const session = identity.connect({ code: bootstrap, display_name: "Owner", device_label: "test" }, { headers: {} } as never, { setHeader() {} } as never, false);
-  const invoked: string[] = [];
-
-  const service = new ContinuityService(storage.db, identity, events, ({ projectId, memberId, validate, signal }) => ({
-    caller: { actor_id: memberClientId(memberId), project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: memberClientId(memberId) }, permissions: [], validate_authority: validate, signal },
-    client: fakeActionClient({
-      discover: async () => [],
-      invoke: async (_caller, action) => {
-        invoked.push(action.capability_id);
-        throw new Error(`unexpected action ${action.capability_id}`);
-      },
-    }),
-  }));
 
   try {
     // 1. Artifacts-only project without Goals works cleanly.
@@ -208,7 +208,7 @@ test("BLIND-25 Continuity serves artifacts-only projects cleanly and refuses ret
     }), { code: "im.continuity.progress_unavailable" });
     assert.deepEqual(invoked, [], "no Goals-coupled states.read/progress.receipt/progress.record action is ever invoked");
   } finally {
-    storage.close();
+    collab.close();
     await rm(directory, { recursive: true, force: true });
   }
 });
@@ -229,28 +229,30 @@ function keptRow(version_uuid: string, more: Partial<ArtifactVersionRecord>): Ar
  * content is asked for, and for a bundle (`bytes_up_to`) the bytes of a body that is not JSON, or how many bytes it holds back.
  */
 function sharing(t: TestContext, directory: string, rows: ReadonlyArray<{ row: ArtifactVersionRecord; json?: unknown; bytes?: Uint8Array }>) {
-  const storage = openServerDatabase(join(directory, "server"));
-  t.after(() => storage.close());
-  const identity = new Identity(storage.db), owner = identity.createMember("桌面用户");
+  const asked: Array<{ with_content?: boolean; bytes_up_to?: number }> = [];
+  const collab = createLocalCollabService({
+    directory: join(directory, "server"),
+    actions: ({ projectId, memberId, validate, signal }) => ({
+      caller: { actor_id: memberClientId(memberId), project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" },
+        permissions: ["artifacts:read"], validate_authority: validate, signal },
+      client: fakeActionClient({
+        discover: async () => [],
+        invoke: async (_caller, action, input) => {
+          assert.equal(action.capability_id, "artifacts.read");
+          const read = input as { reference: { version_uuid: string }; with_content?: boolean; bytes_up_to?: number };
+          asked.push({ with_content: read.with_content, bytes_up_to: read.bytes_up_to });
+          const shared = rows.find(entry => entry.row.version_uuid === read.reference.version_uuid)!;
+          if (read.bytes_up_to !== undefined && shared.row.size_bytes > read.bytes_up_to) return { selected: shared.row, withheld_bytes: shared.row.size_bytes } as never;
+          const selected = read.with_content && shared.json !== undefined ? { ...shared.row, payload: shared.json } : shared.row;
+          return { selected, ...read.bytes_up_to !== undefined && shared.bytes ? { content_base64: Buffer.from(shared.bytes).toString("base64") } : {} } as never;
+        },
+      }),
+    }),
+  });
+  t.after(() => collab.close());
+  const { identity, continuity: service } = collab, owner = identity.createMember("桌面用户");
   const session = identity.connect({ code: identity.code("bootstrap", owner.id).code, display_name: "桌面用户", device_label: "桌面" },
     { headers: {} } as never, { setHeader() {} } as never, false);
-  const asked: Array<{ with_content?: boolean; bytes_up_to?: number }> = [];
-  const service = new ContinuityService(storage.db, identity, new ServerEvents(storage.db), ({ projectId, memberId, validate, signal }) => ({
-    caller: { actor_id: memberClientId(memberId), project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" },
-      permissions: ["artifacts:read"], validate_authority: validate, signal },
-    client: fakeActionClient({
-      discover: async () => [],
-      invoke: async (_caller, action, input) => {
-        assert.equal(action.capability_id, "artifacts.read");
-        const read = input as { reference: { version_uuid: string }; with_content?: boolean; bytes_up_to?: number };
-        asked.push({ with_content: read.with_content, bytes_up_to: read.bytes_up_to });
-        const shared = rows.find(entry => entry.row.version_uuid === read.reference.version_uuid)!;
-        if (read.bytes_up_to !== undefined && shared.row.size_bytes > read.bytes_up_to) return { selected: shared.row, withheld_bytes: shared.row.size_bytes } as never;
-        const selected = read.with_content && shared.json !== undefined ? { ...shared.row, payload: shared.json } : shared.row;
-        return { selected, ...read.bytes_up_to !== undefined && shared.bytes ? { content_base64: Buffer.from(shared.bytes).toString("base64") } : {} } as never;
-      },
-    }),
-  }));
   service.registerProject({ id: "kept", title: "自存成果", item_ids: [], artifacts: rows.map(entry => ({ version_uuid: entry.row.version_uuid })) }, owner.id);
   return { service, session, asked };
 }

@@ -1,8 +1,320 @@
-import { SQLITE_BUSY_TIMEOUT_MS } from "./sqlite-defaults.js";
-import { rollbackPreservingError } from "./transaction-errors.js";
+import { lstatSync } from "node:fs";
+import { basename, isAbsolute, relative } from "node:path";
 import { backup as backupDatabase, DatabaseSync, type SQLInputValue, type SQLOutputValue, type StatementSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { readSqlStatementShape } from "./sqlite-statement-shape.js";
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
+import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageCursor, rollbackPreservingError, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+
+/** R8 / L5-13: default SQLite lock wait window. A caller may select an immediate or shorter wait. */
+export const SQLITE_BUSY_TIMEOUT_MS = 5_000;
+
+/** What a baseline or owner boundary needs from a connection: `node:sqlite` itself and the project connection both fit. */
+export interface SqliteBaselineDatabase {
+  exec(sql: string): unknown;
+  prepare(sql: string): { get(...params: unknown[]): unknown; all(...params: unknown[]): unknown[]; run(...params: unknown[]): unknown };
+}
+
+/** Storage ownership and diagnostic error codes (`path` in `details` is relative to the Home, or just the file's name). */
+export const storageErrors = defineErrorCodes("storage", {
+  space_ownership_mismatch: "forbidden",
+  schema_version_mismatch: "invalid",
+});
+
+/** What a refusal may show about where the store is: never the absolute path. */
+export function sqliteStoreLabel(path: string, home?: string): string {
+  if (home !== undefined) {
+    const inside = relative(home, path);
+    if (inside && !inside.startsWith("..") && !isAbsolute(inside)) return inside;
+  }
+  return basename(path);
+}
+
+/** Diagnostic refusal constructor for versioned files / catalog format checks. */
+export function sqliteVersionRefusal(path: string, found: number, expected: number, home?: string) {
+  const store = sqliteStoreLabel(path, home);
+  return storageErrors.schema_version_mismatch(
+    `Store schema version mismatch: found ${found}, expected ${expected}`,
+    { key: "workbench.storage.error.version-mismatch", args: { store, found, expected } }, { path: store, found, expected });
+}
+
+/** Structural description of a SQLite database (tables, columns, CHECKs, foreign keys, indexes) used by DDL inspection & sync trigger compilers. */
+export interface SqliteSchemaShape {
+  tables: Record<string, {
+    columns: Array<{ name: string; type: string; notnull: boolean; default: string | null; pk: number }>;
+    checks: string[];
+    foreign_keys: Array<{ table: string; from: string; to: string | null; on_delete: string; on_update: string }>;
+    indexes: Array<{ name: string; unique: boolean; columns: string[]; where: string | null }>;
+  }>;
+}
+
+const squash = (text: string) => text.replace(/\s+/g, " ").replace(/\s*([(),])\s*/g, "$1").trim();
+
+function checkClauses(sql: string): string[] {
+  const clauses: string[] = [];
+  const pattern = /\bCHECK\s*\(/giu;
+  for (let match = pattern.exec(sql); match; match = pattern.exec(sql)) {
+    let depth = 1, index = match.index + match[0].length;
+    for (; index < sql.length && depth > 0; index += 1) {
+      if (sql[index] === "(") depth += 1;
+      else if (sql[index] === ")") depth -= 1;
+    }
+    clauses.push(squash(sql.slice(match.index + match[0].length, index - 1)));
+  }
+  return clauses.sort();
+}
+
+export function describeSqliteSchema(db: SqliteBaselineDatabase): SqliteSchemaShape {
+  const tables = db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .all() as Array<{ name: string; sql: string }>;
+  const shape: SqliteSchemaShape = { tables: {} };
+  for (const table of tables) {
+    const quoted = `"${table.name.replace(/"/g, '""')}"`;
+    const columns = (db.prepare(`PRAGMA table_info(${quoted})`).all() as Array<{ name: string; type: string; notnull: number; dflt_value: string | null; pk: number }>)
+      .map(column => ({ name: column.name, type: column.type.toUpperCase(), notnull: Boolean(column.notnull), default: column.dflt_value, pk: column.pk }));
+    const foreignKeys = (db.prepare(`PRAGMA foreign_key_list(${quoted})`).all() as Array<{ table: string; from: string; to: string | null; on_delete: string; on_update: string }>)
+      .map(key => ({ table: key.table, from: key.from, to: key.to, on_delete: key.on_delete, on_update: key.on_update }))
+      .sort((left, right) => compareCodeUnits(`${left.table}.${left.from}`, `${right.table}.${right.from}`));
+    const indexes = (db.prepare(`PRAGMA index_list(${quoted})`).all() as Array<{ name: string; unique: number; origin: string }>)
+      .map(index => {
+        const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?").get(index.name) as { sql: string | null } | undefined)?.sql ?? null;
+        const where = sql && /\bWHERE\b/iu.test(sql) ? squash(sql.slice(sql.search(/\bWHERE\b/iu) + 5)) : null;
+        const indexColumns = (db.prepare(`PRAGMA index_info("${index.name.replace(/"/g, '""')}")`).all() as Array<{ name: string | null }>).map(column => column.name ?? "<expr>");
+        return { name: index.origin === "c" ? index.name : `auto:${index.origin}:${indexColumns.join(",")}`, unique: Boolean(index.unique), columns: indexColumns, where };
+      })
+      .sort((left, right) => compareCodeUnits(left.name, right.name));
+    shape.tables[table.name] = { columns, checks: checkClauses(table.sql ?? ""), foreign_keys: foreignKeys, indexes };
+  }
+  return shape;
+}
+
+const WHITESPACE = new Set([" ", "\t", "\n", "\f", "\r"]);
+const QUOTE_END: Readonly<Record<string, string>> = { "'": "'", '"': '"', "`": "`", "[": "]" };
+
+/** What SQLite takes as part of a word (its `IdChar`), so the `$` in `a$b` is not read as a named parameter. */
+const isWordCharacter = (character: string) => /[A-Za-z0-9_$]/.test(character) || character > "\x7f";
+const isDigit = (character: string | undefined) => character !== undefined && character >= "0" && character <= "9";
+
+/** Where the comment starting at `at` ends, or `at` when none starts there. As SQLite reads them, an unterminated one runs to the end. */
+function afterComment(sql: string, at: number): number {
+  if (sql[at] === "-" && sql[at + 1] === "-") {
+    const end = sql.indexOf("\n", at + 2);
+    return end < 0 ? sql.length : end + 1;
+  }
+  if (sql[at] === "/" && sql[at + 1] === "*") {
+    const end = sql.indexOf("*/", at + 2);
+    return end < 0 ? sql.length : end + 2;
+  }
+  return at;
+}
+
+/** Where the quoted text starting at `at` ends. A doubled closing quote stays inside it; `[…]` has no such escape. */
+function afterQuoted(sql: string, at: number): number {
+  const close = QUOTE_END[sql[at]!]!;
+  for (let i = sql.indexOf(close, at + 1); i >= 0; i = sql.indexOf(close, i + 2)) {
+    if (close === "]" || sql[i + 1] !== close) return i + 1;
+  }
+  return sql.length;
+}
+
+/**
+ * Reads one statement the way SQLite's tokenizer does, without parsing it, for what `node:sqlite` will not refuse by itself: it compiles
+ * only the first of several statements and quietly drops the rest, and it binds NULL to a parameter it is not given. So this throws on
+ * anything after the first statement but white space and comments (a `CREATE TRIGGER`, whose body has semicolons, belongs in `exec`),
+ * on no statement at all and on a named parameter, and returns how many positional values the statement takes.
+ */
+export function readSqlStatementShape(sql: string): { readonly parameters: number } {
+  let parameters = 0, started = false, ended = false;
+  for (let at = 0; at < sql.length;) {
+    const character = sql[at]!;
+    if (WHITESPACE.has(character)) { at += 1; continue; }
+    const afterIt = afterComment(sql, at);
+    if (afterIt !== at) { at = afterIt; continue; }
+    if (character === ";") {
+      if (!started) break;
+      ended = true;
+      at += 1;
+      continue;
+    }
+    if (ended) throw new RangeError("The supplied SQL string contains more than one statement");
+    started = true;
+    if (character in QUOTE_END) { at = afterQuoted(sql, at); continue; }
+    if (character === "?") {
+      let end = at + 1;
+      while (isDigit(sql[end])) end += 1;
+      parameters = end === at + 1 ? parameters + 1 : Math.max(parameters, Number(sql.slice(at + 1, end)));
+      at = end;
+      continue;
+    }
+    if (character === ":" || character === "@" || (character === "$" && isWordCharacter(sql[at + 1] ?? " "))) {
+      throw new TypeError("Named parameters are not supported; use positional ones");
+    }
+    if (isWordCharacter(character)) {
+      let end = at + 1;
+      while (end < sql.length && isWordCharacter(sql[end]!)) end += 1;
+      at = end;
+      continue;
+    }
+    at += 1;
+  }
+  if (!started) throw new RangeError("The supplied SQL string contains no statements");
+  return { parameters };
+}
+
+// Keep offsets into the original SQL. Only unquoted CREATE tokens can introduce a declaration.
+export function sqliteCreations(schema: string) {
+  const starts: number[] = [];
+  let sql = "", copied = 0;
+  for (let at = 0; at < schema.length;) {
+    const end = afterComment(schema, at);
+    if (end !== at) {
+      sql += schema.slice(copied, at) + " ".repeat(end - at);
+      at = copied = end;
+    } else if (schema[at]! in QUOTE_END) {
+      at = afterQuoted(schema, at);
+    } else if (isWordCharacter(schema[at]!)) {
+      const start = at++;
+      while (at < schema.length && isWordCharacter(schema[at]!)) at++;
+      if (at - start === 6 && schema.slice(start, at).toUpperCase() === "CREATE") starts.push(start);
+    } else at++;
+  }
+  sql += schema.slice(copied);
+
+  const header = /CREATE\s+(?:VIRTUAL\s+)?(TABLE|(?:UNIQUE\s+)?INDEX|TRIGGER|VIEW)(\s+IF\s+NOT\s+EXISTS\b)?\s+/iy;
+  const identifier = /"((?:""|[^"])+)"|`((?:``|[^`])+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_$]*)/y;
+  const qualified = /\s*\.\s*/y;
+  const objects = [];
+  for (const index of starts) {
+    header.lastIndex = index;
+    const match = header.exec(sql);
+    if (!match) continue;
+    identifier.lastIndex = header.lastIndex;
+    let id = identifier.exec(sql);
+    if (!id) continue;
+    qualified.lastIndex = identifier.lastIndex;
+    if (qualified.test(sql)) {
+      identifier.lastIndex = qualified.lastIndex;
+      id = identifier.exec(sql);
+      if (!id) continue;
+    }
+    const name = (id[1]?.replaceAll('""', '"') ?? id[2]?.replaceAll("``", "`") ?? id[3] ?? id[4]!).toLowerCase();
+    objects.push({ index, name, kind: match[1]!.toUpperCase(), insertAt: match[2] ? undefined : header.lastIndex });
+  }
+  return { sql, objects };
+}
+
+const hasSidecar = (path: string) => ["-wal", "-shm", "-journal"].some(suffix => lstatSync(path + suffix, { throwIfNoEntry: false }) !== undefined);
+
+/** A connection that cannot write, and leaves no side files behind when the store is closed (a read-only open of a WAL store does otherwise). */
+function readOnlyConnection(path: string): DatabaseSync {
+  const location = pathToFileURL(path);
+  if (!hasSidecar(path)) location.searchParams.set("immutable", "1");
+  return new DatabaseSync(location.href, { readOnly: true });
+}
+
+/** Reads a store without writing it, and without leaving side files behind on a closed WAL store. */
+export function readSqliteStore<T>(path: string, read: (db: DatabaseSync) => T): T {
+  const db = readOnlyConnection(path);
+  try { return read(db); }
+  finally { db.close(); }
+}
+
+/** The SQL and ordered, non-null text columns come from the table owner. Together the columns uniquely identify a position. */
+export function readSqliteKeysetPage(db: DatabaseSync, request: PageRequest, selectWhere: string,
+  parameters: readonly SQLInputValue[], columns: readonly string[],
+  reader: string, resource: readonly unknown[] = [selectWhere, parameters], key?: Uint8Array): Page<Record<string, SQLOutputValue>> {
+  const size = pageSize(request.page_size, 200);
+  const cursor = pageCursor(columns.map(() => "text" as const), reader, ["sqlite", columns, ...resource], key);
+  const after = cursor.decode(request.cursor) ?? [];
+  const order = columns.join(", ");
+  const seek = after.length ? ` AND (${order}) > (${columns.map(() => "?").join(", ")})` : "";
+  const items = db.prepare(`${selectWhere}${seek} ORDER BY ${order} LIMIT ?`).all(...parameters, ...after, BigInt(size) + 1n);
+  if (items.length <= size) return { items, next_cursor: null };
+  items.pop();
+  const last = items[items.length - 1]!;
+  return { items, next_cursor: cursor.encode(...columns.map(column => String(last[column]))) };
+}
+
+export type KeysetCursorField = "text" | "integer" | "number" | "nullableText" | "boolean";
+
+export interface KeysetColumnSpec {
+  /** SQL column or expression used in the WHERE tuple seek and ORDER BY clause (must be NOT NULL for multi-column tuples). */
+  readonly name: string;
+  /** Cursor field type validated by `pageCursor`. */
+  readonly type: KeysetCursorField;
+  /** Result row property name when aliased (e.g. `rowid AS row_position` -> `property: "row_position"`). Defaults to `name`. */
+  readonly property?: string;
+}
+
+export interface ReadKeysetPageOptions<Row extends Record<string, unknown> = Record<string, SQLOutputValue>, Item = Row> {
+  readonly request: PageRequest;
+  readonly defaultSize?: number;
+  /** `SELECT ... FROM ... [WHERE ...]` without trailing `ORDER BY` or `LIMIT`. */
+  readonly selectWhere: string;
+  /** Override `WHERE` detection when appending the keyset seek predicate. */
+  readonly hasWhere?: boolean;
+  readonly parameters?: readonly SQLInputValue[];
+  readonly columns: readonly KeysetColumnSpec[];
+  readonly direction?: "asc" | "desc";
+  readonly reader: string;
+  readonly resource?: readonly unknown[];
+  readonly key?: Uint8Array;
+  readonly mapRow?: (row: Row) => Item;
+  /** Optional cursor tuple extractor when `selectWhere` does not directly project every keyset column. */
+  readonly cursorValues?: (row: Row, item: Item) => readonly (string | number | boolean | null)[];
+}
+
+function readKeysetColumnValue(row: Record<string, unknown>, column: KeysetColumnSpec): string | number | boolean | null {
+  const raw = row[column.property ?? column.name];
+  if (column.type === "nullableText") return raw === null || raw === undefined ? null : String(raw);
+  if (column.type === "text") return String(raw);
+  if (column.type === "boolean") return Boolean(raw);
+  return Number(raw);
+}
+
+/**
+ * Generalized SQLite keyset pagination supporting `DatabaseSync` and `SqliteDatabase`, `ASC`/`DESC` ordering,
+ * typed cursor columns, and optional row mapping while preserving `pageCursor` AAD binding.
+ */
+export function readKeysetPage<Row extends Record<string, unknown> = Record<string, SQLOutputValue>, Item = Row>(
+  db: SqliteBaselineDatabase,
+  options: ReadKeysetPageOptions<Row, Item>,
+): Page<Item> {
+  const { columns } = options;
+  if (columns.length === 0) throw new RangeError("readKeysetPage requires at least one cursor column");
+  const size = pageSize(options.request.page_size, options.defaultSize ?? 200);
+  const direction = options.direction ?? "asc";
+  const parameters = options.parameters ?? [];
+  const columnNames = columns.map(column => column.name);
+  const cursor = pageCursor(
+    columns.map(column => column.type),
+    options.reader,
+    options.resource ?? ["sqlite", columnNames, direction, options.selectWhere, parameters],
+    options.key,
+  );
+  const after = cursor.decode(options.request.cursor);
+  const hasWhere = options.hasWhere ?? /\bWHERE\b/iu.test(options.selectWhere);
+  const op = direction === "desc" ? "<" : ">";
+  const dirSql = direction === "desc" ? "DESC" : "ASC";
+  const seek = after
+    ? `${hasWhere ? " AND " : " WHERE "}${columns.length === 1 ? `${columnNames[0]} ${op} ?` : `(${columnNames.join(", ")}) ${op} (${sqlPlaceholders(columns.length)})`}`
+    : "";
+  const orderBy = columnNames.map(name => `${name} ${dirSql}`).join(", ");
+  const seekParams: SQLInputValue[] = after ? after.map(value => (typeof value === "boolean" ? (value ? 1 : 0) : value)) : [];
+  const rows = db.prepare(`${options.selectWhere}${seek} ORDER BY ${orderBy} LIMIT ?`)
+    .all(...parameters, ...seekParams, BigInt(size) + 1n) as Row[];
+  const more = rows.length > size;
+  const visible = more ? rows.slice(0, size) : rows;
+  const items = options.mapRow ? visible.map(options.mapRow) : visible as unknown as Item[];
+  if (!more) return { items, next_cursor: null };
+  const lastRow = visible[visible.length - 1]!;
+  const lastItem = items[items.length - 1]!;
+  const values = options.cursorValues
+    ? options.cursorValues(lastRow, lastItem)
+    : columns.map(column => readKeysetColumnValue(lastRow, column));
+  return { items, next_cursor: cursor.encode(...values) };
+}
 
 /** The synchronous project connection. Callers share the owner’s handle instead of opening the file with another SQLite engine. */
 export interface SqliteDatabase {

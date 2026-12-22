@@ -1,30 +1,28 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
-import { workflowPublication } from "./publication.js";
 import { tokenLabel } from "./template-fields.js";
 import { objectSchema as object, createActionDefinition, createInFlightCoalescer, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ACTION_ERROR_TEXT_KEYS, ActionError, bindActionHandler, isActionErrorKind, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type InferActionInput, type WorkflowContentBinding, type WorkflowContentRole, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, bindActionHandler, isActionErrorKind, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type InferActionInput, type WorkflowContentRole, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import {
-  applyFunctionRule, linkReadiness, parseChain, reopenHeldInstance, withPendingLinks,
+  applyFunctionRule, asCodedError, continueInput, createInput, linkReadiness, parseChain, refusalReason,
+  reopenHeldInstance, schemaId as id, schemaText as text, updateInput, workflowPublication, workflowsErrors, withPendingLinks,
   isActionStation, sameUndo, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
   type WorkflowStationInfo, type Workflow, type WorkflowChain, type WorkflowHandoffFlags, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStep, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowStation,
 } from "./model.js";
-import { continueInput, createInput, id, text, updateInput } from "./action-schema.js";
-import type { WorkflowSummary, WorkflowsStore, WorkflowsStores } from "./store.js";
+import { choicePage, pageFields, pageOutput, type WorkflowSummary, type WorkflowsStore, type WorkflowsStores } from "./store.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
-import { asCodedError, refusalReason, workflowsErrors } from "./error.js";
 import { listArg, t as uiText, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InvalidateTarget, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { choicePage, pageFields, pageOutput } from "./pagination.js";
-import { createWorkflowRunControls } from "./run-control.js";
-import { createWorkflowContinuation, handoffIndex } from "./continuation.js";
-import type { WorkflowStepReport } from "./observation.js";
-import { prepareHandoff, workflowJudgmentChoices, type WorkflowJudgmentChoice } from "./handoff.js";
-import { labelOf, readStep, reachFor, resolveStation, runActionStep, workflowActionChoices, type Reach, type WorkflowActionChoice } from "./step-runner.js";
+import {
+  createWorkflowContinuation, createWorkflowRunControls, handoffIndex, labelOf, reachFor, readStep,
+  resolveStation, workflowActionChoices, workflowJudgmentChoices,
+  type Reach, type WorkflowActionChoice, type WorkflowActionReach, type WorkflowContentPorts,
+  type WorkflowJudgmentChoice, type WorkflowStepReport,
+} from "./continuation.js";
 
 /**
  * What the owner's failed undo said, kept as words the run page reads in its current language: a shared `common.*` key with its parameters, else
@@ -45,25 +43,7 @@ function undoErrorText(error: unknown): OwnedTextRef {
 }
 
 export type { WorkflowStationInfo } from "./model.js";
-
-/** Cross-plugin content, bound per call to the caller's own authority. */
-export interface WorkflowContentPorts {
-  stations(): Promise<readonly WorkflowStationInfo[]>;
-  resolveStation(station: WorkflowChain["stations"][number]): Promise<WorkflowChain["stations"][number]>;
-  listStartItems(plugin: string, signal: AbortSignal): Promise<readonly WorkflowStartItem[]>;
-  createBlank(plugin: string, title: string, content?: WorkflowContentBinding): Promise<WorkflowStepItem>;
-  read(item: WorkflowStepItem, content?: WorkflowContentBinding): Promise<WorkflowPayload>;
-  /** Receivers return the same item for the same request id: a workflow's is the one for an instance and a step (`workflowRequestId`). */
-  receive(plugin: string, payload: WorkflowPayload, requestId: string, content?: WorkflowContentBinding): Promise<WorkflowStepItem>;
-}
-
-/** Other registered actions, reached as the call's original caller (a step's action, a judgment rule on a link). */
-interface WorkflowActionReach {
-  discover(): Promise<readonly ActionView[]>;
-  invoke(reference: ActionReference & { provider_id: string }, input: unknown): Promise<unknown>;
-  /** Refuses as `invoke` would (a target this caller cannot reach, an input its schema rejects) without running the target or logging a call. */
-  check(reference: ActionReference & { provider_id: string }, input: unknown): Promise<void>;
-}
+export type { WorkflowContentPorts } from "./continuation.js";
 
 /**
  * Where the handlers read and write (`read`, `write`) and how they reach the rest of the directory. `content` and `actions` are given
@@ -205,168 +185,9 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   const commit = <T>(caller: ActionExecutionContext, run: (store: WorkflowsStore) => T): Promise<T> =>
     ports.write(caller, store => { caller.assert_authority_current?.(); caller.signal?.throwIfAborted(); return run(store); });
   const scope = { projectId, commit, ports };
-  const continuation = createWorkflowContinuation<Reach>({ projectId, read: ports.read, write: ports.write, commit, live, report: ports.report,
-    announce: (caller, workflowId) => announce(ports, caller, workflowId),
-    prepareHandoff: (caller, content, reach, current, from, input) => prepareHandoff(scope, caller, content, reach, current, from, input),
-    runActionStep: (caller, reach, current, from, pending, target, retry) => runActionStep(scope, caller, reach, current, from, pending, target, retry) });
-  type UndoWaiter = {
-    readonly caller: ActionExecutionContext;
-    readonly runInScope: <T>(fn: () => T) => T;
-  };
-  const undoing = createInFlightCoalescer<{ instance: WorkflowInstance }>();
-  const undoWaiters = new Map<string, Set<UndoWaiter>>();
-  const undoAbortError = (): Error => {
-    const error = new Error("The operation was aborted");
-    error.name = "AbortError";
-    return error;
-  };
-  const isWaiterAuthorityError = (error: unknown, signal?: AbortSignal): boolean => {
-    if (signal?.aborted) return true;
-    if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) return true;
-    const coded = asCodedError(error);
-    if (coded) {
-      if (coded.code.startsWith("workflows.")) return false;
-      const kind = isActionErrorKind(coded.kind) ? coded.kind : platformErrorKind(coded.code);
-      return kind === "cancelled" || kind === "forbidden"
-        || coded.code === "actions.cancelled"
-        || coded.code === "actions.forbidden"
-        || coded.code === "actions.expired"
-        || coded.code === "actions.plugin_permission"
-        || coded.code === "actions.provider_stopped"
-        || coded.code === "actions.authority_revoked"
-        || coded.code === "mcp.action_revoked"
-        || coded.code === "assistant.action_revoked";
-    }
-    return false;
-  };
-  /** Picks the first live, authorized waiter (skipping aborted or revoked peers), mirroring `startSharedRefresh`. */
-  const pickLiveUndoWaiterSync = (claim: string, signal: AbortSignal, reference?: ActionReference, requiredPermissions?: readonly string[]): UndoWaiter => {
-    signal.throwIfAborted();
-    let lastError: unknown;
-    for (const entry of [...(undoWaiters.get(claim) ?? [])]) {
-      if (entry.caller.signal?.aborted) continue;
-      try {
-        entry.runInScope(() => {
-          entry.caller.signal?.throwIfAborted();
-          entry.caller.assert_authority_current?.(reference, requiredPermissions);
-        });
-        signal.throwIfAborted();
-        return entry;
-      } catch (error) {
-        lastError = error;
-      }
-    }
-    signal.throwIfAborted();
-    if (lastError !== undefined) throw lastError;
-    throw undoAbortError();
-  };
-  const pickLiveUndoWaiterAsync = async (claim: string, signal: AbortSignal, extra?: (caller: ActionExecutionContext) => Promise<void> | void): Promise<UndoWaiter> => {
-    signal.throwIfAborted();
-    let lastError: unknown;
-    for (const entry of [...(undoWaiters.get(claim) ?? [])]) {
-      if (entry.caller.signal?.aborted) continue;
-      try {
-        await entry.runInScope(async () => {
-          entry.caller.signal?.throwIfAborted();
-          await entry.caller.beforeEffect();
-          if (extra) await extra(entry.caller);
-          entry.caller.signal?.throwIfAborted();
-          entry.caller.assert_authority_current?.();
-        });
-        signal.throwIfAborted();
-        return entry;
-      } catch (error) {
-        lastError = error;
-      }
-    }
-    signal.throwIfAborted();
-    if (lastError !== undefined) throw lastError;
-    throw undoAbortError();
-  };
-  const activeUndoCaller = (claim: string, signal: AbortSignal): ActionExecutionContext => {
-    const initial = pickLiveUndoWaiterSync(claim, signal).caller;
-    return {
-      ...initial,
-      signal,
-      beforeEffect: async () => { await pickLiveUndoWaiterAsync(claim, signal); },
-      validate_authority: async reference => {
-        await pickLiveUndoWaiterAsync(claim, signal, async caller => { await caller.validate_authority?.(reference); });
-      },
-      assert_authority_current: (reference, requiredPermissions) => {
-        pickLiveUndoWaiterSync(claim, signal, reference, requiredPermissions);
-      },
-    };
-  };
-  /** One step's undo mark, changed on the stored run inside the write: nothing read before it is written back. */
-  const markUndo = (caller: ActionExecutionContext, instanceId: string, index: number, change: (step: WorkflowStep) => WorkflowStep) => commit(caller, store => {
-    const latest = store.instance(instanceId);
-    const step = latest.steps[index]!, next = change(step);
-    return next === step ? latest : store.saveInstance(latest, { ...latest, updated_at: new Date().toISOString(), steps: latest.steps.map((item, at) => at === index ? next : item) });
-  });
-  /** Commits an undo mark inside the genuine Host scope of the first surviving authorized waiter (C-09). */
-  const markUndoActive = async (claim: string, signal: AbortSignal, instanceId: string, index: number, change: (step: WorkflowStep) => WorkflowStep): Promise<{ readonly instance: WorkflowInstance; readonly waiter: UndoWaiter }> => {
-    signal.throwIfAborted();
-    let lastError: unknown;
-    for (const entry of [...(undoWaiters.get(claim) ?? [])]) {
-      if (entry.caller.signal?.aborted) continue;
-      try {
-        const instance = await entry.runInScope(() => markUndo(entry.caller, instanceId, index, change));
-        return { instance, waiter: entry };
-      } catch (error) {
-        if (!isWaiterAuthorityError(error, entry.caller.signal)) throw error;
-        lastError = error;
-      }
-    }
-    signal.throwIfAborted();
-    if (lastError !== undefined) throw lastError;
-    throw undoAbortError();
-  };
-  /** This caller's own right to the step's undo, checked before it starts one or shares one already running. */
-  const mayUndo = async (input: InferActionInput<typeof undoStepInput>, caller: ActionExecutionContext, reach: Reach): Promise<NonNullable<WorkflowStep["undo"]>> => {
-    caller.signal?.throwIfAborted();
-    caller.assert_authority_current?.();
-    const undo = ports.read(store => { store.assertExecutableInstance(input.id); return store.instance(input.id); }).steps[input.step]?.undo;
-    if (!undo) throw workflowsErrors.invalid("Step has no undo command", { key: "workflows.error.undo-none" });
-    if (!await reach.find(undo.reference)) throw workflowsErrors.unavailable("Step undo command is unavailable", { key: "workflows.error.undo-unavailable" });
-    await reach.check(undo.reference, undo.input);
-    caller.signal?.throwIfAborted();
-    return undo;
-  };
-  /** Sends the undo `mayUndo` just checked for this caller, if the stored step still offers that same one. */
-  const undoStep = async (claim: string, signal: AbortSignal, input: InferActionInput<typeof undoStepInput>, caller: ActionExecutionContext, reach: Reach, checked: NonNullable<WorkflowStep["undo"]>): Promise<{ instance: WorkflowInstance }> => {
-    const retry = input.retry === true, { reference, input: undoInput } = checked;
-    await caller.beforeEffect();
-    // Marked on the run before the owner is called, so the undo is sent once: a call stopped after sending leaves the mark, and the page
-    // asks the person to look at the owner before sending it again. The write checks the stored step again first: it must still be
-    // undoable, and its undo the one `find` and `check` just passed, or nothing is written and nothing is sent.
-    const sentAt = new Date().toISOString();
-    const { waiter: sender } = await markUndoActive(claim, signal, input.id, input.step, step => {
-      if (!sameUndo(undoable(step, retry), checked))
-        throw workflowsErrors.unavailable("Step undo command changed before dispatch", { key: "workflows.error.undo-unavailable" });
-      return { ...withoutSent(step), undo_sent_at: sentAt };
-    });
-    const ours = (step: WorkflowStep) => step.undo_sent_at === sentAt;
-    try {
-      const invoker = sender.caller.signal?.aborted ? await pickLiveUndoWaiterAsync(claim, signal) : sender;
-      await invoker.runInScope(() => reach.invoke(reference, undoInput));
-    } catch (error) {
-      // Sent: the owner may have written before it failed (a downstream refusal, a host that stopped answering), and no error code proves
-      // nothing happened. The mark stays with what it said, and only the person's "undo again" (`retry`) sends it once more. Its own
-      // refusals before sending (`find`, `check`) came before the mark.
-      const said = undoErrorText(error);
-      try {
-        await caller.beforeEffect();
-        const { instance: marked, waiter } = await markUndoActive(claim, signal, input.id, input.step, step => ours(step) ? { ...step, undo_error: said } : step);
-        // The failed call announces nothing itself; other pages learn of the mark here, under the same authority as the write.
-        waiter.runInScope(() => announce(ports, waiter.caller, marked.workflow_id));
-      } catch { /* stopped or no longer allowed meanwhile: the mark stays without what it said */ }
-      throw error;
-    }
-    await caller.beforeEffect();
-    const undoneAt = new Date().toISOString();
-    const { instance } = await markUndoActive(claim, signal, input.id, input.step, step => ours(step) ? { ...withoutSent(step), undone_at: undoneAt } : step);
-    return { instance };
-  };
+  const continuation = createWorkflowContinuation({ scope, read: ports.read, write: ports.write, live, report: ports.report,
+    announce: (caller, workflowId) => announce(ports, caller, workflowId) });
+  const undoStepHandler = createUndoStepHandler(ports, commit);
   return [
     ...workflowPublication.bind(ports.fixedVersions, {
       snapshot: id => ports.read(store => {
@@ -417,13 +238,12 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const current = { ...stored, ...await validChain(content, stored, reach) };
       if (current.stations.length < 2) throw workflowsErrors.invalid("A run needs at least two stations", { key: "workflows.run.need-two" });
       const first = current.stations[0]!;
+      const info = (await content.stations()).find(station => station.plugin === first.plugin || station.plugin_uuid === first.plugin);
       const itemId = input.item_id?.trim();
       let item: WorkflowStepItem;
       if (itemId) {
-        const info = (await content.stations()).find(station => station.plugin === first.plugin || station.plugin_uuid === first.plugin);
         item = { plugin: first.plugin, ...(info?.plugin_uuid ? { plugin_uuid: info.plugin_uuid } : {}), item_id: itemId, title: (await content.read({ plugin: first.plugin, item_id: itemId, title: "" }, first.content)).title };
       } else {
-        const info = (await content.stations()).find(station => station.plugin === first.plugin || station.plugin_uuid === first.plugin);
         if (!info?.can_start_blank) throw workflowsErrors.invalid("The first station requires an existing item",
           info?.label ? { key: "workflows.error.pick-item", args: { station: info.label } } : { key: "workflows.run.pick-first" });
         await caller.beforeEffect();
@@ -445,8 +265,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     }),
     bind(workflowsActions.continue, continuation, input => input.id),
     // BP workflows retry stopped station: the judgment's stop wrote nothing more (C-09); this is a new call the person starts. It sets the run
-    // active at the held station with its own authority, then hands that station on through the same continuation as 「交给下一站」: the
-    // same judgment, run again with the caller's own reach, and the same run controls, so 「结束」 still cancels it.
+    // active at the held station with its own authority, then hands that station on through the same continuation as 「交给下一站」.
     bind(workflowsActions.retry, async (input, content, caller, reach, original) => {
       const reopened = await commit(original, store => {
         store.assertExecutableInstance(input.id);
@@ -460,65 +279,205 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     bind(workflowsActions.stop, async (input, _content, caller) => {
       return { instance: await commit(caller, store => { const stopped = store.stopInstance(input.id); runs.stop(input.id); return stopped; }) };
     }),
-    // Whoever calls this (the run page, the assistant, MCP) undoes through the owner's own undo command with the caller's own reach: it is
-    // found and checked again now, and the owner decides whether it still applies. A second call while one runs (another tab, the assistant
-    // at the same time) gets that one's outcome and sends nothing — only once this caller itself may still send that undo: not stopped,
-    // not revoked, and its own reach passes the owner's undo command. A caller that may not is refused here and writes nothing.
-    bind(workflowsActions.undoStep, async (input, _content, caller, reach) => {
-      const claim = `${input.id}:${input.step}`;
-      const checked = await mayUndo(input, caller, reach);
-      const waiter: UndoWaiter = { caller, runInScope: AsyncLocalStorage.snapshot() };
-      let waiters = undoWaiters.get(claim);
-      if (!waiters) { waiters = new Set(); undoWaiters.set(claim, waiters); }
-      waiters.add(waiter);
-      const dropWaiter = () => {
-        waiters!.delete(waiter);
-        if (waiters!.size === 0 && undoWaiters.get(claim) === waiters) undoWaiters.delete(claim);
-      };
-      caller.signal?.addEventListener("abort", dropWaiter, { once: true });
-      try {
-        for (;;) {
-          let led = false;
-          try {
-            return await undoing.run(
-              claim,
-              signal => {
-                led = true;
-                const sharedCaller = activeUndoCaller(claim, signal);
-                const sharedAuthority = retainActionAuthority(sharedCaller, { ...workflowsActions.undoStep, provider_id: WORKFLOWS_PLUGIN_ID }, sharedCaller.beforeEffect);
-                return undoStep(claim, signal, input, sharedCaller, reachFor(ports, sharedAuthority), checked);
-              },
-              {
-                signal: caller.signal,
-                assertCurrent: () => {
-                  caller.signal?.throwIfAborted();
-                  caller.assert_authority_current?.();
-                },
-                beforeReturn: () => caller.beforeEffect(),
-              },
-            );
-          } catch (error) {
-            // Never auto-replay an external undo once `undo_sent_at` has been written (C-08).
-            // Only promote a surviving authorized waiter if the peer leader failed before marking `undo_sent_at`.
-            if (led || caller.signal?.aborted) throw error;
-            caller.assert_authority_current?.();
-            await caller.beforeEffect();
-            const step = ports.read(store => store.instance(input.id).steps[input.step]);
-            if (step?.undo_sent_at || step?.undone_at) throw error;
-            if (!isWaiterAuthorityError(error)) throw error;
-          }
-        }
-      } finally {
-        caller.signal?.removeEventListener("abort", dropWaiter);
-        dropWaiter();
-      }
-    }),
+    bind(workflowsActions.undoStep, (input, _content, caller, reach) => undoStepHandler(input, caller, reach)),
     // What a workflow cannot run yet (a deletion or a send, the kernel's `workflowIrreversibleRefusal`) is not offered as a step; a saved one stops with that reason.
     bind(workflowsActions.actionSteps, async (input, _content, _caller, reach) => ({
       ...choicePage(workflowActionChoices((await reach.all()).filter(view => !isIrreversible(view.action.effect))), input, choiceKey, CHOICE_KEY_TYPES), fields: WORKFLOW_PAYLOAD_FIELDS })),
     bind(workflowsActions.judgments, async (input, _content, _caller, reach) => choicePage(workflowJudgmentChoices(await reach.all()), input, choiceKey, CHOICE_KEY_TYPES)),
     ...createWorkflowsSearchHandlers(projectId, ports.read),
   ];
+}
+
+type UndoWaiter = {
+  readonly caller: ActionExecutionContext;
+  readonly runInScope: <T>(fn: () => T) => T;
+};
+
+const undoAbortError = (): Error => Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
+
+function isWaiterAuthorityError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) return true;
+  const coded = asCodedError(error);
+  if (!coded || coded.code.startsWith("workflows.")) return false;
+  const kind = isActionErrorKind(coded.kind) ? coded.kind : platformErrorKind(coded.code);
+  return kind === "cancelled" || kind === "forbidden"
+    || coded.code === "actions.cancelled" || coded.code === "actions.forbidden"
+    || coded.code === "actions.expired" || coded.code === "actions.plugin_permission"
+    || coded.code === "actions.provider_stopped" || coded.code === "actions.authority_revoked"
+    || coded.code === "mcp.action_revoked" || coded.code === "assistant.action_revoked";
+}
+
+async function tryUndoWaiters<T>(
+  undoWaiters: Map<string, Set<UndoWaiter>>,
+  claim: string,
+  signal: AbortSignal,
+  run: (entry: UndoWaiter) => Promise<T>,
+  shouldContinue: (error: unknown, entry: UndoWaiter) => boolean = () => true,
+): Promise<T> {
+  signal.throwIfAborted();
+  let lastError: unknown;
+  for (const entry of [...(undoWaiters.get(claim) ?? [])]) {
+    if (entry.caller.signal?.aborted) continue;
+    try { return await run(entry); }
+    catch (error) {
+      if (!shouldContinue(error, entry)) throw error;
+      lastError = error;
+    }
+  }
+  signal.throwIfAborted();
+  if (lastError !== undefined) throw lastError;
+  throw undoAbortError();
+}
+
+function pickUndoWaiterSync(
+  undoWaiters: Map<string, Set<UndoWaiter>>,
+  claim: string,
+  signal: AbortSignal,
+  reference?: ActionReference,
+  requiredPermissions?: readonly string[],
+): UndoWaiter {
+  signal.throwIfAborted();
+  let lastError: unknown;
+  for (const entry of [...(undoWaiters.get(claim) ?? [])]) {
+    if (entry.caller.signal?.aborted) continue;
+    try {
+      entry.runInScope(() => { entry.caller.signal?.throwIfAborted(); entry.caller.assert_authority_current?.(reference, requiredPermissions); });
+      signal.throwIfAborted();
+      return entry;
+    } catch (error) { lastError = error; }
+  }
+  signal.throwIfAborted();
+  if (lastError !== undefined) throw lastError;
+  throw undoAbortError();
+}
+
+/**
+ * Coalesces concurrent `workflows.runs.undo-step` calls on the same step so an external undo runs once, while ensuring every caller
+ * passes `mayUndo` first and every write/dispatch runs inside the genuine Host scope of a surviving authorized waiter (C-08, C-09).
+ */
+function createUndoStepHandler(
+  ports: WorkflowsActionPorts,
+  commit: <T>(caller: ActionExecutionContext, run: (store: WorkflowsStore) => T) => Promise<T>,
+) {
+  const undoing = createInFlightCoalescer<{ instance: WorkflowInstance }>();
+  const undoWaiters = new Map<string, Set<UndoWaiter>>();
+
+  const pickWaiterAsync = (claim: string, signal: AbortSignal, extra?: (caller: ActionExecutionContext) => Promise<void> | void) =>
+    tryUndoWaiters(undoWaiters, claim, signal, async entry => {
+      await entry.runInScope(async () => {
+        entry.caller.signal?.throwIfAborted();
+        await entry.caller.beforeEffect();
+        if (extra) await extra(entry.caller);
+        entry.caller.signal?.throwIfAborted();
+        entry.caller.assert_authority_current?.();
+      });
+      signal.throwIfAborted();
+      return entry;
+    });
+
+  const activeCaller = (claim: string, signal: AbortSignal): ActionExecutionContext => {
+    const initial = pickUndoWaiterSync(undoWaiters, claim, signal).caller;
+    return {
+      ...initial,
+      signal,
+      beforeEffect: async () => { await pickWaiterAsync(claim, signal); },
+      validate_authority: async reference => { await pickWaiterAsync(claim, signal, async caller => { await caller.validate_authority?.(reference); }); },
+      assert_authority_current: (reference, requiredPermissions) => { pickUndoWaiterSync(undoWaiters, claim, signal, reference, requiredPermissions); },
+    };
+  };
+
+  const markUndoActive = (claim: string, signal: AbortSignal, instanceId: string, index: number, change: (step: WorkflowStep) => WorkflowStep) =>
+    tryUndoWaiters(undoWaiters, claim, signal, async entry => ({
+      instance: await entry.runInScope(() => commit(entry.caller, store => {
+        const latest = store.instance(instanceId);
+        const step = latest.steps[index]!, next = change(step);
+        return next === step ? latest : store.saveInstance(latest, { ...latest, updated_at: new Date().toISOString(), steps: latest.steps.map((item, at) => at === index ? next : item) });
+      })),
+      waiter: entry,
+    }), (error, entry) => isWaiterAuthorityError(error, entry.caller.signal));
+
+  const mayUndo = async (input: InferActionInput<typeof undoStepInput>, caller: ActionExecutionContext, reach: Reach): Promise<NonNullable<WorkflowStep["undo"]>> => {
+    caller.signal?.throwIfAborted();
+    caller.assert_authority_current?.();
+    const undo = ports.read(store => { store.assertExecutableInstance(input.id); return store.instance(input.id); }).steps[input.step]?.undo;
+    if (!undo) throw workflowsErrors.invalid("Step has no undo command", { key: "workflows.error.undo-none" });
+    if (!await reach.find(undo.reference)) throw workflowsErrors.unavailable("Step undo command is unavailable", { key: "workflows.error.undo-unavailable" });
+    await reach.check(undo.reference, undo.input);
+    caller.signal?.throwIfAborted();
+    return undo;
+  };
+
+  const runUndo = async (claim: string, signal: AbortSignal, input: InferActionInput<typeof undoStepInput>, caller: ActionExecutionContext, reach: Reach, checked: NonNullable<WorkflowStep["undo"]>): Promise<{ instance: WorkflowInstance }> => {
+    const retry = input.retry === true, { reference, input: undoInput } = checked;
+    await caller.beforeEffect();
+    const sentAt = new Date().toISOString();
+    const { waiter: sender } = await markUndoActive(claim, signal, input.id, input.step, step => {
+      if (!sameUndo(undoable(step, retry), checked))
+        throw workflowsErrors.unavailable("Step undo command changed before dispatch", { key: "workflows.error.undo-unavailable" });
+      return { ...withoutSent(step), undo_sent_at: sentAt };
+    });
+    const ours = (step: WorkflowStep) => step.undo_sent_at === sentAt;
+    try {
+      const invoker = sender.caller.signal?.aborted ? await pickWaiterAsync(claim, signal) : sender;
+      await invoker.runInScope(() => reach.invoke(reference, undoInput));
+    } catch (error) {
+      const said = undoErrorText(error);
+      try {
+        await caller.beforeEffect();
+        const { instance: marked, waiter } = await markUndoActive(claim, signal, input.id, input.step, step => ours(step) ? { ...step, undo_error: said } : step);
+        waiter.runInScope(() => announce(ports, waiter.caller, marked.workflow_id));
+      } catch { /* stopped or no longer allowed meanwhile: the mark stays without what it said */ }
+      throw error;
+    }
+    await caller.beforeEffect();
+    const undoneAt = new Date().toISOString();
+    const { instance } = await markUndoActive(claim, signal, input.id, input.step, step => ours(step) ? { ...withoutSent(step), undone_at: undoneAt } : step);
+    return { instance };
+  };
+
+  return async (input: InferActionInput<typeof undoStepInput>, caller: ActionExecutionContext, reach: Reach) => {
+    const claim = `${input.id}:${input.step}`;
+    const checked = await mayUndo(input, caller, reach);
+    const waiter: UndoWaiter = { caller, runInScope: AsyncLocalStorage.snapshot() };
+    let waiters = undoWaiters.get(claim);
+    if (!waiters) { waiters = new Set(); undoWaiters.set(claim, waiters); }
+    waiters.add(waiter);
+    const dropWaiter = () => {
+      waiters!.delete(waiter);
+      if (waiters!.size === 0 && undoWaiters.get(claim) === waiters) undoWaiters.delete(claim);
+    };
+    caller.signal?.addEventListener("abort", dropWaiter, { once: true });
+    try {
+      for (;;) {
+        let led = false;
+        try {
+          return await undoing.run(claim, signal => {
+            led = true;
+            const sharedCaller = activeCaller(claim, signal);
+            const sharedAuthority = retainActionAuthority(sharedCaller, { ...workflowsActions.undoStep, provider_id: WORKFLOWS_PLUGIN_ID }, sharedCaller.beforeEffect);
+            return runUndo(claim, signal, input, sharedCaller, reachFor(ports, sharedAuthority), checked);
+          }, {
+            signal: caller.signal,
+            assertCurrent: () => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); },
+            beforeReturn: () => caller.beforeEffect(),
+          });
+        } catch (error) {
+          // Never auto-replay an external undo once `undo_sent_at` has been written (C-08).
+          // Only promote a surviving authorized waiter if the peer leader failed before marking `undo_sent_at`.
+          if (led || caller.signal?.aborted) throw error;
+          caller.assert_authority_current?.();
+          await caller.beforeEffect();
+          const step = ports.read(store => store.instance(input.id).steps[input.step]);
+          if (step?.undo_sent_at || step?.undone_at) throw error;
+          if (!isWaiterAuthorityError(error)) throw error;
+        }
+      }
+    } finally {
+      caller.signal?.removeEventListener("abort", dropWaiter);
+      dropWaiter();
+    }
+  };
 }
 
 /**

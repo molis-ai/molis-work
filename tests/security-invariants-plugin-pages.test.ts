@@ -900,7 +900,7 @@ test("RAC-2412 S-47 the access declaration lists exactly what the access page re
   // Tie the declaration to the real reader instead of a second copy: every parameter mcpAccessPageModel reads (after the defaults every
   // page gets) must be declared, so a new read there without a new declaration turns this red. The reader runs on an address that records
   // each parameter it asks for; once with no client, once with a blank custom one, so it asks for every parameter without opening a grant.
-  const { mcpAccessPageModel } = await import("../apps/local-host/dist/mcp-action-access.js");
+  const { mcpAccessPageModel } = await import("../apps/local-host/dist/web-mcp-action-settings.js");
   const read = new Set<string>();
   for (const values of [{}, { client: "custom", client_custom: " " }] as Array<Record<string, string>>) {
     const url = { searchParams: { get: (key: string) => { read.add(key); return values[key] ?? null; } } } as unknown as URL;
@@ -1041,7 +1041,7 @@ test("F-hc2-08 S-47 closing an ordinary plugin page during async scope validatio
 // S-extension-host-isolation, C-10: a plugin frame's policy lets in its own page code at its exact path and nothing of another plugin's; it has
 // no network of its own, and the one nested frame it may hold is a `blob:` document it made itself, which keeps the frame's sandbox and policy.
 test("SEC: C-10 a plugin frame loads only its own page code: another plugin's client.mjs, an inline script and the network are refused by its policy", () => {
-  const source = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/document.ts", import.meta.url))], bundle: true, write: false,
+  const source = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/frame-io.ts", import.meta.url))], bundle: true, write: false,
     format: "iife", globalName: "FrameDocument", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
   const context = vm.createContext({ URL, encodeURIComponent });
   vm.runInContext(source, context);

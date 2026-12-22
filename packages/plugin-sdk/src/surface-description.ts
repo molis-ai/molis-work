@@ -3,7 +3,7 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SURFACE_CONSEQUENCES, SURFACE_GENERIC_OPERATIONS } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceDescription, SurfaceExclusion, SurfaceGroup, SurfaceInstallationRef, SurfaceItem, SurfaceItemAction, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { canonicalJsonText, isRecord } from "./json-value.js";
-import { storedTextRefOf, textRefProblems } from "./ui/text-ref.js";
+import { storedTextRefOf, textRefProblems } from "./ui/text-lookup.js";
 
 // The check of a composed surface against its candidates (specs/shared-sources-and-surfaces §6, §7; SSC-10, IUI-05). The composition
 // service runs it on the assistant's choice before showing it, and a plugin runs it in its tests on what is put on its page. The candidates

@@ -1,5 +1,5 @@
 import { HomeServices } from "../apps/local-host/dist/connectors/service-records.js";
-import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-initialization.js";
+import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { fixtureIntegrations, startFixture, startService } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -18,7 +18,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { ListToolsRequestSchema, CallToolRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
-import { mcpToolPermission } from "../horizontal/agent-host/dist/review-permissions.js";
+import { mcpToolPermission } from "../horizontal/agent-host/dist/review-decisions.js";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { captureMcpOperationSource, mcpConnectionIdentity, resolveMcpConnectionToken, MCP_MESSAGE_MAX_BYTES, MCP_PERSON_SUBJECT, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, limitMcpMessages, mcpSessionOwner, withdrawMcpSessions, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connectors/mcp-transport.js";
@@ -34,7 +34,7 @@ import { connectorAuthorizationStatus, finishConnectorAuthorization } from "../a
 import { mcpDeclarationFingerprint } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { connectorProtocolSecrets, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
 import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, createConnectorMcpDirectory, isMcpToolCapability, readConnectorMcpSeen, type ConnectorMcpTool } from "../apps/local-host/dist/connectors/outbound-mcp.js";
-import { OUTBOUND_MCP_HOME_TABLES } from "../apps/local-host/dist/home-table-schemas.js";
+import { OUTBOUND_MCP_HOME_TABLES } from "../apps/local-host/dist/home-plugin-store.js";
 import { withHomeDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
 import { MCP_LISTING_MAX_AGE_MS, createMcpConnectionPool, type McpConnectionBinding, type McpSessionView } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { withConnectorObservations } from "../apps/local-host/dist/connectors/store.js";
@@ -2659,7 +2659,7 @@ test("mcpToolEffect honors readOnlyHint, destructiveHint, and openWorldHint (def
 });
 
 test("a slow MCP answer is delivered once, while explicitly cancelling another request still reaches the server", async t => {
-  const { ConnectorMcpClient } = await import("../apps/local-host/dist/connectors/mcp-client.js");
+  const { ConnectorMcpClient } = await import("../apps/local-host/dist/connectors/mcp-local.js");
   const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
   const [local, peer] = InMemoryTransport.createLinkedPair();
   const reply = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), cancelled = Promise.withResolvers<void>();

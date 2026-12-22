@@ -1,40 +1,106 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { join } from "node:path";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { declaresOnly, PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginDefinition, pluginErrors, type PluginEventType, type PluginManifest, type PluginRouteRequest, type PluginSource, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { AgentSkillDefinition, PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { DocumentReader, RecentMailReader, SiteReader, WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
+import { attachNonBlockingCall } from "@molis-ai/molis-work-kernel";
+import { assertCapturedPluginActionCurrent, assertContributionMatchesManifest, buildEventContract, currentPluginAction, definitionOrigin, inPluginInstance, outsidePluginAction, type PluginLocaleReader, pluginRefusalDoor } from "@molis-ai/molis-work-plugin-runtime";
+import { createExecutionLifetime, dispatchChunkedJsonRoute, isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { activeSyncProjections, needsOwnerProjection, servesSyncCollection } from "./declared-plugin-sync.js";
+import { type ExtensionHost, pluginStopped } from "./extension-host/extension-host.js";
+import type { LocalAccessPolicy } from "./extension-host/launch.js";
+import { forwarderProxyUrl } from "./extension-host/network-forwarder.js";
+import { nonBlockingStub, type NonBlockingStubOptions } from "./extension-host/peer.js";
+import { hostLog, runWithPluginText } from "@molis-ai/molis-work-host-base";
+import type { InstalledRelease } from "./installed-release.js";
+import { hasHomePermissionStore, homePermissionServiceFor, onHomePermissionRevoked } from "./permission-host.js";
+
 /**
- * The definition of an installed code package (`PLUGIN_PACKAGE_FILES`): what Plugin Runtime holds for it, while its code runs in the
- * Home's ExtensionHost (`extension-host/`). Everything the Runtime reads before the plugin starts comes from the package (its
- * Manifest, its methods' and roles' bodies). A partition opening can defer its worker until a call. An explicit start runs the code.
- * Stopping an instance in one partition drops everything the Host handed it there (C-09).
- *
- * A failed first load is a failed start. After a successful start, a worker that crashed or timed out is started again on the next use of the
- * instance: the call that finds it gone loads the code again, starts it with the context it was started with, and runs on the new
- * worker. A call that was running when the worker ended is not repeated: it failed, and said why. An instance being stopped, or stopped,
- * is never started again that way: a load that finishes after the stop began ends its worker and fails.
- *
- * Ordinary stopping runs the plugin's stop hook (BL-367). A local-access withdrawal ends the worker as soon as UPS reports the commit
- * and can interrupt an ongoing stop hook. Any later load uses the remaining grants (C-09).
+ * The methods and Agent prompts an installed package ships, with the bodies its kept files hold: what its definition offers before it
+ * starts, as a built-in plugin's definition carries its own.
  */
-import { AsyncLocalStorage } from 'node:async_hooks';
-import { join } from 'node:path';
-import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import type { DocumentReader, RecentMailReader, SiteReader, WebSearchReader } from '@molis-ai/molis-work-contracts/platform/plugin-readers';
-import {
-  declaresOnly,
-  PLUGIN_PACKAGE_FILES, pluginErrors,
-  type PluginContribution, type PluginDefinition, type PluginEventType, type PluginManifest, type PluginRouteRequest, type PluginSource, type PluginStartContext,
-} from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { AgentSkillDefinition, PluginMethodDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
-import { dispatchChunkedJsonRoute, isCodedFailure } from '@molis-ai/molis-work-plugin-sdk';
-import { runWithPluginText, hostLog } from '@molis-ai/molis-work-host-base';
-import { assertCapturedPluginActionCurrent, assertContributionMatchesManifest, buildEventContract, currentPluginAction, definitionOrigin, inPluginInstance, outsidePluginAction, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
-import { attachNonBlockingCall } from '@molis-ai/molis-work-kernel';
-import { pluginStopped, type ExtensionHost } from './extension-host/extension-host.js';
-import { nonBlockingStub, type NonBlockingStubOptions } from './extension-host/peer.js';
-import type { LocalAccessPolicy } from './extension-host/launch.js';
-import { forwarderProxyUrl } from './extension-host/network-forwarder.js';
-import { packageAgentBodies } from './installed-agent-bodies.js';
-import type { InstalledRelease } from './installed-release.js';
-import type { InstalledLocalAccess } from './installed-local-access.js';
-import { awaitPluginStopHook } from './plugin-stop-hook.js';
+export function packageAgentBodies(release: Pick<InstalledRelease, "packaged">): Pick<PluginDefinition, "methods" | "prompt_bodies" | "agent_skills"> {
+  const packaged = release.packaged, bodies = packaged.agentBodies, ownBodies = packaged.agentSkillBodies;
+  return {
+    ...(bodies ? {
+      methods: packaged.manifest.methods?.map(({ body: _path, ...declared }) => ({
+        ...declared, body: bodies.find(item => item.entry_id === declared.skill_id)?.body ?? "",
+      })) ?? [],
+    } : {}),
+    ...(ownBodies?.length ? {
+      agent_skills: packaged.manifest.agent?.skills
+        ?.filter(declared => ownBodies.some(item => item.entry_id === declared.skill_id))
+        .map(({ body: _path, ...declared }) => ({
+          ...declared, body: ownBodies.find(item => item.entry_id === declared.skill_id)!.body,
+        })),
+    } : {}),
+    ...(packaged.promptBodies ? { prompt_bodies: packaged.promptBodies } : {}),
+  };
+}
+
+export interface InstalledLocalAccess {
+  readonly policy: LocalAccessPolicy;
+  release(): void;
+}
+
+/** Resolve the worker's tier and subscribe in the same turn, before any asynchronous process launch (C-09). */
+export function installedLocalAccess(home: string, partitionId: string | null | undefined, manifest: PluginManifest,
+  revoke: () => Promise<void> | undefined): InstalledLocalAccess | undefined {
+  const declared = manifest.local_access;
+  if ((!declared?.files && !declared?.network) || !hasHomePermissionStore(home)) return undefined;
+  const service = homePermissionServiceFor(home);
+  const subjectKey = subjectKeyOf({ kind: "plugin", pluginUuid: manifest.plugin_uuid });
+  const scopes = [permissionScopeKey({ kind: "home" }), ...(partitionId ? [permissionScopeKey({ kind: "partition", partitionId })] : [])];
+  const granted = (cap: string): boolean => {
+    const rows = scopes.flatMap(scopeKey => service.listGrantsSync({ scopeKey, subjectKey, capabilityPrefix: cap }))
+      .filter(row => row.capability === cap);
+    return rows.some(row => row.effect === "allow") && !rows.some(row => row.effect === "deny");
+  };
+  const files = declared.files === true && granted(capability.localFiles);
+  const network = declared.network === true && granted(capability.localNetwork);
+  if (!files && !network) return undefined;
+
+  const release = onHomePermissionRevoked(home, (event, waitUntil) => {
+    if (event.subjectKey !== subjectKey || !scopes.includes(event.scopeKey)) return;
+    if ((files && event.capability === capability.localFiles) || (network && event.capability === capability.localNetwork)) {
+      const ended = revoke();
+      if (ended) {
+        waitUntil?.(ended);
+        // The permission writer receives the original acknowledgement, including a forwarder failure.
+        void ended.then(release, release);
+      } else release();
+    }
+  });
+  return { policy: { files, network }, release };
+}
+
+/** How long the Host waits for an author's asynchronous stop hook (BL-367, user 2026-11-09). */
+export const PLUGIN_STOP_HOOK_MS = 2_000;
+
+export type PluginStopExecution = PluginDefinition["execution"];
+
+/**
+ * Waits for one installation's stop hook, the one wait point both executors share (BL-367). The caller has already revoked the old
+ * activation's authority, and disposes its session after this returns or throws, so the time counted here is the hook alone.
+ */
+export async function awaitPluginStopHook(definition: PluginDefinition, context: PluginStartContext, scope: "home" | "project",
+  execution: PluginStopExecution = definition.execution, timeoutMs = PLUGIN_STOP_HOOK_MS, activation: object = context): Promise<void> {
+  if (!definition.stop) return;
+  const refusals = pluginRefusalDoor(pluginTextOwner(definition.manifest).prefix, activation);
+  if (execution === "sandbox") { await refusals.guard(async () => { await definition.stop!(context); }); return; }
+  const pending: unknown = refusals.guard(() => definition.stop!(context));
+  if (!pending || typeof (pending as PromiseLike<void>).then !== "function") return;
+  const expired = pluginErrors.stop_timeout("Timed out waiting for the plugin stop hook", { key: "common.error.timeout" });
+  const lifetime = createExecutionLifetime({ timeout: { milliseconds: timeoutMs, reason: expired } });
+  try { await lifetime.wait(pending as PromiseLike<void>); } catch (error) {
+    if (error !== expired) throw refusals.error(error);
+    hostLog.warn("plugins", "plugin_stop_timeout", undefined, { code: "plugin.stop_timeout", plugin_id: definition.manifest.plugin_uuid,
+      install_id: context.install_id, installation_generation: context.installation_generation, scope, timeout_ms: timeoutMs });
+  } finally { lifetime.dispose(); }
+}
 
 export interface CodeDefinitionPorts {
   /** The Home's ExtensionHost (optionally for an approved `local_access` tier). */
@@ -73,6 +139,11 @@ interface Instance {
   stopped: boolean;
 }
 
+interface LazyLoadGuard {
+  beforeLoad?(args: never[]): void;
+  afterLoad?(args: never[]): void | Promise<void>;
+}
+
 /** The transitions the current call is inside, through whichever plugins it passed. */
 const transitionsInside = new AsyncLocalStorage<readonly symbol[]>();
 function inTransition(instance: Instance, run: () => Promise<void>): Promise<void> {
@@ -86,7 +157,7 @@ let serial = 0;
 type Handler = (...args: never[]) => unknown;
 type Path = ReadonlyArray<string | number>;
 const isPlain = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value));
+  !!value && typeof value === "object" && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 const at = (root: unknown, path: Path): unknown => path.reduce<unknown>((value, step) => (value as Record<string | number, unknown> | undefined)?.[step], root);
 
 function loadsOnFirstUse(manifest: PluginManifest): boolean {
@@ -97,382 +168,390 @@ function loadsOnFirstUse(manifest: PluginManifest): boolean {
 
 export interface HostPluginDefinition extends PluginDefinition {
   /** Only the Host opening a partition can register the Manifest in place of running the code. */
-  startOnFirstUse?(context: PluginStartContext, failed?: Instance['firstLoadFailed']): Promise<PluginContribution>;
+  startOnFirstUse?(context: PluginStartContext, failed?: Instance["firstLoadFailed"]): Promise<PluginContribution>;
 }
 
-type PartitionCodeDefinition = HostPluginDefinition & Pick<import('./plugin-platform.js').PartitionPluginEntry, 'preparePartitionSync'>;
+type PartitionCodeDefinition = HostPluginDefinition & Pick<import("./plugin-platform.js").PartitionPluginEntry, "preparePartitionSync">;
 
-function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionPorts): PartitionCodeDefinition {
-  const { manifest, entry } = spec;
-  const canDefer = loadsOnFirstUse(manifest);
-  const about = { plugin_uuid: manifest.plugin_uuid, name: manifest.name };
-  // One definition object per release: two releases of one plugin briefly running side by side (an upgrade) are two instances.
-  const own = `${manifest.plugin_uuid}/${++serial}`;
-  const keyOf = (projectId?: string) => `${own}/${projectId ?? 'home'}`;
-  const instances = new Map<string, Instance>();
-  /** What each running instance holds of the Agent declarations, withdrawn when it stops. */
-  const held = new WeakMap<Instance, (() => void) | undefined>();
-  let latest: PluginDefinition | undefined;
-  const needsPassiveWorker = manifest.sync?.collections.some(c => needsOwnerProjection(c) && servesSyncCollection(c, "passive"));
-  let passiveHost: ExtensionHost | undefined;
-  const passiveKey = `${own}/partition-sync`;
-  let passiveLoaded: PluginDefinition | undefined, passiveLoading: Promise<void> | undefined;
+interface ExtensionCodeState {
+  readonly manifest: PluginManifest;
+  readonly entry: string;
+  readonly about: { readonly plugin_uuid: string; readonly name: string };
+  readonly ports: CodeDefinitionPorts;
+  readonly canDefer: boolean;
+  readonly own: string;
+  readonly instances: Map<string, Instance>;
+  readonly held: WeakMap<Instance, (() => void) | undefined>;
+  latest: PluginDefinition | undefined;
+  definition?: PartitionCodeDefinition;
+  readonly passive: { readonly needed: boolean; readonly key: string; host?: ExtensionHost; loaded?: PluginDefinition; loading?: Promise<void> };
+}
 
-  // A worker under the key while the code is being started again is the new one, not the one `loaded` came from.
-  const live = (instance: Instance) => !instance.stopped && !instance.restarting && !instance.retiring && !!instance.contribution && !!instance.host?.running(instance.key);
+const keyOfInstance = (state: ExtensionCodeState, projectId?: string) => `${state.own}/${projectId ?? "home"}`;
+const isWorkerLive = (instance: Instance) =>
+  !instance.stopped && !instance.restarting && !instance.retiring && !!instance.contribution && !!instance.host?.running(instance.key);
 
-  function verifyEventTypes(loaded: PluginDefinition): void {
-    if ((manifest.events?.publishes?.length ?? 0) > 0 || (loaded.event_types?.length ?? 0) > 0) {
-      buildEventContract({ ...loaded, manifest });
+function assertWorkerLive(manifest: PluginManifest, instance: Instance): ExtensionHost {
+  if (instance.stopped || !instance.host?.running(instance.key)) throw pluginStopped(manifest.plugin_uuid);
+  return instance.host;
+}
+
+function verifyEventTypes(manifest: PluginManifest, loaded: PluginDefinition): void {
+  if ((manifest.events?.publishes?.length ?? 0) > 0 || (loaded.event_types?.length ?? 0) > 0) buildEventContract({ ...loaded, manifest });
+}
+
+async function startLoadedWorker(manifest: PluginManifest, loaded: PluginDefinition, context: PluginStartContext) {
+  // P2: wrap lazy start() / restart() in the plugin's own text context so dictionary reads never drop or cross-read another plugin.
+  const started = await runWithPluginText(context, () => loaded.start(context));
+  if (!manifest.sync || !manifest.databases?.partition) return started;
+  return { ...started, syncProjections: activeSyncProjections({ manifest, syncProjection: loaded.syncProjection }, context, started) };
+}
+
+function endExtensionWorker(state: ExtensionCodeState, instance: Instance): Promise<void> {
+  return instance.ending ??= Promise.all([instance.revokeNetwork?.(), instance.host?.unload(instance.key)]).then(() => {
+    if (state.latest === instance.loaded) state.latest = [...state.instances.values()].find(other => other !== instance && isWorkerLive(other))?.loaded;
+    instance.loaded = undefined;
+    instance.contribution = undefined;
+    instance.releaseAccess?.();
+    instance.releaseAccess = undefined;
+    instance.revokeNetwork = undefined;
+  });
+}
+
+async function loadExtensionWorker(state: ExtensionCodeState, instance: Instance, onRevoked?: () => void): Promise<PluginDefinition> {
+  const { manifest, entry, about, ports } = state;
+  await instance.retiring;
+  if (instance.host || instance.ending) await endExtensionWorker(state, instance);
+  if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
+  instance.ending = undefined;
+  instance.host = undefined;
+  let revoked = false;
+  const access = ports.localAccess?.(manifest, instance.context.project_id, () => {
+    revoked = true;
+    onRevoked?.();
+    return endExtensionWorker(state, instance);
+  });
+  instance.releaseAccess = access?.release;
+  const assertGranted = () => { if (revoked || instance.stopped) throw pluginStopped(manifest.plugin_uuid); };
+  const activeHost = await ports.host(access?.policy);
+  assertGranted();
+  instance.host = activeHost;
+  const forwarder = access?.policy.network && activeHost.forwarder;
+  if (!forwarder) {
+    if (access?.policy.network) {
+      throw new ActionError("extension_host.runtime_unavailable", "The network tier has no Host forwarder", { kind: "unavailable", text_key: "common.error.unavailable" });
     }
+    return activeHost.load(instance.key, entry, about);
   }
+  // Subscribe before awaiting issue: a withdrawal in this window must wait for the new credential to be taken back.
+  const issued = forwarder.issue();
+  let token: string | undefined, revoking: Promise<void> | undefined;
+  const revoke = () => revoking ??= token === undefined ? issued.then(value => forwarder.revoke(value), () => {}) : forwarder.revoke(token);
+  instance.revokeNetwork = revoke;
+  token = await issued;
+  assertGranted();
+  return activeHost.load(instance.key, entry, about, {
+    proxy: forwarderProxyUrl(token, forwarder.port),
+    // A crash has no caller to await it. A concurrent stop or permission change joins this same acknowledgement.
+    onEnd: () => { void revoke().catch(() => {}); },
+  });
+}
 
-  async function startLoaded(loaded: PluginDefinition, context: PluginStartContext) {
-    // P2: wrap lazy start() / restart() in the plugin's own text context so dictionary reads never drop or cross-read another plugin.
-    const started = await runWithPluginText(context, () => loaded.start(context));
-    if (!manifest.sync || !manifest.databases?.partition) return started;
-    return { ...started, syncProjections: activeSyncProjections({ manifest, syncProjection: loaded.syncProjection }, context, started) };
-  }
+/** An idle worker gets the same stop hook as a stopped one. Withdrawn access still ends it at once. */
+function retireExtensionWorker(state: ExtensionCodeState, instance: Instance): Promise<void> {
+  return instance.retiring ??= inTransition(instance, () =>
+    awaitPluginStopHook({ ...instance.loaded!, manifest: state.manifest }, instance.context, instance.context.project_id ? "project" : "home", "host"))
+    .catch((error: unknown) => {
+      hostLog.warn("plugins", "plugin_idle_stop_failed", error, { plugin_id: state.manifest.plugin_uuid, install_id: instance.context.install_id });
+    })
+    .then(() => endExtensionWorker(state, instance))
+    .finally(() => { instance.retiring = undefined; });
+}
 
-  async function loadWorker(instance: Instance, onRevoked?: () => void): Promise<PluginDefinition> {
-    await instance.retiring;
-    if (instance.host || instance.ending) await endWorker(instance);
-    if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
-    instance.ending = undefined;
-    instance.host = undefined;
-    let revoked = false;
-    const access = ports.localAccess?.(manifest, instance.context.project_id, () => {
-      revoked = true;
-      onRevoked?.();
-      return endWorker(instance);
-    });
-    instance.releaseAccess = access?.release;
-    const assertGranted = () => { if (revoked || instance.stopped) throw pluginStopped(manifest.plugin_uuid); };
-    const activeHost = await ports.host(access?.policy);
-    assertGranted();
-    instance.host = activeHost;
-    const forwarder = access?.policy.network && activeHost.forwarder;
-    if (!forwarder) {
-      if (access?.policy.network) {
-        throw new ActionError('extension_host.runtime_unavailable', 'The network tier has no Host forwarder', { kind: 'unavailable', text_key: 'common.error.unavailable' });
-      }
-      return activeHost.load(instance.key, entry, about);
+async function loadExtensionInstance(state: ExtensionCodeState, instance: Instance): Promise<void> {
+  let accessRevoked = false;
+  try {
+    const loaded = await loadExtensionWorker(state, instance, () => { accessRevoked = true; });
+    assertWorkerLive(state.manifest, instance);
+    verifyEventTypes(state.manifest, loaded);
+    // Holding the declarations can publish this worker's skills before start succeeds.
+    instance.loaded = loaded;
+    if (!state.held.has(instance)) {
+      state.latest = loaded;
+      state.held.set(instance, state.ports.hold?.(state.definition!, instance.context.install_id));
     }
-
-    // Subscribe before awaiting issue: a withdrawal in this window must wait for the new credential to be taken back.
-    const issued = forwarder.issue();
-    let token: string | undefined, revoking: Promise<void> | undefined;
-    const revoke = () => revoking ??= token === undefined
-      ? issued.then(value => forwarder.revoke(value), () => {})
-      : forwarder.revoke(token);
-    instance.revokeNetwork = revoke;
-    token = await issued;
-    assertGranted();
-    return activeHost.load(instance.key, entry, about, {
-      proxy: forwarderProxyUrl(token, forwarder.port),
-      // A crash has no caller to await it. A concurrent stop or permission change joins this same acknowledgement.
-      onEnd: () => { void revoke().catch(() => {}); },
-    });
+    const contribution = await startLoadedWorker(state.manifest, loaded, instance.context);
+    const host = assertWorkerLive(state.manifest, instance);
+    // The Runtime validates a routed contribution itself. For a deferred start it only saw the declarations.
+    if (instance.deferred) assertContributionMatchesManifest(state.manifest, contribution);
+    if (state.canDefer) host.unloadWhenIdle(instance.key, () => retireExtensionWorker(state, instance));
+    state.latest = loaded;
+    instance.contribution = contribution;
+    instance.firstLoadFailed = undefined;
+  } catch (error) {
+    const revokedByAccess = accessRevoked;
+    await endExtensionWorker(state, instance);
+    // A local_access withdrawal recycles only the elevated worker so the next call degrades to the remaining grants (C-09).
+    if (!instance.stopped && !revokedByAccess) await instance.firstLoadFailed?.(error);
+    throw error;
   }
+}
 
-  function endWorker(instance: Instance): Promise<void> {
-    return instance.ending ??= Promise.all([instance.revokeNetwork?.(), instance.host?.unload(instance.key)]).then(() => {
-      if (latest === instance.loaded) latest = [...instances.values()].find(other => other !== instance && live(other))?.loaded;
-      instance.loaded = undefined;
-      instance.contribution = undefined;
-      instance.releaseAccess?.();
-      instance.releaseAccess = undefined;
-      instance.revokeNetwork = undefined;
-    });
+function restartExtensionInstance(state: ExtensionCodeState, instance: Instance): Promise<void> {
+  // `start` or `stop` cannot wait for an answer that waits for it to finish.
+  if (transitionsInside.getStore()?.some(id => instance.transitions.has(id))) {
+    return Promise.reject(new ActionError("actions.plugin_unavailable", "Plugin cannot await its own action during start or stop", { text_key: "common.error.unavailable" }));
   }
+  return instance.restarting ??= inTransition(instance, () => loadExtensionInstance(state, instance)).finally(() => { instance.restarting = undefined; });
+}
 
-  /** An idle worker gets the same stop hook as a stopped one. Withdrawn access still ends it at once. */
-  function retireWorker(instance: Instance): Promise<void> {
-    return instance.retiring ??= inTransition(instance, () =>
-      awaitPluginStopHook({ ...instance.loaded!, manifest }, instance.context, instance.context.project_id ? 'project' : 'home', 'host'))
-      .catch((error: unknown) => {
-        hostLog.warn('plugins', 'plugin_idle_stop_failed', error, { plugin_id: manifest.plugin_uuid, install_id: instance.context.install_id });
-      })
-      .then(() => endWorker(instance))
-      .finally(() => { instance.retiring = undefined; });
-  }
-
-  function assertWorkerLive(instance: Instance): ExtensionHost {
-    if (instance.stopped || !instance.host?.running(instance.key)) throw pluginStopped(manifest.plugin_uuid);
-    return instance.host;
-  }
-
-  async function load(instance: Instance): Promise<void> {
-    let accessRevoked = false;
-    try {
-      const loaded = await loadWorker(instance, () => { accessRevoked = true; });
-      assertWorkerLive(instance);
-      verifyEventTypes(loaded);
-      // Holding the declarations can publish this worker's skills before start succeeds.
-      instance.loaded = loaded;
-      if (!held.has(instance)) {
-        latest = loaded;
-        held.set(instance, ports.hold?.(definition, instance.context.install_id));
-      }
-      const contribution = await startLoaded(loaded, instance.context);
-      const host = assertWorkerLive(instance);
-      // The Runtime validates a routed contribution itself. For a deferred start it only saw the declarations.
-      if (instance.deferred) assertContributionMatchesManifest(manifest, contribution);
-      if (canDefer) host.unloadWhenIdle(instance.key, () => retireWorker(instance));
-      latest = loaded;
-      instance.contribution = contribution;
-      instance.firstLoadFailed = undefined;
-    } catch (error) {
-      const revokedByAccess = accessRevoked;
-      await endWorker(instance);
-      // A local_access withdrawal recycles only the elevated worker so the next call degrades to the remaining grants (C-09).
-      if (!instance.stopped && !revokedByAccess) await instance.firstLoadFailed?.(error);
-      throw error;
+function routeLoadGuard(manifest: PluginManifest, instance: Instance, routeId: string): LazyLoadGuard {
+  const routePermission = manifest.routes?.find(route => route.route_id === routeId)?.permission ?? null;
+  const assertRouteAllowed = (args: never[]) => {
+    const request = args[0] as PluginRouteRequest | undefined;
+    const signal = request?.execution?.signal;
+    if (signal?.aborted) {
+      throw isCodedFailure(signal.reason) ? signal.reason : new ActionError("actions.cancelled", "Request cancelled", { text_key: "common.error.cancelled" });
     }
-  }
-
-  function restarted(instance: Instance): Promise<void> {
-    // `start` or `stop` cannot wait for an answer that waits for it to finish.
-    if (transitionsInside.getStore()?.some(id => instance.transitions.has(id))) {
-      return Promise.reject(new ActionError('actions.plugin_unavailable', 'Plugin cannot await its own action during start or stop', { text_key: 'common.error.unavailable' }));
-    }
-    return instance.restarting ??= inTransition(instance, () => load(instance)).finally(() => { instance.restarting = undefined; });
-  }
-
-  interface LazyLoadGuard {
-    beforeLoad?(args: never[]): void;
-    afterLoad?(args: never[]): void | Promise<void>;
-  }
-
-  function routeLoadGuard(instance: Instance, routeId: string): LazyLoadGuard {
-    const routePermission = manifest.routes?.find(route => route.route_id === routeId)?.permission ?? null;
-    const assertRouteAllowed = (args: never[]) => {
-      const request = args[0] as PluginRouteRequest | undefined;
-      const signal = request?.execution?.signal;
-      if (signal?.aborted) {
-        throw isCodedFailure(signal.reason) ? signal.reason : new ActionError('actions.cancelled', 'Request cancelled', { text_key: 'common.error.cancelled' });
-      }
-      request?.execution?.assert_authority_current?.();
-      if (routePermission) {
-        try {
-          outsidePluginAction(() => instance.context.requireGrant(routePermission));
-        } catch (error) {
-          if (error instanceof ActionError && error.code === 'plugin.grant_denied') {
-            throw new ActionError('actions.forbidden', 'Local action grant expired', { text_key: 'workbench.installed.error.permission-expired' });
-          }
-          throw error;
+    request?.execution?.assert_authority_current?.();
+    if (routePermission) {
+      try { outsidePluginAction(() => instance.context.requireGrant(routePermission)); }
+      catch (error) {
+        if (error instanceof ActionError && error.code === "plugin.grant_denied") {
+          throw new ActionError("actions.forbidden", "Local action grant expired", { text_key: "workbench.installed.error.permission-expired" });
         }
+        throw error;
       }
-    };
-    return {
-      beforeLoad: assertRouteAllowed,
-      afterLoad: async (args) => {
-        assertRouteAllowed(args);
-        const request = args[0] as PluginRouteRequest | undefined;
-        await request?.execution?.beforeEffect?.();
-        assertRouteAllowed(args);
-      },
-    };
-  }
+    }
+  };
+  return {
+    beforeLoad: assertRouteAllowed,
+    afterLoad: async args => {
+      assertRouteAllowed(args);
+      const request = args[0] as PluginRouteRequest | undefined;
+      await request?.execution?.beforeEffect?.();
+      assertRouteAllowed(args);
+    },
+  };
+}
 
-  /** Both first use and recovery resolve the handler on the worker that actually started. */
-  function handler<T extends Handler>(instance: Instance, select: (contribution?: PluginContribution) => T | undefined, guard?: LazyLoadGuard): T {
-    const invoke = (args: never[], options?: NonBlockingStubOptions) => {
-      if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
-      const current = () => {
-        assertWorkerLive(instance);
-        const fn = select(instance.contribution);
-        if (typeof fn !== 'function') throw pluginStopped(manifest.plugin_uuid);
-        const call = options && nonBlockingStub(fn);
-        return call ? call(args, options) : fn(...args);
+/** Both first use and recovery resolve the handler on the worker that actually started. */
+function workerHandler<T extends Handler>(
+  state: ExtensionCodeState, instance: Instance, select: (contribution?: PluginContribution) => T | undefined, guard?: LazyLoadGuard,
+): T {
+  const invoke = (args: never[], options?: NonBlockingStubOptions) => {
+    if (instance.stopped) throw pluginStopped(state.manifest.plugin_uuid);
+    const current = () => {
+      assertWorkerLive(state.manifest, instance);
+      const fn = select(instance.contribution);
+      if (typeof fn !== "function") throw pluginStopped(state.manifest.plugin_uuid);
+      const call = options && nonBlockingStub(fn);
+      return call ? call(args, options) : fn(...args);
+    };
+    if (isWorkerLive(instance)) return current();
+    const unloaded = select();
+    if (unloaded) return unloaded(...args);
+    const action = currentPluginAction();
+    const caller = action && inPluginInstance(action, instance.context) ? action : undefined;
+    caller?.signal?.throwIfAborted();
+    guard?.beforeLoad?.(args);
+    return restartExtensionInstance(state, instance).then(async () => {
+      assertWorkerLive(state.manifest, instance);
+      // Repeat admission with the loaded handler's availability, for each waiting caller.
+      assertCapturedPluginActionCurrent(caller, instance.context);
+      await guard?.afterLoad?.(args);
+      assertWorkerLive(state.manifest, instance);
+      return current();
+    });
+  };
+  return attachNonBlockingCall((...args: never[]) => invoke(args), async (args, options) => invoke(args, options ?? {})) as T;
+}
+
+function declaredContribution(state: ExtensionCodeState, instance: Instance): PluginContribution {
+  const { manifest } = state;
+  const sources: Record<string, PluginSource> = {};
+  const accounts: NonNullable<PluginContribution["accounts"]> = Object.fromEntries((manifest.connection_services ?? []).flatMap(service => {
+    const id = service.service_id;
+    return service.account_reader ? [[id, { identity: workerHandler(state, instance, c => c?.accounts?.[id]?.identity) }]] : [];
+  }));
+  const searches: Record<string, WebSearchReader> = {};
+  const documents: Record<string, DocumentReader> = {};
+  const recent_mail: Record<string, RecentMailReader> = {};
+  const site_readers: Record<string, SiteReader> = {};
+  for (const { kind, integration_id: id } of manifest.integrations ?? []) {
+    if (kind === "source") sources[id] = workerHandler(state, instance, c => c?.sources?.[id]);
+    if (kind === "document_import") documents[id] = { read: workerHandler(state, instance, c => c?.documents?.[id]?.read) };
+    if (kind === "recent_mail") recent_mail[id] = { read: workerHandler(state, instance, c => c?.recent_mail?.[id]?.read) };
+    if (kind === "site_reader") site_readers[id] = { read: workerHandler(state, instance, c => c?.site_readers?.[id]?.read) };
+    if (kind === "web_search") searches[id] = { search: workerHandler(state, instance, c => c?.web_search?.[id]?.search) };
+  }
+  return {
+    actions: manifest.actions?.map(({ capability_id }) => {
+      const action = (c?: PluginContribution) => c?.actions?.find(h => h.capability_id === capability_id);
+      return {
+        capability_id,
+        availability: workerHandler(state, instance, c => action(c)?.availability ?? available),
+        handle: workerHandler(state, instance, c => action(c)?.handle),
       };
-      if (live(instance)) return current();
-      const unloaded = select();
-      if (unloaded) return unloaded(...args);
-      const action = currentPluginAction();
-      const caller = action && inPluginInstance(action, instance.context) ? action : undefined;
-      caller?.signal?.throwIfAborted();
-      guard?.beforeLoad?.(args);
-      return restarted(instance).then(async () => {
-        assertWorkerLive(instance);
-        // Repeat admission with the loaded handler's availability, for each waiting caller.
-        assertCapturedPluginActionCurrent(caller, instance.context);
-        await guard?.afterLoad?.(args);
-        assertWorkerLive(instance);
-        return current();
-      });
-    };
-    return attachNonBlockingCall((...args: never[]) => invoke(args), async (args, options) => invoke(args, options ?? {})) as T;
-  }
+    }),
+    routes: manifest.routes?.map(({ route_id }) => ({
+      route_id,
+      handle: workerHandler(state, instance, c => {
+        const route = c?.routes?.find(r => r.route_id === route_id);
+        return route?.chunked_json ? (request: PluginRouteRequest) => dispatchChunkedJsonRoute(route, request) : route?.handle;
+      }, routeLoadGuard(manifest, instance, route_id)),
+    })),
+    ...(Object.keys(sources).length ? { sources } : {}),
+    ...(Object.keys(accounts).length ? { accounts } : {}),
+    ...(Object.keys(documents).length ? { documents } : {}),
+    ...(Object.keys(recent_mail).length ? { recent_mail } : {}),
+    ...(Object.keys(site_readers).length ? { site_readers } : {}),
+    ...(Object.keys(searches).length ? { web_search: searches } : {}),
+    ...(manifest.source_presentations?.length ? { presentSource: workerHandler(state, instance, c => c?.presentSource) } : {}),
+    state_machines: manifest.state_machines,
+  };
+}
 
-  function declared(instance: Instance): PluginContribution {
-    const sources: Record<string, PluginSource> = {};
-    const accounts: NonNullable<PluginContribution['accounts']> = Object.fromEntries((manifest.connection_services ?? []).flatMap(service => {
-      const id = service.service_id;
-      return service.account_reader ? [[id, { identity: handler(instance, c => c?.accounts?.[id]?.identity) }]] : [];
-    }));
-    const searches: Record<string, WebSearchReader> = {};
-    const documents: Record<string, DocumentReader> = {};
-    const recent_mail: Record<string, RecentMailReader> = {};
-    const site_readers: Record<string, SiteReader> = {};
-    for (const { kind, integration_id: id } of manifest.integrations ?? []) {
-      if (kind === 'source') sources[id] = handler(instance, c => c?.sources?.[id]);
-      if (kind === 'document_import') documents[id] = { read: handler(instance, c => c?.documents?.[id]?.read) };
-      if (kind === 'recent_mail') recent_mail[id] = { read: handler(instance, c => c?.recent_mail?.[id]?.read) };
-      if (kind === 'site_reader') site_readers[id] = { read: handler(instance, c => c?.site_readers?.[id]?.read) };
-      if (kind === 'web_search') searches[id] = { search: handler(instance, c => c?.web_search?.[id]?.search) };
+/** Keep the full shape of contributions needed at startup, routing their calls through the same worker lookup. */
+function routedContribution(state: ExtensionCodeState, instance: Instance, value: unknown, path: Path, seen: WeakMap<object, unknown>): unknown {
+  if (typeof value === "function") {
+    const [group, index, ...rest] = path;
+    if (group === "actions" && typeof index === "number") {
+      const id = instance.contribution!.actions![index]!.capability_id;
+      if (state.canDefer && rest[0] === "availability") return workerHandler(state, instance, c => c?.actions?.find(h => h.capability_id === id)?.availability ?? available);
+      return workerHandler(state, instance, c => at(c?.actions?.find(h => h.capability_id === id), rest) as Handler);
     }
-    return {
-      actions: manifest.actions?.map(({ capability_id }) => {
-        const action = (c?: PluginContribution) => c?.actions?.find(h => h.capability_id === capability_id);
-        return {
-          capability_id,
-          availability: handler(instance, c => action(c)?.availability ?? available),
-          handle: handler(instance, c => action(c)?.handle),
-        };
-      }),
-      routes: manifest.routes?.map(({ route_id }) => ({
-        route_id,
-        handle: handler(instance, c => {
-          const route = c?.routes?.find(r => r.route_id === route_id);
-          return route?.chunked_json ? (request: PluginRouteRequest) => dispatchChunkedJsonRoute(route, request) : route?.handle;
-        }, routeLoadGuard(instance, route_id)),
-      })),
-      ...(Object.keys(sources).length ? { sources } : {}),
-      ...(Object.keys(accounts).length ? { accounts } : {}),
-      ...(Object.keys(documents).length ? { documents } : {}),
-      ...(Object.keys(recent_mail).length ? { recent_mail } : {}),
-      ...(Object.keys(site_readers).length ? { site_readers } : {}),
-      ...(Object.keys(searches).length ? { web_search: searches } : {}),
-      ...(manifest.source_presentations?.length ? { presentSource: handler(instance, c => c?.presentSource) } : {}),
-      state_machines: manifest.state_machines,
-    };
-  }
-
-  /** Keep the full shape of contributions needed at startup, routing their calls through the same worker lookup. */
-  function routed(instance: Instance, value: unknown, path: Path, seen: WeakMap<object, unknown>): unknown {
-    if (typeof value === 'function') {
-      const [group, index, ...rest] = path;
-      if (group === 'actions' && typeof index === 'number') {
-        const id = instance.contribution!.actions![index]!.capability_id;
-        if (canDefer && rest[0] === 'availability') return handler(instance, c => c?.actions?.find(h => h.capability_id === id)?.availability ?? available);
-        return handler(instance, c => at(c?.actions?.find(h => h.capability_id === id), rest) as Handler);
-      }
-      if (group === 'routes' && typeof index === 'number') {
-        const id = instance.contribution!.routes![index]!.route_id;
-        return handler(instance, c => at(c?.routes?.find(r => r.route_id === id), rest) as Handler, routeLoadGuard(instance, id));
-      }
-      return handler(instance, c => at(c, path) as Handler);
+    if (group === "routes" && typeof index === "number") {
+      const id = instance.contribution!.routes![index]!.route_id;
+      return workerHandler(state, instance, c => at(c?.routes?.find(r => r.route_id === id), rest) as Handler, routeLoadGuard(state.manifest, instance, id));
     }
-    if (!value || typeof value !== 'object' || (!Array.isArray(value) && !isPlain(value))) return value;
-    if (seen.has(value)) return seen.get(value);
-    const copy: Record<string, unknown> | unknown[] = Array.isArray(value) ? [] : {};
-    seen.set(value, copy);
-    for (const [key, item] of Object.entries(value)) (copy as Record<string, unknown>)[key] = routed(instance, item, [...path, Array.isArray(value) ? Number(key) : key], seen);
-    return copy;
+    return workerHandler(state, instance, c => at(c, path) as Handler);
   }
+  if (!value || typeof value !== "object" || (!Array.isArray(value) && !isPlain(value))) return value;
+  if (seen.has(value)) return seen.get(value);
+  const copy: Record<string, unknown> | unknown[] = Array.isArray(value) ? [] : {};
+  seen.set(value, copy);
+  for (const [key, item] of Object.entries(value)) {
+    (copy as Record<string, unknown>)[key] = routedContribution(state, instance, item, [...path, Array.isArray(value) ? Number(key) : key], seen);
+  }
+  return copy;
+}
 
-  // Pre-start event_types proxies allow `buildEventContract` to pass before the worker loads; `verifyEventTypes` rechecks the worker's
-  // real validators on load. One definition can run in several projects, each with its own worker and lifetime.
-  const declaredEventTypes: readonly PluginEventType[] | undefined = manifest.events?.publishes?.length
-    ? manifest.events.publishes.map(declared => ({
+function declaredEventTypeProxies(state: ExtensionCodeState): readonly PluginEventType[] | undefined {
+  // Pre-start event_types proxies allow `buildEventContract` to pass before the worker loads; `verifyEventTypes` rechecks on load.
+  return state.manifest.events?.publishes?.length
+    ? state.manifest.events.publishes.map(declared => ({
         event_type_id: declared.event_type_id,
         type_version: declared.type_version,
         validate(payload: unknown, projectId?: string) {
-          const instance = instances.get(keyOf(projectId));
-          if (!instance || !live(instance)) throw pluginStopped(manifest.plugin_uuid);
+          const instance = state.instances.get(keyOfInstance(state, projectId));
+          if (!instance || !isWorkerLive(instance)) throw pluginStopped(state.manifest.plugin_uuid);
           const validator = instance.loaded?.event_types?.find(item => item.event_type_id === declared.event_type_id && item.type_version === declared.type_version);
           if (!validator) throw pluginErrors.event_type_missing(`Missing validator for event ${declared.event_type_id}@${declared.type_version}`, { key: "common.error.invalid" });
           return validator.validate(payload);
         },
       }))
     : undefined;
+}
 
-  async function start(context: PluginStartContext, deferred: boolean, firstLoadFailed?: Instance['firstLoadFailed']): Promise<PluginContribution> {
-    const key = keyOf(context.project_id);
-    if (instances.has(key)) throw pluginErrors.state_invalid('Plugin instance already running', { key: 'workbench.installed.error.already-running' });
-    const instance: Instance = { key: `${key}/${++serial}`, context, deferred, firstLoadFailed, transitions: new Set(), stopped: false };
-    instances.set(key, instance);
-    try {
-      if (deferred) {
-        // A restored installation must have a confined launch here before its actions can be offered.
-        await ports.host();
-        if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
-        held.set(instance, ports.hold?.(definition, context.install_id));
-        return declared(instance);
-      }
-      await load(instance);
-      return routed(instance, instance.contribution, [], new WeakMap()) as PluginContribution;
-    } catch (error) {
-      if (instances.get(key) === instance) instances.delete(key);
-      instance.stopped = true;
-      await endWorker(instance);
-      held.get(instance)?.();
-      throw error;
+async function preparePassiveSyncWorker(state: ExtensionCodeState): Promise<void> {
+  const { passive } = state;
+  if (!passive.needed || (passive.loaded && passive.host?.running(passive.key))) return;
+  if (passive.loading) return passive.loading;
+  // The Home's current host, never a cached one: a host stopped with its Home does not start again (a reopened Home has a new one).
+  const loading = Promise.resolve(state.ports.host()).then(async host => {
+    if (passive.loading !== loading) throw pluginStopped(state.manifest.plugin_uuid);
+    passive.host = host;
+    const loaded = await host.load(passive.key, state.entry, state.about, { passive: true });
+    if (passive.loading !== loading) throw pluginStopped(state.manifest.plugin_uuid);
+    passive.loaded = loaded;
+  }).finally(() => { if (passive.loading === loading) passive.loading = undefined; });
+  passive.loading = loading;
+  return loading;
+}
+
+async function startExtensionInstance(
+  state: ExtensionCodeState, context: PluginStartContext, deferred: boolean, firstLoadFailed?: Instance["firstLoadFailed"],
+): Promise<PluginContribution> {
+  const key = keyOfInstance(state, context.project_id);
+  if (state.instances.has(key)) throw pluginErrors.state_invalid("Plugin instance already running", { key: "workbench.installed.error.already-running" });
+  const instance: Instance = { key: `${key}/${++serial}`, context, deferred, firstLoadFailed, transitions: new Set(), stopped: false };
+  state.instances.set(key, instance);
+  try {
+    if (deferred) {
+      // A restored installation must have a confined launch here before its actions can be offered.
+      await state.ports.host();
+      if (instance.stopped) throw pluginStopped(state.manifest.plugin_uuid);
+      state.held.set(instance, state.ports.hold?.(state.definition!, context.install_id));
+      return declaredContribution(state, instance);
     }
+    await loadExtensionInstance(state, instance);
+    return routedContribution(state, instance, instance.contribution, [], new WeakMap()) as PluginContribution;
+  } catch (error) {
+    if (state.instances.get(key) === instance) state.instances.delete(key);
+    instance.stopped = true;
+    await endExtensionWorker(state, instance);
+    state.held.get(instance)?.();
+    throw error;
   }
+}
 
+async function stopExtensionInstance(state: ExtensionCodeState, context: PluginStartContext): Promise<void> {
+  const key = keyOfInstance(state, context.project_id);
+  const instance = state.instances.get(key);
+  if (!instance) return;
+  state.instances.delete(key);
+  const running = isWorkerLive(instance);
+  instance.stopped = true;
+  try { if (running) await awaitPluginStopHook({ ...instance.loaded!, manifest: state.manifest }, context, context.project_id ? "project" : "home", "host"); }
+  catch (error) { if (!instance.ending || !(error instanceof ActionError) || error.code !== "extension_host.plugin_stopped") throw error; }
+  finally {
+    await instance.retiring;
+    await endExtensionWorker(state, instance);
+    if (state.instances.size === 0) {
+      // Cancel only this discovery: a closed partition can still request its own projection later.
+      state.passive.loading = undefined;
+      state.passive.loaded = undefined;
+      if (state.passive.host?.running(state.passive.key)) await state.passive.host.unload(state.passive.key);
+    }
+    state.held.get(instance)?.();
+    state.held.delete(instance);
+  }
+}
+
+function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionPorts): PartitionCodeDefinition {
+  const { manifest, entry } = spec;
+  const canDefer = loadsOnFirstUse(manifest);
+  // One definition object per release: two releases of one plugin briefly running side by side (an upgrade) are two instances.
+  const own = `${manifest.plugin_uuid}/${++serial}`;
+  const needsPassiveWorker = Boolean(manifest.sync?.collections.some(c => needsOwnerProjection(c) && servesSyncCollection(c, "passive")));
+  const state: ExtensionCodeState = {
+    manifest, entry, about: { plugin_uuid: manifest.plugin_uuid, name: manifest.name }, ports, canDefer, own,
+    instances: new Map(), held: new WeakMap(), latest: undefined,
+    passive: { needed: needsPassiveWorker, key: `${own}/partition-sync` },
+  };
   const definition: PartitionCodeDefinition = {
-    manifest,
-    execution: 'sandbox',
+    manifest, execution: "sandbox",
     ...(spec.packageDigest !== undefined ? { package_digest: spec.packageDigest } : {}),
     // Always the package's own files, never what its running code says: the code cannot change the instructions a person reads and edits.
     ...(spec.prompt_bodies !== undefined ? { prompt_bodies: spec.prompt_bodies } : {}),
     ...(spec.methods !== undefined ? { methods: spec.methods } : {}),
     // The supervisor retains this contract across restarts. A worker's validator expires when it stops.
-    event_types: declaredEventTypes,
+    event_types: declaredEventTypeProxies(state),
     // An idle worker can go away without withdrawing its package declarations.
-    get agent_skills() { return canDefer ? spec.agent_skills : latest?.agent_skills ?? spec.agent_skills; },
-
-    async preparePartitionSync() {
-      if (!needsPassiveWorker || (passiveLoaded && passiveHost?.running(passiveKey))) return;
-      if (passiveLoading) return passiveLoading;
-      // The Home's current host, never a cached one: a host stopped with its Home does not start again (a reopened Home has a new one).
-      const loading = Promise.resolve(ports.host()).then(async host => {
-        if (passiveLoading !== loading) throw pluginStopped(manifest.plugin_uuid);
-        passiveHost = host;
-        const loaded = await host.load(passiveKey, entry, about, { passive: true });
-        if (passiveLoading !== loading) throw pluginStopped(manifest.plugin_uuid);
-        passiveLoaded = loaded;
-      }).finally(() => { if (passiveLoading === loading) passiveLoading = undefined; });
-      passiveLoading = loading;
-      return loading;
-    },
+    get agent_skills() { return canDefer ? spec.agent_skills : state.latest?.agent_skills ?? spec.agent_skills; },
+    preparePartitionSync: () => preparePassiveSyncWorker(state),
     ...(needsPassiveWorker ? {
       syncProjection(id, context) {
-        if (!passiveLoaded?.syncProjection || !passiveHost?.running(passiveKey)) throw pluginStopped(manifest.plugin_uuid);
-        return passiveLoaded.syncProjection(id, context);
+        if (!state.passive.loaded?.syncProjection || !state.passive.host?.running(state.passive.key)) throw pluginStopped(manifest.plugin_uuid);
+        return state.passive.loaded.syncProjection(id, context);
       },
     } : {}),
-
-    start: context => start(context, false),
-    ...(canDefer ? { startOnFirstUse: (context: PluginStartContext, failed?: Instance['firstLoadFailed']) => start(context, true, failed) } : {}),
-
-    async stop(context) {
-      const key = keyOf(context.project_id);
-      const instance = instances.get(key);
-      if (!instance) return;
-      instances.delete(key);
-      const running = live(instance);
-      instance.stopped = true;
-      try { if (running) await awaitPluginStopHook({ ...instance.loaded!, manifest }, context, context.project_id ? 'project' : 'home', 'host'); }
-      catch (error) {
-        if (!instance.ending || !(error instanceof ActionError) || error.code !== 'extension_host.plugin_stopped') throw error;
-      }
-      finally {
-        await instance.retiring;
-        await endWorker(instance);
-        if (instances.size === 0) {
-          // Cancel only this discovery: a closed partition can still request its own projection later.
-          passiveLoading = undefined;
-          passiveLoaded = undefined;
-          if (passiveHost?.running(passiveKey)) await passiveHost.unload(passiveKey);
-        }
-        held.get(instance)?.();
-        held.delete(instance);
-      }
-    },
+    start: context => startExtensionInstance(state, context, false),
+    ...(canDefer ? { startOnFirstUse: (context: PluginStartContext, failed?: Instance["firstLoadFailed"]) => startExtensionInstance(state, context, true, failed) } : {}),
+    stop: context => stopExtensionInstance(state, context),
   };
+  state.definition = definition;
   return definition;
 }
 
@@ -495,11 +574,11 @@ export interface InstalledDefinitionPorts {
   /** The Home's ExtensionHost, where every code package runs alongside shipped built-ins. */
   extensionHost?(localAccess?: LocalAccessPolicy): Promise<ExtensionHost>;
   /** Resolve approved `local_access` (`local:files` / `local:network`) from `UnifiedPermissionService` for the active partition (or Home). */
-  localAccess?: CodeDefinitionPorts['localAccess'];
+  localAccess?: CodeDefinitionPorts["localAccess"];
 }
 
 /** The words and icons of each definition built from a package, stored or preinstalled, keyed by the definition the Runtime holds. */
-const installedAssets = new WeakMap<PluginDefinition, Pick<InstalledRelease['packaged'], 'localePacks' | 'iconDataUris'>>();
+const installedAssets = new WeakMap<PluginDefinition, Pick<InstalledRelease["packaged"], "localePacks" | "iconDataUris">>();
 
 /** The words a package ships, stored or preinstalled, for its pages and its Manifest's texts; none for any other definition. */
 export const installedLocalePacks = (definition: PluginDefinition): PluginLocaleReader | null =>
@@ -522,8 +601,8 @@ export function installedDefinitions(ports: InstalledDefinitionPorts) {
       let value: PluginDefinition;
       if (declaresOnly(release.packaged.manifest)) value = contentPackageDefinition(release, ports.holdAgentDefinitions);
       else {
-        if (!release.packaged.code) throw new Error('Expected a code or content package');
-        if (!ports.extensionHost) throw new Error('No extension host attached');
+        if (!release.packaged.code) throw new Error("Expected a code or content package");
+        if (!ports.extensionHost) throw new Error("No extension host attached");
         value = codePackageDefinition(release, { host: ports.extensionHost, ...(ports.localAccess ? { localAccess: ports.localAccess } : {}), hold: ports.holdAgentDefinitions });
       }
       if (!release.packaged.code) installedAssets.set(value, { localePacks: release.packaged.localePacks });
@@ -536,12 +615,12 @@ export function installedDefinitions(ports: InstalledDefinitionPorts) {
 }
 
 /** A content package's definition: no code to run; each running instance holds the package's declarations until it stops. */
-function contentPackageDefinition(release: InstalledRelease, hold: InstalledDefinitionPorts['holdAgentDefinitions']): PluginDefinition {
+function contentPackageDefinition(release: InstalledRelease, hold: InstalledDefinitionPorts["holdAgentDefinitions"]): PluginDefinition {
   const held = new Map<string, (() => void) | undefined>();
-  const keyOf = (context: PluginStartContext) => `${context.install_id}/${context.project_id ?? 'home'}`;
+  const keyOf = (context: PluginStartContext) => `${context.install_id}/${context.project_id ?? "home"}`;
   const definition: PluginDefinition = {
     manifest: release.packaged.manifest,
-    execution: 'sandbox',
+    execution: "sandbox",
     package_digest: release.digest,
     ...packageAgentBodies(release),
     async start(context) {

@@ -1,16 +1,92 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import type { SQLInputValue, SQLOutputValue } from "node:sqlite";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Blueprint, BlueprintPart } from "@molis-ai/molis-work-contracts/platform/blueprints";
-import { finishCursorPage, pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { EffectiveSetting, SettingEntryDeclaration, SettingsWriteInput } from "@molis-ai/molis-work-contracts/platform/settings";
 import { blueprintsErrors, type BlueprintAdoptionPreviewResult, type BlueprintApplyStep, type BlueprintDraftResult,
   type BlueprintDraftSaveInput, type BlueprintDraftSnapshot, type BlueprintLibraryInput, type BlueprintLibraryPageInput, type BlueprintLibraryResult, type BlueprintOwnerReceipt, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
-import { canonicalJsonText, inspectBlueprint, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, inspectBlueprint, readFields } from "@molis-ai/molis-work-plugin-sdk";
 import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
-import { BLUEPRINTS_HOME_TABLES, BLUEPRINTS_STORE } from "./schema.js";
+import { openHomeBlockDatabase, readKeysetPage, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { personalConfigJournal, personalConfigReplica, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
+
+const namespace = "personal_blueprints";
+const blueprintConfigJournal = personalConfigJournal(namespace, "blueprint_drafts", row => `${row}.draft_id`, row => `${row}.project_id IS NULL`);
+const invalidSynced = () => new ActionError("actions.input_invalid", "Invalid synced personal blueprint", { text_key: "common.error.invalid" });
+const refuseSynced = (): never => { throw invalidSynced(); };
+const validId = (id: string) => /^[a-zA-Z0-9_.-]{1,200}$/u.test(id);
+
+function portable(value: unknown) {
+  const draft = readFields(value, ["locale", "blueprint"], refuseSynced);
+  if (typeof draft.locale !== "string" || !/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u.test(draft.locale)
+    || !draft.blueprint || typeof draft.blueprint !== "object" || inspectBlueprint(draft.blueprint as Blueprint, { source: "draft" }).length) throw invalidSynced();
+  return { locale: draft.locale, blueprint: draft.blueprint };
+}
+
+export function blueprintConfigReplica(db: ReplicaDatabase, actor: string, spaceId: string, authorize: () => void) {
+  return personalConfigReplica(db, namespace, { spaceId, authorize }, {
+    key(id) { if (!validId(id)) throw invalidSynced(); },
+    read(id) {
+      const row = db.prepare("SELECT locale,blueprint_json FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS NULL").get(id, actor);
+      return row ? portable({ locale: row.locale, blueprint: JSON.parse(String(row.blueprint_json)) }) : null;
+    },
+    readReceived: (_id, data) => portable(data),
+    apply(id, data) {
+      const existing = db.prepare("SELECT actor_id,project_id,revision FROM blueprint_drafts WHERE draft_id=?").get(id);
+      if (existing && (existing.actor_id !== actor || existing.project_id !== null)) throw new ActionError("actions.forbidden", "Blueprint belongs to a different scope", { text_key: "common.error.forbidden" });
+      if (data === null) {
+        db.prepare("DELETE FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS NULL").run(id, actor);
+        return;
+      }
+      const draft = portable(data);
+      const revision = Number(existing?.revision ?? 0) + 1;
+      if (!Number.isSafeInteger(revision)) throw invalidSynced();
+      db.prepare(`INSERT INTO blueprint_drafts(draft_id,actor_id,project_id,revision,locale,blueprint_json) VALUES(?,?,NULL,?,?,?)
+        ON CONFLICT(draft_id) DO UPDATE SET revision=excluded.revision,locale=excluded.locale,blueprint_json=excluded.blueprint_json`)
+        .run(id, actor, revision, draft.locale, JSON.stringify(draft.blueprint));
+    },
+  });
+}
+
+export const BLUEPRINTS_STORE = "home";
+const BLUEPRINTS_SCHEMA = `
+    CREATE TABLE IF NOT EXISTS blueprint_drafts (
+      draft_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, project_id TEXT, revision INTEGER NOT NULL,
+      locale TEXT NOT NULL, blueprint_json TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS adoptions (
+      preview_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, origin_project TEXT, origin_detached INTEGER NOT NULL DEFAULT 0, project_id TEXT,
+      preview_json TEXT NOT NULL, title_json TEXT NOT NULL, adoption_id TEXT UNIQUE, apply_request TEXT, selection_json TEXT,
+      undo_request TEXT, undo_operation TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS adoptions_personal_request ON adoptions (actor_id, apply_request) WHERE origin_project IS NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS adoptions_project_request ON adoptions (actor_id, origin_project, apply_request) WHERE origin_project IS NOT NULL AND origin_detached=0;
+    CREATE TABLE IF NOT EXISTS adoption_steps (
+      preview_id TEXT NOT NULL REFERENCES adoptions(preview_id) ON DELETE CASCADE,
+      part_id TEXT NOT NULL, position INTEGER NOT NULL, plan_json TEXT NOT NULL,
+      apply_json TEXT NOT NULL, undo_json TEXT, revision INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (preview_id, part_id)
+    );
+  ` + blueprintConfigJournal.schema;
+
+function forgetBlueprintsProject(db: Pick<ReturnType<typeof openHomeBlockDatabase>, "prepare">, projectId: string): void {
+  db.prepare("DELETE FROM adoptions WHERE project_id=? OR (adoption_id IS NULL AND origin_project=?)").run(projectId, projectId);
+  db.prepare("UPDATE adoptions SET origin_detached=1 WHERE origin_project=?").run(projectId);
+  db.prepare("DELETE FROM blueprint_drafts WHERE project_id=?").run(projectId);
+}
+
+export const BLUEPRINTS_BASELINE: SqliteBaseline = { version: 1, schema: BLUEPRINTS_SCHEMA };
+export const BLUEPRINTS_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "horizontal/blueprints",
+  schema: BLUEPRINTS_SCHEMA,
+  forgetProject: {
+    id: "blueprints",
+    label: null,
+    forget: forgetBlueprintsProject,
+  },
+};
 
 export interface SettingBinding {
   readonly provider_id: string;
@@ -74,11 +150,22 @@ type LibraryRow = Record<string, SQLOutputValue>;
 /** One newest-first page of a library list, continued from the rowid its cursor names; the cursor is bound to the reader and the scope. */
 function newestFirst(db: ReturnType<typeof openHomeBlockDatabase>, scope: Scope, list: "drafts" | "adoptions", cursor: string | null | undefined,
   size: number, selectWhere: string, parameters: readonly SQLInputValue[]): Page<LibraryRow> {
-  const position = pageCursor(["integer"], scope.actor_id, ["blueprints.library", list, scope.project_id]);
-  const after = position.decode(cursor)?.[0];
-  const rows = db.prepare(`${selectWhere}${after === undefined ? "" : " AND rowid < ?"} ORDER BY rowid DESC LIMIT ?`)
-    .all(...parameters, ...(after === undefined ? [] : [after]), BigInt(size) + 1n) as LibraryRow[];
-  return finishCursorPage(rows, size, last => position.encode(Number(last.rowid)));
+  return readKeysetPage<LibraryRow>(db, {
+    request: { cursor, page_size: size },
+    defaultSize: LIBRARY_PAGE_SIZE,
+    selectWhere,
+    parameters,
+    columns: [{ name: "rowid", type: "integer" }],
+    direction: "desc",
+    reader: scope.actor_id,
+    resource: ["blueprints.library", list, scope.project_id],
+  });
+}
+function draftRow(db: ReturnType<typeof openHomeBlockDatabase>, scope: Scope, draftId: string) {
+  const row = db.prepare("SELECT revision, locale, blueprint_json FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS ?")
+    .get(draftId, scope.actor_id, scope.project_id) as { revision: number; locale: string; blueprint_json: string } | undefined;
+  if (!row) throw missing();
+  return row;
 }
 
 export class AdoptionStore {
@@ -106,9 +193,7 @@ export class AdoptionStore {
       let previous: BlueprintDraftSnapshot | undefined;
       if (input.draft_id !== undefined) {
         draftId = input.draft_id;
-        const existing = db.prepare("SELECT revision, locale, blueprint_json FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS ?")
-          .get(draftId, scope.actor_id, scope.project_id) as { revision: number; locale: string; blueprint_json: string } | undefined;
-        if (!existing) throw missing();
+        const existing = draftRow(db, scope, draftId);
         // D6: local draft saves use last-write-wins (ignoring stale expected_revision) and return previous for undo.
         revision = existing.revision + 1;
         previous = {
@@ -134,9 +219,7 @@ export class AdoptionStore {
 
   draft(scope: Scope, draftId: string): BlueprintDraftResult["draft"] {
     return this.access(db => {
-      const row = db.prepare("SELECT revision, locale, blueprint_json FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS ?")
-        .get(draftId, scope.actor_id, scope.project_id) as { revision: number; locale: string; blueprint_json: string } | undefined;
-      if (!row) throw missing();
+      const row = draftRow(db, scope, draftId);
       return { source: { kind: "draft", draft_id: draftId, revision: row.revision }, locale: row.locale, blueprint: JSON.parse(row.blueprint_json) as Blueprint };
     });
   }
@@ -253,15 +336,6 @@ export class AdoptionStore {
       if (!row) throw missing();
       if (row.undo_request === request && row.undo_operation !== op) throw blueprintsErrors.step_conflict("Request ID reused for another operation", { key: "common.error.conflict" });
       db.prepare("UPDATE adoptions SET undo_operation=?, undo_request=? WHERE adoption_id=?").run(op, request, adoptionId);
-    });
-  }
-
-  clearProject(projectId: string): void {
-    if (!existsSync(homeSqlitePath(this.home, BLUEPRINTS_STORE))) return;
-    this.transaction(db => {
-      db.prepare("DELETE FROM adoptions WHERE project_id=? OR (adoption_id IS NULL AND origin_project=?)").run(projectId, projectId);
-      db.prepare("UPDATE adoptions SET origin_detached=1 WHERE origin_project=?").run(projectId);
-      db.prepare("DELETE FROM blueprint_drafts WHERE project_id=?").run(projectId);
     });
   }
 }

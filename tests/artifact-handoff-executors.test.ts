@@ -21,17 +21,17 @@ import { artifactsActions, libraryBodyUuid } from "@molis-ai/molis-work-module-a
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createLocalArtifactHttp, installHostUiText, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
 import { artifactHandoffExecutors, invalidateExecutorOffers, offerExecutors } from "../apps/local-host/dist/assistant/assistant-executor.js";
-import { consentsChanged } from "../apps/local-host/dist/consent-revision.js";
+import { consentsChanged } from "../apps/local-host/dist/entry-user-action.js";
 import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
-import { platformChanged } from "../apps/local-host/dist/platform-changes.js";
-import { pluginChanged } from "../apps/local-host/dist/plugin-manifest-changes.js";
+import { platformChanged } from "../apps/local-host/dist/platform-sync-catalog.js";
+import { pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { payloadOf } from "./fixtures/code-package.js";
 import { pageText } from "./fixtures/page-text.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { EXECUTOR_MODES, roleDefinitions, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
 
-const ARTIFACT_HANDOFF_CLIENT_SCRIPT = browserExport("shell/handoff-client", "createHandoff");
+const ARTIFACT_HANDOFF_CLIENT_SCRIPT = browserExport("shell/plugin-clients", "createHandoff");
 
 const ARTIFACT_VERSION_UUID = "95d5179e-6d8d-4906-96d9-9dc5a07788a1";
 const EXT_EXECUTOR_ID = "9b21e80b-95e0-4d34-9c44-4a31e75d6d11";

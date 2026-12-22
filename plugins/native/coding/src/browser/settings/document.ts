@@ -1,7 +1,14 @@
+/** The Coding settings frame's MCP form. */
+export const CODING_SETTINGS_STYLES = `
+  .coding-settings details { margin-block: 12px; }
+  .coding-settings summary { cursor: pointer; overflow-wrap: anywhere; }
+  .coding-settings .mw-select { max-width: 100%; }
+  .coding-settings .coding-mcp-fields:not([hidden]) { display: grid; gap: 12px; }
+`;
+
 import type { UiPageData } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, renderButton, renderSettingRow, renderSettingsOverview, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CODING_PLUGIN_ID } from "../../contract.js";
-import { CODING_SETTINGS_STYLES } from "../../settings-styles.js";
 
 type Connection = { readonly connection_id: string; readonly display_name: string; readonly mcp_endpoint?: string };
 

@@ -7,14 +7,15 @@ import { DatabaseSync } from "node:sqlite";
 import { bindActionClient, type ActionAudience, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginDatabase, type PluginModelClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { emptyFixedVersions } from "./fixtures/published-object.js";
-import { formActions, FORM_ACTION_PERMISSIONS, createFormActionHandlers, formResultsCsv, ownFormStores } from "@molis-ai/molis-work-plugin-form";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { formActions, FORM_ACTION_PERMISSIONS, createFormActionHandlers, formResultsCsv } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
-import { datasetActions, createDatasetActionHandlers, ownDatasetStores } from "@molis-ai/molis-work-plugin-dataset";
+import { datasetActions, createDatasetActionHandlers } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
-import { lingguangActions, lingguangContentActions, createLingguangActionHandlers, ownLingguangStores } from "@molis-ai/molis-work-plugin-lingguang";
+import { lingguangActions, lingguangContentActions, createLingguangActionHandlers } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 import { pagesActions, pagesContentActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
-import { pptActions, PPT_ACTION_PERMISSIONS, pptManifest, PPT_PLUGIN_ID, createPptActionHandlers, createPptPlugin, ownPptStores } from "@molis-ai/molis-work-plugin-ppt";
+import { pptActions, PPT_ACTION_PERMISSIONS, pptManifest, PPT_PLUGIN_ID, createPptActionHandlers, createPptPlugin } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore } from "./fixtures/plugin-home-stores.js";
 import { createWorkflowContentPorts } from "@molis-ai/molis-work-plugin-workflows";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
@@ -115,20 +116,20 @@ test("AI actions of Form, Dataset, PPT and 灵光 recheck the grant right before
   const spark = sparks.create({ title: "S", body: "b" }), conversation = sparks.openConversation([spark.id]).conversation;
   const cases: Array<{ name: string; run: (state: ReturnType<typeof newState>) => Promise<unknown>; unchanged: () => unknown }> = [
     { name: "form.questions.draft", unchanged: () => forms.get(form.id).questions.length,
-      run: async state => handle(createFormActionHandlers({ ...ownFormStores(run => run(forms)), modelAvailability: () => ({ available: true }),
+      run: async state => handle(createFormActionHandlers({ ...ownPartitionStores(run => run(forms)), modelAvailability: () => ({ available: true }),
         complete: async (prompt, options) => {
           const value = { status: "done", questions: [{ title: "题目？", type: "text" }] };
           return { text: await hostModel(state, JSON.stringify(value))(prompt, options), value };
         } }), formActions.draft.capability_id)
         .handle(revocable(state), { id: form.id, prompt: "加一题" }) },
     { name: "dataset.columns.ai", unchanged: () => datasets.get(dataset.id).columns.length,
-      run: async state => handle(createDatasetActionHandlers({ ...ownDatasetStores(run => run(datasets)), modelAvailability: () => ({ available: true }), complete: async (prompt, request) => ({ text: await hostModel(state, JSON.stringify({ name: "列" }))(prompt, request), value: { name: "列" } }) }), datasetActions.generateAi.capability_id)
+      run: async state => handle(createDatasetActionHandlers({ ...ownPartitionStores(run => run(datasets)), modelAvailability: () => ({ available: true }), complete: async (prompt, request) => ({ text: await hostModel(state, JSON.stringify({ name: "列" }))(prompt, request), value: { name: "列" } }) }), datasetActions.generateAi.capability_id)
         .handle(revocable(state), { id: dataset.id, prompt: "加一列" }) },
     { name: "ppt.outline_ai", unchanged: () => decks.get(deck.id).version,
-      run: async state => handle(createPptActionHandlers({ ...ownPptStores(run => run(decks)), modelAvailability: () => ({ available: true }), complete: completeOutline(state) }), pptActions.outlineAi.capability_id)
+      run: async state => handle(createPptActionHandlers({ ...ownPartitionStores(run => run(decks)), modelAvailability: () => ({ available: true }), complete: completeOutline(state) }), pptActions.outlineAi.capability_id)
         .handle(revocable(state), { id: deck.id, text: "整理" }) },
     { name: "lingguang.conversation.message", unchanged: () => sparks.conversation(conversation.id).messages.length,
-      run: async state => handle(createLingguangActionHandlers({ ...ownLingguangStores(run => run(sparks)), modelAvailability: () => ({ available: true }),
+      run: async state => handle(createLingguangActionHandlers({ ...ownPartitionStores(run => run(sparks)), modelAvailability: () => ({ available: true }),
         completeText: async (prompt, options) => ({ text: await hostModel(state, "回复")(prompt, options), validateResult: () => {} }) }), lingguangActions.message.capability_id)
         .handle(revocable(state, "mcp"), { id: conversation.id, body: "hi" }) },
   ];
@@ -233,7 +234,7 @@ test("B2 PP1: a deck of 40 pages still takes an outline, typed or from the model
   const state = { revoked: false, dispatched: 0, sawBeforeDispatch: [] as unknown[] };
   const store = openPptStore(f.home, f.ref.project_id);
   t.after(() => store.close());
-  const handlers = createPptActionHandlers({ ...ownPptStores(run => run(store)), modelAvailability: () => ({ available: true }), complete: completeOutline(state) });
+  const handlers = createPptActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }), complete: completeOutline(state) });
   const caller = { ...f.caller, beforeEffect: async () => {} } as ActionExecutionContext;
   const typed = await f.bound.invoke(pptActions.outline, { id: full.id, text: "## A\n- 1\n## B\n- 2" });
   assert.equal(typed.slide_count, 2);

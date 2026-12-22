@@ -1,7 +1,7 @@
 import http from "node:http";
 import { trackHostListener } from "@molis-ai/molis-work-host-base";
 import type { SpaceWebSurface } from "./space-web-server.js";
-import type { WebServerOptions } from "./web-types.js";
+import type { WebServerOptions } from "./web-routing.js";
 
 type SingleHomeWebServer = http.Server & Omit<SpaceWebSurface, "handleRequest" | "handleUpgrade" | "close">;
 

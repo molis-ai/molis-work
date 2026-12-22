@@ -1,17 +1,10 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { showAdmissionError } from "./admit.js";
-import { renderBar } from "./bar.js";
+import { joinClips, saveSettings, showActionComposer, showAdmissionError } from "./admit.js";
 import { fillConfirm } from "./confirm.js";
-import { closest } from "./dom.js";
-import { showActionComposer, saveSettings } from "./composer.js";
-import { flushEdit, stopEdit } from "./edit.js";
-import { joinClips } from "./clips.js";
-import { chosenOption, hiddenActions, items, recipeForAct, shortcutFor } from "./model.js";
-import { expandShelfStage, paintPreview, syncShelfStage } from "./preview.js";
-import { paintLists } from "./rows.js";
-import { post } from "./request.js";
-import { applySnapshot } from "./snapshot.js";
-import type { ShelfPage, SnapshotAnswer } from "./types.js";
+import { closest, post } from "./dom.js";
+import { chosenOption, hiddenActions, items, recipeForAct, renderBar, shortcutFor, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { expandShelfStage, flushEdit, paintPreview, stopEdit, syncShelfStage } from "./preview.js";
+import { applySnapshot, paintLists } from "./rows.js";
 
 type Handler = (page: ShelfPage, event: Event) => boolean | Promise<boolean>;
 

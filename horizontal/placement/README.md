@@ -14,14 +14,12 @@ The public entry is [src/index.ts](src/index.ts). Production calls use the packa
 
 | File | Purpose |
 | --- | --- |
-| [src/index.ts](src/index.ts) | `PlacementService` keeps descriptions, links, move recovery and the location index; functions in the same file handle Goal queries, copy / convert and location display, and an operation stays bound to the reads and commits of the original instance |
+| [src/index.ts](src/index.ts) | `PlacementService`, carry/move settlement (`CarrySettling`, `CARRY_RETRY_MS`), and `placementRelationsFor` |
+| [src/operations.ts](src/operations.ts) | `PlacementScope` / `PlacementPorts`, `readPlacementIn`, attachment relations, `describePlacement`, `copyPlacement`, `convertPlacement`, `discoverConvertTargets`, `listConvertTargets`, `prepareCarriedKeptVersions`, `carryObjectKeptVersions`, and location display helpers |
+| [src/publishing.ts](src/publishing.ts) | `PublishingService` (batch 111) and the four publishing tables (`PUBLISHING_SCHEMA_SQL`, `publishingTargets`, `publishingReferences`, `publishingRows`, `publishedVersionUuids`) |
+| [src/project-copy.ts](src/project-copy.ts) | `projectCopyIdentities`, `createProjectCopyJournal`, `previewProjectCopy`, and `executeProjectCopy` |
 
-| [src/publishing.ts](src/publishing.ts) | `PublishingService` (batch 111): publishes a version from the personal space to a project, publishes a new version, swaps versions, opens read-only, saves a copy, withdraws, and resumes after an exit midway or after another device has recorded it |
-| [src/publishing-store.ts](src/publishing-store.ts) | The four tables of publishing: the personal space records "who it was sent to", and the project records "the reference and the optional versions"; sync between the person's own devices is wired by the Host (`apps/local-host/src/publishing-replica.ts`) |
-| [src/project-copy-preview.ts](src/project-copy-preview.ts) | `previewProjectCopy`: reads the selected project and its explicit dependencies from the public owner ports, and gives a body-free preview and a confirmation fingerprint |
-| [src/project-copy-identity.ts](src/project-copy-identity.ts) | `projectCopyIdentities`: determines the independent new project and object identities from the durable operation identity |
-
-The contracts are in `@molis-ai/molis-work-contracts/services/placement` (system actions) and `@molis-ai/molis-work-contracts/platform/actions` (the placement protocol that plugins implement: it discovers move and copy actions by input type; the type ids are `molis.placement.move.input.v1`, `molis.placement.move.output.v1`, `molis.placement.copy.input.v1` and `molis.placement.copy.output.v1`, and the constants are at `packages/contracts/src/platform/placement.ts:11-14`). The Host wiring is in [apps/local-host/src/placement-actions.ts](../../apps/local-host/src/placement-actions.ts). Plugins declare placement actions by `input_type`; there is no action named `molis.placement.move/copy.v1`, and the action names look like `pages.placement.move` and `pages.placement.copy` (see the action declarations in each plugin's Manifest).
+The contracts are in `@molis-ai/molis-work-contracts/services/placement` (system actions) and `@molis-ai/molis-work-contracts/platform/actions` (the placement protocol that plugins implement: it discovers move and copy actions by input type; the type ids are `molis.placement.move.input.v1`, `molis.placement.move.output.v1`, `molis.placement.copy.input.v1` and `molis.placement.copy.output.v1`, and the constants are in `packages/contracts/src/platform/placement-review-types.ts`). The Host wiring is in [apps/local-host/src/placement-actions.ts](../../apps/local-host/src/placement-actions.ts). Plugins declare placement actions by `input_type`; there is no action named `molis.placement.move/copy.v1`, and the action names look like `pages.placement.move` and `pages.placement.copy` (see the action declarations in each plugin's Manifest).
 
 ## Wiring and boundaries
 

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { mock } from "node:test";
 
-import { bindStandaloneReviewActions, MolisWorkLocalHost, molisWorkHostProjectReference, reviewOnly, runV1Cli } from "@molis-ai/molis-work-app-local-host";
+import { bindStandaloneReviewActions, dispatchCliProjectCommand, MolisWorkLocalHost, molisWorkHostProjectReference, reviewOnly, runV1Cli } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -16,7 +16,6 @@ import { managementCaller, managementGoals } from "./goal-management-caller.js";
 import { prepareGoalReview } from "./fixtures/project-review-entry.js";
 import { createStandaloneProject } from "./fixtures/standalone-project.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
-import { dispatchCliProjectCommand } from "@molis-ai/molis-work-app-cli";
 
 // N-12 / W3-07: the CLI is a management entry. A `molis-work v1` command calls one platform action as the person on this machine
 // (origin management); it does not go through a typed Host capability that calls the action a second time. Its Goals commands were

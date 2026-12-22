@@ -4,13 +4,302 @@ import { textArgs, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { ActionError, objectLink, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
-import type { OnboardingDocumentsInput, OnboardingDraftBatch, OnboardingTakeResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
+import { EXTERNAL_SESSION_LIST_MAX, sessionsActions, sessionsErrors, type ExternalSessionHistoryAuthorizeInput } from "@molis-ai/molis-work-contracts/services/sessions";
+import { ONBOARDING_DRAFT_PART_CHARS, type OnboardingDocumentsInput, type OnboardingDraftBatch, type OnboardingTakeResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
-import { withContextJourneys, type ContextJourney } from "./context-onboarding-store.js";
-import { readStagedText, stagedFilePath } from "./context-onboarding-staging.js";
+import {
+  contextFailure, contextOnboardingErrors, diskFull, hasStagedText, partTitle, readStagedText, stageContextText, stageContextUpload, stagedFilePath, stagedFileSize, textParts, timedCall, withContextJourneys,
+  type ContextJourney, type ContextReference, type ContextSource, type ImportFile,
+} from "./context-onboarding-store.js";
+import { prepareContextDocument } from "./context-onboarding-documents.js";
+import { readContextSource, readOnboardingSessions, sessionReadRefusal } from "./context-onboarding-sources.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
+import type { ContextOnboardingPorts } from "./context-onboarding-service.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import type { OnboardingMaterialKind, OnboardingTaker } from "./onboarding-takers.js";
+import type { OnboardingMaterialKind, OnboardingTaker } from "./onboarding.js";
+
+export type SessionReadGuard = { revision: string; check: () => Promise<void> };
+
+function sessionClient(home: string, journey: ContextJourney, ports: Pick<ContextOnboardingPorts, "sessions">, signal: AbortSignal) {
+  if (!ports.sessions) throw new ActionError("actions.service_unavailable", "External session reader unavailable", { text_key: "workbench.context-onboarding.error.session-access" });
+  return ports.sessions(home, journey.project_id, signal);
+}
+
+/** Each authorization covers one page of keys. Bind the grant, scope and filing decisions from before the first read through adoption. */
+async function authorizeSessions(client: BoundActionClient, keys: string[], current: () => void,
+  { scope, expected, selected }: { scope?: string; expected?: string; selected?: ExternalSessionHistoryAuthorizeInput["expected"] } = {}): Promise<SessionReadGuard> {
+  const changed = () => sessionsErrors.scope_changed("External session read scope changed", { key: "workbench.sessions.organize-changed" });
+  const authorize = async () => {
+    const revisions: string[] = [];
+    for (let start = 0; start < keys.length; start += EXTERNAL_SESSION_LIST_MAX) {
+      current();
+      const end = start + EXTERNAL_SESSION_LIST_MAX;
+      const result = await client.invoke(sessionsActions.historyAuthorize, { session_keys: keys.slice(start, end),
+        ...(selected && { expected: { ...selected, attribution_revisions: selected.attribution_revisions.slice(start, end) } }) });
+      current();
+      scope ??= result.scope_revision;
+      if (result.scope_revision !== scope) throw changed();
+      revisions.push(result.revision);
+    }
+    return JSON.stringify([scope, ...revisions]);
+  };
+  const revision = await authorize();
+  if (expected !== undefined && revision !== expected) throw changed();
+  return { revision, check: async () => { if (await authorize() !== revision) throw changed(); } };
+}
+
+/** Bind the version shown in the picker before accepting the selection. No session history is read at this step. */
+export async function bindSessionSelection(home: string, journey: ContextJourney, ports: Pick<ContextOnboardingPorts, "sessions">,
+  selected: NonNullable<ExternalSessionHistoryAuthorizeInput["expected"]>, signal: AbortSignal, current: () => void): Promise<string> {
+  const client = await sessionClient(home, journey, ports, signal);
+  return (await authorizeSessions(client, journey.session_keys!, current, { selected })).revision;
+}
+
+/** Reopen the original permit with a fresh project AI client. A new grant never makes an old review current. */
+export async function verifySessionReview(home: string, journey: ContextJourney, ports: Pick<ContextOnboardingPorts, "sessions">,
+  signal: AbortSignal = new AbortController().signal, assertCurrent?: () => void): Promise<SessionReadGuard> {
+  if (!journey.session_keys?.length || !journey.session_revision) throw sessionsErrors.scope_changed("No authorized review", { key: "workbench.sessions.organize-changed" });
+  return authorizeSessions(await sessionClient(home, journey, ports, signal), journey.session_keys, () => {
+    signal.throwIfAborted();
+    assertCurrent?.();
+  }, { expected: journey.session_revision });
+}
+
+async function finalizeSessionGuard(
+  journey: ContextJourney,
+  sessionSource: ContextSource | undefined,
+  selectionGuard: SessionReadGuard | undefined,
+  clientForRead: () => Promise<BoundActionClient>,
+  readScope: string | undefined,
+  signal: AbortSignal,
+  assertCurrent: () => void,
+  beforePublish: () => void,
+): Promise<SessionReadGuard | undefined> {
+  if (selectionGuard && sessionSource && journey.session_keys) {
+    if (sessionSource.held_secrets?.length) sessionSource.failure = { code: "onboarding.context.invalid", text_key: "workbench.sessions.organize-secret" };
+    sessionSource.failure ??= sessionSource.issues?.[0]?.failure;
+    if (sessionSource.references?.length !== journey.session_keys.length || sessionSource.references.some((ref, i) => !ref.session_positions || ref.session_key !== journey.session_keys![i])) {
+      sessionSource.failure ??= { code: "actions.source_unavailable", text_key: "workbench.sessions.organize-partial" };
+    }
+    if (sessionSource.failure) {
+      sessionSource.sessions_interrupted = true;
+      return undefined;
+    }
+    return selectionGuard;
+  }
+  if (!sessionSource?.references?.length || sessionSource.sessions_interrupted || (readScope && sessionSource.failure)) return undefined;
+  try {
+    const client = await clientForRead();
+    const keys = [...new Set(sessionSource.references.map(ref => {
+      if (!ref.session_key) throw sessionsErrors.scope_changed("Missing session origin for material", { key: "common.error.forbidden" });
+      return ref.session_key;
+    }))];
+    const guard = await authorizeSessions(client, keys, beforePublish, { scope: readScope });
+    sessionSource.failure = undefined;
+    return guard;
+  } catch (error) {
+    signal.throwIfAborted();
+    assertCurrent();
+    sessionSource.failure = sessionReadRefusal(error) ?? contextFailure(error);
+    return undefined;
+  }
+}
+
+/** Stage permitted originals for the person and give the organizer a fence for any sessions it will actually use. */
+export async function readContextMaterials(home: string, journey: ContextJourney, sessionSource: ContextSource | undefined, signal: AbortSignal,
+  ports: Pick<ContextOnboardingPorts, "sessions" | "readSource">, save: () => void, assertCurrent: () => void): Promise<SessionReadGuard | undefined> {
+  let boundSessions: Promise<BoundActionClient> | undefined;
+  const clientForRead = () => boundSessions ??= sessionClient(home, journey, ports, signal);
+  let readScope: string | undefined;
+  const beforePublish = () => { signal.throwIfAborted(); assertCurrent(); };
+  let selectionGuard: SessionReadGuard | undefined;
+  if (journey.session_keys) {
+    if (!journey.session_revision) throw sessionsErrors.scope_changed("Session selection was not authorized", { key: "workbench.sessions.organize-changed" });
+    selectionGuard = await authorizeSessions(await clientForRead(), journey.session_keys, beforePublish, { expected: journey.session_revision });
+  }
+  const readSessionsSource = async () => {
+    const client = await clientForRead();
+    if (!selectionGuard) readScope = (await client.invoke(sessionsActions.historyAuthorize, { session_keys: [] })).scope_revision;
+    const read = await readOnboardingSessions(client, signal, async bytes => (await stageContextUpload(home, journey.id, bytes, beforePublish)).sha256,
+      journey.session_keys && selectionGuard ? { keys: journey.session_keys, project_id: journey.project_id, beforeNextPage: selectionGuard.check,
+        stagePositions: positions => stageContextText(home, journey.id, JSON.stringify(positions), beforePublish) } : undefined);
+    if ("refused" in read) throw new ActionError(read.refused.code, "Session read refused", read.refused);
+    return read;
+  };
+  // Bytes, not files, say how far reading has come (2026-10-22): one large file can be most of the wait. Staged files are counted
+  // from the disk before reading starts, what the Host reads itself (mail, pasted text) as it is read; every pass counts again,
+  // so a restart never counts a file twice.
+  const stagedSize = (file: ImportFile) => file.staged ? stagedFileSize(home, journey.id, file.staged) : Promise.resolve(0);
+  const bytes = journey.reading_bytes = { done: 0, total: 0 };
+  for (const source of journey.sources.filter(s => s.selected)) {
+    if (source.references) { const read = source.references.reduce((sum, ref) => sum + ref.original.size_bytes, 0); bytes.done += read; bytes.total += read; }
+    else for (const file of source.files ?? []) bytes.total += await stagedSize(file);
+  }
+  save();
+  // Reading is a queue: one file at a time, each saved as it is read, so a restart resumes after the last one (no limits, 2026-10-22).
+  for (const source of journey.sources.filter(s => s.selected)) {
+    signal.throwIfAborted();
+    if (source.references && !source.sessions_interrupted) continue;
+    // A new project has no sessions filed to it and no permit yet: the person chose them for the step after the project is made.
+    if (source.kind === "sessions" && !journey.existing) continue;
+    source.failure = undefined; save();
+    try {
+      const sessions = source === sessionSource ? await readSessionsSource() : null;
+      source.failure = sessions?.notice;
+      const titles: Record<string, string> = sessions?.titles ?? {};
+      const input = sessions ?? await (ports.readSource ?? readContextSource)(home, source, signal);
+      const current = "current" in input ? input.current : undefined;
+      signal.throwIfAborted();
+      current?.();
+      // Session order can change between runs, even with the same count. Resume those by key and staged digest below.
+      const reusedByPath = new Map((source.reused_references ?? []).map(r => [r.path, r]));
+      if (sessions) {
+        for (const ref of source.references ?? []) reusedByPath.set(ref.path, ref);
+        for (const ref of source.reading?.references ?? []) reusedByPath.set(ref.path, ref);
+      }
+      // Only a frozen upload has stable ordering and identities. Live readers may return
+      // a different set of messages or files with exactly the same count on retry.
+      const reading = !sessions && source.files?.length && source.reading?.total === input.files.length
+        ? source.reading
+        : { done: 0, total: input.files.length, references: [], issues: [], held_secrets: [] };
+      const counted = Boolean(source.files?.length);
+      const sizeOf = async (file: ImportFile) => { if (counted) return stagedSize(file); const size = file.bytes?.length ?? await stagedSize(file); bytes.total += size; return size; };
+      for (const file of input.files.slice(0, reading.done)) bytes.done += await sizeOf(file);
+      current?.();
+      source.reading = reading; save();
+      // The checkpoint is written every 100 files or every second, whichever comes first: the row holds every reference so far, so a
+      // write per file would cost the square of the file count. A restart reads those few files again, which staging makes cheap.
+      let saved = Date.now();
+      for (const file of input.files.slice(reading.done)) {
+        signal.throwIfAborted();
+        const prevRef = !file.bytes && !file.failure && !file.reason ? reusedByPath.get(file.path) : undefined;
+        const canReuse = prevRef
+          && (!file.staged || prevRef.original.sha256 === file.staged)
+          && await hasStagedText(home, journey.id, prevRef.text);
+        if (canReuse && prevRef) {
+          if (file.session_positions) prevRef.session_positions = file.session_positions;
+          reading.references.push(prevRef);
+        } else {
+          current?.();
+          const read = await prepareContextDocument(home, journey.id, source.kind, file, signal, journey.secret_decisions, beforePublish);
+          if ("reference" in read) {
+            if (sessions) read.reference.title = titles[file.path] ?? read.reference.title;
+            if (file.session_positions) read.reference.session_positions = file.session_positions;
+            reading.references.push(read.reference);
+          } else if ("secret_hold" in read) (reading.held_secrets ??= []).push(read.secret_hold);
+          else if ("issue" in read) reading.issues.push(read.issue);
+        }
+        bytes.done += await sizeOf(file); current?.(); reading.done++;
+        if (reading.done % 100 === 0 || Date.now() - saved >= 1000) { save(); saved = Date.now(); }
+      }
+      current?.();
+      source.sessions_interrupted = sessions?.notice ? true : undefined;
+      source.references = source.sessions_interrupted && !reading.references.length ? undefined : reading.references;
+      source.issues = reading.issues;
+      source.skipped = reading.issues.length;
+      source.held_secrets = reading.held_secrets?.length ? reading.held_secrets : undefined;
+      source.reused_references = undefined;
+      source.reading = undefined;
+      source.files = undefined;
+      source.text = undefined;
+    } catch (error) {
+      if (signal.aborted) throw error;
+      assertCurrent();
+      // The disk is full: the whole round stops at this file, and 继续整理 goes on from it.
+      if (diskFull(error)) throw contextOnboardingErrors.disk_full("Disk full while staging materials", { key: "workbench.context-onboarding.error.disk-full" });
+      if (source.kind === "mail") source.reading = undefined;
+      source.failure = sessionReadRefusal(error, !!journey.session_keys) ?? contextFailure(error);
+    }
+    save();
+  }
+  bytes.done = bytes.total;
+  return finalizeSessionGuard(journey, sessionSource, selectionGuard, clientForRead, readScope, signal, assertCurrent, beforePublish);
+}
+
+/**
+ * Every material for the drafts taker, which takes 50 materials a call and reads ONBOARDING_DRAFT_PART_CHARS characters of each:
+ * long ones in parts of that size, so all of the text is read, 50 a batch.
+ */
+async function* draftBatches(home: string, id: string, references: ContextReference[]): AsyncGenerator<{ title: string; text: string }[]> {
+  const batchSize = 50;
+  let batch: { title: string; text: string }[] = [];
+  for (const ref of references) {
+    const parts = textParts(await readStagedText(home, id, ref.text), ONBOARDING_DRAFT_PART_CHARS, "characters");
+    for (const [index, text] of parts.entries()) {
+      if (!text.trim()) continue;
+      batch.push({ title: partTitle(ref.title, index + 1, parts.length, 200), text });
+      if (batch.length === batchSize) { yield batch; batch = []; }
+    }
+  }
+  if (batch.length) yield batch;
+}
+
+/**
+ * Drafts from every material, beside the overview (user 2026-10-22: no 50-material cap), by the `drafts` taker: one call per batch,
+ * each kept as it lands (the platform-shaped batch, as the page shows it), so a retry goes on after the last one; the batches' drafts are
+ * one list to confirm. A failure never stops the overview; with no plugin that drafts, the round goes on without drafts.
+ */
+export async function draftFromMaterials(
+  home: string,
+  journey: ContextJourney,
+  references: ContextReference[],
+  signal: AbortSignal,
+  ports: Pick<ContextOnboardingPorts, "withCatalog" | "take">,
+  chosen: OnboardingTaker<"drafts"> | undefined,
+  save: () => unknown,
+  staleEpoch: symbol,
+  sessionGuard?: SessionReadGuard,
+): Promise<void> {
+  if (!ports.take) return;
+  // Batches belong to the materials they came from; after the person chose again, the drafts start over.
+  const bKey = createHash("sha256").update(JSON.stringify(references.map(r => [r.source_id, r.version]))).digest("hex").slice(0, 16);
+  // Drafts are made by a taker the drafting partition has (batch 108): the platform adds no plugin there on its own (V6), so a personal
+  // space without Todo drafts nothing.
+  const present = chosen && await ports.withCatalog({ homeDirectory: home }, catalog => catalog.listProjectPlugins(draftPartition(journey)).some(id => id === chosen.plugin_id));
+  const taker = present ? chosen : undefined;
+  if (journey.drafts?.key === bKey && journey.drafts.status === "ready" && journey.drafts.plugin_id === (taker?.plugin_id ?? null)) return;
+  let total = 0;
+  for await (const _ of draftBatches(home, journey.id, references)) total++;
+  const same = journey.drafts?.key === bKey && journey.drafts.plugin_id === taker?.plugin_id;
+  if (!taker) { journey.drafts = { plugin_id: null, surface: null, status: "none", key: bKey, batches: [], total, error: null, timing: { ms: 0, calls: 0 } }; save(); return; }
+  const drafts: NonNullable<ContextJourney["drafts"]> = journey.drafts = { plugin_id: taker.plugin_id, surface: taker.surface, status: "pending", key: bKey,
+    batches: same ? journey.drafts!.batches : [], total, error: null, timing: same ? journey.drafts!.timing : { ms: 0, calls: 0 } }; save();
+  try {
+    const completed = drafts.batches.length;
+    if (total > completed) {
+      let index = 0;
+      for await (const materials of draftBatches(home, journey.id, references)) {
+        signal.throwIfAborted();
+        if (++index <= completed) continue;
+        // Caller cancellation ends drafting; no arbitrary wall-clock cap kills a healthy batch (Decision 70, D-30).
+        const client = await ports.take(home, draftPartition(journey), taker.take, signal);
+        // The journey id and the batch number make a retried pass return the same drafts instead of drafting twice.
+        const { batch } = await timedCall(drafts.timing, () => client.invoke(
+          taker.take,
+          { origin: "onboarding",
+            title: total > 1 ? uiText.text("workbench.context-onboarding-service.todos-found-while-getting-started-batch-k-n", { k: index, n: total }) : uiText.text("workbench.context-onboarding-service.todos-found-while-getting-started"),
+            request_id: `onboarding:${journey.id}:${bKey}:${index}`, materials },
+          sessionGuard ? { beforeEffect: sessionGuard.check } : undefined,
+        ));
+        await sessionGuard?.check();
+        const live = existingPartitionPluginHost(home)?.platform(taker.plugin_id, draftPartition(journey))?.installRecords.list()
+          .find(item => item.plugin_id === taker.plugin_id && item.state !== "uninstalled");
+        if (live) {
+          drafts.install_id = live.install_id;
+          drafts.installation_generation = live.installation_generation;
+          drafts.manifest_digest = live.manifest_digest;
+        }
+        drafts.batches.push({ batch_id: batch.batch_id, snapshot: batch }); save();
+      }
+    }
+    drafts.status = "ready";
+  } catch (error) {
+    if (error === staleEpoch || signal.aborted) return;
+    drafts.status = "failed"; drafts.failure = contextFailure(error);
+  }
+  save();
+}
 
 /**
  * The materials and the summary, kept by the `documents` taker (contract-design §2.5): one call per material and one for the summary, each
@@ -127,7 +416,6 @@ export interface OnboardingHandoffPorts {
   /** The person's `placement.move` of one object to another partition: the platform carries it through its owner's own actions. */
   move?: (home: string, object: PlacedObject, to: string) => Promise<void>;
 }
-
 
 /**
  * Where a round's drafts are made (batch 108): an existing project's own partition, or for a new project, which does not exist yet, the

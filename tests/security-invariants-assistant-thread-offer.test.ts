@@ -14,7 +14,7 @@ import { assistantThreadActions } from "@molis-ai/molis-work-app-local-host";
 import { pageTextScript } from "./fixtures/page-text.js";
 
 const PAGES = builtinPluginUuid("pages");
-const PRESENTATION = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/presentation.ts", import.meta.url))],
+const PRESENTATION = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/messaging.ts", import.meta.url))],
   bundle: true, write: false, format: "iife", globalName: "Presentation", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
 const COMMENTS = buildSync({ entryPoints: [fileURLToPath(new URL("../plugins/native/pages/src/comment-side-client.ts", import.meta.url))],
   bundle: true, write: false, format: "iife", globalName: "Comments", platform: "browser", target: "es2022" }).outputFiles[0]!.text;

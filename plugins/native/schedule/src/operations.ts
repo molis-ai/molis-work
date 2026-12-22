@@ -1,18 +1,25 @@
-import type { CancelOperationInput, ScheduledOperationInput } from "./action-schema.js";
+import type { CancelOperationInput, RecoverScheduledOperationInput, ScheduledOperationInput } from "./action-schema.js";
+import { SCHEDULE_OPERATION_WAKEUP } from "./action-schema.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { randomUUID } from "node:crypto";
 import { type ScheduleJobRecord, type ScheduleRegisterInput, type ScheduleWakeupControl, type ScheduleWakeupInput, type ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { ScheduleTaskDatabase } from "./tasks.js";
-import { missingTimeZone, isScheduleJobNotFound, scheduleErrors } from "./error.js";
-import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
+import {
+  cancelJobIgnoringMissing,
+  DAY_MS,
+  parseDueAt,
+  SCHEDULE_PLUGIN_ID,
+  SCHEDULED_OPERATION_NOTES,
+  scheduleErrors,
+  truncateUnits,
+  type ScheduledOperationNote,
+  type ScheduledOperationNoteCode,
+} from "./shared.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ScheduledOperationNote } from "./operation-notes.js";
-export { SCHEDULED_OPERATION_NOTES, type ScheduledOperationNote, type ScheduledOperationNoteCode } from "./operation-notes.js";
+export { SCHEDULE_OPERATION_WAKEUP, SCHEDULED_OPERATION_NOTES, type ScheduledOperationNote, type ScheduledOperationNoteCode };
 
-export const SCHEDULE_OPERATION_WAKEUP = "schedule.operation.wakeup";
 export const OPERATIONS_PER_INSTALLATION = 20;
-const DAY = 86_400_000;
 export interface ScheduledOperationIdentity { projectId: string; pluginId: string; installationId: string }
 export interface ScheduledOperationInstallation {
   installationId: string; title: string;
@@ -78,25 +85,24 @@ export function prepareScheduledOperation(db: ScheduleTaskDatabase, input: Sched
 }
 
 function removeScheduledOperation(db: ScheduleTaskDatabase, schedule: ScheduledOperationScheduler, run: ScheduledOperation): void {
-    try { schedule.cancel(run.jobId, run.jobOwner); }
-    catch (error) { if (!isScheduleJobNotFound(error)) throw error; }
-    db.prepare("DELETE FROM schedule_operation_occurrences WHERE operation_id = ?").run(run.id);
-    db.prepare("DELETE FROM schedule_operations WHERE id = ?").run(run.id);
+  cancelJobIgnoringMissing(schedule, run.jobId, run.jobOwner);
+  db.prepare("DELETE FROM schedule_operation_occurrences WHERE operation_id = ?").run(run.id);
+  db.prepare("DELETE FROM schedule_operations WHERE id = ?").run(run.id);
 }
 
-export function cancelInstallationOperations(db: ScheduleTaskDatabase, schedule: ScheduledOperationScheduler, pluginId: string, installationId: string): number {
+function cancelMatchingOperations(db: ScheduleTaskDatabase, schedule: ScheduledOperationScheduler, match: (run: ScheduledOperation) => boolean): number {
   return db.transaction(() => {
-    const runs = listScheduledOperations(db).filter(run => run.pluginId === pluginId && run.installationId === installationId);
-    runs.forEach(run => removeScheduledOperation(db, schedule, run)); return runs.length;
+    const runs = listScheduledOperations(db).filter(match);
+    runs.forEach(run => removeScheduledOperation(db, schedule, run));
+    return runs.length;
   }).immediate();
 }
 
-export function cancelPluginOperations(db: ScheduleTaskDatabase, schedule: ScheduledOperationScheduler, pluginId: string): number {
-  return db.transaction(() => {
-    const runs = listScheduledOperations(db).filter(run => run.pluginId === pluginId);
-    runs.forEach(run => removeScheduledOperation(db, schedule, run)); return runs.length;
-  }).immediate();
-}
+export const cancelInstallationOperations = (db: ScheduleTaskDatabase, schedule: ScheduledOperationScheduler, pluginId: string, installationId: string): number =>
+  cancelMatchingOperations(db, schedule, run => run.pluginId === pluginId && run.installationId === installationId);
+
+export const cancelPluginOperations = (db: ScheduleTaskDatabase, schedule: ScheduledOperationScheduler, pluginId: string): number =>
+  cancelMatchingOperations(db, schedule, run => run.pluginId === pluginId);
 
 /** Creation/cancellation belongs to Schedule; only installation metadata comes from the Host. */
 export function createScheduledOperations(options: {
@@ -113,19 +119,17 @@ export function createScheduledOperations(options: {
   };
   return {
     add(identity: ScheduledOperationIdentity, input: ScheduledOperationInput): { scheduleId: string } {
-      const now = options.now?.() ?? Date.now(), at = Date.parse(input.at), repeat = input.repeat ?? "none";
-      if (!Number.isFinite(at) || !/(?:Z|[+-]\d{2}:?\d{2})$/.test(input.at.trim())) throw missingTimeZone("job_invalid");
-      if (at < now - 60_000) throw scheduleErrors.job_invalid("Scheduled operation is past due", { key: "schedule.error.reschedule-past" });
-      if (at > now + 366 * DAY) throw scheduleErrors.job_invalid("Scheduled operation is more than a year away", { key: "schedule.error.reschedule-far" });
+      const now = options.now?.() ?? Date.now(), repeat = input.repeat ?? "none";
+      const due = parseDueAt(input.at, now, "job_invalid", "Scheduled operation").toISOString();
       return db.transaction(() => {
         const current = describe(identity), operation = current.operations.find(item => item.id === input.operation);
         if (!operation) throw scheduleErrors.job_invalid("Plugin does not provide the requested operation", { key: "schedule.error.operation-not-own", args: { operation: input.operation } });
         const count = listScheduledOperations(db).filter(run => run.pluginId === identity.pluginId && run.state !== "completed").length;
         if (count >= OPERATIONS_PER_INSTALLATION) throw scheduleErrors.job_invalid("Plugin reached its scheduled operation limit", { key: "schedule.error.operation-too-many" });
-        const id = randomUUID(), title = operation.description || operation.id, due = new Date(at).toISOString();
+        const id = randomUUID(), title = operation.description || operation.id;
         const job = schedule.register({ plugin_id: SCHEDULE_PLUGIN_ID, capability_id: SCHEDULE_OPERATION_WAKEUP, object_ref: projectId + "|" + id,
           title: current.title + uiText.text("common.punctuation.label-separator") + title, due_at: due,
-          recurrence: repeat === "none" ? { kind: "once" } : { kind: "interval", interval_ms: repeat === "daily" ? DAY : 7 * DAY } });
+          recurrence: repeat === "none" ? { kind: "once" } : { kind: "interval", interval_ms: repeat === "daily" ? DAY_MS : 7 * DAY_MS } });
         saveScheduledOperation(db, { id, projectId, pluginId: identity.pluginId, installationId: identity.installationId,
           pluginTitle: current.title, operationId: operation.id, operationTitle: title, input: input.input === undefined ? {} : input.input, inbox: input.inbox === true,
           link: options.link(identity.pluginId), jobId: job.job_id, jobOwner: job.plugin_id, repeat, at: due, state: "enabled", detail: null });
@@ -256,12 +260,70 @@ function operationResultText(value: unknown): string {
  * one becomes empty (delivered as 「操作已结束」), and a longer one is cut at a whole character and ends with 「…」.
  */
 function notificationBody(text: string): string {
-  if (!text.trim()) return "";
-  if (text.length <= 100_000) return text;
-  let cut = "";
-  for (const character of text) {
-    if (cut.length + character.length > 99_999) break;
-    cut += character;
-  }
-  return cut + "…";
+  return text.trim() ? truncateUnits(text, 100_000) : "";
 }
+
+export interface OperationRecoveryInstallation extends ScheduledOperationInstallation { publisher: string }
+export interface ScheduledOperationView extends ScheduledOperation {
+  job: ScheduleJobRecord | null; installation: OperationRecoveryInstallation | null;
+  occurrences: ScheduledOperationOccurrence[];
+}
+/** Resolve the original operation's current installation inside the transaction that records the decision. */
+export function createScheduledOperationManagement(options: {
+  db: ScheduleTaskDatabase; schedule: ScheduledOperationScheduler;
+  currentInstallation(pluginId: string): OperationRecoveryInstallation | null; now?(): Date;
+  listedOperations?: readonly ScheduledOperation[];
+}) {
+  const { db, schedule } = options, now = options.now ?? (() => new Date());
+  const view = (run: ScheduledOperation): ScheduledOperationView => {
+    const job = schedule.get(run.jobId), installation = options.currentInstallation(run.pluginId);
+    const occurrences = listScheduledOperationOccurrences(db, run.id);
+    return { ...run, job, installation, occurrences };
+  };
+  return {
+    list: () => (options.listedOperations ?? listScheduledOperations(db)).map(view),
+    recover(input: RecoverScheduledOperationInput): ScheduledOperationView {
+      return db.transaction(() => {
+        const run = getScheduledOperation(db, input.operation_id);
+        if (!run) throw scheduleErrors.job_not_found("Scheduled operation not found", { key: "schedule.error.operation-missing" });
+        const current = view(run), target = current.installation, job = current.job;
+        if (!target) throw scheduleErrors.job_invalid("Scheduled operation has no active installation", { key: "schedule.error.plugin-install-first" });
+        // Only an operation waiting for the person is recovered: a repeated or late confirmation leaves a later pause or resume as it is.
+        if (run.state === "enabled" || run.state === "paused") return current;
+        if (!job || job.plugin_id !== run.jobOwner) throw scheduleErrors.job_invalid("Original job is missing or belongs to another plugin", { key: "schedule.error.operation-job-missing" });
+        if (schedule.isExecuting(job.job_id)) throw scheduleErrors.job_invalid("Scheduled operation is still running", { key: "schedule.error.operation-running" });
+        if (!target.operations.some(item => item.id === run.operationId)) throw scheduleErrors.job_invalid("Current installation no longer provides the scheduled operation", { key: "schedule.error.operation-function-gone" });
+        if (current.occurrences.some(item => item.state === "running")) throw scheduleErrors.job_invalid("Interrupted run is still being reconciled", { key: "schedule.error.operation-checking" });
+        const unknown = current.occurrences.find(item => item.state === "unknown");
+        // A late or repeated retry/skip names the run it was about; a later unknown run is a different one and is left for its own review.
+        if (unknown && input.occurrence_due_at !== undefined && unknown.dueAt !== input.occurrence_due_at) return current;
+        if (run.state === "completed") throw scheduleErrors.job_invalid("One-time operation already completed", { key: "schedule.error.operation-completed" });
+        if (!unknown) throw scheduleErrors.job_invalid("No unknown outcome to review", { key: "schedule.error.operation-nothing-to-check" });
+        const count = listScheduledOperations(db).filter(item => item.id !== run.id && item.pluginId === run.pluginId && item.state !== "completed").length;
+        if (count >= OPERATIONS_PER_INSTALLATION) throw scheduleErrors.job_invalid("Plugin reached its scheduled operation limit", { key: "schedule.error.operation-too-many" });
+        saveScheduledOperationOccurrence(db, { ...unknown, state: input.decision === "retry" ? "pending" : "skipped",
+          detail: { code: input.decision === "retry" ? "retry_chosen" : "skip_chosen" },
+          startedAt: input.decision === "retry" ? null : unknown.startedAt, finishedAt: input.decision === "retry" ? null : now().toISOString(),
+          decisions: [...(unknown.decisions ?? []), { decision: input.decision, at: now().toISOString(), previousDetail: unknown.detail }] });
+        const occurrences = listScheduledOperationOccurrences(db, run.id), pending = occurrences.find(item => item.state === "pending");
+        const needsReview = occurrences.some(item => item.state === "unknown");
+        const completed = run.repeat === "none" && occurrences.length > 0 && !pending && !needsReview;
+        const next: ScheduledOperation = { ...run, installationId: target.installationId,
+          state: needsReview ? "needs_review" : completed ? "completed" : "enabled", detail: needsReview ? { code: "unknown_remaining" } : completed ? { code: "skipped_done" } : null };
+        saveScheduledOperation(db, next);
+        if (needsReview || completed) schedule.setEnabled(job.job_id, false, job.plugin_id);
+        else {
+          let dueAt = pending?.dueAt ?? job.next_due_at;
+          // Skipping must not dispatch the same due time again; keep the original interval anchor.
+          if (!pending && input.decision === "skip" && job.recurrence.kind === "interval") {
+            const due = Date.parse(dueAt), step = job.recurrence.interval_ms;
+            dueAt = new Date(due + Math.max(0, Math.floor((now().getTime() - due) / step) + 1) * step).toISOString();
+          }
+          schedule.register({ plugin_id: job.plugin_id, capability_id: job.capability_id, object_ref: job.object_ref, title: job.title, recurrence: job.recurrence, due_at: dueAt });
+        }
+        return view(next);
+      }).immediate();
+    },
+  };
+}
+export type ScheduledOperationManagement = ReturnType<typeof createScheduledOperationManagement>;

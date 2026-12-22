@@ -1,18 +1,54 @@
-import { originalInputOf } from "./prologue-original-inputs.js";
-import { projectPeerNotice } from "./prologue-peer-notices.js";
+import { type EnvelopeAttachment, type ExactRef, type Runtime, type QueuedInput, buildExport, readExport, type SessionExport, type ModelEvent, type PurgePreview, type Effect, type UnknownForHandoff } from "@prologue/sdk";
+import type { PrologueEvent } from "./prologue-stream.js";
+import { originalInputOf } from "./prologue-model-switch.js";
 import { projectReminder, withoutQueuedReminders } from "./prologue-execution-reminders.js";
-import { readSdkRunEvents } from "./prologue-run-events.js";
-import type { QueuedInput, Runtime } from "@prologue/sdk";
-import type { AgentRecoveryReport, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { readSdkRunEvents, savedRefusal } from "./prologue-refusals.js";
+import type { AgentRecoveryReport, AgentRunRef, AgentSavedHistoryView, AgentSavedHistoryMessage, AgentHandoffWrite, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PrologueRestoredSession, PrologueRuntimePort } from "./prologue.js";
-import type { PrologueAdapterPorts } from "./prologue-ports.js";
-import { recordRecoveredRun } from "./prologue-run-observation.js";
-import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
-import type { RoundState } from "./prologue-node-kit.js";
-import { claimsRun, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
+import type { PrologueAdapterPorts, RoundState } from "./prologue-node-kit.js";
+import { recordRecoveredRun } from "./prologue-effects.js";
+import { type createPrologueCheckpoints, inspectReviewEffect, readReviewEffect } from "./prologue-checkpoints.js";
+import { claimsRun, type SessionIndex, type SessionIndexStore, latestPlan, SESSION_INDEX_SCHEMA } from "./prologue-session-index.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
+import { createHash } from "node:crypto";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentConversationCapability, AgentForkOrigin } from "@molis-ai/molis-work-contracts/services/agent-conversations";
+import { goalObjective, goalOf } from "./prologue-board-view.js";
+import type { RunDeps } from "./prologue-node-port.js";
+
+const same = (left: ExactRef<string>, right: ExactRef<string>) => left.kind === right.kind && left.id === right.id && left.revision === right.revision;
+
+const matches = (attachment: EnvelopeAttachment | undefined, ref: ExactRef<string>) => attachment?.id === ref.id && attachment.version === ref.revision;
+
+const CHILD_FACTS = new Set(["subagent-parent-run", "subagent-message", "subagent-child", "subagent-result", "subagent-input"]);
+
+/** Display only: the original SDK ledger and model protocol remain with their owners. */
+export function projectPeerNotice(runtime: Runtime, recipient: ExactRef<"session">, event: PrologueEvent): PrologueEvent {
+  if (event.type !== "prompt" || event.role !== "user" || event.source !== "peer") return event;
+  const { reportedChild: _unverified, selfUpdate: _own, ...prompt } = event as Extract<PrologueEvent, { type: "prompt" }>;
+  const unknown = { ...prompt, text: "", notice: "peer-update" as const };
+  if (!prompt.injection) return unknown;
+  try {
+    const envelope = runtime.delivery.get(prompt.injection);
+    if (!same(envelope.ref, prompt.injection) || !same(envelope.to, recipient) || envelope.kind !== "inject"
+      || envelope.audience !== "agents" || envelope.body !== prompt.text) return unknown;
+    if (same(envelope.from, recipient)) return { ...unknown, selfUpdate: true };
+    const children = runtime.subagents.list().filter(child => same(child.session, envelope.from));
+    const attachments = envelope.attachments;
+    if (!children.length && !attachments.some(one => CHILD_FACTS.has(one.kind))) return { ...prompt, text: envelope.body };
+    const one = (kind: string) => { const found = attachments.filter(one => one.kind === kind); return found.length === 1 ? found[0] : undefined; };
+    const childRef = one("subagent-child"), parent = one("subagent-parent-run");
+    const child = children.find(child => matches(childRef, child.ref));
+    if (!child || children.length !== 1 || !same(child.parentSession, recipient) || !matches(parent, child.parentRun)) return unknown;
+    const contents = attachments.filter(one => one.kind === "subagent-result" || one.kind === "subagent-input");
+    const content = contents.length === 1 ? contents[0] : undefined;
+    if (!content || !(child.attempts ?? [child.run]).some(run => matches(content, run))) return unknown;
+    if (content.kind === "subagent-input") return { ...prompt, text: "", notice: "subagent-input" };
+    return content.summary?.trim() ? { ...prompt, text: content.summary, reportedChild: child.ref.id } : unknown;
+  } catch { return unknown; }
+}
 
 /**
  * What a session needs checked after an interruption, and its runs read back for the page (W4-06 split this out of the
@@ -188,4 +224,243 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
   /** The session's waiting supplements, read on their own: no recovery check (specs/ai-input-receipts D31). */
   const queuedOf = async (sessionId: string) => { const index = await sessionIndex.read(sessionId); return index ? queued(index) : undefined; };
   return { inspect, restore, port, queued: queuedOf };
+}
+
+interface SavedHistoryOwner {project_id:string;plugin_id:string;actor_id:string}
+
+export interface PrologueSavedHistoryPort {read(sessionId:string,owner:SavedHistoryOwner,authorize:()=>void):Promise<string>}
+
+/** The SDK's canonical export reader (shape, one terminal event per run) is shared by source, SQL validation and passive display. */
+export function readSavedAgentHistory(json:string):SessionExport {
+ if(typeof json!=='string')throw agentErrors.history_invalid("History payload must be a string", { key: "common.error.invalid" });
+ try {const input:unknown=JSON.parse(json),value=readExport(input),ids=new Set<string>();
+  for(const run of value.runs){if(typeof run.runId!=='string'||!run.runId||run.runId.length>500||ids.has(run.runId))throw agentErrors.history_invalid("Invalid or duplicate history run reference", { key: "common.error.invalid" });ids.add(run.runId);
+   if(run.events.some(event=>!event||typeof event.type!=='string'))throw agentErrors.history_invalid("Invalid history event", { key: "common.error.invalid" });}
+  if(JSON.stringify(value)!==json)throw agentErrors.history_invalid("Noncanonical history export", { key: "common.error.invalid" });return value;
+ }catch {throw agentErrors.history_invalid("Corrupt or unsupported history export", { key: "workbench.prologue.error.history-damaged" });}
+}
+
+export function savedAgentHistoryView(json:string):AgentSavedHistoryView {
+ const value=readSavedAgentHistory(json);
+ return {runs:value.runs.map(run=>{
+  const messages:AgentSavedHistoryMessage[]=[];
+  for(const event of run.events){const row:Record<string,unknown>={...event},type=String(row.type);
+   const role=type==='prompt'?(row.role==='user'?'user':'system'):type==='text-delta'||type==='reasoning-delta'?'assistant':type==='tool-call'||type==='tool-result'?'tool':'event';
+   const text=typeof row.text==='string'?row.text:JSON.stringify(row);
+   const prior=messages.at(-1);if((type==='text-delta'||type==='reasoning-delta')&&prior?.role===role)prior.text+=text;else messages.push({role,text});
+  }
+  return {run_id:run.runId,outcome:String(run.events.at(-1)!.type),messages};
+ })};
+}
+
+/** Reuses the existing Runtime owner; never imports a session, resumes work or reads a second SDK store. */
+export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexStore):PrologueSavedHistoryPort {
+ return {async read(sessionId,owner,authorize){
+  authorize();const saved=await index.read(sessionId);authorize();
+  if(!saved||Object.entries(owner).some(([key,value])=>saved.owner[key as keyof typeof owner]!==value))throw agentErrors.history_scope("Session history owner mismatch", { key: "common.error.forbidden" });
+  const settled=async()=>{const work=await runtime.listOpenWork();authorize();if(work.unavailable.length||work.items.some(item=>item.origin.session===sessionId)||saved.attempts.some(attempt=>!attempt.run_id&&!attempt.refused))throw agentErrors.history_waiting("Session history upload deferred until settlement", { key: "workbench.prologue.error.history-waiting" }, {sync_waiting:true});};
+  await settled();const session=await runtime.sessions.open(saved.ref);authorize();if(!session)throw agentErrors.history_invalid("Original SDK session unavailable", { key: "workbench.prologue.error.session-missing" });
+  const exported=await session.exportPackage();authorize();const runs=[];
+  for(const run of exported.runs){
+   if(!saved.attempts.some(attempt=>attempt.run_id===run.runId))throw agentErrors.history_invalid("History lacks the original start record", { key: "common.error.invalid" });
+   const events=await session.replay({kind:'run',id:run.runId,revision:1});authorize();
+   // Preserve non-enumerable Error facts before the SDK's own export redaction.
+   const portable=JSON.parse(JSON.stringify(events,(_key,value)=>value instanceof Error?{name:value.name,...savedRefusal(value)}:value)) as ModelEvent[];
+   runs.push({runId:run.runId,events:portable});
+  }
+  await settled();const current=await session.terminalRuns();authorize();if(JSON.stringify(current.map(ref=>ref.id))!==JSON.stringify(exported.runs.map(run=>run.runId)))throw agentErrors.history_waiting("Session history changed during export", { key: "workbench.prologue.error.history-changed" }, {sync_waiting:true});
+  const result=JSON.stringify(buildExport({sessionId:exported.sessionId,runs,...(exported.entries?{entries:exported.entries}:{})}));
+  readSavedAgentHistory(result);authorize();return result;
+ }};
+}
+
+type PurgeDeps = { readonly runtime: Pick<Runtime, "sessions">; readonly index: Pick<SessionIndexStore, "read" | "update" | "remove"> };
+
+type Target = { readonly holder: string; readonly ref: ExactRef<"session">; readonly own: boolean; preview?: PurgePreview };
+
+/**
+ * A project's conversations are deleted for good. The SDK's purge takes each session's runs and what they stored for
+ * reading later (command receipts, large tool outputs, the review documents of its effects) off the disk. A sub-task that
+ * keeps no index of its own (a read-only one in the main workspace) is known only from the parent's `child_openings`, so it
+ * goes with that parent: its decision is kept in the parent's index under its session id.
+ *
+ * Every session still there gets a fresh decision in one disk scan (`previewPurgeMany`); every decision is kept in its index
+ * before the SDK has any of them; then one batch purge (`purgeMany`) takes them all. A purge cut short leaves the sessions
+ * purged but still cleaning, and only the same decisions finish it, so the next deletion hands back the kept ones. A kept
+ * decision that names another session than the one it is kept under is refused before anything is handed over. The indexes
+ * go last. Returns the ids of every session it purged.
+ */
+export async function purgeConversations(deps: PurgeDeps, indexes: readonly SessionIndex[]): Promise<string[]> {
+  const targets: Target[] = [];
+  const seen = new Set(indexes.map(index => index.ref.id));
+  for (const index of indexes) {
+    targets.push({ holder: index.ref.id, ref: index.ref, own: true, ...(index.purge_preview ? { preview: index.purge_preview } : {}) });
+    for (const opening of index.attempts.flatMap(attempt => attempt.child_openings ?? [])) {
+      if (seen.has(opening.session.id)) continue;
+      seen.add(opening.session.id);
+      if (await deps.index.read(opening.session.id)) continue;
+      const kept = index.purge_previews?.[opening.session.id];
+      targets.push({ holder: index.ref.id, ref: opening.session, own: false, ...(kept ? { preview: kept } : {}) });
+    }
+  }
+  const fresh: Target[] = [];
+  for (const target of targets) {
+    const session = await deps.runtime.sessions.open(target.ref);
+    if (session && session.state !== "purged") fresh.push(target);
+  }
+  if (fresh.length) {
+    const previews = await deps.runtime.sessions.previewPurgeMany(fresh.map(target => target.ref));
+    fresh.forEach((target, at) => { target.preview = previews[at]; });
+    for (const holder of new Set(fresh.map(target => target.holder))) {
+      await deps.index.update(holder, saved => {
+        for (const target of fresh.filter(one => one.holder === holder)) {
+          if (target.own) saved.purge_preview = target.preview;
+          else (saved.purge_previews ??= {})[target.ref.id] = target.preview!;
+        }
+      });
+    }
+  }
+  const handed = targets.filter(target => target.preview);
+  const mismatched = handed.find(target => target.preview!.sessionRef.id !== target.ref.id);
+  if (mismatched) throw agentErrors.history_invalid(`Stored purge decision belongs to another session: ${mismatched.ref.id}`, { key: "common.error.invalid" });
+  if (handed.length) await deps.runtime.sessions.purgeMany(handed.map(target => target.preview!));
+  for (const index of indexes) await deps.index.remove(index.ref.id);
+  return targets.map(target => target.ref.id);
+}
+
+/** Conversations end parents first: a sub-task's own index comes after the conversation that opened it. */
+export function parentsFirst(indexes: readonly SessionIndex[]): SessionIndex[] {
+  const opened = new Set(indexes.flatMap(index => index.attempts.flatMap(attempt => attempt.child_openings ?? []).map(opening => opening.session.id)));
+  return [...indexes.filter(index => !opened.has(index.ref.id)), ...indexes.filter(index => opened.has(index.ref.id))];
+}
+
+const effectRef = (id: string): ExactRef<"effect"> => ({ kind: "effect", id, revision: 1 });
+
+const stamp = (fingerprint: string) => createHash("sha256").update(fingerprint).digest("hex");
+
+/** Only the SDK knows which writes are still open. Include original effects inherited through earlier handoffs. */
+export async function handoffWrites(runtime: Runtime, session: string, inherited: readonly string[]): Promise<AgentHandoffWrite[]> {
+  const children = new Map<string, string[]>();
+  for (const child of runtime.subagents.list()) {
+    const ids = children.get(child.parentSession.id) ?? [];
+    ids.push(child.session.id);
+    children.set(child.parentSession.id, ids);
+  }
+  const tree = new Set([session]);
+  for (const parent of tree) for (const child of children.get(parent) ?? []) tree.add(child);
+  const writes: AgentHandoffWrite[] = [];
+  for (const { ref, proposal, state, pending } of runtime.effects.openEffects()) {
+    const origin = proposal.origin;
+    if (state !== "reconcile-required" || proposal.kind === "read" || !origin?.run || !origin.session ||
+      !(tree.has(origin.session) || inherited.includes(ref.id))) continue;
+    const dispatch = await runtime.effects.inspectDispatch(ref);
+    if (dispatch.state !== "unknown") continue;
+    writes.push({ effect_id: ref.id, run_id: origin.run, call_id: origin.toolCall, summary: proposal.summary,
+      ...(pending && { review_id: "prologue:" + pending.ref.id }),
+      revision: stamp(dispatch.fingerprint) });
+  }
+  return writes.sort((a, b) => a.effect_id.localeCompare(b.effect_id));
+}
+
+/** Re-read exactly the confirmed references. Never expand the set between confirmation and the SDK's atomic check. */
+export async function acknowledgeWrites(runtime: Runtime, writes: readonly AgentHandoffWrite[]): Promise<UnknownForHandoff[]> {
+  return Promise.all(writes.map(async write => {
+    const effect = effectRef(write.effect_id);
+    const { fingerprint } = await runtime.effects.inspectDispatch(effect);
+    if (stamp(fingerprint) !== write.revision)
+      throw new ActionError("actions.conflict", "Original dispatch changed", { text_key: "workbench.handoff.changed" });
+    return { run: { kind: "run", id: write.run_id, revision: 1 }, effect, dispatchFingerprint: fingerprint };
+  }));
+}
+
+function writeState(effect: Effect | undefined) {
+  if (!effect) throw agentErrors.review_unreadable("Original write unavailable", { key: "common.error.unavailable" });
+  return effect.state === "completed" || effect.state === "failed" ? effect.state : "pending" as const;
+}
+
+export async function readHandoffWrite(runtime: Runtime, effect_id: string) {
+  return { effect_id, state: writeState(await readReviewEffect(runtime, effectRef(effect_id))) };
+}
+
+/** Use the same original receipt and in-flight settlement as the review queue. Never invoke the tool here. */
+export async function checkHandoffWrite(runtime: Runtime, id: string) {
+  const { effect, inspectionFailure } = await inspectReviewEffect(runtime, effectRef(id));
+  if (inspectionFailure) throw agentErrors.review_unreadable("Cannot inspect the original dispatch", { key: "common.error.unavailable" });
+  return writeState(effect);
+}
+
+/** Where a branched conversation came from, as a session view and the conversation's state say it. */
+export const forkOrigin = (ref: AgentSessionRef, from: { session: string; run?: string }): AgentForkOrigin =>
+  ({ session: { ...ref, session_id: from.session }, ...(from.run ? { run: { session_id: from.session, run_id: from.run } } : {}) });
+
+/** A conversation's goal, its step pause and the sessions it runs in, on the records the runtime and the session index already keep. */
+export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "state" | "conversationBoards" | "effects">): AgentConversationCapability {
+  const { runtime, index, state, conversationBoards: boards, effects } = deps;
+  const open = async ({ session_id }: AgentSessionRef) => {
+    const saved = await index.read(session_id), session = saved && await runtime.sessions.open(saved.ref);
+    if (!saved || !session || session.state === "purged") throw agentErrors.session_unknown("Session missing or permanently closed", { key: "workbench.prologue.error.session-ended" });
+    return { saved, session };
+  };
+  return {
+    async read(ref) {
+      const { saved, session } = await open(ref), goal = goalOf(await session.objective()), at = (session_id: string) => ({ ...ref, session_id });
+      return { session: { ...ref }, step_pause_mode: saved.step_pause_mode ?? "auto", ...(goal ? { goal } : {}),
+        ...(saved.continues ? { continues: at(saved.continues) } : {}), ...(saved.continued_by ? { continued_by: at(saved.continued_by) } : {}),
+        ...(saved.forked_from ? { forked_from: forkOrigin(ref, saved.forked_from) } : {}) };
+    },
+    async setGoal(ref, goal) {
+      const { session } = await open(ref), board = await boards.read(ref.session_id);
+      if (goal.task_id && !board.nodes.some(node => node.id === goal.task_id)) throw agentErrors.collaboration_unknown("The goal's task is not on the conversation board", { key: "workbench.agent-host.error.step-missing" });
+      await session.setObjective(goalObjective(goal, board, await session.objective()));
+    },
+    async closeGoal(ref) { await (await open(ref)).session.closeObjective(); },
+    async setStepPause(ref, mode) {
+      await index.update(ref.session_id, saved => { if (mode === "auto") delete saved.step_pause_mode; else saved.step_pause_mode = mode; });
+    },
+    async continue(ref, writes) {
+      const { saved, session } = await open(ref);
+      if (saved.continued_by) return { ...ref, session_id: saved.continued_by };
+      const conversation = saved.conversation ?? saved.ref.id;
+      // Unread platform execution reminders belong only to the round that emitted them; strip them before handoff so none
+      // migrate into the successor's queue without `supplements` metadata to hide them.
+      await withoutQueuedReminders(saved, session);
+      // The board exists before the hand-over, so what this session holds on it moves with everything else it holds.
+      await boards.open(saved.ref.id);
+      // A session is handed over once, so its own id is the key: asked again after a crash, the runtime answers the same successor.
+      const { sessionSuccessor: next, checkFirst } = await runtime.handoffSession({ from: saved.ref, idempotencyKey: `continue-${saved.ref.id}`, boards: "assigned",
+        ...(session.state === "active" && writes && { acknowledgeUnknown: await acknowledgeWrites(runtime, writes) }) }).catch(error => {
+        if (error?.code === "SESSION_HANDOFF_BUSY") throw agentErrors.session_busy("The session still has work or results to settle", { key: "workbench.handoff.busy" });
+        if (error?.code === "RUNTIME_IDEMPOTENCY_CONFLICT") throw new ActionError("actions.conflict", "Session already handed off by another request", { text_key: "workbench.handoff.conflict" });
+        throw error;
+      });
+      const ids = checkFirst.map(item => item.effect.id);
+      if (!await index.read(next.id)) await index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title: saved.title, owner: saved.owner, attempts: [], conversation, continues: saved.ref.id,
+        earlier_plan: latestPlan(saved), ...(saved.step_pause_mode ? { step_pause_mode: saved.step_pause_mode } : {}), ...(ids.length ? { handoff_effects: ids } : {}) });
+      await boards.moved(saved.ref.id, next.id);
+      await index.update(saved.ref.id, held => { held.continued_by = next.id; });
+      state.sessions.set(next.id, next);
+      return { ...ref, session_id: next.id };
+    },
+    async fork(ref, run_id) {
+      const { saved, session } = await open(ref);
+      const anchor = run_id === undefined ? undefined : (await session.terminalRuns()).find(run => run.id === run_id);
+      if (run_id !== undefined && !anchor) throw agentErrors.session_unknown("Not a finished round of this conversation", { key: "common.error.invalid" });
+      const { session: branch, receipt } = await session.fork(anchor ? { inheritance: "anchored", anchor } : { inheritance: "all" }).catch(error => {
+        if (error?.code === "SESSION_NOT_ACTIVE") throw agentErrors.session_unknown("Conversation is not active", { key: "workbench.prologue.error.session-ended" });
+        throw error;
+      });
+      try {
+        const after = receipt.inherited.at(-1);
+        await index.save({ schema: SESSION_INDEX_SCHEMA, ref: branch.ref, title: saved.title, owner: saved.owner, attempts: [],
+          forked_from: { session: saved.ref.id, ...(after ? { run: after.id } : {}), inherited: receipt.inherited.map(run => run.id) } });
+      } catch (error) {
+        // A branch no owner record names is no one's: it goes again with the conversation it copied, as a new session would.
+        try { if (!await index.read(branch.ref.id)) await effects.detach(async () => branch.purge(await branch.previewPurge())); }
+        catch (cleanup) { throw new AggregateError([error, cleanup], "Branch rejected and cleanup incomplete"); }
+        throw error;
+      }
+      state.sessions.set(branch.ref.id, branch.ref);
+      return { ...ref, session_id: branch.ref.id };
+    },
+  };
 }

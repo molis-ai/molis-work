@@ -3,7 +3,7 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { SIDE_BROWSER_SCRIPT } from "../apps/workbench/dist/side-panel-browser.js";
+import { SIDE_BROWSER_SCRIPT } from "../apps/workbench/dist/side-panel.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 test("BL-360: a visible browser review loses its choices even when the waiter goes away in silence", async t => {

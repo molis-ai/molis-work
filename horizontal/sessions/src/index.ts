@@ -61,8 +61,8 @@ export {
   clearExternalSessionsProjectFile,
   clearExternalSessionsProjectRows,
   sessionsProjectData,
-} from "./schema.js";
-export { identifySessionDirectory, identifySessionDirectoryAsync, type IdentifySessionDirectoryOptions, type SessionDirectoryIdentity } from "./git-files.js";
+} from "./store.js";
+export { identifySessionDirectory, identifySessionDirectoryAsync, type IdentifySessionDirectoryOptions, type SessionDirectoryIdentity } from "./attribution.js";
 export {
   readSessionSourceFailure,
   sessionSourceFailure,
@@ -252,4 +252,4 @@ export class SessionsService {
   }
 }
 
-export { SUGGEST_INPUT_BUDGET_CHARS } from "./suggest-input.js";
+export { SUGGEST_INPUT_BUDGET_CHARS } from "./suggest.js";

@@ -1,6 +1,4 @@
-import { load, prepare } from "../load.js";
-import type { SettingsContainer } from "../elements.js";
-import type { ModelOptions } from "../page.js";
+import { load, prepare, type ModelOptions, type SettingsContainer } from "../elements.js";
 
 declare global {
   var molisWorkBindModelSettings: typeof bind;

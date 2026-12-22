@@ -70,6 +70,6 @@ Current state: `packages/exchange` is still `absent` (a future generic team Exch
 
 Partition databases are all opened through `openPartitionLibrary` in `packages/storage`. The file name comes from `pluginLibraryPath` in the contracts and `pluginLibraryFile` in storage. Lazy opening by key and closing when idle is `createLibraryPool`; the pool is registered per owning Home and closed together with it by `releaseHeldHomeSqlite`. The old `databases.project`, `partitionLibraryPath` and the dormant upgrade chain (the former `platform-upgrade-stores.ts` / `sqlite-upgrade.ts`) are removed completely.
 
-The data owners that project deletion records a step for are listed in `apps/local-host/src/project-deleted-owners.ts`. The Home store registry that `--purge` clears is `homeStores()` in `apps/local-host/src/home-stores.ts`.
+The data owners that project deletion records a step for are listed in `apps/local-host/src/project-deletion-service.ts`. The Home store registry that `--purge` clears is `homeStores()` in `apps/local-host/src/home-stores.ts`.
 
 Tests: `tests/security-invariants-home-backup.test.ts` (backup and restore), `tests/space-ownership.test.ts` and `tests/personal-http.test.ts` (space ownership).

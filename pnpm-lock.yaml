@@ -22,9 +22,6 @@ importers:
       '@adeptify/search-evidence-layer':
         specifier: file:vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
         version: file:vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
-      '@molis-ai/molis-work-app-cli':
-        specifier: workspace:*
-        version: link:apps/cli
       '@molis-ai/molis-work-app-desktop':
         specifier: workspace:*
         version: link:apps/desktop
@@ -34,9 +31,6 @@ importers:
       '@molis-ai/molis-work-app-mcp':
         specifier: workspace:*
         version: link:apps/mcp
-      '@molis-ai/molis-work-app-server':
-        specifier: workspace:*
-        version: link:apps/server
       '@molis-ai/molis-work-app-workbench':
         specifier: workspace:*
         version: link:apps/workbench
@@ -58,9 +52,6 @@ importers:
       '@molis-ai/molis-work-module-artifacts':
         specifier: workspace:*
         version: link:modules/artifacts
-      '@molis-ai/molis-work-module-attention-resumption':
-        specifier: workspace:*
-        version: link:modules/attention-resumption
       '@molis-ai/molis-work-module-characters':
         specifier: workspace:*
         version: link:modules/characters
@@ -115,9 +106,6 @@ importers:
       '@molis-ai/molis-work-service-evaluation':
         specifier: workspace:*
         version: link:horizontal/evaluation
-      '@molis-ai/molis-work-service-kit':
-        specifier: workspace:*
-        version: link:horizontal/kit
       '@molis-ai/molis-work-service-knowledge':
         specifier: workspace:*
         version: link:horizontal/knowledge
@@ -277,12 +265,6 @@ importers:
         specifier: 1.1.0
         version: 1.1.0
 
-  apps/cli:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-
   apps/desktop:
     dependencies:
       '@molis-ai/molis-work-app-local-host':
@@ -291,6 +273,9 @@ importers:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@molis-ai/molis-work-module-local-collab':
+        specifier: workspace:*
+        version: link:../../modules/local-collab
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
@@ -312,9 +297,6 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(zod@4.4.3)
-      '@molis-ai/molis-work-app-cli':
-        specifier: workspace:*
-        version: link:../cli
       '@molis-ai/molis-work-app-mcp':
         specifier: workspace:*
         version: link:../mcp
@@ -339,9 +321,6 @@ importers:
       '@molis-ai/molis-work-module-artifacts':
         specifier: workspace:*
         version: link:../../modules/artifacts
-      '@molis-ai/molis-work-module-attention-resumption':
-        specifier: workspace:*
-        version: link:../../modules/attention-resumption
       '@molis-ai/molis-work-module-characters':
         specifier: workspace:*
         version: link:../../modules/characters
@@ -396,9 +375,6 @@ importers:
       '@molis-ai/molis-work-service-evaluation':
         specifier: workspace:*
         version: link:../../horizontal/evaluation
-      '@molis-ai/molis-work-service-kit':
-        specifier: workspace:*
-        version: link:../../horizontal/kit
       '@molis-ai/molis-work-service-knowledge':
         specifier: workspace:*
         version: link:../../horizontal/knowledge
@@ -485,15 +461,6 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
-
-  apps/server:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@molis-ai/molis-work-module-local-collab':
-        specifier: workspace:*
-        version: link:../../modules/local-collab
 
   apps/workbench:
     dependencies:
@@ -640,12 +607,6 @@ importers:
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
-
-  horizontal/kit:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
 
   horizontal/knowledge:
     dependencies:
@@ -820,15 +781,6 @@ importers:
         version: link:../../packages/sync-journal
 
   modules/artifacts:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../../packages/plugin-sdk
-
-  modules/attention-resumption:
     dependencies:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*

@@ -1,4 +1,4 @@
-import { scheduledMessage } from "../apps/local-host/dist/assistant/assistant-saved-text.js";
+import { scheduledMessage } from "../apps/local-host/dist/assistant/assistant-errors.js";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { noticeText, savedText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
@@ -349,7 +349,7 @@ test("F-host-subsystems-03 a save the queue refuses writes no row, and forwards 
 });
 
 test("a scheduler that becomes ready long after startup attaches, then stops retrying", async t => {
-  const { attachWebAssistant } = await import("../apps/local-host/dist/web-assistant.js");
+  const { attachWebAssistant } = await import("../apps/local-host/dist/web-composition.js");
   const { createServer } = await import("node:http");
   const directory = await mkdtemp(join(tmpdir(), "molis-late-scheduler-"));
   const server = createServer(), started = Promise.withResolvers<void>();

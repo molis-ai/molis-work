@@ -5,10 +5,16 @@ import { ActionError, defineErrorCodes, PERSONAL_SPACE_PROJECT_ID } from "@molis
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
 import type { ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
-import { validatePluginLocaleFiles, validatePluginManifestFile } from "./validate.js";
 import { createPluginProject } from "./create.js";
-import { preparePluginProject, readPluginPackageFile, writePluginPackageFile } from "./package-files.js";
-import { BUNDLED_PACK_OPTIONS_FILE, prepareContentProject } from "./pack-bundled.js";
+import {
+  BUNDLED_PACK_OPTIONS_FILE,
+  prepareContentProject,
+  preparePluginProject,
+  readPluginPackageFile,
+  validatePluginLocaleFiles,
+  validatePluginManifestFile,
+  writePluginPackageFile,
+} from "./pack.js";
 
 /**
  * The four commands (BLIND-13), each without ceremony: `create` makes the UUID, `dev` keeps its state in a temporary directory and holds

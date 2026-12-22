@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createContext, runInContext } from "node:vm";
 import { createBrowserSurfaceDriver } from "@molis-ai/molis-work-service-browser";
-import { TOOL_PROMPTS } from "../horizontal/agent-host/dist/tool-prompts.js";
+import { TOOL_PROMPTS } from "../horizontal/agent-host/dist/gateway-prompts.js";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { ROUND_TEXT_READER, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";

@@ -7,7 +7,7 @@ import { assertMcpToolAllowed, requireMcpRuntimeContextHost } from "../apps/loca
 import { REDACTED_CREDENTIAL_MARKER, testConfiguredModel } from "../apps/local-host/dist/model-provider-test.js";
 import { bindPrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
 import { resolveActionErrorText, runWithLocale } from "@molis-ai/molis-work-host-base";
-import type { RuntimeProjectConnection } from "../apps/local-host/dist/runtime-project-connection.js";
+import type { RuntimeProjectConnection } from "../apps/local-host/dist/runtime-context.js";
 
 const HAN = /\p{Script=Han}/u;
 

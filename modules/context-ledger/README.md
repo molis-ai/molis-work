@@ -14,10 +14,9 @@ The public entry is [src/index.ts](src/index.ts). Production callers use the pac
 
 | File | Purpose |
 | --- | --- |
-| [src/index.ts](src/index.ts) | The Ledger and materializer factories |
-| [src/service.ts](src/service.ts) | Grants and link operations |
-| [src/materialization.ts](src/materialization.ts) | Context resolution |
-| [src/repository.ts](src/repository.ts) | Link persistence |
+| [src/index.ts](src/index.ts) | Public entry, Ledger service, grants, link operations, and context materialization |
+| [src/repository.ts](src/repository.ts) | Schema, link persistence, error codes, and reference equality helpers |
+| [src/replication.ts](src/replication.ts) | Plugin relation-edge sync definitions and passive history replication |
 
 To see how it is assembled, read the existing caller [plugins/native/feed/src/runtime-ports.ts](../../plugins/native/feed/src/runtime-ports.ts) (it reads and writes through the platform's context ledger service and does not open the database directly).
 

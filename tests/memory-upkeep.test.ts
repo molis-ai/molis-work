@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { MemoryService, purgeProjectMemories, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import {
+  MemoryService, memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, prepareMemoryExtraction,
+  projectMemoryExtractionDrafts, purgeProjectMemories, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask,
+  type MemoryCaller,
+} from "@molis-ai/molis-work-service-memory";
 import { isMemoryDisabledReason, MEMORY_PERMISSIONS, memoryActions, type MemoryExportPackage, type MemoryImportResult, type MemoryManagementItem, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryServiceHome, observeMemoryBackend, scriptedMemoryExtraction, originalMemorySources } from "./fixtures/memory-service-home.js";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, SUBJECT_REFERENCE_TYPE, SUBJECT_CONTEXT_TYPE, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryExtractionRequest, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { memoryObjectKey, objectTitles, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask, runUpkeep } from "../apps/local-host/dist/memory/memory-upkeep.js";
+import { objectTitles, runUpkeep } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { person as runtimePerson, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
@@ -1223,4 +1227,53 @@ test("PR-07 / P0-13: runUpkeep propagates AbortSignal, stops subsequent projects
       db?.close();
     }
   }
+});
+
+test("B-05 promoted memory extraction, tidy pair parsing, and upkeep slot rules stay pure and deterministic", t => {
+  inZone(t, "Asia/Shanghai");
+  const request: Pick<AgentMemoryExtractionRequest, "slots" | "sources" | "context"> = {
+    sources: [{ event_id: "e1", version: "1", text: "Use concise diffs", occurred_at_ms: 1, speaker: { kind: "person", id: "u1" }, derivation: "original" }],
+    slots: [
+      { id: "new:pref:0", scope: "user", owner: "u1", origin: "test", meta: { kind: "preference", source: "accepted" } },
+      { id: "new:pref:1", scope: "user", owner: "u1", origin: "test", meta: { kind: "preference", source: "accepted" } },
+      { id: "new:pref:2", scope: "user", owner: "u1", origin: "test", meta: { kind: "preference", source: "accepted" } },
+      { id: "replace:mem-1:pref", scope: "user", owner: "u1", origin: "test", meta: { kind: "preference", source: "accepted" }, replacement: { memory_id: "mem-1", expected_version: 2 } },
+    ],
+    context: {
+      replaying: false, work_title: "Daily work",
+      existing: [{ memory_id: "mem-1", version: 2, scope: "user", kind: "preference", text: "Always use dark mode" }],
+      pending: [{ candidate_id: "cand-1", version: 1, scope: "user", kind: "preference", text: "Keep PRs focused", work_title: null, applies: {}, sources: [{ event_id: "e1", version: "1" }] }],
+    },
+  };
+  const { slots, payload } = prepareMemoryExtraction(request);
+  assert.equal(payload.destinations.length, 2);
+  assert.deepEqual(payload.destinations[0], { scope: "user", slots: { preference: "d0" } });
+  assert.deepEqual(payload.destinations[1], { scope: "user", replacement: "m0", slots: { preference: "d1" } });
+  const projected = projectMemoryExtractionDrafts(request, slots, [
+    // Replacement returned first by model must sort last (D-18).
+    { slot_id: "d1", text: "Prefer light mode", suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: "light" }] },
+    // Duplicate of existing memory is filtered out.
+    { slot_id: "d0", text: "Always use dark mode.", suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: "dark" }] },
+    // Duplicate of pending candidate with matching sources/applies is filtered out.
+    { slot_id: "d0", text: "Keep PRs focused", applies_when: { task: "   " }, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: "focused" }] },
+    // Distinct new draft keeps blank applies_when stripped and sorts ahead of replacement.
+    { slot_id: "d0", text: "Use concise diffs", applies_when: { task: " " }, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: "concise" }] },
+  ]);
+  assert.deepEqual(projected.map(d => ({ slot_id: d.slot_id, text: d.text, applies_when: d.applies_when })), [
+    { slot_id: "new:pref:2", text: "Use concise diffs", applies_when: undefined },
+    { slot_id: "replace:mem-1:pref", text: "Prefer light mode", applies_when: undefined },
+  ]);
+
+  assert.equal(parseMemoryTidyPairs(undefined), null);
+  assert.deepEqual(parseMemoryTidyPairs({
+    duplicates: [["a", "b"], ["only-one"], [1, "x"]],
+    conflicts: [{ a: "a", b: "c", why: "opposites" }, { a: "d", b: "e" }, { a: 1, b: "f" }],
+  }), {
+    duplicates: [["a", "b"]],
+    conflicts: [{ a: "a", b: "c", why: "opposites" }, { a: "d", b: "e", why: "" }],
+  });
+
+  const now = new Date("2026-12-02T02:00:00.000Z");
+  assert.deepEqual(memoryUpkeepSlots(now, "2026-12-01T20:00:00.000Z", now).map(slot => slot.key), ["memory-upkeep:2026-12-03"]);
+  assert.deepEqual(memoryUpkeepSlots(now, undefined, now).map(slot => slot.key), ["memory-upkeep:catch-up:2026-12-02", "memory-upkeep:2026-12-03"]);
 });

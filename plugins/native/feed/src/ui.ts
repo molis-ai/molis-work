@@ -8,6 +8,7 @@ import type {
 } from "./contract/feed.js";
 import type { SourceRecord } from "./contract/sources.js";
 import type { UiPageContribution, UiContributionDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
 
 export const FEED_UI_CONTRIBUTION_ID = "io.molis.work.native.feed.ui.v1";
 
@@ -135,10 +136,7 @@ export interface PersistedFeedDetailModel {
   readonly primitives: FeedUiPrimitives;
 }
 
-export const feedUiDescriptor: UiContributionDeclaration = {
-  contribution_id: FEED_UI_CONTRIBUTION_ID,
-  kind: "primary-page",
-  label: "Feed",
+export const feedUiContribution: UiPageContribution = definePrimaryPageContribution(FEED_UI_CONTRIBUTION_ID, "Feed", {
   surfaces: [
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
     { surface_id: "source-workbench", target_slot_id: "workbench.main", format: "declarative-html" },
@@ -149,6 +147,6 @@ export const feedUiDescriptor: UiContributionDeclaration = {
     { slot_id: "feed.detail.after-header", accepts: ["declarative-html"] },
     { slot_id: "feed.detail.after-content", accepts: ["declarative-html"] },
   ],
-};
+});
 
-export const feedUiContribution: UiPageContribution = { descriptor: feedUiDescriptor };
+export const feedUiDescriptor: UiContributionDeclaration = feedUiContribution.descriptor;

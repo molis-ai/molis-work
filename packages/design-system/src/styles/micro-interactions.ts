@@ -1,12 +1,57 @@
-import { COPY_FEEDBACK_STYLES } from "./copy-feedback.js";
-import { DISCLOSURE_STYLES } from "./disclosure.js";
-import { NUMBER_STYLES } from "./numbers.js";
-import { OVERFLOW_FADE_STYLES } from "./overflow-fade.js";
-import { SHOW_MORE_STYLES } from "../show-more.js";
-import { MEDIA_ZOOM_STYLES } from "../media-zoom.js";
-import { STREAM_TEXT_STYLES } from "../stream-text.js";
-import { FIELD_FIT_STYLES } from "../field-fit.js";
-import { FOLLOW_STYLES } from "../scroll-follow.js";
+import { disclosureHeight } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { FIELD_FIT_STYLES, FOLLOW_STYLES, MEDIA_ZOOM_STYLES, OVERFLOW_FADE_SAMPLES, OVERFLOW_FADE_WIDTH, SHOW_MORE_STYLES, STREAM_TEXT_STYLES } from "../micro-rules.js";
+
+/** The faces of a copy button (`browser/copy-feedback.ts`): one grid cell, so success and failure never change its width;
+ * the result fades in and back over the fast clock. The result is read out through an `.mw-sr-only` status region. */
+export const COPY_FEEDBACK_STYLES = `.mw-copy{display:inline-grid;place-items:center}.mw-copy>*{grid-area:1/1;display:inline-flex;align-items:center;gap:inherit;transition:opacity var(--dur-hover) var(--ease-quint),visibility var(--dur-hover)}.mw-copy:not([data-copy=done])>[data-copy-face=done],.mw-copy:not([data-copy=failed])>[data-copy-face=failed],.mw-copy[data-copy]>[data-copy-face=idle]{opacity:0;visibility:hidden}.mw-copy>[data-copy-face=failed]{color:var(--red)}@media (prefers-reduced-motion:reduce){.mw-copy>*{transition:none}}`;
+
+/** The other folds with the shared chevron hold several children, so the one-row grid does not fit them. Where the engine
+ * can animate to `auto` (`interpolate-size`), their content opens to its natural height on the same clock as the chevron
+ * instead of snapping open under a turning chevron; elsewhere it opens at once, as before. */
+const CHEVRON_FOLDS = ":is(.mw-disclosure,.form-disclosure:not(.mw-collapsible),.mw-object-row__fold)";
+/** Native details keep their content box during exit. A region uses a one-row grid as its instant
+ * fallback, stays visible through the fade, and excludes its controls from focus as soon as it closes.
+ * An empty status line stays in the accessibility tree so it can announce the result when filled. */
+export function naturalFold(fold: string, closed: string, kind: "details" | "region" | "status" = "region"): string {
+  const clock = "var(--dur-move) var(--ease-quint)";
+  const motion = `block-size ${clock}`;
+  const native = kind === "details";
+  const box = native ? `${fold}::details-content` : fold;
+  const shut = native ? `${closed}::details-content` : closed;
+  let fallback = "";
+  let openStyle = `overflow:clip;transition:${motion},content-visibility var(--dur-move) allow-discrete`;
+  let closedStyle = "";
+  if (!native) {
+    const fade = `${motion},opacity ${clock}`;
+    const show = kind === "region" ? ",visibility 0s" : "";
+    const hide = kind === "region" ? `;visibility:hidden;interactivity:inert;transition:${fade},visibility 0s var(--dur-move)` : "";
+    fallback = `${fold}{display:grid;grid-template-rows:1fr;transition:${fade}${show}}${closed}{grid-template-rows:0fr;opacity:0${hide}}`;
+    openStyle = "";
+    closedStyle = ";grid-template-rows:1fr";
+  }
+  return fallback
+    + `@supports (interpolate-size:allow-keywords){${fold}{interpolate-size:allow-keywords}${box}{block-size:auto;${openStyle}}${shut}{block-size:0${closedStyle}}}`
+    + `@media (prefers-reduced-motion:reduce){${box},${shut}{transition:none}}`;
+}
+
+export const DISCLOSURE_STYLES = `${disclosureHeight(".mw-collapsible", ".mw-collapsible>.mw-collapsible__body")}.mw-collapsible>.mw-collapsible__body{padding:0 0 12px}${naturalFold(CHEVRON_FOLDS, `${CHEVRON_FOLDS}:not([open])`, "details")}`;
+
+/** Live numbers (specs/visual-ui-experience VUX-42–VUX-45): a counter, elapsed time or position that changes while it is read
+ * is `<span class="mw-num" data-num-ghost="<widest value of its range>">value</span>`: fixed-width digits, and the widest
+ * value laid out once more under it with no height and no visibility. The box is as wide as the wider of the two in whichever
+ * font is in effect, so 9 → 10, 59 秒 → 1 分 0 秒 or a font that loads or switches mid-count never moves the controls beside it,
+ * and no script measures anything. The ghost is not text: copying, reading aloud and `textContent` see only the value. Past
+ * the ghost's range the box grows once per extra digit; nothing is cut or shrunk. `[data-align=end]` right-aligns. */
+export const NUMBER_STYLES = `.mw-num{display:inline-flex;flex-direction:column;font-variant-numeric:tabular-nums;white-space:nowrap}.mw-num[data-align=end]{align-items:flex-end}.mw-num::after{content:attr(data-num-ghost);height:0;overflow:hidden;visibility:hidden}`;
+
+// One gradient for both sides: a side that has no more gets a zero-wide feather. The direction is a variable so the
+// stops are written once for both writing directions.
+const alpha = (a: number) => a === 0 ? "#0000" : a === 1 ? "#000" : `rgb(0 0 0/${String(a).replace(/^0/, "")})`;
+const share = (p: number, side: string) => p === 1 ? `var(${side})` : `var(${side})*${String(p).replace(/^0/, "")}`;
+const fromStart = OVERFLOW_FADE_SAMPLES.map(([p, a]) => `${alpha(a)} ${p === 0 ? "0" : p === 1 ? share(p, "--mw-fs") : `calc(${share(p, "--mw-fs")})`}`);
+const fromEnd = [...OVERFLOW_FADE_SAMPLES].reverse().map(([p, a]) => `${alpha(a)} ${p === 0 ? "100%" : `calc(100% - ${share(p, "--mw-fe")})`}`);
+
+export const OVERFLOW_FADE_STYLES = `[data-overflow-fade]{scroll-padding-inline:${OVERFLOW_FADE_WIDTH}px}[data-overflow-fade][data-more]{--mw-fs:0px;--mw-fe:0px;--mw-fd:to right;mask-image:linear-gradient(var(--mw-fd),${[...fromStart, ...fromEnd].join(",")})}[data-overflow-fade][data-more]:dir(rtl){--mw-fd:to left}[data-overflow-fade]:is([data-more=start],[data-more=both]){--mw-fs:${OVERFLOW_FADE_WIDTH}px}[data-overflow-fade]:is([data-more=end],[data-more=both]){--mw-fe:${OVERFLOW_FADE_WIDTH}px}@media (forced-colors:active){[data-overflow-fade][data-more]{mask-image:none}}`;
 
 /** Micro-interactions, in the places where movement carries information.
  *

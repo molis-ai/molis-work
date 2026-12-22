@@ -46,7 +46,7 @@ The public entry point is [src/index.ts](src/index.ts). Production calls use the
 | --- | --- |
 | [src/cli.ts](src/cli.ts) | Commands and output |
 | [src/create.ts](src/create.ts) | Sample project generation |
-| [src/package-files.ts](src/package-files.ts) | File packing |
+| [src/pack.ts](src/pack.ts) | Bundling, validation, file packing, and content/bundled packs |
 
 For how it is assembled, read the existing caller [apps/desktop/launchers/cli/main.ts](../../apps/desktop/launchers/cli/main.ts).
 

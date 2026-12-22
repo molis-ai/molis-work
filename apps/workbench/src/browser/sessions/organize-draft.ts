@@ -1,6 +1,5 @@
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { api, contextPath } from "../onboarding/api.js";
-import type { Taker } from "../onboarding/types.js";
+import { api, contextPath, type Taker } from "../onboarding/state.js";
 import type { SessionJourney, SessionNote } from "./organize-view.js";
 
 export const roundPath = (id: string) => contextPath + "/" + encodeURIComponent(id);

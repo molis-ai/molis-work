@@ -5,20 +5,25 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { openServerDatabase, Identity, ServerEvents, ContinuityService, createImDomain, startServer } from "@molis-ai/molis-work-module-local-collab";
+import { createLocalCollabService, startServer } from "@molis-ai/molis-work-module-local-collab";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import type { ImMember, ImRoom } from "@molis-ai/molis-work-contracts/services/im";
 
 /** A real HTTP transport, shared identity and durable server owner, in a throwaway Home. */
 export async function inviteFixture(t: Pick<TestContext, "after">, options: { home?: string; imAssets?: NonNullable<Parameters<typeof startServer>[0]["imAssets"]> } = {}) {
   const home = options.home ?? await mkdtemp(join(tmpdir(), "molis-invite-"));
   const boot = async () => {
-    const storage = openServerDatabase(join(home, "server")), identity = new Identity(storage.db), events = new ServerEvents(storage.db);
-    const continuity = new ContinuityService(storage.db, identity, events, () => { throw new Error("No Goal operation is expected"); });
-    try { return { ...await startServer({ identity, events, continuity, im: createImDomain({ db: storage.db, identity, events }), port: 0, imAssets: options.imAssets }), storage }; }
-    catch (error) { storage.close(); throw error; }
+    const dir = join(home, "server");
+    const collab = createLocalCollabService({ directory: dir, actions: () => { throw new Error("No Goal operation is expected"); } });
+    const dbPath = join(dir, "server.sqlite");
+    const inspector = openTestSqlite(dbPath);
+    try {
+      const running = await startServer({ ...collab.serverOptions(), port: 0, imAssets: options.imAssets });
+      return { ...running, collab, storage: { db: inspector, path: dbPath, close: () => inspector.close() } };
+    } catch (error) { inspector.close(); collab.close(); throw error; }
   };
   let current = await boot();
-  t.after(async () => { try { await current.close(); } finally { current.storage.close(); await rm(home, { recursive: true, force: true }); } });
+  t.after(async () => { try { await current.close(); } finally { current.storage.close(); current.collab.close(); await rm(home, { recursive: true, force: true }); } });
   const call = async <T = Record<string, unknown>>(cookie: string, route: string, body?: Record<string, unknown>) => {
     const response = await fetch(current.origin + "/im/api" + route, { method: body ? "POST" : "GET",
       headers: { cookie, origin: current.origin, ...(body ? { "content-type": "application/json" } : {}) },
@@ -34,7 +39,7 @@ export async function inviteFixture(t: Pick<TestContext, "after">, options: { ho
   return { home, call, person, get origin() { return current.origin; }, get storage() { return current.storage; },
     room: async (cookie: string) => { const result = await call<{ room: ImRoom }>(cookie, "/rooms", { client_id: randomUUID(), title: "Invitations" }); assert.equal(result.status, 200); return result.body.room; },
     post: <T = Record<string, unknown>>(cookie: string, route: string, body: Record<string, unknown> = {}) => call<T>(cookie, route, { client_id: randomUUID(), ...body }),
-    restart: async () => { await current.close(); current.storage.close(); current = await boot(); },
+    restart: async () => { await current.close(); current.storage.close(); current.collab.close(); current = await boot(); },
     loseAnswer: (cookie: string, route: string, body: Record<string, unknown>) => new Promise<void>((resolve, reject) => {
       const request = http.request(current.origin + "/im/api" + route, { method: "POST",
         headers: { cookie, origin: current.origin, "content-type": "application/json" } }, response => {

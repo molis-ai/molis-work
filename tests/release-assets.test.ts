@@ -3,8 +3,8 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { releaseAssetPaths } from "../apps/local-host/src/installer/release-assets.js";
-import { copyReleaseEntries, declaredReleaseFileEntries, runtimeDependencyReleaseEntries } from "../apps/local-host/src/installer/package-release-files.js";
+import { releaseAssetPaths } from "../apps/local-host/src/installer/home-source.js";
+import { copyReleaseEntries, declaredReleaseFileEntries, runtimeDependencyReleaseEntries } from "../apps/local-host/src/installer/home-source.js";
 import { computeSourceContentDigest } from "../apps/local-host/src/installer/home-source.js";
 
 test("release file errors retain the code from their source even when a package name imitates an error", async () => {

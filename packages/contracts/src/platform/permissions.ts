@@ -1,16 +1,9 @@
-/**
- * The public shape of the one unified permission service (batch 113, specs/slimming-and-unified-permissions §2.4, with the corrections of
- * contract-identity-design §2.2–§2.4). Every grant, trust tier, switch and revocation in the repository goes through it; no package keeps a
- * parallel approval, policy or delegation table. Grants are lasting by default and keyed by (scope, subject key, capability) only: no expiry,
- * install number, digest, inode or version is part of a key. The service is implemented by `horizontal/permissions`; this file is only
- * its contract and a few pure spelling helpers.
- */
-import type { TextRef } from "./ui-text.js";
-import { LOCAL_PERSON_ACTOR_ID } from "./local-person.js";
+import type { TextRef } from "./ui-surface-types.js";
 import { pluginSubjectKey, type PluginUuid } from "./plugin-identity.js";
 import type { Page, PageRequest } from "./refresh.js";
 import type { ActionCallContext, ExactActionReference } from "./actions.js";
-import type { EffectClass } from "./effect-class.js";
+import { LOCAL_PERSON_ACTOR_ID, type EffectClass } from "./shared-helpers.js";
+export { EFFECT_CLASSES, type EffectClass } from "./shared-helpers.js";
 
 /** A stable logical scope. Never a session or round id. */
 export type PermissionScope =
@@ -64,8 +57,6 @@ const SUBJECT_KEYS: { readonly [K in PermissionSubject["kind"]]: (subject: Subje
 export function subjectKeyOf(subject: PermissionSubject): string {
   return (SUBJECT_KEYS[subject.kind] as (value: PermissionSubject) => string)(subject);
 }
-
-export { EFFECT_CLASSES, type EffectClass } from "./effect-class.js";
 
 /**
  * Lasting, this one call, or this one conversation of an outside AI tool. `conversation` is only what the person picks on the card an outside
@@ -336,7 +327,7 @@ export type EditableAssetKind = typeof EDITABLE_ASSET_KINDS[number];
  * (user decision 103: a plugin granted the manage permission may change every rule). One table for every plugin alike; a kind it does not
  * name is changed only by the person or a grant.
  */
-export const ASSET_MANAGE_PERMISSIONS: Readonly<Partial<Record<EditableAssetKind, string>>> = Object.freeze({ "judgment-rule": "functions:manage" });
+export const ASSET_MANAGE_PERMISSIONS: Readonly<Partial<Record<EditableAssetKind, string>>> = /* @__PURE__ */ Object.freeze({ "judgment-rule": "functions:manage" });
 
 /**
  * What the Assistant does to the person's own asset of a kind when the person asks it to, with no grant and no prompt: their asking is the
@@ -345,7 +336,7 @@ export const ASSET_MANAGE_PERMISSIONS: Readonly<Partial<Record<EditableAssetKind
  * `destructive` is erasing a passage from one memory: user decision 61, and the person's answer of 2026-12-05 「助理直接抹」 (the Assistant
  * erases it and says which entry; only in the person's own space). One table for every kind alike.
  */
-export const ASSISTANT_ON_REQUEST: Readonly<Partial<Record<EditableAssetKind, readonly EffectClass[]>>> = Object.freeze({ memory: Object.freeze(["destructive"] as const) });
+export const ASSISTANT_ON_REQUEST: Readonly<Partial<Record<EditableAssetKind, readonly EffectClass[]>>> = /* @__PURE__ */ Object.freeze({ memory: /* @__PURE__ */ Object.freeze(["destructive"] as const) });
 
 /** The kind an `asset:edit:<kind>:<id>` capability names, or undefined for any other capability. */
 export function editableAssetKindOf(capabilityId: string): EditableAssetKind | undefined {

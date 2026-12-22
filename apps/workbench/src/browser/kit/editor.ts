@@ -1,23 +1,58 @@
-import { skillScenes } from "./scenes.js";
 import type { UiRequest, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillPlaceholders } from "@molis-ai/molis-work-contracts/services/skill-placeholders";
-import type { SkillAuthoredFields, SkillWorkshopFields, SkillAuthoredSaveRequest, SkillAuthoredSaveResult, SkillCase, SkillCaseFields, SkillFieldsProposal, SkillScope, SkillSourceFields, SkillSourceRef,
-  SkillTrial, SkillTrialConsumer } from "@molis-ai/molis-work-contracts/services/skills";
+import type {
+  SkillAuthoredFields,
+  SkillAuthoredSaveRequest,
+  SkillAuthoredSaveResult,
+  SkillAuthoredSource,
+  SkillCase,
+  SkillCaseFields,
+  SkillCatalogEntry,
+  SkillFieldsProposal,
+  SkillScope,
+  SkillSourceFields,
+  SkillSourceRef,
+  SkillTrial,
+  SkillTrialCell,
+  SkillTrialConsumer,
+  SkillWorkshopFields,
+} from "@molis-ai/molis-work-contracts/services/skills";
+import {
+  renderAskRow,
+  renderPlaceholderList,
+  renderReplayGrid,
+  renderSaveBar,
+  renderTextCount,
+  type ReplayCell,
+} from "@molis-ai/molis-work-design-system/capability-pack";
+import { renderTabs, renderToggleGroup } from "@molis-ai/molis-work-design-system/navigation";
+import { compareChange, renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
+import { icon, renderAlert, renderBadge, renderCheckbox, renderSpinner, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { act, bothWord, button, DIFF_WORDS, esc, readText, sceneWord, skillScenes } from "./common.js";
 
-// Editing a Skill on the 「能力包」 page (decision 70: saving takes effect, only the latest is kept; 定样 docs/design/skill-improvement
-// scheme B): the form on the left, trying and comparing on the right, saved with one press. This keeps the requests and what the
-// page holds of the open form; workshop.ts draws it and writing.ts turns what the person does into these. Nothing is kept on the Host
-// until the person saves: leaving the form leaves what was typed.
+// Editing and authoring a Skill on the 「能力包」 page (decision 70: saving takes effect, only the latest is kept; 定样
+// docs/design/skill-improvement scheme B): requests, workshop state, placeholder slot tracking, and form/comparison markup.
 
 const page = globalThis as typeof globalThis & { molisWorkRequest: UiRequest };
-const settings = (project: string, path: string) => (project ? `/projects/${encodeURIComponent(project)}` : "") + `/api/skills/${path}`;
-const call = <T>(project: string, path: string, body: object) => page.molisWorkRequest<T>(settings(project, path), { body });
+const settingsPath = (project: string, path: string) => (project ? `/projects/${encodeURIComponent(project)}` : "") + `/api/skills/${path}`;
+const writingPath = (project: string, path: string) => `/projects/${encodeURIComponent(project || "personal")}/api/plugin-trust/skills/authored/${path}`;
+const call = <T>(project: string, path: string, body: object) => page.molisWorkRequest<T>(settingsPath(project, path), { body });
+
+export const readSource = (project: string, skill: SkillCatalogEntry) => call<SkillAuthoredSource>(project, "source", { ref: skill.ref });
+/** A Skill's state is kept per place it is used in: `scope` is that place (by default the layer of the open settings page). */
+export const setState = (project: string, skill: SkillCatalogEntry, state: SkillCatalogEntry["state"], scope: SkillCatalogEntry["pack"]["scope"] = project ? "project" : "home") =>
+  call<SkillCatalogEntry>(project, "set", { scope, install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state });
+export const removeSkill = (project: string, skill: SkillCatalogEntry) =>
+  page.molisWorkRequest<{ remaining: number }>(writingPath(project, "remove"), { body: { scope: skill.pack.scope, skill_id: skill.ref.skill_id } });
+/** One sentence into a form's fields: the assistant's first draft, which the person edits from there. */
+export const draftFromSentence = (project: string, intent: string) => page.molisWorkRequest<SkillFieldsProposal>(writingPath(project, "draft"), { body: { intent: intent.trim() } });
 
 export const listCases = (project: string, scope: SkillScope, skillId: string) => call<{ cases: SkillCase[] }>(project, "cases/list", { scope, skill_id: skillId }).then(result => result.cases);
 export const putCase = (project: string, scope: SkillScope, skillId: string, fields: SkillCaseFields, caseId?: string) =>
   call<SkillCase>(project, "cases/put", { scope, skill_id: skillId, ...fields, ...(caseId ? { case_id: caseId } : {}) });
 export const removeCase = (project: string, scope: SkillScope, skillId: string, caseId: string) => call<{ case_id: string }>(project, "cases/remove", { scope, skill_id: skillId, case_id: caseId });
+
 /** Don't send a saved body back through the small settings request when the editor has
  * not touched it. A digest lets the Host detect an intervening save without ever clipping the text. */
 async function workshopFields(w: Workshop): Promise<SkillWorkshopFields> {
@@ -35,16 +70,26 @@ export const revise = async (project: string, w: Workshop, instruction: string) 
 export const readSourceFields = (project: string, scope: SkillScope, of: { ref: SkillRef } | { skill_id: string }) => call<SkillSourceFields>(project, "sources/read", { scope, ...of });
 /** Saving signs and installs the person's own package, so it is the install service's (as removing a Skill is). */
 export const saveSkill = (project: string, input: SkillAuthoredSaveRequest, key?: string) =>
-  page.molisWorkRequest<SkillAuthoredSaveResult>(`/projects/${encodeURIComponent(project || "personal")}/api/plugin-trust/skills/authored/save`, { body: input, key });
+  page.molisWorkRequest<SkillAuthoredSaveResult>(writingPath(project, "save"), { body: input, key });
 
 export type Fields = Required<Omit<SkillAuthoredFields, "applies_to">> & Pick<SkillAuthoredFields, "applies_to">;
 export const blank = (): Fields => ({ name: "", description: "", when_not_to_use: "", argument_hint: "", applies_to: "assistant", body: "" });
 export const fieldsOf = (fields: SkillAuthoredFields): Fields => ({ name: fields.name, description: fields.description, applies_to: fields.applies_to, body: fields.body,
   when_not_to_use: fields.when_not_to_use ?? "", argument_hint: fields.argument_hint ?? "" });
+/** A Skill's writable fields alone, to start the form from what was read, or to put a deleted one back. */
+export const fieldsOfSource = (source: SkillAuthoredSource): SkillAuthoredFields => ({ name: source.name, description: source.description, applies_to: source.applies_to, body: source.body,
+  ...(source.when_not_to_use ? { when_not_to_use: source.when_not_to_use } : {}), ...(source.argument_hint ? { argument_hint: source.argument_hint } : {}) });
 /** What is sent: the optional fields only when written. */
 export const sentFields = (fields: Fields): SkillAuthoredFields => ({ name: fields.name, description: fields.description, applies_to: fields.applies_to, body: fields.body,
   ...(fields.when_not_to_use.trim() ? { when_not_to_use: fields.when_not_to_use } : {}), ...(fields.argument_hint.trim() ? { argument_hint: fields.argument_hint } : {}) });
 const sameFields = (left: Fields, right: Fields) => JSON.stringify(sentFields(left)) === JSON.stringify(sentFields(right));
+
+export const failureOf = (cause: unknown) => cause as UiRequestFailure;
+export interface KitFailure { cause: unknown; title?: string }
+export const fieldOf = (cause: unknown) => ((failureOf(cause).body as { details?: { field?: string } } | null)?.details?.field ?? "");
+
+/** A new Skill before its form: the one sentence, and where it will live. */
+export interface Asking { scope: SkillScope; intent: string; busy?: boolean; failure?: KitFailure }
 
 export type Side = "try" | "compare";
 export type Tab = "edit" | Side;
@@ -55,37 +100,26 @@ export type CaseRow = SkillCase & { local?: true };
 /** The open form as the page holds it: what it edits, what is typed, what it is compared with, and where the person is in it. */
 export interface Workshop {
   scope: SkillScope;
-  /** A new Skill, one of the person's own, or a copy of another one. */
   kind: "new" | "own" | "copy";
-  /** The person's own Skill being changed. */
   skill_id?: string;
-  /** What the form is compared and tried beside: the Skill in effect now, or the Skill a copy comes from. */
   live?: SkillAuthoredFields;
-  /** A copy's source: recorded with the save. */
   source?: SkillSourceRef;
-  /** The fields as opened: what is typed since is not saved yet. */
   opened: Fields;
   fields: Fields;
   replacements: Record<string, string>;
-  /** Segmented wording fields tracking each placeholder slot's rendered span, so manual edits, duplicate values, and literal collisions never lose slots. */
   placeholderBase?: Partial<Record<WordingKey, PlaceholderSegment[]>>;
-  /** The Skill or source it was opened from, by name, for the heading. */
   name: string;
-  /** Narrow: the one column shown; wide: the side column's tab. */
   tab: Tab;
   side: Side;
   compare: "how" | "out";
-  /** The tried result compared with the known answer. */
   out?: { consumer: SkillTrialConsumer; side: "live" | "editing" };
   ask: string;
   asking?: boolean;
   askFailure?: KitFailure;
-  /** The assistant's answer when it was not the form's fields: shown as it came, the form left as it was. */
   askAnswer?: { text: string; truncated: boolean };
   fieldsTruncated?: boolean;
   changed?: number;
   cases: CaseRow[];
-  /** The latest try: of which known answer, and of which fields, so a change since then is said. */
   trial?: { case_id: string; result: SkillTrial; fields: string };
   running?: string;
   runFailure?: KitFailure;
@@ -94,10 +128,6 @@ export interface Workshop {
   saving?: boolean;
   saveFailure?: KitFailure;
   errors: Partial<Record<keyof SkillAuthoredFields, string | KitFailure>>;
-  /**
-   * A copy's choice to turn the original off once it is saved; offered only when the copy goes where this page sets Skills (a Skill
-   * is switched per place it is used, so a copy to another place leaves the original here as it is).
-   */
   turnOffSource?: boolean;
 }
 
@@ -117,12 +147,13 @@ export const triedNow = (w: Workshop) => Boolean(w.trial && w.trial.fields === J
 export const consumersOf = (fields: Fields, scope?: SkillScope): SkillTrialConsumer[] => fields.applies_to === "both" ? ["assistant", ...skillScenes(scope).map(row => row.scene)] : [fields.applies_to];
 /** Model calls one try makes: each entry with the form, and with what it is compared with, plus one to judge. */
 export const replayCalls = (w: Workshop) => consumersOf(w.fields, w.scope).length * (w.live ? 2 : 1) + 1;
+
 /** The placeholders a copy of a general Skill still has, and those it has replaced. */
 export function placeholdersOf(w: Workshop): string[] {
   if (w.kind !== "copy" && !Object.keys(w.replacements).length) return [];
   const original = w.live;
-  const textOf = (key: WordingKey) => w.placeholderBase?.[key] ? templateOf(w.placeholderBase[key]!) : w.fields[key];
-  const found = skillPlaceholders([original?.description ?? "", original?.when_not_to_use ?? "", original?.body ?? "", textOf("description"), textOf("when_not_to_use"), textOf("body")].join("\n"));
+  const textOfKey = (key: WordingKey) => w.placeholderBase?.[key] ? templateOf(w.placeholderBase[key]!) : w.fields[key];
+  const found = skillPlaceholders([original?.description ?? "", original?.when_not_to_use ?? "", original?.body ?? "", textOfKey("description"), textOfKey("when_not_to_use"), textOfKey("body")].join("\n"));
   return [...new Set([...Object.keys(w.replacements), ...found])];
 }
 const WORDING_KEYS = ["description", "when_not_to_use", "body"] as const;
@@ -354,6 +385,207 @@ export function applyReplacements(w: Workshop, placeholder: string, value: strin
   }
 }
 
-export const failureOf = (cause: unknown) => cause as UiRequestFailure;
-export interface KitFailure { cause: unknown; title?: string }
-export const fieldOf = (cause: unknown) => ((failureOf(cause).body as { details?: { field?: string } } | null)?.details?.field ?? "");
+type Field = keyof SkillAuthoredFields;
+const lineCount = (text: string) => text ? text.split("\n").length : 0;
+
+/** What the form itself can tell before saving (same-name Skills are allowed, identified by unique UUID). */
+export function check(fields: Fields): Partial<Record<Field, string>> {
+  const { name, description, body } = fields, errors: Partial<Record<Field, string>> = {};
+  if (!name.trim()) errors.name = readText("workbench.skill-authoring.error-name");
+  if (!description.trim()) errors.description = readText("workbench.skill-authoring.error-description");
+  if (!body.trim()) errors.body = readText("workbench.skill-authoring.error-body");
+  return errors;
+}
+
+export const countOf = (body: string) => readText("workbench.skill-authoring.count", { l: lineCount(body), c: [...body].length });
+
+/** The sentence before a new Skill's form: the assistant drafts from it, or the person writes it themself. */
+export function askingMarkup(a: Asking, inProject: boolean): string {
+  const failed = a.failure ? renderAlert({ title: readText("workbench.skill-authoring.draft-failed"), tone: "danger", role: "alert", className: "au-failure", attrs: { tabindex: -1 } }) : "";
+  const scope = inProject ? toggles(readText("workbench.skill-authoring.where"), "scope", a.scope, [["project", readText("workbench.skill-authoring.scope-project")], ["home", readText("workbench.skill-authoring.scope-home")]], Boolean(a.busy)) : "";
+  return `<div class="au-ask" data-au><h3 tabindex="-1" id="au-title">${esc(readText("workbench.skill-authoring.ask-title"))}</h3><p class="kit-note">${esc(readText("workbench.skill-authoring.ask-about"))}</p>${failed}
+    <textarea class="mw-textarea" data-slot="textarea" rows="4" data-au-field="intent" aria-labelledby="au-title" placeholder="${esc(readText("workbench.skill-authoring.ask-placeholder"))}"${a.busy ? " disabled" : ""}>${esc(a.intent)}</textarea>
+    ${a.busy ? `<p class="au-drafting" role="status">${renderSpinner()}<span>${esc(readText("workbench.skill-authoring.drafting"))}</span></p>` : ""}${scope}
+    <div class="au-actions">${button(readText("workbench.skill-authoring.draft"), { variant: "primary", icon: "sparkles", attrs: act("au-draft"), disabled: a.busy || !a.intent.trim() })}${button(readText("workbench.skill-authoring.write-myself"), { attrs: act("au-self"), disabled: a.busy })}${
+      button(readText("common.control.cancel"), { variant: "ghost", attrs: act("au-drop"), disabled: a.busy })}</div></div>`;
+}
+
+function field(errors: Partial<Record<Field, string | KitFailure>>, name: Field, label: string, hint: string, controlHtml: string): string {
+  const error = errors[name];
+  return `<div class="mw-field au-field"><label class="mw-field__label" for="au-${name}">${esc(label)}</label>${controlHtml}<small class="mw-field__hint" id="au-${name}-hint">${esc(hint)}</small>${
+    error ? `<p class="mw-field__error" id="au-${name}-error" data-au-error="${name}">${typeof error === "string" ? esc(error) : ""}</p>` : ""}</div>`;
+}
+const control = (fields: Fields, errors: Partial<Record<Field, string | KitFailure>>, name: Exclude<Field, "applies_to">, rows: number, disabled: boolean) => {
+  const common = `id="au-${name}" data-au-field="${name}" aria-describedby="au-${name}-hint${errors[name] ? ` au-${name}-error" aria-invalid="true` : ""}"${disabled ? " disabled" : ""}`;
+  return rows ? `<textarea class="mw-textarea${name === "body" ? " au-body" : ""}" data-slot="textarea" rows="${rows}" ${common}>${esc(fields[name])}</textarea>`
+    : `<input class="mw-input" data-slot="input" type="text" autocomplete="off" value="${esc(fields[name])}" ${common}>`;
+};
+const toggles = (label: string, name: "applies" | "scope", current: string, items: ReadonlyArray<readonly [string, string]>, disabled: boolean, error?: string | KitFailure) =>
+  `<div class="au-field"><span class="mw-field__label">${esc(label)}</span>${renderToggleGroup({
+    label, items: items.map(([value, word]) => ({ value, label: word, current: value === current, attrs: { ...act(`au-${name}`, value), disabled } })),
+  })}${error ? `<p class="mw-field__error" id="au-${name}-error" data-au-error="${name === "applies" ? "applies_to" : name}">${typeof error === "string" ? esc(error) : ""}</p>` : ""}</div>`;
+
+/** The form: the same fields a Skill has, with the body's count. */
+export function fieldsMarkup(fields: Fields, errors: Partial<Record<Field, string | KitFailure>>, disabled: boolean, scope?: SkillScope): string {
+  const count = countOf(fields.body);
+  return `${field(errors, "name", readText("workbench.skill-authoring.name"), readText("workbench.skill-authoring.name-hint"), control(fields, errors, "name", 0, disabled))}
+    ${field(errors, "description", readText("workbench.skill-authoring.when"), readText("workbench.skill-authoring.when-hint"), control(fields, errors, "description", 3, disabled))}
+    ${field(errors, "when_not_to_use", readText("workbench.skill-authoring.when-not"), readText("workbench.skill-authoring.when-not-hint"), control(fields, errors, "when_not_to_use", 2, disabled))}
+    ${toggles(readText("workbench.skill-authoring.for"), "applies", fields.applies_to, [["assistant", sceneWord("assistant")], ...skillScenes(scope).map(row => [row.scene, row.name] as [string, string]), ["both", bothWord(scope)]], disabled, errors.applies_to)}
+    <div class="mw-field au-field"><label class="mw-field__label" for="au-body">${esc(readText("workbench.skill-authoring.body"))}</label>${control(fields, errors, "body", 16, disabled)}${
+      renderTextCount({ hint: readText("workbench.skill-authoring.body-hint"), hintId: "au-body-hint", count, attrs: { "data-au-count": true } })}${errors.body ? `<p class="mw-field__error" id="au-body-error" data-au-error="body">${typeof errors.body === "string" ? esc(errors.body) : ""}</p>` : ""}</div>
+    <details class="au-more"${fields.argument_hint || errors.argument_hint ? " open" : ""}><summary>${esc(readText("workbench.skill-authoring.more"))}</summary>${field(errors, "argument_hint", readText("workbench.skill-authoring.hint"), readText("workbench.skill-authoring.hint-hint"), control(fields, errors, "argument_hint", 0, disabled))}</details>`;
+}
+
+/** In a Skill's detail: change or delete one's own, or start a copy of any other. */
+export function ownership(key: string, mine: boolean): string {
+  return mine ? `<div class="au-own">${button(readText("workbench.skill-authoring.edit"), { icon: "edit", attrs: act("skill-edit", key) })}${button(readText("common.control.delete"), { variant: "ghost", icon: "trash", attrs: act("skill-delete", key) })}</div>`
+    : `<div class="au-readonly"><span>${esc(readText("workbench.skill-authoring.read-only"))}</span>${button(readText("workbench.skill-authoring.copy-mine"), { icon: "copy", attrs: act("skill-copy", key) })}</div>`;
+}
+
+const COMPARE_WORD = { how: "workbench.skill-improve.compare-how", out: "workbench.skill-improve.compare-out" } as const;
+const TAB_WORD = { compare: "workbench.skill-improve.tab-compare", edit: "workbench.skill-improve.tab-edit", try: "workbench.skill-improve.tab-try" } as const;
+const CASE_WORD = {
+  title: "workbench.skill-improve.case-title",
+  task: "workbench.skill-improve.case-task",
+  expected: "workbench.skill-improve.case-expected",
+  material: "workbench.skill-improve.case-material",
+} as const;
+const SIDE = { workspace_id: "skill", workspace_name: "", path: "SKILL.md", source_plugin_id: "", content_version: 0 };
+
+/** Two texts compared line by line with the platform's comparison. */
+export const diffOf = (before: string, after: string) => `<div class="sk-diff">${renderDiff({ view: compareChange(null, { before: SIDE, after: SIDE }, { before, after }), sides: false, fold_context: 3, labels: DIFF_WORDS,
+  primitives: { escape: esc, icon: name => icon(name as Parameters<typeof icon>[0]), text: readText } })}</div>`;
+/** A Skill's fields as one text, so a comparison shows every field that changed, the body last. */
+export const textOf = (fields: Pick<Fields, "name" | "description" | "body" | "applies_to"> & { when_not_to_use?: string; argument_hint?: string }) =>
+  [fields.name, fields.description, fields.when_not_to_use ?? "", fields.applies_to, fields.argument_hint ?? "", "", fields.body].join("\n");
+
+const sideWord = (w: Workshop, side: SkillTrialCell["side"]) => readText(side === "editing" ? "workbench.skill-improve.col-editing" : w.kind === "copy" ? "workbench.skill-improve.col-source" : "workbench.skill-improve.col-live");
+
+function workshopHead(w: Workshop): string {
+  const title = w.kind === "new" ? (w.fields.name.trim() || readText("workbench.skill-improve.title-new")) : readText(w.kind === "copy" ? "workbench.skill-improve.title-copy" : "workbench.skill-improve.title-own", { n: w.name });
+  const live = w.kind === "new" ? readText("workbench.skill-improve.live-new") : w.kind === "copy" ? readText("workbench.skill-improve.live-copy", { n: w.name }) : readText("workbench.skill-improve.live-own");
+  return `<header class="sk-work__head">${button(readText("workbench.kit.all-kits"), { variant: "ghost", icon: "chevron-left", attrs: act("sk-close") })}
+    <div class="sk-work__title"><h3 tabindex="-1" id="sk-title">${esc(title)}</h3></div>
+    <p class="sk-work__live">${icon("shield")}<span>${esc(live)}</span></p></header>`;
+}
+
+function askRow(w: Workshop): string {
+  const after = w.changed !== undefined ? renderBadge({ label: readText("workbench.skill-improve.ask-changed", { n: w.changed }), tone: "info" }) + button(readText("workbench.skill-improve.see-change"), { variant: "link", attrs: act("sk-side", "compare") }) : "";
+  const failed = w.askFailure ? renderAlert({ title: readText("workbench.skill-improve.ask-failed"), className: "sk-ask-failure", tone: "danger", role: "alert" })
+    : w.askAnswer ? renderAlert({ title: readText(w.askAnswer.truncated ? "workbench.skill-improve.revision-truncated" : "workbench.skill-improve.ask-answer-as-is"), body: w.askAnswer.text,
+      tone: w.askAnswer.truncated ? "warning" : "info", className: "sk-ask-answer" }) : "";
+  return renderAskRow({ id: "sk-ask", label: readText("workbench.skill-improve.ask-label"), placeholder: readText("workbench.skill-improve.ask-placeholder"), value: w.ask, go: button(readText("workbench.skill-improve.ask-go"), { type: "submit", disabled: w.saving }),
+    ...(w.asking ? { busy: renderStatusMark({ label: readText("workbench.skill-improve.ask-busy"), tone: "progress", state: "running" }) } : {}), ...(after ? { after } : {}),
+    attrs: { "data-sk-ask": true }, inputAttrs: { "data-sk-ask-input": true, readonly: w.saving } }) + failed;
+}
+
+function placeholders(w: Workshop, disabled: boolean): string {
+  const found = placeholdersOf(w), source = w.kind === "copy" && w.turnOffSource !== undefined ? w.source : undefined;
+  const turnOff = source && renderCheckbox({ label: readText("workbench.skill-improve.turn-off-source-named", { n: source.name }), checked: w.turnOffSource, disabled, attrs: { "data-sk-turn-off": true } });
+  if (!found.length) return turnOff ? `<div class="sk-turn-off">${turnOff}</div>` : "";
+  const left = found.filter(placeholder => !w.replacements[placeholder]).length;
+  return renderPlaceholderList({ id: "sk-ph", title: readText("workbench.skill-improve.placeholders-title"), lead: readText("workbench.skill-improve.placeholders-lead"),
+    ...(left ? { badge: renderBadge({ label: readText("workbench.skill-improve.placeholders-left", { n: left }), tone: "neutral" }) } : {}),
+    rows: found.map(placeholder => ({ placeholder, label: readText("workbench.skill-improve.placeholder-name", { p: placeholder }), value: w.replacements[placeholder] ?? "", hint: readText("workbench.skill-improve.placeholder-hint"), attrs: { "data-sk-placeholder": placeholder, disabled } })),
+    after: turnOff });
+}
+
+function verdictMark(cell: SkillTrialCell | undefined): string {
+  if (!cell) return renderStatusMark({ label: readText("workbench.skill-improve.verdict-none"), tone: "quiet", state: "idle" });
+  if (cell.failed) return renderStatusMark({ label: readText("workbench.skill-improve.verdict-failed"), tone: "attention", icon: "alert" });
+  if (cell.verdict === "match") return renderStatusMark({ label: readText("workbench.skill-improve.verdict-match"), tone: "done", state: "done" });
+  if (cell.verdict === "differs") return renderStatusMark({ label: readText("workbench.skill-improve.verdict-differs", { n: Math.max(1, cell.differences.length) }), tone: "attention", state: "verify" });
+  return renderStatusMark({ label: readText("workbench.skill-improve.verdict-unknown"), tone: "quiet", icon: "question" });
+}
+
+function replayGrid(w: Workshop): string {
+  const tried = w.trial;
+  if (!tried) return "";
+  const cells = tried.result.cells, sides = [...(cells.some(cell => cell.side === "live") ? ["live" as const] : []), "editing" as const];
+  const consumers = [...new Set(cells.map(cell => cell.consumer))];
+  const known = w.cases.find(item => item.case_id === tried.case_id);
+  const stale = triedNow(w) ? "" : `<p class="sk-note">${icon("refresh")}<span>${esc(readText("workbench.skill-improve.replay-stale"))}</span></p>`;
+  const failedNote = cells.some(cell => cell.failed) ? `<p class="sk-note">${icon("info")}<span>${esc(readText("workbench.skill-improve.cell-failed-note"))}</span></p>` : "";
+  const judgeAnswer = tried.result.judge_answer === undefined ? "" : renderAlert({
+    title: readText(tried.result.judge_truncated ? "workbench.skill-improve.judge-truncated" : "workbench.skill-improve.verdict-unknown"), body: tried.result.judge_answer,
+    tone: tried.result.judge_truncated ? "warning" : "info", className: "sk-ask-answer" });
+  const rows = consumers.map(consumer => ({ entry: sceneWord(consumer), icon: consumer === "assistant" ? "message" as const : "package" as const, cells: sides.map((side): ReplayCell => {
+    const cell = cells.find(item => item.consumer === consumer && item.side === side);
+    return { column: sideWord(w, side), verdict: cell?.verdict ?? "none", mark: verdictMark(cell)
+      + (cell?.truncated ? renderBadge({ label: readText("workbench.skill-improve.answer-truncated"), tone: "warning" }) : ""), differences: cell?.differences ?? [],
+      ...(cell && !cell.failed ? { action: button(readText("workbench.skill-improve.see-result"), { variant: "link", attrs: act("sk-out", `${consumer}:${side}`) }) } : {}) };
+  }) }));
+  return `<div class="sk-replay" data-sk-replay>${stale}${failedNote}${renderReplayGrid({ label: readText("workbench.skill-improve.replay-of", { c: known?.title ?? readText("workbench.skill-improve.replay-results") }), columns: sides.map(side => sideWord(w, side)), rows })}${judgeAnswer}</div>`;
+}
+
+function caseFormMarkup(w: Workshop): string {
+  const form = w.caseForm!, errors = w.caseErrors;
+  const row = (name: "title" | "task" | "material" | "expected", rows: number) => {
+    const id = `sk-case-${name}`, error = errors[name];
+    const common = `id="${id}" data-sk-case="${name}"${error ? ` aria-invalid="true" aria-describedby="${id}-error"` : ""}`;
+    return `<div class="mw-field au-field"><label class="mw-field__label" for="${id}">${esc(readText(CASE_WORD[name]))}</label>${rows ? `<textarea class="mw-textarea" data-slot="textarea" rows="${rows}" ${common}>${esc(form[name] ?? "")}</textarea>`
+      : `<input class="mw-input" data-slot="input" type="text" autocomplete="off" value="${esc(form[name] ?? "")}" ${common}>`}${error ? `<p class="mw-field__error" id="${id}-error">${typeof error === "string" ? esc(error) : ""}</p>` : ""}</div>`;
+  };
+  return `<form class="sk-case-form" data-sk-case-form>${row("title", 0)}${row("task", 3)}${row("material", 3)}${row("expected", 5)}
+    <div class="au-actions">${button(readText("workbench.skill-improve.case-save"), { variant: "primary", type: "submit" })}${button(readText("common.control.cancel"), { variant: "ghost", attrs: act("sk-case-cancel") })}</div></form>`;
+}
+
+function tryPanel(w: Workshop): string {
+  const busy = Boolean(w.running || w.saving);
+  const cases = w.cases.map(known => {
+    const tried = w.trial?.case_id === known.case_id;
+    return `<li class="mw-item sk-case">${icon(tried ? "check" : "file")}<div class="sk-case__text"><strong>${esc(known.title)}</strong>${known.local ? `<small>${esc(readText("workbench.skill-improve.case-local"))}</small>` : ""}<small class="sk-case__task">${esc(known.task)}</small></div>
+      <span class="mw-item__end">${w.running === known.case_id ? renderStatusMark({ label: readText("workbench.skill-improve.replaying"), tone: "progress", state: "running" })
+        : button(readText(tried ? "workbench.skill-improve.replay-again" : "workbench.skill-improve.replay"), { variant: tried ? "ghost" : "primary", icon: "play", attrs: act("sk-run", known.case_id), disabled: busy })}${
+        button(readText("workbench.skill-improve.case-edit"), { variant: "ghost", attrs: act("sk-case-edit", known.case_id), disabled: busy })}${button(readText("common.control.delete"), { variant: "ghost", attrs: act("sk-case-remove", known.case_id), disabled: busy })}</span></li>`;
+  }).join("");
+  const list = cases ? `<ul class="mw-items sk-cases">${cases}</ul>` : `<p class="kit-inline-empty">${esc(readText("workbench.skill-improve.cases-none"))}</p>`;
+  const add = w.caseForm ? caseFormMarkup(w) : `<div class="au-actions">${button(readText("workbench.skill-improve.case-add"), { icon: "plus", attrs: act("sk-case-add"), disabled: busy })}</div>`;
+  const failed = w.runFailure ? renderAlert({ title: readText("workbench.skill-improve.replay-failed"), tone: "warning", role: "alert", className: "sk-run-failure" }) : "";
+  const cost = w.cases.length ? `<p class="sk-note">${icon("info")}<span>${esc(readText("workbench.skill-improve.replay-cost", { n: replayCalls(w) }))}</span></p>` : "";
+  return `<div class="sk-try"><p class="sk-lead">${icon("shield")}<span>${esc(readText("workbench.skill-improve.try-lead"))}</span></p>
+    <section class="kit-sec"><h4>${esc(readText("workbench.skill-improve.cases"))}</h4>${list}${add}</section>${failed}${cost}${replayGrid(w)}</div>`;
+}
+
+function comparePanel(w: Workshop): string {
+  const pick = renderToggleGroup({ label: readText("workbench.skill-improve.compare-pick"), items: (["how", "out"] as const).map(value => (
+    { value, label: readText(COMPARE_WORD[value]), current: w.compare === value, attrs: act("sk-compare", value) })) });
+  if (w.compare === "out") {
+    const tried = w.trial, chosen = w.out ?? { consumer: consumersOf(w.fields, w.scope)[0]!, side: "editing" as const };
+    const cell = tried?.result.cells.find(item => item.consumer === chosen.consumer && item.side === chosen.side), known = tried && w.cases.find(item => item.case_id === tried.case_id);
+    if (!cell || !known) return `<div class="sk-compare">${pick}<p class="sk-note">${icon("info")}<span>${esc(readText("workbench.skill-improve.compare-out-none"))}</span></p></div>`;
+    if (cell.failed) return `<div class="sk-compare">${pick}<p class="sk-note">${icon("info")}<span>${esc(readText("workbench.skill-improve.cell-failed-note"))}</span></p></div>`;
+    const warning = cell.truncated ? renderAlert({ title: readText("workbench.skill-improve.answer-truncated"), tone: "warning" }) : "";
+    return `<div class="sk-compare">${pick}${warning}<p class="sk-what">${esc(readText("workbench.skill-improve.compare-out-what", { who: `${sideWord(w, chosen.side)} · ${sceneWord(chosen.consumer)}` }))}</p>${diffOf(cell.output, known.expected)}</div>`;
+  }
+  if (!w.live) return `<div class="sk-compare">${pick}<p class="sk-note">${icon("info")}<span>${esc(readText("workbench.skill-improve.compare-new"))}</span></p></div>`;
+  return `<div class="sk-compare">${pick}<p class="sk-what">${esc(readText(w.kind === "copy" ? "workbench.skill-improve.compare-source-editing" : "workbench.skill-improve.compare-live-editing"))}</p>${
+    diffOf(textOf({ ...w.live, when_not_to_use: w.live.when_not_to_use ?? "" }), textOf(w.fields))}</div>`;
+}
+
+/** The save bar: its state sentence is updated in place while typing (`statusOf`), the whole bar only when what it offers changes. */
+export function statusOf(w: Workshop): { text: string; state?: "saving" } {
+  if (w.saving) return { text: readText("workbench.skill-improve.saving"), state: "saving" };
+  return { text: readText(unsaved(w) ? "workbench.skill-improve.unsaved" : "workbench.skill-improve.unchanged") };
+}
+
+/** The side column (trying and comparing), drawn again on its own when a try or a known answer changes. */
+export function sideMarkup(w: Workshop): string {
+  const side = renderTabs({ label: readText("workbench.skill-improve.side-label"), className: "sk-side-tabs", tabs: (["try", "compare"] as const).map(value => (
+    { id: value, label: readText(TAB_WORD[value]), selected: w.side === value, attrs: { id: `sk-side-${value}`, ...act("sk-side", value) } })) });
+  return `${side}<div class="sk-panel" role="tabpanel" aria-labelledby="sk-side-${w.side}">${w.side === "try" ? tryPanel(w) : comparePanel(w)}</div>`;
+}
+
+export function workshopMarkup(w: Workshop): string {
+  const disabled = Boolean(w.asking || w.saving), busy = Boolean(w.saving || w.asking || w.running), status = statusOf(w);
+  const warning = w.fieldsTruncated ? renderAlert({ title: readText("workbench.skill-improve.answer-truncated"), tone: "warning" }) : "";
+  const editorHtml = `<div class="sk-editor" data-au>${askRow(w)}${warning}${placeholders(w, disabled)}${fieldsMarkup(w.fields, w.errors, disabled, w.scope)}</div>`;
+  const failed = w.saveFailure ? renderAlert({ title: w.saveFailure.title ?? readText("workbench.skill-improve.save-failed"), tone: "danger", role: "alert", className: "au-failure", attrs: { tabindex: -1 } }) : "";
+  const bar = `<div class="sk-work__bar" data-sk-bar>${failed}${renderSaveBar({ primary: button(readText("workbench.skill-improve.save"), { variant: "primary", icon: "check", attrs: act("sk-save"), disabled: busy }),
+    actions: button(readText("common.control.cancel"), { variant: "ghost", attrs: act("sk-close"), disabled: Boolean(w.saving) }), status: status.text, ...(status.state ? { state: status.state } : {}) })}</div>`;
+  const narrow = renderTabs({ label: readText("workbench.skill-improve.work-label"), className: "sk-narrow-tabs", tabs: (["edit", "try", "compare"] as const).map(value => (
+    { id: value, label: readText(TAB_WORD[value]), selected: w.tab === value, attrs: { id: `sk-tab-${value}`, ...act("sk-tab", value) } })) });
+  return `<div class="sk-work" data-sk-work data-tab="${w.tab}">${workshopHead(w)}${narrow}<div class="sk-work__cols"><div class="sk-col sk-col--edit">${editorHtml}</div>
+    <aside class="sk-col sk-col--side" data-sk-side aria-label="${esc(readText("workbench.skill-improve.side-label"))}">${sideMarkup(w)}</aside></div>${bar}</div>`;
+}

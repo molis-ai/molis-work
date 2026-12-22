@@ -21,9 +21,9 @@ import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginM
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { PREINSTALLED_LIST, isPreinstalledDefinition, preinstalledIcons, preinstalledRelease } from "./preinstalled-packages.js";
 import { openPersonalPlugins } from "./home-side.js";
-import { installedAuthPins } from "./connectors/install-auth.js";
+import { installedAuthPins } from "./connectors/service-records.js";
 import { HomeServices } from "./connectors/service-records.js";
-import { anonymousWebSearch } from "./anysearch-web-search.js";
+import { anonymousWebSearch } from "./anysearch-transport.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import {
   HOST_CORE_CONNECTION_SERVICES,

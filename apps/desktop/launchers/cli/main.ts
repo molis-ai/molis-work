@@ -2,8 +2,7 @@
 import { fileURLToPath } from "node:url";
 import { homeHostUrl, resolveWebLocale, runLocalCli, runLocalPluginDevelopment, runLocalPluginInstall, LocalActionGatewayClient, restoreWorkAssets, readRestoredAssets, workAssetsForCli } from "@molis-ai/molis-work-app-local-host";
 import { hostLog } from "@molis-ai/molis-work-host-base";
-import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { runServer } from "@molis-ai/molis-work-app-server";
+import { runServer, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";
 
 export async function main(args = process.argv.slice(2)): Promise<number> {

@@ -2,11 +2,10 @@ import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { functionsConnectionStatus } from "./judgment-rules-host.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { FunctionsHttpRouteTable } from "./judgment-rules-http/routes.js";
-import { createFunctionsRouteHandlers } from "./judgment-rules-http/route-handlers.js";
+import { dispatchFunctionsHttpRoute } from "./judgment-rules-http/routes.js";
 import { functionsErrors } from "@molis-ai/molis-work-module-judgment-rules";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
-import { bindTypeSafeConnection, unbindTypeSafeConnection } from "./typesafe-connection.js";
+import { bindTypeSafeConnection, unbindTypeSafeConnection } from "./configured-models.js";
 
 interface FunctionsHttpOptions {
   readonly actions: BoundActionClient;
@@ -30,7 +29,7 @@ export async function handleFunctionsHttp(
         } else return localizeActionErrorResponse(functionsErrors.invalid("No TypeSafe connection selected", { key: "workbench.judgment-rules.error.connection-required" }));
         return { status: 200, body: functionsConnectionStatus(homeDirectory) };
       }
-      try { return await new FunctionsHttpRouteTable(createFunctionsRouteHandlers({ actions: options.actions })).handle(input); }
+      try { return await dispatchFunctionsHttpRoute(options.actions, input); }
       catch (error) {
         if (error instanceof ActionError && error.text_key) return localizeActionErrorResponse(error);
         throw error;

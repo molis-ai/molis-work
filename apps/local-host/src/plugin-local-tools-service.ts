@@ -2,9 +2,88 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import type { PluginDefinition, PluginLocalToolsClient, PluginLocalToolsDeclaration, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginLocalToolsClient, type PluginLocalToolsPort } from "@molis-ai/molis-work-plugin-runtime";
+import type { ManifestSettingsViewDescriptor, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
+import { characterErrors } from "@molis-ai/molis-work-contracts/modules/characters";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type PluginDefinition, pluginErrors, type PluginInstanceRecord, type PluginLocalToolsClient, type PluginLocalToolsDeclaration, type PluginManifest, type PluginMaterialsClient, type PluginProjectsClient, type PluginRuntimeRepository, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { matchPluginConnectionSlot, PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionsClient, type PluginConnectionsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import type { SettingsPageContext, TextRef, UiSettingsOverview } from "@molis-ai/molis-work-contracts/platform/ui";
+import { materialExtractors } from "@molis-ai/molis-work-contracts/services/materials";
+import type { CharactersActionPorts } from "@molis-ai/molis-work-module-characters";
+import { createPluginConnectionsClient, createPluginLocalToolsClient, createPluginMaterialsClient, createPluginProjectsClient, type PluginLocalToolsPort, type PluginProjectsPort } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { HOST_SEARCH_PATH_ENV } from "@molis-ai/molis-work-service-runtime-host";
+import type { OfferedRoleView } from "./agent-definitions/agent-definitions.js";
+import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
+import { createPluginConnectionsPort } from "./connectors/access.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
+import { pluginCatalogFor, type PluginPlatformHome } from "./home-side.js";
+import { hostLog, readText } from "@molis-ai/molis-work-host-base";
+import { homeIntegrationRegistry } from "./integration-registry.js";
+import { attachConversationFile, readConversationAttachment } from "./material-attachments.js";
+import { readMaterialUploads } from "./material-extraction.js";
+import { extractHomeMaterial } from "./material-extraction.js";
+import { readMaterialLocalPage } from "./material-source-providers.js";
+import { materialImageTextAvailable, materialOcrLanguages } from "./material-extraction.js";
+import { readOriginalFile, readOriginalRange, registerOriginalFile, releaseOriginalFile } from "./material-origins.js";
+import { isRoutedMaterialLink } from "./material-origins.js";
+import { readMaterialSource } from "./material-source-providers.js";
+import { manifestWordResolver } from "./ui-text-provider.js";
+
+/** A trusted picker or bind action resolves a catalog slot in its own Home, including packages installed since activation. */
+export async function homeConnectionSlot(home: string | undefined, declaration: PluginConnectionsDeclaration | undefined, slotId: string) {
+  const slot = matchPluginConnectionSlot(declaration, slotId);
+  if (slot?.service_kind !== "source") return slot;
+  return home && (await homeIntegrationRegistry(home)).hasSource(slot.service_id) ? slot : undefined;
+}
+
+/**
+ * `services.connections` (S0b-2, S-57): only when the Manifest declares `connections:use` with its slots, on a platform that reaches a Home.
+ * A sandboxed plugin gets the same client and reaches it through the broker (S-60). The grant is read again on every request (`context.requireGrant`).
+ */
+export function pluginConnectionsFor(home: PluginPlatformHome | null | undefined, definition: PluginDefinition, context: PluginStartContext,
+  assertActive: () => void): PluginConnectionsClient | undefined {
+  const { manifest } = definition;
+  if (!home || !manifest.connections?.slots.length
+    || !manifest.permissions.some(item => item.permission === PLUGIN_CONNECTIONS_PERMISSION)) return undefined;
+  return createPluginConnectionsClient(manifest, createPluginConnectionsPort(home.directory), {
+    install_id: context.install_id, installation_generation: context.installation_generation, ...(context.project_id ? { project_id: context.project_id } : {}), assertActive, requireGrant: permission => context.requireGrant(permission),
+  });
+}
+
+/**
+ * What a Home instance is given of a service its Manifest declares: nothing when it declares none; what the Host's start list holds
+ * for this definition object when it does. A definition that declares one and is not on the list (installed beside it) is refused
+ * to start, with its own code, not started without the service.
+ */
+export function givenService<Given>(definition: PluginDefinition, declared: unknown, given: Given | undefined, service: string): Given | undefined {
+  if (declared === undefined) return undefined;
+  if (given === undefined) {
+    throw pluginErrors.declaration_invalid(`Plugin ${definition.manifest.plugin_uuid} was not given its declared ${service} service`, { key: "common.error.invalid" });
+  }
+  return given;
+}
+
+const HOME_ONLY = ["owner_files", "local_tools"] as const;
+
+/**
+ * Files and local tools are a Home instance's or a per-partition instance's: any other project plugin that declares one is refused. Image
+ * generation is not on this list: every plugin in a project may declare it (user decision 2026-11-28, batch 109).
+ */
+export function assertHomeOnlyDeclarations(projectEntries: readonly { definition: PluginDefinition }[]): void {
+  for (const { definition } of projectEntries) {
+    const id = definition.manifest.plugin_uuid;
+    // A per-partition instance is given its own files and this machine's tools in its partition (batch 108, §4.2③), whoever built it
+    // (总规范 §5.9 item 69).
+    if (definition.manifest.databases?.partition) continue;
+    for (const field of HOME_ONLY) {
+      // An installed code package's files use its installation-scoped port in either scope, never the native Home root: this branch is
+      // C-04's (path traversal and the Home's own files stay out of a package's reach), not an exception to the platform's equal treatment.
+      if (field === "owner_files" && definition.execution === "sandbox") continue;
+      if (definition.manifest[field] !== undefined) throw pluginErrors.declaration_invalid(`Project plugin ${id} cannot declare ${field}`, { key: "common.error.invalid" });
+    }
+  }
+}
 
 /** `off` finds nothing. */
 export const LOCAL_TOOLS_SWITCH_ENV = "MOLIS_WORK_LOCAL_TOOLS";
@@ -92,4 +171,164 @@ async function runnableFile(candidate: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * The material service of a plugin that declares a material permission; a platform without a Home has none. Every plugin, built in or
+ * installed, gets the same client (decision 70): a network page goes through the public-address check (C-04) and the hosts the plugin
+ * passes itself. `project_id` is the project the Host started this activation for (`null` for a Home-level one): original-file
+ * registrations are kept per project.
+ */
+export function pluginMaterialsFor(home: PluginPlatformHome | null | undefined, definition: PluginDefinition, context: PluginStartContext,
+  assertActive: () => void, project_id: string | null): PluginMaterialsClient | undefined {
+  if (!home) return undefined;
+  return createPluginMaterialsClient(definition.manifest, {
+    extractors: file => materialExtractors(effectivePluginManifests(project_id, home.directory), file),
+    extract: (source, options) => extractHomeMaterial(source, options),
+    readDocuments: (files, options) => readMaterialUploads(files, { signal: options.signal, timeoutMs: options.timeoutMs }),
+    // The same passive check the Host's own screens use; it starts no helper.
+    ocrLanguages: materialOcrLanguages,
+    imageTextAvailable: () => materialImageTextAvailable(),
+    readSource: (url, options, caller) => readMaterialSource(url, { home: home.directory, partitionId: project_id ?? undefined, signal: options.signal,
+      pastedLink: isRoutedMaterialLink(caller, context.install_id, url) ? url : undefined,
+      beforeEffect: options.beforeEffect,
+      ...(options.allowedDomains ? { allowed_hosts: options.allowedDomains } : {}) }),
+    readLocalPage: (url, options) => readMaterialLocalPage(url, { signal: options.signal, beforeDispatch: options.beforeEffect }),
+    claimOriginal: (key, offered, options) => registerOriginalFile(home.directory, key, offered, options.beforeEffect),
+    readOriginal: (key, options) => readOriginalFile(home.directory, key, { maxBytes: options.maxBytes, signal: options.signal }),
+    readOriginalRange: (key, options) => readOriginalRange(home.directory, key, { offset: options.offset, length: options.length, revision: options.revision, signal: options.signal }),
+    releaseOriginal: (key, options) => releaseOriginalFile(home.directory, key, options.beforeEffect),
+    attach: (owner, upload, options) => attachConversationFile(home.directory, owner, upload, options),
+    readAttachment: (owner, ref, request, options) => readConversationAttachment(home.directory, owner, ref, { ...request, signal: options.signal }),
+  }, { install_id: context.install_id, installation_generation: context.installation_generation, project_id, assertActive, requireGrant: permission => context.requireGrant(permission) });
+}
+
+/**
+ * `services.projects` (BL-680, S-96; 用户 2026-10-26 弹窗决定): a plugin the permission service lets use `projects:exist` (a read service, batch 113 P3) is told,
+ * for the project ids it passes in, whether each is still a project of this Home. It is read from the Home's project catalog on every
+ * call and kept nowhere; a sandbox activation uses this same client through its broker (S-60).
+ * `port` stands in for the catalog in a test that has no Home.
+ */
+export function pluginProjectsFor(context: PluginStartContext, home: string | null | undefined, assertActive: () => void,
+  port?: PluginProjectsPort): PluginProjectsClient | undefined {
+  const source = port ?? (home ? pluginProjectsPort(home) : undefined);
+  if (!source) return undefined;
+  return createPluginProjectsClient(source, { assertActive, requireGrant: permission => context.requireGrant(permission) });
+}
+
+/** A catalog that cannot be read says nothing: an id is never reported gone because the Host could not look. */
+export function pluginProjectsPort(home: string): PluginProjectsPort {
+  return {
+    async existing(ids) {
+      const catalog = pluginCatalogFor(home);
+      if (!catalog) throw new ActionError("actions.unavailable", "Project catalog service is unavailable", { text_key: "workbench.chooser.can-t-read-project-list-right-now" });
+      try {
+        return await catalog({ homeDirectory: home }, projects => projects.existingPartitionIds(ids));
+      } catch (error) {
+        // The preflight diagnostic carries internal schema details. Treat it like an unreadable database and keep it in the Host log.
+        if (error instanceof ActionError && error.code !== "catalog.database_invalid") throw error;
+        hostLog.warn("plugins", "projects_catalog_unreadable", error);
+        throw new ActionError("actions.unavailable", "Cannot read the project catalog", { text_key: "workbench.chooser.can-t-read-project-list-right-now" });
+      }
+    },
+  };
+}
+
+/**
+ * An offered role in one scope: its installation is one of the project's or the Home's running install rows. `assertCurrent` holds
+ * while that row still runs the same Plugin.
+ */
+export interface ScopedRole { role: OfferedRoleView; project_id: string | null; assertCurrent(): void }
+
+/** The roles among `roles` whose installations run in this scope, with one read of each record source whatever the count. */
+export function scopedRoles(projectId: string | null, projectRows: PluginRuntimeRepository | undefined, homeRows: () => readonly PluginInstanceRecord[],
+  roles: readonly OfferedRoleView[], gone: () => Error): ScopedRole[] {
+  if (!roles.length) return [];
+  const projectRecords = new Map(projectRows?.list().map(row => [row.install_id, row]));
+  const homeRecords = new Map(homeRows().map(row => [row.install_id, row]));
+  return roles.flatMap(role => {
+    const inProject = projectRecords.has(role.install_id);
+    const runs = (row: PluginInstanceRecord | null | undefined) => row?.state === "running" && row.plugin_id === role.owner_id;
+    if (!runs(projectRecords.get(role.install_id) ?? homeRecords.get(role.install_id))) return [];
+    const assertCurrent = () => {
+      if (!runs(inProject ? projectRows!.get(role.install_id) : homeRows().find(row => row.install_id === role.install_id))) throw gone();
+    };
+    return [{ role, project_id: inProject ? projectId : null, assertCurrent }];
+  });
+}
+
+/**
+ * The one offered role a Plugin id (its `plugin_uuid`) and role id name in this scope. The same role offered twice, as when the Plugin
+ * runs both in the project and in the Home, is one identity found twice and refused; a role of the same id from another Plugin is
+ * another role, listed beside it for the person or the Assistant to choose.
+ */
+export function pickScopedRole<T extends ScopedRole>(scoped: readonly T[], pluginId: string, roleId: string, refusals: { gone(): Error; twice(): Error }): T {
+  const found = scoped.filter(item => item.role.owner_id === pluginId && item.role.role_id === roleId);
+  if (found.length > 1) throw refusals.twice();
+  const [only] = found;
+  if (!only) throw refusals.gone();
+  return only;
+}
+
+/** The title a role's Plugin shows with it. */
+export const pluginTitleOf = (role: OfferedRoleView): string => role.source.kind === "plugin" ? role.source.title : role.owner_id;
+
+/** The roles Plugins running in one project offer Characters as templates, found by Plugin id and role id. */
+export function characterPluginTemplates(home: string, project: string, rows: PluginRuntimeRepository,
+  homeRows: () => readonly PluginInstanceRecord[]): NonNullable<CharactersActionPorts["pluginTemplates"]> {
+  const gone = () => characterErrors.invalid("Plugin role is no longer offered", { key: "workbench.plugin-role-offers.error.gone" });
+  const twice = () => characterErrors.conflict("Multiple installations offer the same role", { key: "workbench.plugin-role-offers.error.duplicate" });
+  const offered = () => {
+    const definitions = homeAgentDefinitions(home);
+    return { definitions, roles: scopedRoles(project, rows, homeRows, definitions.offeredRoles(), gone) };
+  };
+  return {
+    list: () => offered().roles.map(({ role }) => ({ plugin_id: role.owner_id, role_id: role.role_id, name: role.name, purpose: role.purpose, plugin_title: pluginTitleOf(role) })),
+    read(ref) {
+      const { definitions, roles } = offered();
+      const { role, assertCurrent } = pickScopedRole(roles, ref.plugin_id, ref.role_id, { gone, twice });
+      return { origin: { source: { kind: "package", plugin_id: role.owner_id }, part_id: role.role_id }, name: role.name,
+        body: definitions.roleMaterial(role.install_id, role.owner_id, role.role_id, "package").body, assertCurrent };
+    },
+  };
+}
+
+type Project = Pick<WebSettingsProject, "project_id" | "display_name">;
+
+/** Public display fields only. A disabled page has no project, account list or page grant. */
+export function pluginSettingsContext(manifest: PluginManifest, view: ManifestSettingsViewDescriptor,
+  words: Parameters<typeof manifestWordResolver>[0], projects: readonly Project[],
+  current: Project | null, runtimes: SettingsPageContext["runtimes"]): SettingsPageContext {
+  const context: SettingsPageContext = {
+    projects: projects.map(({ project_id, display_name }) => ({ project_id, name: display_name })),
+    project: current ? { project_id: current.project_id, name: current.display_name, href: "/projects/" + encodeURIComponent(current.project_id) + "/" } : null,
+    runtimes,
+  };
+  const definition = manifest.ui.views?.find(item => item.slot === "settings" && item.view_id === view.view_id)?.settings_overview;
+  if (!definition) return context;
+  const owner = pluginTextOwner(manifest), resolve = manifestWordResolver(words);
+  const text = (ref: TextRef) => resolveManifestText(owner, "", ref, resolve);
+  const sections: UiSettingsOverview["sections"][number][] = definition.sections.map(section => ({
+    title: text(section.title),
+    ...(section.label ? { label: text(section.label) } : {}),
+    ...(section.note ? { note: text(section.note) } : {}),
+    rows: section.rows.map(row => ({ name: text(row.name), hint: text(row.hint) })),
+  }));
+  if (view.settings_runtimes) sections.push({
+    title: readText("workbench.plugin-settings.runtimes"),
+    ...(runtimes.length ? {} : { note: readText("workbench.plugin-settings.no-runtimes") }),
+    rows: runtimes.map(({ display_name, capabilities }) => {
+      const execution = capabilities["text-edit"] === "unsupported" ? readText("workbench.plugin-settings.runtime.read-only")
+        : capabilities.command === "unsupported" ? readText("workbench.plugin-settings.runtime.write")
+        : readText("workbench.plugin-settings.runtime.write-command");
+      const skills = capabilities.skills === "partial" ? readText("workbench.plugin-settings.runtime.methods-partial")
+        : capabilities.skills === "supported" ? readText("workbench.plugin-settings.runtime.methods-supported")
+        : readText("workbench.plugin-settings.runtime.methods-none");
+      return { name: display_name, hint: execution + " " + skills };
+    }),
+  });
+  return { ...context, overview: {
+    section_id: view.section_id, title: view.label, description: text(definition.description), sections,
+    ...(definition.projects ? { projects: { title: text(definition.projects.title), hint: text(definition.projects.hint) } } : {}),
+  } };
 }

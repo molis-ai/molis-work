@@ -1,30 +1,70 @@
-import {bindSavedHistory} from './saved-history-host.js';
-import { pluginStudioAgentPort, registerPluginStudioAgent } from "./plugin-studio-agent.js";
-import { pluginStudioSandboxFor } from "./plugin-studio-sandbox.js";
-import { projectOrNull } from "./catalog-lookup.js";
-import { prologueModelConfiguration } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { composeAgentHost, workspaceRefFor, type AgentHostComposition, type AgentHostCompositionOptions } from "./agent-host-composition.js";
-import { QUESTION_CARD_TYPES, hostReferenceKinds } from "./agent-question-surfaces.js";
-import { referenceKindsPort } from "./agent-reference-kinds.js";
+import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
+import { prologueModelConfiguration, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { createAgentConnectorPorts } from "./agent-connector-ports.js";
-import { openConfiguredModels } from "./configured-models.js";
-import { bindPrologueInference } from "./prologue-inference-host.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
-import { molisWorkHostProjectReference } from "./host-project-reference.js";
-import type { ModelProviderStore } from "./model-provider-store.js";
-import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { homePrompts } from "./agent-definitions/instructions.js";
-import { flushPendingOfferedSkills, withSkillToolAttempt } from "./agent-definitions/skill-round-records.js";
-import { recordMemoryUsage, registerMemoryHost } from "./memory/memory-host.js";
-import { registerAgentSessionsProjectDeletion } from "./agent-sessions-project-deletion.js";
-import { memoryRuntime } from "./memory/memory-runtime.js";
-import { browserSurfacesFor } from "./browser/browser-surfaces.js";
-import { computerSurfacesFor } from "./computer/computer-surfaces.js";
-import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
+import { flushPendingOfferedSkills, withSkillToolAttempt } from "./agent-definitions/skill-catalog-host.js";
+import { composeAgentHost, workspaceRefFor, type AgentHostComposition, type AgentHostCompositionOptions } from "./agent-host-composition.js";
+import { QUESTION_CARD_TYPES, hostReferenceKinds, referenceKindsPort } from "./agent-question-surfaces.js";
 import { hostBoardPermission } from "./board-permission.js";
-import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-initialization.js";
+import { browserSurfacesFor } from "./browser/browser-http.js";
+import { projectOrNull } from "./catalog-lookup.js";
+import { computerSurfacesFor } from "./computer/computer-http.js";
+import { openConfiguredModels } from "./configured-models.js";
+import { hostErrors } from "@molis-ai/molis-work-host-base";
+import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
+import { memoryRuntime, recordMemoryUsage, registerMemoryHost } from "./memory/memory-host.js";
+import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-plugin-scene.js";
+import type { ModelProviderStore } from "./model-provider-store.js";
+import { pluginStudioAgentPort, pluginStudioSandboxFor, registerPluginStudioAgent } from "./plugin-studio-sandbox.js";
 import { resolveConfiguredHome } from "./product-home.js";
+import { ProjectDeletedDeferred, projectDeletedRegistrar } from "./project-deleted-hooks.js";
+import { AGENT_SESSIONS_OWNER, agentSessionsOwnerWithoutService } from "./project-deletion-service.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import { bindPrologueInference } from "./prologue-inference-host.js";
+import { bindSavedHistory } from "./configured-text-port.js";
+import type { LocalWebCatalogRunner } from "./web-project-settings.js";
+
+/**
+ * A deleted project's AI conversations go from the Agent runtime with what they stored (command receipts, large outputs,
+ * reviews), which would otherwise stay on the disk for good. Only the process that runs the runtime
+ * clears them (as memory, `memory-project-deletion.ts`); any other leaves the step pending for it.
+ */
+export function registerAgentSessionsProjectDeletion(ports: {
+  homeDirectory: string; agentHost: Pick<AgentHost, "adapter">;
+  alive(): boolean; executes(): boolean; ready(): Promise<void>; started?(): Promise<void>;
+}): () => void {
+  let runtimeHere = false;
+  void ports.started?.().then(() => { runtimeHere = true; }).catch(() => undefined);
+  const executes = () => ports.executes() || runtimeHere;
+  const runtimeExists = () => hasStorageBusinessFiles(agentRuntimeDirectory(ports.homeDirectory));
+  const elsewhere = agentSessionsOwnerWithoutService(ports.homeDirectory);
+  const whileRuntimeIsOurs = async <T>(work: () => Promise<T>): Promise<T> => {
+    try { return await work(); }
+    catch (error) {
+      if ((error as { code?: unknown }).code === "agent.storage_busy") throw new ProjectDeletedDeferred("Another process holds the agent sessions store and will resume cleanup");
+      throw error;
+    }
+  };
+  // The runtime is here and holds conversations: without its lifecycle nothing can clear them, and the step must not pass.
+  const lifecycle = async () => {
+    await ports.ready();
+    const found = ports.agentHost.adapter("prologue").sessionLifecycle;
+    if (!found) throw hostErrors.project_conversations_unremovable("Agent runtime cannot delete project sessions", { key: "common.error.project-conversations-unremovable" });
+    return found;
+  };
+  return projectDeletedRegistrar(ports.homeDirectory).register({ ...AGENT_SESSIONS_OWNER, alive: ports.alive,
+    check: async () => {
+      if (!executes()) return elsewhere.check?.();
+      if (runtimeExists()) await whileRuntimeIsOurs(lifecycle);
+    },
+    clear: async projectId => {
+      if (!executes()) return elsewhere.clear(projectId);
+      if (!runtimeExists()) return;
+      await whileRuntimeIsOurs(async () => (await lifecycle()).removeProject(projectId));
+    } });
+}
 
 const owners = new WeakMap<object, { withCatalog?: LocalWebCatalogRunner; home: string; release?: () => void }>();
 type WorkspacePorts = Pick<AgentHostCompositionOptions, "workspacesFor" | "directoriesFor" | "prepareDirectory"> & Partial<Pick<AgentHostCompositionOptions, "workspaceFor">>;

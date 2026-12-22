@@ -14,7 +14,7 @@ import {createSingleHomeTestCore} from './fixtures/local-web-core.js';
 import {agentDeclarationsFor, agentDefinitionsFor, openedAgentDefinitions} from '../apps/local-host/dist/agent-definitions/agent-definitions.js';
 import {builtinRegistrations} from '../apps/local-host/dist/agent-definitions/builtin-agents.js';
 import type {PersonalAccountLease} from '../apps/local-host/dist/personal-auth.js';
-import type {PluginRealtimeRooms} from '../apps/local-host/dist/plugin-realtime.js';
+import type {PluginRealtimeRooms} from '../apps/local-host/dist/plugin-stage-data-http.js';
 
 test('T6/T7 the team Home enforces live Billing state and retires scoped sessions and Agent stores before regrant', async t => {
   const scopedLeases = new Map<string, PersonalAccountLease>();

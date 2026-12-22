@@ -8,9 +8,7 @@
 import { spawn } from "node:child_process";
 import { writeSync } from "node:fs";
 import { workerData, type MessagePort } from "node:worker_threads";
-import { deliver } from "./mailslot.js";
-import type { FromExtensionHost, ToExtensionHost } from "./protocol.js";
-import { extensionHostStderrLines } from "./stderr-lines.js";
+import { deliver, extensionHostStderrLines, type FromExtensionHost, type ToExtensionHost } from "./marshal.js";
 
 export interface RelayStart {
   readonly command: string;

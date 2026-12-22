@@ -24,8 +24,8 @@ import {
   dispatchChunkedJsonRoute,
   inspectActionDeclarations,
   nullableSchema,
+  parseJsonTupleCursor,
   parsePluginManifest,
-  parseTupleCursor,
   redactSecrets,
   regexPatternSafetyProblem,
   rollbackPreservingError,
@@ -252,7 +252,7 @@ test("P2-26: SDK tolerates evolution fields, validates nullableSchema, clamps di
 
   // Cross-realm errors
   const foreignCoded = vm.runInNewContext('Object.assign(new Error("boom"), { code: "plugin.bad", details: { reason: "sync.foreign_reason" } })') as Error;
-  assert.throws(() => parseTupleCursor(Buffer.from('["x"]').toString("base64url"), () => { throw foreignCoded; }), { code: "plugin.bad" });
+  assert.throws(() => parseJsonTupleCursor('["x"]', () => { throw foreignCoded; }), { code: "plugin.bad" });
   assert.equal(syncFailureCode(foreignCoded, "sync.fallback"), "sync.foreign_reason");
   const foreignSyntax = vm.runInNewContext('new SyntaxError("bad json")') as Error;
   assert.equal(syncFailureCode(foreignSyntax, "sync.fallback"), "sync.content_format_invalid");

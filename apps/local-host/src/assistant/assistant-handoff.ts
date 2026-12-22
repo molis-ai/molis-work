@@ -1,19 +1,21 @@
 import { createHash } from "node:crypto";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, assistantStateUnknown, assistantUnderWay, requiredHandoffFact, type AssistantHandoffChoice, type AssistantHandoffFact,
-  type AssistantHandoffPreview, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, assistantStateUnknown, assistantUnderWay, requiredHandoffFact, type AssistantHandoffChoice, type AssistantHandoffFact, type AssistantHandoffPreview, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentHandoffWrite, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { inAssistantWorkEffect, stopOriginalRun } from "./assistant-work-permissions.js";
 import { assistantErrors } from "./assistant-errors.js";
-import { describeReview } from "./assistant-review-words.js";
+import { describeReview } from "./assistant-present.js";
 import type { AssistantService } from "./assistant-service.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.js";
 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
 const changed = () => assistantErrors.stale("Review the latest handoff facts", { key: "workbench.handoff.changed" });
+
 const busy = () => assistantErrors.busy("The source session has not settled", { key: "workbench.handoff.busy" });
+
 const owner = (work: StoredWork) => ({ actor_id: work.actor_id, project_id: workPartition(work), plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID });
 
 /** The page and the next round read the same SDK outcomes. Only the operation titles belong to Work. */

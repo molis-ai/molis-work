@@ -1,24 +1,75 @@
 import type { UiPageFiles } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
+import { checkPageGrant, createPortRpc, errorMessage } from "./port-rpc.js";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
-import { childFilePicker } from "./file-picker-child.js";
+
+/* ─── Clipboard copy & paste field ─── */
+
+export function childCopy(port: MessagePort, scope: FrameScope, takeCredential?: TakeInteractionCredential): (text: string) => Promise<void> {
+  const call = createPortRpc<void>(port, scope, raw => {
+    const message = raw as FrameDown;
+    if (!message || message.type !== "copied") return null;
+    return { id: message.id, ...(message.error ? { error: new Error(message.error) } : { resolveValue: undefined }) };
+  });
+  return text => call(id => {
+    const credential = takeCredential?.();
+    port.postMessage({ type: "copy", id, text, ...(credential ? { credential } : {}) } satisfies FrameUp);
+  });
+}
+
+/** A page can copy text after an actual interaction; it never receives clipboard read access. */
+export async function copyFromPage(port: MessagePort, message: Extract<FrameUp, { type: "copy" }>, consumeGesture: FrameGestureCheck = fallbackGestureCheck): Promise<void> {
+  try {
+    if (typeof message.text !== "string" || message.text.length > 2_000_000 || !consumeGesture(message.credential)) throw new Error(uiText.text("workbench.plugin-frame.retry-copy"));
+    await navigator.clipboard.writeText(message.text);
+    port.postMessage({ type: "copied", id: message.id } satisfies FrameDown);
+  } catch (error) { port.postMessage({ type: "copied", id: message.id, error: error instanceof Error ? error.message : uiText.text("workbench.plugin-frame.copy-failed") } satisfies FrameDown); }
+}
+
+/** The frame can open a blank workbench field. It cannot supply its value or submit it. */
+export function childMaterialPaste(port: MessagePort, scope: FrameScope) {
+  let id = 0, pending: ((text: string | null) => void) | undefined;
+  scope.own(() => { pending?.(null); pending = undefined; });
+  port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
+    const answer = event.data;
+    if (answer.type !== "material-pasted" || answer.id !== id) return;
+    pending?.(answer.text); pending = undefined;
+  });
+  return () => new Promise<string | null>(resolve => {
+    if (!scope.alive || pending) { resolve(null); return; }
+    pending = resolve;
+    port.postMessage({ type: "material-paste", id: ++id } satisfies FrameUp);
+  });
+}
+
+/* ─── Native file handoff & desktop file picker ─── */
+
+function childFilePicker(port: MessagePort, scope: FrameScope, takeCredential?: TakeInteractionCredential) {
+  const call = createPortRpc<File[]>(port, scope, raw => {
+    const message = raw as FrameDown;
+    if (!message || message.type !== "native-file-picked") return null;
+    if (message.error) return { id: message.id, error: new Error(message.error) };
+    const { file } = message;
+    return { id: message.id, resolveValue: file ? [new File([Uint8Array.from(atob(file.bytes_base64), char => char.charCodeAt(0))], file.name)] : [] };
+  });
+  return (query: string) => call(id => {
+    const credential = takeCredential?.();
+    port.postMessage({ type: "native-file-pick", id, query, ...(credential ? { credential } : {}) } satisfies FrameUp);
+  });
+}
 
 export function childNativeFiles(port: MessagePort, scope: FrameScope, takeCredential?: TakeInteractionCredential): NonNullable<UiPageFiles["nativeFiles"]> {
-  let sequence = 0;
-  const pending = new Map<number, { resolve(): void; reject(error: Error): void }>();
-  scope.own(() => { for (const entry of pending.values()) entry.reject(new Error("View closed")); pending.clear(); });
-  port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
-    if (event.data.type !== "native-files-done") return;
-    const entry = pending.get(event.data.id); pending.delete(event.data.id);
-    if (event.data.error) entry?.reject(new Error(event.data.error)); else entry?.resolve();
+  const call = createPortRpc<void>(port, scope, raw => {
+    const message = raw as FrameDown;
+    if (!message || message.type !== "native-files-done") return null;
+    return { id: message.id, ...(message.error ? { error: new Error(message.error) } : { resolveValue: undefined }) };
   });
-  const send = (operation: "copy" | "drag" | "open", paths: readonly string[], itemIds?: readonly string[]) => new Promise<void>((resolve, reject) => {
-    if (!scope.alive) { reject(new Error("View closed")); return; }
-    const id = ++sequence; pending.set(id, { resolve, reject });
-    const credential = takeCredential?.();
-    port.postMessage({ type: "native-files", id, operation, paths, itemIds, ...(credential ? { credential } : {}) } satisfies FrameUp);
-  });
+  const send = (operation: "copy" | "drag" | "open", paths: readonly string[], itemIds?: readonly string[]) =>
+    call(id => {
+      const credential = takeCredential?.();
+      port.postMessage({ type: "native-files", id, operation, paths, itemIds, ...(credential ? { credential } : {}) } satisfies FrameUp);
+    });
   return { copy: paths => send("copy", paths), drag: (paths, ids) => send("drag", paths, ids), open: path => send("open", [path]), pick: childFilePicker(port, scope, takeCredential) };
 }
 
@@ -53,6 +104,100 @@ export async function handoffPageFiles(port: MessagePort, scope: FrameScope, pag
     else await invoke(message.operation === "copy" ? "files_copy" : "files_drag_out", { ...input, itemIds: message.itemIds });
     if (scope.alive) port.postMessage({ type: "native-files-done", id: message.id } satisfies FrameDown);
   } catch (error) {
-    if (scope.alive) port.postMessage({ type: "native-files-done", id: message.id, error: error instanceof Error ? error.message : String(error) } satisfies FrameDown);
+    if (scope.alive) port.postMessage({ type: "native-files-done", id: message.id, error: errorMessage(error) } satisfies FrameDown);
   }
+}
+
+/** Results and absolute paths stay in the trusted document. Only a real click here releases the selected bytes. */
+export function pageFilePicker(port: MessagePort, scope: FrameScope, frame: HTMLIFrameElement, pageId: string, route: (path: string) => string, consumeGesture: FrameGestureCheck = fallbackGestureCheck) {
+  let close = () => {};
+  scope.own(() => close());
+  scope.whenVisible(() => () => close());
+  const check = async () => {
+    await checkPageGrant(route, pageId, scope);
+    scope.assertCurrent();
+    if (!scope.visible) throw new Error("View hidden");
+  };
+  return async (message: Extract<FrameUp, { type: "native-file-pick" }>): Promise<void> => {
+    close();
+    const lifetime = new AbortController();
+    let popup: HTMLDivElement | undefined;
+    const finish = (result: Pick<Extract<FrameDown, { type: "native-file-picked" }>, "file" | "error"> = {}) => {
+      if (lifetime.signal.aborted) return;
+      lifetime.abort(); popup?.remove();
+      if (scope.alive) port.postMessage({ type: "native-file-picked", id: message.id, ...result } satisfies FrameDown);
+    };
+    close = () => finish();
+    try {
+      const invoke = nativeFileInvoke();
+      if (!invoke || !consumeGesture(message.credential) || typeof message.query !== "string") throw new Error(uiText.text("workbench.plugin-frame.retry-file-action"));
+      await check();
+      const query = message.query.trim();
+      const found = query ? await invoke<Array<{ name: string; path: string; folder?: string }>>("shelf_find_files", { query }) : [];
+      await check();
+      if (lifetime.signal.aborted) return;
+      const release = (path: string) => void (async () => {
+        await check();
+        lifetime.signal.throwIfAborted();
+        const selected = await invoke<{ name: string; bytes_base64: string }>("platform_read_selected_file", { path });
+        await check(); lifetime.signal.throwIfAborted(); finish({ file: selected });
+      })().catch(error => finish({ error: errorMessage(error) }));
+      const disable = () => { for (const control of popup?.querySelectorAll<HTMLButtonElement>("[data-native-file-choice],[data-native-file-browse]") ?? []) control.disabled = true; };
+      popup = document.createElement("div");
+      popup.className = "mw-popover";
+      popup.dataset.nativeFilePicker = "";
+      popup.setAttribute("role", "dialog");
+      popup.setAttribute("aria-label", uiText.text("common.file-picker.add-file"));
+      const box = frame.getBoundingClientRect();
+      popup.style.cssText = `position:fixed;z-index:10000;left:${Math.max(8, box.left + 12)}px;top:${Math.max(8, box.top + 44)}px;max-width:calc(100vw - 32px);width:320px;max-height:${Math.min(280, Math.max(120, box.height - 80))}px;overflow:auto;padding:8px;background:var(--popover,var(--paper));color:var(--ink);border:0;border-radius:var(--r-card,12px);box-shadow:var(--lift-3),inset 0 1px 0 var(--edge-highlight,transparent)`;
+      const head = document.createElement("div");
+      head.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 4px 8px;border-bottom:1px solid var(--line)";
+      const label = document.createElement("strong");
+      label.textContent = uiText.text("common.file-picker.add-file");
+      const cancel = document.createElement("button");
+      cancel.type = "button"; cancel.className = "mw-btn mw-btn--ghost mw-btn--sm";
+      cancel.textContent = uiText.text("common.control.close"); cancel.dataset.nativeFileCancel = "";
+      cancel.addEventListener("click", () => finish());
+      const browse = document.createElement("button");
+      browse.type = "button"; browse.className = "mw-btn mw-btn--ghost mw-btn--sm";
+      browse.textContent = uiText.text("common.file-picker.choose-in-finder"); browse.dataset.nativeFileBrowse = "";
+      browse.addEventListener("click", event => {
+        if (!event.isTrusted || lifetime.signal.aborted) return;
+        disable();
+        void (async () => {
+          await check();
+          const chosen = await invoke<{ name: string; path: string } | null>("platform_choose_file", {});
+          if (!chosen) { finish(); return; }
+          release(chosen.path);
+        })().catch(error => finish({ error: errorMessage(error) }));
+      });
+      const actions = document.createElement("div");
+      actions.style.cssText = "display:flex;align-items:center;gap:4px";
+      actions.append(browse, cancel); head.append(label, actions); popup.append(head);
+      if (!found.length) {
+        const empty = document.createElement("p");
+        empty.style.cssText = "margin:8px 4px;color:var(--muted)";
+        empty.textContent = uiText.text("common.file-picker.no-match");
+        popup.append(empty);
+      }
+      for (const file of found) {
+        const button = document.createElement("button");
+        button.type = "button"; button.className = "mw-menu__item"; button.dataset.nativeFileChoice = "";
+        button.style.cssText = "margin-top:4px;overflow-wrap:anywhere;display:block;text-align:start";
+        const name = document.createElement("span"); name.textContent = file.name; button.append(name);
+        if (file.folder) {
+          const folder = document.createElement("span");
+          folder.style.cssText = "display:block;color:var(--muted);font-size:.86em";
+          folder.textContent = file.folder; button.append(folder);
+        }
+        button.addEventListener("click", event => {
+          if (!event.isTrusted || lifetime.signal.aborted) return;
+          disable(); release(file.path);
+        });
+        popup.append(button);
+      }
+      document.addEventListener("keydown", event => { if (event.key === "Escape") finish(); }, { signal: lifetime.signal });
+      document.body.append(popup);
+    } catch (error) { finish({ error: errorMessage(error) }); }
+  };
 }

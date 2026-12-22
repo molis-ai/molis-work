@@ -49,12 +49,7 @@ export function historyReads(sql: FeedSql) {
         WHERE ref > ?
         ORDER BY ref
         LIMIT 200`,
-        sourceId,
-        sourceId,
-        Number(keptOnly),
-        sourceId,
-        sourceId,
-        after,
+        sourceId, sourceId, Number(keptOnly), sourceId, sourceId, after,
       ).map((row) => row.ref);
     },
     interrupted(sourceId: string): string[] {
@@ -69,14 +64,12 @@ export function historyReads(sql: FeedSql) {
     projectRefs(afterSourceId: string, afterRef: string): ProjectBodyRefRow[] {
       return sql.all<ProjectBodyRefRow>(
         `SELECT source_id, ref FROM (
-          SELECT COALESCE(NULLIF(TRIM(feed_items.source_id), ''), ?) AS source_id,
-                 feed_materials.content_ref AS ref
+          SELECT COALESCE(NULLIF(TRIM(feed_items.source_id), ''), ?) AS source_id, feed_materials.content_ref AS ref
           FROM feed_materials
           LEFT JOIN feed_items ON feed_items.item_id = feed_materials.item_id
           WHERE feed_materials.content_ref IS NOT NULL
           UNION
-          SELECT COALESCE(NULLIF(TRIM(feed_source_runs.source_id), ''), ?) AS source_id,
-                 run_refs.value AS ref
+          SELECT COALESCE(NULLIF(TRIM(feed_source_runs.source_id), ''), ?) AS source_id, run_refs.value AS ref
           FROM feed_source_runs
           JOIN json_each(feed_source_runs.receipt_json, '$.content_refs') AS run_refs
           WHERE feed_source_runs.receipt_json IS NOT NULL
@@ -84,8 +77,7 @@ export function historyReads(sql: FeedSql) {
             AND json_type(feed_source_runs.receipt_json, '$.content_refs') = 'array'
             AND run_refs.type = 'text'
           UNION
-          SELECT COALESCE(NULLIF(TRIM(signals.source_id), ''), ?) AS source_id,
-                 signal_refs.value AS ref
+          SELECT COALESCE(NULLIF(TRIM(signals.source_id), ''), ?) AS source_id, signal_refs.value AS ref
           FROM signals
           JOIN json_each(signals.content_refs_json) AS signal_refs
           WHERE json_valid(signals.content_refs_json)
@@ -108,13 +100,8 @@ export function historyReads(sql: FeedSql) {
         WHERE source_id > ? OR (source_id = ? AND ref > ?)
         ORDER BY source_id, ref
         LIMIT 200`,
-        FEED_UNASSIGNED_BODY_HOLDER,
-        FEED_UNASSIGNED_BODY_HOLDER,
-        FEED_UNASSIGNED_BODY_HOLDER,
-        FEED_UNASSIGNED_BODY_HOLDER,
-        afterSourceId,
-        afterSourceId,
-        afterRef,
+        FEED_UNASSIGNED_BODY_HOLDER, FEED_UNASSIGNED_BODY_HOLDER, FEED_UNASSIGNED_BODY_HOLDER, FEED_UNASSIGNED_BODY_HOLDER,
+        afterSourceId, afterSourceId, afterRef,
       );
     },
   };

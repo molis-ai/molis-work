@@ -17,8 +17,8 @@ import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-hos
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
-import { checkLanding, landingMaterials } from "../apps/local-host/dist/assistant/assistant-landing.js";
-import { MATERIAL_PART_UNITS } from "../apps/local-host/dist/assistant/assistant-material-parts.js";
+import { checkLanding, landingMaterials } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
+import { MATERIAL_PART_UNITS } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
 import { roundMaterial, roundParts } from "./fixtures/round-parts.js";
 import { titleReply } from "./fixtures/background-calls.js";
 import { pagePack } from "./fixtures/page-text.js";

@@ -6,7 +6,8 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { createDatasetActionHandlers, DATASET_ACTION_PERMISSIONS, DATASET_DATABASE, DATASET_PLUGIN_ID, datasetActions, datasetManifest,
-  DatasetStore, ownDatasetStores } from "@molis-ai/molis-work-plugin-dataset";
+  DatasetStore } from "@molis-ai/molis-work-plugin-dataset";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { DATASET_ARTIFACT_TYPE_ID, DATASET_TABLE_BODY_BYTES, datasetSaveBodyBytes } from "@molis-ai/molis-work-plugin-dataset/contract";
 
 const content = { title: "", description: "  原文\n  ", columns: [{ name: "值", type: "text" }, { name: "值", type: "number" }], rows: [["A, B", "001"]] };
@@ -23,7 +24,7 @@ function fixture(t: TestContext, readJson: (uuid: string) => Promise<unknown>) {
   }, "project", run => db.transaction(run).immediate());
   const service = new ActionService();
   const action = datasetActions.artifactContinue;
-  const handlers = createDatasetActionHandlers({ ...ownDatasetStores(run => run(store)), modelAvailability: () => ({ available: true }),
+  const handlers = createDatasetActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }),
     fixed: { readJson, latest: () => new Map(), fix: async () => assert.fail("a copy never pins") } });
   service.registerProvider({ provider: { provider_id: DATASET_PLUGIN_ID, title: "Dataset", kind: "plugin", project_id: "project" },
     definitions: [action], handlers: handlers.filter(h => h.capability_id === action.capability_id) });
@@ -98,7 +99,7 @@ test("P1-23 promoting an untitled dataset stores empty title '' instead of local
   const versionUuid = randomUUID();
   const service = new ActionService();
   const handlers = createDatasetActionHandlers({
-    ...ownDatasetStores(run => run(store)),
+    ...ownPartitionStores(run => run(store)),
     modelAvailability: () => ({ available: true }),
     fixed: {
       latest: () => new Map(),

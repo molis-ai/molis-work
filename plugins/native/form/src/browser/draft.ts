@@ -3,7 +3,7 @@ import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderInteractionQuestion } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FormRecord } from "../contract.js";
 import type { UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { FormClientHost, FormFailure, FormRequest, Translate } from "./types.js";
+import type { FormClientHost, FormFailure, FormRequest } from "./status.js";
 
 const uiText = globalThis.t;
 
@@ -13,7 +13,6 @@ type DraftAnswer = (InteractionRequestResult | { status: "done"; form: FormRecor
 interface DraftPorts {
   readonly host: FormClientHost;
   readonly request: FormRequest;
-  readonly readText: Translate;
   readonly ask: HTMLElement;
   readonly prompt: HTMLTextAreaElement | HTMLInputElement;
   readonly button: HTMLButtonElement;
@@ -47,7 +46,7 @@ export function formDraft({ host, request, ask, prompt, button, form, done, note
     button.disabled = ask.inert = true;
     const body = { prompt: prompt.value, ...extra }, fingerprint = JSON.stringify([record.id, body]);
     const here = () => form()?.id === record.id;
-    const tell = (key: string) => host.showToast?.(uiText.text(key, { title: record.title || uiText.text("form.untitled") }));
+    const title = record.title || uiText.text("form.untitled");
     if (asked?.fingerprint !== fingerprint) asked = { fingerprint, key: crypto.randomUUID() };
     const sent = request<DraftAnswer>("POST", "/" + encodeURIComponent(record.id) + "/draft-questions", body, undefined, asked.key)
       .finally(() => { button.disabled = ask.inert = false; });
@@ -56,7 +55,7 @@ export function formDraft({ host, request, ask, prompt, button, form, done, note
       asked = null;
       if (payload.status === "needs_input") {
         if (here()) { if (show(payload.interaction) && payload.truncated) note(uiText.text("common.model.answer-truncated"), false); }
-        else { waiting = { id: record.id, interaction: payload.interaction }; tell("form.ai.asks-elsewhere"); }
+        else { waiting = { id: record.id, interaction: payload.interaction }; host.showToast?.(uiText.text("form.ai.asks-elsewhere", { title })); }
       } else {
         if (here()) close();
         await done(payload.form, body.prompt);
@@ -65,7 +64,7 @@ export function formDraft({ host, request, ask, prompt, button, form, done, note
       }
     } catch (failure) {
       if (isAbort(failure)) return;
-      if (!here()) { tell("form.ai.failed-elsewhere"); return; }
+      if (!here()) { host.showToast?.(uiText.text("form.ai.failed-elsewhere", { title })); return; }
       const errors = (failure as { details?: { errors?: Record<string, string> } }).details?.errors;
       if (bound && errors) { bound.showErrors(errors, { focus: true }); note("", false); }
       else if (extra.interaction && (failure as FormFailure).code === "actions.configuration_changed") note(uiText.text("form.ai.binding-changed"), true);

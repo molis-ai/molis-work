@@ -1,24 +1,14 @@
 /// <reference lib="dom" />
-// The component board's own behaviour (`/__ui/catalog`): opening the overlay specimens, the motion and craft demos, the
-// composition menus, and the small toggles that make a specimen feel real. Presentation only; nothing here is a product control.
 import { renderCalendar } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { RING_STATE_KEY } from "../status-ring-catalog.js";
-import { wireCatalogKeepEdits } from "./catalog-keep-edits.js";
-import { wireCatalogAppearance } from "./catalog-appearance.js";
-import { wireCatalogPatterns } from "./catalog-patterns.js";
-import { wireCatalogPresentation } from "./catalog-presentation.js";
-import { wireCatalogSplit } from "./catalog-skill-packs.js";
-import { wireCatalogCapabilityPacks } from "./catalog-capability-packs.js";
-import { wireGallery } from "./catalog-gallery.js";
-import { wireCatalogStudio } from "./catalog-studio.js";
-import { wireCatalogLanguage } from "./catalog-language.js";
-import { wireCatalogDisplay } from "./catalog-display.js";
-import { wireCatalogStage } from "./catalog-stage.js";
-import { wireCatalogBudget } from "./catalog-budget.js";
-import { wireCatalogWorkspace } from "./catalog-workspace.js";
-import { wireCatalogTransfer } from "./catalog-transfer.js";
-import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import { wireCatalogKeepEdits, wireCatalogPresentation, wireCatalogSplit, wireCatalogCapabilityPacks, wireCatalogDisplay, wireCatalogStage, wireCatalogBudget, wireCatalogWorkspace } from "./catalog-workspace.js";
+import { wireCatalogAppearance, wireCatalogPatterns, wireCatalogLanguage, wireCatalogTransfer } from "./catalog-language.js";
+import { wireGallery, wireCatalogStudio } from "./catalog-studio.js";
 import { catalogBrowserSay as say } from "./catalog-say.js";
+import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
+
+// The component board's own behaviour (`/__ui/catalog`): opening the overlay specimens, the motion and craft demos, the
+// composition menus, and the small toggles that make a specimen feel real. Presentation only; nothing here is a product control.
 type Craft = { land(element: Element): void; celebrate(element: Element): void };
 type OnDemandHelpApi = { register(topic: string, resolver: () => unknown): void; unregister(topic: string): void };
 const craft = () => (globalThis as typeof globalThis & { molisCraft?: Craft }).molisCraft;

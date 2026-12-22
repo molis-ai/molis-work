@@ -51,15 +51,15 @@ The product has no system-level notifications today: the notification button in 
 | --- | --- | --- |
 | `apps/desktop/src/shell.ts` | The desktop script in the page: in the app's own window, it puts the native layout mark on the page and connects the bridges for the native account, external links and the Shelf | Rendering page business; addresses and server rendering do not tell desktop from browser |
 | `apps/desktop/adapters/tauri/` | Windows, the menu bar, starting and recovering the local Web service | Module business rules |
-| `apps/local-host/src/project-catalog-contract.ts` | The current clean v1 contract of the catalog database (the retired `goal_desktop_panels` and `goal_desktop_panel_aliases` are not in the baseline) | The desktop app no longer creates these two tables; current terminal records are held by the platform's `plugin_terminal_panels` |
+| `apps/local-host/src/catalog-lookup.ts` | The current clean v1 contract of the catalog database (the retired `goal_desktop_panels` and `goal_desktop_panel_aliases` are not in the baseline) | The desktop app no longer creates these two tables; current terminal records are held by the platform's `plugin_terminal_panels` |
 | `apps/desktop/src-tauri/` | Cargo/Tauri configuration, permissions and packaged resources | Desktop business source code |
 
 The old `src/desktop/` and `src/web/desktop-shell.ts` are removed; callers use `@molis-ai/molis-work-app-desktop`.
 
 More code notes:
 
-- Terminal records are kept by the platform's terminal service in `apps/local-host/src/plugin-terminal-panels.ts`.
-- The terminal client in `apps/workbench/src/terminal/connection.ts` connects to `apps/local-host/src/pty-socket.ts`. The PTY is managed by `horizontal/runtime-host`.
+- Terminal records are kept by the platform's terminal service in `apps/local-host/src/plugin-terminal-service.ts`.
+- The terminal client in `apps/workbench/src/terminal/index.ts` connects to `apps/local-host/src/pty-socket.ts`. The PTY is managed by `horizontal/runtime-host`.
 - Native desktop text: **never add a language boolean switch (such as the retired `ENGLISH: AtomicBool`)**, and never show people internal words or developer commands such as `宿主`, `Runtime payload` or `pnpm install:local`.
 - The service environment allowlist is `ALLOWED` in `runtime_env.rs`. The 5-minute window for a chosen file is `ADMIT_TTL` in `selected_file.rs`. The one HTTP client to the local service is `loopback_http.rs`. The secret store is `packages/storage/src/adapters/file-secret-store.ts`.
 - When system notifications or app self-update are built, they come in as a controlled adapter under `apps/desktop/adapters/tauri/`; the permission policy and business decisions still belong to the formal owner that calls the adapter.

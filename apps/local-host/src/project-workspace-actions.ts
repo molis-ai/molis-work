@@ -1,27 +1,28 @@
 import { realpathSync } from "node:fs";
 import { pageCaller, pageSize } from "@molis-ai/molis-work-plugin-sdk";
-import type { MolisWorkProjectRuntime } from "./project-host-options.js";
-import { attentionChanged } from "./attention-changes.js";
-import { writeDirectoryAccess } from "./directory-access.js";
-import { announceWorkspaceSettingsChange } from "./workspace-settings-events.js";
-import { platformActionUnavailable, actionErrorFromAvailability, ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions as a, projectPluginActions, type VersionedProjectPluginMembership, type ChangeDirectoriesInput, type DirectoryAccess, type DirectoryChange, type DirectoryTarget, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
+import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
+import { platformActionUnavailable, actionErrorFromAvailability, ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions as a, projectPluginActions, type ChangeDirectoriesInput, type DirectoryAccess, type DirectoryChange, type DirectoryTarget, type ProjectDirectories, type ProjectDirectoryPage, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
+import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { MaterialOriginQuery, MaterialPin, RecentMaterial } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { MaterialRecentUses, type MaterialRecentCaller } from "./material-recent.js";
-import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { readMaterialOrigins } from "./material-origins.js";
-import type { MolisWorkProjectCatalog } from "./project-catalog.js";
-import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { checkWorkspaceFile } from "./workspace-files.js";
-import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
-import { changedProjectPluginEnablement, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
-import { readCatalogAccess, type CatalogAccess } from "./team-catalog-access.js";
+import { attentionChanged } from "./attention-reader.js";
+import { writeDirectoryAccess } from "./directory-access.js";
+import type { pickLocalDirectory } from "./directory-picker.js";
+import { MaterialRecentUses, readMaterialOrigins, type MaterialRecentCaller } from "./material-origins.js";
 import { partitionPluginMembershipChanged } from "./partition-plugin-host.js";
 import { endPluginTerminalsInProject } from "./plugin-terminal-service.js";
-import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
+import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
+import type { MolisWorkProjectCatalog } from "./project-catalog.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
+import { changedProjectPluginEnablement, type ProjectPluginRefreshResult } from "./project-plugin-state.js";
+import { readCatalogAccess, type CatalogAccess } from "./team-spaces.js";
+import { respondLocalWebRefusal } from "./web-http.js";
+import type { LocalWebCatalogRunner } from "./web-project-settings.js";
+import { checkWorkspaceFile } from "./workspace-files.js";
+import { announceWorkspaceSettingsChange } from "./workspace-settings-events.js";
 
 export { PROJECT_WORKSPACE_PROVIDER_ID };
 
@@ -89,10 +90,14 @@ export const PROJECT_WORKSPACE_DEFINITIONS: readonly ActionDefinition[] = [...Ob
  * informational and single-user local writes do not block on stale revision); a switch is then stored in the Home's unified permission service
  * (`writeDirectoryAccess`), the only place it is kept.
  */
-export function projectWorkspaceActionProvider(projectId: string, catalogOwner: ProjectCatalogOwner, announce: WorkspaceSettingsAnnouncer,
+export function projectWorkspaceActionProvider(
+  projectId: string,
+  catalogOwner: ProjectCatalogOwner,
+  announce: WorkspaceSettingsAnnouncer,
   materials: ProjectMaterialPorts,
   readOnly?: (projectId: string) => ProjectDirectories | Promise<ProjectDirectories>,
-  checkWorkspacePath?: WorkspacePathCheck): ActionProviderRegistration {
+  checkWorkspacePath?: WorkspacePathCheck,
+): ActionProviderRegistration {
   // A Host bound to no catalog (no Home, or one composed for a single project) may be handed the folders to read; it changes none of them.
   const needsCatalog = () => catalogOwner() ? { available: true } as const : catalogUnavailable;
   const withCatalog = <Result>(caller: ActionCallContext, operation: (value: MolisWorkProjectCatalog) => Result | Promise<Result>) => {
@@ -161,9 +166,12 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
     change(a.setInstructions, input => ({ kind: "set_instructions", off: input.off })),
     ...materialHandlers(projectId, materials, withCatalog, checkWorkspacePath).map(handler => ({ ...handler, availability: needsCatalog })),
   ];
-  return { provider: { ...workspaceProvider, project_id: projectId },
-    definitions: PROJECT_WORKSPACE_DEFINITIONS, handlers,
-    availability: () => catalogOwner() || readOnly ? { available: true } : catalogUnavailable };
+  return {
+    provider: { ...workspaceProvider, project_id: projectId },
+    definitions: PROJECT_WORKSPACE_DEFINITIONS,
+    handlers,
+    availability: () => catalogOwner() || readOnly ? { available: true } : catalogUnavailable,
+  };
 }
 
 /**
@@ -182,56 +190,60 @@ export function partitionMembersMoved(home: string, projectId: string, before: r
 }
 
 /** The Catalog owns membership even when the project's runtime has never been opened. */
-export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatalogOwner,
+export function projectPluginMembershipActionProvider(
+  catalogOwner: ProjectCatalogOwner,
   refreshOpenProjectPlugins: (projectId: string) => Promise<ProjectPluginRefreshResult | null>,
   /** The open project's packages re-read its members: one taken out stops there and its actions, methods and roles go with it. */
   refreshOpenInstalledPlugins: (projectId: string) => Promise<void>,
   /**
    * Q3: enabling a confirmed installation records the person's agreement in this space, before its plugins start.
    */
-  recordConsent: (caller: ActionExecutionContext, enabled: readonly string[]) => void): ActionProviderRegistration {
+  recordConsent: (caller: ActionExecutionContext, enabled: readonly string[]) => void,
+): ActionProviderRegistration {
   /** One membership write, one change (`projects.plugins.set@1`) or several in any partition (`partitions.plugins.set@1`), and what follows it. */
-  const writeMembership = async <Saved extends VersionedProjectPluginMembership>(caller: ActionExecutionContext,
+  const writeMembership = async <Saved extends VersionedProjectPluginMembership>(
+    caller: ActionExecutionContext,
     write: (catalog: MolisWorkProjectCatalog, projectId: string) => Saved,
-    read: (catalog: MolisWorkProjectCatalog, projectId: string) => Saved): Promise<Saved> => {
-      const projectId = caller.project_id!;
+    read: (catalog: MolisWorkProjectCatalog, projectId: string) => Saved,
+  ): Promise<Saved> => {
+    const projectId = caller.project_id!;
+    await caller.beforeEffect();
+    let access: CatalogAccess;
+    const { before, saved } = await withProjectCatalog(catalogOwner, catalog => catalog.commit(() => {
+      access.require("manageProjectPlugins");
+      const before = catalog.projectPluginMembershipWithRevision(projectId);
+      requireSynchronous(caller.assert_authority_current?.());
+      caller.signal?.throwIfAborted();
+      return { before, saved: write(catalog, projectId) };
+    }, async () => {
       await caller.beforeEffect();
-      let access: CatalogAccess;
-      const { before, saved } = await withProjectCatalog(catalogOwner, catalog => catalog.commit(() => {
-        access.require("manageProjectPlugins");
-        const before = catalog.projectPluginMembershipWithRevision(projectId);
-        requireSynchronous(caller.assert_authority_current?.());
-        caller.signal?.throwIfAborted();
-        return { before, saved: write(catalog, projectId) };
-      }, async () => {
-        await caller.beforeEffect();
-        access = await readCatalogAccess(catalog.homeDirectory);
-        access.require("manageProjectPlugins");
-      }));
-      // Only the person's own press is their agreement (C-05): a call a plugin handed in or a scene runs enables the plugins without it, and
-      // never leaves the membership saved with the refresh below skipped.
-      const enabled = isDirectHuman(caller) ? saved.plugins.filter(key => !before.plugins.includes(key)) : [];
-      if (enabled.length) {
-        requireSynchronous(caller.assert_authority_current?.());
-        caller.signal?.throwIfAborted();
-        recordConsent(caller, enabled);
-      }
-      const home = catalogOwner()?.home;
-      const changed = home ? partitionMembersMoved(home, projectId, before.plugins, saved.plugins)
-        : changedProjectPluginEnablement(before.plugins, saved.plugins);
-      if (!changed.size) return saved;
-      // The partition owns the first switch and its receipt. Refreshing the package directory first could
-      // spend the failed start there and report a successful retry to the person who just changed membership.
-      try {
-        const unfinished = await refreshOpenProjectPlugins(projectId);
-        if (home) await refreshOpenInstalledPlugins(projectId);
-        if (!unfinished?.some(item => changed.get(item.plugin_id) === item.desired_enabled)) return saved;
-      } catch (error) {
-        hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId });
-      }
-      const observation = await withProjectCatalog(catalogOwner, catalog => read(catalog, projectId))
-        .then(membership => ({ membership }), () => ({ committed_membership: saved }));
-      throw hostErrors.project_plugins_refresh_failed("Plugin selection committed but refresh is incomplete", { key: "workbench.project.error.refresh-pending" }, { committed: true, ...observation });
+      access = await readCatalogAccess(catalog.homeDirectory);
+      access.require("manageProjectPlugins");
+    }));
+    // Only the person's own press is their agreement (C-05): a call a plugin handed in or a scene runs enables the plugins without it, and
+    // never leaves the membership saved with the refresh below skipped.
+    const enabled = isDirectHuman(caller) ? saved.plugins.filter(key => !before.plugins.includes(key)) : [];
+    if (enabled.length) {
+      requireSynchronous(caller.assert_authority_current?.());
+      caller.signal?.throwIfAborted();
+      recordConsent(caller, enabled);
+    }
+    const home = catalogOwner()?.home;
+    const changed = home ? partitionMembersMoved(home, projectId, before.plugins, saved.plugins)
+      : changedProjectPluginEnablement(before.plugins, saved.plugins);
+    if (!changed.size) return saved;
+    // The partition owns the first switch and its receipt. Refreshing the package directory first could
+    // spend the failed start there and report a successful retry to the person who just changed membership.
+    try {
+      const unfinished = await refreshOpenProjectPlugins(projectId);
+      if (home) await refreshOpenInstalledPlugins(projectId);
+      if (!unfinished?.some(item => changed.get(item.plugin_id) === item.desired_enabled)) return saved;
+    } catch (error) {
+      hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId });
+    }
+    const observation = await withProjectCatalog(catalogOwner, catalog => read(catalog, projectId))
+      .then(membership => ({ membership }), () => ({ committed_membership: saved }));
+    throw hostErrors.project_plugins_refresh_failed("Plugin selection committed but refresh is incomplete", { key: "workbench.project.error.refresh-pending" }, { committed: true, ...observation });
   };
   const handlers = [
     bindActionHandler(projectPluginActions.get, (_input, caller) =>
@@ -245,8 +257,12 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
       writeMembership(caller, (catalog, partitionId) => catalog.setPartitionPlugins(partitionId, caller.actor_id, input),
         (catalog, partitionId) => catalog.partitionPluginMembership(partitionId))),
   ];
-  return { provider: workspaceProvider, definitions: [...Object.values(projectPluginActions), ...Object.values(partitionPluginActions)], handlers,
-    availability: () => catalogOwner() ? { available: true } : catalogUnavailable };
+  return {
+    provider: workspaceProvider,
+    definitions: [...Object.values(projectPluginActions), ...Object.values(partitionPluginActions)],
+    handlers,
+    availability: () => catalogOwner() ? { available: true } : catalogUnavailable,
+  };
 }
 
 /** Who a 「最近用过」 list belongs to: the person, or the plugin that made the call, both from the call context and never from input. */
@@ -256,6 +272,7 @@ function recentCaller(caller: ActionCallContext): MaterialRecentCaller {
   if (!plugin) throw new ActionError("actions.forbidden", "Missing caller plugin identity", { text_key: "common.error.forbidden" });
   return { kind: "plugin", id: plugin };
 }
+
 /** What a plugin may be given back, or be let keep: an origin it can read now. */
 const readable = (origin: RecentMaterial["origin"]) => origin !== null && origin.state !== "forbidden" && origin.state !== "missing" && origin.state !== "unmapped";
 
@@ -263,8 +280,12 @@ const readable = (origin: RecentMaterial["origin"]) => origin !== null && origin
  * 「最近用过」 and the origins of references (specs/shared-sources-and-surfaces §2, §2.1), read now under the caller's own authority through
  * `readMaterialOrigins`: nothing about an origin is stored, and a plugin learns nothing of what it cannot read.
  */
-function materialHandlers(projectId: string, materials: ProjectMaterialPorts,
-  withCatalog: WithCatalog, checkWorkspacePath?: WorkspacePathCheck): ActionHandlerBinding[] {
+function materialHandlers(
+  projectId: string,
+  materials: ProjectMaterialPorts,
+  withCatalog: WithCatalog,
+  checkWorkspacePath?: WorkspacePathCheck,
+): ActionHandlerBinding[] {
   const recent = new MaterialRecentUses(materials.db, projectId);
   const origins = (caller: ActionCallContext, definition: { capability_id: string }, queries: readonly MaterialOriginQuery[], compare: boolean) =>
     readMaterialOrigins(caller, queries, { compare }, {
@@ -328,11 +349,15 @@ function materialHandlers(projectId: string, materials: ProjectMaterialPorts,
   ];
 }
 
-
 /** The project settings page uses the catalog for directories and each material owner for its own version. */
-export function openProjectWorkspaceProvider(runtime: MolisWorkProjectRuntime, catalogOwner: ProjectCatalogOwner,
-  client: ActionClient, clock: () => Date, readOnly: Parameters<typeof projectWorkspaceActionProvider>[4],
-  checkWorkspacePath?: WorkspacePathCheck) {
+export function openProjectWorkspaceProvider(
+  runtime: MolisWorkProjectRuntime,
+  catalogOwner: ProjectCatalogOwner,
+  client: ActionClient,
+  clock: () => Date,
+  readOnly: Parameters<typeof projectWorkspaceActionProvider>[4],
+  checkWorkspacePath?: WorkspacePathCheck,
+) {
   return projectWorkspaceActionProvider(runtime.project_id, catalogOwner,
     workspaceId => announceWorkspaceSettingsChange(runtime.store, runtime.project_id, workspaceId), {
       client, db: runtime.store.db, now: clock,
@@ -340,4 +365,101 @@ export function openProjectWorkspaceProvider(runtime: MolisWorkProjectRuntime, c
         .getArtifactVersion(runtime.project_id, pin.version)?.availability === "available",
       imported: version => runtime.artifacts.query.getArtifactVersion(runtime.project_id, version)?.origin.kind === "imported",
     }, readOnly, checkWorkspacePath);
+}
+
+/** The page's half of a project's directories; the directories themselves are the project setting's actions above. */
+export interface ProjectWorkspaceHttpContext {
+  method: string | undefined;
+  pathname: string;
+  hasProject: boolean;
+  actions: BoundActionClient;
+  readBody(): Promise<Record<string, unknown>>;
+  /** Writes the final body verbatim. Action refusals have already been localized. */
+  respond(status: number, body: unknown): void;
+  /** Opens the system folder window on the computer running this host. */
+  pickDirectory(): ReturnType<typeof pickLocalDirectory>;
+  /** What the page draws besides the directories: the project's default location and whether it is made yet (`directoryPage`), from the directories already read for this request. */
+  defaultOutput(read: ProjectDirectories): Promise<{ workspace_id: string; made: boolean; tool_brought_ids?: readonly string[] }>;
+}
+
+/**
+ * What the settings page draws besides `projects.directories.get@1`: which folder is the project's default location (shown by that name,
+ * and offered to set back as the default directory), whether it is made yet (it is made the first time it is used, SSC-24), and which
+ * folders were brought into the project by an external tool (`context_bind`) rather than linked by the person.
+ * Read for the page only; nothing here is a fact the page could change.
+ */
+export function directoryPage(
+  defaultOutput: { workspace_id: string; made: boolean; tool_brought_ids?: readonly string[] },
+): ProjectDirectoryPage & { tool_brought_ids?: string[] } {
+  const toolBrought = defaultOutput.tool_brought_ids ? [...defaultOutput.tool_brought_ids] : undefined;
+  return {
+    default_output_id: defaultOutput.workspace_id,
+    default_output_made: defaultOutput.made,
+    ...(toolBrought && toolBrought.length > 0 ? { tool_brought_ids: toolBrought } : {}),
+  };
+}
+
+/** The settings page's changes, each one of `projects.directories.*`, by the name the page posts. */
+const DIRECTORY_CHANGES: Readonly<Record<string, ActionDefinition<never, ProjectDirectories>>> = {
+  add: a.add as ActionDefinition<never, ProjectDirectories>,
+  remove: a.remove as ActionDefinition<never, ProjectDirectories>,
+  set_access: a.setAccess as ActionDefinition<never, ProjectDirectories>,
+  set_default: a.setDefault as ActionDefinition<never, ProjectDirectories>,
+  repair: a.repair as ActionDefinition<never, ProjectDirectories>,
+  map_source: a.mapSource as ActionDefinition<never, ProjectDirectories>,
+  unmap_source: a.unmapSource as ActionDefinition<never, ProjectDirectories>,
+  set_instructions: a.setInstructions as ActionDefinition<never, ProjectDirectories>,
+};
+
+async function pickWorkspace(context: ProjectWorkspaceHttpContext) {
+  // A body that is not JSON or too large is refused like on every other route, by the Host's exit.
+  await context.readBody();
+  try {
+    const picked = await context.pickDirectory();
+    if (picked.status === "picked") context.respond(200, { path: picked.path });
+    else if (picked.status === "cancelled") context.respond(200, { cancelled: true });
+    else if (picked.status === "busy") throw new ActionError("actions.conflict", "Directory picker already open", { text_key: "workbench.project.error.picker-open" });
+    else throw new ActionError("actions.service_unavailable", "Directory picker unavailable", { text_key: "workbench.settings-skills.directory-unavailable" });
+  } catch (error) {
+    respondLocalWebRefusal(context, error);
+  }
+}
+
+/**
+ * GET reads the directories; POST `{ change, input }` makes one change, its input checked by the action's own schema (with
+ * `expected_revision`). Both answer the directories as the action does, with `page` for drawing them (`directoryPage`).
+ */
+async function directories(context: ProjectWorkspaceHttpContext) {
+  const answer = async (read: ProjectDirectories) => ({ ...read, page: directoryPage(await context.defaultOutput(read)) });
+  try {
+    if (context.method === "GET") { context.respond(200, await answer(await context.actions.invoke(a.get, {}))); return; }
+    const body = await context.readBody();
+    const definition = typeof body.change === "string" && Object.hasOwn(DIRECTORY_CHANGES, body.change) ? DIRECTORY_CHANGES[body.change] : undefined;
+    if (!definition || Object.keys(body).some(key => key !== "change" && key !== "input")) throw new ActionError("actions.input_invalid", "Invalid directory change", { text_key: "common.error.invalid" });
+    context.respond(200, await answer(await context.actions.invoke(definition, body.input as never)));
+  } catch (error) {
+    respondLocalWebRefusal(context, error);
+  }
+}
+
+function workspaceRoute(method: string | undefined, pathname: string): ((context: ProjectWorkspaceHttpContext) => Promise<void>) | null {
+  if (method === "POST" && pathname === "/api/workspaces/pick") return pickWorkspace;
+  if ((method === "GET" || method === "POST") && pathname === "/api/project-settings/directories") return directories;
+  return null;
+}
+
+/**
+ * The project's folders as the settings page reads and changes them, and the folder window that picks one. They are a project
+ * setting kept by the Home catalog; this only adapts the form to its actions, as the person under the project setting's permission. A
+ * refused action answers by its kind and with its code; closing the folder window without a selection is a successful cancellation.
+ */
+export async function handleProjectWorkspaceHttp(context: ProjectWorkspaceHttpContext): Promise<boolean> {
+  const route = workspaceRoute(context.method, context.pathname);
+  if (!route) return false;
+  if (!context.hasProject) {
+    respondLocalWebRefusal(context, new ActionError("actions.project_required", "Directory settings require a project", { text_key: "workbench.project-navigation.choose-molis-work-project-first" }));
+    return true;
+  }
+  await route(context);
+  return true;
 }

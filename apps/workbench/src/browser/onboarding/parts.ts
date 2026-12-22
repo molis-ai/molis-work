@@ -1,6 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { escapeHtml as esc, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { failureText } from "./api.js";
+import type { ArrivalMotion } from "../arrival/chooser.js";
+import { failureText, type Intro, type Page, type Render, type Selection, type Step } from "./state.js";
 export { esc };
 
 type Attributes = Record<string, string | number | boolean | null | undefined>;
@@ -322,3 +323,317 @@ export function createSteps(firstRun: boolean, noProject: boolean) {
   return { stepIndex, stepsBar, exitButton, exitPath, stepLabels };
 }
 export type Steps = ReturnType<typeof createSteps>;
+
+export interface Frame {
+  frame: HTMLElement;
+  app: HTMLElement;
+  bar: HTMLElement;
+  arrival: ArrivalMotion;
+  firstRun: boolean;
+}
+export function createStage(
+  { app, bar, frame, firstRun }: Frame,
+  selection: Selection,
+  page: Page,
+  { stepIndex }: Steps,
+  view: () => Step,
+  startOpening: () => void,
+) {
+  /** The parts that depend on the stage only: the left (the question) and the right (what the choices make). */
+  const stageHtml = (model: Step) => model.html || split(model.view, model.left, model.right, model.rightCls);
+
+  /* ───────── Drawing: the stage is replaced, the bar's blocks are changed one by one ───────── */
+  let lastView: string | null = null,
+    lastIndex = -1;
+  const barCache: Partial<Step["bar"]> = {};
+  const barSlot = { start: ".bar-start", center: ".bar-center", end: ".bar-end" };
+  function paintBar(parts: Step["bar"]) {
+    for (const slot of Object.keys(barSlot) as (keyof Step["bar"])[]) {
+      const html = parts[slot] || "",
+        element = bar.querySelector(barSlot[slot])!;
+      if (barCache[slot] === html) continue;
+      barCache[slot] = html;
+      element.innerHTML = html;
+    }
+    bar.dataset.bar = firstRun && page.introStep ? "welcome" : "onboard";
+  }
+  const render: Render = (focus, part) => {
+    app.setAttribute("aria-busy", String(page.busy));
+    const model = view(),
+      moved = lastView !== null && model.view !== lastView,
+      index = stepIndex(model.step),
+      wasOpening = lastView === "opening";
+    frame.dataset.screen = model.kind;
+    if (model.view === "opening" && wasOpening) {
+      paintBar(model.bar);
+      return;
+    }
+    // Language changes translate the welcome question and its bar in place. A late paint of this step keeps those nodes.
+    if (model.kind === "welcome" && model.view === lastView) return;
+    const keep = !moved ? [...app.querySelectorAll<HTMLElement>("[data-scroll]")].map((node) => node.scrollTop) : [];
+    const activeId = document.activeElement && app.contains(document.activeElement) ? document.activeElement.id : "";
+    if (part === "right" && !moved && model.right !== undefined && app.querySelector(".ob-right"))
+      app.querySelector(".ob-right")!.innerHTML = model.right;
+    else {
+      app.innerHTML = stageHtml(model);
+      if (keep.length)
+        [...app.querySelectorAll<HTMLElement>("[data-scroll]")].forEach((node, i) => {
+          if (keep[i]) node.scrollTop = keep[i];
+        });
+    }
+    const modelError = app.querySelector("[data-ob-model-failure]");
+    if (modelError && model.modelFailure)
+      molisWorkRequest.show(modelError, model.modelFailure.error, globalThis.t.text("workbench.onboarding-model-slide.model-settings-operation-failed"));
+    if (page.error && typeof page.error === "object")
+      app.querySelectorAll(".cx-error").forEach((node) => molisWorkRequest.show(node, page.error));
+    if (!selection.journey && page.loadError && typeof page.loadError === "object")
+      molisWorkRequest.show(app.querySelector(".mw-empty p")!, page.loadError);
+    const right = app.querySelector(".ob-right");
+    if (right) right.classList.toggle("is-empty", Boolean(model.rightCls));
+    app.querySelectorAll<HTMLElement>("[data-scroll]").forEach((pane) => {
+      if (!pane.querySelector("a[href], button, input, select, textarea, summary, [tabindex]")) {
+        pane.tabIndex = 0;
+        pane.setAttribute("role", "region");
+        pane.setAttribute("aria-label", globalThis.t.text("workbench.context-onboarding.details"));
+      }
+    });
+    paintBar(model.bar);
+    app.querySelectorAll<HTMLInputElement>(".mw-check[data-mixed]").forEach((box) => {
+      box.indeterminate = true;
+    });
+    if (moved) window.molisCraft?.turn(app.firstElementChild, index < lastIndex);
+    lastView = model.view;
+    lastIndex = index;
+    if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
+    else if (moved) document.getElementById("ob-title")?.focus({ preventScroll: true });
+    else if (activeId) document.getElementById(activeId)?.focus({ preventScroll: true });
+    if (model.view === "opening" && !wasOpening) startOpening();
+  };
+
+  return {
+    render,
+    get lastView() {
+      return lastView;
+    },
+  };
+}
+
+const introKey = "molis-work:onboarding-intro";
+export const readIntro = () => {
+  try {
+    return localStorage.getItem(introKey);
+  } catch {
+    return null;
+  }
+};
+export const miniRow = (g: string, w: number, s: number) =>
+  '<div class="ob-mini-row"><i>' + glyph(g) + '</i><span><b style="width:' + w + '%"></b><s style="width:' + s + '%"></s></span></div>';
+
+function miniWorkbench() {
+  return (
+    '<div class="ob-mini"><div class="ob-mini-surface"><b class="ob-mini-title"></b>' +
+    miniRow("target", 62, 40) +
+    miniRow("rss", 48, 58) +
+    miniRow("note", 70, 36) +
+    '</div><div class="ob-mini-bar"><span class="ob-mini-dock"><i></i><i class="is-on"></i><i></i></span><span class="ob-mini-composer"><i></i><em></em></span><span class="ob-mini-avatar"></span></div></div>'
+  );
+}
+
+function openingStep({ exitButton }: Steps): Step {
+  return {
+    kind: "opening",
+    view: "opening",
+    step: "",
+    html:
+      '<div class="stage-single"><div class="stage-sheet opening" data-view="opening"><div class="opening-glow" aria-hidden="true"></div><div class="opening-copy"><div class="opening-caption">' +
+      (document.getElementById("cx-caption")?.innerHTML || "") +
+      '</div><h1 class="ob-greeting-wordmark" id="ob-title" tabindex="-1">' +
+      (document.getElementById("cx-wordmark")?.innerHTML || "") +
+      "</h1></div></div></div>",
+    bar: { start: exitButton(), center: "", end: primary("workbench.context-onboarding.begin", "intro-next") },
+  };
+}
+
+function languageStep({ exitButton, stepsBar }: Steps): Step {
+  const current = document.documentElement.dataset.uiLanguageTag;
+  const catalog = globalThis.molisWorkLanguageCatalog?.().languages || [];
+  const next = encodeURIComponent(location.pathname + location.search);
+  const option = (row: (typeof catalog)[number]) =>
+    '<a class="mw-choice" data-slot="choice" data-ui-language="' +
+    row.tag +
+    '" href="/locale?lang=' +
+    row.tag +
+    "&next=" +
+    next +
+    '" lang="' +
+    row.html_lang +
+    '" hreflang="' +
+    row.html_lang +
+    '"' +
+    (current === row.tag ? ' aria-current="true"' : "") +
+    '><span class="mw-choice__label">' +
+    esc(row.name) +
+    '</span><span class="mw-choice__check" aria-hidden="true">' +
+    glyph("check") +
+    "</span></a>";
+  return {
+    kind: "welcome",
+    view: "language",
+    step: "language",
+    html:
+      '<div class="stage-single"><div class="stage-sheet welcome" data-view="welcome" data-step="language"><section class="welcome-q">' +
+      title(globalThis.t.text("workbench.context-onboarding.language")) +
+      "<p>" +
+      globalThis.t.text("workbench.context-onboarding.start-language-know-best-can-change-settings-any") +
+      '</p><div class="welcome-options" role="group" aria-label="' +
+      globalThis.t.text("workbench.context-onboarding.language-2") +
+      '">' +
+      catalog.map(option).join("") +
+      '</div></section><aside class="welcome-scene" aria-hidden="true"><div class="ob-greeting"><strong>' +
+      globalThis.t("workbench.context-onboarding.greeting") +
+      "</strong><span>Molis Work</span></div></aside></div></div>",
+    bar: { start: exitButton() + stepsBar("language"), center: "", end: primary("workbench.context-onboarding.continue", "intro-next") },
+  };
+}
+
+function appearanceStep({ exitButton, stepsBar }: Steps): Step {
+  const preferences = globalThis.molisWorkPreferences;
+  const theme = preferences?.theme() ?? document.documentElement.dataset.theme;
+  const density = preferences?.density() ?? document.documentElement.dataset.density;
+  const opt = (attr: string, value: string, label: string, current: string | undefined, g: string) =>
+    choice({ label, icon: g, selected: current === value, attrs: { [attr]: value } });
+  return {
+    kind: "welcome",
+    view: "appearance",
+    step: "appearance",
+    html:
+      '<div class="stage-single"><div class="stage-sheet welcome" data-view="welcome" data-step="appearance"><section class="welcome-q">' +
+      title(globalThis.t.text("workbench.context-onboarding.appearance")) +
+      "<p>" +
+      globalThis.t.text("workbench.context-onboarding.choose-light-dark-follow-system-changes-apply-once") +
+      '</p><div class="welcome-options" role="group" aria-label="' +
+      globalThis.t.text("workbench.context-onboarding.theme") +
+      '">' +
+      opt("data-theme-option", "light", globalThis.t.text("workbench.context-onboarding.light"), theme, "sun") +
+      opt("data-theme-option", "dark", globalThis.t.text("workbench.context-onboarding.dark"), theme, "moon") +
+      opt("data-theme-option", "system", globalThis.t.text("workbench.context-onboarding.follow-system"), theme, "system") +
+      '</div><p class="welcome-label">' +
+      globalThis.t.text("workbench.context-onboarding.interface-density") +
+      '</p><div class="welcome-options" role="group" aria-label="' +
+      globalThis.t.text("workbench.context-onboarding.interface-density") +
+      '">' +
+      opt("data-density-option", "standard", globalThis.t.text("workbench.context-onboarding.standard"), density, "rows") +
+      opt("data-density-option", "compact", globalThis.t.text("workbench.context-onboarding.compact"), density, "list") +
+      '</div></section><aside class="welcome-scene" aria-hidden="true">' +
+      miniWorkbench() +
+      "</aside></div></div>",
+    bar: {
+      start: exitButton() + stepsBar("appearance"),
+      center: "",
+      end:
+        secondary("workbench.context-onboarding.previous", "intro-back", { icon: "back" }) +
+        primary("workbench.context-onboarding.continue", "intro-next"),
+    },
+  };
+}
+
+function bindWelcomeKeys(page: Page, app: HTMLElement, bar: HTMLElement, endOpeningTyping: () => void) {
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    const target = e.target as HTMLElement;
+    if (target !== document.body && target?.id !== "ob-title") return;
+    // On the opening the first Enter ends the typing; the way on is there once the name has been typed.
+    const opening = page.introStep === "opening" ? app.querySelector(".opening") : null;
+    if (opening && !opening.classList.contains("is-ready")) {
+      e.preventDefault();
+      endOpeningTyping();
+      return;
+    }
+    const next = bar.querySelector<HTMLButtonElement>(".ob-continue:not(:disabled)");
+    if (next) {
+      e.preventDefault();
+      next.click();
+    }
+  });
+  // Any key or click ends the opening's typing early; Enter (or the button) goes on.
+  document.addEventListener("keydown", (e) => {
+    if (page.introStep === "opening" && e.key !== "Enter" && e.key !== "Tab") endOpeningTyping();
+  });
+  app.addEventListener("click", (e) => {
+    if (page.introStep === "opening" && !(e.target as Element).closest("button")) endOpeningTyping();
+  });
+}
+
+export function createWelcome(
+  page: Page,
+  app: HTMLElement,
+  arrival: ArrivalMotion,
+  firstRun: boolean,
+  stepsApi: Steps,
+  render: Render,
+) {
+  if (firstRun && readIntro() !== "done") {
+    let saved = null;
+    try {
+      saved = sessionStorage.getItem(introKey);
+    } catch {
+      /* Ignore unavailable sessionStorage during onboarding intro. */
+    }
+    page.introStep = saved === "appearance" ? "appearance" : saved === "language" ? "language" : "opening";
+  }
+  const setIntro = (next: Intro) => {
+    page.introStep = next;
+    try {
+      if (next) sessionStorage.setItem(introKey, next);
+      else {
+        sessionStorage.removeItem(introKey);
+        localStorage.setItem(introKey, "done");
+      }
+    } catch {
+      /* Ignore unavailable web storage while persisting onboarding step. */
+    }
+  };
+  let openingHandle: ReturnType<ArrivalMotion["typeWordmark"]> = null;
+  function startOpening() {
+    const wordmark = app.querySelector<HTMLElement>(".ob-greeting-wordmark [data-wordmark]"),
+      titleMark = document.querySelector<HTMLElement>(".arrival-titlebar [data-wordmark]");
+    if (titleMark) titleMark.style.visibility = "hidden";
+    arrival.mountCaption(app.querySelector(".opening-caption [data-caption]"));
+    openingHandle = arrival.typeWordmark(wordmark, {
+      pace: "ritual",
+      onDone: () => app.querySelector(".opening")?.classList.add("is-done", "is-ready"),
+    });
+  }
+  /** Any key or click ends the typing at once, and the way on is there. */
+  function endOpeningTyping() {
+    openingHandle?.skip?.();
+    app.querySelector(".opening")?.classList.add("is-done", "is-ready");
+  }
+  /** The opening ends by settling its wordmark into the title bar. */
+  async function leaveOpening(next: Intro) {
+    const big = app.querySelector<HTMLElement>(".ob-greeting-wordmark [data-wordmark]"),
+      small = document.querySelector<HTMLElement>(".arrival-titlebar [data-wordmark]");
+    openingHandle?.skip?.();
+    if (small) {
+      small.style.visibility = "visible";
+      small.dataset.state = "done";
+    }
+    if (big && small && !arrival.still()) {
+      small.style.visibility = "hidden";
+      await arrival.flyTo(big, small);
+      small.style.visibility = "visible";
+    }
+    setIntro(next);
+    render();
+  }
+  return {
+    opening: () => openingStep(stepsApi),
+    language: () => languageStep(stepsApi),
+    appearance: () => appearanceStep(stepsApi),
+    startOpening,
+    leaveOpening,
+    setIntro,
+    bindKeys: (bar: HTMLElement) => bindWelcomeKeys(page, app, bar, endOpeningTyping),
+  };
+}
+export type Welcome = ReturnType<typeof createWelcome>;

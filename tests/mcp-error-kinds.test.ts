@@ -111,7 +111,7 @@ function kindOfError(run: () => unknown): Error {
 
 test("RAC-2713 four changed kinds and one unchanged kind in this group are carried by Host errors, and the MCP wire carries no kind", () => {
   // The one transport that reads a kind is the HTTP edge (`actionErrorResponse`); these five leave through the MCP JSON-RPC
-  // error text instead, which `formatMcpToolError` builds from code, message and details only (apps/mcp/src/tool-error.ts →
+  // error text instead, which `formatMcpToolError` builds from code, message and details only (apps/mcp/src/protocol.ts →
   // actionErrorBody). Their declared kinds therefore change no wire value: the statuses below are what they were (invalid 400 /
   // not_found 404 fallback before) only where the JSON-RPC text carries no status at all. The abort reason used by
   // mcp-server.ts:47 is re-thrown unchanged by `throwIfAborted`, so its kind is the declared one too.

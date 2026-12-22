@@ -1,5 +1,6 @@
-import type { WorkflowUpdate } from "./action-schema.js";
+import { PAGE_REQUEST_PROPERTIES, compareTupleKeys, finishMappedPage, pageOutputSchema, pageWindow } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   type Workflow,
   type WorkflowChain,
@@ -8,6 +9,7 @@ import {
   type WorkflowInstanceSummary,
   type WorkflowStepItem,
   type WorkflowStep,
+  type WorkflowUpdate,
   advanceInstance,
   holdInstance,
   carryStepMarks,
@@ -15,12 +17,80 @@ import {
   onlyStepMarksMoved,
   startInstanceSteps,
   stoppedOf,
+  workflowsErrors,
 } from "./model.js";
-import { workflowsErrors } from "./error.js";
-import { WORKFLOWS_DATABASE } from "./database.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { cursorKey, finishPage, pageSize } from "./pagination.js";
-export { WORKFLOWS_DATABASE };
+
+/**
+ * The workflow store's one current schema (repository-anti-corruption §4.1): new stores are created from it, existing
+ * ones must already be at its version.
+ */
+const WORKFLOWS_SCHEMA = `
+CREATE TABLE workflow_editor_versions(workflow_id TEXT PRIMARY KEY, revision INTEGER NOT NULL);
+CREATE TABLE workflow_imported_instances(instance_id TEXT PRIMARY KEY);
+  CREATE TABLE workflows (
+    workflow_id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    chain_json TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX workflows_listed ON workflows (deleted, updated_at);
+  CREATE TABLE instances (
+    instance_id TEXT PRIMARY KEY,
+    workflow_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL,
+    current INTEGER NOT NULL,
+    chain_json TEXT NOT NULL,
+    steps_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX instances_workflow ON instances (workflow_id, created_at);
+
+`;
+/**
+ * Each partition (the personal space or a project) has its own copy of this library (`<partition>/libraries/<plugin_uuid>.db`), so no row
+ * names its project; deleting a project takes its whole library with every instance that ran there.
+ */
+export const WORKFLOWS_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "workflows.project-deletion.data" }, order: 50 }, version: 1,
+  read_permission: "workflows:read", write_permission: "workflows:write", schema: WORKFLOWS_SCHEMA };
+
+/** The paging fields of a list action's input, and the page it answers with. */
+export const pageFields = PAGE_REQUEST_PROPERTIES;
+export const pageOutput = (item: object) => pageOutputSchema(item).properties;
+
+const failPage = (cursorMessage: string) => (reason: "page_size" | "cursor"): never => {
+  throw workflowsErrors.invalid(
+    reason === "page_size" ? "Page size must be a positive integer" : cursorMessage,
+    { key: "common.error.invalid" },
+  );
+};
+
+/**
+ * Cursor-pages a list of choices (station start items, action steps, judgment rules) by a deterministic tuple key.
+ * Validates `page_size` and `cursor` the same way SQL-backed pages do, and continues cleanly past a deleted boundary item.
+ */
+export function choicePage<T>(
+  values: readonly T[],
+  request: PageRequest,
+  keyOf: (value: T) => readonly (string | number)[],
+  keyTypes?: readonly ("string" | "number")[],
+): Page<T> {
+  const { size, after } = pageWindow(request, 50, raw =>
+    Array.isArray(raw) && raw.length > 0
+      && (keyTypes ? raw.length === keyTypes.length && raw.every((part, index) => typeof part === keyTypes[index])
+        : raw.every(part => typeof part === "string" || typeof part === "number"))
+      ? raw as readonly (string | number)[] : null,
+  failPage("Invalid choice page cursor"));
+  const entries = values.map(value => ({ value, key: keyOf(value) }))
+    .filter(entry => after === null || compareTupleKeys(entry.key, after) > 0)
+    .sort((left, right) => compareTupleKeys(left.key, right.key));
+  return finishMappedPage(entries, size, entry => entry.key, entry => entry.value);
+}
 
 interface WorkflowRow {
   workflow_id: string;
@@ -63,11 +133,6 @@ export interface WorkflowsStores {
   write<T>(caller: ActionExecutionContext, run: (store: WorkflowsStore) => T): Promise<T>;
 }
 
-/** Reads and writes on a store opened for each run, for tests and maintenance; the caller's beforeEffect is awaited. */
-export function ownWorkflowsStores(withStore: <T>(run: (store: WorkflowsStore) => T) => T): WorkflowsStores {
-  return { read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
-}
-
 /** One partition's workflows: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */
 export class WorkflowsStore {
   constructor(private readonly db: WorkflowsSql, readonly partition: string, private readonly release: () => void = () => {}) {}
@@ -93,7 +158,7 @@ export class WorkflowsStore {
 
   /** One page of the list, latest change first; the cursor is the last row's (updated_at, workflow_id). */
   listPage(request: PageRequest): Page<WorkflowSummary> {
-    const cursor = cursorKey(request), size = pageSize(request);
+    const { size, after: cursor } = pageWindow(request, 50, ["string", "string"], failPage("Invalid workflow page cursor"));
     type Row = WorkflowRow & { total: number; active: number; last: string | null };
     const rows = this.rows<Row>(`WITH page AS (
       SELECT * FROM workflows WHERE deleted = 0${cursor ? " AND (updated_at, workflow_id) < (?, ?)" : ""}
@@ -101,7 +166,7 @@ export class WorkflowsStore {
       SELECT page.*, COUNT(i.instance_id) AS total, SUM(CASE WHEN i.status = 'active' THEN 1 ELSE 0 END) AS active, MAX(i.updated_at) AS last
       FROM page LEFT JOIN instances i ON i.workflow_id = page.workflow_id GROUP BY page.workflow_id
       ORDER BY page.updated_at DESC, page.workflow_id DESC`, [...cursor ?? [], size + 1]);
-    return finishPage(rows, size, row => [row.updated_at, row.workflow_id], row => ({
+    return finishMappedPage(rows, size, row => [row.updated_at, row.workflow_id], row => ({
       ...fromWorkflowRow(row, this.partition), instance_count: Number(row.total), active_count: Number(row.active), last_activity_at: row.last,
     }));
   }
@@ -158,13 +223,13 @@ export class WorkflowsStore {
    */
   instancesPage(workflowId: string, request: PageRequest): Page<WorkflowInstanceSummary> & { readonly total: number } {
     this.get(workflowId);
-    const cursor = cursorKey(request), size = pageSize(request);
+    const { size, after: cursor } = pageWindow(request, 50, ["string", "string"], failPage("Invalid workflow page cursor"));
     const rows = this.rows<InstanceRow>(`SELECT instance_id, workflow_id, title, status, current, chain_json, created_at, updated_at,
       (SELECT json_group_array(json_remove(step.value, '$.payload', '$.result')) FROM json_each(instances.steps_json) AS step) AS steps_json
       FROM instances WHERE workflow_id = ?${cursor ? " AND (created_at, instance_id) < (?, ?)" : ""} ORDER BY created_at DESC, instance_id DESC LIMIT ?`,
     [workflowId, ...cursor ?? [], size + 1]);
     const total = Number(this.db.get("SELECT COUNT(*) AS total FROM instances WHERE workflow_id = ?", [workflowId])?.total ?? 0);
-    return { ...finishPage(rows, size, row => [row.created_at, row.instance_id], row => fromInstanceRow(row, this.partition)), total };
+    return { ...finishMappedPage(rows, size, row => [row.created_at, row.instance_id], row => fromInstanceRow(row, this.partition)), total };
   }
 
   instance(instanceId: string): WorkflowInstance {

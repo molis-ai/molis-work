@@ -6,11 +6,10 @@ import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/mod
 import { type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
 import { effectivePluginManifests, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { currentProjectPluginState } from "./project-plugin-state.js";
-import { partitionUiDirectory, type ProjectPageRoute } from "./page-routes.js";
-import { observeReviewSettlements } from "./review-settlement-events.js";
+import { partitionUiDirectory, type ProjectPageRoute } from "./shelf-part-http.js";
+import { observeReviewSettlements } from "./periodic-tasks.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
-import { bindLocalWebActions, bindWebEntryActions, localWebActionContext, type LocalWebActionClient, type LocalWebEntry } from "./local-web-actions.js";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
+import { bindLocalWebActions, bindWebEntryActions, LOCAL_OWNER_PERMISSIONS, localWebActionContext, type LocalWebActionClient, type LocalWebEntry } from "./local-web-actions.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { projectPluginEpoch } from "./project-catalog.js";
@@ -18,18 +17,17 @@ import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
 import { memberPermissionRecorder } from "./project-plugin-ports.js";
 import type { ContextualHttpPorts } from "./contextual/contextual-http.js";
 import { webSurfaceSession } from "@molis-ai/molis-work-host-base";
-import type { ResolvedWebBoardOptions } from "./web-types.js";
-import type { WebRequestContext } from "./web-route-table.js";
+import type { ResolvedWebBoardOptions, WebRequestContext } from "./web-routing.js";
 import type { ShelfRouteProjectPlugins } from "./shelf-part-http.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
-import { projectPluginJudge } from "./project-action-availability.js";
-import { isHostedPlatformPart } from "./platform-part-routes.js";
-import { matchingActions } from "./local-host-types.js";
-import type { ReadArtifactDisplay } from "./artifact-display-words.js";
+import { projectPluginJudge } from "./project-plugin-state.js";
+import { isHostedPlatformPart } from "./platform-sync-catalog.js";
+import { matchingActions } from "./local-host-project-line.js";
+import type { ReadArtifactDisplay } from "./artifact-type-registry.js";
 import { hasPackage } from "./installed-release.js";
 import { projectFixtureEntries } from "./home-side.js";
 import { servicePermission } from "./permission-host.js";
-import { projectActionLocaleReaders } from "./web-capabilities.js";
+import { projectActionLocaleReaders } from "./web-mcp-action-settings.js";
 
 /** A request for one project that exists and has a database, before the project's runtime is opened. */
 export interface ProjectRequestContext extends WebRequestContext {

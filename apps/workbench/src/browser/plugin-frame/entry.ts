@@ -1,5 +1,5 @@
 import { mount } from "../contextual/pane.js";
-import { sharedSurfaces } from "../contextual/surfaces.js";
+import { sharedSurfaces } from "../contextual/api.js";
 import type { MakeToolbar } from "../contextual/view.js";
 import type { ShellUi } from "../shell/ports.js";
 import { mountFrame } from "./parent.js";

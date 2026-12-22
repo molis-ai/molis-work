@@ -1,33 +1,176 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { parseFilePath, workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginFileChangesReviewDocument, PluginReviewRecord } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { bindOwnerPluginAction, directoryList } from "@molis-ai/molis-work-plugin-sdk";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { gitActions, type GitSelected } from "./action-definitions.js";
-import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { GitResultsInput } from "./action-schema.js";
-import { parseFilePath, workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { parsePorcelainStatus } from "./porcelain.js";
-import { gitDirectorySections, pageGitChanges, projectGit } from "./projection.js";
-import { gitErrors, gitFailureText, gitRefusal } from "./errors.js";
-import { gitSays } from "./review-text.js";
-import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./result.js";
-import { gitPlatform, inspectRepository, prepareIndexReview, prepareOperationReview, readIndexResults, readOperations, reconcileIndex } from "./reviewed-actions.js";
-import type { GitOperation, GitReviewedResult, WorkspaceGitQuery, WorkspaceGitSummary } from "./types.js";
-import { removedWriters, listWriters, prepareIntegration, prepareWriter, prepareWriterRemoval, readIntegration, readIntegrationResults } from "./writers.js";
+import { gitActions, type GitIndexInput, type GitOperation, type GitOperationInput, type GitOperationRecord, type GitOperationsInput, type GitResultsInput, type GitReviewedResult, type GitSelected, type WorkspaceGitQuery, type WorkspaceGitResult, type WorkspaceGitSummary } from "./action-definitions.js";
+import { gitErrors, gitFailureText, gitRefusal, gitSays, indexResultKey, vcsUnavailable } from "./errors.js";
+import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
+import { indexDocument, inspectGitIndex, prepareGitIndex, prepareGitOperation, readConflictFile, readGitSummary, readPullRequestSupport } from "./operations.js";
+import { gitDirectorySections, pageByKey, pageGitChanges, parsePorcelainStatus, projectGit } from "./porcelain.js";
+import { GIT_OPERATION_META_KEY, gitPlatform, notRepository, operationMetaKey, proposalFingerprint, readStatusOrDiff, type GitPlatform, type OperationMeta } from "./vcs.js";
+import { listWriters, prepareIntegration, prepareWriter, prepareWriterRemoval, readIntegration, readIntegrationResults, removedWriters } from "./writers.js";
 
-/** How a file changed, as Git's status letter names it, in Git's own words (a letter Git adds later reads as an update). */
+/** A folder that is not made yet, or where the executor does not run: a calm answer, never an error. */
+const notMade = () => ({ outcome: "not-a-repository", message: gitSays("git.error.not-made") } as const);
+const answerNotRepository = () => ({ outcome: "not-a-repository", message: gitSays("git.error.not-repository") } as const);
+const DETAILS = "git-operation-details";
+const RESULTS_KEY = "git-results";
+const RESOLVE_KEY = "git.review.resolve.action";
+const isResolve = (record: PluginReviewRecord) => record.document.action_text && "key" in record.document.action_text && record.document.action_text.key === RESOLVE_KEY;
+const reviewKey = (record: PluginReviewRecord) => record.requested_at + "/" + record.review_id;
+const indexAction = (record: PluginReviewRecord): "stage" | "unstage" =>
+  "key" in record.document.action_text && record.document.action_text.key === "git.review.unstage.action" ? "unstage" : "stage";
+
+/** The repository read (`git.inspect@1`), for every caller: a folder that is not a repository answers so, never an error. */
+async function inspectRepository(platform: GitPlatform, query: WorkspaceGitQuery): Promise<WorkspaceGitResult> {
+  const row = await platform.folderOf(query.workspace_id);
+  if (!row) return { outcome: "denied", message: gitSays("git.error.workspace-revoked") };
+  if (row.state !== "ok") return query.kind === "status" ? { ...notMade(), reason: "directory_not_created" } : notMade();
+  const client = platform.vcs();
+  if (!client || !await client.available("git")) return answerNotRepository();
+  const context = platform.readContext(client);
+  if (query.kind === "status" || query.kind === "diff") return readStatusOrDiff(context, query);
+  try {
+    return query.kind === "summary" ? await readGitSummary(context, query.workspace_id)
+      : query.kind === "conflict" ? await readConflictFile(context, query.workspace_id, query.path)
+      : await readPullRequestSupport(context, query.workspace_id);
+  } catch (error) {
+    if (notRepository(error)) return answerNotRepository();
+    const text = gitFailureText(error, "git.error.read-failed");
+    return { outcome: "error", message: gitSays(text.text_key, text.text_args) };
+  }
+}
+
+/** Staging: a review a person approves, of kind `git-index`; the write happens only in its execution, through the platform. */
+async function prepareIndexReview(platform: GitPlatform, input: GitIndexInput, beforeWrite: () => Promise<void>) {
+  const { row, client } = await platform.writableFolder(input.workspace_id);
+  const prepared = await prepareGitIndex(platform.readContext(client), input);
+  await beforeWrite();
+  const document = indexDocument(input.action, row.display_name ?? "当前仓库", prepared);
+  const ticket = await platform.reviews().prepare({
+    kind: "git-index", operation_id: input.operation_id, workspace_id: input.workspace_id, document,
+    proposal_fingerprint: proposalFingerprint([input, prepared.index, prepared.files]),
+  }, {
+    async check({ vcs }) {
+      const { client } = await platform.writableFolder(input.workspace_id, vcs);
+      await prepared.check(client);
+    },
+    async execute({ vcs }) {
+      if (!vcs) throw vcsUnavailable();
+      await platform.writableFolder(input.workspace_id);
+      await prepared.execute(vcs);
+    },
+  });
+  return { ...ticket, paths: prepared.paths };
+}
+
+/** Commit, branch, push, PR, merge, pull, resolve and abort: prepared against the reviewed repository state, run only after approval. */
+async function prepareOperationReview(platform: GitPlatform, input: GitOperationInput, beforeWrite: () => Promise<void>) {
+  const { client } = await platform.writableFolder(input.workspace_id);
+  const prepared = await prepareGitOperation(platform.readContext(client), input.workspace_id, input.revision, input.operation);
+  await beforeWrite();
+  const kind = prepared.document ? "git-index" : "git-operation";
+  const metaKey = operationMetaKey(kind, input.operation_id);
+  const document = prepared.document ?? {
+    shape: "operation" as const, action_text: prepared.action_text,
+    ...(prepared.boundary_text ? { boundary_text: prepared.boundary_text } : {}), fields: prepared.fields,
+  };
+  const ticket = await platform.reviews().prepare({
+    kind, operation_id: input.operation_id, workspace_id: input.workspace_id, document,
+    proposal_fingerprint: proposalFingerprint([input, prepared.tool, prepared.action_text, prepared.boundary_text, prepared.fields]),
+  }, {
+    async check({ vcs }) {
+      const { client } = await platform.writableFolder(input.workspace_id, vcs);
+      await prepared.check(client);
+    },
+    async execute({ vcs }) {
+      if (!vcs) throw vcsUnavailable();
+      await platform.writableFolder(input.workspace_id);
+      const detail = await prepared.execute(vcs);
+      try { platform.remember(DETAILS, metaKey, detail); } catch { /* the operation happened; only its description is missing */ }
+    },
+  });
+  // Write metadata only after `reviews().prepare` accepts the operation (S-50): a conflicting operation_id never overwrites another record.
+  platform.rememberOnce(GIT_OPERATION_META_KEY, metaKey, { tool: prepared.tool, action_text: prepared.action_text } satisfies OperationMeta);
+  return ticket;
+}
+
+/** What became of each Git operation in a folder, staging included, from the platform's review queue and Git's own words for each. */
+async function readOperations(platform: GitPlatform, workspaceId: string, request: GitOperationsInput): Promise<Page<GitOperationRecord>> {
+  const meta = platform.readJson<OperationMeta>(GIT_OPERATION_META_KEY), details = platform.readJson<OwnedTextRef>(DETAILS);
+  const records = await platform.reviews().list({ workspace_id: workspaceId });
+  const page = pageByKey(records.filter(record => (record.kind === "git-operation" || record.kind === "git-index")
+    && (request.operation_id === undefined || record.operation_id === request.operation_id)), request, reviewKey, "descending");
+  return {
+    ...page,
+    items: page.items.map(record => {
+      const key = operationMetaKey(record.kind, record.operation_id);
+      const own = meta[key], detail = details[key], staging = record.kind === "git-index" && !isResolve(record);
+      return {
+        operation_id: record.operation_id, review_id: record.review_id,
+        tool: own?.tool ?? (staging ? `git-${indexAction(record)}` : record.kind === "git-index" ? "git-resolve" : "git-operation"),
+        ...(staging && record.document.shape === "file-changes" ? { paths: record.document.files.map(file => file.path) } : {}),
+        summary_text: own?.action_text ?? record.document.action_text, outcome: record.outcome,
+        ...(record.outcome === "succeeded" && detail ? { detail_text: detail } : {}), ...(record.failure ? { failure: record.failure } : {}),
+        requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at,
+      };
+    }),
+  };
+}
+
+/** Settled stage and unstage reviews of a folder; waiting, running or unknown ones are not listed. */
+async function readIndexResults(platform: GitPlatform, workspaceId: string, request: GitResultsInput): Promise<Page<GitReviewedResult>> {
+  const records = await platform.reviews().list({ kind: "git-index", workspace_id: workspaceId });
+  const settled = records.filter((record): record is PluginReviewRecord & { document: PluginFileChangesReviewDocument } =>
+    record.document.shape === "file-changes" && !isResolve(record) && !["pending", "running", "unknown"].includes(record.outcome)
+    && (request.review_id === undefined || request.review_id === record.review_id));
+  const page = pageByKey(settled, request, reviewKey, "descending");
+  return {
+    ...page,
+    items: page.items.map(record => {
+      const action = indexAction(record);
+      const outcome = record.outcome === "succeeded" ? "succeeded" : record.outcome === "denied" ? "denied" : record.outcome === "cancelled" ? "cancelled" : "failed";
+      return {
+        workspace_id: workspaceId, operation_id: record.operation_id, outcome, summary: indexResultKey(outcome, action, Boolean(record.reconciliation)),
+        review: {
+          review_id: record.review_id, action, paths: record.document.files.map(file => file.path), requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at,
+          ...(record.failure ? { failure: record.failure } : {}), ...(record.reconciliation ? { reconciliation: { ...record.reconciliation } } : {}),
+        },
+      };
+    }),
+  };
+}
+
+/** What an uncertain staging review left in the index now: evidence for a person, never proof of who wrote it. */
+async function reconcileIndex(platform: GitPlatform, input: { review_id: string; operation_id: string; workspace_id: string }) {
+  const record = (await platform.reviews().list({ kind: "git-index", workspace_id: input.workspace_id })).find(item => item.review_id === input.review_id);
+  if (!record || record.document.shape !== "file-changes" || isResolve(record)
+    || record.workspace_id !== input.workspace_id || record.operation_id !== input.operation_id) {
+    throw gitRefusal("Index review not found or has the wrong shape", { key: "git.error.not-index-review" });
+  }
+  const client = platform.vcs();
+  if (!client) throw gitRefusal("Git is unavailable for this workspace", { key: "git.error.not-repository" }, gitErrors.not_a_repository);
+  return inspectGitIndex(platform.readContext(client), record.workspace_id, { files: record.document.files });
+}
+
 const STATUS_KEYS: Readonly<Record<string, string>> = {
   A: "git.commit.draft.status.added", M: "git.commit.draft.status.modified", D: "git.commit.draft.status.deleted",
   R: "git.commit.draft.status.renamed", C: "git.commit.draft.status.copied", T: "git.commit.draft.status.type-changed",
 };
 const statusWord = (status: string) => gitSays(STATUS_KEYS[status] ?? "git.commit.draft.status.other");
-/** A starting point the person edits, in their language: a title from what is staged and one line per file. Never sent on its own. */
+
 function commitDraft(summary: WorkspaceGitSummary): string {
   const files = summary.staged;
   if (summary.merging_from) return gitSays("git.commit.draft.title-merge", { branch: summary.merging_from });
   if (!files.length) return "";
-  const base = (file: string) => file.slice(file.lastIndexOf("/") + 1), folders = new Set(files.map(file => file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : ""));
+  const base = (file: string) => file.slice(file.lastIndexOf("/") + 1);
+  const folders = new Set(files.map(file => file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : ""));
   const folder = folders.size === 1 ? [...folders][0] : "";
   const title = files.length === 1 ? gitSays("git.commit.draft.title-one", { status: statusWord(files[0]!.status), name: base(files[0]!.path) })
     : folder ? gitSays("git.commit.draft.title-folder", { folder, count: files.length }) : gitSays("git.commit.draft.title-many", { count: files.length });
@@ -36,6 +179,7 @@ function commitDraft(summary: WorkspaceGitSummary): string {
   if (files.length > 30) lines.push("- " + gitSays("git.commit.draft.more", { count: files.length - 30 }));
   return `${title}\n\n${lines.join("\n")}`;
 }
+
 function gitOperation(input: GitOperation): GitOperation {
   const limited = (value: string, max: number) => {
     if (value.length > max) throw gitErrors.invalid("Git operation argument exceeds its length limit", { key: "git.error.request-invalid", args: { limit: max } }, { text: "git.error.request-invalid" });
@@ -54,21 +198,12 @@ function gitOperation(input: GitOperation): GitOperation {
   }
 }
 
-export function gitActionHandlers(context: PluginStartContext): ActionHandlerBinding[] {
-  const services = context.services!;
-  const platform = gitPlatform(context);
-  const browsing = [projectDirectoryActions.get];
-  const reading = [...browsing, workspaceReadActions.file];
-  let selectionSequence = 0;
-  /**
-   * The project folder a call names, or the project's default directory when it names none (SSC-17): the page keeps which folder it
-   * shows and says so. With `fallback`, a folder that has left the project reads as the default directory instead of refusing.
-   */
+function createActionScope(platform: GitPlatform) {
+  const { services } = platform;
   const findWorkspace = async (asked?: string, fallback = false) => {
     const all = await platform.directories();
     const named = asked ? all.directories.find(item => item.workspace_id === asked) : undefined;
     const selected = named ?? (!asked || fallback ? all.directories.find(item => item.default) : undefined);
-    // A folder that has left the project is unavailable, in Git's words, as a review's folder is (`reviewed-actions.ts`).
     if (!selected && asked && !fallback) throw gitRefusal("Workspace is no longer in the project", { key: "git.error.workspace-revoked" }, gitErrors.workspace_unavailable);
     return selected && { workspace_id: selected.workspace_id, name: selected.display_name, handle: selected.workspace_id };
   };
@@ -86,19 +221,18 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
   const readStatus = async (workspace_id: string) => {
     const { result } = await read({ workspace_id, kind: "status" });
     if (result.outcome !== "status") {
-      return projectGit({ phase: result.outcome === "not-a-repository" ? "not-a-repository" : "error", status: null,
+      return projectGit({
+        phase: result.outcome === "not-a-repository" ? "not-a-repository" : "error", status: null,
         message: "message" in result ? result.message : gitSays("git.error.status-unreadable"),
-        ...(result.outcome === "not-a-repository" && result.reason ? { reason: result.reason } : {}) });
+        ...(result.outcome === "not-a-repository" && result.reason ? { reason: result.reason } : {}),
+      });
     }
     const status = parsePorcelainStatus({ stdout: result.porcelain });
     if (status.head.kind !== "unborn" && result.head_commit) status.head = { ...status.head, commit: result.head_commit };
     return projectGit({ phase: "ready", status });
   };
-  const savedResults = () => {
-    const saved = services.storage?.get("git-results");
-    return typeof saved === "string" ? JSON.parse(saved) as Record<string, ArtifactReference> : {};
-  };
-  const key = (result: GitReviewedResult) => JSON.stringify([result.workspace_id, result.operation_id]);
+  const savedKey = (result: GitReviewedResult) => JSON.stringify([result.workspace_id, result.operation_id]);
+  const savedResults = () => platform.readJson<ArtifactReference>(RESULTS_KEY);
   const results = async (input: GitResultsInput) => {
     const current = await workspace(input.workspace_id);
     const page = await readIndexResults(platform, current.workspace_id, input);
@@ -106,7 +240,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     return { workspace: current, ...page };
   };
   const readSaved = (result: GitReviewedResult, references = savedResults()) => {
-    const reference = references[key(result)];
+    const reference = references[savedKey(result)];
     if (!reference) return null;
     const artifact = services.outputs!.read(reference);
     if (!artifact || artifact.artifact_type_id !== GIT_RESULT_TYPE || artifact.schema_version !== GIT_RESULT_SCHEMA_VERSION) throw gitRefusal("Saved Git result is missing or unreadable", { key: "git.error.result-unreadable" });
@@ -114,104 +248,111 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     if (payload.workspace_id !== result.workspace_id || payload.operation_id !== result.operation_id || payload.review?.review_id !== result.review.review_id) throw gitRefusal("Saved Git result does not match its review", { key: "git.error.result-mismatch" });
     return { reference, version: artifact.version, result: payload, saved_at: artifact.created_at };
   };
+  return { findWorkspace, workspace, read, readStatus, savedKey, savedResults, results, readSaved };
+}
+
+export function gitActionHandlers(context: PluginStartContext): ActionHandlerBinding[] {
+  const services = context.services!, platform = gitPlatform(context);
+  const scope = createActionScope(platform);
+  const browsing = [projectDirectoryActions.get], reading = [...browsing, workspaceReadActions.file];
+  let selectionSequence = 0;
   return [
-    // The repository read every caller shares (was the Host's projects.workspace.git.inspect).
     bindOwnerPluginAction(context, gitActions.inspect, async input => inspectRepository(platform, input), reading),
     bindOwnerPluginAction(context, gitActions.reconcileIndex, async input => reconcileIndex(platform, input), reading),
     bindOwnerPluginAction(context, gitActions.results, async input => {
-      const value = await results(input), references = savedResults();
-      return { ...value, items: value.items.map(result => {
-        try { return { result, saved: readSaved(result, references) }; }
-        catch (error) {
-          const text = gitFailureText(error, "git.error.result-unreadable");
-          return { result, saved: null, unavailable: gitSays(text.text_key, text.text_args) };
-        }
-      }) };
+      const value = await scope.results(input), references = scope.savedResults();
+      return {
+        ...value,
+        items: value.items.map(result => {
+          try { return { result, saved: scope.readSaved(result, references) }; }
+          catch (error) {
+            const text = gitFailureText(error, "git.error.result-unreadable");
+            return { result, saved: null, unavailable: gitSays(text.text_key, text.text_args) };
+          }
+        }),
+      };
     }, browsing),
     bindOwnerPluginAction(context, gitActions.saveResult, async (input, beforeWrite) => {
-      const value = await results({ workspace_id: input.workspace_id, review_id: input.review_id });
-      const result = value.items[0];
+      const result = (await scope.results({ workspace_id: input.workspace_id, review_id: input.review_id })).items[0];
       if (!result) throw gitRefusal("No settled index result for this review", { key: "git.error.result-not-settled" });
-      const existing = readSaved(result);
+      const existing = scope.readSaved(result);
       if (existing) return existing;
       await beforeWrite();
-      const concurrent = readSaved(result);
+      const concurrent = scope.readSaved(result);
       if (concurrent) return concurrent;
-      const published = services.outputs!.publish({ port: "result", content: { kind: "inline", payload: JSON.parse(JSON.stringify(result)) },
-        // The saved result's name is the command and the files it was about: data, the same in every language.
-        metadata: { title: cutWithEllipsis(`${result.review.action === "stage" ? "git add" : "git restore --staged"} · ${result.review.paths.join(", ")}`, 200), operation_id: result.operation_id, review_id: result.review.review_id } });
+      const published = services.outputs!.publish({
+        port: "result", content: { kind: "inline", payload: JSON.parse(JSON.stringify(result)) },
+        metadata: { title: cutWithEllipsis(`${result.review.action === "stage" ? "git add" : "git restore --staged"} · ${result.review.paths.join(", ")}`, 200), operation_id: result.operation_id, review_id: result.review.review_id },
+      });
       const reference = { version_uuid: published.artifact.version_uuid };
       services.outputs!.retain(reference);
-      services.storage!.set("git-results", JSON.stringify({ ...savedResults(), [key(result)]: reference }));
+      platform.remember(RESULTS_KEY, scope.savedKey(result), reference);
       return { reference, version: published.artifact.version, result, saved_at: published.artifact.created_at };
     }, browsing),
     bindOwnerPluginAction(context, gitActions.prepareIndex, async (input, beforeWrite) => {
-      const current = await workspace(input.workspace_id);
+      const current = await scope.workspace(input.workspace_id);
       return prepareIndexReview(platform, { ...input, workspace_id: current.workspace_id }, beforeWrite);
     }, reading),
-    // Source control: commit, branch, push and PR, each prepared against the repository as the person saw it and run only after review.
     bindOwnerPluginAction(context, gitActions.summary, async input => {
-      const current = await workspace(input.workspace_id), value = await read({ workspace_id: current.workspace_id, kind: "summary" });
+      const current = await scope.workspace(input.workspace_id), value = await scope.read({ workspace_id: current.workspace_id, kind: "summary" });
       if (value.result.outcome !== "summary") return { workspace: current, summary: null, message: "message" in value.result ? value.result.message : gitSays("git.error.status-unreadable") };
       return { workspace: current, summary: value.result, draft: commitDraft(value.result) };
     }, reading),
-    bindOwnerPluginAction(context, gitActions.prSupport, async input => {
-      const current = await workspace(input.workspace_id);
-      return (await read({ workspace_id: current.workspace_id, kind: "pr-support" })).result;
-    }, reading),
-    // A file a merge or pull left conflicted, markers included, so the person can pick and edit before resolving.
-    bindOwnerPluginAction(context, gitActions.conflict, async (input) => {
-      const current = await workspace(input.workspace_id);
-      return (await read({ workspace_id: current.workspace_id, kind: "conflict", path: input.path })).result;
-    }, reading),
+    bindOwnerPluginAction(context, gitActions.prSupport, async input => (await scope.read({ workspace_id: (await scope.workspace(input.workspace_id)).workspace_id, kind: "pr-support" })).result, reading),
+    bindOwnerPluginAction(context, gitActions.conflict, async input => (await scope.read({ workspace_id: (await scope.workspace(input.workspace_id)).workspace_id, kind: "conflict", path: input.path })).result, reading),
     bindOwnerPluginAction(context, gitActions.operations, async input => {
-      const current = await workspace(input.workspace_id);
+      const current = await scope.workspace(input.workspace_id);
       const page = await readOperations(platform, current.workspace_id, input);
-      if ((await workspace(current.workspace_id)).workspace_id !== current.workspace_id) throw gitRefusal("Workspace changed during the read", { key: "git.error.workspace-revoked" });
-      const references = savedResults();
-      return { workspace: current, ...page, items: page.items.map(record => {
-        const reference = record.paths && references[JSON.stringify([current.workspace_id, record.operation_id])];
-        const saved = reference && services.outputs!.read(reference);
-        return saved ? { ...record, saved_version: saved.version } : record;
-      }) };
+      if ((await scope.workspace(current.workspace_id)).workspace_id !== current.workspace_id) throw gitRefusal("Workspace changed during the read", { key: "git.error.workspace-revoked" });
+      const references = scope.savedResults();
+      return {
+        workspace: current, ...page,
+        items: page.items.map(record => {
+          const reference = record.paths && references[JSON.stringify([current.workspace_id, record.operation_id])];
+          const saved = reference && services.outputs!.read(reference);
+          return saved ? { ...record, saved_version: saved.version } : record;
+        }),
+      };
     }, browsing),
     bindOwnerPluginAction(context, gitActions.prepareOperation, async (input, beforeWrite) => {
-      const current = await workspace(input.workspace_id);
+      const current = await scope.workspace(input.workspace_id);
       return prepareOperationReview(platform, { workspace_id: current.workspace_id, operation_id: input.operation_id, revision: input.revision, operation: gitOperation(input.operation) }, beforeWrite);
     }, reading),
     bindOwnerPluginAction(context, gitActions.directoryList, async ({ limit }) => {
-      const current = await findWorkspace();
+      const current = await scope.findWorkspace();
       if (!current) return directoryList([], limit);
-      const view = await readStatus(current.workspace_id);
+      const view = await scope.readStatus(current.workspace_id);
       if (view.phase === "error") throw gitRefusal("Git status could not be read", { key: "git.error.status-unreadable" }, gitErrors.read_failed);
       return directoryList(gitDirectorySections(view), limit);
     }, browsing),
     bindOwnerPluginAction(context, gitActions.state, async input => {
-      const current = await workspace(input.workspace_id, true), view = await readStatus(current.workspace_id);
+      const current = await scope.workspace(input.workspace_id, true), view = await scope.readStatus(current.workspace_id);
       const saved = services.storage?.get("git-selection");
       const selected = typeof saved === "string" ? JSON.parse(saved) as GitSelected : null;
       return { workspace: current, ...pageGitChanges(view, input), selected: view.phase === "ready" && selected?.workspace_id === current.workspace_id ? selected : null };
     }, reading),
     bindOwnerPluginAction(context, gitActions.selectDiff, async (input, beforeWrite) => {
-      const sequence = ++selectionSequence;
-      const path = parseFilePath(input.path);
-      const { workspace: current, result } = await read({ kind: "diff", workspace_id: input.workspace_id, path, side: input.side });
+      const sequence = ++selectionSequence, path = parseFilePath(input.path);
+      const { workspace: current, result } = await scope.read({ kind: "diff", workspace_id: input.workspace_id, path, side: input.side });
       if (result.outcome !== "diff") return { result };
       await beforeWrite();
       if (sequence !== selectionSequence) throw gitRefusal("Diff selection was superseded", { key: "git.error.diff-switched" });
-      const published = services.outputs!.publish({ port: "changeset", content: { kind: "inline", payload: {
-        workspace: { workspace_id: current.workspace_id, name: current.name }, path,
-        before_exists: result.before_exists, after_exists: result.after_exists, before: result.before, after: result.after,
-        file_meta: { before_mode: result.before_mode, after_mode: result.after_mode, ...(result.previous_path ? { previous_path: [...result.previous_path] } : {}) },
-        source: { kind: "comparison", comparison_id: result.revision },
-      } } });
-      const selected = { workspace_id: current.workspace_id, path, side: result.side, ...(result.previous_path ? { previous_path: result.previous_path } : {}),
+      const published = services.outputs!.publish({
+        port: "changeset", content: { kind: "inline", payload: {
+          workspace: { workspace_id: current.workspace_id, name: current.name }, path,
+          before_exists: result.before_exists, after_exists: result.after_exists, before: result.before, after: result.after,
+          file_meta: { before_mode: result.before_mode, after_mode: result.after_mode, ...(result.previous_path ? { previous_path: [...result.previous_path] } : {}) },
+          source: { kind: "comparison", comparison_id: result.revision },
+        } },
+      });
+      const selected = {
+        workspace_id: current.workspace_id, path, side: result.side, ...(result.previous_path ? { previous_path: result.previous_path } : {}),
         ...(result.before_mode && result.after_mode && result.before_mode !== result.after_mode ? { changed_mode: result.after_mode } : {}),
-        revision: result.revision, version: published.artifact.version, reference: { version_uuid: published.artifact.version_uuid } };
+        revision: result.revision, version: published.artifact.version, reference: { version_uuid: published.artifact.version_uuid },
+      };
       services.storage?.set("git-selection", JSON.stringify(selected));
       return { result, selected };
     }, reading),
-    // Parallel writers, for a plugin that runs rounds: its writers' directories and bringing a child's result back.
     bindOwnerPluginAction(context, gitActions.writersList, async input => listWriters(platform, input.workspace_id), browsing),
     bindOwnerPluginAction(context, gitActions.writersRemoved, (input, _beforeWrite, caller) => removedWriters(platform, input.workspace_id, caller)),
     bindOwnerPluginAction(context, gitActions.writersRemove, (input, beforeWrite, caller) => prepareWriterRemoval(platform, input, beforeWrite, caller), browsing),

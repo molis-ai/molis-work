@@ -1,10 +1,8 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { escapeHtml, format, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { InboxStageData } from "../actions.js";
-import type { InboxJudgmentSummary } from "../route-handlers.js";
+import { escapeHtml, format, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { InboxJudgmentSummary, InboxStageData } from "../actions.js";
 import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
-import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_COMPOSE_OPTION_ID, INBOX_VERIFY_OPTION_ID } from "../scene-options.js";
-import { inboxStageEntries, inboxOrigin, isActiveInboxStatus, type InboxUiEntry } from "../projection.js";
+import { INBOX_COMPOSE_OPTION_ID, INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_VERIFY_OPTION_ID } from "../identity.js";
+import { inboxOrigin, inboxStageEntries, isActiveInboxStatus, type InboxUiEntry } from "../projection.js";
 
 export interface InboxUiPrimitives {
   escape(value: unknown): string;
@@ -176,20 +174,24 @@ function renderMore(model: InboxUiModel, p: InboxUiPrimitives): string {
 /** An id for a part of an entry's row or page: the key is the owner's, so it is encoded to stay one id token. */
 const rowId = (part: string, entry: InboxUiEntry) => `inbox-${part}-${encodeURIComponent(entry.entry_key)}`;
 
+function renderStatusTags(entry: InboxUiEntry, p: InboxUiPrimitives, closedClass = ""): string {
+  const active = isActiveInboxStatus(entry.status);
+  return [
+    active && entry.subject_type === "goal_decision" ? `<span class="mw-status mw-status--attention">${uiText("inbox.work-event.waiting-decision")}</span>` : "",
+    entry.status === "in_progress" ? `<span class="mw-status mw-status--progress" data-mw-state="running">${p.escape(entry.status_label)}</span>` : "",
+    active ? "" : `<span class="mw-status mw-status--quiet${closedClass}">${p.escape(entry.status_label)}</span>`,
+  ].join("");
+}
+
 /**
  * One entry as an option of the list (a multi-select listbox): its mark, which handles it (or opens it again), and what it is.
- * The row takes the keyboard (Enter opens, Space picks); the mark is reached with → (select.ts). A handled or ignored row steps
+ * The row takes the keyboard (Enter opens, Space picks); the mark is reached with → (page.ts). A handled or ignored row steps
  * back (`data-dimmed`); only what waits on the person's own decision is amber (DESIGN.md「Palette」).
  */
 export function renderInboxStageRow(entry: InboxUiEntry, p: InboxUiPrimitives): string {
   const active = isActiveInboxStatus(entry.status);
   const key = p.escape(entry.entry_key);
   const decision = active && entry.subject_type === "goal_decision";
-  const tags = [
-    decision ? `<span class="mw-status mw-status--attention">${uiText("inbox.work-event.waiting-decision")}</span>` : "",
-    entry.status === "in_progress" ? `<span class="mw-status mw-status--progress" data-mw-state="running">${p.escape(entry.status_label)}</span>` : "",
-    active ? "" : `<span class="mw-status mw-status--quiet inbox-closed-tag">${p.escape(entry.status_label)}</span>`,
-  ].join("");
   const mark = active ? "circle" : entry.status === "done" ? "check" : "x";
   const label = uiText.text(active ? "inbox.row.mark-handled" : "inbox.row.reopen", { title: entry.title });
   return `<div class="mw-stage-item inbox-row" role="option" aria-selected="false" tabindex="-1"${active ? "" : " hidden"} aria-labelledby="${p.escape(`${rowId("title", entry)} ${rowId("meta", entry)} ${rowId("trail", entry)}`)}"${active ? "" : " data-dimmed"} data-inbox-row data-inbox-entry-key="${key}" data-inbox-status="${p.escape(entry.status)}" data-inbox-revision="${entry.revision}" data-inbox-subject-type="${p.escape(entry.subject_type)}" data-inbox-subject-id="${p.escape(entry.subject_id)}" data-inbox-reason="${p.escape(entry.reason)}" data-rank="${entry.attention_rank}" data-updated-at="${p.escape(entry.updated_at)}"${entry.open?.kind === "feed" && entry.available && active ? " data-inbox-material" : ""} data-frame-asset="inbox" data-frame-subject-kind="inbox_entry" data-frame-asset-id="${key}" data-frame-asset-title="${p.escape(entry.title)}" data-frame-asset-caption="${p.escape(entry.reason_label)}" data-frame-reading-reason="${p.escape(entry.reason_label)}" data-frame-reading-relation="${p.escape(entry.relation_label)}" data-frame-reading-next="${p.escape(entry.next_action)}" data-frame-reading-status="${p.escape(entry.status_label)}" data-craft-land="inbox:${key}">
@@ -198,7 +200,7 @@ export function renderInboxStageRow(entry: InboxUiEntry, p: InboxUiPrimitives): 
     <span class="mw-stage-entry directory-list-row inbox-entry">
       <strong class="inbox-title" id="${p.escape(rowId("title", entry))}" title="${p.escape(entry.title)}">${p.escape(entry.title)}</strong>
       <span class="inbox-meta" id="${p.escape(rowId("meta", entry))}">${decision ? "" : `<span>${p.escape(entry.reason_label)}</span>`}<span>${p.escape(entry.relation_label)}</span></span>
-      <span class="inbox-trail" id="${p.escape(rowId("trail", entry))}">${tags}<time datetime="${p.escape(entry.updated_at)}">${p.escape(p.formatDate(entry.updated_at))}</time></span>
+      <span class="inbox-trail" id="${p.escape(rowId("trail", entry))}">${renderStatusTags(entry, p, " inbox-closed-tag")}<time datetime="${p.escape(entry.updated_at)}">${p.escape(p.formatDate(entry.updated_at))}</time></span>
     </span>
   </div>`;
 }
@@ -211,13 +213,7 @@ export function renderInboxDetail(entry: InboxUiEntry, p: InboxUiPrimitives): st
   const origin = inboxOrigin(entry);
   const key = p.escape(entry.entry_key);
   const active = isActiveInboxStatus(entry.status);
-  const kicker = [
-    `<span>${p.escape(entry.reason_label)}</span>`, `<span>${p.escape(entry.relation_label)}</span>`,
-    `<time datetime="${p.escape(entry.updated_at)}">${p.escape(p.formatDate(entry.updated_at))}</time>`,
-    active && entry.subject_type === "goal_decision" ? `<span class="mw-status mw-status--attention">${uiText("inbox.work-event.waiting-decision")}</span>` : "",
-    entry.status === "in_progress" ? `<span class="mw-status mw-status--progress" data-mw-state="running">${p.escape(entry.status_label)}</span>` : "",
-    active ? "" : `<span class="mw-status mw-status--quiet">${p.escape(entry.status_label)}</span>`,
-  ].join("");
+  const kicker = `<span>${p.escape(entry.reason_label)}</span><span>${p.escape(entry.relation_label)}</span><time datetime="${p.escape(entry.updated_at)}">${p.escape(p.formatDate(entry.updated_at))}</time>${renderStatusTags(entry, p)}`;
   return `<article class="inbox-reading" data-inbox-detail="${key}" data-inbox-subject-type="${p.escape(entry.subject_type)}" aria-labelledby="${p.escape(rowId("heading", entry))}" hidden>
     <div class="inbox-scroll">
       <div class="inbox-col">
@@ -267,14 +263,22 @@ function renderMaterialActions(entry: InboxUiEntry, p: InboxUiPrimitives): strin
     `<button class="mw-btn mw-btn--secondary" type="button" data-inbox-compose-open="${p.escape(entry.entry_key)}" data-inbox-compose-mode="${mode}">${label}</button>`).join("");
 }
 
+function suggestedActionLabel(id: string): string {
+  switch (id) {
+    case INBOX_COMPOSE_OPTION_ID: return uiText.text("inbox.ui.create-document");
+    case INBOX_VERIFY_OPTION_ID: return uiText.text("inbox.ui.verify-first");
+    case INBOX_DISMISS_OPTION_ID: return uiText.text("inbox.ui.ignore");
+    case INBOX_DONE_OPTION_ID: return uiText.text("inbox.ui.mark-handled");
+    default: return uiText.text("inbox.ui.view-original-message");
+  }
+}
+
 /** The rule's suggestion for this entry is said in the text, by name; the buttons keep their places and their weight. */
 function renderNextSuggestion(entry: InboxUiEntry, p: InboxUiPrimitives): string {
   const judgment = entry.next_judgment;
   if (!judgment || !isActiveInboxStatus(entry.status)) return "";
-  const suggested = judgment.suggested_behavior_ids[0] ?? "";
-  const names: Record<string, string> = { [INBOX_COMPOSE_OPTION_ID]: "inbox.ui.create-document", [INBOX_VERIFY_OPTION_ID]: "inbox.ui.verify-first", [INBOX_DISMISS_OPTION_ID]: "inbox.ui.ignore", [INBOX_DONE_OPTION_ID]: "inbox.ui.mark-handled" };
   const label = judgment.outcome === "needs_review" ? uiText.text("inbox.ui.judgment-incomplete-review-manually-retry")
-    : uiText.text("inbox.ui.suggested-action-choose-whether-proceed", { action: uiText.text(names[suggested] ? names[suggested] : "inbox.ui.view-original-message") });
+    : uiText.text("inbox.ui.suggested-action-choose-whether-proceed", { action: suggestedActionLabel(judgment.suggested_behavior_ids[0] ?? "") });
   const earlier = judgment.based_on_earlier_version ? ` · ${uiText("inbox.ui.based-on-earlier-version")}` : "";
   return `<p class="inbox-next-suggestion"><span>${p.escape(label)}</span> <small>${p.escape(p.formatDate(judgment.created_at))}${earlier}</small><button class="mw-btn mw-btn--link" type="button" data-inbox-evaluate="${p.escape(entry.entry_key)}">${uiText("inbox.ui.evaluate-again")}</button></p>`;
 }

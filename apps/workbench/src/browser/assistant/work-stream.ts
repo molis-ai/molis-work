@@ -1,8 +1,13 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentBoardHolder, AgentBoardTask, AgentBoardTaskState } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantRoundChange, AssistantStreamFrame, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
-import { followConversationBoard, type ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readEventStream } from "../event-stream.js";
-import type { Host, Round, Session, StableReply, View } from "./types.js";
+import type { ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import {
+  conversationTaskLines, conversationTaskProgress, foldTaskLines, followConversationBoard, renderButton,
+  renderTaskBoard, renderTaskGlance, renderTaskMark, type ConversationBoardState, type TaskLine, type TaskWorker,
+} from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readEventStream } from "../browser-utils.js";
+import type { Host, ReadText, Round, Session, StableReply, View } from "./types.js";
 
 function tail<T>(old: T[], next: { from: number; entries: readonly T[] }) {
   if (!Number.isSafeInteger(next.from) || next.from < 0 || next.from > old.length) throw new Error("Missing Assistant entries");
@@ -178,4 +183,287 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
   }
   return { id, get first() { return first; }, stop,
     readAgain() { subscription.readAgain(); return first; } };
+}
+
+export type Child = [work: string, parent?: string, subagent?: string];
+
+/** Name, title and position are deliberately absent from all joins. A delegated
+ * work can have several steps. Only its current step may accept new input. */
+export function childOf(task: AgentBoardTask, view: View): Child | undefined {
+  const who = task.holder;
+  if (who?.kind !== "session" || task.attempt && task.attempt.session_id !== who.session_id) return;
+  const previous = who.relation === "subtask" ? who : task.returned_by;
+  if (previous) {
+    const child = view.sdk_subtasks?.children?.find(one => one.subagent_id === previous.subagent_id && one.child_run?.session_id === previous.session_id);
+    if (child) return [view.work.work_id, child.parent_run.run_id, child.subagent_id];
+  }
+  if (who.relation === "conversation") {
+    const work = view.delegated?.find(one => one.steps?.some(step => step.task_id === task.id && step.session_id === who.session_id));
+    if (work) return [work.work_id];
+  }
+}
+
+export function represented({ board, view }: Session, ...child: Child) {
+  if (!view) return false;
+  const key = JSON.stringify(child);
+  return boardOf(board)?.tasks.some(task => JSON.stringify(childOf(task, view)) === key) ?? false;
+}
+
+export function childTitle([work, parent, id]: Child, view: View | null) {
+  if (id) {
+    const child = view?.work.work_id === work && view.sdk_subtasks?.children?.find(one => one.subagent_id === id && one.parent_run.run_id === parent);
+    return child && (child.role_name || child.role_id);
+  }
+  return view?.delegated?.find(child => child.work_id === work)?.title;
+}
+
+const worker = (holder: AgentBoardHolder): TaskWorker => {
+  if (holder.kind === "person") return { icon: "user", tone: "blue" };
+  if (holder.kind === "role") return { icon: "user", tone: "purple" };
+  if (holder.relation === "self") return { icon: "sparkles" };
+  return holder.relation === "subtask" ? { icon: "user", tone: "purple" } : { icon: "workflow" };
+};
+
+const alerts: readonly AgentBoardTaskState[] = ["waiting", "failed", "checking", "held"];
+const states: readonly AgentBoardTaskState[] = [...alerts, "running", "queued", "done", "skipped"];
+export const boardWords = (say: ReadText) => ({
+  states: {
+    waiting: say("workbench.assistant-board.waiting"), failed: say("workbench.assistant-board.failed"),
+    checking: say("workbench.assistant-board.checking"), held: say("workbench.assistant-board.held"),
+    running: say("workbench.assistant-board.running"), queued: say("workbench.assistant-board.queued"),
+    done: say("workbench.assistant-board.done"), skipped: say("workbench.assistant-board.skipped"),
+  },
+  elapsed(ms: number) {
+    const seconds = Math.floor(ms / 1000), minutes = Math.floor(seconds / 60);
+    if (minutes >= 60) return say("workbench.assistant-board.hours", { n: Math.floor(minutes / 60) });
+    if (minutes) return say("workbench.assistant-board.minutes", { n: minutes });
+    return say("workbench.assistant-board.seconds", { n: seconds });
+  },
+});
+
+export const boardOf = (state?: ConversationBoardState) => state && state.kind !== "loading" ? state.view : undefined;
+export const verified = (state?: ConversationBoardState) => state?.kind === "board" && !state.offline;
+const walk = (lines: readonly TaskLine[]): TaskLine[] => lines.flatMap(line => [line, ...walk(line.children ?? [])]);
+
+/** Only fold preferences live here. All numbers, operations and marks are
+ * recalculated together from the same version, including during reconnects. */
+export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loading" }>, view: View, say: ReadText, host: Host,
+  opened: ReadonlyMap<string, boolean>, current?: string, focused?: string) {
+  const offline = !verified(state), label = say("workbench.assistant-board.tasks");
+  const last = state.at === undefined ? "" : globalThis.format.date(new Date(state.at).toISOString(), "time");
+  const failure = state.kind === "unreadable" ? say("workbench.assistant-board.unreadable") : "";
+  const notice = failure ? [failure, ...(last ? [say("workbench.assistant-board.pending", { time: last })] : [])].join(" ")
+    : offline ? say("workbench.assistant-board.offline", { time: last }) : "";
+  const retry = failure ? renderButton({ label: say("workbench.assistant-board.retry"), size: "sm", variant: "link", attrs: { "data-board-retry": true } }) : "";
+  const tasks = state.view?.tasks ?? [];
+  const words = boardWords(say), now = offline ? state.at ?? 0 : Date.now();
+  const raw = state.view ? conversationTaskLines(state.view, { words, worker, now, current }) : [];
+  const models = new Map(tasks.map(task => [task.id, task]));
+  const expansion = new Map(opened);
+  for (const line of walk(raw)) {
+    const task = models.get(line.id)!, who = task.holder, child = childOf(task, view);
+    const name = child && childTitle(child, view) || (who?.kind === "session" && (who.relation === "self"
+      ? view.work.character?.title || say("workbench.common.assistant") : who.relation === "subtask" ? who.title : who.plugin_id && host.pluginTitle?.(who.plugin_id)));
+    if (name && name !== line.name) line.attrs = { title: say("workbench.assistant-board.owner", { task: line.name, who: name }) };
+    if (line.children?.length && (line.phase || !line.opens)) {
+      line.opens = true;
+      line.attrs = { ...line.attrs, "data-board-group": "", "aria-expanded": "true" };
+    } else {
+      // A task that opens its own record has no separate disclosure control.
+      if (line.children?.length) expansion.set(line.id, true);
+      if (offline) line.opens = false;
+      else if (child) line.opens = true;
+    }
+  }
+  const lines = foldTaskLines(raw, {
+    opened: Object.fromEntries(expansion), focused, finished: n => say("workbench.assistant-board.finished", { n }),
+    finishedLabel: words.states.done, finishedAttrs: () => ({ "data-board-group": "" }),
+    collapsed(line, children) {
+      line.attrs = { ...line.attrs, "aria-expanded": "false" };
+      const inside = walk(children);
+      const flags = alerts.filter(flag => inside.some(row => row.state === flag));
+      if (!flags.length) return line;
+      const request = !offline && inside.find(row => row.state === "waiting" && row.opens);
+      const note = globalThis.format.list.text(flags.map(flag => words.states[flag]));
+      return { ...line, note, attrs: { ...line.attrs, "data-alert": flags[0], ...(request ? { "data-request-task": request.id } : {}) } };
+    },
+  });
+  const body = renderTaskBoard({ label, lines, offline, notice });
+  const { counts, leaves } = conversationTaskProgress(tasks);
+  const primary = states.map(flag => leaves.find(row => row.state === flag)).find(Boolean);
+  const summary = globalThis.format.list.text(states.filter(flag => counts[flag]).map(flag => say("workbench.assistant-board.count", { state: words.states[flag], n: counts[flag] })));
+  const mark = offline ? "checking" : primary?.state ?? "queued";
+  const title = notice || summary || label;
+  // The leading dot alone cannot tell a person they are needed.
+  const issues = alerts.filter(flag => counts[flag]);
+  const more = issues.length ? globalThis.format.list.text(issues.map(flag => words.states[flag]))
+    : counts.running > 1 ? say("workbench.assistant-board.more", { n: counts.running - 1 }) : undefined;
+  return {
+    body, retry, title, mark,
+    ring: renderTaskMark({ state: mark, label: title, plain: true }),
+    glance: renderTaskGlance({ name: notice || primary?.title || label, state: mark, stateLabel: words.states[mark],
+      worker: primary?.holder ? worker(primary.holder) : undefined, more: offline ? undefined : more,
+      attrs: { "data-board-open": "", title, "aria-label": title } }),
+  };
+}
+
+type Position = { top: number; run?: string; offset?: number };
+
+function bindReadingEvents(thread: HTMLElement, signal: AbortSignal, cancel: () => void, remember: () => void, read: () => void) {
+  // An explicit gesture always takes precedence over a slow page read.
+  for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+    thread.addEventListener(type, cancel, { passive: true, signal, capture: true });
+  }
+  thread.addEventListener("scroll", remember, { passive: true, signal });
+  window.addEventListener("pagehide", remember, { signal });
+  thread.addEventListener("beforematch", event => {
+    if (!(event.target instanceof Element)) return;
+    read();
+    for (let node = event.target.closest("details"); node; node = node.parentElement?.closest("details") ?? null) {
+      node.open = true; node.dataset.userToggled = "";
+    }
+  }, { signal, capture: true });
+  thread.addEventListener("toggle", event => {
+    const details = event.target;
+    if (!(details instanceof HTMLDetailsElement) || !details.matches(".assistant-steps, .assistant-activity-fold, .assistant-activity-raw")) return;
+    const body = details.firstElementChild?.nextElementSibling;
+    if (details.open) body?.removeAttribute("hidden");
+    else body?.setAttribute("hidden", "until-found");
+  }, { signal, capture: true });
+  thread.addEventListener("focusin", event => {
+    if (event.target instanceof Element) event.target.closest<HTMLElement>("[data-mw-step]")?.setAttribute("data-step-focus", "");
+  }, { signal });
+  thread.addEventListener("focusout", event => {
+    const row = event.target instanceof Element && event.target.closest("[data-mw-step]");
+    if (!row) return;
+    const release = () => { if (!row.contains(document.activeElement)) row.removeAttribute("data-step-focus"); };
+    if (event.relatedTarget === null) queueMicrotask(release);
+    else if (!(event.relatedTarget instanceof Node) || !row.contains(event.relatedTarget)) row.removeAttribute("data-step-focus");
+  }, { signal });
+  thread.addEventListener("click", event => {
+    if (!(event.target instanceof Element)) return;
+    const summary = event.target.closest("summary");
+    if (summary?.parentElement) {
+      if (summary.parentElement.dataset.plain === "true") { event.preventDefault(); return; }
+      summary.parentElement.dataset.userToggled = "";
+      summary.nextElementSibling?.removeAttribute("hidden");
+    }
+    if (summary || event.target.closest(".assistant-msg-more, .assistant-code-more, .assistant-attachment, [data-assistant-object]")) read();
+  }, { signal, capture: true });
+}
+
+/** A saved place contains only the run identity and pixel offsets. When newer
+ * rounds have shifted the page boundary, locate that run in fresh authorised
+ * history. A change of conversation never reuses old messages or grants. */
+export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: Session, scoped: (name: string) => string,
+  follow: () => ScrollFollower | undefined, signal: AbortSignal, earlier: () => Promise<void>) {
+  let key = "", restore: Position | undefined, loading: Position | undefined, frame = 0;
+  const rounds = () => thread.querySelectorAll<HTMLElement>(":scope > [data-round]");
+  const position = (): Position => {
+    const rows = rounds(), edge = thread.getBoundingClientRect().top;
+    // In a long conversation only the row at the top of the viewport matters.
+    let start = 0, end = rows.length;
+    while (start < end) {
+      const mid = Math.floor((start + end) / 2);
+      if (rows[mid]!.getBoundingClientRect().bottom <= edge) start = mid + 1;
+      else end = mid;
+    }
+    const row = rows[start];
+    return { top: thread.scrollTop, run: row?.dataset.round, offset: row && row.getBoundingClientRect().top - edge };
+  };
+  // Capture the actual lead, including zero when reading beside a board.
+  // Otherwise opening or retiring the board can move a selected sentence.
+  const align = (state: ScrollFollower["state"]) => {
+    if (state === "following") {
+      thread.style.removeProperty("--reading-lead");
+      panel.style.removeProperty("--reading-extent");
+      panel.style.removeProperty("--reading-content");
+      return;
+    }
+    if (!key || panel.hidden || panel.dataset.record || panel.hasAttribute("data-max")) return;
+    // Measure once against the actual containing block. The dock can change height while
+    // the person is reading, and switches between absolute and fixed placement on resize.
+    const height = panel.offsetHeight, extent = height + parseFloat(getComputedStyle(panel).bottom);
+    if (!thread.scrollTop && thread.scrollHeight <= thread.clientHeight) {
+      const lead = parseFloat(getComputedStyle(thread, "::before").marginTop);
+      // Actions after the last message can scroll out of view. Counting them towards the minimum
+      // would push the sentence up when a retry row appears. Keep the messages and their padding.
+      const rows = rounds(), last = rows[rows.length - 1];
+      const tail = last ? Math.max(0, thread.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom
+        - parseFloat(getComputedStyle(thread).paddingBottom)) : 0;
+      thread.style.setProperty("--reading-lead", lead + "px");
+      panel.style.setProperty("--reading-content", height - lead - tail + "px");
+    }
+    // Long transcripts have no spare space, but the first/last board can still resize the sheet.
+    if (extent > 0) panel.style.setProperty("--reading-extent", extent + "px");
+  };
+  const remember = () => {
+    const owner = follow();
+    if (!key || !owner || restore || panel.hidden || panel.dataset.record) return;
+    const state = owner.state;
+    try {
+      if (state === "following") sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, JSON.stringify(position()));
+    } catch { /* The browser can disable session storage. Reading in place still works. */ }
+  };
+  const leave = () => {
+    remember();
+    key = ""; restore = loading = undefined; session.unseen = false;
+    cancelAnimationFrame(frame); frame = 0;
+    follow()?.resume();
+  };
+  const land = () => {
+    frame = 0;
+    if (!restore || panel.hidden) return;
+    const wanted = restore;
+    restore = undefined;
+    const owner = follow();
+    const row = wanted.run && [...rounds()].find(node => node.dataset.round === wanted.run);
+    const top = row && wanted.offset !== undefined
+      ? thread.scrollTop + row.getBoundingClientRect().top - thread.getBoundingClientRect().top - wanted.offset
+      : wanted.top;
+    owner?.restore(top);
+    owner?.release();
+  };
+  const locate = async (wanted: Position) => {
+    loading = wanted;
+    while (wanted.run && restore === wanted && session.view?.earlier_rounds &&
+      !session.view.rounds.some(round => round.run_id === wanted.run)) {
+      const before = session.view.earlier_rounds;
+      await earlier();
+      if (before === session.view?.earlier_rounds) break;
+    }
+    if (loading !== wanted) return;
+    loading = undefined;
+    if (restore === wanted && !panel.hidden) frame = requestAnimationFrame(land);
+  };
+  const reopen = () => {
+    if (key && !restore && !panel.hidden && !panel.dataset.record && follow()?.state === "detached") restore = position();
+  };
+  const show = () => {
+    const next = session.curId && session.view?.work.work_id === session.curId
+      ? scoped("reading:" + encodeURIComponent(JSON.stringify([session.curId, session.curEvent]))) : "";
+    if (next !== key) {
+      leave();
+      key = next;
+      if (!key) return;
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(key) || "null");
+        if (Number.isFinite(saved?.top)) restore = { top: saved.top,
+          ...(typeof saved.run === "string" && Number.isFinite(saved.offset) ? { run: saved.run, offset: saved.offset } : {}) };
+      } catch { /* No usable reading position. */ }
+      if (restore) follow()?.release();
+    }
+    if (restore && !panel.hidden && !frame && loading !== restore) void locate(restore);
+    return Boolean(restore);
+  };
+  const cancel = () => {
+    if (!restore) return;
+    restore = loading = undefined;
+    cancelAnimationFrame(frame); frame = 0;
+  };
+  const read = () => { cancel(); follow()?.release(); };
+  bindReadingEvents(thread, signal, cancel, remember, read);
+  signal.addEventListener("abort", leave, { once: true });
+  return { leave, show, remember, read, align, reopen };
 }

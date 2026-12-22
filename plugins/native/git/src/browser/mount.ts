@@ -1,9 +1,74 @@
-import { gitClient } from "./client.js";
-import { gitRequests } from "./request.js";
+import { readChangeId } from "../changes.js";
+import { installConflicts, installDiff, openConflict, openDiff, stageFiles } from "./diff.js";
+import { installFormDrafts } from "./form-drafts.js";
+import { installHistory } from "./history.js";
+import { installList, installPager, openDirectoryItem, paintPager, refresh } from "./list.js";
+import { clearResultSelection, createPage, gitRequests, openKey, reading, renewSelection, type GitPage } from "./page.js";
+import { afterDecision, clearOutcome, installBranches, installPullRequest, installSource, loadSource, openPullRequest, openReview, paintFoot, paintSource, prepare, refreshPrepared, refusedElsewhere, remember, settleFocus } from "./source.js";
 import type { GitFactoryHost } from "./types.js";
-import { createPage, type GitPage } from "./page.js";
-import { afterDecision } from "./source.js";
 import { renderGitStage } from "./workbench.js";
+
+/** Wire cross-view callbacks once, mount all listeners, and bind visibility & refresh lifecycle. */
+function gitClient(page: GitPage): void {
+  const { host, lifetime, refreshButton } = page;
+  page.hooks = {
+    paintPager: () => paintPager(page),
+    paintFoot: () => paintFoot(page),
+    paintSource: () => paintSource(page),
+    refresh: () => refresh(page),
+    loadSource: epoch => loadSource(page, epoch),
+    openDiff: (path, side, options) => openDiff(page, path, side, options),
+    openConflict: (path, options) => openConflict(page, path, options),
+    openPullRequest: source => openPullRequest(page, source),
+    openReview: (source, back) => openReview(page, source, back),
+    stageFiles: (action, paths, item) => stageFiles(page, action, paths, item),
+    prepare: (operation, title, source, revision) => prepare(page, operation, title, source, revision),
+    clearOutcome: () => clearOutcome(page),
+    refusedElsewhere: (title, error) => refusedElsewhere(page, title, error),
+    remember: (prepared, workspace) => remember(page, prepared, workspace),
+    settleFocus: () => settleFocus(page),
+  };
+  installHistory(page);
+  installDiff(page);
+  installConflicts(page);
+  installFormDrafts(page);
+  installSource(page);
+  installBranches(page);
+  installPullRequest(page);
+  installPager(page);
+  installList(page);
+  lifetime.listen(host.root, "molis-work:select-item", event => {
+    const id = (event as CustomEvent<{ itemId?: string | null }>).detail?.itemId;
+    page.directoryItem = id ? readChangeId(id) : undefined;
+    if (!page.directoryItem) return;
+    event.preventDefault();
+    if (id === openKey(page)) page.directoryItem = undefined; else openDirectoryItem(page);
+  });
+  lifetime.listen(refreshButton, "click", () => void refresh(page));
+  let pending = false;
+  const apply = () => {
+    if (!pending || !lifetime.visible || page.working) return;
+    pending = false;
+    if (!page.initialRead && page.lastPrepared) return refreshPrepared(page);
+    page.initialRead = false;
+    return refresh(page);
+  };
+  page.whenIdle = () => { void apply(); };
+  const changed = () => { pending = true; return apply(); };
+  lifetime.whenVisible((signal) => {
+    page.viewSignal = signal;
+    renewSelection(page, signal);
+    page.initialRead = true;
+    void changed();
+    return () => {
+      page.directoryItem = undefined;
+      page.generation++;
+      if (!lifetime.alive) clearResultSelection(page);
+      reading(page, false);
+    };
+  });
+  lifetime.signal.addEventListener("abort", host.onRefresh(changed), { once: true });
+}
 
 /** Mount one contribution for this frame. The main view owns the draft and the pinned result. */
 export function mountGit(host: GitFactoryHost): void | null {

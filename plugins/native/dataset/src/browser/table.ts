@@ -1,12 +1,24 @@
-import { mergeDatasetDraftRows } from "../row-merge.js";
+import { mergeDatasetDraftRows } from "../display-title.js";
+import { svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { required, textCell } from "./dom.js";
-import type { Column, Dataset, DatasetPage, Row, Translate } from "./types.js";
-
-const uiText = globalThis.t;
+import { required, textCell, uiText } from "./page.js";
+import type { Column, Dataset, DatasetPage, Elements, Row } from "./types.js";
 
 type CellInput = HTMLInputElement | HTMLTextAreaElement;
 const isTextarea = (node: Element): node is HTMLTextAreaElement => node.tagName === "TEXTAREA";
+const emptyCells = (columns: readonly Column[]) => Object.fromEntries(columns.map((column) => [column.id, ""]));
+const unchangedLines = (before: string | undefined, value: string) => before?.replace(/\r\n?/g, "\n") === value ? before : value;
+
+/** Rows drawn at a time. A table has no row limit; drawing tens of thousands of inputs at once would stall the page. */
+const ROW_WINDOW = 200;
+
+const matchesQuery = (columns: readonly Column[], query: string) => (row: Row) =>
+  !query || columns.some((column) => String(row.cells?.[column.id] ?? "").toLowerCase().includes(query));
+
+function paintFilterEmpty(el: Pick<Elements, "filterEmpty" | "tableEl">, noMatch: boolean): void {
+  el.tableEl.hidden = noMatch;
+  if (el.filterEmpty) el.filterEmpty.hidden = !noMatch;
+}
 
 /** A cell's input. A date or number input that cannot hold what the cell holds (the cells are strings) falls back to a textarea. */
 function cellInput(column: Column, value: string): CellInput {
@@ -26,7 +38,7 @@ function cellInput(column: Column, value: string): CellInput {
   return input;
 }
 
-function headCell(_L: Translate, column: Column): HTMLTableCellElement {
+function headCell(column: Column): HTMLTableCellElement {
   const th = document.createElement("th");
   th.dataset.datasetColumn = "true";
   th.dataset.columnId = column.id;
@@ -35,25 +47,25 @@ function headCell(_L: Translate, column: Column): HTMLTableCellElement {
     + '<option value="text">' + uiText("dataset.column.type-text") + '</option>'
     + '<option value="number">' + uiText("dataset.column.type-number") + '</option>'
     + '<option value="date">' + uiText("dataset.column.type-date") + '</option>'
-    + '</select><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-column-remove aria-label="' + uiText("dataset.column.remove") + '"><svg aria-hidden="true"><use href="#icon-x"></use></svg></button></div>';
+    + '</select><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-column-remove aria-label="' + uiText("dataset.column.remove") + '">' + svgIcon("x") + '</button></div>';
   required<HTMLTextAreaElement>(th, "[data-column-name]").value = column.name || "";
   required<HTMLSelectElement>(th, "[data-column-type]").value = column.type || "text";
   return th;
 }
 
-function tableHead(readText: Translate, columns: readonly Column[]): HTMLTableSectionElement {
+function tableHead(columns: readonly Column[]): HTMLTableSectionElement {
   const thead = document.createElement("thead");
   const headRow = document.createElement("tr");
-  columns.forEach((column) => headRow.append(headCell(readText, column)));
+  columns.forEach((column) => headRow.append(headCell(column)));
   const addColumnCell = document.createElement("th");
   addColumnCell.className = "dataset-add-column-cell";
-  addColumnCell.innerHTML = '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-dataset-add-column aria-label="' + uiText("dataset.column.add") + '" title="' + uiText("dataset.column.add") + '"><svg aria-hidden="true"><use href="#icon-plus"></use></svg></button>';
+  addColumnCell.innerHTML = '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-dataset-add-column aria-label="' + uiText("dataset.column.add") + '" title="' + uiText("dataset.column.add") + '">' + svgIcon("plus") + '</button>';
   headRow.append(addColumnCell);
   thead.append(headRow);
   return thead;
 }
 
-function bodyRow(_L: Translate, columns: readonly Column[], row: Row): HTMLTableRowElement {
+function bodyRow(columns: readonly Column[], row: Row): HTMLTableRowElement {
   const tr = document.createElement("tr");
   tr.dataset.datasetRow = "true";
   tr.dataset.rowId = row.id;
@@ -63,7 +75,7 @@ function bodyRow(_L: Translate, columns: readonly Column[], row: Row): HTMLTable
     tr.append(td);
   });
   const remove = document.createElement("td");
-  remove.innerHTML = '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-row-remove aria-label="' + uiText("dataset.row.remove") + '"><svg aria-hidden="true"><use href="#icon-x"></use></svg></button>';
+  remove.innerHTML = '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-row-remove aria-label="' + uiText("dataset.row.remove") + '">' + svgIcon("x") + '</button>';
   tr.append(remove);
   return tr;
 }
@@ -85,25 +97,19 @@ function moreRowsLine(columns: readonly Column[], count: number): HTMLTableRowEl
   return line;
 }
 
-function addRowLine(_L: Translate, columns: readonly Column[]): HTMLTableRowElement {
+function addRowLine(columns: readonly Column[]): HTMLTableRowElement {
   const addRow = document.createElement("tr");
   addRow.className = "dataset-add-row";
   const cell = document.createElement("td");
   cell.colSpan = columns.length + 1;
-  cell.innerHTML = '<button class="mw-btn mw-btn--ghost" type="button" data-dataset-add-row><svg aria-hidden="true"><use href="#icon-plus"></use></svg><span>' + uiText("dataset.row.add") + '</span></button>';
+  cell.innerHTML = '<button class="mw-btn mw-btn--ghost" type="button" data-dataset-add-row>' + svgIcon("plus") + '<span>' + uiText("dataset.row.add") + '</span></button>';
   addRow.append(cell);
   return addRow;
 }
 
-/** Rows drawn at a time. A table has no row limit; drawing tens of thousands of inputs at once would stall the page. */
-const ROW_WINDOW = 200;
-
-const matchesQuery = (columns: readonly Column[], query: string) => (row: Row) =>
-  !query || columns.some((column) => String(row.cells?.[column.id] ?? "").toLowerCase().includes(query));
-
 /** The table on screen: reading it back into a draft, drawing a record into it, and the version list. */
 export function installTable(page: DatasetPage): void {
-  const { readText, el, s } = page;
+  const { el, s } = page;
   // Rows the filter lets through but not yet drawn, in table order; the next window is taken from here.
   let pendingIds: string[] = [];
   let moreObserver: IntersectionObserver | undefined;
@@ -111,7 +117,7 @@ export function installTable(page: DatasetPage): void {
 
   const drawRows = (tbody: HTMLTableSectionElement, columns: readonly Column[], rows: readonly Row[]) => {
     for (const row of rows) {
-      tbody.append(bodyRow(readText, columns, row));
+      tbody.append(bodyRow(columns, row));
       s.renderedRowIds.add(row.id);
     }
   };
@@ -128,10 +134,9 @@ export function installTable(page: DatasetPage): void {
         });
         moreObserver.observe(line);
       }
-    } else if (!query) tbody.append(addRowLine(readText, columns));
+    } else if (!query) tbody.append(addRowLine(columns));
   };
 
-  const unchangedLines = (before: string | undefined, value: string) => before?.replace(/\r\n?/g, "\n") === value ? before : value;
   page.columnsFromDom = () => [...el.tableEl.querySelectorAll<HTMLElement>("[data-dataset-column]")].map((cell, index) => ({
     id: cell.dataset.columnId ?? "",
     name: unchangedLines(s.selected?.columns.find(column => column.id === cell.dataset.columnId)?.name, required<HTMLTextAreaElement>(cell, "[data-column-name]").value).trim() || uiText.text("dataset.column.default-name", { n: index + 1 }),
@@ -157,33 +162,32 @@ export function installTable(page: DatasetPage): void {
     });
   };
 
-  page.readDraft = () => {
-    const columns = page.columnsFromDom();
-    const rows = mergeDatasetDraftRows(s.selected?.rows || [], page.rowsFromDom(), s.renderedRowIds);
-    return { title: unchangedLines(s.selected?.title, el.titleInput.value), description: unchangedLines(s.selected?.description, el.descInput.value), columns, rows };
-  };
-
-  const noColumns = () => {
-    moreObserver?.disconnect();
-    pendingIds = [];
-    s.renderedRowIds = new Set();
-    el.tableEl.replaceChildren();
-    el.tableEl.hidden = true;
-    if (el.toolbar) el.toolbar.hidden = !el.filterInput.value;
-    if (el.tableEmpty) el.tableEmpty.hidden = false;
-    if (el.filterEmpty) el.filterEmpty.hidden = true;
-  };
+  page.readDraft = () => ({
+    title: unchangedLines(s.selected?.title, el.titleInput.value),
+    description: unchangedLines(s.selected?.description, el.descInput.value),
+    columns: page.columnsFromDom(),
+    rows: mergeDatasetDraftRows(s.selected?.rows || [], page.rowsFromDom(), s.renderedRowIds),
+  });
 
   // Existing cells are strings, including values a date/number input cannot represent. A long table draws its first windows; the rest
   // follow as the end of the table scrolls into view. Another table, or a new filter, starts again from the first window.
   page.renderTable = (record: Dataset, options) => {
     const columns = record.columns || [];
-    if (!columns.length) { noColumns(); return; }
+    if (!columns.length) {
+      moreObserver?.disconnect();
+      pendingIds = [];
+      s.renderedRowIds = new Set();
+      el.tableEl.replaceChildren();
+      el.tableEl.hidden = true;
+      if (el.toolbar) el.toolbar.hidden = !el.filterInput.value;
+      if (el.tableEmpty) el.tableEmpty.hidden = false;
+      if (el.filterEmpty) el.filterEmpty.hidden = true;
+      return;
+    }
     if (options?.fromTop || s.windowFor !== record.id) {
       s.windowFor = record.id;
       s.rowWindow = ROW_WINDOW;
     }
-    el.tableEl.hidden = false;
     if (el.tableEmpty) el.tableEmpty.hidden = true;
     const query = (el.filterInput.value || "").trim().toLowerCase();
     const matching = (record.rows || []).filter(matchesQuery(columns, query));
@@ -191,14 +195,12 @@ export function installTable(page: DatasetPage): void {
     s.renderedRowIds = new Set();
     drawRows(tbody, columns, matching.slice(0, s.rowWindow));
     pendingIds = matching.slice(s.rowWindow).map((row) => row.id);
-    const noMatch = Boolean(query && !matching.length);
     // Grow from the table edge, with a "+" after the last column and below the last row.
     endLine(tbody, columns, query);
-    el.tableEl.replaceChildren(tableHead(readText, columns), tbody);
+    el.tableEl.replaceChildren(tableHead(columns), tbody);
     // Offer filtering once there is something to filter through.
     if (el.toolbar) el.toolbar.hidden = !((record.rows || []).length >= 8 || query);
-    el.tableEl.hidden = noMatch;
-    if (el.filterEmpty) el.filterEmpty.hidden = !noMatch;
+    paintFilterEmpty(el, Boolean(query && !matching.length));
   };
 
   // Draws the next window under the rows already drawn, leaving what was typed in them as it is.
@@ -232,4 +234,73 @@ export function installTable(page: DatasetPage): void {
       el.versionsEl.append(row);
     });
   };
+}
+
+/** Adds a column at the table's edge. The first column starts a grid with three empty rows. */
+export function addColumn(page: DatasetPage, open: Dataset): void {
+  const { el, s } = page;
+  const draft = page.readDraft();
+  const firstColumn = draft.columns.length === 0;
+  draft.columns.push({
+    id: "col-" + crypto.randomUUID(),
+    name: (el.columnName?.value || "").trim() || uiText.text("dataset.column.default-name", { n: draft.columns.length + 1 }),
+    type: (el.columnType?.value as Column["type"] | undefined) || "text",
+    order: draft.columns.length + 1,
+  });
+  if (el.columnName) el.columnName.value = "";
+  if (firstColumn && draft.rows.length === 0) {
+    for (let index = 0; index < 3; index += 1) draft.rows.push({ id: "row-" + crypto.randomUUID(), cells: emptyCells(draft.columns) });
+  }
+  s.selected = { ...open, ...draft };
+  page.renderTable(s.selected);
+  const columns = el.tableEl.querySelectorAll<HTMLElement>("[data-dataset-column]");
+  const last = columns[columns.length - 1] as HTMLElement | undefined;
+  page.land(last);
+  last?.querySelector<HTMLInputElement>("[data-column-name]")?.select();
+  page.queueSave();
+}
+
+export function addRow(page: DatasetPage, open: Dataset): void {
+  const { el, s } = page;
+  const draft = page.readDraft();
+  draft.rows.push({ id: "row-" + crypto.randomUUID(), cells: emptyCells(draft.columns) });
+  // The add line shows once every row is drawn; keep them all drawn, the new one included.
+  s.rowWindow = Math.max(s.rowWindow, draft.rows.length);
+  s.selected = { ...open, ...draft };
+  page.renderTable(s.selected);
+  const rows = el.tableEl.querySelectorAll<HTMLElement>("[data-dataset-row]");
+  const last = rows[rows.length - 1] as HTMLElement | undefined;
+  page.land(last);
+  last?.querySelector<HTMLElement>("[data-cell]")?.focus();
+  page.queueSave();
+}
+
+export function openPaste(page: DatasetPage): void {
+  const panel = page.el.bench.querySelector<HTMLDetailsElement>(".dataset-panel");
+  if (panel) panel.open = true;
+  page.el.csvInput.focus();
+}
+
+export function removeColumn(page: DatasetPage, open: Dataset, button: Element): void {
+  button.closest("[data-dataset-column]")?.remove();
+  const draft = page.readDraft();
+  page.s.selected = { ...open, ...draft };
+  page.renderTable(page.s.selected);
+  page.queueSave();
+}
+
+export function removeRow(page: DatasetPage, open: Dataset, button: Element): void {
+  const { el, s } = page;
+  const row = button.closest<HTMLElement>("[data-dataset-row]");
+  if (!row) return;
+  const id = row.dataset.rowId;
+  row.remove();
+  s.selected = {
+    ...open,
+    rows: mergeDatasetDraftRows((open.rows || []).filter((item) => item.id !== id), page.rowsFromDom(), s.renderedRowIds),
+  };
+  if (el.filterEmpty) {
+    paintFilterEmpty(el, Boolean((el.filterInput.value || "").trim() && !el.tableEl.querySelector("[data-dataset-row]")));
+  }
+  page.queueSave();
 }

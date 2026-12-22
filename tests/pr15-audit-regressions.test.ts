@@ -6,12 +6,12 @@ import { readBackgroundTasks } from "@molis-ai/molis-work-service-mainline";
 import { WorkDelegationStore } from "@molis-ai/molis-work-service-agent-host";
 import type { WorkDelegationStorage } from "@molis-ai/molis-work-service-agent-host/testing";
 import { directoriesIdle } from "../horizontal/agent-host/dist/adapters/prologue-node-port.js";
-import { createPrologueCompactor } from "../horizontal/agent-host/dist/adapters/prologue-compaction.js";
-import { bindPluginRecovery } from "../horizontal/agent-host/dist/adapters/prologue-plugin-recovery.js";
-import { restorePrologueRun } from "../horizontal/agent-host/dist/adapters/prologue-restored-session.js";
-import { modelReceipts } from "../horizontal/agent-host/dist/adapters/prologue-model-receipts.js";
-import { conversationPort } from "../horizontal/agent-host/dist/adapters/prologue-conversations.js";
-import { originalRunEvents } from "../horizontal/agent-host/dist/adapters/prologue-original-inputs.js";
+import { createPrologueCompactor } from "../horizontal/agent-host/dist/adapters/prologue-round-lifecycle.js";
+import { bindPluginRecovery } from "../horizontal/agent-host/dist/adapters/prologue-plugin-operations.js";
+import { restorePrologueRun } from "../horizontal/agent-host/dist/adapters/prologue-run-store.js";
+import { modelReceipts } from "../horizontal/agent-host/dist/adapters/prologue-round-setup.js";
+import { conversationPort } from "../horizontal/agent-host/dist/adapters/prologue-recovery.js";
+import { originalRunEvents } from "../horizontal/agent-host/dist/adapters/prologue-model-switch.js";
 import { guardConnectorMcpFetch, trackMcpDispatch } from "../apps/local-host/dist/connectors/mcp-transport.js";
 
 test("P1-14: assertDirectoriesIdle resolves unindexed read-only subagents via parent session and tracks compaction runs", async () => {

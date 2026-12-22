@@ -1,5 +1,5 @@
-import { renderKitSettings } from "./settings-kit.js";
-import { renderWebSearchSection } from "./settings-web-search.js";
+import { renderKitSettings, renderPromptSettings, renderMemorySettings, renderWorkRecordsSettings, renderEvaluationSettings } from "./settings-capability-tabs.js";
+import { renderWebSearchSection, renderRuntimeSettings } from "./settings-runtimes.js";
 import { renderModelSettingsDocument } from "./settings-models.js";
 import { ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge } from "./document-shell.js";
 import { renderLanguageHead } from "./language-resource.js";
@@ -10,33 +10,24 @@ import { readFileSync } from "node:fs";
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
 import type { MolisWorkSettingsView } from "./settings-view.js";
 import type { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
-import { renderAppearanceNotice, renderAppearanceSettingsDocument, renderRuntimePlanDialog } from "./settings-appearance.js";
-import { appearanceClientTag, appearanceHead, type WorkbenchAppearancePorts } from "./appearance-document.js";
+import { renderAppearanceNotice, renderAppearanceSettingsDocument, renderRuntimePlanDialog, appearanceClientTag, appearanceHead, type WorkbenchAppearancePorts } from "./settings-appearance.js";
 import { findPluginSettingsNavItem } from "./plugin-settings-catalog.js";
-import { renderSettingsSurface } from "./settings-surface.js";
+import { renderSettingsSurface, groupedGlobalSettingsSections } from "./settings-navigation.js";
 import { renderCharacters } from "./characters/ui.js";
 import type { ProjectSettingsPagePorts } from "./project-settings-pages.js";
 import { renderConnectorsSettings } from "./settings-connectors.js";
-import { renderPromptSettings } from "./settings-prompts.js";
 import { renderAssistantSettings } from "./settings-assistant.js";
 import { renderAuthorizationSettings } from "./settings-authorizations.js";
-import { renderMemorySettings } from "./settings-memory.js";
-import { renderUsageSettings } from "./settings-usage.js";
-import { renderWorkRecordsSettings } from "./settings-work-records.js";
-import { renderEvaluationSettings } from "./settings-evaluation.js";
+import { renderUsageSettings, renderUpdateSettings, renderStorageSettings } from "./settings-plugins.js";
 import { renderDiagnosticsSettings } from "./settings-call-diagnostics.js";
-import { renderUpdateSettings } from "./settings-update.js";
-export { renderUpdateSettings } from "./settings-update.js";
+export { renderUpdateSettings } from "./settings-plugins.js";
 import { renderSyncSettings } from './settings-sync.js';
-import { renderStorageSettings } from "./settings-storage.js";
 import { createCapabilitiesRenderer } from "./settings-capability-library.js";
-import { renderRuntimeSettings } from "./settings-runtimes.js";
-import { renderProjectSettings } from "./settings-project-manager.js";
+import { renderProjectSettings } from "./project-settings-pages.js";
 import { renderFunctionsWorkbench } from "./judgment-rules/ui.js";
-import { groupedGlobalSettingsSections } from "./settings-sections.js";
 import { withSettingsHelp } from "./settings-help-topics.js";
 import { settingsPageTitle, settingsRowLabel, platformSettingsHelp, platformSettingsPage, settingsSectionPage, type PlatformSettingsPage } from "./platform-settings-registry.js";
-import { FUNCTIONS_SYSTEM_CLIENT_SCRIPT } from "./judgment-rules/bootstrap.js";
+import { FUNCTIONS_SYSTEM_CLIENT_SCRIPT } from "./judgment-rules/client.js";
 /** The docs page that lists every outbound network class: one English page for every interface language. */
 const NETWORK_DOC_HREF = "https://github.com/molis-ai/molis-work/blob/main/docs/platform/NETWORK.md";
 export interface SettingsRenderPrimitives {
@@ -137,7 +128,6 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "")
   <script>${SETTINGS_ATTENTION}</script>${view.section === "authorizations" ? '<script defer src="/assets/molis-work-capabilities.js"></script>' : ""}${appearanceClientTag(appearance)}
 </body></html>`;
 }
-
 
   return renderMolisWorkSettings;
 }

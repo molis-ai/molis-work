@@ -5,8 +5,8 @@ import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderAuthorizationSettings, AUTHORIZATION_SETTINGS_CLIENT, AUTHORIZATION_SETTINGS_STYLES } from "../apps/workbench/dist/settings-authorizations.js";
 import { settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
-import { renderPersonalCrossSpaceSection } from "../apps/workbench/dist/settings-personal-cross-space.js";
-import { renderAssistantPreferenceForms } from "../apps/workbench/dist/settings-assistant-preference-forms.js";
+import { renderPersonalCrossSpaceSection } from "../apps/workbench/dist/settings-authorizations.js";
+import { renderAssistantPreferenceForms } from "../apps/workbench/dist/settings-assistant.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 installHostUiText();

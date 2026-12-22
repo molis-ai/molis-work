@@ -13,7 +13,7 @@ import {
   ActionError, bindActionHandler, bindObjectCopyHandler, bindObjectMoveHandler, bindWorkflowContentHandlers, defineObjectCopyAction, defineObjectExportAction, defineObjectMoveAction, defineObjectPutAction,
   defineSubjectContextAction, defineWorkflowContentActions, subjectContext, type ActionCallContext,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindSearchEntriesHandler, workflowStartPage, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { bindSearchEntriesHandler, workflowStartPage, inspectActionDeclarations, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
@@ -23,7 +23,7 @@ import { pptManifest, buildPptx, slidesFromMarkdown } from "@molis-ai/molis-work
 import { openPagesStore, openPptStore } from "./fixtures/plugin-home-stores.js";
 import { formManifest, formFillPageHtml, formResultsCsv, FORM_ANSWER_FORMAT } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
-import { createDatasetContentHandlers, datasetContentActions, datasetManifest, DATASET_ACTION_PERMISSIONS, ownDatasetStores, parseCsv } from "@molis-ai/molis-work-plugin-dataset";
+import { createDatasetContentHandlers, datasetContentActions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
 import { lingguangManifest } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
@@ -358,7 +358,7 @@ test("S-placement-conversion-source: caller URLs cannot bind a conversion to ano
   f.actions.registerProvider({
     provider: { provider_id: datasetManifest.plugin_uuid, title: datasetManifest.name, kind: "plugin", project_id: "q4" },
     definitions: Object.values(datasetContentActions),
-    handlers: createDatasetContentHandlers(ownDatasetStores(run => run(datasets))),
+    handlers: createDatasetContentHandlers(ownPartitionStores(run => run(datasets))),
   });
   const formBUrl = "molis-source://form/form-B";
   const formB = datasets.receiveCsv("form-B", "问卷 B", "request_id,姓名\nanswer-B,乙", formBUrl);
@@ -601,7 +601,7 @@ test("a form collects on this computer and through answer files, honestly", asyn
   assert.match(csv, /答卷文件,移动端/);
   const page = withPageText("zh", ["form"], () => formFillPageHtml(form));
   assert.ok(!page.includes("Beta </script> 满意度\","), "the title cannot end the data script");
-  assert.match(page, /\\u003c\/script>/u);
+  assert.match(page, /\\u003c\/script\\u003e/u);
   assert.match(page, /这个页面不会上传任何内容/);
   const formBefore = forms.get(form.id);
   const moved = carry(forms, formsQ4, form.id);

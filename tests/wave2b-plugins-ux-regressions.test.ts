@@ -14,13 +14,13 @@ import {
   CODING_PLUGIN_ID,
   createCodingPlugin,
 } from "@molis-ai/molis-work-plugin-coding";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
 import { createCodingTimeline } from "../plugins/native/coding/dist/page/timeline.js";
 import {
   WORKFLOWS_DATABASE,
   WorkflowsStore,
   createWorkflowsActionHandlers,
-  ownWorkflowsStores,
   workflowsActions,
 } from "@molis-ai/molis-work-plugin-workflows";
 import { noWorkflowModel } from "./fixtures/workflows-actions.js";
@@ -537,7 +537,7 @@ test("Workflows P0-10: undoStep coalescer survives leader abort when a surviving
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const handlers = createWorkflowsActionHandlers("proj-1", {
-    ...ownWorkflowsStores(run => run(store)),
+    ...ownPartitionStores(run => run(store)),
     fixedVersions: {} as never,
     content: () => ({} as never),
     textModel: () => noWorkflowModel,
@@ -625,7 +625,7 @@ test("Workflows P1-03: undoStep activeUndoCaller fails over to surviving peer on
   let entered = Promise.withResolvers<void>();
   let release = Promise.withResolvers<void>();
   const handlers = createWorkflowsActionHandlers("proj-1", {
-    ...ownWorkflowsStores(run => run(store)),
+    ...ownPartitionStores(run => run(store)),
     fixedVersions: {} as never,
     content: () => ({} as never),
     textModel: () => noWorkflowModel,

@@ -1,38 +1,38 @@
-import { ProjectDeletionRepository } from "./deletion-repository.js";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { createProjectDeletionsStore } from "./deletions.js";
+import { createDeletionStepsSchema } from "./deletions.js";
+import type { createProjectRecordsStore } from "./project-service.js";
 import { createProjectRecycleSchema } from "./recycle.js";
-import { createDeletionStepsSchema } from "./deletion-steps.js";
-import { ProjectRecordsRepository } from "./project-records-repository.js";
-import type { ProjectsSqliteDatabase } from "./sqlite.js";
-import { WorkspaceRepository } from "./workspace-repository.js";
-import type { StorageSpace } from '@molis-ai/molis-work-contracts/platform/storage';
+import { hasTable, withReadTransaction, withTransaction, type ProjectsSqliteDatabase } from "./sqlite.js";
+import type { createWorkspaceStore } from "./workspace.js";
 
-/** The catalog database's table families, each read and written by its own class; the transaction spans them. */
-export class ProjectsRepository {
-  readonly projects: ProjectRecordsRepository;
-  readonly workspaces: WorkspaceRepository;
-  readonly deletions: ProjectDeletionRepository;
-
-  constructor(readonly db: ProjectsSqliteDatabase, projectsDirectory: string, outputsDirectory: string, spaceId?: string, spaceKind?:StorageSpace['kind']) {
-    this.projects = new ProjectRecordsRepository(db, projectsDirectory, spaceId, spaceKind);
-    this.workspaces = new WorkspaceRepository(db, outputsDirectory);
-    this.deletions = new ProjectDeletionRepository(db);
-  }
-
-  transaction<T>(operation: () => T): T {
-    return this.db.transaction(operation).immediate();
-  }
-
-  readTransaction<T>(operation: () => T): T {
-    return this.db.transaction(operation)();
-  }
+/** The catalog database's table families wired together under one transaction boundary. */
+export interface ProjectsRepository {
+  readonly db: ProjectsSqliteDatabase;
+  readonly projects: ReturnType<typeof createProjectRecordsStore>;
+  readonly workspaces: ReturnType<typeof createWorkspaceStore>;
+  readonly deletions: ReturnType<typeof createProjectDeletionsStore>;
+  transaction<T>(operation: () => T): T;
+  readTransaction<T>(operation: () => T): T;
 }
 
-/**
- * A folder's link to a project (batch 113 D-10): one per folder and project, the same folder in as many projects as the person links it to.
- * One link per project is the default working directory. Whether a folder is read-only or read-write is not here: it is the person's
- * switch in the unified permission service. Included directly in the clean v1 catalog baseline (there are no schema steps: zero migration).
- */
-export const WORKSPACE_MEMBERSHIPS_SQL = `
+export function createRepositoryHandle(
+  db: ProjectsSqliteDatabase,
+  projects: ProjectsRepository["projects"],
+  workspaces: ProjectsRepository["workspaces"],
+  deletions: ProjectsRepository["deletions"],
+): ProjectsRepository {
+  return {
+    db,
+    projects,
+    workspaces,
+    deletions,
+    transaction: (operation) => withTransaction(db, operation),
+    readTransaction: (operation) => withReadTransaction(db, operation),
+  };
+}
+
+const WORKSPACE_MEMBERSHIPS_SQL = `
     CREATE TABLE IF NOT EXISTS workspace_project_memberships (
       membership_id TEXT PRIMARY KEY,
       workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id) ON DELETE CASCADE,
@@ -49,11 +49,7 @@ export const WORKSPACE_MEMBERSHIPS_SQL = `
       ON workspace_project_memberships(project_id) WHERE is_default = 1;
 `;
 
-/**
- * Which folder of this project stands for another device's directory id (§3 「另一台设备上的引用」). Kept on this device alone: the project's
- * synced projection (`portable-project.ts`) does not carry it.
- */
-export const WORKSPACE_SOURCE_LINKS_SQL = `
+const WORKSPACE_SOURCE_LINKS_SQL = `
     CREATE TABLE IF NOT EXISTS workspace_source_links (
       project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
       source_workspace_id TEXT NOT NULL,
@@ -67,12 +63,7 @@ export const WORKSPACE_SOURCE_LINKS_SQL = `
       ON workspace_source_links(workspace_id);
 `;
 
-/**
- * Whether a project's rounds read the repository's instruction files, and which default directory the person confirmed for it (batch12-design §3.3).
- * No row is the default: read, nothing confirmed. A device fact, beside the folder it is about: never in the synced projection. Included
- * directly in the clean v1 catalog baseline (there are no schema steps: zero migration).
- */
-export const PROJECT_INSTRUCTION_SETTINGS_SQL = `
+const PROJECT_INSTRUCTION_SETTINGS_SQL = `
     CREATE TABLE IF NOT EXISTS project_instruction_settings (
       project_id TEXT PRIMARY KEY REFERENCES projects(project_id) ON DELETE CASCADE,
       off INTEGER NOT NULL CHECK (off IN (0, 1)),
@@ -99,15 +90,11 @@ export function createProjectsSchema(db: ProjectsSqliteDatabase): void {
       plugin_id TEXT NOT NULL,
       enabled_at TEXT NOT NULL,
       enabled_by TEXT NOT NULL,
-      -- The person's 「停用」 here (user decision 2026-11-28): kept until they enable it again, in this partition only; a stop the
-      -- system makes (an error, idle) is not recorded. Removing the plugin from the partition deletes the row and these with it.
       disabled_at TEXT,
       disabled_by TEXT,
       CHECK ((disabled_at IS NULL) = (disabled_by IS NULL)),
       PRIMARY KEY (partition_id, plugin_id)
     );
-    -- The person's own choice of which plugins are on in a partition (V4, S-sync-enablement-own-choice): written by every local enable,
-    -- remove and 「停用」, synced as its own kind, personal space included. A received row is applied to partition_plugins here.
     CREATE TABLE IF NOT EXISTS partition_enablement (
       partition_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
       plugin_id TEXT NOT NULL,
@@ -155,4 +142,39 @@ export function createProjectsSchema(db: ProjectsSqliteDatabase): void {
   db.exec(WORKSPACE_SOURCE_LINKS_SQL);
   db.exec(PROJECT_INSTRUCTION_SETTINGS_SQL);
   createProjectRecycleSchema(db);
+}
+
+// --- Team project title drafts (disappear when their outgoing replica change is acknowledged) ---
+
+export function createTeamProjectTitleDraftSchema(db: Pick<ProjectsSqliteDatabase, "exec">): void {
+  db.exec(`CREATE TABLE IF NOT EXISTS team_project_title_drafts (
+    change_seq INTEGER PRIMARY KEY REFERENCES project_catalog_replica_changes(seq) ON DELETE CASCADE,
+    event_id TEXT NOT NULL UNIQUE REFERENCES project_events(event_id) ON DELETE CASCADE
+  )`);
+}
+
+export function markTeamProjectTitleDraft(db: Pick<ProjectsSqliteDatabase, "prepare">, projectId: string, eventId: string): void {
+  const result = db.prepare(`INSERT INTO team_project_title_drafts (change_seq,event_id)
+    SELECT seq, ? FROM project_catalog_replica_changes WHERE key=? ORDER BY seq DESC LIMIT 1`).run(eventId, projectId);
+  if (!result.changes) {
+    throw new ActionError("projects.team_draft_queue_missing", "TEAM_DRAFT_QUEUE_MISSING", { kind: "internal", text_key: "common.error.internal" });
+  }
+}
+
+interface PendingTeamProjectTitle {
+  project_id: string;
+  revision: number;
+  previous: string;
+  title: string;
+}
+
+export function pendingTeamProjectTitleRevisions(db: Pick<ProjectsSqliteDatabase, "prepare">): PendingTeamProjectTitle[] {
+  if (!hasTable(db, "team_project_title_drafts")) return [];
+  return db.prepare(`SELECT event.project_id, draft.change_seq AS revision,
+      CASE event.type WHEN 'project.created' THEN '' ELSE json_extract(event.payload_json, '$.previous_display_name') END AS previous,
+      json_extract(event.payload_json, '$.display_name') AS title
+    FROM team_project_title_drafts draft
+    JOIN project_events event ON event.event_id=draft.event_id AND event.type IN ('project.created','project.renamed')
+    JOIN project_catalog_replica_changes queue ON queue.seq=draft.change_seq AND queue.key=event.project_id
+    ORDER BY draft.change_seq`).all() as PendingTeamProjectTitle[];
 }

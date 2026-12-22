@@ -7,7 +7,7 @@ export {
   type GitProjectionInput,
   type GitUpstream,
   type GitView,
-} from "./projection.js";
+} from "./porcelain.js";
 export {
   GIT_RESULT_SCHEMA_VERSION,
   GIT_RESULT_TYPE,
@@ -15,8 +15,6 @@ export {
   parseGitResult,
   type GitOperationResult,
   type GitResultOutcome,
-} from "./result.js";
-export {
   GIT_FILE_CHANGED_EVENT,
   gitEventTypes,
   parseGitFileChanged,
@@ -28,13 +26,11 @@ export {
   GIT_RESULT_OUTPUT_PORT,
   GIT_RUN_CHANGESET_INPUT_PORT,
   GIT_WORKSPACE_INPUT_PORT,
-  gitManifest,
-} from "./manifest.js";
-export {
   GIT_UI_CONTRIBUTION_ID,
+  gitManifest,
   gitUiContribution,
   gitUiDescriptor,
-} from "./ui.js";
+} from "./manifest.js";
 export { createGitPlugin, type GitPluginPorts } from "./plugin.js";
 export { GIT_STYLES } from "./styles.js";
 
@@ -42,11 +38,8 @@ export { gitActions, GIT_ACTIONS, type GitIndexObservation } from "./action-defi
 /** Git's own facts and its porcelain parse, moved here from the contracts and the plugin SDK with the workspace Git service (109-2). */
 export { parsePorcelainStatus, type GitStatus, type GitChange, type GitHead, type PorcelainInput } from "./porcelain.js";
 export type { WorkspaceGitQuery, WorkspaceGitResult, WorkspaceGitSummary, GitOperation, GitOperationRecord, GitReviewedResult, WriterWorktree, WriterFileTarget,
-  PreparedWriterDirectory, WriterIntegrationFile, WriterIntegrationView, WriterIntegrationSource, WriterIntegrationResult } from "./types.js";
+  PreparedWriterDirectory, WriterIntegrationFile, WriterIntegrationView, WriterIntegrationSource, WriterIntegrationResult } from "./action-definitions.js";
 /** The repository reads and reviewed operations over the platform's executor, for tests that drive them with a stand-in executor. */
-export { runGit, runFailure, type GitReadContext, type GitRunFailure } from "./vcs.js";
-export { readStatusOrDiff } from "./repository.js";
-export { prepareGitIndex, inspectGitIndex } from "./index-review.js";
-export { readGitSummary, readPullRequestSupport, readConflictFile, prepareGitOperation } from "./operations.js";
-export { createGitWorktreePort, writerId, type GitWorktreePort } from "./worktrees.js";
-export { readWriterIntegration, prepareWriterIntegration } from "./integration.js";
+export { runGit, runFailure, readStatusOrDiff, type GitReadContext, type GitRunFailure } from "./vcs.js";
+export { prepareGitIndex, inspectGitIndex, readGitSummary, readPullRequestSupport, readConflictFile, prepareGitOperation } from "./operations.js";
+export { createGitWorktreePort, writerId, readWriterIntegration, prepareWriterIntegration, type GitWorktreePort } from "./writers.js";

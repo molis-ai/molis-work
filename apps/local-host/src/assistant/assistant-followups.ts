@@ -4,15 +4,13 @@ import { zonedParts } from "@molis-ai/molis-work-plugin-sdk";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionReviewControl, AgentRuntimeAdapter, AgentScheduleCapability, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { RUN_MISSED_GRACE_MS, assertRunsWindow, withinRunsWindow,
-  type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun } from "@molis-ai/molis-work-contracts/platform/actions";
+import { RUN_MISSED_GRACE_MS, assertRunsWindow, withinRunsWindow, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantRoundOpen, assistantStateUnknown, type AssistantFollowUp, type AssistantNotice, type AssistantNoticeKind, type AssistantRule, type AssistantRuleInput, type AssistantSavedText, type AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { dateArg, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { AddFollowUpInput } from "./assistant-action-schema.js";
-import { assistantErrors, whenThere } from "./assistant-errors.js";
-import { assistantWords, savedFailure } from "./assistant-saved-text.js";
+import type { AddFollowUpInput } from "./assistant-service-shared.js";
+import { assistantErrors, whenThere, assistantWords, savedFailure } from "./assistant-errors.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
-import type { PartitionReminder } from "../partition-reminders.js";
+import type { PartitionReminder } from "../partition-plugin-scope.js";
 
 async function inFollowUpWorkEffect<T>(adapter: AgentRuntimeAdapter, control: AgentActionReviewControl, operation: () => Promise<T>): Promise<T> {
   await control.beforeEffect(); control.assertCurrent();
@@ -28,6 +26,7 @@ async function inFollowUpWorkEffect<T>(adapter: AgentRuntimeAdapter, control: Ag
  */
 
 export const FOLLOW_UP_KIND = "assistant.follow-up";
+
 /** The schedule label belongs to the work view. Only the request is the task. */
 type ScheduledRequest = Pick<AssistantFollowUp, "text" | "label">;
 

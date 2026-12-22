@@ -19,7 +19,7 @@ import { readMaterialSource as readSource, type MaterialSourceOptions } from "..
 import { assertMaterialHostAllowed, fetchMaterialPublicBytes, isMaterialPublicAddress, materialRedirectTarget, readMaterialPublicBody, resolveMaterialPublicAddresses, validateMaterialPublicURL, type MaterialPublicResponse } from "../apps/local-host/dist/material-source-reader.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { type UploadedMaterial } from "../apps/local-host/dist/material-upload.js";
+import { type UploadedMaterial } from "../apps/local-host/dist/material-extraction.js";
 import { ADDRESSES_NEVER_PUBLIC, ADDRESSES_PUBLIC } from "./fixtures/public-address-policy.js";
 const home = mkdtempSync(join(tmpdir(), "material-reader-"));
 test.before(async () => { await startService(home, "rss"); });

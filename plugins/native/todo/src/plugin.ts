@@ -1,16 +1,14 @@
 import { todoCollection } from "./replication.js";
-import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createPartitionStores, createPluginRouteBinder, modelAvailabilityOf } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createTodoActionHandlers, todoActions } from "./actions.js";
-import { todoModelRequired } from "./error.js";
-import { todoManifest } from "./manifest.js";
-import { todoOrganizeActions } from "./organize-actions.js";
-import { todoDateActions } from "./date-actions.js";
-import { todoSkills } from "./roles.js";
+import { todoManifest, todoSkills } from "./manifest.js";
+import { todoOrganizeActions } from "./organize.js";
+import { todoDateActions } from "./date-reading.js";
 import { promptBodies } from "./native-markdown.js";
+import { todoDue } from "./store-support.js";
 import { TodoStore, type TodoStores } from "./store.js";
-import { todoDue } from "./overview.js";
 import { todoUiContribution } from "./ui.js";
 
 /**
@@ -25,52 +23,36 @@ export function createTodoPlugin(): PluginDefinition {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database;
     if (!database) throw new ActionError("actions.unredeemed", "Todo needs its plugin database", { text_key: "common.error.unavailable" });
-    const stores: TodoStores = {
-      read: run => run(new TodoStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
-        run: () => { throw new ActionError("actions.execution_failed", "Cannot write through a read-only Todo store", { text_key: "common.error.internal" }); } })),
-      write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new TodoStore(transaction))),
-    };
+    const stores: TodoStores = createPartitionStores(database, db => new TodoStore(db), { label: "Todo" });
     const model = context.services?.model;
     return { views: [todoUiContribution], routes: todoRoutes(context),
       onDue: entry => stores.read(store => todoDue(entry.entry_key, entry.due_at, id => store.find(id))),
       actions: createTodoActionHandlers({ ...stores, fixedVersions: context.services.fixedVersions, ui: context.services?.ui,
-        modelAvailability: (): ActionAvailability => model?.availability() ?? todoModelRequired(),
+        modelAvailability: (): ActionAvailability => modelAvailabilityOf(model, "Todo needs a configured text model"),
         ...(model ? { complete: (prompt, options) => model.complete(prompt, options) } : {}) }) };
   } };
 }
 
 /** The routes only map the request to an action; a `project_id` the page sends is dropped, the project is the path's. */
 function todoRoutes(context: PluginStartContext) {
-  const body = (request: PluginRouteRequest): Record<string, unknown> => {
-    const value = request.body && typeof request.body === "object" ? { ...request.body as Record<string, unknown> } : {};
-    delete value.project_id;
-    return value;
-  };
-  const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
-    bindPluginActionRoute(context, definition, request => input(request, body(request)), routeId);
+  const { route, id, identified, page } = createPluginRouteBinder(context, { stripProjectId: true });
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
-  const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
-  const id = (request: PluginRouteRequest) => ({ id: request.params.id });
-  const page = (query: PluginRouteRequest["query"]) => ({
-    ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
-    ...(query.page_size !== undefined ? { page_size: Number(query.page_size) } : {}),
-  });
   const flag = (value: string | undefined) => value === "1" || value === "true";
   return [
-    route(todoActions.list, "todo.list", ({ query }) => ({ ...page(query),
-      ...(query.view ? { view: query.view } : {}), ...(query.q ? { query: query.q } : {}),
-      ...(flag(query.archived) ? { archived: true } : {}), ...(query.today ? { today: query.today } : {}),
+    route(todoActions.list, "todo.list", request => ({ ...page(request),
+      ...(request.query.view ? { view: request.query.view } : {}), ...(request.query.q ? { query: request.query.q } : {}),
+      ...(flag(request.query.archived) ? { archived: true } : {}), ...(request.query.today ? { today: request.query.today } : {}),
     })),
     route(todoActions.create, "todo.create", fields),
     route(todoActions.batch, "todo.batch", fields),
     route(todoActions.revert, "todo.revert", fields),
-    route(todoActions.dueReminders, "todo.reminders", ({ query }) => page(query)),
+    route(todoActions.dueReminders, "todo.reminders", page),
     route(todoDateActions.read, "todo.dates.read", fields),
-    route(todoOrganizeActions.list, "todo.organize.list", ({ query }) => ({ ...page(query), ...(query.status === "all" ? { status: "all" } : {}) })),
+    route(todoOrganizeActions.list, "todo.organize.list", request => ({ ...page(request), ...(request.query.status === "all" ? { status: "all" } : {}) })),
     route(todoOrganizeActions.get, "todo.organize.get", id),
     route(todoOrganizeActions.apply, "todo.organize.apply", identified),
     route(todoOrganizeActions.close, "todo.organize.close", id),
-    route(todoActions.get, "todo.get", request => ({ ...id(request), ...page(request.query) })),
+    route(todoActions.get, "todo.get", request => ({ ...id(request), ...page(request) })),
     route(todoActions.update, "todo.update", identified),
     route(todoActions.status, "todo.status", identified),
     route(todoActions.archive, "todo.archive", identified),

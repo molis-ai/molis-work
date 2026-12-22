@@ -1,12 +1,8 @@
-import { renderBar } from "./bar.js";
 import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { setText } from "./dom.js";
-import { aiLabel, batch, confirmRecipe, isLocalRecipe } from "./model.js";
+import { failureCode, failureSnapshot, post, read, setText } from "./dom.js";
+import { aiLabel, batch, confirmRecipe, isLocalRecipe, renderBar, type ConfirmRecipe, type ShelfFailure, type ShelfPage, type SnapshotAnswer } from "./model.js";
 import { paintPreview } from "./preview.js";
-import { paintLists } from "./rows.js";
-import { failureCode, failureSnapshot, post, read } from "./request.js";
-import { applySnapshot } from "./snapshot.js";
-import type { ConfirmRecipe, ShelfFailure, ShelfPage, SnapshotAnswer } from "./types.js";
+import { applySnapshot, paintLists } from "./rows.js";
 
 const uiText = globalThis.t;
 const jobChecks = new WeakMap<ShelfPage, (jobId: string) => void>();

@@ -1,8 +1,8 @@
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
 import { projectRuntimeDeclarations } from "../../apps/local-host/dist/plugin-registry.js";
-import { SHELF_SURFACE } from "../../apps/local-host/dist/host-surface-list.js";
-import { registeredPackageDirectory } from "../../apps/local-host/dist/registered-plugin-files.js";
+import { SHELF_SURFACE } from "../../apps/local-host/dist/platform-sync-catalog.js";
+import { registeredPackageDirectory } from "../../apps/local-host/dist/preinstalled-packages.js";
 import { shippedRegistration } from "./shipped-registrations.js";
 
 // The Host reads only the release's preinstalled packages. Each plugin's definition here is made by the registration its package builds it

@@ -1,10 +1,6 @@
 import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
-import { createContextApi } from "./api.js";
-import { deliver } from "./delivery.js";
-import { observeObjects } from "./naming.js";
-import { listenToSelection } from "./selection.js";
-import type { PaneHost, SelectionOnly } from "./types.js";
-import { anchorFor, coarse, type MakeToolbar, type ToolbarView } from "./view.js";
+import { createContextApi, deliver, type PaneHost, type SelectionOnly } from "./api.js";
+import { anchorFor, coarse, listenToSelection, observeObjects, type MakeToolbar, type ToolbarView } from "./view.js";
 
 export type ToPane =
   | { type: "workbench-context-view"; op: "idle" }

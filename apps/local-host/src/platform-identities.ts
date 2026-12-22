@@ -1,14 +1,23 @@
 import type { ActionDefinition, ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import { CHARACTERS_ACTIONS } from "@molis-ai/molis-work-module-characters";
-import { ASSISTANT_LINE_ACTIONS, ASSISTANT_TASK_TABLE_ACTION } from "./assistant/assistant-line-actions.js";
-import { assistantRelatedAction } from "./assistant/assistant-related-action.js";
-import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_METHOD_ACTIONS, ASSISTANT_RULE_ACTIONS, ASSISTANT_RUNS_ACTIONS } from "./assistant/assistant-rule-actions.js";
-import { assistantThreadActions } from "./assistant/assistant-thread-actions.js";
-import { computerRecordActions } from "./computer/computer-record-source.js";
+import { memorySettingOwner } from "@molis-ai/molis-work-service-memory";
+import { observationSettingOwner } from "@molis-ai/molis-work-service-observation";
+import {
+  ASSISTANT_FOLLOW_UP_ACTIONS,
+  ASSISTANT_LINE_ACTIONS,
+  ASSISTANT_METHOD_ACTIONS,
+  ASSISTANT_RULE_ACTIONS,
+  ASSISTANT_RUNS_ACTIONS,
+  ASSISTANT_TASK_TABLE_ACTION,
+  assistantRelatedAction,
+  assistantThreadActions,
+} from "./assistant/assistant-line-actions.js";
+import { assistantSettingOwner } from "./assistant/assistant-setting-records.js";
+import { computerRecordActions } from "./computer/computer-records.js";
 import { HOME_PROVIDER_DEFINITIONS, HOME_SCENES } from "./home-actions.js";
 import { PROJECT_GUIDANCE_DEFINITIONS } from "./project-guidance-actions.js";
-import { RUNTIME_SETTING_DEFINITIONS } from "./project-runtime-setting-actions.js";
+import { RUNTIME_SETTING_DEFINITIONS, projectRuntimeSettingOwner } from "./project-guidance-actions.js";
 import { PROJECT_WORKSPACE_DEFINITIONS } from "./project-workspace-actions.js";
 import { SURFACE_ACTION_DEFINITIONS } from "./surface-actions.js";
 import { SYSTEM_MATERIALS_DEFINITIONS } from "./system-materials-actions.js";
@@ -45,3 +54,6 @@ export const platformActions = (): readonly Identity[] => [
  * kept; a platform scene never takes a plugin's back. Read when the Host is constructed, like the actions.
  */
 export const platformScenes = (): readonly Pick<ActionSceneDefinition, "scene_id" | "version">[] => HOME_SCENES;
+
+/** The same host declarations reserve setting keys at installation and identify them in the live action directory. */
+export const systemSettingOwners = [projectRuntimeSettingOwner, observationSettingOwner, memorySettingOwner, assistantSettingOwner];

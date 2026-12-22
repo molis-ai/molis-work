@@ -1,14 +1,13 @@
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
-import { isActionError, type ActionError } from "@molis-ai/molis-work-plugin-sdk";
+import type { MaterialDocumentBatch } from "@molis-ai/molis-work-contracts/services/materials";
+import { isActionError } from "@molis-ai/molis-work-plugin-sdk";
+import type { ActionError } from "@molis-ai/molis-work-plugin-sdk";
 import type { PagesBody } from "./contract.js";
 import { Parser } from "htmlparser2";
 import { marked } from "marked";
-import { safePagesLanguage } from "./code-language.js";
-import { parsePagesBody } from "./document.js";
-import { pagesErrors } from "./error.js";
-import { imageAlt, safePagesHref, safePagesImageSrc } from "./link.js";
+import { imageAlt, readPagesText as localized, safePagesHref, safePagesImageSrc, safePagesLanguage } from "./schema-attrs.js";
+import { pagesErrors, parsePagesBody } from "./document.js";
 import { pagesNodeJSON, pagesSchema } from "./schema.js";
-import { readPagesText as localized } from "./ui-text-safe.js";
 
 type PagesImportFormat = "markdown" | "html" | "text" | "csv";
 interface ConvertedPagesImport {
@@ -396,3 +395,18 @@ function flattenParagraphs(node: ImportNode): ImportNode[] {
   return node.content?.flatMap(flattenParagraphs) || [];
 }
 function hasContent(node: ImportNode): boolean { return !!node.text?.trim() || node.type === "horizontal_rule" || node.type === "image" || !!node.content?.some(hasContent); }
+
+export interface PreparedPagesImportDocument { key: string; name: string; title: string; body: PagesBody; warnings: string[] }
+export interface PreparedPagesImport { documents: PreparedPagesImportDocument[]; warnings: string[] }
+
+/** Host owns archive/DOCX parsing; Pages owns editor structure, titles and degradation rules. */
+export function preparePagesImport(materials: MaterialDocumentBatch): PreparedPagesImport {
+  return { warnings: materials.warnings, documents: materials.documents.map((document, index) => {
+    if (document.coverage.truncated) throw pagesErrors.invalid("Extracted document was truncated", {
+      key: "pages.error.import-truncated", args: { name: document.name },
+    });
+    const converted = convertImportContent(document);
+    return { key: `document-${index + 1}`, name: document.name, title: converted.title, body: converted.body,
+      warnings: [...new Set([...document.coverage.issues, ...converted.warnings])] };
+  }) };
+}

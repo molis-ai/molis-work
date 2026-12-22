@@ -3,24 +3,26 @@ import type { InvalidateTarget, RefreshEvent } from "./refresh.js";
 import type { ActionAvailability, ActionRecovery, ActionReference, ActionSubject } from "./actions.js";
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
 import type { AgentInputQuestion, AgentTurnSteer } from "../services/agent-inputs.js";
-import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest } from "./ui-connections.js";
-export * from "./ui-connections.js";
-import type { UiPackageInstallOutcome, UiPackageInstallTarget } from "./ui-installs.js";
-export * from "./ui-installs.js";
-import type { UiPageDrafts, UiPageReturns } from "./ui-returns.js";
-import type { UiSlotDescriptor } from "./ui-slots.js";
+import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest, UiPackageInstallOutcome, UiPackageInstallTarget, UiSlotDescriptor } from "./ui-core-types.js";
+import type { UiPageDrafts, UiPageReturns } from "./ui-surface-types.js";
 import type { UiPageTransfer } from "./ui-transfer.js";
-export * from "./ui-returns.js";
-export * from "./ui-environment.js";
-export * from "./ui-selection.js";
-export * from "./ui-files.js";
-export * from "./ui-text.js";
-export * from "./ui-state-rings.js";
-export * from "./ui-interaction.js";
-export * from "./ui-views.js";
-export * from "./ui-slots.js";
-export * from "./ui-help.js";
-export type { ReviewOwner, ReviewReference, ReviewDelegationReference, ReviewDecisionSource, ReviewDecisionAvailability, ReviewDecisionRecord, ReviewDecisionReference, TrustedReviewDecisionRecord, ReviewTarget, ReviewEvidence, ReviewRequirement, ReviewRequest } from "./reviews.js";
+
+export type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest } from "./ui-core-types.js";
+export type { UiPackageInstallOutcome, UiPackageInstallTarget } from "./ui-core-types.js";
+export { UI_RETURN_CARRY_LIMITS, type UiDraftFlushDetail, type UiPageDrafts, type UiPageReturns, type UiReturnCarry, type UiReturnNeed, type UiReturnOutcome } from "./ui-surface-types.js";
+export type { UiDevicePreferences, UiEnvironmentProblem, UiEnvironmentSnapshot } from "./ui-core-types.js";
+export { APPEARANCE_PROVIDER_ID, APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION, appearanceSelectionActions, type UiAppearanceApplied, type UiAppearanceApplyInput, type UiAppearanceBuiltin, type UiAppearanceChoice, type UiAppearanceSelection, type UiAppearanceSkin, type UiAppearanceView } from "./ui-core-types.js";
+export { UI_COMPONENT_VALUES, UI_FILE_LIMITS, UI_FILE_PATTERNS, UI_FONT_METRICS, UI_FONT_ROLE_NAMES, UI_FORMAT_VERSIONS, UI_RESOURCE_KINDS, UI_RESOURCE_LOADS, UI_ROLE_TYPES, UI_ROLE_VARIES_BY, type UiComponentIntent, type UiComponentSpec, type UiDefinitionRef, type UiFileProblem, type UiFileResult, type UiFontFace, type UiFontFamily, type UiFontRole, type UiFontRoleName, type UiFontRoleSpec, type UiFontSchemeFile, type UiFrameLanguage, type UiLanguageCatalog, type UiLanguageDescriptor, type UiLocalePack, type UiProjectedLocalePack, type UiResourceKind, type UiResourceLicense, type UiResourceLoad, type UiResourceRegistry, type UiResourceRow, type UiRgba, type UiRoleSpec, type UiShadowLayer, type UiSkinFile, type UiSpecFile, type UiTextDirection, type UiTokenGroup, type UiTokenMap, type UiTokenValue } from "./ui-core-types.js";
+export { LOCALE_TAG, OWNED_TEXT_REF_SCHEMA, type OwnedTextRef, type PluginLocalesDeclaration, readTextArgs, TEXT_DATE_STYLES, TEXT_NUMBER_STYLES, TEXT_REF_SCHEMA, type TextArg, type TextArgs, type TextArgValue, type TextDateOptions, type TextDateStyle, type TextNumberStyle, type TextRef, type UiFormatTool, type UiLanguageTag, type UiMessage, type UiSayOptions, type UiSayTool, type UiTextProvider, type UiTextTool } from "./ui-surface-types.js";
+export { STATE_RING_FAMILIES, type StateRingFamily, type StateRingState } from "./ui-core-types.js";
+export type { InteractionAction, InteractionBadge, InteractionCalendar, InteractionControl, InteractionEvidence, InteractionField, InteractionNextStep, InteractionOperationView, InteractionOption, InteractionQuestionView, InteractionReference, InteractionReferenceLabels, InteractionStepRow, InteractionTone } from "./ui-surface-types.js";
+export type { UiIconDeclaration, UiViewCreateEntry, UiViewDeclaration, UiViewIntakeEntries, UiViewToolbarActionDeclaration } from "./ui-surface-types.js";
+export type { UiSlotDescriptor } from "./ui-core-types.js";
+export type { UiHelpDeclaration, UiHelpSectionDeclaration, UiHelpTopicDeclaration } from "./ui-core-types.js";
+export type { ReviewOwner, ReviewReference, ReviewDelegationReference, ReviewDecisionSource, ReviewDecisionAvailability, ReviewDecisionRecord, ReviewDecisionReference, TrustedReviewDecisionRecord, ReviewTarget, ReviewEvidence, ReviewRequirement, ReviewRequest } from "./placement-review-types.js";
+export type { UiPageInstructionSettings, UiPageWorkspaces } from "./ui-core-types.js";
+export { UI_HOST_CLIENT_CODES, type UiHostClientCode } from "./ui-core-types.js";
+
 /** The platform's own receiver of 「放到…」 on the work line, first in every list: the Shelf, by its identity as a platform part. No plugin's
  * station may take it. It lives here, not in services/mainline, so that the page drawing the line does not load the mainline action table. */
 export const PLATFORM_RECEIVE_STATION = "system.shelf";
@@ -66,7 +68,7 @@ const MAX_ROW_SELECTOR_LENGTH = 160;
 const ROW_SELECTOR_PATTERN = /^(?:[a-z][a-z0-9-]*)?(?:\.[a-zA-Z_][a-zA-Z0-9_-]*)*(?:\[[a-z][a-z0-9-]*(?:=(?:"[a-zA-Z0-9_.:/-]*"|[a-zA-Z0-9_-]+))?\])+$/u;
 const ROW_DATA_ATTRIBUTE = /\[data-[a-z0-9-]+(?:=|\])/u;
 const ROW_DATASET_KEY = /^[A-Za-z][A-Za-z0-9]{0,63}$/u;
-const STYLE_FEATURE_SET = new Set<string>(PLUGIN_FRAME_STYLE_FEATURES);
+const STYLE_FEATURE_SET = /* @__PURE__ */ new Set<string>(PLUGIN_FRAME_STYLE_FEATURES);
 
 /**
  * Validates and normalizes a manifest-declared `search_row` / `record_row` against a strict, always-valid single
@@ -215,8 +217,6 @@ export interface UiViewSelection {
   readonly panel?: string;
   readonly intent?: "open" | "select";
 }
-
-export * from "./ui-workspaces.js";
 
 /** A Host-owned review surface. The page supplies filters and a slot, never a decision or review contents. */
 export interface UiPageReviewQuery {
@@ -811,7 +811,7 @@ export interface UiRunFollower {
  */
 export interface UiBoardFollower {
   follow(session: { readonly runtime_id: string; readonly session_id: string },
-    receive: (view: import("../services/agent-host-conversation-board.js").AgentConversationBoardView) => void,
+    receive: (view: import("../services/agent-host-runtime.js").AgentConversationBoardView) => void,
     unreadable?: () => void, done?: () => void): () => void;
 }
 
@@ -954,5 +954,3 @@ export type ReceiptWords = {
   FACT: Record<AgentTurnSteer["state"], string>; QUESTION: Record<AgentInputQuestion["state"], string>;
   STEP: Record<AgentStepState, string>; MARK: Partial<Record<AgentStepState, string>>;
 };
-
-export { UI_HOST_CLIENT_CODES, type UiHostClientCode } from "./ui-request-errors.js";

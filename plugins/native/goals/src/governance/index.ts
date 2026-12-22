@@ -6,15 +6,13 @@ import type {
 } from "../contract/governance-collaboration.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
-import {
-  GovernanceRepository,
+import { createGovernanceRepository, type GovernanceRepository,
   type GovernanceJournal,
-  type GovernanceSqliteDatabase,
-} from "./repository.js";
-import { GovernanceRecordStore } from "./record-store.js";
+  type GovernanceSqliteDatabase, } from "./repository.js";
+import { createGovernanceRecordStore } from "./repository.js";
 import { GovernanceProvenance } from "./provenance.js";
-import { GovernanceDecisionTransactions } from "./decision-transactions.js";
-import { GovernanceEventDecisions } from "./event-decisions.js";
+import { createGovernanceDecisionTransactions } from "./provenance.js";
+import { GovernanceEventDecisions } from "./provenance.js";
 import type { GoalTreeApprovalHistory } from "./mappers.js";
 
 export interface GovernanceCollaborationModuleOptions {
@@ -34,9 +32,9 @@ export class GovernanceCollaborationModule implements GovernanceApplicationApi {
 
   constructor(options: GovernanceCollaborationModuleOptions) {
     this.provenance = new GovernanceProvenance();
-    const repository = new GovernanceRepository(options.db, options.journal, options.treeApprovals);
-    this.records = new GovernanceRecordStore(options.db, options.journal, options.treeApprovals);
-    this.decisions = new GovernanceDecisionTransactions(options.db);
+    const repository = createGovernanceRepository(options.db, options.journal, options.treeApprovals);
+    this.records = createGovernanceRecordStore(options.db, options.journal, options.treeApprovals);
+    this.decisions = createGovernanceDecisionTransactions(options.db);
     this.eventDecisions = options.eventDecisions ?? new GovernanceEventDecisions(
       () => { throw new ActionError("actions.forbidden", "Missing recorded user decision", { text_key: "common.error.forbidden" }); },
     );
@@ -51,14 +49,14 @@ export {
   mapGoalTreeProposalDecision,
   mapGoalTreeProposalItem,
 } from "./mappers.js";
-export { GovernanceEventDecisions } from "./event-decisions.js";
+export { GovernanceEventDecisions } from "./provenance.js";
 export type { GoalTreeApprovalHistory } from "./mappers.js";
 export {
   type GovernanceJournal,
   type GovernanceSqliteDatabase,
   type GovernanceSqliteStatement,
 } from "./repository.js";
-export { assertGovernanceTransition, deriveGoalTreeProposalState } from "./state-machine.js";
+export { assertGovernanceTransition, deriveGoalTreeProposalState } from "./mappers.js";
 
 function governanceQueries(repository: GovernanceRepository): GovernanceQueryApi {
   return {

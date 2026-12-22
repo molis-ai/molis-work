@@ -4,7 +4,7 @@ import vm from "node:vm";
 import { buildSync } from "esbuild";
 
 const modalBundle = buildSync({
-  entryPoints: ["apps/workbench/src/browser/plugin-frame/modal.ts"],
+  entryPoints: ["apps/workbench/src/browser/plugin-frame/over-frame.ts"],
   bundle: true,
   write: false,
   format: "iife",

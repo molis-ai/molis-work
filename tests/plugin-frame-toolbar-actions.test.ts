@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ToolbarActionEvent } from "@molis-ai/molis-work-contracts/platform/ui";
 import { svgIconToDataUri } from "@molis-ai/molis-work-plugin-sdk";
-import { childToolbarActions, pageToolbarActions } from "../apps/workbench/src/browser/plugin-frame/toolbar-actions.js";
+import { childToolbarActions, pageToolbarActions } from "../apps/workbench/src/browser/plugin-frame/parent-shell.js";
 import { childReviews } from "../apps/workbench/src/browser/plugin-frame/review-slots.js";
-import { pageMaterialsPicker } from "../apps/workbench/src/browser/plugin-frame/materials-picker.js";
+import { pageMaterialsPicker } from "../apps/workbench/src/browser/plugin-frame/pickers.js";
 import type { FrameDown, FrameScope, FrameUp } from "../apps/workbench/src/browser/plugin-frame/types.js";
 
 const CLEAN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path d="M3 12 L21 12" stroke="#1a2b3c" stroke-width="2" fill="none"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>`;

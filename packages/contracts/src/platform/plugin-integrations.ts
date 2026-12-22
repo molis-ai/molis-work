@@ -1,5 +1,4 @@
-import type { UiIconDeclaration } from "./ui-views.js";
-import type { TextRef } from "./ui-text.js";
+import type { UiIconDeclaration, TextRef } from "./ui-surface-types.js";
 
 export type ConnectorAuthKind = "oauth" | "token" | "none";
 /** R8 catalog data. Headings and order for the directory’s presentation kinds and ordinary service groups. */

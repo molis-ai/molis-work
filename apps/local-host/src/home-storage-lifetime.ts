@@ -1,11 +1,47 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { realpathSync } from "node:fs";
 import path from "node:path";
-import { acquireStorageOwner, assertStorageOwner, releaseHeldHomeSqlite, readStorageSpace, type StorageOwner, type StorageSpace } from "@molis-ai/molis-work-storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { acquireStorageOwner, assertStorageOwner, readStorageSpace, releaseHeldHomeSqlite, type StorageOwner, type StorageSpace } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { endLeftoverMcpProcessGroups } from "./connectors/mcp-process-groups.js";
 import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import { releaseHomeTables } from "./home-tables.js";
+
+/**
+ * The Home's one operation line, as a project has its own in LocalHost. A serial call waits for the calls ahead of it. A concurrent
+ * call (one that waits for a model or the network) runs beside the line and holds nothing, so whatever serial call it makes
+ * waits its turn like any other. A call made inside one that does hold the line runs on it, because waiting behind its own
+ * parent would deadlock; a `step` (a scene run) takes the place of the call that triggered it either way.
+ */
+export class HomeLine {
+  private readonly scope = new AsyncLocalStorage<{ active: boolean; holdsQueue: boolean }>();
+  private tail: Promise<void> = Promise.resolve();
+  private readonly concurrent = new Set<Promise<unknown>>();
+
+  run<Result>(operation: () => Promise<Result>, mode: "serial" | "concurrent" | "step" = "serial"): Promise<Result> {
+    const run = (holdsQueue: boolean) => this.scope.run({ active: true, holdsQueue }, async () => {
+      const scope = this.scope.getStore()!;
+      try { return await operation(); } finally { scope.active = false; }
+    });
+    const parent = this.scope.getStore();
+    if (parent?.active && (parent.holdsQueue || mode === "step")) return run(parent.holdsQueue);
+    if (mode === "concurrent") {
+      const pending = run(false);
+      this.concurrent.add(pending);
+      void pending.then(() => this.concurrent.delete(pending), () => this.concurrent.delete(pending));
+      return pending;
+    }
+    const pending = this.tail.then(() => run(true));
+    this.tail = pending.then(() => undefined, () => undefined);
+    return pending;
+  }
+
+  /** Settles once the calls started so far have, however they ended. */
+  settled(): Promise<unknown> {
+    return Promise.all([this.tail, ...[...this.concurrent].map(call => call.then(() => undefined, () => undefined))]);
+  }
+}
 
 /** A synchronous failed initializer still hands its caller the actual resource cleanup attempt. */
 export interface HomeInitializationFailure extends Error { close(): Promise<void> }
@@ -37,8 +73,10 @@ export function retainInitializationCleanup(reason: unknown, dispose: () => Prom
   if (reason instanceof Error && Object.isExtensible(reason) && !("close" in reason)) failure = reason;
   else {
     failure = reason instanceof ActionError
-      ? new ActionError(reason.code, "Home initialization failed", { kind: reason.kind, details: reason.details, cause: reason,
-        text_key: reason.text_key ?? "common.error.internal", text_args: reason.text_args, recovery: reason.recovery })
+      ? new ActionError(reason.code, "Home initialization failed", {
+        kind: reason.kind, details: reason.details, cause: reason,
+        text_key: reason.text_key ?? "common.error.internal", text_args: reason.text_args, recovery: reason.recovery,
+      })
       : new AggregateError([reason], "Home initialization failed", { cause: reason });
     const code = reason instanceof Error ? Object.getOwnPropertyDescriptor(reason, "code") : undefined;
     if (!(failure instanceof ActionError) && typeof code?.value === "string") Object.defineProperty(failure, "code", { value: code.value });
@@ -172,11 +210,11 @@ export function releaseHomeStorageOwner(host: object): void {
 }
 
 /** Try every independent close step and propagate failures; an outer entry may own the final diagnostic. */
-export async function closeHostResourceSteps(completed: Set<string>, steps: ReadonlyArray<readonly [string, () => unknown]>, failureReportedByCaller=false): Promise<void> {
+export async function closeHostResourceSteps(completed: Set<string>, steps: ReadonlyArray<readonly [string, () => unknown]>, failureReportedByCaller = false): Promise<void> {
   const failures: unknown[] = [];
   for (const [name, close] of steps) {
     if (completed.has(name)) continue;
-    try { await close(); completed.add(name); } catch (error) { if(!failureReportedByCaller)hostLog.warn("host", "resource_close_failed", error, { resource: name }); failures.push(error); }
+    try { await close(); completed.add(name); } catch (error) { if (!failureReportedByCaller) hostLog.warn("host", "resource_close_failed", error, { resource: name }); failures.push(error); }
   }
   if (failures.length === 1) throw failures[0];
   if (failures.length) throw new AggregateError(failures, "Home resources still open, storage ownership retained");

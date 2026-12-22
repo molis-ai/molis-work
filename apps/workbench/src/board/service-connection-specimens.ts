@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
+import type { UiConnectionNeedTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText, escapeHtml, renderAlert, renderButton, renderCheckbox, renderChoice, renderField, renderRadioGroup, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderConnectorMark, renderConnectionCard, renderConnectionItem, renderConnectionProgress, renderConnectionUseMatrix, SERVICE_CONNECTION_PART_STYLES, type ConnectionProgressState } from "@molis-ai/molis-work-app-workbench/board-parts";
+import {
+  CONNECTION_NEED_AREA_STYLES, CONNECTION_NEED_HEIGHTS, PACKAGE_INSTALL_AREA_STYLES, SERVICE_CONNECTION_PART_STYLES,
+  connectionNeedHtml, packageInstallHeight, packageInstallHtml, renderConnectionCard, renderConnectionItem,
+  renderConnectionProgress, renderConnectionUseMatrix, renderConnectorMark,
+  type ConnectionNeedView, type ConnectionProgressState, type PackageInstallPermission, type PackageInstallSheet, type PackageInstallView,
+} from "@molis-ai/molis-work-app-workbench/board-parts";
 
 const USE_WORD = {
   source_pull: "workbench.connection-uses.source-pull",
@@ -156,3 +162,152 @@ export const SERVICE_CONNECTION_SECTION_STYLES = SERVICE_CONNECTION_PART_STYLES
 
 /** The section's program, written in `src/browser/board/service-connection-section.ts` and bundled into `dist/` when the package builds. */
 export const SERVICE_CONNECTION_SECTION_SCRIPT = readFileSync(new URL("./board-service-connection-section.js", import.meta.url), "utf8").trim();
+
+/**
+ * The component board's 原处的连接卡 · 平台区域版 (specs/assistant-service-connections/spec.md §13.5): the card the shell draws outside a
+ * plugin page's frame, in every stage, at the wide step (560 × 344) and the narrow one (375 × 432), its folded line, and the same card
+ * under an Assistant result. Drawn with the card's own markup (`connectionNeedHtml`), so the specimens are what a page shows. Marked for
+ * the D track's review. Where it differs from #1862's 原处的连接卡 (in 服务连接) is in §13.5's
+ * 「与 #1862 标本的对应」. The services, accounts and the plugin's reason are sample data; nothing goes anywhere.
+ */
+type View = Omit<ConnectionNeedView, "read"> & { read: NonNullable<ConnectionNeedView["read"]> };
+
+const SLOT = { kind: "slot", slot_id: "github", record_key: "specimen-source-1" } as const;
+const IMAGE = { kind: "image", slot_id: "openai", base_url: "https://api.openai.com/v1" } as const;
+const ACCOUNTS = [
+  { connection_id: "specimen-a", account_label: "yijunw0212", display_name: "GitHub" },
+  { connection_id: "specimen-b", account_label: "molis-bot", display_name: "GitHub" },
+];
+
+function connectionNeedView(stage: View["stage"], read: View["read"], more: Partial<View> = {}, target: UiConnectionNeedTarget | null = SLOT): View {
+  return { stage, read, note: "", danger: false, busy: false, answered: false, accounts: [], ...(target ? { target } : {}), ...more };
+}
+
+/** One card as the shell holds it: a fixed width, the height that width gets (or the folded line's), the card's markup inside. */
+function connectionNeedCard(readText: Say, owner: string, entry: View, width: number): string {
+  const height = entry.stage === "line" ? CONNECTION_NEED_HEIGHTS.line : width < 480 ? CONNECTION_NEED_HEIGHTS.narrow : CONNECTION_NEED_HEIGHTS.wide;
+  return `<div class="mw-platform-area connection-need-area" data-connection-need-specimen="${entry.stage}" data-stage="${entry.stage}" style="width:${width}px;height:${height}px">${connectionNeedHtml(readText, owner, entry)}</div>`;
+}
+
+function connectionNeedFigure(_L: Say, caption: string, body: string): string {
+  return `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption><div class="mw-cn-board__stage">${body}</div></figure>`;
+}
+
+/** The section the board places after 平台区域. */
+export function renderConnectionNeedSection(readText: Say): string {
+  const samplePlugin = uiText.text("workbench.connection-need-specimens.sample-plugin");
+  const images = uiText.text("workbench.connection-need-specimens.images");
+  const github = { service_title: "GitHub", reason: readText("workbench.catalog-board.wb.cn-source-reason"), connection: null };
+  const signedIn = { ...github, connection: { label: "yijunw0212" } };
+  const imageModel = { service_title: readText("workbench.catalog-board.wb.cn-image-model"), origin: "https://api.openai.com", connection: null };
+  const stages: Array<[string, string, View]> = [
+    [uiText.text("workbench.connection-need-specimens.no-account-yet-sign-browser"), samplePlugin, connectionNeedView("ask", github)],
+    [uiText.text("workbench.connection-need-specimens.accounts-exist-which-one-uses"), samplePlugin, connectionNeedView("choose", github, { accounts: ACCOUNTS })],
+    [uiText.text("workbench.connection-need-specimens.waiting-browser-sign"), samplePlugin, connectionNeedView("running", github, { auth: { url: "https://github.com/login/oauth/authorize" } })],
+    [uiText.text("workbench.connection-need-specimens.service-key-saved-only-after-check"), "Linear", connectionNeedView("key", { service_title: "Linear", connection: null })],
+    [uiText.text("workbench.connection-need-specimens.image-service-key-sent-one-address-only"), images, connectionNeedView("paste", imageModel, { target: IMAGE })],
+    [uiText.text("workbench.connection-need-specimens.key-refused-another-can-be-used"), images, connectionNeedView("refused", { ...imageModel, connection: { label: "OpenAI" } }, { target: IMAGE, accounts: ACCOUNTS.slice(0, 1), danger: true, note: uiText.text("workbench.connection-need-specimens.not-connected-nothing-changed-here-can-try-again") })],
+    [uiText.text("workbench.connection-need-specimens.sign-expired"), samplePlugin, connectionNeedView("expired", signedIn, { accounts: ACCOUNTS.slice(1) })],
+    [uiText.text("workbench.connection-need-specimens.account-turned-off"), samplePlugin, connectionNeedView("disabled", signedIn, { accounts: ACCOUNTS.slice(1) })],
+    [uiText.text("workbench.connection-need-specimens.signed-another-account"), samplePlugin, connectionNeedView("other", signedIn, { other: { label: "molis-bot" } })],
+    [uiText.text("workbench.connection-need-specimens.not-one-click-yet"), "Salesforce", connectionNeedView("unsupported", { service_title: "Salesforce", connection: null })],
+  ];
+  const lines = [
+    connectionNeedCard(readText, samplePlugin, connectionNeedView("line", github, { answered: true, line: uiText.text("workbench.connection-need-specimens.name-connected-account", { name: "GitHub", account: "yijunw0212" }) }), 560),
+    connectionNeedCard(readText, samplePlugin, connectionNeedView("line", github, { answered: true, line: uiText.text("workbench.connection-need-specimens.not-connected-nothing-changed-here") }), 560),
+    connectionNeedCard(readText, samplePlugin, connectionNeedView("line", github, { line: uiText.text("workbench.connection-need-specimens.not-connected") }), 375),
+  ].join("");
+  const assistant = `<div class="mw-platform-area connection-need-area assistant-connection-need" data-connection-need-specimen="assistant" data-stage="ask" style="width:400px">${connectionNeedHtml(readText, uiText.text("workbench.connection-need-specimens.assistant"), connectionNeedView("ask", { service_title: "GitHub", connection: null }, {}, null))}</div>`;
+  return `<section class="mw-catalog__section" id="connection-need" data-primitive="connection-need"><h2>${escapeHtml(uiText.text("workbench.connection-need-specimens.connection-card-place-platform-area"))}</h2>
+    <div class="mw-catalog__specimens">
+      ${stages.map(([caption, owner, entry]) => connectionNeedFigure(readText, caption, connectionNeedCard(readText, owner, entry, 560) + connectionNeedCard(readText, owner, entry, 375))).join("\n      ")}
+      ${connectionNeedFigure(readText, uiText.text("workbench.connection-need-specimens.folded-into-one-line-connected-cancelled-asked-again"), lines)}
+      ${connectionNeedFigure(readText, uiText.text("workbench.connection-need-specimens.same-card-under-assistant-result"), assistant)}
+    </div>
+  </section>`;
+}
+
+/** The board's layout for the section; the card's own styles are the shell's. */
+export const CONNECTION_NEED_SECTION_STYLES = CONNECTION_NEED_AREA_STYLES
+  + `.mw-cn-board__stage{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px;max-width:100%;overflow-x:auto;padding:16px;border-radius:var(--r-card);background:var(--paper);box-shadow:inset 0 0 0 1px var(--line)}`
+  + `.mw-cn-board__stage>.mw-platform-area{flex:none}`;
+
+/**
+ * The component board's 原处的安装单 · 平台区域版 (specs/plugin-builder-upgrade/spec.md §7.0; design in docs/design/studio-package-install):
+ * the sheet the shell draws outside a plugin page's frame when the page offers a package, in every stage, at 720px, 560px and
+ * the narrow step (375px). Drawn with the sheet's own markup (`packageInstallHtml`) at the height
+ * the shell gives it (`packageInstallHeight`), so the specimens are what a page shows. Four board parts are new with it: the sheet, the
+ * permission tile, the chip and the three steps. The plugin, its publisher and its reasons are sample data; nothing is installed.
+ */
+
+const row = (permission: string, reason: string, more: Partial<PackageInstallPermission> = {}): PackageInstallPermission =>
+  ({ permission, reason, fresh: false, ...more });
+
+function sample(more: Partial<PackageInstallSheet> = {}): PackageInstallSheet {
+  const s = uiText.text;
+  return { preview_id: "specimen", already_installed: false, plugin_id: "ac5bc63a-9ccd-4c70-a340-730fbb917e5a", name: s("workbench.package-install-specimens.meeting-check-in"), replacing: false,
+    runtime_scope: "project", publisher: { label: "molis-samples" },
+    permissions: [row("storage:private", ""), row("network:calendar.example.com", "")],
+    jobs: [{ reason: s("workbench.package-install-specimens.monday-reminder-to-import-the-list") }], ...more };
+}
+
+const installView = (stage: PackageInstallView["stage"], sheet: PackageInstallSheet | null, more: Partial<PackageInstallView> = {}): PackageInstallView =>
+  ({ stage, sheet, step: 1, note: "", busy: false, answered: false, ...more });
+
+/** One sheet as the shell holds it: a fixed width, the height that width and its rows get, the sheet's markup inside. */
+function installCard(readText: Say, entry: PackageInstallView, width: number): string {
+  return `<div class="mw-platform-area install-sheet" data-install-sheet-specimen="${entry.stage}"${entry.sheet?.origins ? " data-specimen-addresses" : ""} data-stage="${entry.stage}" style="width:${width}px;height:${packageInstallHeight(entry, width)}px">${packageInstallHtml(readText, uiText.text("workbench.package-install-specimens.plugin-studio"), entry)}</div>`;
+}
+
+const packageInstallFigure = (caption: string, body: string) => `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption><div class="mw-is-board__stage">${body}</div></figure>`;
+
+/** The section the board places after 原处的连接卡. */
+export function renderPackageInstallSection(readText: Say): string {
+  const s = uiText.text, first = sample();
+  const upgrade = sample({ replacing: true, replacing_author: "Calendar Studio", jobs: [], permissions: [row("storage:private", ""), row("secret:calendar-token", ""),
+    row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"), { fresh: true })] });
+  // The most a package asks for that a sheet shows today: its own data, a site with its reason, any public page, a saved key, the model.
+  const most = sample({ permissions: [row("storage:private", ""), row("network:calendar.example.com", s("workbench.package-install-specimens.read-meetings-in-your-calendar")),
+    row("materials:fetch", s("workbench.package-install-specimens.open-agenda-pages")), row("secret:calendar-token", ""),
+    row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"))] });
+  // An upgrade that reaches thirteen sites, folded on the tile's last line and opened whole from it, and one service with the person's
+  // account, one address of it new.
+  const sites = sample({ replacing: true, jobs: [], permissions: [
+    ...["calendar.example.com", "api.calendar.example.com", "uploads.calendar.example.com", "status.calendar.example.com", "example-cdn.net",
+      "auth.calendar.example.com", "rooms.calendar.example.com", "people.example.com", "files.example.com", "maps.example.com",
+      "translate.example.com", "events.example.org", "hooks.example.org"]
+      .map(host => row(`network:${host}`, s("workbench.package-install-specimens.read-meetings-in-your-calendar")))],
+    origins: [{ title: s("workbench.package-install-specimens.meeting-check-in"), origins: ["https://mail.example.com", "https://files.example.com"], added: ["https://files.example.com"] }] });
+  const nothing = sample({ permissions: [], jobs: [] });
+  // A package from someone else (its author is the package's own words, after the chips) with a permission of its own (「它说：」).
+  const home = sample({ runtime_scope: "home", publisher: { label: s("workbench.package-install-specimens.molis-samples") },
+    permissions: [row("storage:private", ""), row("meetings:write", s("workbench.package-install-specimens.save-check-ins-to-meeting-notes"))] });
+  // Nothing of this UUID installed, but an earlier uninstall kept its data and agreements: other content takes them over.
+  const leftBehind = sample({ replacing_author: "Calendar Studio", takes_over_uninstalled: { data_kept: true, agreements_kept: true }, permissions: [row("storage:private", "")] });
+  const elsewhere = sample({ installed_elsewhere: true, permissions: [row("storage:private", "")] });
+  const stages: Array<[string, PackageInstallView, number[]]> = [
+    [s("workbench.package-install-specimens.first-install-into-the-project"), installView("review", first), [720, 560, 375]],
+    [s("workbench.package-install-specimens.upgrade-one-more-permission-asked"), installView("review", upgrade), [720, 375]],
+    [s("workbench.package-install-specimens.into-the-personal-space"), installView("review", home), [720, 375]],
+    [s("workbench.package-install-specimens.takes-over-uninstalled"), installView("review", leftBehind), [720, 375]],
+    [s("workbench.package-install-specimens.already-installed-elsewhere"), installView("review", elsewhere), [720, 375]],
+    [s("workbench.package-install-specimens.asks-for-the-most"), installView("review", most), [720, 375]],
+    [s("workbench.package-install-specimens.reaches-sites-and-an-account"), installView("review", sites), [720, 375]],
+    [s("workbench.package-install-specimens.asks-for-nothing"), installView("review", nothing), [720, 375]],
+    [s("workbench.package-install-specimens.installing-three-steps"), installView("working", first, { busy: true }), [720, 375]],
+    [s("workbench.package-install-specimens.installed"), installView("done", first, { answered: true, openable: true }), [720, 375]],
+    [s("workbench.package-install-specimens.not-installed-where-it-stopped"), installView("failed", first, { step: 2, failure: s("workbench.package-install-specimens.the-plugin-would-not-start") }), [720, 375]],
+  ];
+  const small = installCard(readText, installView("loading", null), 560) + installCard(readText, installView("line", first, { answered: true, line: s("workbench.package-install-specimens.kept-for-later-line") }), 560);
+  return `<section class="mw-catalog__section" id="install-sheet" data-primitive="install-sheet"><h2>${escapeHtml(s("workbench.package-install-specimens.install-sheet-in-place-platform-area"))}</h2>
+    <div class="mw-catalog__specimens">
+      ${stages.map(([caption, entry, widths]) => packageInstallFigure(caption, widths.map(width => installCard(readText, entry, width)).join(""))).join("\n      ")}
+      ${packageInstallFigure(s("workbench.package-install-specimens.checking-the-package-folded-into-one-line"), small)}
+    </div>
+  </section>`;
+}
+
+/** The board's layout for the section; the sheet's own styles are the shell's. */
+export const PACKAGE_INSTALL_SECTION_STYLES = PACKAGE_INSTALL_AREA_STYLES
+  + `.mw-is-board__stage{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px;max-width:100%;overflow-x:auto;padding:16px;border-radius:var(--r-card);background:var(--desk);box-shadow:inset 0 0 0 1px var(--line)}`
+  + `.mw-is-board__stage>.mw-platform-area{flex:none}`;

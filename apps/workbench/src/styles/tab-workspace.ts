@@ -1,11 +1,11 @@
 import { TAB_SASH_GUTTER, TAB_SASH_HIT } from "../tab-split-drop.js";
-import { TAB_SHARE_MAX } from "../tab-strip-share.js";
+import { TAB_SHARE_MAX } from "../tab-split-drop.js";
 
 // At 760 and under only the focused pane shows, so a tile's 「在旁边打开」 (PFG-23) would have nothing to open beside; it is left
 // out, and the tile's hover buttons stop at the pin and add or remove instead of covering the middle of a 268px row.
 // `[data-split-narrow]` repeats the narrow layout for a stage too small for every pane's minimum (VUX-24); while a divider moves,
 // `.is-resizing` holds its cursor over the panes and selects nothing under it.
-export const TAB_WORKSPACE_STYLES = `
+const TAB_WORKSPACE_HEAD = /* @__PURE__ */ (() => `
   body.immersive-workbench .tab-workspace { --tab-sash-gutter: ${TAB_SASH_GUTTER}px; --tab-sash-hit: ${TAB_SASH_HIT}px; }
   body.immersive-workbench .immersive-plugin-stage > .tab-workspace { position: absolute; inset: 0; min-width: 0; min-height: 0; display: flex; overflow: hidden; background: var(--canvas); }
   body.immersive-workbench .tab-workspace-panes { flex: 1; min-width: 0; min-height: 0; display: grid; position: relative; gap: 0; background: var(--canvas); }
@@ -99,7 +99,8 @@ export const TAB_WORKSPACE_STYLES = `
   body.immersive-workbench [data-titlebar-tabs] .tab-view-chip { flex-shrink: 1; min-width: 0; }
   body.immersive-workbench .tab-view-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   html[data-native-desktop="true"] body.immersive-workbench [data-titlebar-tabs] .tab-scroll { flex: 0 1 auto; width: max-content; min-width: 0; }
-  html[data-native-desktop="true"] body.immersive-workbench .tab-strip .tab-strip-spacer { flex: 1 1 48px; min-width: 48px; -webkit-app-region: drag; }
+`)();
+const TAB_WORKSPACE_TAIL = `  html[data-native-desktop="true"] body.immersive-workbench .tab-strip .tab-strip-spacer { flex: 1 1 48px; min-width: 48px; -webkit-app-region: drag; }
   body.immersive-workbench .tab-add-button:is(:hover, [aria-expanded=true]) { background: var(--nav-hover); color: var(--ink); }
   body.immersive-workbench .tab-add-button svg { width: 16px; height: 16px; }
   body.immersive-workbench .tab-sash:focus-visible { outline: none; }
@@ -217,3 +218,106 @@ export const TAB_WORKSPACE_STYLES = `
     .workspace-tab-menu-colors { --swatch: 44px; }
   }
 `;
+export const TAB_WORKSPACE_STYLES = /* @__PURE__ */ (() => TAB_WORKSPACE_HEAD + TAB_WORKSPACE_TAIL)();
+
+/**
+ * Tab groups in the strip (specs/plugin-tab-groups). A plugin's own pages stand together without a mark: a tab's glyph and name
+ * say enough (decision 101). A group a person made carries its name in the colour they chose, a folded one its count. Appended
+ * after the Soft Workbench final layer, so it wins over the generic tab rules only inside groups.
+ */
+export const TAB_GROUP_STYLES = /* @__PURE__ */ (() => {
+  const WORKBENCH = "body.immersive-workbench";
+const GROUP_IN = ".tab-group:is([data-plugin-group], [data-tab-group])";
+const GROUP = `${WORKBENCH} .tab-strip ${GROUP_IN}`;
+  return `
+  ${WORKBENCH} .tab-strip .tab-scroll { gap: 6px; }
+  ${WORKBENCH} .tab-strip .tab-item[data-tab-kind="plugin"]:not([data-pinned]) { width: max-content; flex-shrink: 0; }
+  ${GROUP} .tab-group-count {
+    flex: none; display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin-left: 6px; padding: 0 4px;
+    border-radius: var(--r-tag, 6px); background: var(--group-color); color: var(--paper); font-size: 11px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums;
+  }
+  ${GROUP}[data-collapsed="true"] .tab-item[data-tab-kind="plugin"] { display: inline-flex; }
+
+  /* Where a dragged tab or group will land: inside a group the slot is a tab of that group; a whole group's slot is the group. */
+  ${GROUP} [data-tab-reorder-slot] { height: 24px; border-radius: 8px; }
+  ${WORKBENCH} .tab-strip [data-tab-reorder-slot].is-group {
+    height: 28px; max-width: none; border-radius: 10px;
+  }
+
+  /* A person's group is named by a small solid label in its colour; unnamed, it is a dot. */
+  ${GROUP} .tab-group-label, ${GROUP}[data-active="true"] .tab-group-label {
+    height: 20px; min-width: 20px; margin: 0 2px; padding: 0 7px; gap: 0; border-radius: var(--r-tag, 6px);
+    background: var(--group-color); color: var(--paper); font-size: 11px; font-weight: 600;
+  }
+  ${GROUP} .tab-group-label::before { display: none; }
+  ${GROUP} .tab-group-label:has(.tab-group-name:empty) { min-width: 20px; padding: 0; background: transparent; }
+  ${GROUP} .tab-group-label:has(.tab-group-name:empty)::before { display: block; width: 8px; height: 8px; margin: auto; border-radius: 50%; background: var(--group-color); }
+  ${GROUP} .tab-group-label:has(.tab-group-name:empty):hover { background: color-mix(in srgb, var(--group-color) 14%, transparent); }
+  ${GROUP} .tab-group-label:not(:has(.tab-group-name:empty)):hover { background: color-mix(in srgb, var(--group-color) 86%, var(--ink)); }
+
+  /* The way back after closing a group, for a few seconds at the end of the strip. */
+  ${WORKBENCH} .tab-undo-chip {
+    flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; margin: 0 4px; padding: 0 10px 0 8px;
+    border: 0; border-radius: 8px; background: color-mix(in srgb, var(--group-color) 12%, var(--paper)); color: color-mix(in srgb, var(--group-color) 72%, var(--ink));
+    font: inherit; font-size: 12px; font-weight: var(--weight-control, 500); white-space: nowrap; cursor: pointer; box-shadow: var(--lift-1);
+    animation: tab-undo-arrive var(--dur-move) var(--ease-quint) both;
+    transition: background-color var(--dur-hover) var(--ease-quint);
+  }
+  ${WORKBENCH} .tab-undo-chip svg { width: 13px; height: 13px; }
+  ${WORKBENCH} .tab-undo-chip:hover { background: color-mix(in srgb, var(--group-color) 20%, var(--paper)); }
+  ${WORKBENCH} .tab-undo-chip:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
+  @keyframes tab-undo-arrive { from { opacity: 0; transform: translateX(-6px); } }
+
+  @media (max-width: 760px), (pointer: coarse) {
+    ${GROUP} .tab-group-label { height: 44px; min-width: 44px; }
+    ${WORKBENCH} .tab-undo-chip { height: 44px; }
+    ${GROUP} [data-tab-reorder-slot], ${WORKBENCH} .tab-strip [data-tab-reorder-slot].is-group { height: 44px; border-radius: 12px; }
+  }
+  /* A phone's strip is too narrow to spend on words: the chip is its undo mark in the closed plugin's colour. */
+  @media (max-width: 760px) {
+    ${WORKBENCH} .tab-undo-chip { width: 44px; padding: 0; justify-content: center; border-radius: 12px; }
+    ${WORKBENCH} .tab-undo-chip span { display: none; }
+    ${WORKBENCH} .tab-undo-chip svg { width: 16px; height: 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    ${GROUP}, ${WORKBENCH} .tab-undo-chip { transition: none; animation: none; }
+  }
+`;
+})();
+
+/**
+ * The right side's glyph-only tabs (docs/design/workbench-navigation 12, 13): a row of 32px tabs against the titlebar's right
+ * edge, each widening in place to say its name (`.is-grown`, set after a short rest or on keyboard focus), and the count of
+ * unfinished work on a glyph. The row is drawn in two sheets: the project page (workbench.css) and the arrival page
+ * (arrival.css), and only the first carries the generic `.tab-item` rules of tab-workspace.ts and linear-density.ts. So the
+ * row brings its own tab: the same tokens and values those rules give a tab on the project page, at a specificity that wins
+ * over them there (each state one class above the generic one), so the two pages draw the same tab. The trigger is a button,
+ * so it is reset here too; a div's own defaults (margin, outline, font) are not restated.
+ *
+ * Written without spaces after `:` and `;`: the host only strips comments and indentation from a served sheet, and this
+ * block ships twice.
+ */
+export const GLYPH_TAB_STYLES = /* @__PURE__ */ (() => {
+  const T = ".tab-glyph-row>.tab-item[data-glyph-only]";
+  return `
+${T}{--glyph-tab:32px;box-sizing:border-box;position:relative;display:flex;align-items:center;flex:0 0 auto;width:var(--glyph-tab);min-width:var(--glyph-tab);max-width:var(--glyph-tab);height:26px;padding:0;border:0;border-radius:6px;background:color-mix(in srgb,var(--nav-hover) 55%,var(--nav-bg));color:var(--ink-soft);font-size:12px;font-weight:400;box-shadow:none;transition:background-color var(--dur-move) var(--ease-quint),box-shadow var(--dur-move) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
+${T}:not([aria-current]):is(:hover,.is-grown){background:var(--nav-hover);color:var(--ink)}
+${T}:active:not([aria-current]){background:var(--nav-press,var(--nav-active))}
+${T}[aria-current]{background:var(--nav-raised);color:var(--ink);box-shadow:var(--surface-shadow),inset 0 0 0 1px var(--hairline),inset 0 1px 0 var(--edge-highlight)}
+${T}:has(.tab-item-trigger:focus-visible){outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset)}
+/* In a row against the right edge the name comes before the glyph, so the glyph stays where it was. */
+${T} .tab-item-trigger{display:flex;flex:1;flex-direction:row-reverse;align-items:center;justify-content:center;gap:6px;min-width:0;height:100%;margin:0;padding:0;border:0;border-radius:4px;background:none;color:inherit;font:inherit;cursor:pointer;outline:none}
+${T} .tab-item-icon{flex:none;width:14px;height:14px;color:var(--plugin-color,var(--muted))}
+${T} .tab-item-name{display:none;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* The width steps at once; only the name fades in. The right padding is the 14px glyph's inset in the folded tab, (tab - 14) / 2,
+   so the glyph does not move; the name gets a pixel more on its side. */
+${T}.is-grown{width:max-content;max-width:208px;padding:0 calc(var(--glyph-tab) / 2 - 7px) 0 calc(var(--glyph-tab) / 2 - 6px)}
+${T}.is-grown .tab-item-name{display:block;animation:craft-fade-in var(--dur-hover) var(--ease-quint) both}
+/* The count of unfinished work on a glyph (background tasks). */
+.tab-count-badge{position:absolute;top:-1px;right:-1px;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:var(--action);color:var(--action-ink);font-size:11px;font-weight:600;line-height:15px;text-align:center;font-variant-numeric:tabular-nums;pointer-events:none}
+/* A touch target folds to 44 × 44, as the generic tab grows to 44px high there; the open padding follows from the same width.
+   The corner stays: a pointer changes a target's size, not its shape. */
+@media (max-width:760px),(pointer:coarse){${T}{--glyph-tab:44px;height:44px}}
+@media (prefers-reduced-motion:reduce){${T},${T} .tab-item-name{transition:none;animation:none}}
+`;
+})();

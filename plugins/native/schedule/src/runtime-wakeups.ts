@@ -3,29 +3,19 @@ import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/r
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginAgentClient, PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ScheduleWakeupControl, ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { scheduleInstallations } from "./runtime-installations.js";
-import type { ScheduleRuntime } from "./runtime-actions.js";
-import { SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY, scheduleRoundReport } from "./background-actions.js";
+import { scheduleInstallations, type ScheduleRuntime } from "./runtime-actions.js";
+import { SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY, scheduleRoundReport } from "./action-schema.js";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
-import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
-import { SCHEDULE_READER_ROLE } from "./roles.js";
+import { SCHEDULE_PLUGIN_ID, truncateUnits } from "./shared.js";
+import { SCHEDULE_READER_ROLE } from "./manifest-metadata.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { handleScheduleTaskWakeup, type ScheduledTaskRunner } from "./wakeup.js";
-import { composeScheduledTaskPrompt } from "./reply.js";
+import { composeScheduledTaskPrompt, handleScheduleTaskWakeup, type ScheduledTaskRunner } from "./wakeup.js";
 import { deliverScheduleReminder } from "./reminders.js";
 import { prepareScheduledOperation, runScheduledOperation } from "./operations.js";
 import { noteMissedWakeup } from "./missed-runs.js";
 
 /** The notification service takes a title of at most 200 UTF-16 units; a longer one is cut at a whole character and ends with 「…」. */
-function notificationTitle(title: string): string {
-  if (title.length <= 200) return title;
-  let cut = "";
-  for (const character of title) {
-    if (cut.length + character.length > 199) break;
-    cut += character;
-  }
-  return cut + "…";
-}
+const notificationTitle = (title: string): string => truncateUnits(title, 200);
 
 /**
  * Tells Schedule's open pages, and the other surfaces in `target`, that a wakeup the Host will not report changed what they show (it

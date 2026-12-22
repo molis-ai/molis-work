@@ -1,16 +1,16 @@
 import { objectSchema as closed, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { feedErrors } from "./contract/feed.js";
-import { FEED_PLUGIN_ID } from "./identity.js";
+import { FEED_PLUGIN_ID } from "./constants.js";
 import { isAccountConnectorSyncKind } from "./contract/sources.js";
 import { ActionError, bindActionHandler, retainActionAuthority, type ActionAudience, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type ActionSchema, type EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
 import type { FeedConnectorSync } from "./connector-sync.js";
 import type { FeedSourceRecord, SourceHistoryDecision } from "./projection.js";
-import { addAccountInput, registerInput, scheduleInput, sourceId as id, updateSourceInput } from "./action-schema.js";
-import type { FeedSourceSyncResult } from "./source-ports.js";
-import { removeFeedSource } from "./source-removal.js";
+import { addAccountInput, registerInput, scheduleInput, sourceId as id, updateSourceInput } from "./page-schema.js";
+import type { FeedSourceSyncResult } from "./source-sync-support.js";
+import { removeFeedSource } from "./source-history.js";
 import type { FeedSourceService } from "./source-service.js";
-import type { feedWakeAction } from "./runtime-wake.js";
+import type { feedWakeAction } from "./runtime-actions.js";
 import type { ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { FeedSourceScheduler, type FeedSourceSchedulerResult } from "./source-scheduler.js";
 

@@ -2,7 +2,7 @@ import { MATERIAL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/pro
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, segment, str } from "../action-helpers.js";
+import { cursor, definite_failures, materialSubjectSchema as material, segment, str } from "../action-helpers.js";
 
 const account = { service_id: "google-drive", methods: ["oauth", "token"] } as const;
 const read = { ...account, scopes: ["https://www.googleapis.com/auth/drive.readonly"] };
@@ -26,8 +26,6 @@ const search = serviceAction("google-drive.file.search", {
     next_cursor: data.nextPageToken ? cursor.next(data.nextPageToken) : null };
 });
 
-const material = objectSchema({ subject: objectSchema({ kind: str, id: str }),
-  pin: objectSchema({ mode: { type: "string", const: "current" }, read_revision: str }) });
 const download = serviceAction("google-drive.file.read", {
   title: "Read a Google Drive file", description: "Get a file as a material. Choose PDF for Google Docs, Sheets and Slides.",
   title_text: { key: "google-drive.file.read" }, description_text: { key: "google-drive.file.read.description" },

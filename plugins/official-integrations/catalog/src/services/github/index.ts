@@ -1,10 +1,8 @@
-import { pluginDefinition } from "../../plugin-definition.js";
-import { accountFetch } from "../../account-fetch.js";
+import { accountFetch, pluginDefinition } from "../../account-fetch.js";
 import { cliMethods } from "../../cli-methods.js";
 import githubActions from "./actions.js";
-import { githubWhoami } from "./provider.js";
-import { researchSource } from "./research-source.js";
-import { connectionGuide, connectionLinks } from "./connection-guide.js";
+import { githubAccountPresentation, githubConnectionGuide, githubConnectionLinks, githubWhoami } from "./provider.js";
+import { researchSource } from "./research-library.js";
 import type {
   IntegrationProviderPort,
   PluginAccountReader,
@@ -13,7 +11,6 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { pollingSource } from "@molis-ai/molis-work-plugin-sdk";
-import { githubAccountPresentation } from "./account-presentation.js";
 
 export { createGithubProvider, githubWhoami, type GithubFetch, type GithubWhoamiResult } from "./provider.js";
 export { readResearchLibrary, type ResearchLibraryEntry } from "./research-library.js";
@@ -39,7 +36,7 @@ export const githubIntegrationManifest = {
   ui: { contributions: ["settings.integration.github"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "github" } },
   actions: githubActions.actions.map(action => action.definition),
   connection_services: [{
-    guides: connectionGuide,
+    guides: githubConnectionGuide,
     service_id: "github",
     additional_scopes: githubActions.additional_scopes,
     scope_upgrade: githubActions.scope_upgrade,
@@ -71,7 +68,7 @@ export const githubIntegrationManifest = {
       { label: { key: "common.connector.check-current-account" }, fulfillment: "live" },
     ],
     outbound_note: { key: "github.connection.outbound" },
-    setup_links: connectionLinks,
+    setup_links: githubConnectionLinks,
     origins: ["https://api.github.com"],
     request_credential: { token: "bearer", oauth: "bearer" },
     refresh: "host",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { acceptedAnswers } from "../apps/workbench/src/browser/accepted-answers.ts";
+import { acceptedAnswers } from "../apps/workbench/src/browser/browser-utils.ts";
 
 // WLN-10, WLN-34 (105-2): a task's question or stop the owner accepted keeps its buttons until the page reads that owner again.
 const A = { provider_id: "provider-a", capability_id: "a.tasks" }, B = { provider_id: "provider-b", capability_id: "b.tasks" };

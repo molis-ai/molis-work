@@ -1,5 +1,5 @@
 import { assistantErrors } from "./assistant-errors.js";
-import { workPartition } from "./assistant-service-shared.js";
+import { RUNTIME, workPartition } from "./assistant-service-shared.js";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { randomUUID } from "node:crypto";
 import { exactBoundActionView, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -9,7 +9,7 @@ import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-hos
 import type { AssistantCard, AssistantContextSnapshot, AssistantPageCardInput, AssistantPreparedCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { cardInputValues, dismissActionCard, draftActionCard, runActionCard, sweepActionCard, type ActionCardPorts, type ActionCardRefusal } from "@molis-ai/molis-work-plugin-sdk";
-import { assistantCardHtml, cardView } from "./assistant-card-view.js";
+import { assistantCardHtml, cardView } from "./assistant-view-html.js";
 import { isExternalSessionObject, isExternalSessionSurface } from "./assistant-external-sessions.js";
 import { identity } from "./assistant-relations.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
@@ -19,7 +19,6 @@ import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.j
 import type { SentWithTurn } from "./assistant-turn-context.js";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-const RUNTIME = "prologue";
 /** The Assistant's codes for the shared card rules' refusals. */
 const REFUSALS = {
   revoked: () => assistantErrors.action_revoked("Card action revoked", { key: "workbench.assistant.error.card-unavailable" }),
@@ -272,12 +271,7 @@ export class AssistantOffers {
       const actions = this.ports.personActions ? await this.ports.personActions(work, currentDecision) : null;
       if (!actions) throw assistantErrors.unsupported("Card actions unavailable", { key: "workbench.assistant.error.card-unavailable" });
       currentDecision?.assertCurrent();
-      const personControl = currentDecision
-        ? {
-            beforeEffect: () => currentDecision!.beforeEffect(),
-            assertCurrent: () => { currentDecision!.signal?.throwIfAborted(); currentDecision!.assertCurrent(); },
-          }
-        : undefined;
+      const personControl = currentDecision ? { beforeEffect: () => currentDecision!.beforeEffect(), assertCurrent: () => { currentDecision!.signal?.throwIfAborted(); currentDecision!.assertCurrent(); } } : undefined;
       const ran = await runActionCard(card, { revision: input.revision, values }, {
         ...this.rules(work), refuse,
         store: storeFor(currentDecision?.assertCurrent),
@@ -287,11 +281,7 @@ export class AssistantOffers {
           return {
             discover: () => actions.discover(),
             ...(actions.discoverOne ? { discoverOne: actions.discoverOne } : {}),
-            check: (view, prepared) => {
-              const kept = assertActionInput(view.action.input_schema, prepared);
-              checked = view;
-              return kept;
-            },
+            check: (view, prepared) => { const kept = assertActionInput(view.action.input_schema, prepared); checked = view; return kept; },
             invoke: (reference, prepared) => actions.invoke(reference, prepared),
           };
         },
@@ -303,18 +293,8 @@ export class AssistantOffers {
       });
       return cardView(job && ran.status === "running" ? await this.ports.jobs.linkCard(ran, job) : ran);
     }
-    const validate = decision
-      ? async () => {
-          await decision.beforeEffect();
-          decision.assertCurrent();
-        }
-      : undefined;
-    const review = decision
-      ? {
-          beforeEffect: () => decision.beforeEffect(),
-          assertCurrent: () => { decision.signal?.throwIfAborted(); decision.assertCurrent(); },
-        }
-      : undefined;
+    const validate = decision ? async () => { await decision.beforeEffect(); decision.assertCurrent(); } : undefined;
+    const review = decision ? { beforeEffect: () => decision.beforeEffect(), assertCurrent: () => { decision.signal?.throwIfAborted(); decision.assertCurrent(); } } : undefined;
     const ran = await runActionCard(card, { revision: input.revision, values }, {
       ...this.rules(work), refuse,
       store: storeFor(decision?.assertCurrent),
@@ -330,10 +310,7 @@ export class AssistantOffers {
           discover: () => client.discover(),
           ...(client.discoverOne ? { discoverOne: client.discoverOne } : {}),
           check: (view, prepared) => { assertActionInput(view.action.input_schema, prepared); },
-          invoke: async (reference, prepared) => {
-            await validate?.();
-            return client.invoke(reference, prepared, decision?.signal, undefined, review);
-          },
+          invoke: async (reference, prepared) => { await validate?.(); return client.invoke(reference, prepared, decision?.signal, undefined, review); },
         };
       },
       started: async (view, output, claimed) => {

@@ -1,4 +1,4 @@
-import { STATE_RING_FAMILIES } from "../platform/ui-state-rings.js";
+import { STATE_RING_FAMILIES } from "../platform/ui-core-types.js";
 import type { BackgroundTaskRow, BackgroundTasksReadResult, WorkLineEvent } from "./mainline.js";
 
 // Shared by the service and partial refreshes in the browser without loading the service's action schemas.

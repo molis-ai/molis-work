@@ -3,7 +3,8 @@ import test from "node:test";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, pinProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createFormActionHandlers, createFormPlugin, formActions, ownFormStores } from "@molis-ai/molis-work-plugin-form";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createFormActionHandlers, createFormPlugin, formActions, type FormStore } from "@molis-ai/molis-work-plugin-form";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -139,7 +140,7 @@ for (const [scenario, description] of [
     prompt_bodies: { [prompt.prompt_id]: plugin.prompt_bodies![prompt.prompt_id]! },
     async start(context) {
       const model = context.services!.model!;
-      const stores = ownFormStores(run => run(store));
+      const stores = ownPartitionStores<FormStore>(run => run(store));
       const handlers = createFormActionHandlers({
         ...stores,
         modelAvailability: () => model.availability(),

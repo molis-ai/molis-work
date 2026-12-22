@@ -1,10 +1,8 @@
 import { EFFECT_CLASSES, type ActionDefinition, type EffectClass } from "../platform/actions.js";
-import { inputSchemaFor } from "../platform/action-input.js";
-import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "../platform/action-subjects.js";
+import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionSubject } from "../platform/action-types-meta.js";
 import { SKILL_APPLIES_TO_SCHEMA } from "../platform/plugin-agent.js";
-import { HOME_PLATFORM_BLOCKS, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_LEDE_SENTENCES_SCHEMA, PRESENTATION_OUTLINE_NODE_SCHEMA, PRESENTATION_VALUE_STATES, SURFACE_SLOT_KINDS, type FieldRole, type FormKind,
-  type HomePlatformBlock, type PresentationLedeSentence, type PresentationStartForm, type PresentationValueState, type SurfaceSlotKind } from "../platform/presentation.js";
-import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "../platform/ui-text.js";
+import { HOME_PLATFORM_BLOCKS, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_LEDE_SENTENCES_SCHEMA, PRESENTATION_OUTLINE_NODE_SCHEMA, PRESENTATION_VALUE_STATES, SURFACE_SLOT_KINDS, type FieldRole, type FormKind, type HomePlatformBlock, type PresentationLedeSentence, type PresentationStartForm, type PresentationValueState, type SurfaceSlotKind } from "../platform/presentation.js";
+import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "../platform/ui-surface-types.js";
 import { CONTEXT_RELATION_TYPES, type ContextRelationType } from "../modules/context-ledger.js";
 import { SKILL_SELECTION_SCHEMA, SKILLS_READ_PERMISSION, type SkillCatalogEntry } from "./skills.js";
 

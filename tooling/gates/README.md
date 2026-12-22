@@ -211,7 +211,7 @@ The reminder rule set of the root `biome.jsonc` (it also lists the five blocking
 | plugin `no-double-cast` (`lint/no-double-cast.grit`) | `x as unknown as T` and its bracket and angle-bracket variants |
 | `nursery/noFloatingPromises` | A promise neither awaited, returned, handled nor marked `void`. Cross-package calls imported by package name require built `.d.ts` / `node_modules` type resolution (in-place `pnpm lint` after `pnpm build`; closing this cross-package blind spot is tracked in the post-113 backlog) |
 | `suspicious/noExplicitAny` | A written `any`; use `unknown` and narrow |
-| `suspicious/noConsole` | Leftover `console.*`; switched off for `scripts/**`, `apps/cli/**`, `apps/desktop/launchers/**`, `tooling/plugin-cli/**` |
+| `suspicious/noConsole` | Leftover `console.*`; switched off for `scripts/**`, `apps/local-host/src/cli-protocol.ts`, `apps/desktop/launchers/**`, `tooling/plugin-cli/**` |
 | `suspicious/noDebugger` | `debugger` statements |
 
 `files.includes` covers the TypeScript and ES modules under `apps`, `horizontal`, `modules`, `packages`, `plugins`, `server`,

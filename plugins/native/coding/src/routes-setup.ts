@@ -1,21 +1,25 @@
-import { artifactReferenceOf } from "./materials.js";
+import { artifactReferenceOf, workspaceFileIndex, workspaceFileReader, workspacePick } from "./materials.js";
 import { CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
 import { savedCharacter, savedCharacterSkills } from "./characters.js";
-import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { workspaceFileIndex, workspaceFileReader, workspacePick } from "./mentions.js";
+import { workspaceReadActions, parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { withRound } from "./rounds.js";
-import { parseCodingPlan } from "./plan-content.js";
 import { confirmedPlan, planFromRun, planMaterial, planLine, portableCodingPlan } from "./plans.js";
+import { parseCodingPlan } from "./active-steps.js";
 import { type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
-import { bodyOf, savedActions } from "./route-selections.js";
-import { codingActions, codingActionControl } from "./route-entry.js";
+import { bodyOf, savedActions, codingActions, codingActionControl, projectFolders } from "./route-entry.js";
 import { filled, text } from "./run-inputs.js";
-import { libraryRuntime, limitsCharacters, runtimeDirectory } from "./runtime-choice.js";
-import { projectFolders } from "./project-folders.js";
+import { libraryRuntime, limitsCharacters, runtimeDirectory, supports } from "./runtime-choice.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, type AgentRunView, type AgentMcpServerInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isDeepStrictEqual } from "node:util";
 import { codingErrors, codingRefusalText, codingText } from "./words.js";
+import { currentGoalDirectory, readCurrentGoalSnapshot, currentGoalContext, savedGoalContext, saveGoalContext } from "./goal-context.js";
+import { savedRoundReport } from "./routes-changesets.js";
+import { GOALS_ACTIONS } from "./goals-actions.js";
+import { CODING_PLUGIN_ID } from "./manifest.js";
+import { nextUpdatedAt } from "./store.js";
+import { GIT_ACTIONS, gitAnswers } from "./executor.js";
+import { chunkedJsonRoute } from "@molis-ai/molis-work-plugin-sdk";
 
 /** Coding routes for what the next round takes: materials, action tools, MCP, plans, Characters, and the files, folders and definitions named with @. */
 
@@ -197,3 +201,212 @@ const ROUTES: RouteMaker[] = [
 
 /** The next-round setup routes of one activation. */
 export const setupRoutes = (a: CodingActivation): PluginRouteBinding[] => ROUTES.flatMap(make => make(a));
+
+// Merged from routes-goals.ts
+/** Coding routes for a session's Goal: the directory, a Goal's context, the one chosen for the next round, and a report's progress recorded on it. */
+
+const reportProgress = (a: CodingActivation, write: boolean) => a.route(write ? "coding.record-report-progress" : "coding.report-progress", async (request, _api, execution, beforeWrite) => {
+  const session = selected(a, request, execution);
+  const runId = text(request.params.runId, "coding.field.run");
+  const saved = await savedRoundReport(a, request, session.session_id, runId);
+  if (!saved) throw codingErrors.invalid("Recording progress requires a fixed report", { key: "coding.server.goal-report-first" });
+  const { report, reference } = saved;
+  if (!report.goal || report.goal_source_error) throw codingErrors.invalid("Report has no original goal", { key: "coding.server.goal-original-missing" });
+  const goalId = report.goal.goal_id;
+  const idempotencyKey = `coding-report-progress:${reference.version_uuid}`;
+  const actorId = request.actor_id;
+  if (!actorId) throw codingErrors.invalid("Missing actor", { key: "common.error.invalid" });
+  if (!write) {
+    const receipt = await a.context.services!.actions!.invoke(GOALS_ACTIONS.receipt, { goal_id: goalId, idempotency_key: idempotencyKey }, codingActionControl(beforeWrite));
+    if (receipt) return { report_goal: report.goal, reference, version: saved.version, title: report.title, recorded: receipt, current: null };
+    const current = await readCurrentGoalSnapshot(a.context, goalId, codingActionControl(beforeWrite));
+    return { report_goal: report.goal, reference, version: saved.version, title: report.title, recorded: null, current };
+  }
+  const body = bodyOf(request);
+  const cursor = body.based_on_cursor;
+  if (typeof cursor !== "number" || !Number.isSafeInteger(cursor) || cursor < 0) throw codingErrors.invalid("Current goal version has not been reviewed", { key: "coding.server.goal-view-first" });
+  // The original Goal transaction checks replay first, then versions and write.
+  // Nothing is derived from a browser-supplied report, Goal id, or source body.
+  await beforeWrite(); beforeWrite.assert_current();
+  return a.context.services!.actions!.invoke(GOALS_ACTIONS.progress, {
+    goal_id: goalId, idempotency_key: idempotencyKey,
+    based_on_cursor: cursor,
+    summary: filled(body.summary, "coding.field.progress"),
+    ...(body.next_step ? { next_step: filled(body.next_step, "coding.field.next") } : {}),
+    source: { ...reference, title: report.title, origin: { plugin_id: CODING_PLUGIN_ID, item_id: `/artifacts/versions/${reference.version_uuid}` } },
+  }, codingActionControl(beforeWrite));
+});
+
+const GOAL_ROUTES: RouteMaker[] = [
+  (a) => {
+    const { context, route } = a;
+    return route("coding.goals", async (request, _api, _execution, beforeWrite) => currentGoalDirectory(context, request.query?.after_cursor ? String(request.query.after_cursor) : undefined, codingActionControl(beforeWrite)));
+  },
+  (a) => {
+    const { context, route } = a;
+    return route("coding.goal-context", async (request, _api, _execution, beforeWrite) => {
+      const value = await currentGoalContext(context, text(request.params.goalId, "coding.field.goal"), codingActionControl(beforeWrite));
+      return { ...value, text: value.material.text };
+    });
+  },
+  (a) => {
+    const { context, route } = a;
+    return route("coding.read-goal", async (request, _api, execution) => {
+      const record = selected(a, request, execution);
+      if (!record.goal_id) return { goal_id: null, selected: null };
+      try { return { goal_id: record.goal_id, selected: savedGoalContext(context, record.session_id) }; }
+      catch (error) { return { goal_id: record.goal_id, selected: null, error: codingRefusalText(error, "coding.server.goal-unreadable") }; }
+    });
+  },
+  (a) => {
+    const { context, projectId, busy, route } = a;
+    return route("coding.select-goal", async (request, _api, execution, beforeWrite) => {
+      const record = selected(a, request, execution), body = bodyOf(request);
+      const notSubmitting = () => { if (busy.has(record.session_id)) throw codingErrors.invalid("Cannot change goals during submission", { key: "coding.server.busy-goal" }); };
+      notSubmitting();
+      const goalId = body.goal_id === null ? null : text(body.goal_id, "coding.field.goal");
+      if (goalId) {
+        const value = await currentGoalContext(context, goalId, codingActionControl(beforeWrite));
+        if (value.digest !== body.expected_digest) throw codingErrors.invalid("Goal changed before confirmation", { key: "coding.server.goal-changed" });
+        await beforeWrite(); beforeWrite.assert_current();
+        notSubmitting();
+        saveGoalContext(context, record.session_id, value);
+        // The title the person has just chosen it by is the one the directory shows from now on.
+        execution.goalTitles.remember(goalId, value.snapshot.goal.title);
+      }
+      // Checked again inside the write: a round started while the write waited on `beforeWrite` is still refused.
+      const latest = execution.sessions.get(projectId, record.session_id);
+      const session = await execution.sessions.setGoal(beforeWrite, projectId, record.session_id, goalId, nextUpdatedAt(latest.updated_at), notSubmitting);
+      if (!goalId) {
+        await beforeWrite(); beforeWrite.assert_current();
+        context.services!.storage!.delete(`goal-context:${record.session_id}`);
+      }
+      return { session, selected: goalId ? savedGoalContext(context, record.session_id) : null };
+    });
+  },
+  (a) => [reportProgress(a, false), reportProgress(a, true)],
+];
+
+/** The Goal-context routes of one activation. */
+export const goalsRoutes = (a: CodingActivation): PluginRouteBinding[] => GOAL_ROUTES.flatMap(make => make(a));
+
+// Merged from routes-writers.ts
+/** Coding routes for parallel writers: their directories, integrating a child's result, and stopping or judging a child. */
+
+/** The files the person picked to bring back, each at the revision they reviewed, and a merge they resolved by hand. */
+function integrationChoice(body: Record<string, unknown>) {
+  if (!Array.isArray(body.files)) throw codingErrors.invalid("Missing original file selection", { key: "coding.server.pick-original-file" });
+  const files = body.files.map(file => ({ path: parseFilePath(file.path), revision: text(file.revision, "coding.field.review-version"),
+    ...(typeof file.resolution === "string" ? { resolution: file.resolution } : {}) }));
+  return { operation_id: text(body.operation_id, "coding.field.operation"), files };
+}
+
+/** Git's writer action, refused calmly when Git does not answer in this project: parallel writers need it, serial rounds do not. */
+function needGit<T extends { readonly capability_id: string }>(a: CodingActivation, action: T): T {
+  if (!gitAnswers(a.context.services?.actions, action)) throw codingErrors.invalid("Parallel writing needs a Git repository", { key: "coding.server.writers-need-git" });
+  return action;
+}
+
+const WRITER_ROUTES: RouteMaker[] = [
+  (a) => a.route("coding.remove-writer-directory", async (request, _api, _execution, beforeWrite) =>
+    a.context.services!.actions!.invoke(needGit(a, GIT_ACTIONS.writersRemove), {
+      workspace_id: text(request.params.workspaceId, "coding.field.main-workspace"),
+      worktree_id: text(request.params.worktreeId, "coding.field.worktree"),
+      operation_id: text(bodyOf(request).operation_id, "coding.field.operation"),
+    }, codingActionControl(beforeWrite))),
+  // The writers' directories and integrating a child's result are Git's actions, offered to plugins only (PG-035, batch 109-2). Without
+  // Git there are no directories to list, and a round writes in the main workspace one step after another.
+  (a) => {
+    const { context, route } = a;
+    return route("coding.writer-directories", async (request, _api, _execution, beforeWrite) => ({ removed: gitAnswers(context.services?.actions, GIT_ACTIONS.writersRemoved)
+      ? await context.services!.actions!.invoke(GIT_ACTIONS.writersRemoved, { workspace_id: text(request.params.workspaceId, "coding.field.main-workspace") }, codingActionControl(beforeWrite)) : [], available: gitAnswers(context.services?.actions, GIT_ACTIONS.writersList), directories: gitAnswers(context.services?.actions, GIT_ACTIONS.writersList)
+      ? await context.services!.actions!.invoke(GIT_ACTIONS.writersList, { workspace_id: text(request.params.workspaceId, "coding.field.main-workspace") }, codingActionControl(beforeWrite))
+      : [] }));
+  },
+  (a) => {
+    const { context, route } = a;
+    return route("coding.prepare-writer-directory", async (request, _api, _execution, beforeWrite) => context.services!.actions!.invoke(needGit(a, GIT_ACTIONS.writersPrepare),
+      { workspace_id: text(request.params.workspaceId, "coding.field.main-workspace"), operation_id: text(bodyOf(request).operation_id, "coding.field.operation") }, codingActionControl(beforeWrite)));
+  },
+  (a) => {
+    const { context, route } = a;
+    return [false, true].map(prepare => {
+      const binding = route(prepare ? "coding.prepare-integration" : "coding.read-integration", async (request, _api, execution, beforeWrite) => {
+        const record = selected(a, request, execution);
+        // The atomic tasks are a Runtime's sub-agents: its own matrix says whether it has any (PG-054).
+        const runtime = (await codingActions(context, beforeWrite).invoke(agent.listRuntimes, [])).find(entry => entry.runtime_id === record.runtime_id);
+        if (!record.runtime_session_id || !runtime || !supports(runtime, "subagents")) throw codingErrors.invalid("Session has no subtasks to merge", { key: "coding.server.no-subtasks" });
+        const source = { session_id: record.runtime_session_id, run_id: text(request.params.runId, "coding.field.original-run"), subagent_id: text(request.params.childId, "coding.field.subtask") };
+        const actions = context.services!.actions!, control = codingActionControl(beforeWrite);
+        if (!prepare) return actions.invoke(needGit(a, GIT_ACTIONS.integrationRead), source, control);
+        return actions.invoke(needGit(a, GIT_ACTIONS.integrationPrepare), { ...source, ...integrationChoice(bodyOf(request)) }, control);
+      });
+      return prepare ? chunkedJsonRoute(binding) : binding;
+    });
+  },
+  // A worktree the session ran in (「用于下一轮」) comes back the same way, from the session's latest round there: the Host reads the
+  // worktree from that round's frozen record, not from the page.
+  (a) => {
+    const { context, route } = a;
+    return [false, true].map(prepare => {
+      const binding = route(prepare ? "coding.prepare-worktree-integration" : "coding.read-worktree-integration", async (request, _api, execution, beforeWrite) => {
+        const record = selected(a, request, execution), worktreeId = text(request.params.worktreeId, "coding.field.worktree");
+        if (!record.runtime_session_id) throw codingErrors.invalid("No round has run in the selected worktree", { key: "coding.server.worktree-not-run" });
+        const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id }, agents = codingActions(context, beforeWrite);
+        let runId: string | undefined;
+        for (const ref of [...(await agents.invoke(agent.readSession, [session])).runs].reverse()) {
+          const place = (await agents.invoke(agent.readRun, [session, ref])).frozen.directories?.execution;
+          if (place?.kind === "worktree" && place.worktree_id === worktreeId) { runId = ref.run_id; break; }
+        }
+        if (!runId) throw codingErrors.invalid("No round has run in the selected worktree", { key: "coding.server.worktree-not-run" });
+        const source = { session_id: record.runtime_session_id, run_id: runId };
+        const actions = context.services!.actions!, control = codingActionControl(beforeWrite);
+        if (!prepare) return actions.invoke(needGit(a, GIT_ACTIONS.integrationRead), source, control);
+        return actions.invoke(needGit(a, GIT_ACTIONS.integrationPrepare), { ...source, ...integrationChoice(bodyOf(request)) }, control);
+      });
+      return prepare ? chunkedJsonRoute(binding) : binding;
+    });
+  },
+  (a) => {
+    const { context, route } = a;
+    return route("coding.control-subagent", async (request, _api, execution, beforeWrite) => {
+      const record = selected(a, request, execution), body = bodyOf(request);
+      if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution record", { key: "coding.server.session-no-record" });
+      const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
+      const run = { session_id: record.runtime_session_id, run_id: text(request.params.runId, "coding.field.original-run") };
+      const children = await codingActions(context, beforeWrite).invoke(agent.listSubagents, [session, run]);
+      const child = children.find(child => child.subagent_id === request.params.childId);
+      if (!child) throw codingErrors.invalid("Subtask does not belong to the run", { key: "coding.server.subtask-elsewhere" });
+      if (["stop", "retry", "extend-budget"].includes(String(body.action))) {
+        const target = body.child_run as { session_id?: unknown; run_id?: unknown } | undefined;
+        const child_run = { session_id: text(target?.session_id, "coding.field.original-run"), run_id: text(target?.run_id, "coding.field.original-run") };
+        const request_id = text(body.request_id, "coding.field.original-run");
+        const result = await codingActions(context, beforeWrite).invoke(agent.commandSubagent, [session, run, child.subagent_id, {
+          child_run, request_id, ...(body.action === "stop" ? { kind: "stop" as const }
+            : body.action === "extend-budget" ? { kind: "extend-budget" as const, attempts: typeof body.extend_attempts === "number" ? body.extend_attempts : 3 }
+              : { kind: "retry" as const, source: body.source === "check-failed" || body.source === "model-error" ? body.source : "user-requested",
+                ...(typeof body.reason === "string" ? { reason: body.reason } : {}) }),
+        }]);
+        if (result.state === "unknown") throw codingErrors.invalid("Subtask change outcome is unknown", { key: "coding.subtask.unknown" });
+        if (result.state === "not-applied") throw codingErrors.invalid("Subtask change was not applied", { key: "coding.subtask.unavailable" });
+        a.subtasks.follow(record.session_id, session, run, child.subagent_id);
+        return { ok: true, result };
+      } else {
+        if (!["accepted", "needs-work"].includes(String(body.action)) || child.state !== "completed") throw codingErrors.invalid("Only completed runs can be rated", { key: "coding.server.rate-ended-only" });
+        const notes = typeof body.notes === "string" ? body.notes.trim() : "";
+        await beforeWrite(); beforeWrite.assert_current();
+        const key = `subagent-verdict:${record.session_id}:${run.run_id}:${child.subagent_id}`;
+        const priorRaw = context.services!.storage!.get(key);
+        const prior = typeof priorRaw === "string" ? JSON.parse(priorRaw) as { revision: number; status: string; notes: string; actor: string; at: string } : null;
+        const revision = prior?.revision ?? 0;
+        const verdict = { revision: revision + 1, status: body.action, notes, actor: request.actor_id, at: new Date().toISOString() };
+        context.services!.storage!.set(key, JSON.stringify(verdict));
+        return { ok: true, verdict, ...(prior ? { previous_verdict: prior } : {}) };
+      }
+      return { ok: true };
+    });
+  },
+];
+
+/** The writer routes of one activation. */
+export const writersRoutes = (a: CodingActivation): PluginRouteBinding[] => WRITER_ROUTES.flatMap(make => make(a));

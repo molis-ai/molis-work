@@ -1,24 +1,42 @@
-import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
-import { hostLog } from "@molis-ai/molis-work-host-base";
-import { projectSettingForms } from "./web-catalog-settings.js";
-import { installedPluginEntries } from "./project-plugin-http.js";
-import { directoryEntryEnabled } from "@molis-ai/molis-work-ui-host";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { partitionUiDirectory, type ProjectPageRoute } from "./page-routes.js";
-import { ActionError, type BoundActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { LocalProjectDatabase } from "./project-database.js";
-import { type MolisWorkWebView, type WebViewOptions } from "./web-view.js";
-import { PROJECT_SETTINGS_SECTIONS, type LocalWebCatalogRunner } from "./web-project-settings.js";
-import { pluginPagesFor } from "./plugin-page-authority.js";
-import type { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
-import { sendLocalWebRefusal } from "./web-http.js";
-import { ensureProjectPlugins, type ProjectPluginPorts } from "./project-plugins.js";
-import { stageErrorsOf } from "./project-plugin-stages.js";
-import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
-import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
-import { molisWorkOnboardingStatus } from "./onboarding.js";
-import { withContextJourneys } from "./context-onboarding-store.js";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
+import { placementActions, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
+import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
+import { captureWebSessionAuthority, hostLog } from "@molis-ai/molis-work-host-base";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
+import { directoryEntryEnabled } from "@molis-ai/molis-work-ui-host";
+import { onboardingTextModel } from "./configured-text-port.js";
+import { listConnectorConnectionViews } from "./connectors/access.js";
+import { connectorLoginReady } from "./connectors/directory.js";
+import { draftPartition, verifySessionReview } from "./context-onboarding-adopt.js";
+import { contextOnboardingActions, contextOnboardingDoor, contextReferenceText, readContextJourney, type ContextOnboardingEntry, type ContextOnboardingPorts } from "./context-onboarding-service.js";
+import { codeRoot, sessionReadRefusal } from "./context-onboarding-sources.js";
+import { contextFailure, presentContextJourney, withContextJourneys, type ContextJourney } from "./context-onboarding-store.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
+import { sameInstalledRelease } from "./installed-stage-identity.js";
+import { homeIntegrationRegistry } from "./integration-registry.js";
+import { bindLocalWebAction, bindLocalWebActions, bindLocalWebProjectAiActions } from "./local-web-actions.js";
+import { readNativePluginJsonBody } from "./native-plugin-http.js";
+import { onboardingTakers, type OnboardingMaterialKind } from "./onboarding.js";
+import { assertOnboardingWritable, completeMolisWorkOnboarding, dismissMolisWorkOnboarding, molisWorkOnboardingStatus } from "./onboarding.js";
+import { partitionUiDirectory, type ProjectPageRoute } from "./shelf-part-http.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
+import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
+import { resolveConfiguredHome } from "./product-home.js";
+import type { LocalProjectDatabase } from "./project-database-schema.js";
+import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
+import type { HostActionClients, HostHomeParts, HostPersonEntry } from "./project-host-ports.js";
+import { installedPluginEntries } from "./project-plugin-http.js";
+import { stageErrorsOf } from "./project-plugin-stages.js";
+import { ensureProjectPlugins, type ProjectPluginPorts } from "./project-plugins.js";
+import { responseAbortSignal } from "./web-entry-actions.js";
+import { readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { projectSettingForms } from "./web-plugin-settings.js";
+import { PROJECT_SETTINGS_SECTIONS, type LocalWebCatalogRunner } from "./web-project-settings.js";
+import { projectNavigation, type MolisWorkWebView, type WebViewOptions } from "./web-routing.js";
+import type { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 
 const noInstalledEntries = (error: unknown): [] => { hostLog.warn("plugins", "installed_stages_unavailable", error); return []; };
 
@@ -177,4 +195,273 @@ export function createLocalProjectPagesHttp(ports: {
   }
 
   return { settings, page };
+}
+
+/** Reads stay HTTP; each write is the person's call of its `onboarding.context.*` action through the page's door (B9). */
+export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host: HostActionClients & HostHomeParts, accountCurrent?: () => void) {
+  return async (req: IncomingMessage, res: ServerResponse, url: URL, home: string): Promise<boolean> => {
+    let signal: AbortSignal | undefined;
+    // Only a write needs the request's signal; reads and non-onboarding routes do not attach a close listener.
+    const as = (entry: Partial<ContextOnboardingEntry> = {}) => ({
+      host,
+      request: req,
+      entry: { home, ports, ...entry },
+      signal: signal ??= responseAbortSignal(res),
+      ...(accountCurrent ? { assertCurrent: accountCurrent } : {}),
+    });
+    const prefix = "/api/onboarding/context";
+    if (url.pathname !== prefix && !url.pathname.startsWith(prefix + "/")) return false;
+    const publish = async (journey: ContextJourney) => {
+      if (!journey.session_keys || !journey.session_revision || journey.phase === "complete") return journey;
+      try {
+        await verifySessionReview(home, journey, ports, undefined, accountCurrent);
+        const latest = withContextJourneys(home, store => store.get(journey.id));
+        if (latest.epoch === journey.epoch) return journey;
+        throw new ActionError("actions.conflict", "Session review superseded", { text_key: "workbench.sessions.organize-changed" });
+      } catch (error) {
+        // Revoked drafts and staged originals must not leak through readback or an idempotent command replay.
+        return presentContextJourney({ id: journey.id, project_id: journey.project_id, existing: true, session_keys: journey.session_keys,
+          updated_at: journey.updated_at, model: null, error: null, summary: null, sources: [], phase: "failed",
+          failure: sessionReadRefusal(error, true) ?? contextFailure(error) });
+      }
+    };
+    try {
+      if (req.method === "GET" && url.pathname === prefix) {
+        const model = await onboardingTextModel(home, ports.model);
+        if (url.searchParams.get("sessions") === "1") {
+          const projectId = url.searchParams.get("project");
+          if (!projectId) throw new ActionError("actions.input_invalid", "Session review requires a project", { text_key: "workbench.sessions.error.project-required" });
+          await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
+          sendJson(res, 200, { ...withContextJourneys(home, store => store.sessionJourneys(projectId)),
+            document_takers: namedTakers(ports, "documents"), ai_available: Boolean(model.completeText) });
+          return true;
+        }
+        const mailboxes = await Promise.all((await homeIntegrationRegistry(home)).mailboxes().map(async driver => ({
+          service_id: driver.service_id,
+          title: driver.title,
+          account_title: driver.account_title,
+          configured: await connectorLoginReady(home, driver.service_id),
+          connections: listConnectorConnectionViews(home, driver.service_id).filter(row => row.auth_method === "oauth" || row.auth_method === "token"),
+        })));
+        sendJson(res, 200, {
+          mailboxes,
+          model: model.runtimeLabel ?? null,
+          ai_available: Boolean(model.completeText),
+          resume: withContextJourneys(home, store => store.latestIncomplete(url.searchParams.get("project"))),
+          // The plugins that draft and that keep documents, by name, only when there are several to choose from (contract-design §2.5).
+          draft_takers: choiceTakers(ports, "drafts"),
+          document_takers: choiceTakers(ports, "documents"),
+        });
+        return true;
+      }
+      if (req.method === "POST" && url.pathname === prefix) {
+        const input = await readNativePluginJsonBody(req);
+        sendJson(res, 201, await publish(await contextOnboardingDoor.invoke(as(), contextOnboardingActions.create.definition, { id: String(input.id ?? ""), ...(typeof input.project_id === "string" ? { project_id: input.project_id } : {}) })));
+        return true;
+      }
+      const match = url.pathname.match(/^\/api\/onboarding\/context\/([a-z0-9-]+)(?:\/(selection|start|adopt|draft|reopen|files|secret|words)|\/text\/([0-9a-f]{64}))?$/u);
+      if (!match) { sendLocalWebRefusal(res, new ActionError("actions.missing", "Unknown onboarding endpoint", { text_key: "common.error.endpoint-not-found" })); return true; }
+      const id = match[1]!;
+      // One chosen file per request, as the raw body (no size limit, user 2026-10-22); the selection names it by the digest returned.
+      if (req.method === "POST" && match[2] === "files") sendJson(res, 201, await contextOnboardingDoor.invoke(as({ body: req }), contextOnboardingActions.stageFile.definition, { journey: id, path: url.searchParams.get("path") }));
+      else if (req.method === "GET" && match[3]) {
+        const text = await contextReferenceText(home, id, match[3]);
+        let shown = 0, end = 0, chars = 0;
+        for (const point of text) {
+          if (++chars <= 200_000) { end += point.length; shown++; }
+        }
+        sendJson(res, 200, { text: text.slice(0, end), chars, shown });
+      }
+      else if (req.method === "GET" && !match[2]) {
+        // The plugins that declare they take a code folder, by name, only while this round has one to hand over (batch12-design §7.3).
+        const journey = readScopedJourney(home, id, url.searchParams.get("project"));
+        // A round for an existing project shows that project's name; the page cannot read the catalog itself.
+        const project = journey.existing ? await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(journey.project_id).display_name).catch(() => null) : null;
+        sendJson(res, 200, { ...await publish(journey), ...(journey.existing ? { project_title: project } : {}), takers: codeRoot(journey) ? namedTakers(ports, "code_root") : [] });
+      }
+      // The drafting plugin's words for the drafts this round shows (surface-composition §14.6): asked once the drafts are there, not on each poll.
+      else if (req.method === "GET" && match[2] === "words") sendJson(res, 200, { surface_text: draftWords(home, readScopedJourney(home, id, url.searchParams.get("project")), host) });
+      else if (req.method === "POST" && match[2] === "reopen") sendJson(res, 200, await contextOnboardingDoor.invoke(as(), contextOnboardingActions.reopen.definition, { journey: id }));
+      else if (req.method === "POST" && match[2] === "selection") sendJson(res, 200, await contextOnboardingDoor.invoke(as(), contextOnboardingActions.select.definition, { journey: id, body: await readNativePluginJsonBody(req, 72_000_000) }));
+      else if (req.method === "POST" && match[2] === "start") sendJson(res, 202, await publish(await contextOnboardingDoor.invoke(as(), contextOnboardingActions.start.definition, { journey: id })));
+      else if (req.method === "POST" && match[2] === "draft") sendJson(res, 200, await publish(await contextOnboardingDoor.invoke(as(), contextOnboardingActions.draft.definition, { journey: id, body: await readNativePluginJsonBody(req) })));
+      else if (req.method === "POST" && match[2] === "adopt") sendJson(res, 200, await publish(await contextOnboardingDoor.invoke(as(), contextOnboardingActions.adopt.definition, { journey: id, body: await readNativePluginJsonBody(req) })));
+      else if (req.method === "POST" && match[2] === "secret") sendJson(res, 200, await contextOnboardingDoor.invoke(as(), contextOnboardingActions.secret.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
+      else writeLocalJson(res, 405, { error: "Method not allowed" });
+    } catch (error) {
+      sendLocalWebRefusal(res, error);
+    }
+    return true;
+  };
+}
+
+function readScopedJourney(home: string, id: string, expectedProject: string | null): ContextJourney {
+  if (expectedProject !== null) {
+    const current = withContextJourneys(home, store => store.get(id));
+    if ((current.existing ? current.project_id : null) !== expectedProject) {
+      throw new ActionError("actions.input_invalid", "Invalid onboarding request", { text_key: "workbench.context-onboarding.request-failed-try-again" });
+    }
+  }
+  return readContextJourney(home, id, expectedProject ?? undefined);
+}
+
+const namedTakers = (ports: ContextOnboardingPorts, kind: OnboardingMaterialKind) => (ports.takers?.(kind) ?? []).map(({ plugin_id, name }) => ({ plugin_id, name }));
+const choiceTakers = (ports: ContextOnboardingPorts, kind: OnboardingMaterialKind) => { const takers = namedTakers(ports, kind); return takers.length > 1 ? takers : []; };
+
+/** One grant for the keys the drafts name, from the exact running installation of the plugin that drafted them; none when it is not running or changed. */
+function draftWords(home: string, journey: ContextJourney, host: HostActionClients & HostHomeParts): { ref: string; owner: string; positions: string[]; partition_id?: string | null }[] {
+  const owner = journey.drafts?.plugin_id, keys = new Set<string>();
+  for (const batch of journey.drafts?.batches ?? []) {
+    for (const ref of batch.snapshot?.notes ?? []) if ("key" in ref && typeof ref.key === "string") keys.add(ref.key);
+    for (const candidate of batch.snapshot?.candidates ?? []) {
+      for (const ref of [candidate.label.text, ...candidate.meta]) if ("key" in ref && typeof ref.key === "string") keys.add(ref.key);
+    }
+  }
+  if (!owner || !keys.size) return [];
+  const partitionId = draftPartition(journey);
+  const partitionPlatform = existingPartitionPluginHost(home)?.platform(owner, partitionId);
+  const record = partitionPlatform
+    ? partitionPlatform.installRecords.list().find(item => item.plugin_id === owner && item.state !== "uninstalled")
+    : host.shelf?.installation(owner);
+  const sourceProjectId = partitionPlatform ? partitionId : null;
+  if (!record || record.plugin_id !== owner || record.state !== "running") return [];
+  const drafted = journey.drafts;
+  if (drafted?.install_id && drafted.installation_generation && drafted.manifest_digest
+    && !sameInstalledRelease({ install_id: drafted.install_id, installation_generation: drafted.installation_generation, manifest_digest: drafted.manifest_digest }, record)) {
+    return [];
+  }
+  const ref = pluginPagesFor(home).grantText(null, { plugin_id: owner, project_id: sourceProjectId, actor_id: LOCAL_PERSON_ACTOR_ID, install_id: record.install_id,
+    installation_generation: record.installation_generation }, keys, () => {
+    const now = partitionPlatform
+      ? existingPartitionPluginHost(home)?.platform(owner, partitionId)?.installRecords.get(record.install_id)
+      : host.shelf?.installation(record.install_id);
+    if (now?.state !== "running" || now.plugin_id !== owner || !sameInstalledRelease(record, now)) throw new ActionError("actions.forbidden", "the source of the draft words changed", { text_key: "common.error.forbidden" });
+  });
+  return ref ? [{ ref, owner, positions: ["onboarding:drafts"], ...(sourceProjectId !== null ? { partition_id: sourceProjectId } : {}) }] : [];
+}
+
+interface OnboardingHttpPorts {
+  cliAvailability(): Promise<Record<string, boolean>>;
+  withCatalog: LocalWebCatalogRunner;
+  renderOnboarding: ReturnType<typeof createLocalHostWorkbenchRenderer>["renderMolisWorkOnboarding"];
+  pageCsp: string;
+}
+
+/**
+ * The blank start below reads the personal space already created at Home initialization and writes down that onboarding is done. A record
+ * this build may not replace is answered with its refusal first (upgrade-chain-design §2.6), by the same check as the context journey's.
+ */
+function refusedBeforeMaking(response: ServerResponse, homeDirectory: string | undefined): boolean {
+  try { assertOnboardingWritable(homeDirectory); return false; }
+  catch (error) { sendLocalWebRefusal(response, error); return true; }
+}
+
+/** Who takes a code folder is what Manifests declare; each is called with its own declared action's permissions only (batch12-design §7.7 C1). */
+function takePorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, home: string) {
+  return {
+    takers: <K extends OnboardingMaterialKind>(kind: K) => onboardingTakers(kind, { home }),
+    take: async (homeDir: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal) => {
+      const project = await ports.withCatalog({ homeDirectory: homeDir }, catalog => catalog.getProject(projectId));
+      return bindLocalWebAction(localHost, molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), definition, signal ? { signal } : {});
+    },
+    move: async (_home: string, object: PlacedObject, to: string) => {
+      await bindLocalWebAction(localHost, undefined, placementActions.move).invoke(placementActions.move, { object, to_project_id: to });
+    },
+  };
+}
+
+async function withOnboardingGuard(
+  request: IncomingMessage,
+  response: ServerResponse,
+  localHost: HostPersonEntry,
+  accountCurrent: (() => void) | undefined,
+  run: (assertCurrent: () => void) => Promise<void>,
+): Promise<true> {
+  const sessionCurrent = captureWebSessionAuthority();
+  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Onboarding cancelled", { text_key: "common.error.cancelled" }));
+  const assertCurrent = () => {
+    disconnected.signal.throwIfAborted();
+    sessionCurrent();
+    accountCurrent?.();
+    if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host closing", { text_key: "common.error.unavailable" });
+  };
+  try {
+    assertCurrent();
+    await run(assertCurrent);
+  } catch (error) {
+    if (error instanceof ActionError) { sendLocalWebRefusal(response, error); return true; }
+    throw error;
+  } finally {
+    disconnected.dispose();
+  }
+  return true;
+}
+
+export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
+  return async function handleOnboarding(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, projectCount: number, localHost: HostPersonEntry, controlToken: string, accountCurrent?: () => void): Promise<boolean> {
+    if (await createContextOnboardingHttp({ ...ports, actions: async (home, projectId, original_file) => {
+      const project = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
+      const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
+      // The 成果库's imports, by what the person holds (PG-008); a taker's own action is bound by itself (`take`), with its own permissions.
+      return bindLocalWebActions(localHost, reference, ["artifacts:read", "artifacts:write"], { ...(original_file ? { original_file } : {}), ...(accountCurrent ? { assertCurrent: accountCurrent } : {}) });
+    }, sessions: async (home, projectId, signal) => {
+      const project = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
+      return bindLocalWebProjectAiActions(localHost, molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), [SESSIONS_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION], { signal, ...(accountCurrent ? { assertCurrent: accountCurrent } : {}) });
+    }, consent: (_home, projectId, enabled) => localHost.recordPersonEnabledConsent(projectId, enabled), ...takePorts(ports, localHost, homeDirectory ?? resolveConfiguredHome()) }, localHost, accountCurrent)(request, response, url, homeDirectory ?? resolveConfiguredHome())) return true;
+    if (request.method === "GET" && url.pathname === "/api/onboarding/status") {
+      sendJson(response, 200, molisWorkOnboardingStatus(homeDirectory, projectCount));
+      return true;
+    }
+    // “空白开始”不必先建项目：进入个人空间，之后随时建项目、把内容移过去。
+    if (request.method === "POST" && url.pathname === "/api/onboarding/personal") {
+      return withOnboardingGuard(request, response, localHost, accountCurrent, async assertCurrent => {
+        if (refusedBeforeMaking(response, homeDirectory)) return;
+        // Every Home has the personal space from the catalog's first open (batch 106): this reads it, never makes it.
+        const space = await ports.withCatalog({ homeDirectory }, catalog => catalog.getProject(PERSONAL_SPACE_PROJECT_ID));
+        assertCurrent();
+        completeMolisWorkOnboarding(homeDirectory, space.project_id);
+        sendJson(response, 200, { project: projectNavigation(space), path: `/projects/${encodeURIComponent(space.project_id)}/` });
+      });
+    }
+    if (request.method === "POST" && url.pathname === "/api/onboarding/dismiss") {
+      return withOnboardingGuard(request, response, localHost, accountCurrent, async assertCurrent => {
+        const body = await readBody(request);
+        assertCurrent();
+        const kind = body.kind === "first_run" || body.kind === "update" ? body.kind : null;
+        if (!kind) {
+          sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid onboarding section", { text_key: "workbench.onboarding.confirm-which-onboarding-section-want-dismiss" }));
+          return;
+        }
+        sendJson(response, 200, { state: dismissMolisWorkOnboarding(homeDirectory, kind) });
+      });
+    }
+    if (request.method === "GET" && url.pathname === "/onboarding") {
+      const status = molisWorkOnboardingStatus(homeDirectory, projectCount);
+      const requestedMode = url.searchParams.get("mode");
+      // The first run is for a person who has not met the product yet: one who put it off or finished it and has no project
+      // right now begins a new project the way anyone does, without the opening and Welcome again. So does one who asks for a
+      // new project outright while the first run still stands (the first card's other button).
+      const mode = requestedMode === "update" || (status.update_required && requestedMode !== "new-project")
+        ? "update"
+        : status.first_run_required && requestedMode !== "new-project"
+          ? "first_run"
+          : "new_project";
+      response.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "content-security-policy": ports.pageCsp,
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "same-origin",
+      });
+      response.end(ports.renderOnboarding({
+        mode,
+        noProject: projectCount === 0,
+        currentVersion: status.current_version,
+        controlToken,
+        cliAvailability: await ports.cliAvailability(),
+      }));
+      return true;
+    }
+    return false;
+  };
 }

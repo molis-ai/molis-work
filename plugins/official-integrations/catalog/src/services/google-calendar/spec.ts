@@ -1,6 +1,6 @@
-import { asRecord, nestedText, text } from "../../http.js";
+import { asRecord, bearer, nestedText, text } from "../../http.js";
 import { catalogFallback } from "../../fallback-text.js";
-import { item, mapList, get, googleBearer, spec } from "../../catalog-entry.js";
+import { item, mapList, get, spec } from "../../catalog-entry.js";
 
 export default spec("google-calendar", "Google Calendar", "mail", { key: "google-calendar.connection.summary" }, { key: "google-calendar.connection.inbound" }, {
   token_label: { key: "google-calendar.connection.token-label" },
@@ -8,11 +8,11 @@ export default spec("google-calendar", "Google Calendar", "mail", { key: "google
   auth_help: { key: "google-calendar.connection.auth-help" },
   permission_host: "googleapis.com",
   identity: {
-    request: (ctx) => get("https://www.googleapis.com/calendar/v3/calendars/primary", googleBearer(ctx)),
+    request: (ctx) => get("https://www.googleapis.com/calendar/v3/calendars/primary", bearer(ctx)),
     read: (json) => text(asRecord(json)?.id, asRecord(json)?.summary),
   },
   feed: {
-    request: (ctx) => get("https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=20&singleEvents=true&orderBy=updated", googleBearer(ctx)),
+    request: (ctx) => get("https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=20&singleEvents=true&orderBy=updated", bearer(ctx)),
     read: (json, ctx) => mapList(json, "google-calendar", (row) => item({
       externalId: `gcal-${text(row.id)}`,
       title: text(row.summary) || catalogFallback("catalog.fallback.untitled-event", undefined, ctx.locale),

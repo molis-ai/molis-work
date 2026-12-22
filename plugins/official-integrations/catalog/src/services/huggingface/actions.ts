@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, segment, str } from "../action-helpers.js";
+import { cursor, segment, str, stringSchema as text } from "../action-helpers.js";
 
 const account = { service_id: "huggingface", methods: ["oauth", "token"] } as const;
 const entry = objectSchema({ id: str, downloads: { type: "integer" }, likes: { type: "integer" } });
@@ -29,7 +29,6 @@ const datasets = serviceAction("huggingface.dataset.search", {
   account: { ...account, cursor: { link: "cursor" } }, effect: "read", input, output,
 }, ({ query }, call) => find("datasets", query, call));
 
-const text = { type: "string" } as const;
 const readme = serviceAction("huggingface.readme.read", {
   title: "Read a Hugging Face README", description: "Read the main README of a model or dataset.",
   title_text: { key: "huggingface.readme.read" }, description_text: { key: "huggingface.readme.read.help" },

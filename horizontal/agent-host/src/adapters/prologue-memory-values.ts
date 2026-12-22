@@ -1,12 +1,18 @@
-import type { MemoryPage, MemoryRecord, MemoryMeta, MemorySourceIdentity, MemorySourceSnapshot } from "@prologue/sdk";
-import type { AgentMemoryPage, AgentMemoryEntry as Entry, AgentMemoryMeta as Meta, AgentMemoryCandidateEntry as Candidate, AgentMemorySourceIdentity, AgentMemorySourceSnapshot } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { MemoryPage, MemoryRecord, MemoryMeta, MemorySourceIdentity, MemorySourceSnapshot, MemoryExtractor, MemoryFormationInput, MemoryFormationResult, MemoryCallerContext, MemoryPromotionIdentity, MemoryPromotionPolicy, MemoryRecaller } from "@prologue/sdk";
+import type { AgentMemoryPage, AgentMemoryEntry as Entry, AgentMemoryMeta as Meta, AgentMemoryCandidateEntry as Candidate, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryFormationContext, AgentMemoryFormationInput, AgentMemoryFormationResult, AgentMemoryFormationSlot, AgentMemoryPromotion, AgentMemoryPromotionIdentity, AgentStartRequest, AgentMemoryUseReceipt, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentErrors } from "../errors.js";
+import type { PrologueEffects } from "./prologue-effects.js";
+import type { RunRecord } from "./prologue-run-store.js";
 
 type SdkMeta = MemoryMeta;
+
 /** The SDK boundary owns the complete value translation, shared by public reads and promotion callbacks. */
 export const sourceIdentityView = (source: MemorySourceIdentity): AgentMemorySourceIdentity => ({ event_id: source.eventId, version: source.version,
   speaker: { ...source.speaker }, derivation: source.derivation, occurred_at_ms: source.occurredAtMs,
   ...(source.about ? { about: { event_id: source.about.eventId, version: source.about.version } } : {}) });
-export const sourceSnapshotView = (source: MemorySourceSnapshot): AgentMemorySourceSnapshot => ({ ...sourceIdentityView(source), text: source.text });
+
+const sourceSnapshotView = (source: MemorySourceSnapshot): AgentMemorySourceSnapshot => ({ ...sourceIdentityView(source), text: source.text });
+
 export const sourceIdentityToSdk = (source: AgentMemorySourceIdentity): MemorySourceIdentity => ({ eventId: source.event_id, version: source.version,
   speaker: { ...source.speaker }, derivation: source.derivation, occurredAtMs: source.occurred_at_ms,
   ...(source.about ? { about: { eventId: source.about.event_id, version: source.about.version } } : {}) });
@@ -16,19 +22,23 @@ export const sourceIdentityToSdk = (source: AgentMemorySourceIdentity): MemorySo
  * unions within one, as the dimensions always did. An object is its exact (plugin, kind, id) triple, kept as JSON text.
  */
 const TAG_PLUGIN = "plugin", TAG_KIND = "object-kind", TAG_OBJECT = "object";
+
 interface Dimensions { plugins?: string[]; object_kinds?: string[]; objects?: { plugin_id: string; kind: string; id: string }[] }
+
 export const dimensionTags = (dimensions: { readonly plugins?: readonly string[]; readonly object_kinds?: readonly string[];
   readonly objects?: readonly { plugin_id: string; kind: string; id: string }[] }): Record<string, string[]> => ({
   ...(dimensions.plugins ? { [TAG_PLUGIN]: [...dimensions.plugins] } : {}),
   ...(dimensions.object_kinds ? { [TAG_KIND]: [...dimensions.object_kinds] } : {}),
   ...(dimensions.objects ? { [TAG_OBJECT]: dimensions.objects.map(obj => JSON.stringify([obj.plugin_id, obj.kind, obj.id])) } : {}),
 });
+
 const objectOf = (text: string) => {
   const triple: unknown = JSON.parse(text);
   if (!Array.isArray(triple) || triple.length !== 3 || !triple.every(part => typeof part === "string")) throw new Error("Invalid stored memory audience tuple");
   return { plugin_id: triple[0] as string, kind: triple[1] as string, id: triple[2] as string };
 };
-export const tagDimensions = (tags: Readonly<Record<string, readonly string[]>> | undefined): Dimensions => ({
+
+const tagDimensions = (tags: Readonly<Record<string, readonly string[]>> | undefined): Dimensions => ({
   ...(tags?.[TAG_PLUGIN] ? { plugins: [...tags[TAG_PLUGIN]] } : {}),
   ...(tags?.[TAG_KIND] ? { object_kinds: [...tags[TAG_KIND]] } : {}),
   ...(tags?.[TAG_OBJECT] ? { objects: tags[TAG_OBJECT].map(objectOf) } : {}),
@@ -45,6 +55,7 @@ export const toSdkMemoryMeta = (meta: Meta): SdkMeta => ({
   ...(meta.expires_at_ms !== undefined ? { expiresAtMs: meta.expires_at_ms } : {}), ...(meta.approved_by ? { approvedBy: meta.approved_by } : {}),
   ...(meta.namespace !== undefined ? { namespace: meta.namespace } : {}),
 });
+
 export const fromSdkMemoryMeta = (meta: SdkMeta): Meta => ({
   ...(meta.classification ? { classification: { scenes: [...meta.classification.scenes], lifecycle: meta.classification.lifecycle,
     ...(meta.classification.extra ? { extra: Object.fromEntries(Object.entries(meta.classification.extra).map(([key, values]) => [key, [...values]])) } : {}) } } : {}),
@@ -56,12 +67,14 @@ export const fromSdkMemoryMeta = (meta: SdkMeta): Meta => ({
   ...(meta.expiresAtMs !== undefined ? { expires_at_ms: meta.expiresAtMs } : {}), ...(meta.approvedBy ? { approved_by: { ...meta.approvedBy } } : {}),
   ...(meta.namespace !== undefined ? { namespace: meta.namespace } : {}),
 });
+
 export const memoryView = (entry: MemoryRecord): Entry => ({ memory_id: entry.ref.id, scope: entry.scope as Entry["scope"], owner: entry.owner,
   text: entry.text, origin: entry.origin, tags: [...entry.tags], version: entry.version, meta: fromSdkMemoryMeta(entry.meta ?? {}),
   tombstoned: entry.tombstoned === true,
   ...(entry.disabled ? { disabled: { ...(entry.disabled.reason === undefined ? {} : { reason: entry.disabled.reason }), at_ms: entry.disabled.atMs } } : {}),
   ...(entry.key ? { key: { ...entry.key } } : {}),
   created_at_ms: entry.createdAtMs ?? 0, updated_at_ms: entry.updatedAtMs ?? 0 });
+
 export const candidateView = (item: MemoryRecord): Candidate => ({ candidate_id: item.ref.id, version: item.version,
   ...(item.replacement ? { replacement: { memory_id: item.replacement.ref.id, expected_version: item.replacement.expectedVersion } } : {}),
   ...(item.suggestedBasis === undefined ? {} : { suggested_basis: item.suggestedBasis }),
@@ -74,4 +87,178 @@ export function memoryPageView(page: MemoryPage): AgentMemoryPage {
     directory_entries: page.cost.directoryEntries, directory_enumerations: page.cost.directoryEnumerations,
     directory_traversal: page.cost.directoryTraversal, metadata_reads: page.cost.metadataReads, body_reads: page.cost.bodyReads,
   } };
+}
+
+/** SDK formation remains the sole candidate writer. This boundary only translates the App's fixed command. */
+export const formationInput = (input: AgentMemoryFormationInput): MemoryFormationInput => input.trigger === "none"
+  ? { operationId: input.operation_id, trigger: "none", ...(input.signal ? { signal: input.signal } : {}) }
+  : ({ operationId: input.operation_id, trigger: input.trigger,
+  ...(input.signal ? { signal: input.signal } : {}),
+  ...(input.sources ? { sources: input.sources.map(source => ({ eventId: source.event_id, version: source.version })) } : {}),
+  ...(input.slots ? { slots: input.slots.map(slot => ({ id: slot.id, scope: slot.scope, owner: slot.owner, origin: slot.origin,
+    meta: toSdkMemoryMeta(slot.meta), ...(slot.replacement ? { replacement: { ref: { kind: "memory" as const, id: slot.replacement.memory_id, revision: 1 },
+      expectedVersion: slot.replacement.expected_version } } : {}) })) } : {}),
+});
+
+export const formationView = (result: MemoryFormationResult): AgentMemoryFormationResult => ({ operation_id: result.operationId, outcome: result.outcome,
+  items: result.items.map(item => ({ slot_id: item.slotId, outcome: item.outcome,
+    ...(item.candidate ? { candidate: { candidate_id: item.candidate.ref.id, version: item.candidate.version } } : {}),
+    ...(item.code === undefined ? {} : { code: item.code }) })),
+  extraction: { calls: result.extraction.calls, ...(result.extraction.usage ? { usage: {
+    ...(result.extraction.usage.inputTokens === undefined ? {} : { input_tokens: result.extraction.usage.inputTokens }),
+    ...(result.extraction.usage.outputTokens === undefined ? {} : { output_tokens: result.extraction.usage.outputTokens }),
+    ...(result.extraction.usage.cachedInputTokens === undefined ? {} : { cached_input_tokens: result.extraction.usage.cachedInputTokens }),
+  } } : {}) }, ...(result.code === undefined ? {} : { code: result.code }),
+});
+
+/** A per-call ALS snapshot accompanies the extractor without entering the SDK's sources or persistent storage. */
+export function prologueMemoryExtractor(extractor: AgentMemoryExtractor,
+  current: () => { caller: AgentMemoryCaller; formation?: AgentMemoryFormationContext; validateContext?: (answered?: boolean) => Promise<void>; answered?: boolean } | undefined,
+  effects: Pick<PrologueEffects, "beforeEffect" | "assertCurrent">): MemoryExtractor {
+  const extract = extractor.extract.bind(extractor);
+  return { async extract(input) {
+    const bound = current();
+    if (!bound) throw agentErrors.capability_unavailable("Memory formation lacks a trusted caller", { key: "common.error.invalid" });
+    const beforeDispatch = async (answered = false) => {
+      await effects.beforeEffect(); await bound.validateContext?.(answered);
+      effects.assertCurrent(); input.signal.throwIfAborted();
+    };
+    await beforeDispatch();
+    const result = await extract(structuredClone(bound.caller), { operation_id: input.operationId, trigger: input.trigger,
+      sources: input.sources.map(sourceSnapshotView), slots: input.slots.map(slot => ({ id: slot.id, scope: slot.scope as AgentMemoryFormationSlot["scope"],
+        owner: slot.owner, origin: slot.origin, meta: fromSdkMemoryMeta(slot.meta),
+        ...(slot.replacement ? { replacement: { memory_id: slot.replacement.ref.id, expected_version: slot.replacement.expectedVersion } } : {}) })),
+      ...(bound.formation ? { context: structuredClone(bound.formation) } : {}), signal: input.signal, before_dispatch: beforeDispatch,
+      limits: { max_sources: input.limits.maxSources, max_slots: input.limits.maxSlots,
+        max_drafts: input.limits.maxDrafts ?? Number.POSITIVE_INFINITY,
+        max_source_chars: input.limits.maxSourceChars,
+        max_draft_chars: input.limits.maxDraftChars ?? Number.POSITIVE_INFINITY,
+        timeout_ms: input.limits.timeoutMs } });
+    // From here on the SDK asks for proposals; each one rechecks the planned context at its own commit.
+    bound.answered = true;
+    // Return reported use before the SDK's source/grant and Host commit guards decide whether drafts may be saved.
+    return { drafts: result.drafts.map(draft => ({ slotId: draft.slot_id, text: draft.text,
+      ...(draft.applies_when ? { appliesWhen: { task: draft.applies_when.task } } : {}),
+      ...(draft.suggested_basis === undefined ? {} : { suggestedBasis: draft.suggested_basis }),
+      evidence: draft.evidence.map(item => ({ source: { eventId: item.source.event_id, version: item.source.version }, quote: item.quote })) })),
+      ...(result.usage ? { usage: { ...(result.usage.input_tokens === undefined ? {} : { inputTokens: result.usage.input_tokens }),
+        ...(result.usage.output_tokens === undefined ? {} : { outputTokens: result.usage.output_tokens }),
+        ...(result.usage.cached_input_tokens === undefined ? {} : { cachedInputTokens: result.usage.cached_input_tokens }) } } : {}) };
+  } };
+}
+
+const identity = (input: MemoryPromotionIdentity): AgentMemoryPromotionIdentity => ({ operation_id: input.operationId,
+  candidate: { candidate_id: input.candidate.ref.id, version: input.candidate.version }, policy: input.policy, version: input.version });
+
+/**
+ * Only converts the App policy's decision. The SDK commits a promotion in one step after `decide`; the App's own history of
+ * it is written by the memory owner that asked for the promotion, once the call returns (no hook, no SDK-side journal).
+ */
+export function prologueMemoryPromotion(promotion: AgentMemoryPromotion,
+  callerFor: (context?: MemoryCallerContext) => Promise<AgentMemoryCaller | undefined>): MemoryPromotionPolicy {
+  if (typeof promotion.decide !== "function") throw agentErrors.capability_unavailable("Memory promotion policy lacks a decision function", { key: "common.error.invalid" });
+  const decide = promotion.decide.bind(promotion);
+  return {
+    policy: promotion.policy, version: promotion.version,
+    async decide(input) {
+      const bound = await callerFor(input.context);
+      if (!bound) throw agentErrors.capability_unavailable("Memory promotion lacks a trusted caller", { key: "common.error.invalid" });
+      // Callback code receives a separate projection, never the ALS binding itself.
+      return decide(structuredClone(bound), { ...identity(input), proposed: candidateView(input.proposed),
+        sources: input.sources.map(sourceSnapshotView), desired: { kind: input.desired.kind, change: { text: input.desired.change.text,
+          ...(input.desired.change.origin === undefined ? {} : { origin: input.desired.change.origin }),
+          ...(input.desired.change.meta === undefined ? {} : { meta: fromSdkMemoryMeta(input.desired.change.meta) }) },
+          ...(input.desired.target ? { target: { memory_id: input.desired.target.ref.id, expected_version: input.desired.target.expectedVersion } } : {}) },
+        ...(input.signal ? { signal: input.signal } : {}) });
+    },
+  };
+}
+
+export interface MemorySelection {
+  algorithm: string;
+  rank: import("@molis-ai/molis-work-contracts/services/search").RankTextCandidates;
+  select(input: {
+    caller: AgentMemoryCaller; query: string;
+    candidates: readonly { position: number; text: string; task?: string; kind?: string; source?: string; updated_at_ms: number }[];
+    model?: AgentStartRequest["model_selection"];
+    signal: AbortSignal; beforeDispatch(): Promise<void>; assertCurrent(): void;
+  }): Promise<{ positions: number[]; usage?: { inputTokens?: number; outputTokens?: number } }>;
+}
+
+interface RecallRound {
+  caller: AgentMemoryCaller;
+  model?: AgentStartRequest["model_selection"];
+  beforeDispatch(): Promise<void>;
+  assertCurrent(): void;
+}
+
+/** The SDK issues the eligible versions. Only references from this exact call can be returned to it. */
+export function prologueMemoryRecaller(selection: MemorySelection, roundFor: () => RecallRound | undefined): MemoryRecaller {
+  return { algorithm: selection.algorithm, async recall({ reader, signal, query }) {
+    const round = query.readMode === "task" ? roundFor() : undefined;
+    const records: MemoryRecord[] = [];
+    for (;;) {
+      // R8 SDK protocol: a numeric page limit is required. The reader enforces its own admission budget.
+      const page = await reader.next({ limit: Number.MAX_SAFE_INTEGER });
+      for (const entry of page.entries) records.push(entry);
+      if (page.done) break;
+    }
+    if (!records.length) return { hits: [] };
+    const task = [query.text, ...(query.keywords ?? [])].filter(Boolean).join(" ");
+    const texts = records.map(entry => [entry.text, entry.meta?.appliesWhen?.task].filter(Boolean).join("\n"));
+    const matches = selection.rank(task, texts);
+    if (!matches.length) return { hits: [] };
+    const assertCurrent = () => {
+      round?.assertCurrent();
+      if (matches.some(position => {
+        const ends = records[position]!.meta?.expiresAtMs;
+        return ends !== undefined && ends <= Date.now();
+      }))
+        throw agentErrors.memory_read_changed("Memory expired", { key: "workbench.agent-host.error.memory-expired" });
+    };
+    const selected = round ? await selection.select({ caller: round.caller, query: task, model: round.model,
+      candidates: matches.map(position => {
+        const entry = records[position]!;
+        return { position, text: entry.text, task: entry.meta?.appliesWhen?.task, kind: entry.meta?.kind,
+          source: entry.meta?.source, updated_at_ms: entry.updatedAtMs };
+      }),
+      signal, assertCurrent, beforeDispatch: async () => { await round.beforeDispatch(); assertCurrent(); } }) : { positions: matches };
+    signal.throwIfAborted();
+    assertCurrent();
+    return { hits: selected.positions.map((position, index) => {
+      const entry = records[position]!;
+      return { ref: entry.ref, version: entry.version, score: selected.positions.length - index };
+    }), usage: selected.usage };
+  } };
+}
+
+/** Deliver body-free Run observations; a failed projection never replays model execution. */
+export type PrologueMemoryUsage = {
+  record(record: RunRecord, owner: AgentSessionView["owner"]): Promise<void>;
+  flush(): Promise<void>;
+};
+
+export function createPrologueMemoryUsage(sink?: (receipt: AgentMemoryUseReceipt) => void | Promise<void>): PrologueMemoryUsage {
+  const pending = new Map<string, Promise<boolean>>();
+  return {
+    async record(record, owner) {
+      const fact = record.state.memory_recalled, context = record.memory_context;
+      if (!fact || !context || !sink || !fact.contexts.some(item => item.status !== "prepared" && item.references.length)) return;
+      const receipt: AgentMemoryUseReceipt = { run: record.view.ref, owner, started_at: record.view.started_at,
+        consumer: context.consumer, ...(context.usage ? { usage: context.usage } : {}), contexts: fact.contexts };
+      const copy = structuredClone(receipt), previous = pending.get(copy.run.run_id);
+      const task = Promise.resolve(previous).then(async () => {
+        try { await sink(copy); return true; } catch { return false; }
+      });
+      pending.set(copy.run.run_id, task);
+      void task.then(() => { if (pending.get(copy.run.run_id) === task) pending.delete(copy.run.run_id); });
+      const recorded = await task;
+      // The fact is shared with published views: a change is a new fact, and the view is built again on its next read.
+      if (record.state.memory_recalled !== fact || recorded === (fact.recording_error === undefined)) return;
+      const { recording_error: _error, ...rest } = fact;
+      record.state.memory_recalled = recorded ? rest : { ...rest, recording_error: "memory.receipt_unrecorded" };
+      record.stale = true;
+    },
+    async flush() { await Promise.all(pending.values()); },
+  };
 }

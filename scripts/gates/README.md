@@ -19,7 +19,7 @@ runs on the working tree alone: no merge-base comparison and no per-file count b
 Every check module exports a function of a snapshot `{ files, read(file) }` (the tracked files of the working tree and a
 reader; a tracked file deleted from the tree reads as `null`) or of a repository root, and returns a list of problems. A
 module never imports another rule module; shared reading lives in `markdown.mjs`, `giant-units.mjs`
-(`isSource`), `catalog-entries.mjs` and `home-runtime-entries.mjs`.
+(`isSource`) and `home-runtime-entries.mjs`.
 
 ## Security invariants (`security-invariants.mjs`)
 
@@ -128,7 +128,6 @@ All of these are steps of `pnpm boundary:check`, with no baseline and no excepti
 | `first-screen.mjs` | First-screen bytes sampled over HTTP (`docs/cli-and-development.md`, "First-screen bytes") |
 | `spec-coverage.mjs` | Read by `node scripts/check-spec-coverage.mjs`; see below |
 | `package-inventory.mjs` | `--table` prints the machine columns of the package inventory in `docs/system/PACKAGE-BOUNDARIES.md` §7; `--check` verifies the committed table against the code |
-| `assembly.mjs` | The files outside a built-in plugin's package that name it, used by `tests/plugin-registry-generation.test.ts` to prove a new plugin is named nowhere outside its package; not a health gate |
 
 ### Spec acceptance IDs (`spec-coverage.mjs`, report only)
 

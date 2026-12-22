@@ -1,13 +1,11 @@
 import { ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
-import { artifactReferenceUiContribution, artifactBrowserUiContribution } from "./artifacts/index.js";
+import { artifactReferenceUiContribution, artifactBrowserUiContribution, createArtifactWorkbenchRenderer } from "./artifacts/index.js";
 import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { PLATFORM_FRAME_PACKS, type PlatformFramePack } from "./plugin-workbench.js";
-import { createArtifactWorkbenchRenderer } from "./artifact-ui.js";
 
 export { WORKBENCH_UI_SLOTS, renderWorkbenchDocument } from "./document-shell.js";
 import { WORKBENCH_UI_SLOTS } from "./document-shell.js";
-
 
 /**
  * Shared Workbench composition root. Product renderers never import a Plugin implementation directly. The host offers
@@ -26,7 +24,6 @@ export function createWorkbenchUiHost(packs: readonly PlatformFramePack[] = PLAT
 
 const workbenchUiHost = createWorkbenchUiHost();
 
-
 export const artifactWorkbench = createArtifactWorkbenchRenderer(workbenchUiHost);
 
 /** Mount one surface of a registered contribution in the slot the contribution declares for it. */
@@ -44,7 +41,6 @@ export function renderPlatformSettingsContribution(
     contribution: { contribution_id: contributionId, surface: "settings", model },
   }).html;
 }
-
 
 export function listWorkbenchUiContributions() {
   return workbenchUiHost.list();

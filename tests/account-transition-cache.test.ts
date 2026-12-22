@@ -9,7 +9,7 @@ import { buildSync } from "esbuild";
 import { ACCOUNT_CACHE_SCOPE_MISSING, accountCacheOwner, pageSessionScope } from "@molis-ai/molis-work-app-workbench";
 
 function loadUnsavedLeaveModule() {
-  const entry = fileURLToPath(new URL("../apps/workbench/src/browser/unsaved-leave.ts", import.meta.url));
+  const entry = fileURLToPath(new URL("../apps/workbench/src/browser/page-dialog.ts", import.meta.url));
   const code = buildSync({
     entryPoints: [entry],
     bundle: true,

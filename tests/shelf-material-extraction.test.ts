@@ -13,7 +13,7 @@ import { createExtractablePdf, hashBytes } from "@molis-ai/molis-work-module-she
 import { shelfActions as a, shelfAiPorts, shelfStorePorts, SHELF_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-shelf/surface";
 import { shelfStoreProvider, openTestShelfStore } from "./shelf-direct-actions.js";
 import { extractMaterial } from "../apps/local-host/src/material-extraction.js";
-import { materialImageTextAvailable, materialOcrLanguages } from "../apps/local-host/src/material-native.js";
+import { materialImageTextAvailable, materialOcrLanguages } from "../apps/local-host/src/material-extraction.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS };

@@ -1,13 +1,20 @@
 // @ts-nocheck
+import {
+  TAB_GROUP_COLORS, activateTab, activeTab, addTabToGroup, addTabToNewGroup, closeGroup, closePane, closeTab,
+  countTabs, createWorkspace, focusedPane, landAtProjectRoot, moveTab, normalizeLayout, openBeside, openInPane,
+  openItem, openPlugin, readView, removeTabFromGroup, setExclusive, setGroupColor, setGroupTitle, shownPlugin,
+  splitPane, tabKey, tabUid, toggleGroup, togglePinned, ungroup, viewTab, writeView,
+} from "./tab-workspace-core.js";
+
+// Plugins name their tabs with their Manifest views' titles (the page passes `pluginTabTitles`); only the Host's own surfaces are named here.
+const HOST_TITLE_KEYS = /* @__PURE__ */ Object.freeze({
+  home: "workbench.immersive-navigation.project-home",
+  characters: "workbench.characters.title",
+  market: "workbench.tab-workspace.plugin-market",
+});
+
 /** Pure tab-workspace rules for additive tabs, user groups, and split panes. */
 export function createTabWorkspaceOps(titles, pluginOfSurface = surface => surface) {
-  const GROUP_COLORS = ["blue", "pink", "green", "purple", "yellow", "cyan", "red", "grey"];
-  const uid = () => "t" + Math.random().toString(36).slice(2, 10);
-  const itemTab = (plugin, itemId, title) => ({ id: uid(), plugin, kind: "item", itemId, title });
-  const pluginViewKey = (plugin) => "plugin:" + plugin;
-  const tabKey = (tab) => tab.kind === "system" ? "system:" + tab.owner + ":" + tab.itemId : tab.kind === "item" ? tab.plugin + ":item:" + tab.itemId : tab.plugin + ":" + tab.kind;
-  // Plugins name their tabs with their Manifest views' titles (the page passes `pluginTabTitles`); only the Host's own surfaces are named here.
-  const HOST_TITLE_KEYS = { home: "workbench.immersive-navigation.project-home", characters: "workbench.characters.title", market: "workbench.tab-workspace.plugin-market" };
   const pluginTitle = (plugin) => {
     if (titles && titles[plugin]) return titles[plugin];
     if (typeof globalThis.t?.text === "function") {
@@ -15,383 +22,16 @@ export function createTabWorkspaceOps(titles, pluginOfSurface = surface => surfa
     }
     return plugin;
   };
-  const countTabs = (state) => state.panes.reduce((sum, pane) => sum + pane.tabs.length, 0);
-  const focused = (state) => state.panes.find((pane) => pane.id === state.focusedPaneId) || state.panes[0];
-  const mapTree = (node, fn) => node.paneId ? fn(node) : { ...node, children: node.children.map((child) => mapTree(child, fn)) };
-  const pruneTree = (node, ids) => {
-    if (!node) return null;
-    if (node.paneId) return ids.has(node.paneId) ? node : null;
-    const children = node.children.map((child) => pruneTree(child, ids)).filter(Boolean);
-    return children.length === 2 ? { ...node, children } : children[0] || null;
-  };
-  const emptyGroups = (pane) => {
-    if (!Array.isArray(pane.groups)) pane.groups = [];
-    pane.tabs.forEach((tab) => { if (tab.pinned) delete tab.groupId; });
-    const used = new Set(pane.tabs.map((tab) => tab.groupId).filter(Boolean));
-    pane.groups = pane.groups.filter((group) => used.has(group.id));
-    pane.tabs.forEach((tab) => {
-      if (tab.groupId && !used.has(tab.groupId)) delete tab.groupId;
-    });
-  };
-  const orderPinned = (pane) => { pane.tabs = [...pane.tabs.filter(tab => tab.pinned), ...pane.tabs.filter(tab => !tab.pinned)]; };
-  const pruneEmptyGroups = (pane) => {
-    if (!pane) return;
-    const used = new Set(pane.tabs.map((tab) => tab.groupId).filter(Boolean));
-    pane.groups = (pane.groups || []).filter((group) => used.has(group.id));
-  };
-  // The pane's shown plugin is the plugin of what it shows: an item tab's own plugin, not whichever plugin page
-  // the pane happened to show before that tab was chosen again.
-  const followActiveItem = (pane) => {
-    const active = pane.tabs.find((tab) => tab.id === pane.activeTabId);
-    if (active?.kind === "item") pane.viewPlugin = active.plugin;
-  };
-  const normalizeLayout = (state) => {
-    state.panes.forEach((pane) => {
-      emptyGroups(pane);
-      orderPinned(pane);
-      followActiveItem(pane);
-    });
-    const old = state.layout || { direction: "row", sizes: [] };
-    const sizes = state.panes.map((_, index) => Number(old.sizes?.[index]) > 0 ? Number(old.sizes[index]) : 1);
-    const total = sizes.reduce((sum, size) => sum + size, 0);
-    old.sizes = sizes.map((size) => size / total);
-    let tree = pruneTree(old.tree, new Set(state.panes.map((pane) => pane.id)));
-    if (!tree && state.panes.length) {
-      tree = { paneId: state.panes[0].id };
-      state.panes.slice(1).forEach((pane, index) => {
-        const before = sizes.slice(0, index + 1).reduce((sum, size) => sum + size, 0);
-        tree = { id: uid(), direction: old.direction || "row", ratio: before / (before + sizes[index + 1]), children: [tree, { paneId: pane.id }] };
-      });
-    }
-    state.layout = { ...old, tree };
-    return state;
-  };
-  const create = () => {
-    const paneId = uid();
-    return {
-      panes: [{ id: paneId, tabs: [], activeTabId: null, groups: [], viewPlugin: null }],
-      layout: { direction: "row", sizes: [1] },
-      focusedPaneId: paneId,
-      exclusive: null,
-    };
-  };
-  const activateInPane = (pane, tab) => {
-    pane.activeTabId = tab.id;
-    if (tab.kind === "item") pane.viewPlugin = tab.plugin;
-    return tab;
-  };
-  // Choosing a tab is going there: a cover over the panes steps aside.
-  const activate = (state, paneId, tabId) => {
-    const pane = state.panes.find((candidate) => candidate.id === paneId);
-    const tab = pane?.tabs.find((candidate) => candidate.id === tabId);
-    if (!pane || !tab) return state;
-    state.focusedPaneId = paneId;
-    state.exclusive = null;
-    activateInPane(pane, tab);
-    return state;
-  };
-  /** The plugin a pane shows right now: its active tab's, or the plugin page's; home when neither. */
-  const shownPlugin = (pane) => {
-    const tab = pane?.tabs.find((candidate) => candidate.id === pane.activeTabId);
-    return tab ? tab.plugin : pane?.viewPlugin || "home";
-  };
-  // Entering a project (not reloading it) starts at its home: a cover left open last time does not greet you.
-  const landAtProjectRoot = (state) => {
-    state.exclusive = null;
-    if (state.panes.some((pane) => pane.tabs.some((tab) => tab.kind === "item"))) return state;
-    if (!state.panes.some((pane) => pane.viewPlugin)) return state;
-    for (const pane of state.panes) if (pane.viewPlugin) { pane.viewPlugin = null; pane.activeTabId = null; }
-    return normalizeLayout(state);
-  };
-  const insertIndex = (pane) => {
-    const activeIndex = pane.tabs.findIndex((tab) => tab.id === pane.activeTabId);
-    if (activeIndex < 0) return pane.tabs.length;
-    const active = pane.tabs[activeIndex];
-    if (active.groupId && !active.pinned) {
-      let end = activeIndex;
-      while (end + 1 < pane.tabs.length && pane.tabs[end + 1].groupId === active.groupId) end += 1;
-      return end + 1;
-    }
-    return activeIndex + 1;
-  };
-  const insertNew = (pane, tab) => {
-    pane.tabs.splice(insertIndex(pane), 0, tab);
-    orderPinned(pane);
-    activateInPane(pane, tab);
-    return tab;
-  };
-  const openInPane = (state, pane, tab) => {
-    state.exclusive = null;
-    const existing = pane.tabs.find((candidate) => tabKey(candidate) === tabKey(tab));
-    if (existing && tab.kind === "item" && tab.title && tab.title !== tab.itemId) existing.title = tab.title;
-    if (existing) return activateInPane(pane, existing);
-    return insertNew(pane, tab);
-  };
-  // Answers the plugin's page view; the project home has no tab and no view to write to, so it answers null.
-  const openPlugin = (state, plugin) => {
-    state.exclusive = null;
-    const pane = focused(state);
-    if (plugin === "home") {
-      pane.viewPlugin = null;
-      pane.activeTabId = null;
-      return null;
-    }
-    pane.viewPlugin = plugin;
-    pane.activeTabId = null;
-    return { id: pluginViewKey(plugin), plugin, kind: "view" };
-  };
-  const openItem = (state, plugin, itemId, title) => {
-    state.exclusive = null;
-    const pane = focused(state);
-    pane.viewPlugin = plugin;
-    return openInPane(state, pane, itemTab(plugin, itemId, title || itemId));
-  };
-  const nextGroupColor = (pane) => {
-    const used = new Set((pane.groups || []).map((group) => group.color));
-    return GROUP_COLORS.find((color) => !used.has(color)) || GROUP_COLORS[(pane.groups || []).length % GROUP_COLORS.length];
-  };
-  const gatherGroup = (pane, groupId, tab) => {
-    const others = pane.tabs.filter((candidate) => candidate.id !== tab.id);
-    const last = others.findLastIndex((candidate) => candidate.groupId === groupId);
-    if (last < 0) pane.tabs = others.concat(tab);
-    else {
-      others.splice(last + 1, 0, tab);
-      pane.tabs = others;
-    }
-    orderPinned(pane);
-  };
-  const addTabToNewGroup = (state, paneId, tabId) => {
-    const pane = state.panes.find((candidate) => candidate.id === paneId);
-    const tab = pane?.tabs.find((candidate) => candidate.id === tabId);
-    if (!tab || tab.pinned) return state;
-    const group = { id: uid(), title: "", color: nextGroupColor(pane), collapsed: false };
-    pane.groups.push(group);
-    tab.groupId = group.id;
-    return state;
-  };
-  const addTabToGroup = (state, paneId, tabId, groupId) => {
-    const pane = state.panes.find((candidate) => candidate.id === paneId);
-    const tab = pane?.tabs.find((candidate) => candidate.id === tabId);
-    const group = pane?.groups.find((candidate) => candidate.id === groupId);
-    if (!tab || !group || tab.pinned) return state;
-    tab.groupId = groupId;
-    gatherGroup(pane, groupId, tab);
-    pruneEmptyGroups(pane);
-    return state;
-  };
-  const removeTabFromGroup = (state, paneId, tabId) => {
-    const pane = state.panes.find((candidate) => candidate.id === paneId);
-    const tab = pane?.tabs.find((candidate) => candidate.id === tabId);
-    if (!tab) return state;
-    delete tab.groupId;
-    pruneEmptyGroups(pane);
-    return state;
-  };
-  const ungroup = (state, paneId, groupId) => {
-    const pane = state.panes.find((candidate) => candidate.id === paneId);
-    if (!pane) return state;
-    pane.tabs.forEach((tab) => { if (tab.groupId === groupId) delete tab.groupId; });
-    pane.groups = (pane.groups || []).filter((group) => group.id !== groupId);
-    return state;
-  };
-  const setGroupTitle = (state, paneId, groupId, title) => {
-    const group = state.panes.find((candidate) => candidate.id === paneId)?.groups.find((candidate) => candidate.id === groupId);
-    if (group) group.title = String(title || "");
-    return state;
-  };
-  const setGroupColor = (state, paneId, groupId, color) => {
-    const group = state.panes.find((candidate) => candidate.id === paneId)?.groups.find((candidate) => candidate.id === groupId);
-    if (group && GROUP_COLORS.includes(color)) group.color = color;
-    return state;
-  };
-  const togglePinned = (state, paneId, tabId) => {
-    const pane = state.panes.find(candidate => candidate.id === paneId);
-    const tab = pane?.tabs.find(candidate => candidate.id === tabId);
-    if (!tab) return state;
-    tab.pinned = !tab.pinned;
-    if (tab.pinned) delete tab.groupId;
-    orderPinned(pane);
-    pruneEmptyGroups(pane);
-    return state;
-  };
-  const closeTab = (state, paneId, tabId) => {
-    const pane = state.panes.find((candidate) => candidate.id === paneId);
-    if (!pane) return state;
-    const index = pane.tabs.findIndex((tab) => tab.id === tabId);
-    if (index < 0) return state;
-    pane.tabs.splice(index, 1);
-    pruneEmptyGroups(pane);
-    if (pane.activeTabId === tabId) {
-      pane.activeTabId = (pane.tabs[index] || pane.tabs[index - 1])?.id || null;
-    }
-    if (!pane.tabs.length && state.panes.length > 1) return closePane(state, paneId);
-    return normalizeLayout(state);
-  };
-  const closePane = (state, paneId) => {
-    if (state.panes.length === 1) {
-      const pane = state.panes[0];
-      pane.tabs = [];
-      pane.activeTabId = null;
-      pane.groups = [];
-      pane.viewPlugin = null;
-      return normalizeLayout(state);
-    }
-    const index = state.panes.findIndex((pane) => pane.id === paneId);
-    if (index < 0) return state;
-    state.panes.splice(index, 1);
-    state.layout.sizes.splice(index, 1);
-    if (!state.panes.some((pane) => pane.id === state.focusedPaneId)) state.focusedPaneId = state.panes[Math.max(0, index - 1)].id;
-    return normalizeLayout(state);
-  };
-  const closeGroup = (state, paneId, groupId) => {
-    const pane = state.panes.find((candidate) => candidate.id === paneId);
-    if (!pane) return state;
-    pane.tabs.filter((tab) => tab.groupId === groupId).map((tab) => tab.id).forEach((id) => closeTab(state, paneId, id));
-    return state;
-  };
-  const groupIdAtInsert = (tabs, movingId, beforeId) => {
-    const list = tabs.filter((tab) => tab.id !== movingId);
-    const insertAt = beforeId ? list.findIndex((tab) => tab.id === beforeId) : list.length;
-    const next = insertAt >= 0 && insertAt < list.length ? list[insertAt] : null;
-    const prev = insertAt > 0 ? list[insertAt - 1] : null;
-    if (next?.groupId && !next.pinned) return next.groupId;
-    if (!next && prev?.groupId && !prev.pinned) return prev.groupId;
-    return undefined;
-  };
-  const moveTab = (state, fromId, tabId, toId, beforeId, copy = false, targetGroupId = undefined) => {
-    const from = state.panes.find((pane) => pane.id === fromId);
-    const to = state.panes.find((pane) => pane.id === toId);
-    const tab = from?.tabs.find((item) => item.id === tabId);
-    if (!tab || !to || (!copy && from === to && beforeId === tabId)) return state;
-    if (tab.kind === "system") copy = false;
-    const next = copy ? { ...tab, id: uid() } : tab;
-    if (copy || from !== to) delete next.groupId;
-    if (!copy) {
-      from.tabs = from.tabs.filter((item) => item.id !== tabId);
-      if (from.activeTabId === tabId) {
-        from.activeTabId = from.tabs[0]?.id || null;
-      }
-      pruneEmptyGroups(from);
-    }
-    if (!next.pinned) {
-      const groupId = to.groups.find(group => group.id === targetGroupId)?.id ?? groupIdAtInsert(to.tabs, next.id, beforeId);
-      if (groupId) next.groupId = groupId;
-      else delete next.groupId;
-    }
-    const index = to.tabs.findIndex((item) => item.id === beforeId);
-    to.tabs.splice(index < 0 ? to.tabs.length : index, 0, next);
-    if (next.groupId) gatherGroup(to, next.groupId, next);
-    else orderPinned(to);
-    to.activeTabId = next.id;
-    state.focusedPaneId = to.id;
-    if (!from.tabs.length && from !== to && !from.viewPlugin) closePane(state, from.id);
-    pruneEmptyGroups(to);
-    return normalizeLayout(state);
-  };
-  const splitPane = (state, paneId, edge, mode, sourcePaneId = paneId, sourceTabId = null) => {
-    const pane = state.panes.find((candidate) => candidate.id === paneId);
-    const source = state.panes.find((candidate) => candidate.id === sourcePaneId);
-    const active = mode === "empty" ? null : source?.tabs.find((tab) => tab.id === (sourceTabId || source.activeTabId));
-    // A pane on the project home splits off another on it; only something shown can be moved.
-    if (!pane || !source || !active && !source.viewPlugin && mode === "move") return state;
-    if (active?.kind === "system") mode = "move";
-    // Splitting the last tab off its own pane leaves the project home there. Moving a bare
-    // plugin page without a tab would just move the whole pane.
-    if (mode === "move" && pane === source && !active && !source.tabs.length) return state;
-    normalizeLayout(state);
-    const before = edge === "left" || edge === "top";
-    const place = (nextPane) => {
-      state.layout.tree = mapTree(state.layout.tree, (node) => node.paneId === paneId
-        ? { id: uid(), direction: edge === "left" || edge === "right" ? "row" : "column", ratio: .5, children: before ? [{ paneId: nextPane.id }, node] : [node, { paneId: nextPane.id }] } : node);
-      state.panes.splice(state.panes.indexOf(pane) + (before ? 0 : 1), 0, nextPane);
-      state.focusedPaneId = nextPane.id;
-    };
-    if (!active) {
-      place({ id: uid(), tabs: [], activeTabId: null, groups: [], viewPlugin: mode === "empty" ? null : source.viewPlugin });
-      if (mode === "move") {
-        source.viewPlugin = null;
-        if (!source.tabs.length) closePane(state, source.id);
-      }
-      return normalizeLayout(state);
-    }
-    const next = { ...active, id: mode === "move" ? active.id : uid() };
-    delete next.groupId;
-    place({ id: uid(), tabs: [next], activeTabId: next.id, groups: [], viewPlugin: active.kind === "system" ? null : active.plugin });
-    if (mode === "move") {
-      source.tabs = source.tabs.filter((tab) => tab.id !== active.id);
-      if (source.activeTabId === active.id) source.activeTabId = source.tabs[0]?.id || null;
-      pruneEmptyGroups(source);
-      if (source !== pane && !source.tabs.length && !source.viewPlugin) closePane(state, source.id);
-    }
-    return normalizeLayout(state);
-  };
-  /**
-   * Open an item — or, without one, a plugin's own view — in the pane beside the focused one: the pane to its right
-   * when the layout already has one there, otherwise a new pane split off to the right. The focused pane keeps showing
-   * what it showed, so two items of one plugin (two Coding sessions, say) can sit side by side. The project home has no
-   * tab and no items (口径 3): as in openPlugin, the pane beside shows it by showing nothing else.
-   */
-  const openBeside = (state, plugin, itemId = null, title = undefined) => {
-    state.exclusive = null;
-    const home = plugin === "home", viewPlugin = home ? null : plugin;
-    normalizeLayout(state);
-    const from = focused(state);
-    const firstPane = (node) => node.paneId ? node.paneId : firstPane(node.children[0]);
-    const trail = (node, steps) => node.paneId ? (node.paneId === from.id ? steps : null)
-      : node.children.reduce((found, child, index) => found || trail(child, [...steps, { node, index }]), null);
-    const step = [...(trail(state.layout.tree, []) || [])].reverse().find(({ node, index }) => node.direction === "row" && index === 0);
-    let pane = step ? state.panes.find((candidate) => candidate.id === firstPane(step.node.children[1])) : null;
-    if (!pane) {
-      pane = { id: uid(), tabs: [], activeTabId: null, groups: [], viewPlugin };
-      state.layout.tree = mapTree(state.layout.tree, (node) => node.paneId === from.id
-        ? { id: uid(), direction: "row", ratio: .5, children: [node, { paneId: pane.id }] } : node);
-      state.panes.splice(state.panes.indexOf(from) + 1, 0, pane);
-    }
-    state.focusedPaneId = pane.id;
-    pane.viewPlugin = viewPlugin;
-    if (home || itemId === null) pane.activeTabId = null;
-    else openInPane(state, pane, itemTab(plugin, itemId, title || itemId));
-    return normalizeLayout(state);
-  };
-  const setExclusive = (state, surface) => {
-    state.exclusive = surface || null;
-    return state;
-  };
-  const toggleGroup = (state, paneId, groupId) => {
-    const pane = state.panes.find((candidate) => candidate.id === paneId);
-    const group = pane?.groups.find((candidate) => candidate.id === groupId);
-    if (!group) return state;
-    group.collapsed = !group.collapsed;
-    return state;
-  };
-  const activeTab = (state) => {
-    const pane = focused(state);
-    return pane?.tabs.find((tab) => tab.id === pane.activeTabId) || null;
-  };
-  const viewTab = (state, paneId, tabId) => {
-    const pane = state.panes.find((entry) => entry.id === paneId);
-    if (!pane) return null;
-    if (tabId !== undefined) return pane.tabs.find((tab) => tab.id === tabId) || null;
-    const active = pane.tabs.find((tab) => tab.id === pane.activeTabId);
-    return active?.kind === "item" ? active : pane.tabs.find((tab) => tab.kind === "plugin" && tab.plugin === pane.viewPlugin) || null;
-  };
-  const readView = (state, paneId, tabId) => viewTab(state, paneId, tabId)?.view;
-  const writeView = (state, paneId, view, tabId) => {
-    const tab = viewTab(state, paneId, tabId);
-    if (!tab || view !== undefined && typeof view !== "string") return false;
-    if (view === undefined) delete tab.view; else tab.view = view;
-    return true;
-  };
   return {
-    GROUP_COLORS,
+    GROUP_COLORS: TAB_GROUP_COLORS,
     pluginTitle,
     pluginOfSurface,
     tabKey,
-    create,
+    create: createWorkspace,
     openInPane,
     openPlugin,
     openItem,
-    activate,
+    activate: activateTab,
     landAtProjectRoot,
     closeTab,
     togglePinned,
@@ -409,7 +49,7 @@ export function createTabWorkspaceOps(titles, pluginOfSurface = surface => surfa
     setGroupTitle,
     setGroupColor,
     normalizeLayout,
-    focused,
+    focused: focusedPane,
     activeTab,
     viewTab,
     readView,
@@ -455,8 +95,7 @@ export function settlePluginTabs(pane, newPluginTab, loose) {
 
 /** The tab-workspace rules with plugin tabs: every change is settled, and closing a plugin tab closes its group. */
 export function withPluginGroups(base, settlePane, loose) {
-  const uid = () => "t" + Math.random().toString(36).slice(2, 10);
-  const pluginTab = (plugin) => ({ id: uid(), plugin, kind: "plugin", title: base.pluginTitle(plugin) });
+  const pluginTab = (plugin) => ({ id: tabUid(), plugin, kind: "plugin", title: base.pluginTitle(plugin) });
   const settle = (state) => { (state.panes || []).forEach((pane) => settlePane(pane, pluginTab, loose)); return state; };
   const settled = (name) => (state, ...args) => { const result = base[name](state, ...args); settle(state); return result; };
   const paneOf = (state, paneId) => state.panes.find((pane) => pane.id === paneId);
@@ -590,15 +229,8 @@ export function withPluginGroups(base, settlePane, loose) {
  * withLayout). Each is there once. The state keeps which are open, which the person folded to its name, which was touched last
  * (`recent`, the last one in front), whether the column shows and how wide it was dragged; a reload, a space switch and ⌘\
  * keep them (PFG-22, PFG-24). How many fit, and which fold for want of room, is the page's to work out when it draws.
- * - syncSide(state, views, keep): settle the blocks on the views offered now: one whose view is gone leaves, unless `keep(block)`
- *   holds it (a plugin taken out of the space keeps its block, marked removed: 口径 4); a moved tab stays until it is closed.
- * - openSide(state, key, views): the block comes to the front, unfolded, and the column shows; a view with none gets one, last.
- * - touchSide(state, key), foldSide(state, key, folded): the person used it; folded it to its name, or opened it again.
- * - closeSide(state, id): the block leaves, the column with the last one; the answer puts it back where it was (reopenSide).
- * - setSideWidth(state, px): what the person dragged it to; null is the page's own width again.
  */
 export function withSidePane(base) {
-  const uid = () => "t" + Math.random().toString(36).slice(2, 10);
   const createSide = () => ({ id: "side", blocks: [], recent: [], open: false, width: null });
   const blockOf = (side, key) => side.blocks.find((block) => block.itemId === key) || null;
   const touch = (side, id) => { side.recent = side.recent.filter((other) => other !== id).concat(id); };
@@ -618,7 +250,7 @@ export function withSidePane(base) {
     let block = blockOf(side, key);
     if (!block) {
       if (!view) return null;
-      block = { id: uid(), kind: "side", plugin: view.plugin || "", itemId: key, title: view.title };
+      block = { id: tabUid(), kind: "side", plugin: view.plugin || "", itemId: key, title: view.title };
       side.blocks.push(block);
     }
     delete block.folded;
@@ -662,25 +294,7 @@ export function withSidePane(base) {
 }
 
 /*
- * The layout button's rules (§4.6.2 S2; 口径 2, 8) over the whole workspace, panes and side together:
- * - locate(state, plugin, itemId): where an open view already is, the focused pane first, then the other panes, then the side:
- *   { paneId } or { side: key }, else null. A plugin's view is its page (its plugin tab, or the page a pane shows); an item's
- *   is its tab. Opening what is already open goes there (recall, PFG-24) instead of opening a second copy.
- * - movable(state, paneId, tabId): the tab moveToSide would move (the tab given, else the pane's current one, else the plugin
- *   tab of the page it shows), or null when there is none or it cannot move.
- * - moveToSide(state, paneId, tabId): the tab (or, without one, the page the pane shows) leaves the pane and becomes a block of
- *   the side, keeping its record and view; the side opens on it. A plugin tab with records in its group does not move (its
- *   records would lose their head). A moved tab keeps its id, so the workspace can move its live surface with it.
- * - moveToMain(state, blockId): a moved tab goes back to the focused pane, as its tab or its plugin's page.
- * - toggleSolo(state): show only the focused pane (`solo`, not `exclusive`, which is a cover): the other panes and the side
- *   step aside with their places kept; again, everything comes back. settleSolo(state) ends it once the focus goes to another
- *   pane, the side is opened or the pane is gone, and the side opens again if solo had collapsed it.
- * - mergePanes(state): every pane's tabs join the focused one, which keeps what it shows.
- * - splitBeside(state, edge): a second pane at that edge of the focused one, with the other thing last opened here in it; with
- *   nothing else open, the project's home.
- * - splitDirection(state), turnSplit(state): how the split around the focused pane runs, and the other way round.
- * - paneNumber(state, paneId): the pane's number as the stage reads, left to right and top to bottom (the layout's leaves in
- *   order), which is not the order panes were opened in once a split runs down.
+ * The layout button's rules (§4.6.2 S2; 口径 2, 8) over the whole workspace, panes and side together.
  */
 export function withLayout(base) {
   const paneOf = (state, paneId) => state.panes.find((pane) => pane.id === paneId);

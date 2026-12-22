@@ -10,14 +10,14 @@ import { PROJECT_APPROVAL_RULE_CHANGE_SCHEMA, PROJECT_APPROVAL_RULE_FILTER_SCHEM
 import { projectApprovalRules } from "@molis-ai/molis-work-service-permissions";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { entryUserAction } from "./entry-user-action.js";
-import { withProtectedHostAction } from "./plugin-consent-settings-entry.js";
+import { withProtectedHostAction } from "./installed-stage-identity.js";
 import { openProjectPersonContext } from "./local-web-actions.js";
 import { decideProjectReview, readProjectReview, type ProtectedReviewEntry } from "./project-review-commands.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { shellPageRead, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { requestHost } from "./web-http.js";
-import { castTeamApproval } from "./team-approval-vote.js";
+import { castTeamApproval } from "./team-spaces.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
 
 interface Entry {

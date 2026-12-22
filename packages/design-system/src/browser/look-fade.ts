@@ -1,4 +1,4 @@
-import { createLookFade } from "../look-fade.js";
+import { createLookFade } from "../browser-helpers.js";
 
 declare global {
   var molisWorkLookFade: ReturnType<typeof createLookFade>;

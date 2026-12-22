@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, segment, str } from "../action-helpers.js";
+import { cursor, definite_failures, idReceiptSchema as receipt, segment, str } from "../action-helpers.js";
 
 const account = { service_id: "canva", methods: ["oauth", "token"], scopes: ["design:meta:read"] } as const;
 const design = objectSchema({ id: str, title: { type: "string" }, created_at: { type: "integer" },
@@ -36,7 +36,6 @@ const read = serviceAction("canva.design.read", {
 const send = { method: "POST", path: "/rest/v1/designs/{design_id}/comments",
   definite_failures } as const;
 const scopes = ["comment:write"];
-const receipt = objectSchema({ id: str });
 const comment = serviceAction("canva.comment.create", {
   title: "Comment on a Canva design", description: "Start a comment thread with a plain text message on the selected Canva design.",
   title_text: { key: "canva.comment.create" }, description_text: { key: "canva.comment.create.help" },

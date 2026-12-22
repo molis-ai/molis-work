@@ -1,10 +1,10 @@
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SelectPrompt } from "../model-dispatch.js";
-import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
-import { createHash } from "node:crypto";
+import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { fillPrompt, composePrompt } from "@molis-ai/molis-work-service-prompts";
-import { CONFIRMED_PLAN, PLAN_OPEN, PLAN_SNAPSHOT, PLAN_UPDATE } from "../coordination-prompts.js";
+import { CONFIRMED_PLAN, PLAN_OPEN, PLAN_SNAPSHOT, PLAN_UPDATE } from "../run-prompts.js";
 import { createPrologueError, type DynamicTool, type ExactRef, type Runtime } from "@prologue/sdk";
 import type {
   AgentEstimateSource,
@@ -20,18 +20,21 @@ import type { AgentInputRef } from "@molis-ai/molis-work-contracts/services/agen
 import type { AgentCollaborationPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { subtaskTitle } from "./prologue-board-view.js";
 import { agentErrors } from "../errors.js";
-import { isValidStoryPoints, STEP_PROGRESS_TOOL } from "../execution-plan.js";
-import { checkOrigin } from "../input-origin.js";
+import { isValidStoryPoints, STEP_PROGRESS_TOOL } from "../tool-catalog.js";
+import { checkOrigin } from "../material-instructions.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
 import {
   applyUnknownCommandOutcomes,
   computeWeightedStepBoardProgress,
   mergeStepFacts,
+  reconcileAmendedStep,
+  removeStepFromScope,
+  type ReportStep,
   type StepFact,
   type StepFactLog,
 } from "./prologue-plan-progress.js";
 
-export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress, mergeStepFacts, type StepFact, type StepFactLog };
+export { applyUnknownCommandOutcomes, mergeStepFacts, type StepFact, type StepFactLog };
 
 type SdkBoard = ReturnType<Runtime["boards"]["get"]>;
 type TaskNode = SdkBoard["nodes"][number];
@@ -40,7 +43,7 @@ type Report = TaskNode["reports"][number];
 type ReportAuthor = NonNullable<AgentStepBoard["nodes"][number]["reports"][number]["by"]>;
 
 /** The round's inputs as its record has them right now. */
-export type RoundLedger = () => readonly AgentTurnView[];
+type RoundLedger = () => readonly AgentTurnView[];
 
 /** Collaboration port as the runtime passes it to the adapter, carrying the round's input ledger for origin verification. */
 export type PlanCollaborationPort = Omit<AgentCollaborationPort, "revise"> & {
@@ -55,7 +58,7 @@ export interface PlanPlace {
   readonly plan: AgentExecutionPlan;
 }
 
-export interface PrologueStepBinding {
+interface PrologueStepBinding {
   plan_revision?: number;
   frozen: { execution_plan?: AgentExecutionPlan };
   session?: ExactRef<"session">;
@@ -246,7 +249,7 @@ function modelReportNote(runtime: Runtime, report: Report, session: string): str
 
 /** Deterministic, collision-resistant fence boundary bound to the complete serialized payload (`S-13` / KV-cache stability). */
 function deterministicBoundary(prefix: string, data: unknown): string {
-  return `${prefix}_${createHash("sha256").update(JSON.stringify(data)).digest("hex")}`;
+  return `${prefix}_${sha256Json(data)}`;
 }
 
 /** One step formatted for English model-facing plan context. */
@@ -418,114 +421,6 @@ function inputRefs(refs: readonly { session: string; input: string }[]): AgentIn
   return refs.map(ref => ({ session_id: ref.session, input_id: ref.input }));
 }
 
-type ReportStep = (nodeId: string, note: string, to?: TaskNode["state"], atMs?: number) => Promise<void>;
-
-async function reconcileAmendedStep(options: {
-  runtime: Runtime;
-  place: PlanPlace;
-  target: TaskNode;
-  action: "confirm-done" | "rerun";
-  note: string;
-  facts: readonly StepFact[];
-  person: { kind: "human"; id: string };
-  roundSession?: ExactRef<"session">;
-  dependents: (id: string) => string[];
-  exactNode: (id: string) => TaskNode;
-  replaced: (deps: readonly string[], from: string, to: readonly string[]) => string[];
-  report: ReportStep;
-  rewire: (nodeId: string, dependsOn: string[]) => Promise<void>;
-  setBoard: (next: SdkBoard) => void;
-}): Promise<StepFact> {
-  const { runtime, place, target, action, note, facts, person, roundSession, dependents, exactNode, replaced, report, rewire, setBoard } = options;
-  const ref = place.ref;
-  const stepKey = canonicalLocalId(place, target.id) ?? target.id;
-  // Every report of this decision is made at one moment; the last of them is the one that records it.
-  const nowMs = Math.max(Date.now(), (facts.at(-1)?.at_ms ?? 0) + 1);
-  if (action === "confirm-done") {
-    if (target.state === "cancelled" || target.state === "not-started") {
-      throw agentErrors.plan_step_refused("Cannot confirm an unstarted or skipped step", { key: "workbench.agent-host.error.step-not-executed" });
-    }
-    if (target.state === "failed") {
-      setBoard(await runtime.boards.retry({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: target.id, note: tryUiText("workbench.agent-host.plan.user-checking-start") ?? "User started reviewing", atMs: nowMs, human: person }));
-    } else if (target.state === "needs-reconciliation" || target.state === "blocked" || target.state === "waiting") {
-      await report(target.id, tryUiText("workbench.agent-host.plan.user-checking-start") ?? "User started reviewing", "ready", nowMs);
-    }
-    if (exactNode(target.id).state === "ready") await report(target.id, tryUiText("workbench.agent-host.plan.user-checking") ?? "User reviewing", "running", nowMs);
-    const reported = exactNode(target.id).state === "running";
-    if (reported) await report(target.id, tryUiText("workbench.agent-host.plan.user-confirmed", { note }) ?? `User confirmed complete: ${note}`, "succeeded", nowMs);
-    return { kind: "confirm-done", at_ms: nowMs, note, reported };
-  }
-  if (target.state === "cancelled") throw agentErrors.plan_step_refused("Cannot directly rerun a skipped step", { key: "workbench.agent-host.error.step-skipped" });
-  const rerunNote = tryUiText("workbench.agent-host.plan.user-rerun", { note }) ?? `User chose to rerun: ${note}`;
-  if (target.state === "succeeded") {
-    const seq = stepChain(runtime.boards.get(ref), place, stepKey).length;
-    const rerunId = fullId(place, `rerun--${stepKey}--${seq}`);
-    const after = dependents(target.id);
-    const holder = target.assignee?.kind === "human" ? target.assignee : (roundSession ?? target.assignee);
-    setBoard(await runtime.boards.add({
-      ref,
-      expectedVersion: runtime.boards.get(ref).version,
-      nodes: [{
-        id: rerunId,
-        title: title(target, place),
-        ...(target.parent ? { parent: target.parent } : {}),
-        dependsOn: [target.id],
-        onFailure: "block-for-human",
-        ...(holder ? { assignee: holder } : {}),
-      }],
-    }));
-    await report(rerunId, rerunNote, undefined, nowMs);
-    for (const nextId of after) await rewire(nextId, replaced(exactNode(nextId).dependsOn, target.id, [rerunId]));
-  } else if (target.state === "failed") {
-    setBoard(await runtime.boards.retry({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: target.id, note: rerunNote, atMs: nowMs, human: person }));
-  } else if (target.state === "running") {
-    await report(target.id, tryUiText("workbench.agent-host.plan.marked-rerun") ?? "Marked for rerun", "needs-reconciliation", nowMs);
-    await report(target.id, rerunNote, "ready", nowMs);
-  } else if (target.state === "needs-reconciliation" || target.state === "blocked" || target.state === "waiting") {
-    await report(target.id, rerunNote, "ready", nowMs);
-  } else {
-    await report(target.id, rerunNote, undefined, nowMs);
-  }
-  return { kind: "rerun", at_ms: nowMs, note, reported: true };
-}
-
-async function removeStepFromScope(options: {
-  runtime: Runtime;
-  ref: ExactRef<"task-board">;
-  target: TaskNode;
-  reason: string;
-  person: { kind: "human"; id: string };
-  dependents: (id: string) => string[];
-  node: (id: string) => TaskNode;
-  replaced: (deps: readonly string[], from: string, to: readonly string[]) => string[];
-  report: ReportStep;
-  rewire: (nodeId: string, dependsOn: string[]) => Promise<void>;
-  setBoard: (next: SdkBoard) => void;
-}): Promise<void> {
-  const { runtime, ref, target, reason, person, dependents, node, replaced, report, rewire, setBoard } = options;
-  if (["running", "succeeded", "cancelled"].includes(target.state)) {
-    throw target.state === "running"
-      ? agentErrors.plan_step_refused("Cannot remove a running step", { key: "workbench.agent-host.error.step-running" })
-      : agentErrors.plan_step_refused("Cannot remove a finished step", { key: "workbench.agent-host.error.step-ended" });
-  }
-  const after = dependents(target.id);
-  if (target.state === "failed") {
-    setBoard(await runtime.boards.retry({
-      ref,
-      expectedVersion: runtime.boards.get(ref).version,
-      nodeId: target.id,
-      note: reason
-        ? tryUiText("workbench.agent-host.plan.removed-failed-reason", { reason }) ?? `User removed failed step from this turn's scope: ${reason}`
-        : tryUiText("workbench.agent-host.plan.removed-failed") ?? "User removed failed step from this turn's scope",
-      atMs: Date.now(),
-      human: person,
-    }));
-  }
-  await report(target.id, reason
-    ? tryUiText("workbench.agent-host.plan.removed-reason", { reason }) ?? `User removed from this turn's scope: ${reason}`
-    : tryUiText("workbench.agent-host.plan.removed") ?? "User removed from this turn's scope", "cancelled");
-  for (const id of after) await rewire(id, replaced(node(id).dependsOn, target.id, target.dependsOn));
-}
 
 async function amendPlan(
   runtime: Runtime,
@@ -655,7 +550,7 @@ async function amendPlan(
     }
     case "reconcile": {
       const facts = stepFacts?.[canonicalLocalId(place, target!.id) ?? target!.id] ?? [];
-      await record(target!.id, await reconcileAmendedStep({ runtime, place, target: target!, action: amendment.action, note: text(amendment.note, "workbench.agent-host.error.step-confirmation"), facts, person, roundSession, dependents, exactNode, replaced, report, rewire, setBoard: next => { board = next; } }));
+      await record(target!.id, await reconcileAmendedStep({ runtime, place, target: target!, action: amendment.action, note: text(amendment.note, "workbench.agent-host.error.step-confirmation"), facts, person, roundSession, dependents, exactNode, replaced, report, rewire, setBoard: next => { board = next; }, canonicalLocalId, stepChain, fullId, title }));
       break;
     }
     case "unblock": {

@@ -1,11 +1,13 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { EditorView } from "prosemirror-view";
-import type { UiSideContext, UiPageMessages } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { CommentCommandResult } from "./comment-browser-types.js";
-import { PAGES_PLUGIN_ID, type PagesRecord } from "./contract.js";
-import { focusComment, commentBlock } from "./editor-comments.js";
+import type { UiPageMessages, UiSideContext } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { CommentCommandResult } from "./comment-side-client.js";
+import { PAGES_PLUGIN_ID } from "./contract.js";
+import type { PagesRecord } from "./contract.js";
+import { commentBlock, focusComment } from "./editor-ui.js";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { firstCharacters } from "./browser/dom.js";
+
 interface CommentEditorState {
   messages: UiPageMessages;
   readonly selected: Pick<PagesRecord, 'id' | 'version' | 'body'> | null;

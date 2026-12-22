@@ -6,19 +6,32 @@ import type { SkillPickConsumer } from "@molis-ai/molis-work-contracts/services/
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { HostReviewFactory } from "./review-slots.js";
 import type { UiRequest, UiRequestFailure, UiClientScope, UiClientTranslate, UiPluginClientHost, UiPageView, UiPageReviewQuery, UiPageReviewOutcome, UiPageMessage, UiPageTerminal, UiTerminalCommand, UiTerminalEvent, UiPageInstructionSettings, UiShowToastOptions, UiSerializedFrameAsset, UiFrameBlockTarget, UiProjectReviewResponse } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { ContextUp, ContextDown } from "./context.js";
-import type { PresentationMessage } from "./presentation.js";
+import type { ContextUp, ContextDown } from "./navigation.js";
+import type { PresentationMessage } from "./messaging.js";
 import type { UiFrameBlock, OpenRecordRequest, UiClientMount, UiViewSelection, UiConnectionSlotChoice, UiFrameAssetReference } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { frameAssets } from "./frame-assets.js";
 import type { AppearanceProjection } from "../appearance-view.js";
-import type { FrameLanguage } from "./language.js";
+import type { FrameLanguage } from "./appearance.js";
 import type { BarReceiver, ComposerDown, ComposerUp } from "./composer-bridge.js";
-import type { OpenRecordAsk } from "./open-record.js";
+import type { OpenRecordAsk } from "./view.js";
 
 export type Translate = UiClientTranslate;
 export interface FrameScope extends UiClientScope {
   listen(target: EventTarget, name: string, callback: EventListener): () => void;
   observe(observer: MutationObserver, target: Node, options: MutationObserverInit): MutationObserver;
+}
+export interface FrameSurfaceBridge {
+  /** Global property name exposed inside the child frame (only installed when declared by the host). */
+  readonly globalName?: string;
+  /** Allowlisted RPC handlers exposed on `globalThis[globalName]`, run only in the parent. */
+  readonly methods?: Readonly<Record<string, (...args: unknown[]) => unknown | Promise<unknown>>>;
+  /** Parent `window` CustomEvent names relayed to the child frame `window` once ready. */
+  readonly events?: readonly string[];
+}
+export interface FrameSurfaceBridgeConfig {
+  readonly globalName?: string;
+  readonly methods?: readonly string[];
+  readonly events?: readonly string[];
 }
 export interface FrameHost {
   root?: HTMLElement;
@@ -48,6 +61,8 @@ export interface FrameHost {
   openView?(root: HTMLElement, selection: UiViewSelection): void;
   positionNavigationFrom?(root: HTMLElement): (result: unknown) => boolean;
   positionChanged?(): void;
+  /** Optional host-injected surface bridge (RPC methods + parent window event relay). */
+  surfaceBridge?: FrameSurfaceBridge;
 }
 export interface FramePack { id: string; plugin_id: string; view_id?: string; bundle: string;
   /** A page served in its own document already knows its place. */
@@ -65,7 +80,7 @@ export interface FramePack { id: string; plugin_id: string; view_id?: string; bu
   projection?: string;
   authorization?: { page_id: string; storage_scope: string; team_drafts?: true; realtime?: true; refresh?: PageRefreshScope } }
 export interface FrameConfig {
-  settingsForm?: import("../../settings-editor.js").SettingsEditor["form"];
+  settingsForm?: import("../../settings-view.js").SettingsEditor["form"];
   initial?: UiPageView["initial"];
   static?: boolean;
   teamDrafts?: boolean;
@@ -96,6 +111,8 @@ export interface FrameConfig {
   module?: string;
   /** Per-frame bootstrap secret closed over inside `startChild` before plugin scripts load (BLIND-22, C-05/C-08). */
   interactionClaimSecret?: string;
+  /** Optional serializable capability descriptor for a host-injected surface bridge. */
+  bridge?: FrameSurfaceBridgeConfig;
   origin: string; bundle: string; projectId: string; projectTitle: string; routePrefix: string; side: boolean; ownPathname?: string; ownHash?: string; page: unknown;
   storage: Record<"localStorage" | "sessionStorage", Record<string, string>>;
 }
@@ -223,9 +240,7 @@ export type FrameUp =
   | { type: "project-review-decide"; id: number; reference_token: string; choice_id: string; request_key: string; credential?: string }
   | { type: "link"; url: string; download: boolean; credential?: string } | { type: "context"; value: string | null; expanded: string | null }
   | { type: "setting-submit"; key: string; value: unknown; revision: string; credential?: string }
-  | { type: "shelf-settings-invoke"; id: number; name: "shelf_hotkey_status" | "shelf_setup_status" }
-  | { type: "shelf-settings-refresh-prefs"; id: number }
-  | { type: "shelf-settings-notify" }
+  | { type: "bridge"; id: number; method: string; args: readonly unknown[] }
   | { type: "storage"; area: "localStorage" | "sessionStorage"; key: string; value: string | null }
   // Spatial transfer (transfer-child.ts / transfer.ts): what the page sends is a description the shell checks, never markup.
   | { type: "transfer-send"; snapshot: unknown; to: unknown; count?: unknown; coalesceKey?: unknown; tone?: unknown }
@@ -270,9 +285,9 @@ export type FrameDown =
   | { type: "own-url-changed"; pathname: string; hash: string }
   | { type: "frame-assets-result"; id: number; assets?: UiSerializedFrameAsset[]; asset?: UiSerializedFrameAsset | null; block?: UiFrameBlock; error?: string }
   | { type: "project-review-result"; id: number; result?: UiProjectReviewResponse; error?: string; text_key?: string; status?: number }
-  | { type: "shelf-event"; name: "molis:shelf-refresh" | "molis:shelf-notice"; detail: unknown }
+  | { type: "bridge-event"; name: string; detail: unknown }
   | { type: "setting-saved"; key: string; result: { value: unknown; revision: string; source: import("@molis-ai/molis-work-contracts/platform/settings").SettingSource } | ({ error: string } & Partial<Pick<UiRequestFailure, "callId" | "recovery">>) }
-  | { type: "shelf-settings-result"; id: number; value: unknown }
+  | { type: "bridge-result"; id: number; value: unknown }
   | { type: "terminal-event"; event: UiTerminalEvent } | { type: "terminal-sent"; id: number; error?: string }
   | { type: "page-message"; message: UiPageMessage }
   /** `focus`: the shell handed this frame the focus with the selection; `focus-left`: that focus went elsewhere before it arrived. */
@@ -317,10 +332,4 @@ declare global {
     toolbar: import("../contextual/view.js").MakeToolbar;
     surfaceFocus(host: { surfaceOnly: true }): void;
   };
-  var molisShelfSettingsBridge: {
-    invoke(name: "shelf_hotkey_status" | "shelf_setup_status"): Promise<unknown>;
-    refreshPreferences(): Promise<void>;
-    notifyRefresh(): void;
-  } | undefined;
-  var molisWorkRefreshShelfPreferences: (() => Promise<void>) | undefined;
 }

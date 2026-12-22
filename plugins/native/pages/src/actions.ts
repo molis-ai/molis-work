@@ -1,46 +1,36 @@
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { documentExtensions, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
-import { pagesDisplayTitle } from "./presentation.js";
-import { callerProject, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { PAGES_FOLDER_KIND, PAGES_GENERATION_KIND, PAGES_SUBJECT_KIND, pageFields, pageOutput, pageSize, pagesDisplayTitle, pagesPresentationValues } from "./store-support.js";
+import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, createActionDefinition, objectSchema as object, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import type { ActionShape, InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash, randomUUID } from "node:crypto";
-import { actionAvailabilityForCaller, type KeptVersionReader, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, bindActionHandler, retainActionAuthority, FRAGMENT_ANY_OBJECT, bindArtifactPreview, defineArtifactPreviewAction, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, defineArtifactReferrersAction, linksToArtifactVersion, bindArtifactCompare, objectOrMissing, sameArtifactFields, actionFieldValue, defineFileContentAction, defineFileEntriesAction, defineFragmentOffersAction, fileContentOf, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, FRAGMENT_ANY_OBJECT, actionAvailabilityForCaller, actionFieldValue, bindActionHandler, bindArtifactCompare, bindArtifactContinue, bindArtifactPreview, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction, defineArtifactReferrersAction, defineFileContentAction, defineFileEntriesAction, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, linksToArtifactVersion, objectOrMissing, retainActionAuthority, sameArtifactFields } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionAvailability, ActionCallContext, ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ActionSchema, KeptVersionReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_REFERENCE_SCHEMA, IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { createPagesCommentHandlers, pagesCommentActions } from "./comment-actions.js";
-import { createPagesLandingHandlers, definePagesLandingActions } from "./landing-actions.js";
-import { assertPagesBodySize } from "./document.js";
-import { blocksFromMarkdown } from "./paste-markdown.js";
+import { createPagesCommentHandlers, createPagesLandingHandlers, definePagesLandingActions, pagesCommentActions } from "./comment-actions.js";
+import { assertPagesBodySize, pagesErrors } from "./document.js";
+import { blocksFromMarkdown, nodesToMarkdown } from "./markdown.js";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { pagesErrors } from "./error.js";
-import { PAGES_ARTIFACT_TYPE_ID, PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_PLUGIN_ID, type PagesBody, type PagesFolder, type PagesRecord, type PagesGenerationRecord } from "./contract.js";
-import type { PagesAiResult } from "./ai.js";
-import { aiInput, body, createFolderInput, createInput, files, generateInput, goalId, id, importDocumentsInput, importInput, markdownInput, requestIdentity, snapshot, text, updateFolderInput, updateInput, version,
-  type PagesCreate, type PagesImportFile, type PagesUpdate } from "./action-schema.js";
-import { runPagesAi } from "./ai-run.js";
-import type { PreparedPagesImport } from "./import-files.js";
-import { fixedPagesContent, type PagesPinResult } from "./promote.js";
-import { pagesContentOf } from "./fixed-content.js";
+import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, PAGES_PLUGIN_ID } from "./contract.js";
+import type { PagesBody, PagesFolder, PagesGenerationRecord, PagesRecord } from "./contract.js";
+import type { PagesAiResult } from "./schema-attrs.js";
+import { aiInput, body, createFolderInput, createInput, createPagesDocument, files, generateInput, goalId, id, importDocumentsInput, importInput, markdownInput, pagesDelegations, requestIdentity, snapshot, text, updateFolderInput, updateInput, version } from "./action-schema.js";
+import type { CreatedPagesDocument, PagesCreate, PagesImportFile, PagesUpdate } from "./action-schema.js";
+import { comparePagesFixedVersions, fixedPagesContent, generatePagesFromMaterials, importOnboardingDocuments, pagesContentOf, pagesOnboardingDocuments, runPagesAi } from "./operations.js";
+import type { PagesFixedVersion, PagesPinResult, PagesVersionChoice, PagesVersionDiffResult } from "./operations.js";
+import { convertImportContent } from "./import-content.js";
+import type { PreparedPagesImport } from "./import-content.js";
 import type { PagesStores } from "./store.js";
 import type { PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { generatePagesFromMaterials } from "./generate.js";
 import { pagesTemplateSummaries } from "./templates.js";
-import { convertImportContent } from "./import-content.js";
-import { importOnboardingDocuments, pagesOnboardingDocuments } from "./onboarding-documents.js";
-import { pagesSchema, nodeFromUnknown, pagesNodeJSON } from "./schema.js";
-import { nodesToMarkdown } from "./to-markdown.js";
+import { nodeFromUnknown, pagesNodeJSON, pagesSchema } from "./schema.js";
 import { PAGES_FRAGMENT_CHOICES, preparePagesFragmentOffers } from "./fragment-offers.js";
 import { PAGES_DOCUMENT_INTAKE, preparePagesIntakeOffers } from "./intake-offers.js";
-import { createPagesDocument, type CreatedPagesDocument } from "./create-document.js";
 import { bindPresentationValuesHandler } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { pagesPresentationValues, PAGES_FOLDER_KIND, PAGES_SUBJECT_KIND } from "./presentation.js";
-import { pagesDelegations } from "./delegation.js";
-import { comparePagesFixedVersions, type PagesFixedVersion, type PagesVersionChoice, type PagesVersionDiffResult } from "./version-diff.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { pageFields, pageOutput, pageSize } from "./pagination.js";
-import { PAGES_GENERATION_KIND } from "./refresh.js";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-export { PAGES_FOLDER_KIND, PAGES_SUBJECT_KIND } from "./presentation.js";
 
 const creationToken = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" } as const;
 const pageProperties = { id, project_id: id, title: text, body, folder_id: text, starred: { type: "boolean" }, goal_id: text,
@@ -449,3 +439,5 @@ function written<T extends PagesCreate | PagesUpdate>(input: T, caller: ActionCa
   }
   return rest;
 }
+
+export { PAGES_FOLDER_KIND, PAGES_SUBJECT_KIND } from "./store-support.js";

@@ -32,8 +32,8 @@ Each partition has one database (`database.jelly_database` version 1, Clean v1, 
 
 - Each write changes only the rows it needs to change, in one transaction, on their content at that moment. The same statement is still written conditionally on the `revision` just read, so that two writes at the same moment do not overwrite each other.
 - Changing an event and writing a note do not lock each other's tables.
-- Sync works row by row (`src/replication.ts`), and the key is `["jelly", kind, id]`.
-- The overview (`src/overview.ts`) generates `event` rows from the unfinished single events and from the recurring events inside the rolling window, with the reminders that are set. Event writes and sync receipt both update these rows in the same transaction. Jelly declares in the Manifest that recurring events expand 90 days ahead, and it keeps extending by the time zone of each series. Single events have no cap on count. The calendar page reads from the event source table, so it can page beyond the overview window.
+- Sync works row by row (`src/store.ts`), and the key is `["jelly", kind, id]`.
+- The overview (`src/store.ts`) generates `event` rows from the unfinished single events and from the recurring events inside the rolling window, with the reminders that are set. Event writes and sync receipt both update these rows in the same transaction. Jelly declares in the Manifest that recurring events expand 90 days ahead, and it keeps extending by the time zone of each series. Single events have no cap on count. The calendar page reads from the event source table, so it can page beyond the overview window.
 
 ## Actions
 
@@ -46,7 +46,7 @@ Core and search together make 20 actions. All input types are derived from the s
   - Notes: `note.save`, `note.delete`
   - Undo: `restore`, `item.discard` (undo a create)
 - **The other 3 actions**: `jelly.search.entries` provided by search, and the two object reads `jelly.item.subject.read` and `jelly.note.subject.read`.
-- **Content station**: `jelly.content.*` (`src/content-actions.ts`) receives plain-text or Markdown notes handed over from elsewhere, for example Lingguang's "Make a Jelly note".
+- **Content station**: `jelly.content.*` (`src/actions.ts`) receives plain-text or Markdown notes handed over from elsewhere, for example Lingguang's "Make a Jelly note".
 
 `calendar.list`, `note.days` and `note.list` accept `cursor` and `page_size`. The first request may omit both, and a page has 100 rows by default. The caller keeps the original filters, passes the returned `next_cursor` to the next request, takes the content of the page from `items`, and stops when `next_cursor` is `null`. The calendar and the month dots read through the whole current date range. The note list has a "Show more notes" button, and the calendar side panel takes only the most recently edited note of the selected date. The search index keeps the `limit`, `entries` and `collection_revision` of the public search contract, and the workflow content station returns the selectable notes by page under the public contract.
 

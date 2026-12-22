@@ -1,11 +1,13 @@
-import { LOCAL_JSON_CONTROL_BYTES } from "./native-plugin-http.js";
-import { boundWebRequestAuthenticated, webRequestAuthenticated, webBrowserReadAuthenticated, handleWebSessionHttp, renewWebSession, hostLog, hostErrors, localizeActionErrorResponse, localizeWebErrorBody, activeLocale } from "@molis-ai/molis-work-host-base";
+import {
+  activeLocale, boundWebRequestAuthenticated, handleWebSessionHttp, hostErrors, hostLog,
+  localizeActionErrorResponse, localizeWebErrorBody, renewWebSession, webBrowserReadAuthenticated, webRequestAuthenticated,
+} from "@molis-ai/molis-work-host-base";
+import { LOCAL_JSON_CONTROL_BYTES, readRequestJson, withRecordedCallId } from "./native-plugin-http.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
-import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
+import type { IncomingMessage, OutgoingHttpHeaders, Server, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHostname, isLoopbackHttpOrigin, loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
-import { withRecordedCallId } from "./call-id-response.js";
 import { resolveWebLocale } from "./web-locale.js";
 
 /**
@@ -211,7 +213,11 @@ function headerMap(value: unknown): OutgoingHttpHeaders | undefined {
   return value as OutgoingHttpHeaders;
 }
 
+const opaqueFrameResponses = new WeakSet<ServerResponse>();
+
 function allowOpaquePluginFrame(response: ServerResponse, origin: string): void {
+  if (opaqueFrameResponses.has(response)) return;
+  opaqueFrameResponses.add(response);
   const writeHead = response.writeHead;
   const patched = function (this: ServerResponse, ...args: unknown[]) {
     const headers = headerMap(args.length >= 3 ? args[2] : args[1]);
@@ -390,30 +396,15 @@ export async function readLocalWebBody(request: IncomingMessage, maximumBytes = 
 
 /** Any JSON value as it was sent (`{}` when empty), bounded in UTF-8 bytes. A plugin route's input is the plugin's to check, whatever its shape. */
 export function readLocalWebJson(request: IncomingMessage, maximumBytes = LOCAL_JSON_CONTROL_BYTES): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    let body = "", bytes = 0, rejected = false;
-    request.setEncoding("utf8");
-    request.on("data", (chunk) => {
-      if (rejected) return;
-      bytes += Buffer.byteLength(chunk, "utf8");
-      if (bytes > maximumBytes) {
-        rejected = true;
-        body = "";
-        reject(new ActionError("actions.input_too_large", "JSON request exceeds the byte limit", { details: { max_bytes: maximumBytes }, text_key: "common.error.request-too-large", text_args: { limit: maximumBytes } }));
-        return;
-      }
-      body += chunk;
-    });
-    request.on("end", () => {
-      if (rejected) return;
-      try {
-        resolve(body ? JSON.parse(body) as unknown : {});
-      } catch {
-        reject(new ActionError("actions.input_invalid", "Malformed JSON request", { kind: "invalid", text_key: "common.error.invalid" }));
-      }
-    });
-    request.on("error", reject);
-  });
+  return readRequestJson(
+    request,
+    maximumBytes,
+    () => new ActionError("actions.input_too_large", "JSON request exceeds the byte limit", {
+      details: { max_bytes: maximumBytes },
+      text_key: "common.error.request-too-large",
+      text_args: { limit: maximumBytes },
+    }),
+  );
 }
 
 // A successful POST can commit local bookkeeping without changing any portable content.
@@ -422,4 +413,28 @@ const unchangedSyncResponses = new WeakSet<ServerResponse>();
 export function markSyncUnchanged(response: ServerResponse): void { unchangedSyncResponses.add(response); }
 export function shouldNotifySync(response: ServerResponse): boolean {
   return response.statusCode >= 200 && response.statusCode < 300 && !unchangedSyncResponses.has(response);
+}
+
+/** Closing the listener is not enough: the caller may exit or remove its Home as soon as the callback runs. */
+export function awaitWebServerShutdown(server: Server, stopStreams: () => void, disposeTransport: () => Promise<void>,
+  disposeOwner: () => Promise<void> = async () => undefined): () => Promise<void> {
+  const close = server.close.bind(server);
+  let listenerClosed = false, disposal: Promise<void> | undefined;
+  const shutdown = () => disposal ??= (async () => {
+    stopStreams();
+    if (!listenerClosed) await new Promise<void>((resolve, reject) => close(error => {
+      if (error && (error as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") { reject(error); return; }
+      listenerClosed = true; resolve();
+    }));
+    await disposeTransport();
+  })().catch(error => { disposal = undefined; throw error; });
+  server.close = callback => {
+    void shutdown().then(disposeOwner).then(() => callback?.(), reason => {
+      const failure = reason instanceof Error ? reason : new Error(String(reason));
+      if (callback) callback(failure);
+      else server.emit("error", failure);
+    });
+    return server;
+  };
+  return shutdown;
 }

@@ -9,9 +9,8 @@ import type { AgentActionClient, AgentRunView } from "@molis-ai/molis-work-contr
 import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { assistantErrors } from "./assistant-errors.js";
+import { assistantErrors, reportedTask } from "./assistant-errors.js";
 import { followedJobKey } from "./assistant-jobs.js";
-import { reportedTask } from "./assistant-saved-text.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 
@@ -26,11 +25,14 @@ import type { AssistantStore, StoredWork } from "./assistant-store.js";
 
 /** The states a report is for: what ended well, and what ended without being done. */
 const DONE = BACKGROUND_TASK_DONE_STATES;
+
 const FAILED: ReadonlySet<StateRingState> = new Set(["failed"]);
+
 export const reportedEnd = (row: Pick<BackgroundTaskRow, "state">): "done" | "failed" | null => DONE.has(row.state) ? "done" : FAILED.has(row.state) ? "failed" : null;
 
 /** One task a report tells of: its row and how it ended. */
 export interface EndedTask { row: BackgroundTaskRow; end: "done" | "failed" }
+
 /** What one report answers: the tasks of one project that one read of its table found ended and not yet told. */
 export interface TaskReport { project_id: string; tasks: readonly EndedTask[] }
 
@@ -53,8 +55,10 @@ interface ReportPorts {
 
 /** R8, §7 C7: existing spacing for table reads and retry backoff. It never limits the number of attempts. */
 const LOOK_MS = 1000;
+
 /** R8, §7 C2/C7: one report page. Every remaining task stays pending for the following round. */
 const BUSY_REPORT_CODES = new Set(["assistant.state", "assistant.busy", "agent.session_busy", "assistant.runtime_busy"]);
+
 const NOTICE_ONLY_REPORT_CODES = new Set([
   "agent.model_not_configured",
   "actions.model_required",

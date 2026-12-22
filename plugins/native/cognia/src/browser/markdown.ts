@@ -1,6 +1,6 @@
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AnswerFlags } from "../types.js";
-import type { Link, Reference } from "./types.js";
+import type { Link, Reference } from "./page.js";
 
 const uiText = globalThis.t;
 

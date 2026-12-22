@@ -1,13 +1,118 @@
+import { icon, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCommands } from "./commands.js";
 import { installEditor } from "./editor.js";
 import { installEvents } from "./events.js";
-import { installFileImport } from "./file-import.js";
 import { installList } from "./list.js";
-import { createPage } from "./page.js";
-import { installStatus } from "./status.js";
+import { createPage, installStatus, uiText } from "./page.js";
 import { installTable } from "./table.js";
-import { mountDatasetWorkbench } from "./workbench.js";
 import type { DatasetHost } from "./types.js";
+
+function mountDatasetWorkbench(root: HTMLElement): void {
+  mountPluginStage(root, {
+    label: "Dataset",
+    dataset: "dataset",
+    body: `
+    <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-dataset="directory">
+      <header class="plugin-stage-chrome dataset-stage-chrome">
+        <button class="mw-btn mw-btn--ghost tree-create" type="button" data-dataset-new>${icon("plus")}<span>${uiText("dataset.action.new")}</span></button>
+      </header>
+      <div class="mw-empty" data-dataset-empty hidden>
+        <span class="mw-empty__mark">${icon("database")}</span>
+        <strong>${uiText("dataset.empty.title")}</strong>
+        <p>${uiText("dataset.empty.hint")}</p>
+        <p data-placement-target></p>
+        <button class="mw-btn mw-btn--primary" type="button" data-dataset-new>${icon("plus")}<span>${uiText("dataset.action.new")}</span></button>
+      </div>
+      <p class="dataset-placement-line" data-placement-target></p>
+      <p class="dataset-note" data-dataset-open-error role="alert" hidden></p>
+      <div data-dataset-rows></div>
+    </div>
+    <div class="plugin-stage-workspace" data-dataset-stage-workspace hidden>
+      <div class="plugin-stage-detail-bar">
+        <button class="plugin-stage-back" type="button" data-dataset-back aria-label="${uiText("dataset.editor.back")}" title="${uiText("dataset.editor.back")}">${icon("chevron-right")}</button>
+        <div class="plugin-stage-about">
+          <h1 data-dataset-editor-title>${uiText("dataset.page.title")}</h1>
+          <span data-dataset-editor-status role="status" aria-live="polite"></span>
+          <span data-placement-slot data-placement-saved="off"></span>
+        </div>
+        <button class="mw-btn mw-btn--secondary" type="button" data-dataset-artifact data-dataset-artifact-bar title="${uiText("dataset.fixed.hint")}">${uiText("dataset.fixed.save")}</button>
+        <details class="plugin-stage-more">
+          <summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("dataset.more.aria")}" title="${uiText("dataset.more.aria")}">${icon("more")}</summary>
+          <div class="plugin-stage-more-actions">
+            <button class="mw-btn mw-btn--ghost" type="button" data-dataset-export-csv>${uiText("dataset.action.export-csv")}</button>
+            <button class="mw-btn mw-btn--ghost" type="button" data-dataset-export-json>${uiText("dataset.action.export-json")}</button>
+            <button class="mw-btn mw-btn--ghost" type="button" data-dataset-reload>${uiText("dataset.action.reload")}</button>
+            <button class="mw-btn mw-btn--ghost" type="button" data-dataset-delete data-stage-danger>${uiText("dataset.action.delete")}</button>
+          </div>
+        </details>
+      </div>
+      <p class="dataset-note dataset-status-note" data-dataset-note role="status" aria-live="polite" hidden></p>
+      <div class="dataset-workspace">
+        <div class="dataset-identity" data-dataset-kept data-draft-kept>
+          <textarea class="mw-input dataset-title" rows="1" data-fit data-dataset-title autocomplete="off" aria-label="${uiText("dataset.field.title")}" placeholder="${uiText("dataset.table.untitled")}"></textarea>
+          <textarea class="mw-input dataset-description" rows="1" data-fit data-dataset-description autocomplete="off" aria-label="${uiText("dataset.field.description")}" placeholder="${uiText("dataset.field.description-placeholder")}"></textarea>
+        </div>
+        <div class="dataset-toolbar" data-dataset-toolbar hidden>
+          <label class="mw-input-group dataset-filter">${icon("search")}<input class="mw-input" type="search" data-dataset-filter autocomplete="off" placeholder="${uiText("dataset.filter.placeholder")}" aria-label="${uiText("dataset.filter.placeholder")}"></label>
+        </div>
+        <div class="dataset-table-wrap" data-dataset-kept data-draft-kept>
+          <div class="dataset-starter" data-dataset-table-empty hidden>
+            <div class="dataset-ghost" aria-hidden="true">
+              <div class="dataset-ghost-head"><span></span><span></span><span></span></div>
+              <div class="dataset-ghost-row"><span></span><span></span><span></span></div>
+              <div class="dataset-ghost-row"><span></span><span></span><span></span></div>
+              <div class="dataset-ghost-row"><span></span><span></span><span></span></div>
+            </div>
+            <div class="dataset-starter-actions">
+              <button class="mw-btn mw-btn--secondary" type="button" data-dataset-add-column>${icon("plus")}<span>${uiText("dataset.column.add")}</span></button>
+              <button class="mw-btn mw-btn--secondary" type="button" data-dataset-import-file>${icon("upload")}<span>${uiText("dataset.import.choose-file")}</span></button>
+              <button class="mw-btn mw-btn--secondary" type="button" data-dataset-paste-open>${uiText("dataset.import.paste")}</button>
+            </div>
+          </div>
+          <p class="dataset-table-empty" data-dataset-filter-empty hidden>${uiText("dataset.filter.empty")}</p>
+          <table class="mw-table" data-dataset-table hidden></table>
+        </div>
+        <div class="dataset-tools">
+          <details class="dataset-assist">
+            <summary>${icon("chevron-down")}<span>${uiText("dataset.ai.summary")}</span></summary>
+            <label class="dataset-field">${uiText("dataset.ai.prompt-label")}<input class="mw-input" data-dataset-ai-prompt autocomplete="off" placeholder="${uiText("dataset.ai.prompt-placeholder")}"></label>
+            <div class="dataset-tool-actions">
+              <button class="mw-btn mw-btn--secondary" type="button" data-dataset-generate><span>${uiText("dataset.ai.by-name")}</span></button>
+              <button class="mw-btn mw-btn--secondary" type="button" data-dataset-generate-ai disabled>${icon("sparkles")}<span>${uiText("dataset.ai.suggest")}</span></button>
+            </div>
+            <p class="dataset-note" data-dataset-ai-reason></p>
+          </details>
+          <details class="dataset-panel">
+            <summary>${icon("chevron-down")}<span>${uiText("dataset.import.summary")}</span></summary>
+            <textarea class="mw-textarea" data-dataset-csv rows="4" aria-label="${uiText("dataset.import.paste")}" placeholder="${uiText("dataset.import.placeholder")}"></textarea>
+            <div class="dataset-tool-actions">
+              <button class="mw-btn mw-btn--secondary" type="button" data-dataset-import>${uiText("dataset.import.pasted")}</button>
+              <button class="mw-btn mw-btn--secondary" type="button" data-dataset-import-file>${icon("upload")}<span>${uiText("dataset.import.choose-file")}</span></button>
+              <input type="file" data-dataset-import-input accept=".csv,text/csv,text/plain" hidden>
+            </div>
+          </details>
+          <section class="dataset-versions">
+            <div class="dataset-versions-head">
+              <strong>${uiText("dataset.version.heading")}</strong>
+              <input class="mw-input" data-dataset-version-note autocomplete="off" aria-label="${uiText("dataset.version.note-placeholder")}" placeholder="${uiText("dataset.version.note-placeholder")}">
+              <button class="mw-btn mw-btn--secondary" type="button" data-dataset-snapshot>${uiText("dataset.version.save")}</button>
+            </div>
+            <div data-dataset-versions></div>
+          </section>
+        </div>
+      </div>
+    </div>
+    <dialog class="mw-dialog creative-confirm" data-dataset-confirm>
+      <form class="creative-confirm-form" method="dialog">
+        <p data-confirm-text></p>
+        <div class="creative-confirm-actions">
+          <button class="mw-btn mw-btn--ghost" value="cancel">${uiText("dataset.dialog.cancel")}</button>
+          <button class="mw-btn mw-btn--danger" value="ok" data-confirm-ok>${uiText("dataset.dialog.confirm")}</button>
+        </div>
+      </form>
+    </dialog>
+  ` });
+}
 
 /** Dataset's page: tables, their columns and rows, CSV, versions. The tables themselves belong to the local host. */
 export default function mountDataset(host: DatasetHost): void {
@@ -21,7 +126,6 @@ export default function mountDataset(host: DatasetHost): void {
   installList(page);
   installEditor(page);
   installCommands(page);
-  installFileImport(page);
   installEvents(page);
   void page.loadList().catch(page.listFailed);
 }

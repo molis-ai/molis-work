@@ -1,7 +1,15 @@
 import type { AgentPickRead, AgentSubjectReader } from "@molis-ai/molis-work-service-agent-host";
 import { citationHeader, citationPrefix, citationSource } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantContextSnapshot, AssistantMaterial, AssistantMethod, AssistantMethodSelection, AssistantLanding } from "@molis-ai/molis-work-contracts/services/assistant";
 import { EXTERNAL_SESSION_SUBJECT_KIND, SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
+import { type AgentTextMaterial, AGENT_TEXT_MATERIAL_ID_CHARS, onDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { createHash } from "node:crypto";
+import type { PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import { SURFACE_LANDING_POSITIONS } from "@molis-ai/molis-work-contracts/services/contextual";
+import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 
 export const SESSIONS_SURFACE_ID = "sessions";
 
@@ -50,7 +58,6 @@ export function formatPageContextLines(context: AssistantContextSnapshot): { tit
     surface: source.surface, plugin_id: source.plugin_id, title: source.title, object, unsaved, selection,
   }) };
 }
-
 
 /**
  * Only the Host records how a selected source was actually read. checkMaterials ignores any such claim from a page. A pick the person
@@ -115,4 +122,115 @@ export function formatSentMaterialBlock(material: ReadMaterial): { title: string
   const citation = material.citation;
   const cite = citation && citationHeader(citation);
   return { title: title ?? material.title, text: [JSON.stringify({ ...header, content, cite }), text].join("\n\n") };
+}
+
+/** R8 (§9 Q1): retain the existing chunk size, leaving header room in the default SDK inline budget. */
+export const MATERIAL_PART_UNITS = 18_000;
+
+/**
+ * `text` in parts of at most `size` UTF-16 units, cut only between whole characters: a 🟢 (two units) that would straddle a
+ * boundary goes whole into the next part. Every part decodes on its own and the parts joined in order are `text` exactly. An
+ * empty text is one empty part; `size` is at least 2. Ordinary rounds and comment-thread rounds both split their materials here.
+ */
+export function materialParts(text: string, size = MATERIAL_PART_UNITS): string[] {
+  const parts: string[] = [];
+  for (let at = 0; at < text.length;) {
+    const part = cutHead(text.slice(at, at + size + 1), size) || text.slice(at, at + size);
+    parts.push(part);
+    at += part.length;
+  }
+  return parts.length ? parts : [""];
+}
+
+/** Split host-generated material into numbered parts at whole-character boundaries. */
+export function chunked(base: Pick<AgentTextMaterial, "title">, id: string, text: string): AgentTextMaterial[] {
+  const parts = materialParts(text);
+  return parts.map((part, index) => ({ material_id: parts.length === 1 ? id : `${id}.${index + 1}`,
+    title: parts.length === 1 ? base.title : `${base.title} (${index + 1}/${parts.length})`, text: part }));
+}
+
+/** Per-send source checks end when the runtime accepts the input, not when the round completes. */
+export interface MethodHandoff { assertCurrent(): void; accepted(runId: string): void }
+
+/** A running Plugin's role material as one round is handed it. */
+export type ReadRoleMaterial = Extract<AssistantMethod, { kind: "role" }> & { body: string; effective: "default" | "user"; user_revision: number | null; use: PromptUse; assertCurrent(): void };
+
+// Keys are the model's read-round-text IDs. Use the same identity for the
+// round pointer and the human-readable step, never the model-facing title.
+const directories = {
+  capabilities: { title: "Capability directory", key: "workbench.assistant-process.tools-directory" },
+  readers: { title: "Original readers by object kind", key: "workbench.assistant-process.readers-directory" },
+  methods: { title: "Methods", key: "workbench.assistant-process.methods-directory" },
+  roles: { title: "Available delegates", key: "workbench.assistant-process.delegates-directory" },
+};
+
+export function roundDirectory(material_id: keyof typeof directories, text: string) {
+  return onDemandTextMaterial({ material_id, title: directories[material_id].title, text });
+}
+
+export function directoryKey(id: string) {
+  return Object.hasOwn(directories, id) ? directories[id as keyof typeof directories].key : undefined;
+}
+
+/** The round reader has a protocol limit on its key. Keep the original id in the work. A distinct separator
+ * keeps derived keys disjoint from every short verbatim key, including ones that look like a digest. */
+export function roundMaterialId(kind: "material" | "role" | "session", id: string): string {
+  const key = `${kind}-${id}`;
+  return key.length <= AGENT_TEXT_MATERIAL_ID_CHARS ? key : `${kind}~${createHash("sha256").update(id, "utf16le").digest("hex")}`;
+}
+
+/** One chosen or listed method, whatever else the page sent with it: a Skill by its exact reference, a role by its Plugin id and role id. */
+export function methodKey(method: AssistantMethodSelection | AssistantMethod): string {
+  if (method.kind === "role") return `role\0${method.plugin_id}\0${method.role_id}`;
+  // The shared comparison key (`/skill-ref`): the same Skill can be selected from different installations or revisions.
+  return `skill\0${skillSelectionKey("skill" in method ? method.skill.ref : method.ref)}`;
+}
+
+/**
+ * Where something would be put on the left, told to a round (specs/context-program §21.8 step 7, decision readText-2).
+ *
+ * The page's landing is a claim: before a round hears it, the object is read again from its owner with the person's
+ * authority in that project, through the interaction line's H3 reader (horizontal/search `readReferences`, the same read
+ * as `confirmReferences` before an `attach.` runs). Not read, nothing is said; read, the object is named as its owner names
+ * it. What the round is told is facts only: the object, the place in it and the text around that place.
+ */
+export interface AssistantLandingPorts {
+  /** H3's owner read for a project: each object's label as its owner has it for the person now, or null. */
+  readReferences?(projectId: string, picked: readonly ActionSubject[]): Promise<readonly ({ label: string } | null)[]>;
+}
+
+const POSITIONS: ReadonlySet<string> = new Set(SURFACE_LANDING_POSITIONS);
+
+/** The text the page reports around the place: a window of the object, not the person's words, kept within 400 units on whole characters. */
+const around = (value: unknown) => typeof value === "string" && value ? cutHead(value, 400) : null;
+
+/**
+ * The landing a Send carried, bounded; anything not in this shape is left out rather than refused. It goes only with the
+ * object the Send carries (§21.5 readText-1): a landing in any other object, or with none, is dropped here, whatever the page did.
+ */
+export function checkLanding(context: AssistantContextSnapshot): { landing?: AssistantLanding } {
+  const value = context.landing, object = context.object;
+  if (!value || typeof value !== "object" || !value.object || typeof value.object.kind !== "string" || typeof value.object.id !== "string"
+    || typeof value.plugin_id !== "string" || typeof value.position !== "string" || !POSITIONS.has(value.position)
+    || !object || object.kind !== value.object.kind || object.id !== value.object.id
+    || hasExternalSessionContext(context) || isExternalSessionObject(value.object) || value.plugin_id === SESSIONS_SURFACE_ID) return {};
+  // The headings, the object's name and what the person selected go whole (decision 91); only the text around the place is a window the page bounds.
+  const headings = Array.isArray(value.heading_path) ? value.heading_path.filter((item): item is string => typeof item === "string") : [];
+  const [before, after] = [around(value.before), around(value.after)];
+  const selected = typeof value.selected === "string" && value.selected ? value.selected : null;
+  return { landing: { plugin_id: value.plugin_id, position: value.position,
+    object: { kind: value.object.kind, id: value.object.id, ...(typeof value.object.title === "string" ? { title: value.object.title } : {}) },
+    ...(headings.length ? { heading_path: headings } : {}), ...(before ? { before } : {}), ...(after ? { after } : {}), ...(selected ? { selected } : {}) } };
+}
+
+/** The round's material for the landing, when its object is still the person's to use in the work's partition. */
+export async function landingMaterials(ports: AssistantLandingPorts, projectId: PartitionId, context: AssistantContextSnapshot | null): Promise<AgentTextMaterial[]> {
+  const landing = context?.landing;
+  if (!landing || !ports.readReferences) return [];
+  const [owned] = await ports.readReferences(projectId, [{ kind: landing.object.kind, id: landing.object.id }]).catch(() => [null]);
+  if (!owned) return [];
+  const { position, heading_path, before, after, selected } = landing;
+  const header = JSON.stringify({ source: "page", object: { label: owned.label, kind: landing.object.kind, id: landing.object.id },
+    position, heading_path, before, after });
+  return chunked({ title: "Page insertion point and selection" }, "landing", selected ? header + "\n\n" + selected : header);
 }

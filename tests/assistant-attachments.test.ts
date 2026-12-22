@@ -27,7 +27,7 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 import { AssistantMaterialAccess } from "../apps/local-host/dist/assistant/assistant-attachments.js";
-import { readComposerMaterials } from "../apps/local-host/dist/assistant/assistant-composer-materials.js";
+import { readComposerMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
 import { AssistantInputs } from "../apps/local-host/dist/assistant/assistant-inputs.js";
 import { formatSentMaterialBlock, sourceMaterials } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
 import { pageText } from "./fixtures/page-text.js";

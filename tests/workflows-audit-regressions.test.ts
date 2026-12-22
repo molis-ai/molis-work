@@ -11,11 +11,11 @@ import {
   WorkflowsStore,
   createWorkflowContentPorts,
   createWorkflowsActionHandlers,
-  ownWorkflowsStores,
   workflowsActions,
   workflowsManifest,
 } from "@molis-ai/molis-work-plugin-workflows";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { installTextForTest, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { emptyFixedVersions } from "./fixtures/published-object.js";
@@ -214,7 +214,7 @@ test("workflows deleted workflow title uses locale dictionary and cross-realm Ac
   t.after(uninstall);
   const crossRealmForbidden = { code: "actions.forbidden", kind: "forbidden", message: "Denied from another realm", text_key: "workflows.content-client.plugin-unauthorized" };
   const handlers = createWorkflowsActionHandlers("p1", {
-    ...ownWorkflowsStores(fn => fn(store)),
+    ...ownPartitionStores(fn => fn(store)),
     fixedVersions: emptyFixedVersions,
     textModel: () => ({ available: false, code: "actions.model_required", reason: "No model", text_key: "common.error.model-required" }),
     actions: () => ({ discover: async () => [], check: async () => {}, invoke: async () => { throw crossRealmForbidden; } }),

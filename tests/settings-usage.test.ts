@@ -11,7 +11,7 @@ import { observationActions } from "@molis-ai/molis-work-contracts/services/obse
 function usage(locale: WebLocale) {
   const page = createContext({ document: { documentElement: {} } });
   runInContext(pageTextScript(locale), page);
-  return browserModule("settings/usage/common", page) as typeof import("../apps/workbench/src/browser/settings/usage/common.js");
+  return browserModule("settings/usage/entry", page) as typeof import("../apps/workbench/src/browser/settings/usage/entry.js");
 }
 
 test("75-A: inclusive calendar windows stop at the instant of the read, with Home, personal and all kept distinct", () => {

@@ -3,8 +3,8 @@ import { Decoration, DecorationSet } from "prosemirror-view";
 import type { Node } from "prosemirror-model";
 import type { RealtimeParticipant } from "@molis-ai/molis-work-contracts/platform/realtime";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
-import type { Translate } from "./editor-types.js";
-import { t } from "./editor-view-ui.js";
+import { t } from "./editor-ui.js";
+import type { Translate } from "./editor-ui.js";
 
 type Point = { block: string; offset: number };
 export type PeerCursor = { anchor: Point; head: Point; participant: RealtimeParticipant };

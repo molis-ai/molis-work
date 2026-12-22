@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import { firstComposition } from "./composer-composition.js";
+import { firstComposition } from "./composer-rules.js";
 
 // The language script runs in the head. Later bundles (account, composer) need the
 // same record of edits made while they were downloading, scoped to this document.

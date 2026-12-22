@@ -4,12 +4,14 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { describeSqliteSchema, ensureStorageSpace, homeSqlitePath, openBaselineHomeSqlite, personalStorageSpace, readDatabaseSpace, registerHomeTables, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { AssistantStore, ASSISTANT_STORE_BASELINE } from "@molis-ai/molis-work-app-local-host";
 import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import { openCharacters } from "./fixtures/characters-store.js";
-import { MAINLINE_HOME_TABLES, MainlineStore } from "@molis-ai/molis-work-service-mainline";
+import { createMainlineService, MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
+import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
 
 const cases = [
   { name: "functions", table: "function_scene_bindings",
@@ -52,7 +54,7 @@ for (const item of cases) {
   });
 }
 
-test("D7 data-05 MLC-15 home.db runs idempotent CREATE TABLE IF NOT EXISTS on open without wiping/blocking sibling owners or permission_grants when one table drifts", t => {
+test("D7 data-05 MLC-15 home.db runs idempotent CREATE TABLE IF NOT EXISTS on open without wiping/blocking sibling owners or permission_grants when one table drifts", async t => {
   const home = mkdtempSync(join(tmpdir(), "mainline-clean-home-db-"));
   t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
   registerHomeTables(MAINLINE_HOME_TABLES);
@@ -66,10 +68,16 @@ test("D7 data-05 MLC-15 home.db runs idempotent CREATE TABLE IF NOT EXISTS on op
        VALUES (?, ?, ?, ?, 'allow', 'explicit_grant', 'install_consent', '2026-12-08T00:00:00.000Z')`,
     ).run("grant-d7-keep", "home", "plugin:d7-keep", "local:files");
   });
-  const keptItemId = withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => {
-    const id = new MainlineStore(writer, "owner", "project").createLight("保留在旧库里的事项").item_id;
+  const mainline = createMainlineService({ homeDirectory: home, declarations: async () => [] });
+  const caller: ActionExecutionContext = {
+    actor_id: "owner", project_id: "project", audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: [],
+    beforeEffect: async () => {},
+  };
+  const client = fakeActionClient({ discover: async () => [], invoke: async () => ({}) });
+  const keptItemId = (await mainline.create(caller, client, { name: "保留在旧库里的事项" })).item.item_id;
+  withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => {
     writer.exec("ALTER TABLE mainline_items DROP COLUMN revision");
-    return id;
   });
   releaseHeldHomeSqlite(home);
 
@@ -82,10 +90,8 @@ test("D7 data-05 MLC-15 home.db runs idempotent CREATE TABLE IF NOT EXISTS on op
     "sibling owners and long-lived permission_grants remain intact when another owner's table drifts");
 
   // Drifted owner surfaces SQLite's own error at its read/write site rather than locking out home.db.
-  assert.throws(
-    () => withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => {
-      new MainlineStore(writer, "owner", "project").itemWithRevision(keptItemId);
-    }),
+  await assert.rejects(
+    () => mainline.readSubject(caller, client, { subject_id: keptItemId }),
     /no such column: revision/iu,
   );
 

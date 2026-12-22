@@ -128,10 +128,10 @@ export interface PluginBackgroundClient {
   /**
    * A job declared in the Manifest's `background.jobs`, kept for as long as this activation runs (PG-038). It is kept only from three
    * places: this installation's command once its last authority check passed (`beforeEffect()` returned), the activation's `start()`
-   * before it returns, and another job of this activation. It holds the installation's own authority, never the call's: cancelling or
-   * revoking that call does not stop it, and it reaches actions only as this installation. It stops when the plugin stops, the
-   * installation is revoked or replaced, its project is closed or deleted, or the Home closes; from then on every write through the
-   * platform is refused.
+   * before it returns, and another job of this activation. It reaches actions only as this installation, never as the caller. It stops
+   * when the call that registered it is cancelled or revoked (C-09), the plugin stops, the installation is revoked or replaced, its
+   * project is closed or deleted, or the Home closes; from then on every write through the platform is refused. Record what is
+   * unfinished before registering, so the next `start()` can pick it up.
    */
   keep(job: string, work: (control: PluginJobControl) => Promise<void>): PluginKeptJob;
 }
@@ -310,7 +310,7 @@ export interface PluginNotificationReceipt {
 }
 
 /**
- * Notifications queued for the project's receiver (`notifications.receive`, D6-2).
+ * Notifications queued for the project's receivers: the plugins with an action whose `intake.accepts` names `{ kind: "notification" }` (D6-2).
  * Partition-DB plugins record pending notification intent in their own WAL DB first, commit, then call `send(input)` post-commit;
  * the platform re-checks authority (`C-09`), enqueues into the project notification queue, and flushes.
  */
@@ -319,7 +319,7 @@ export interface PluginNotificationClient {
 }
 
 /**
- * What the platform sends the receiver action (`notifications.receive` in its Manifest): the notification and the installation that wrote it,
+ * What the platform sends a receiver's action (the one whose `intake.accepts` names `{ kind: "notification" }`): the notification and the installation that wrote it,
  * as the platform recorded them. The receiver reads who is calling from the call (`PLUGIN_NOTIFICATION_DELIVERY_ACTOR`, never from this input).
  */
 export interface PluginNotificationDelivery {

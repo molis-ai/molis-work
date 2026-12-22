@@ -1,6 +1,6 @@
 import type { SpaceSyncPolicy } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import type { TeamRevocationCode } from '@molis-ai/molis-work-contracts/platform/storage';
-import type { SyncBlobReference, SyncContentCodec, SyncEvent, SyncLocalProtection, SyncMutation, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import type { SyncBlobReference, SyncContentCodec, SyncEvent, SyncLocalProtection, SyncMutation, SyncRecoveryInspection, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { DatabaseSync } from 'node:sqlite';
 import { blobTransfer, type BlobChannel } from './blob-transfer.js';
 import { cloudHistory, retainConflict } from './cloud-history.js';
@@ -87,6 +87,12 @@ const parsePolicyRow = (db: DatabaseSync, spaceId: string): SpaceSyncPolicy => {
   const raw = readRawPolicyRow(db);
   return raw !== undefined ? parseSpaceSyncPolicy(raw, spaceId) : { spaceId, revision: 0, selections: [] };
 };
+/** A kept version by its id. One no longer here (an original is cleared 30 days after its deletion) says so. */
+function keptRecovery(replica: SyncReplicaAdapter, id: string): SyncRecoveryInspection {
+  const view = replica.inspectRecovery?.(id);
+  if (!view) throw syncError('invalid', 'sync.recovery_choice_invalid');
+  return view;
+}
 const locateKey = (registration: SyncRegistration, key: string) =>
   registration.locate?.(key) ?? registration.withReplica(r => r.locate?.(key) ?? null);
 
@@ -409,8 +415,8 @@ export class PersonalSync {
   }
   recoveries(namespace: string) { return this.selected(namespace).withReplica(r => r.recoveries?.() ?? []); }
   inspectRecovery(namespace: string, id: string) {
-    const registration = this.selected(namespace), view = registration.withReplica(r => r.inspectRecovery?.(id) ?? null);
-    return view ? { ...view, location: locateKey(registration, view.key) } : null;
+    const registration = this.selected(namespace), view = registration.withReplica(r => keptRecovery(r, id));
+    return { ...view, location: locateKey(registration, view.key) };
   }
 
   async restoreRecovery(namespace: string, id: string, choice: 'local' | 'remote', revision: number) {
@@ -418,8 +424,8 @@ export class PersonalSync {
       const { registration, check } = this.pinSelection(namespace);
       await registration.refresh();
       check();
-      const inspection = registration.withReplica(r => r.inspectRecovery?.(id) ?? null);
-      if (!inspection || inspection.revision !== revision) throw syncError('conflict', 'sync.history_changed');
+      const inspection = registration.withReplica(r => keptRecovery(r, id));
+      if (inspection.revision !== revision) throw syncError('conflict', 'sync.history_changed');
       await registration.content?.prepare?.(inspection.key, choice === 'local' ? inspection.local : inspection.remote);
       check();
       await withSyncMutation(registration, { kind: 'restore-recovery', id, choice, revision }, check, r => { if (!r.restoreRecovery) throw syncError('unsupported', 'sync.restore_unsupported'); r.restoreRecovery(id, choice, revision); });

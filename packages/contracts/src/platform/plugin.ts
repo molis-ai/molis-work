@@ -348,6 +348,8 @@ export type IntegrationProviderSyncResult = { details?: import("../services/conn
       mode: "live" | "fixture";
       items: IntegrationProviderItem[];
       cursor: unknown;
+      /** The provider stopped at its batch limit and has more from the returned cursor: the listener reads on in the same run. */
+      more?: boolean;
     }
   | {
       ok: false;

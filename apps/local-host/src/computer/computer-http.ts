@@ -1,15 +1,15 @@
 import { accessSync, constants } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import type { Duplex } from "node:stream";
-import { WebSocketServer, type WebSocket } from "ws";
+import type { WebSocket } from "ws";
 import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isTerminalAgentPhase, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { COMPUTER_SOCKET_PATH, type ComputerClientMessage, type ComputerServerMessage } from "@molis-ai/molis-work-contracts/services/computer";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { hostLog, hostProcess, bindWebSocketAuthority, localizeActionErrorResponse, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
 import { readNativePluginJsonBody } from "../native-plugin-http.js";
+import { servePageSocket } from "../page-socket.js";
 import type { PeriodicTasks } from "../periodic-tasks.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
 import { writeLocalJson } from "../web-http.js";
@@ -27,6 +27,8 @@ interface ComputerHttpPorts {
   readonly desk: ComputerDesk;
   readonly records: ComputerRecords;
   readonly shelf: () => ComputerShelf;
+  /** `computerRoundStop`. */
+  readonly endRound: (sessionId: string) => Promise<void>;
   readonly listApps?: (userForbidden: ReadonlyArray<{ readonly bundle_id: string; readonly name: string }>) => Promise<readonly DiscoveredComputerApp[]>;
 }
 
@@ -34,6 +36,23 @@ interface ComputerHttpPorts {
 export interface ComputerShelf {
   admit(input: { title: string; text: string } | { filename: string; mime: string; bytes_base64: string }): Promise<{ item: { item_id: string } }>;
   remove(itemId: string): Promise<unknown>;
+}
+
+/**
+ * Ends the round that holds the computer, by its session, through that round's own stop: an Assistant's work stops as a work (with what
+ * it handed out and what it waits for); any other round (Coding's, a workflow's, a plugin's Agent) by the runtime that runs it.
+ */
+export function computerRoundStop(ports: {
+  ready(): Promise<unknown>;
+  assistant(): { stopSession(sessionId: string): Promise<boolean> };
+  runtime(): Pick<AgentRuntimeAdapter, "readSession" | "control">;
+}): (sessionId: string) => Promise<void> {
+  return async sessionId => {
+    await ports.ready();
+    if (await ports.assistant().stopSession(sessionId)) return;
+    const round = (await ports.runtime().readSession({ runtime_id: "prologue", session_id: sessionId })).latest_run;
+    if (round && !isTerminalAgentPhase(round.phase)) await ports.runtime().control(round.ref, { kind: "stop" });
+  };
 }
 
 const PERMISSIONS: readonly HelperPermission[] = ["accessibility", "screen_recording", "input_monitoring"];
@@ -114,7 +133,7 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
         const body = await readNativePluginJsonBody(request, 2_000);
         if (typeof body.enabled !== "boolean") throw new ActionError("actions.input_invalid", "Expected a boolean computer setting", { text_key: "common.error.invalid" });
         try { ports.settings.setEnabled(body.enabled); }
-        finally { if (!body.enabled) ports.desk.pause(); }
+        finally { if (!body.enabled) ports.desk.switchedOff(); }
         json(200, { enabled: ports.settings.enabled });
       } catch (error) { fail(error); }
       return true;
@@ -177,6 +196,7 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
         case "takeover": ports.desk.takeOver(); break;
         case "panic": ports.desk.panicStop(); break;
         case "handback": ports.desk.handBack(); break;
+        case "stop": await ports.desk.stop(ports.endRound); break;
         default: throw new ActionError("actions.input_invalid", "Unknown computer operation", { text_key: "common.error.invalid" });
       }
       json(200, { state: ports.desk.state() });
@@ -192,22 +212,7 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
 const sendSocket = (ws: WebSocket, message: ComputerServerMessage) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message)); };
 
 export function attachMolisWorkComputerSocket(core: WebCoreAttachments, controlToken: string, desk: () => ComputerDesk | null): void {
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
-  core.onUpgrade((request: IncomingMessage, socket: Duplex, head: Buffer) => {
-    let pathname = "";
-    try { pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname; } catch { return; }
-    if (pathname !== COMPUTER_SOCKET_PATH) return;
-    const httpHost = loopbackHost(request.headers.host);
-    const origin = request.headers.origin;
-    let sameHost = !!httpHost;
-    if (sameHost && typeof origin === "string") {
-      try { const parsed = new URL(origin); sameHost = parsed.protocol === "http:" && parsed.host === httpHost; } catch { sameHost = false; }
-    }
-    if (!sameHost) { socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); socket.destroy(); return; }
-    wss.handleUpgrade(request, socket, head, ws => wss.emit("connection", ws, request));
-  });
-
-  wss.on("connection", (ws: WebSocket, request: IncomingMessage) => {
+  servePageSocket(core, { path: COMPUTER_SOCKET_PATH, maxPayload: 1024 * 1024, connected(ws, request) {
     const refuse = (error: ActionError) => {
       const locale = resolveWebLocale(request.headers.cookie, request.headers["accept-language"]);
       sendSocket(ws, { type: "error", code: error.code, text_key: error.text_key ?? ACTION_ERROR_TEXT_KEYS[actionErrorKind(error)],
@@ -255,12 +260,10 @@ export function attachMolisWorkComputerSocket(core: WebCoreAttachments, controlT
         case "pause": current.pause(); break;
         case "takeover": current.takeOver(); break;
         case "handback": current.handBack(); break;
-        case "stop": current.pause(); break;
       }
     });
     ws.on("close", detach);
-    ws.on("error", detach);
-  });
+  } });
 }
 
 // ── Host desktop surface registration & wiring ───────────────────────────────
@@ -292,9 +295,11 @@ function resolveComputerHelperApp(): string | null {
 }
 
 /** Everything the web server needs for the Assistant's desktop (specs/computer-use). */
-export function installComputerDesk(localHost: object, homeDirectory: string, periodic: PeriodicTasks, shelf: () => ComputerShelf): InstalledComputerDesk {
+export function installComputerDesk(localHost: object, homeDirectory: string, periodic: PeriodicTasks, shelf: () => ComputerShelf,
+  endRound: ComputerHttpPorts["endRound"]): InstalledComputerDesk {
   const settings = new ComputerSettings(homeDirectory);
   const records = new ComputerRecords(homeDirectory);
+  try { records.endInterrupted(); } catch (error) { hostLog.warn("computer", "interrupted_records_open", error); }
   const helper = new HelperConnection({ appPath: resolveComputerHelperApp() });
   const desk = new ComputerDesk({
     helper, settings, records,
@@ -315,7 +320,7 @@ export function installComputerDesk(localHost: object, homeDirectory: string, pe
   return {
     desk,
     close: dispose,
-    handleHttp: (request, response, url) => handleComputerHttp(request, response, url, { settings, helper, desk, records, shelf }),
+    handleHttp: (request, response, url) => handleComputerHttp(request, response, url, { settings, helper, desk, records, shelf, endRound }),
     attach: (core, controlToken) => {
       attachMolisWorkComputerSocket(core, controlToken, () => desk);
       core.closed.addEventListener("abort", () => { void dispose().catch(error => hostLog.warn("computer", "shutdown_failed", error)); }, { once: true });

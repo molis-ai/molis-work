@@ -20,7 +20,7 @@ import type { PersonalAccountLease, WebAccountSession } from "./personal-auth.js
 import { personalDocumentOptions } from "./personal-space.js";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 import { ACCOUNT_SPACES_DIRECTORY, TEAM_REPLICAS_DIRECTORY } from "./product-home.js";
-import { insertedText, recoverPageDrafts, type TeamDraft } from "./team-page-drafts.js";
+import { heldDraftTexts, insertedText, recoverPageDrafts, type TeamDraft } from "./team-page-drafts.js";
 
 export type { TeamDraft };
 
@@ -310,11 +310,12 @@ function assistantDrafts(db: Reader): TeamDraft[] {
   if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='assistant_works'").get()) return [];
   const rows = db.prepare(`SELECT work_id, json_extract(body,'$.project_ref.project_id') AS project_id,
     json_extract(body,'$.draft') AS draft, json_extract(body,'$.draft_revision') AS revision,
-    json_extract(body,'$.question_drafts') AS questions FROM assistant_works WHERE actor_id=?`).all(LOCAL_PERSON_ACTOR_ID);
+    json_extract(body,'$.held_drafts') AS held, json_extract(body,'$.question_drafts') AS questions FROM assistant_works WHERE actor_id=?`).all(LOCAL_PERSON_ACTOR_ID);
   return rows.flatMap(row => {
     if (typeof row.draft !== "string" || typeof row.revision !== "number") throw new Error("TEAM_DRAFT_UNREADABLE");
     const source = { owner: "assistant", projectId: row.project_id === null ? null : String(row.project_id), key: String(row.work_id), revision: row.revision };
     const drafts = row.draft ? [{ ...source, text: row.draft }] : [];
+    if (row.held !== null) drafts.push(...heldDraftTexts(row.held).map((text, index) => ({ ...source, key: source.key + ":held:" + index, text })));
     const questions = row.questions === null ? {} : JSON.parse(String(row.questions));
     for (const [id, values] of Object.entries(questions)) {
       drafts.push({ ...source, key: source.key + ":question:" + id, text: JSON.stringify(values, null, 2) });

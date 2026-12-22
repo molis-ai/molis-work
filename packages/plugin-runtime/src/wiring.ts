@@ -69,7 +69,6 @@ interface GraphState {
   readonly dispatched: Map<string, string>;
   readonly controllers: Map<string, AbortController>;
   readonly tails: Map<string, Promise<void>>;
-  readonly retained: Set<string>;
   readonly shutdown: AbortController;
   readonly systemSources: readonly SystemOutputSource[];
   peers: PluginWiringPeers | undefined;
@@ -340,7 +339,7 @@ export class PluginInputGraph implements PluginWiringApi {
       projectId: input.projectId, lifecycle: input.lifecycle, repository: input.repository, artifacts: input.artifacts,
       now: input.now ?? (() => new Date()), canReadCommitted: input.canReadCommitted ?? (() => true),
       failureListeners: new Set(), dispatched: new Map(), controllers: new Map(), tails: new Map(),
-      retained: new Set(), shutdown: new AbortController(), systemSources: input.systemSources ?? [],
+      shutdown: new AbortController(), systemSources: input.systemSources ?? [],
       peers: undefined, outputListeners: new Set(), deliveryListeners: new Set(),
     };
   }
@@ -437,18 +436,6 @@ export class PluginInputGraph implements PluginWiringApi {
   outputReference(pluginId: string, port: string): ArtifactReference | null {
     const value = this.#s.repository.getOutput(this.#s.projectId, pluginId, port);
     return value && value.invalidated_reason === null && value.version_uuid !== null ? { version_uuid: value.version_uuid } : null;
-  }
-
-  /** Keep a published reference readable after the producing session ends. */
-  retain(pluginId: string, reference: ArtifactReference): void {
-    if (!isUuid(reference.version_uuid)) throw pluginWiringErrors.port_artifact_invalid("Invalid fixed version UUID", { key: "common.error.invalid" });
-    this.#s.retained.add(`${pluginId}\u0000${reference.version_uuid}`);
-  }
-
-  /** References this Plugin asked the Host to keep. */
-  retained(pluginId: string): ArtifactReference[] {
-    const prefix = `${pluginId}\u0000`;
-    return [...this.#s.retained].filter((key) => key.startsWith(prefix)).map((key) => ({ version_uuid: key.slice(prefix.length) }));
   }
 
   status(pluginId: string): PluginInputStatus { return resolveInputs(this.#s, pluginId).status; }

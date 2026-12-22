@@ -307,6 +307,9 @@ export interface AssistantExecutorOffer {
   problem?: string;
 }
 
+/** One message kept beside a draft. `id` is its send's request id, when it had one. */
+export interface AssistantHeldDraft { id: string; text: string }
+
 export interface AssistantWork {
   /** This work replies into an owner-held discussion; its scope cannot become global. */
   reply_target?: AssistantReplyTarget;
@@ -328,6 +331,8 @@ export interface AssistantWork {
   draft: string;
   /** Advances on every draft write, independently of other work changes. */
   draft_revision: number;
+  /** Whole messages newer words displaced from `draft` before they were known to have been sent. Never read by a model. */
+  held_drafts?: AssistantHeldDraft[];
   created_at: string;
   updated_at: string;
   archived: boolean;

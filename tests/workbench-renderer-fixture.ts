@@ -40,7 +40,7 @@ export function ownerStageFacts(view: MolisWorkWebView & Partial<{ goals: readon
   const { attention_entries, feed_items, ...snapshot } = facts;
   const gmail = gmailIntegrationManifest.integrations[0];
   const source_catalog = [...view.feed_source_catalog ?? [], { id: gmail.integration_id, name: "Gmail", presentation: gmail.presentation }];
-  const feed: FeedStageData = { snapshot: { ...snapshot, items: feed_items, next_cursor: null, run_cursors: {}, facets: feed_items.map(item => ({ source_id: item.source_id ?? "", label: item.source_label, count: 1, ignored: item.disposition === "archived" ? 1 : 0 })) }, attention_entries, source_catalog,
+  const feed: FeedStageData = { snapshot: { ...snapshot, items: feed_items, next_cursor: null, run_cursors: {}, set_aside: {}, facets: feed_items.map(item => ({ source_id: item.source_id ?? "", label: item.source_label, count: 1, ignored: item.disposition === "archived" ? 1 : 0 })) }, attention_entries, source_catalog,
     connector_auth: view.feed_connector_auth ?? { github: { bound: false }, gmail: { bound: false } }, rule_authoring_here: true,
     source_messages: Object.fromEntries(facts.sources.map(source => [source.source_id, facts.feed_items.filter(item => item.source_id === source.source_id).slice(0, 3).map(item => item.title)])),
     source_presentations: Object.fromEntries(facts.sources.flatMap(source => {

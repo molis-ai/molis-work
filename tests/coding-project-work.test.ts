@@ -283,3 +283,116 @@ test(`C-09 S-18: a round ${ending} writes nothing more to the project board: its
     assert.deepEqual([kept.wait?.wait_id, kept.wait?.state], [waiting.wait_id, "waiting"], JSON.stringify(kept));
   } finally { releaseA(); releaseC(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
+
+// The person gives a queued round up while the wait's end is already starting it (or the page asks to start it): the queue entry on
+// the Host decides. Whoever takes it first wins, and the other is told so; a round whose entry is gone never reaches a model or a tool.
+test("C-09: a start whose queue entry was given up is refused before anything runs, also across a restart; one that took it first is not given up", { timeout: 90_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-project-queue-given-up-")); await mkdir(join(root, "src"));
+  let releaseA!: () => void; const holdA = new Promise<void>(resolve => { releaseA = resolve; });
+  const asked: string[] = [];
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    const messages = JSON.stringify(bodyOf(init).messages);
+    asked.push(messages);
+    if (messages.includes("A_TASK")) { await holdA; return response("A 做完了。"); }
+    return response("做完了。");
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const open = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "06b0e933-6612-422f-8634-67800f8e9abb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+  let adapter = await open(), host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
+  try {
+    const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+    const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
+    const sessions: Record<string, Awaited<ReturnType<typeof adapter.createSession>>> = {};
+    for (const name of ["A", "B", "C", "D", "E", "F", "G"]) sessions[name] = await adapter.createSession({ ...owner, title: name });
+    const start = (name: string, queued_wait_id: string | undefined, more: object = {}) => host.start("prologue", { ...owner, session: sessions[name], directory, role_id: "reader", task: `${name}_TASK 看看 src/a.ts`,
+      ...(queued_wait_id ? { queued_wait_id } : {}) } as never, { ...authority, ...more } as never);
+    const wait = async (name: string) => (await adapter.projectBoard!.queue("b", { session: sessions[name]!, directory: root, task: `${name}_TASK 等甲办完`, after: sessions.A!.session_id }, "user")).wait_id!;
+    const giveUp = (waitId: string) => adapter.projectBoard!.release("b", waitId, "user", "用户取消了等待");
+    const ran = (name: string) => asked.some(messages => messages.includes(`${name}_TASK`));
+    const nothingRan = async (name: string) => { assert.equal(ran(name), false, `${name} never reached the model`); assert.deepEqual((await adapter.readSession(sessions[name]!)).runs, [], `${name} has no round`); };
+    const finished = async (ref: AgentRunRef) => {
+      for (const deadline = Date.now() + 20_000; ;) {
+        const { phase } = await adapter.read(ref);
+        if (["completed", "failed", "cancelled", "stopped"].includes(phase)) return phase;
+        if (Date.now() > deadline) throw new Error("the round never ended: " + phase); await new Promise(resolve => setTimeout(resolve, 20));
+      }
+    };
+    await start("A", undefined);
+    for (const deadline = Date.now() + 10_000; !(await adapter.projectBoard!.read("b")).items.some(item => item.state === "running");) {
+      if (Date.now() > deadline) throw new Error("A never ran"); await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    const waits: Record<string, string> = {};
+    for (const name of ["B", "C", "D", "E", "F", "G"]) waits[name] = await wait(name);
+
+    // Given up first: the start that was already on its way is refused, and says so.
+    await giveUp(waits.B!);
+    await assert.rejects(start("B", waits.B), { code: "agent.queue_given_up", text_key: "workbench.agent-host.error.wait-given-up" });
+    await nothingRan("B");
+    // Given up while the start is being prepared, after the Host accepted the call: the same.
+    let given: Promise<void> | undefined;
+    await assert.rejects(start("C", waits.C, { beforeStart: () => given ??= giveUp(waits.C!) }), { code: "agent.queue_given_up" });
+    await nothingRan("C");
+    // Another conversation's wait starts nothing here, and stays that conversation's.
+    await assert.rejects(start("B", waits.D), { code: "agent.queue_given_up" });
+    await nothingRan("B");
+
+    // At the same moment: exactly one of the two has it.
+    const [started, released] = await Promise.allSettled([start("D", waits.D), giveUp(waits.D!)]);
+    assert.notEqual(started.status, released.status, JSON.stringify([started, released]));
+    if (started.status === "fulfilled") assert.equal(await finished((started.value as { ref: AgentRunRef }).ref), "completed");
+    else await nothingRan("D");
+
+    // Started first ("start now", the wait not over): it runs, and giving the wait up is refused rather than reported as done.
+    const e = await start("E", waits.E);
+    await assert.rejects(giveUp(waits.E!), { code: "agent.session_unknown" });
+    assert.equal(await finished(e.ref), "completed");
+    assert.ok(ran("E"));
+
+    // A restart in between forgets neither: the one given up stays refused, the one still waiting can be started.
+    await giveUp(waits.F!);
+    releaseA();
+    await adapter.close();
+    adapter = await open(); host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
+    await assert.rejects(start("F", waits.F), { code: "agent.queue_given_up" });
+    await nothingRan("F");
+    assert.equal(await finished((await start("G", waits.G)).ref), "completed");
+    assert.ok(ran("G"));
+  } finally { releaseA(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("a queued round the runtime refuses before it runs may be started again for the same wait: its entry was taken, not given up", { timeout: 60_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-project-queue-again-")); await mkdir(join(root, "src"));
+  let releaseA!: () => void; const holdA = new Promise<void>(resolve => { releaseA = resolve; });
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    if (JSON.stringify(bodyOf(init).messages).includes("A_TASK")) await holdA;
+    return response("做完了。");
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  let window: number | undefined;
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "06b0e933-6612-422f-8634-67800f8e9abb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", ...(window ? { context_tokens: window } : {}) }), resolveCredential: () => "test-only" });
+  try {
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
+    const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+    const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
+    const [sessionA, sessionB] = await Promise.all(["甲", "乙"].map(title => adapter.createSession({ ...owner, title })));
+    await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 src/a.ts" } as never, authority);
+    const board = adapter.projectBoard!;
+    for (const deadline = Date.now() + 10_000; !(await board.read("b")).items.some(item => item.state === "running");) {
+      if (Date.now() > deadline) throw new Error("A never ran"); await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    const { wait_id } = await board.queue("b", { session: sessionB, directory: root, task: "B_TASK 等甲办完", after: sessionA.session_id }, "user");
+    const start = () => host.start("prologue", { ...owner, session: sessionB, directory, role_id: "reader", task: "B_TASK 看看 src/a.ts", queued_wait_id: wait_id } as never, authority);
+    // The round is measured against its model's window after the entry is taken: too small a one is refused there, before a run exists.
+    window = 64;
+    await assert.rejects(start(), { code: "CONTEXT_BUDGET_EXCEEDED" });
+    window = undefined;
+    const again = await start();
+    for (const deadline = Date.now() + 20_000; (await adapter.read(again.ref)).phase !== "completed";) {
+      if (Date.now() > deadline) throw new Error("B never finished"); await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    // Once a round ran for the wait, the wait starts no second one.
+    await assert.rejects(start(), { code: "agent.queue_given_up" });
+  } finally { releaseA(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
+});

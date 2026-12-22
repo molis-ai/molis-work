@@ -1,13 +1,12 @@
 import type { IncomingMessage } from "node:http";
-import type { Duplex } from "node:stream";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { PTY_MESSAGE_MAX_BYTES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { bindWebSocketAuthority, localizeWebErrorMessage, type CommonErrorKey } from "@molis-ai/molis-work-host-base";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { MolisWorkPtyHost, type PtySpawnRequest } from "@molis-ai/molis-work-service-runtime-host";
-import { WebSocketServer, type RawData, type WebSocket } from "ws";
+import type { RawData, WebSocket } from "ws";
 import { pluginCatalogFor } from "./home-side.js";
+import { servePageSocket } from "./page-socket.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { projectPluginJudge } from "./project-plugin-state.js";
@@ -102,43 +101,6 @@ function parseMessage(raw: RawData): ClientMessage {
   return value;
 }
 
-function rejectUpgrade(socket: Duplex): void {
-  socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
-  socket.destroy();
-}
-
-function upgradeTerminal(wss: WebSocketServer, request: IncomingMessage, socket: Duplex, head: Buffer): void {
-  let pathname = "";
-  try {
-    pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
-  } catch {
-    rejectUpgrade(socket);
-    return;
-  }
-  if (pathname !== "/pty") return;
-  const httpHost = loopbackHost(request.headers.host);
-  if (!httpHost) {
-    rejectUpgrade(socket);
-    return;
-  }
-  const originValue = request.headers.origin;
-  if (typeof originValue === "string") {
-    try {
-      const origin = new URL(originValue);
-      if (origin.protocol !== "http:" || origin.host !== httpHost) {
-        rejectUpgrade(socket);
-        return;
-      }
-    } catch {
-      rejectUpgrade(socket);
-      return;
-    }
-  }
-  wss.handleUpgrade(request, socket, head, (ws) => {
-    wss.emit("connection", ws, request);
-  });
-}
-
 function attachPtyConnection(
   ws: WebSocket,
   request: IncomingMessage,
@@ -167,8 +129,6 @@ function attachPtyConnection(
   };
   let pageAccess: PageTerminalAccess | undefined;
   let receiving = Promise.resolve();
-  // The receiver closes with 1009 on an oversized message; the client displays the byte limit.
-  ws.on("error", () => ws.close());
   ws.on("close", () => { sockets.delete(ws); pageSockets.delete(ws); });
   const receive = async (raw: RawData) => {
     try {
@@ -316,10 +276,9 @@ export function attachMolisWorkPtySocket(
     },
   });
   ptyActiveCounters.set(host, () => activePanels.size);
-  const wss = new WebSocketServer({ noServer: true, maxPayload: PTY_MESSAGE_MAX_BYTES });
-
-  core.onUpgrade((request, socket, head) => upgradeTerminal(wss, request, socket, head));
-  wss.on("connection", (ws, request) => attachPtyConnection(ws, request, { host, controlToken, sockets, pageSockets, ownership }));
+  // The client displays the byte limit when its message is refused for size (1009).
+  servePageSocket(core, { path: "/pty", maxPayload: PTY_MESSAGE_MAX_BYTES,
+    connected: (ws, request) => attachPtyConnection(ws, request, { host, controlToken, sockets, pageSockets, ownership }) });
 
   core.closed.addEventListener("abort", () => {
     host.killAll();
@@ -328,7 +287,6 @@ export function attachMolisWorkPtySocket(
     sockets.clear();
     for (const socket of pageSockets.keys()) socket.close();
     pageSockets.clear();
-    wss.close();
   });
   return host;
 }

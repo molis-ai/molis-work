@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AutosaveState } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { createPageWork, followSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
+import { createPageWork, fieldAfterSave, followSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
 const rootOf = () => { const attrs = new Map<string, string>(); return { busy: () => attrs.get("aria-busy"), root: { setAttribute: (name: string, value: string) => { attrs.set(name, value); } } as unknown as HTMLElement }; };
@@ -77,4 +77,11 @@ test("the save line is silent at rest and offers the retry only where a save fai
   assert.deepEqual(shown(), ["Save failed", "failed", ["Try again"]]);
   line.children[0]!.click();
   assert.equal(retried, 1);
+});
+
+test("a field after a save keeps the space typed before the next word and anything typed since, and takes what another writer stored", () => {
+  assert.equal(fieldAfterSave("Weekly ", "Weekly ", "Weekly"), "Weekly ");
+  assert.equal(fieldAfterSave("Weekly re", "Weekly ", "Weekly"), "Weekly re");
+  assert.equal(fieldAfterSave("Weekly", "Weekly", "Renamed elsewhere"), "Renamed elsewhere");
+  assert.equal(fieldAfterSave("Weekly re", "Weekly", "Renamed elsewhere"), "Weekly re");
 });

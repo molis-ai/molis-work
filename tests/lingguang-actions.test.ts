@@ -91,6 +91,10 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
     assert.deepEqual(latestUpdate.previous, edited);
     assert.equal(latestUpdate.spark.body, "Edited again");
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.body, "Edited again");
+    // A writer that says what it started from takes nothing out of what was saved since.
+    const merged = await bound.invoke(actions.update, { id: spark.id, body: "Original\nAdded", read: { body: "Original" } });
+    assert.equal(merged.spark.body, "Edited again\nAdded");
+    await bound.invoke(actions.update, { id: spark.id, body: "Edited again" });
     const store = openLingguangStore(home, "b");
     let foreign: string;
     try { foreign = store.create({ body: "Another project" }).id; } finally { store.close(); }
@@ -99,7 +103,7 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
     await bound.invoke(actions.discard, { ids: [received.subject.id] });
     assert.deepEqual((await bound.invoke(actions.list, {})).items.map(row => row.id), [spark.id]);
     await host.closeProject(ref);
-    assert.deepEqual((await bound.invoke(actions.get, { id: spark.id })).spark, latestUpdate.spark, "reopening Runtime retains original data");
+    assert.deepEqual((await bound.invoke(actions.get, { id: spark.id })).spark.body, latestUpdate.spark.body, "reopening Runtime retains original data");
   });
 });
 

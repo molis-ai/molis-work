@@ -1,5 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, collectPagesSync, defineErrorCodes, finishMappedPage, isRecord, pageWindow, parseJson, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { mergeWritten } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -112,6 +113,8 @@ export interface LingguangUpdateInput {
   id: string;
   title?: string;
   body?: string;
+  /** The text the writer started from: what was saved since is merged in instead of overwritten (D6). */
+  read?: { readonly body: string };
 }
 
 export interface LingguangConversationState {
@@ -219,7 +222,7 @@ export class LingguangStore {
     return this.transaction(() => {
       const current = this.get(id);
       if (current.status !== "inbox") throw lingguangErrors.invalid("A discarded spark cannot be edited", { key: "lingguang.error.discarded-edit" });
-      const body = patch.body !== undefined ? patch.body : current.body;
+      const body = patch.body === undefined ? current.body : patch.read ? mergeWritten({ base: patch.read.body, mine: patch.body, theirs: current.body }) : patch.body;
       const title = patch.title !== undefined ? normalizeTitle(patch.title, body) : current.title;
       const next: LingguangSpark = { ...current, title, body, updated_at: nextTimestamp(current.updated_at) };
       this.db.run("UPDATE sparks SET title = ?, body = ?, updated_at = ? WHERE id = ?", [next.title, next.body, next.updated_at, id]);

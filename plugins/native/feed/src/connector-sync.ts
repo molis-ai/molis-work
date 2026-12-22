@@ -19,12 +19,12 @@ export class FeedConnectorSync {
   }
   async sync(
     sourceId: string,
-    input: FeedSourceSyncInput & { mode?: ConnectorSyncMode },
+    input: FeedSourceSyncInput & { mode?: ConnectorSyncMode; retry_set_aside?: boolean },
   ): Promise<FeedSourceSyncResult> {
     const release = this.ports.acquireSync?.(this.projectId, sourceId);
     try { return await this.run(sourceId, input); } finally { release?.(); }
   }
-  private async run(sourceId: string, input: FeedSourceSyncInput & { mode?: ConnectorSyncMode }): Promise<FeedSourceSyncResult> {
+  private async run(sourceId: string, input: FeedSourceSyncInput & { mode?: ConnectorSyncMode; retry_set_aside?: boolean }): Promise<FeedSourceSyncResult> {
     const source = this.feed.sources.get(this.projectId, sourceId);
     assertConnectorPullable(source);
     const connectionAuthority = this.ports.connectionAuthority?.(source);
@@ -40,6 +40,8 @@ export class FeedConnectorSync {
     if (prior?.phase === "terminal") {
       return { source: this.feed.sources.get(this.projectId, sourceId), run: prior, created: 0, deduped: 0, replayed: true };
     }
+    // A run an earlier pull could not end (its caller left, or lost its authority) is settled by this one, as a public pull settles its own.
+    await write(() => this.feed.sources.clearInterrupted(sourceId));
     let listener!: FeedConnectorListener;
     let listenerResult: ListenerRunReceipt;
     try {
@@ -76,7 +78,7 @@ export class FeedConnectorSync {
         ingest(item, signal, occurredAt);
       }, this.ports.commit ? write : undefined);
       await beforeEffect();
-      listenerResult = await listener.run(operationId, input.mode ?? "normal", { signal: input.signal, beforeEffect });
+      listenerResult = await listener.run(operationId, input.mode ?? "normal", { signal: input.signal, beforeEffect, retry_set_aside: input.retry_set_aside });
     } catch (error) {
       const current = this.feed.sources.runByOperationId(this.projectId, operationId);
       if (current?.phase === "terminal") throw error;

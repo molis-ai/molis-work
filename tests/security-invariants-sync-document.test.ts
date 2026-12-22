@@ -38,6 +38,23 @@ function fixture(storage?: SyncDocumentStorage) {
   return { doc, open, edit, port, raw: () => text, setRaw: (value: string) => { text = value; }, revoke: () => { active = false; }, missing: (value: boolean) => { missing = value; }, bad: () => { bad = true; }, unavailable(value:boolean){unavailable=value;} };
 }
 
+test('a copy this device could not take in, and never had, is not deleted elsewhere when the person keeps this device\'s side', () => {
+  const f = fixture(), incoming = { operationId: 'remote:1', key: 'item', base: 0, revision: 1, value: { newer: true } };
+  f.doc.replica.receive(incoming);
+  assert.equal(f.doc.replica.conflicts().length, 1);
+  f.doc.replica.resolve('item', 'local', 1);
+  assert.deepEqual([f.doc.replica.counts(), f.doc.replica.next()], [{ pending: 0, conflicts: 0 }, null]);
+  const [kept] = f.doc.replica.recoveries!();
+  f.doc.replica.restoreRecovery!(kept!.id, 'local', kept!.revision);
+  assert.equal(f.doc.replica.next(), null);
+
+  // This person's own deletion still goes out when it meets a change made elsewhere.
+  f.edit('own', 'first'); const own = f.doc.replica.next()!; f.doc.replica.acknowledge(own.key, own.operationId, 2);
+  f.edit('own', null); f.doc.replica.receive({ operationId: 'remote:3', key: 'own', base: 2, revision: 3, value: 'changed there' });
+  f.doc.replica.resolve('own', 'local', 3);
+  assert.deepEqual([f.doc.replica.next()!.key, f.doc.replica.next()!.value], ['own', null]);
+});
+
 test('PCSYNC-05/15 document commits journal additions/deletions atomically and ACK only the frozen prefix', () => {
   const f = fixture(); f.edit('__proto__', 'first'); const frozen = f.doc.replica.next()!;
   f.edit('__proto__', 'second'); assert.deepEqual(f.open().replica.next(), frozen);
@@ -162,12 +179,12 @@ test('PCSYNC-20/25 document project inspection includes retained old ownership a
 });
 
 
-test('local document deletion retains an unfrozen original atomically and can undo offline without a cloud revision',()=>{
+test('a local document deletion keeps no copy here, still goes out as a deletion, and needs no readable original',()=>{
  const f=fixture();f.edit('unuploaded','unique original');f.edit('unuploaded',null);
- assert.equal(f.doc.read().items.length,0);const saved=f.doc.replica.recoveries!()[0]!;assert.equal(saved.choice,'local_delete');assert.equal(saved.revision,0);assert.equal(f.doc.replica.inspectRecovery!(saved.id)!.local,'unique original');
- f.doc.replica.restoreRecovery!(saved.id,'local',0);assert.equal(f.doc.read().items[0]!.body,'unique original');assert.equal(f.doc.replica.cursor(),0);assert.equal(f.doc.replica.next()!.base,0);
- const stale=fixture();stale.edit('one','original');stale.edit('one',null);const prior=stale.doc.replica.recoveries!()[0]!;stale.edit('one','later edit');assert.throws(()=>stale.doc.replica.restoreRecovery!(prior.id,'local',0), { code: "plugin.sync_conflict" });assert.equal(stale.doc.read().items[0]!.body,'later edit');
- const missing=fixture();missing.edit('one','irreplaceable');missing.unavailable(true);const before=missing.raw();assert.throws(()=>missing.edit('one',null), { code: "plugin.sync_unavailable" });assert.equal(missing.raw(),before,'failure to freeze unique bytes must roll back deletion');
+ assert.equal(f.doc.read().items.length,0);assert.deepEqual(f.doc.replica.recoveries!(),[]);assert.doesNotMatch(f.raw()!,/unique original/);
+ const deletion=f.doc.replica.next()!;assert.deepEqual([deletion.key,deletion.base,deletion.value],['unuploaded',0,null]);
+ const missing=fixture();missing.edit('one','its stored file is gone');missing.unavailable(true);missing.edit('one',null);missing.unavailable(false);
+ assert.equal(missing.doc.read().items.length,0);assert.equal(missing.doc.replica.next()!.value,null);
 });
 
 test('an SDK document at any version but the current one is refused without rewriting its original bytes',()=>{

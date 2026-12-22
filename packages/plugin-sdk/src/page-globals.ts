@@ -267,7 +267,15 @@ export interface ComposerDraftAdapter {
   write(text: string): Promise<void>;
   /** Settle a successful send when the owner already clears its persistent draft atomically. Otherwise the composer writes an empty draft. */
   sent?(): Promise<void>;
+  /**
+   * With `newDraftOnSend`, whole messages that newer words displaced from this draft before they were known to have been sent. The owner
+   * keeps them with the draft, exactly as written; `drop` takes one out once it is sent or back in the input. Without this the page says
+   * the input holds text a reload would lose. `id` is the send's `request_id` when it had one.
+   */
+  readonly held?: { read(): Promise<readonly ComposerHeldMessage[]>; keep(message: ComposerHeldMessage): Promise<unknown>; drop(id: string): Promise<unknown> };
 }
+
+export interface ComposerHeldMessage { readonly id: string; readonly text: string }
 
 /** Each delivery the target may take now, or why not: a mode it does not take is shown and cannot be picked, never sent as another. */
 export type ComposerDelivery = { readonly [Mode in AgentSteerMode]: { available: true } | { available: false; reason: string } };
@@ -346,7 +354,7 @@ export interface ComposerSubmission {
   /**
    * Names this send, so the target can tell a repeat of it. The mount page decides what it means: the Assistant sends it as the
    * Host's `request_id` and its unknown-outcome check looks the same id up; Coding keeps its own receipt keys (its `draft.adapter`
-   * and `input-receipts` own the retry identity on the Coding server) and ignores this value. The composer itself reuses the id
+   * and `input-receipts` own the retry identity on the Coding server) and names only a held message by it. The composer itself reuses the id
    * only for a retry of the same words while its outcome is unknown, and drops it once the words change.
    */
   request_id: string;
@@ -396,6 +404,8 @@ export interface ComposerHandle {
   materials(): readonly ComposerMaterial[];
   /** The files on the strip now, read or not (a row the page refused included): a note about one goes once its row is gone. */
   files(): readonly ComposerFileFact[];
+  /** The page learned by itself, after a reload say, that this send (`request_id`) had landed: its held message goes. */
+  landed?(id: string): void;
   destroy(): void;
 }
 

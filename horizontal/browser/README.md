@@ -19,6 +19,7 @@ What stays with the Host: the browser's HTTP routes, its WebSocket (`attachMolis
 - Invariants:
   - The browser's DevTools endpoint is a Host port while its Chrome runs, so a plugin's local-page read refuses it (S-44).
   - Once a round's original turn is invalidated, the document replaced, the target changed or taken over, later reads and every business input are refused, and an invalidated node never falls back to backup coordinates (S-surface-browser-round).
+  - A person's file given to a page is a private copy in the Home's `browser/uploads/`, and it does not outlive its use: `BrowserPage.chooseFiles` keeps it until that page or the browser closes, and starting the browser clears what an earlier run left there and in `browser/downloads/`. Only entries directly in those two directories are removed, and no link is followed out of them.
   - The page programs are read from the package's own `dist`, never from a path outside it.
-- Run after a change: `node scripts/run-tests.mjs --jobs 2 tests/security-invariants-browser-focus.test.ts tests/security-invariants-browser-round.test.ts tests/browser-page-screencast.test.ts tests/browser-observation-text.test.ts tests/side-panel-platform.test.ts`.
+- Run after a change: `node scripts/run-tests.mjs --jobs 2 tests/security-invariants-browser-focus.test.ts tests/security-invariants-browser-round.test.ts tests/browser-page-screencast.test.ts tests/browser-observation-text.test.ts tests/browser-http-upload.test.ts tests/side-panel-platform.test.ts`.
 - Related handbooks: [Local Host](../../docs/platform/LOCAL-HOST.md), [Security invariants](../../docs/system/SECURITY-INVARIANTS.md).

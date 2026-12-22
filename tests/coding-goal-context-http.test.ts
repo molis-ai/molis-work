@@ -195,7 +195,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     assert.equal(nextPick.status, 200);
     assert.equal((await request(`${sessionPath}/runs/run-1/report/progress`)).status, 400, "unsaved preview cannot write Goal progress");
     assert.equal((await request(`${sessionPath}/runs/run-1/report?fixed=1`)).status, 400, "a missing fixed source must not turn into a newly assembled preview");
-    assert.equal((await request(`${sessionPath}/runs/run-1/report/output`, "POST", { expected_reference: null })).status, 400, "an unsaved preview cannot become a fixed output");
+    assert.equal((await request(`${sessionPath}/runs/run-1/report/output`, "POST")).status, 400, "an unsaved preview cannot become a fixed output");
     const report = await request(`${sessionPath}/runs/run-1/report`, "POST");
     assert.equal(report.status, 200, JSON.stringify(report.body));
     assert.equal(report.body.report.goal.goal_id, "original");
@@ -210,7 +210,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     assert.equal(catalog.body.reports[0].body_markdown, undefined, "the directory does not download all report bodies");
     const outputPath = `${sessionPath}/runs/run-1/report/output`;
     assert.equal((await request(outputPath)).body.current, null);
-    const firstOutput = await request(outputPath, "POST", { expected_reference: null, reference: { version_uuid: "9e0a888a-f0fc-5d0b-9fde-47be106a4d06" } });
+    const firstOutput = await request(outputPath, "POST", { reference: { version_uuid: "9e0a888a-f0fc-5d0b-9fde-47be106a4d06" } });
     assert.equal(firstOutput.status, 200, JSON.stringify(firstOutput.body));
     assert.deepEqual(firstOutput.body.current, report.body.reference, "output source is the saved report, never the browser payload");
     const progressPath = `${sessionPath}/runs/run-1/report/progress`;
@@ -294,10 +294,10 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     assert.deepEqual(revisedReport.report.goal.reference, latestPick.body.selected.reference);
     const countBeforeOutput = await host.withProject(ref, ({ artifacts }) => artifacts.query.listArtifacts(projectId).length);
     const revisedOutputPath = `${sessionPath}/runs/run-5/report/output`;
-    assert.equal((await request(revisedOutputPath, "POST", { expected_reference: null })).status, 200, "output selection uses LWW without single-person CAS (D6 / 3C #33)");
-    assert.equal((await request(revisedOutputPath, "POST", { expected_reference: report.body.reference })).status, 200);
-    assert.equal((await request(revisedOutputPath, "POST", { expected_reference: report.body.reference })).status, 200, "retry reuses the same selection");
-    assert.equal((await request(outputPath, "POST", { expected_reference: null })).status, 200);
+    assert.equal((await request(revisedOutputPath, "POST")).status, 200, "output selection uses LWW without single-person CAS (D6 / 3C #33)");
+    assert.equal((await request(revisedOutputPath, "POST")).status, 200);
+    assert.equal((await request(revisedOutputPath, "POST")).status, 200, "retry reuses the same selection");
+    assert.equal((await request(outputPath, "POST")).status, 200);
     await host.closeProject(ref);
     assert.deepEqual((await request(revisedOutputPath)).body.current, report.body.reference, "output selection survives project restart (last write wins)");
     assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.listArtifacts(projectId).length), countBeforeOutput, "no duplicate report Artifact or version");

@@ -1203,9 +1203,9 @@ test("X1-03 each session shares one channel without publishing its name and stop
   followers.at(-1)!.onmessage?.({ data: { id: "00000000-0000-4000-8000-000000000002:2",
     frame: { kind: "invalidate", plugin_uuid: builtinPluginUuid("feed"), partition_id: "p", topics: ["self"], seq: 2 } } });
   const queued: string[] = [];
-  const hidden = follower.subscribe({ visible: () => false, frame: event => queued.push(event.kind) }, true);
-  assert.deepEqual(queued, ["invalidate"]);
-  hidden.close(); follow.close();
+  const late = follower.subscribe({ frame: event => queued.push(event.kind) }, true);
+  assert.deepEqual(queued, ["reset"], "a page mounted after the gap is told once, whether or not it is shown now");
+  late.close(); follow.close();
   // STF-10: a transfer hint is shown and moves no cursor, so a tab that heard one, or missed one, reads nothing again for it.
   const boot = "00000000-0000-4000-8000-000000000003:", shown = open("e".repeat(64), boot + "40"), heard: string[] = [];
   const watch = shown.subscribe({ frame: event => heard.push(event.kind + ":" + event.seq) });
@@ -1304,24 +1304,52 @@ test("X1-12b a single-tab leader whose localStorage cursor moved during SSR repl
   followerEarlyView.close(); followerView.close(); followerShell.close(); await follower.closeBody();
 });
 
-test("X1-04 C-11/D-13 the page port filters by installation, partition, view, originating page and reset visibility", () => {
+test("X1-04 C-11/D-13 the page port filters by installation, partition, view and originating page, and passes every reset on", () => {
   const script = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/view.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "RefreshPort" }).outputFiles[0]!.text;
-  const notice: (frame: ShellEventFrame, grant: PageRefreshScope, plugin: string, visible: boolean) => Omit<RefreshEvent, "signal"> | undefined =
+  const notice: (frame: ShellEventFrame, grant: PageRefreshScope, plugin: string) => Omit<RefreshEvent, "signal"> | undefined =
     runInNewContext(script + "; RefreshPort.viewRefreshNotice");
   const grant = { origin_page: "mine", activation: "current", partition_id: "personal", view: { view_id: "list" } };
   const frame = { kind: "invalidate" as const, plugin_uuid: "owner", partition_id: "project", topics: ["self" as const], seq: 1 };
-  assert.equal(notice(frame, grant, "owner", true), undefined);
-  assert.equal(notice({ ...frame, partition_id: "personal" }, { ...grant, partition_id: "project" }, "owner", true), undefined);
-  assert.equal(notice(frame, { ...grant, partition_id: null }, "owner", true), undefined);
+  assert.equal(notice(frame, grant, "owner"), undefined);
+  assert.equal(notice({ ...frame, partition_id: "personal" }, { ...grant, partition_id: "project" }, "owner"), undefined);
+  assert.equal(notice(frame, { ...grant, partition_id: null }, "owner"), undefined);
   const own = { ...frame, partition_id: "personal" };
-  assert.equal(notice({ ...own, origin_page: "mine" }, grant, "owner", true), undefined);
-  assert.equal(notice({ ...own, origin_page: "sibling" }, grant, "owner", true)?.trigger, "invalidated");
-  assert.equal(notice({ ...own, topics: ["view:list"] }, grant, "owner", true)?.trigger, "invalidated");
-  assert.equal(notice({ ...own, topics: ["view:other"] }, grant, "owner", true), undefined);
-  assert.equal(notice({ ...own, plugin_uuid: "other" }, grant, "owner", true), undefined);
-  assert.equal(notice({ kind: "reset", seq: 9 }, grant, "owner", false), undefined);
-  assert.deepEqual(JSON.parse(JSON.stringify(notice({ kind: "reset", seq: 9 }, grant, "owner", true))), { trigger: "invalidated" });
+  assert.equal(notice({ ...own, origin_page: "mine" }, grant, "owner"), undefined);
+  assert.equal(notice({ ...own, origin_page: "sibling" }, grant, "owner")?.trigger, "invalidated");
+  assert.equal(notice({ ...own, topics: ["view:list"] }, grant, "owner")?.trigger, "invalidated");
+  assert.equal(notice({ ...own, topics: ["view:other"] }, grant, "owner"), undefined);
+  assert.equal(notice({ ...own, plugin_uuid: "other" }, grant, "owner"), undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(notice({ kind: "reset", seq: 9 }, grant, "owner"))), { trigger: "invalidated" });
+});
+
+test("a page hidden when the event stream lost its place reads again once when it is shown", async () => {
+  const script = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/view.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "RefreshPort" }).outputFiles[0]!.text;
+  const readers = new Set<{ frame(frame: ShellEventFrame): void }>();
+  const bus = { readers, rendered: new Set(), start() {}, stop() {}, reconnect() {}, catchUp() {} };
+  const session = "s".repeat(32), root = new EventTarget(), life = new AbortController(), checks: string[] = [];
+  const window = Object.assign(new EventTarget(), { molisShellStreams: new Map([[JSON.stringify(["molis-work-events", session, "/api/events"]), bus]]) });
+  const transport = runInNewContext(script + "; RefreshPort.pageRefreshTransport", { window, AbortController, AbortSignal, CustomEvent, clearInterval, setInterval,
+    document: { querySelector: () => ({ content: "a.b." + session }) },
+    molisWorkRequest: async (path: string) => { checks.push(path); return {}; } });
+  let shown = false;
+  const posted: unknown[] = [];
+  const scope = { alive: true, signal: life.signal, assertCurrent() {}, own() {}, whenVisible: () => () => {},
+    listen(target: EventTarget, type: string, handler: (event: Event) => void) { target.addEventListener(type, handler); return () => target.removeEventListener(type, handler); } };
+  const port = transport(root, scope, "owner", { page_id: "page", refresh: { origin_page: "mine", activation: "current", partition_id: "p", view: { view_id: "list" } } },
+    (path: string) => path, () => shown, (notice: unknown) => posted.push(notice), () => {}, (error: unknown) => { throw error; });
+  const settle = () => new Promise<void>(resolve => setTimeout(resolve, 5));
+  try {
+    port.subscribe(true);
+    for (const seq of [300, 301]) for (const reader of readers) reader.frame({ kind: "reset", seq });
+    await settle();
+    assert.deepEqual(posted, [], "nothing is read while the page is hidden");
+    shown = true; port.setVisible(true);
+    await settle();
+    assert.deepEqual(JSON.parse(JSON.stringify(posted)), [{ trigger: "invalidated" }], "both losses become one read of the whole page");
+    assert.ok(checks.length > 0, "the page's authority is checked before it is told to read");
+  } finally { port.subscribe(false); life.abort(); }
 });
 
 test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw lists in parent DOM and returns only the single human-picked ref", async () => {

@@ -222,3 +222,11 @@ test("RAC-1687: a long imported title is kept whole, and the leading heading rem
   assert.equal(doc.child(1).type.name, "paragraph");
   assert.equal(doc.child(1).textContent, "正文");
 });
+
+test("one tilde between numbers is a range and stays as written; two strike the text through", () => {
+  const { doc } = convert("工期 3~5天，返工 6~8天，~~作废~~");
+  assert.equal(doc.textContent, "工期 3~5天，返工 6~8天，作废");
+  const struck: string[] = [];
+  doc.descendants(node => { if (node.marks.some(mark => mark.type.name === "strike")) struck.push(node.text!); });
+  assert.deepEqual(struck, ["作废"]);
+});

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type {
@@ -100,6 +101,8 @@ interface PageState {
   knownSource: boolean;
   readonly pendingSessions: Set<string>;
   readonly pendingTargets: Set<string>;
+  /** Files handed to a page through its chooser, by the session that took them: it may read them for as long as it is open. */
+  readonly given: Map<string, string[]>;
 }
 
 const DEFAULT_VIEWPORT: BrowserViewport = { width: 1024, height: 720, dpr: 1 };
@@ -240,9 +243,18 @@ async function refreshTop(page: PageState): Promise<void> {
   if (current()) await refreshScreencast(page);
 }
 
+/** The pages of these sessions have closed: the copies staged for them have no reader left. */
+function removeGivenFiles(page: PageState, sessionIds: Iterable<string>): void {
+  for (const sessionId of [...sessionIds]) {
+    for (const file of page.given.get(sessionId) ?? []) page.host.removeUpload(path.dirname(file));
+    page.given.delete(sessionId);
+  }
+}
+
 function handleTargetGone(page: PageState, targetId: string, crashed: boolean): void {
   const at = page.stack.findIndex(layer => layer.targetId === targetId);
   if (at < 0) return;
+  removeGivenFiles(page, at === 0 ? page.given.keys() : [page.stack[at]!.sessionId]);
   page.navigation++; page.knownSource = false;
   if (at === 0) {
     if (page.url && page.url !== "about:blank") page.resumeUrl = page.url;
@@ -262,6 +274,7 @@ function listenToCdp(page: PageState, cdp: CdpConnection): void {
   const mine = (sessionId: string | undefined) => !!sessionId && (page.stack.some(layer => layer.sessionId === sessionId) || page.pendingSessions.has(sessionId));
   const isTop = (sessionId: string | undefined) => !!sessionId && topLayer(page)?.sessionId === sessionId;
   page.unsubscribe.push(
+    cdp.onClose(() => removeGivenFiles(page, page.given.keys())),
     cdp.on("Page.screencastFrame", (params, sessionId) => {
       if (!isTop(sessionId)) return;
       void cdp.send("Page.screencastFrameAck", { sessionId: params.sessionId }, sessionId).catch(() => undefined);
@@ -506,7 +519,7 @@ export function createBrowserPage(projectId: string, host: BrowserHost): Browser
     control: { mode: "person", work_id: null, activity: null }, takeovers: 0,
     screencasting: null, screencastTurn: Promise.resolve(), emitQueued: false, unsubscribe: [],
     connection: null, resumeUrl: "", navigation: 0, knownSource: true,
-    pendingSessions: new Set(), pendingTargets: new Set(),
+    pendingSessions: new Set(), pendingTargets: new Set(), given: new Map(),
   };
   const resolveAddress = (input: string) => {
     const address = browserAddress(input);
@@ -604,6 +617,8 @@ export function createBrowserPage(projectId: string, host: BrowserHost): Browser
         requireSynchronous(onDispatch?.());
         state.fileChooser = null; emitPageState(state);
       });
+      state.given.set(chooser.sessionId, [...state.given.get(chooser.sessionId) ?? [], ...files]);
+      if (connection.closed || !state.stack.some(layer => layer.sessionId === chooser.sessionId)) removeGivenFiles(state, [chooser.sessionId]);
     },
     cancelFileChooser(id) { if (state.fileChooser?.id === id) { state.fileChooser = null; emitPageState(state); } },
     downloadBegan(params) {

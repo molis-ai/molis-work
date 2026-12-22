@@ -1,7 +1,7 @@
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 
 type Status = "open" | "lost" | "gone";
-type Reader = { frame(frame: ShellEventFrame): void; visible?(): boolean; status?(status: Status): void };
+type Reader = { frame(frame: ShellEventFrame): void; status?(status: Status): void };
 interface Stream { catchUp(reader: Reader): void; readers: Set<Reader>; rendered: Set<Reader>; start(): void; stop(): void; reconnect(): void }
 declare global { interface Window { molisShellStreams?: Map<string, Stream> } }
 
@@ -175,7 +175,7 @@ function createShellEventBus(path: string, key: string, session: string | undefi
         const resetSeq = Number(last?.split(":")[1]) || 0;
         const targets = resumed ? readers : rendered;
         resumed = false;
-        for (const item of targets) if (item.visible?.() !== false) item.frame({ kind: "reset", seq: resetSeq });
+        for (const item of targets) item.frame({ kind: "reset", seq: resetSeq });
       }
       await acquire();
     }).catch(() => {});
@@ -195,10 +195,9 @@ function createShellEventBus(path: string, key: string, session: string | undefi
     readers, rendered, start,
     catchUp(item: Reader) {
       if (!atRender) return;
-      // A hidden view ignores resets, but it still needs matching changes observed since the gap.
       // A leader resumes the server stream from atRender and receives exact replay or a server reset;
       // only a confirmed follower (ifAvailable lock probe returned null while behind localStorage) sets gap.
-      if (gap && item.visible?.() !== false) item.frame({ kind: "reset", seq: Number(last?.split(":")[1]) || 0 });
+      if (gap) item.frame({ kind: "reset", seq: Number(last?.split(":")[1]) || 0 });
       else for (const hint of history) item.frame(hint);
     },
     reconnect() { release(); delay = 1000; lost = false; start(); },

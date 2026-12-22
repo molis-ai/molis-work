@@ -198,7 +198,12 @@ function projectDefault(catalog: CharacterRoleCatalog): string {
   return sectionCard("roles-default-title", say("workbench.roles.default-title"), setRow(say("workbench.roles.default-new"), say("workbench.roles.default-new-hint"), select + back) + ladder(catalog) + off);
 }
 
+/** What else a role can do. One choice is its own button; a menu is for two or more. */
 function moreMenu(ui: PageUi, id: string, title: string, items: readonly [string, string, string][]): string {
+  if (items.length === 1) {
+    const [action, , label] = items[0]!;
+    return act(action, id, { variant: "ghost", label, attrs: { "aria-label": title + " · " + label } });
+  }
   const open = ui.menu === id;
   const button = renderButton({ variant: "ghost", size: "sm", iconOnly: true, icon: "more", label: say("workbench.roles.more-named", { name: title }),
     attrs: { "data-roles-act": "more", "data-roles-arg": id, "aria-haspopup": "menu", "aria-expanded": String(open), ...(open ? { "aria-controls": "roles-menu-" + id } : {}) } });

@@ -327,7 +327,8 @@ declare global {
   var molisPageTerminal: UiPageTerminal;
   var molisWorkControlHeaders: UiRequest["headers"];
   var molisWorkbenchPluginFactories: Record<string, (host: UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLImageElement | HTMLIFrameElement>) => void>;
-  var molisPluginFrames: { assets: typeof frameAssets; mount(root: HTMLElement, host: FrameHost, pack: FramePack, options?: { scope: FrameScope }): Promise<{ frame: HTMLIFrameElement; scope: FrameScope }> };
+  /** `child` is the frame end for a document the Host connects itself (Plugin Studio's sandbox preview). */
+  var molisPluginFrames: { assets: typeof frameAssets; child(port: MessagePort, config: FrameConfig): Promise<void>; mount(root: HTMLElement, host: FrameHost, pack: FramePack, options?: { scope: FrameScope }): Promise<{ frame: HTMLIFrameElement; scope: FrameScope }> };
   var molisFrameUi: () => {
     mountPluginClient(root: HTMLElement): FrameScope | null;
     interaction: typeof import("@molis-ai/molis-work-design-system").createInteractionClient;

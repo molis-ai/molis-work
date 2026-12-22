@@ -577,7 +577,7 @@ function bindShellWindowEvents(page: Shell, refs: ShellRestoreRefs) {
   });
   addEventListener("pagehide", documents.saveUiState);
   addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if (event.defaultPrevented) return;
     refs.globalSearchPalette?.handleKeyboard(event);
   });
   addEventListener("resize", () => {

@@ -718,9 +718,9 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
     // The information tab opens before the owner paints the Feed object. That paint can replace the result buttons.
     const card = `[data-assistant-event-card] [data-event-card="feed_item:${feedItem.item_id}"]`;
     await page.wait(`document.querySelector('${card} [data-card-body]')?.textContent.includes(${JSON.stringify(sendTitle)})`);
-    const menuButton = card + " [data-event-receive-more]";
-    await page.click(menuButton);
-    const receiver = card + ' [data-event-receive-menu] [data-event-receive="' + station.station + '"]';
+    // The Shelf and one station: each has its own button, no menu is opened for a single choice.
+    assert.equal(targets.targets.length, 2);
+    const receiver = card + ' [data-event-receive="' + station.station + '"]';
     await page.wait("document.querySelector(" + JSON.stringify(receiver) + ")?.textContent.includes('Card collection')");
     await page.command("Network.enable");
     const [receipt] = await Promise.all([
@@ -729,7 +729,8 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
       page.click(receiver),
     ]);
     assert.equal((receipt.response as { status: number }).status, 200, "the selected station accepted the placement");
-    await page.wait("document.querySelector(" + JSON.stringify(menuButton) + ")?.textContent.includes('Card collection')");
+    await page.wait("document.querySelector(" + JSON.stringify(receiver) + ")?.disabled === true");
+    assert.equal(await page.evaluate("document.querySelector(" + JSON.stringify(card + " [data-event-receive-more]") + ")"), null);
     const search = byId("cards.search");
     const directory = await projectClient.invoke(person, { capability_id: search.capability_id, provider_id: search.provider.provider_id }, { cursor: null, limit: 40 }) as { entries: Array<{ title: string; subject: { id: string } }> };
     const matches = directory.entries.filter(item => item.title === sendTitle);

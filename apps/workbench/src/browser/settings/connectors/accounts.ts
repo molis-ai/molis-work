@@ -459,7 +459,7 @@ function offerConnectionReplacement(context: ConnectionPage, panel: HTMLElement,
     );
     show(
       glue(intro, globalThis.t.text("workbench.connectors-settings.found-count-count-where-could-be-checked-can", { count: usages.length })),
-      usages.slice(0, 5).map((usage) => usage.title),
+      usages.map((usage) => usage.title),
       [move, remove, keep, link()],
       false,
       issues,

@@ -533,6 +533,8 @@ function bindSearchPaletteEvents(s: SearchState) {
 }
 
 function handleSearchPaletteKeyboard(s: SearchState, event: KeyboardEvent) {
+  // While an input method is composing, the arrows, Enter and Esc are its own.
+  if (event.isComposing || event.keyCode === 229) return;
   const meta = event.metaKey || event.ctrlKey;
   const shortcut = meta && !event.shiftKey && !event.altKey && event.key.toLowerCase();
   if (

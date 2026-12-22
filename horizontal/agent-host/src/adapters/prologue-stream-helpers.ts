@@ -235,10 +235,6 @@ export function runtimeStopCategory(code: string, safeMessage = "", budgetKind?:
   }
 }
 
-// policy refused; only its own fixed sentence for an effect in the `denied` state (effect-policy dispatch) tells the person's "no".
-// It only names the step as declined on the page; nothing runs or is allowed on it.
-const PERSON_DECLINED = "EFFECT_NOT_AUTHORIZED: This effect is denied;";
-
 /**
  * The structured failure of a tool result as the runtime reports it: its own code and, for a declined effect, so. A refusal the Host
  * raised is recorded by the Host under the call id when it refuses (`tool_refusals`) and put on the step by `applyToolFailures`;
@@ -246,10 +242,7 @@ const PERSON_DECLINED = "EFFECT_NOT_AUTHORIZED: This effect is denied;";
  */
 export function failureOf(event: Extract<PrologueEvent, { type: "tool-result" }>): Pick<AgentToolActivity, "error_code" | "ended_by"> {
   const code = event.errorCode;
-  const declined = event.deniedBy !== undefined
-    ? event.deniedBy === "person"
-    : event.errorCode === "EFFECT_NOT_AUTHORIZED" && event.text.startsWith(PERSON_DECLINED);
-  return { ...(code ? { error_code: code } : {}), ...(declined ? { ended_by: "person-declined" as const } : {}) };
+  return { ...(code ? { error_code: code } : {}), ...(event.deniedBy === "person" ? { ended_by: "person-declined" as const } : {}) };
 }
 
 /** What the Host recorded about its own refusals of this run's calls, by SDK call id. */

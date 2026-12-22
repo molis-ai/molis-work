@@ -111,8 +111,8 @@ const materialsOf = (run: WorkflowRun, uses: readonly StepValue[], titleOf: Exec
 
 export function createExecutor(ports: ExecutionPorts) {
   /** One saved change of a run, computed from the run as it is stored: a stop, or an answer of the person, that came first is kept. */
-  const save = async (control: PluginExecutionControl, run: WorkflowRun, next: WorkflowRun): Promise<WorkflowRun> => {
-    const saved = await ports.write((store: WorkflowsStore) => { control.signal?.throwIfAborted(); return store.saveRun(run, next); });
+  const save = async (control: PluginExecutionControl, run: WorkflowRun, next: WorkflowRun, check?: () => void): Promise<WorkflowRun> => {
+    const saved = await ports.write((store: WorkflowsStore) => { control.signal?.throwIfAborted(); check?.(); return store.saveRun(run, next); });
     ports.moved(saved);
     return saved;
   };
@@ -200,7 +200,7 @@ export function createExecutor(ports: ExecutionPorts) {
     // A paid answer outside the asked shape is kept whole, for the person to read.
     const output = answer.json_invalid ? { title: "", text: answer.text } : answer.value as { title: string; text: string };
     const flags = { ...(answer.json_invalid ? { json_invalid: true as const } : {}), ...(answer.truncated ? { truncated: true as const } : {}) };
-    return { run: await save(control, run, finish(run, index, { output, ...(Object.keys(flags).length ? { flags } : {}) })), go: true };
+    return { run: await save(control, run, finish(run, index, { output, ...(Object.keys(flags).length ? { flags } : {}) }), () => answer.validateResult()), go: true };
   };
 
   const judge = async (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number, step: JudgeStep): Promise<Moved> => {

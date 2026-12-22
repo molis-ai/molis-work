@@ -104,7 +104,7 @@ export function endedAt(run: WorkflowRun, index: number, verdict: Verdict, at: s
  */
 export function stoppedRun(run: WorkflowRun, at: string): WorkflowRun {
   if (!OPEN_RUN_STATES.includes(run.state)) return run;
-  return { ...run, state: "stopped", steps: run.steps.map(step => PASSED.includes(step.state) || step.attempted_at ? step : { ...step, state: "skipped", ended_at: at }) };
+  return { ...run, state: "stopped", steps: run.steps.map(step => PASSED.includes(step.state) ? step : step.attempted_at ? { ...step, state: "checking" } : { ...step, state: "skipped", ended_at: at }) };
 }
 
 /** The Home closed, or the app quit, while it ran: a step that had called something that changes things is to be checked, any other is tried again. */

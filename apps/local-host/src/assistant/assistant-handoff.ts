@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, assistantStateUnknown, assistantUnderWay, requiredHandoffFact, type AssistantHandoffChoice, type AssistantHandoffFact, type AssistantHandoffPreview, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentBoardTaskState, type AgentHandoffWrite, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentBoardTask, type AgentBoardTaskState, type AgentHandoffWrite, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { inAssistantWorkEffect, stopOriginalRun } from "./assistant-work-permissions.js";
@@ -14,7 +14,15 @@ const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(va
 
 const changed = () => assistantErrors.stale("Review the latest handoff facts", { key: "workbench.handoff.changed" });
 
-const OPEN_STEP: ReadonlySet<AgentBoardTaskState> = new Set(["queued", "running", "waiting", "held", "checking"]);
+// A failed step is still to be done; one the AI put down reads the same here, and the person can leave it out of the handoff.
+const OPEN_STEP: ReadonlySet<AgentBoardTaskState> = new Set(["queued", "running", "waiting", "held", "checking", "failed"]);
+
+/**
+ * The unfinished steps the AI wrote on this conversation's board and that are still this conversation's to do, however deep they sit.
+ * One a person, a sub-task, another conversation or another tool holds is theirs to finish.
+ */
+export const openSteps = (tasks: readonly AgentBoardTask[]) => tasks.filter(({ title_from, state, holder }) => title_from === "ai" && OPEN_STEP.has(state)
+  && (!holder || holder.kind === "role" || holder.kind === "session" && holder.relation === "self")).map(task => task.title);
 
 const busy = () => assistantErrors.busy("The source session has not settled", { key: "workbench.handoff.busy" });
 
@@ -77,7 +85,7 @@ export function handoffFacts(view: AssistantWorkView, originals: ReadonlySet<str
   for (const review of handoffReviews(view)) facts.push({ kind: "approval", text: review.summary });
   // Two different writes can have the very same title. Only SDK dispatches need a check.
   for (const text of unknown) facts.push({ kind: "unknown", text });
-  // A correction invalidates the old plan: what is open after it is carried only once a later round has gone over it.
+  // While the latest round carries a correction, the steps on the board can still be the ones it corrects.
   if (!view.rounds.at(-1)?.turns.some(turn => turn.steer?.about && turn.steer.state !== "withdrawn")) for (const step of open) put("todo", step);
   return [...corrections.values(), ...facts];
 }
@@ -150,9 +158,7 @@ export class AssistantHandoff {
     const writes = await lifecycle.handoffWrites(sessionRef(work));
     const checks = writes.map(write => ({ effect_id: write.effect_id, title: prior.get(write.effect_id) ?? operationTitle(host, view, write) }));
     const board = await host.adapter(RUNTIME).conversationBoard?.read(sessionRef(work));
-    // The steps the AI wrote down itself; a sub-task's are its own conversation's to finish.
-    const open = board?.tasks.filter(task => task.title_from === "ai" && !task.parent && OPEN_STEP.has(task.state)).map(task => task.title) ?? [];
-    const facts = handoffFacts(view, originals, checks.map(check => check.title), open);
+    const facts = handoffFacts(view, originals, checks.map(check => check.title), openSteps(board?.tasks ?? []));
     const state = view.work.state;
     const last = view.rounds.at(-1), children = view.sdk_subtasks;
     const reviews = view.reviews.map(({ review_id, version }) => ({ review_id, version }));

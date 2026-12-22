@@ -1,4 +1,5 @@
-import { handoffFacts, selectHandoff } from "../apps/local-host/dist/assistant/assistant-handoff.js";
+import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { handoffFacts, openSteps, selectHandoff } from "../apps/local-host/dist/assistant/assistant-handoff.js";
 import { assistantGateway } from "./fixtures/assistant-gateway.js";
 import { holdRoundFolder } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
 import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -805,6 +806,17 @@ test("handoff declines a held Host step without starting it or turning off ask_e
   assert.equal((await service.read(id)).withdrawn_reviews?.[0]?.review_id, held.review_id);
   assert.deepEqual(next.handoff?.find(f => f.kind === "approval"), { kind: "approval", text: held.summary });
   assert.equal(requests.length, 1);
+});
+
+test("a handoff carries the AI's own unfinished steps at any depth, and none that is finished, the Host's or someone else's to do", () => {
+  const step = (title: string, more: Partial<AgentBoardTask> = {}): AgentBoardTask => ({ id: title, generation: 1, title, title_from: "ai", state: "queued", ...more });
+  const self = { kind: "session", relation: "self", session_id: "s1" } as const;
+  assert.deepEqual(openSteps([
+    step("Programme", { state: "running", holder: self }), step("Book the hall", { parent: "Programme", state: "done" }), step("Send invitations", { parent: "Programme" }),
+    step("Print maps", { state: "failed", holder: self }), step("Skipped", { state: "skipped" }), step("This round", { title_from: "host" }),
+    step("Sign the lease", { state: "waiting", holder: { kind: "person", actor_id: "web-user" } }),
+    step("Compare quotes", { state: "running", holder: { kind: "session", relation: "subtask", session_id: "s2", subagent_id: "a", title: "Quotes" } }),
+  ]), ["Programme", "Send invitations", "Print maps"]);
 });
 
 test("handoff includes the actual answer and the steps still open on the conversation's board", { timeout: 30_000 }, async t => {

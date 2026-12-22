@@ -11,7 +11,6 @@ import type { createReceipts } from "./receipts.js";
 import { requestTransfer } from "../shell/spatial-transfer.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, workApiPath } from "./stage.js";
-import type { createStrip } from "./strip.js";
 import type { createSubtaskEntry } from "./subtask-entry.js";
 import type { Api, Host, PositionList, Problem, Put, ReadText, Round, Session, StableReply, View } from "./types.js";
 import { represented } from "./work-stream.js";
@@ -110,18 +109,18 @@ export function createSummary({ pickable, api, adoptView, confirmMemoryRemoval, 
 
 interface SidePathOptions {
   readText: ReadText; blocks: Record<string, HTMLElement>; switchTo: (id: string | null) => Promise<void>;
-  thread: HTMLElement; nextRow: HTMLElement | null; ringState: (state: string) => string;
+  ringState: (state: string) => string;
   stateLabel: (state: string) => string; poll: () => void; subtasks: ReturnType<typeof createSubtaskEntry>;
   subtaskPhaseLabel: (state: string) => string; reload: () => Promise<void>; session: Session;
   api: Api; adoptView: (id: string, view: View) => boolean; host: Host;
-  kit: ReturnType<typeof createSideKit>; WAITING: Set<string>; stripPanel: ReturnType<typeof createStrip>;
+  kit: ReturnType<typeof createSideKit>; WAITING: Set<string>;
 }
 
 function appendPathSteps(opts: SidePathOptions, work: AssistantWork | null,
   step: (marker: string, tone: string, label: string, ...content: Node[]) => void,
   children: NonNullable<View["delegated"]>,
 ) {
-  const { kit, session, switchTo, WAITING, stateLabel, nextRow, thread, stripPanel, ringState, subtasks, reload, poll, subtaskPhaseLabel, api } = opts;
+  const { kit, session, switchTo, WAITING, stateLabel, ringState, subtasks, reload, poll, subtaskPhaseLabel, api } = opts;
   const objects = work && session.view!.objects ? session.view!.objects : [];
   const parent = work?.delegated_by ?? null, sdk = work && session.view!.sdk_subtasks;
   const separate = sdk?.children?.filter(child => !represented(session, work!.work_id, child.parent_run.run_id, child.subagent_id));
@@ -178,7 +177,7 @@ function appendPathSteps(opts: SidePathOptions, work: AssistantWork | null,
 }
 
 export function createSidePath(options: SidePathOptions) {
-  const { readText, blocks, stateLabel, subtasks, reload, session, api, adoptView, host, kit, WAITING, stripPanel } = options;
+  const { readText, blocks, stateLabel, subtasks, reload, session, api, adoptView, host, kit, WAITING } = options;
   const renderAttention = (work: AssistantWork | null) => {
     const node = blocks.attention;
     if (!node) return;

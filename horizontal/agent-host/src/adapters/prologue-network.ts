@@ -1,9 +1,10 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { ExactRef, HookContext, HookVerdict } from "@prologue/sdk";
 import { DEVELOPMENT_PACKAGE_HOSTS } from "@prologue/sdk/node";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { agentErrors } from "../errors.js";
 import { toolReply, GATEWAY_FEEDBACK } from "../gateway-prompts.js";
-import type { NodeHost, RoundState } from "./prologue-node-kit.js";
+import type { NodeHost, RoundState, RunToolAttempt } from "./prologue-node-kit.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 
 /**
@@ -26,6 +27,13 @@ export interface RoundNetwork {
   commandHosts(root: ExactRef<"authorized-root">): readonly string[];
   /** Refuses a command or MCP call that needs the network while it is off, with what the model should do instead. */
   toolVerdict(context: HookContext): HookVerdict;
+  /** Runs one tool attempt as its round's, so a conversation opened while it works is known to be opened by it. */
+  readonly attempt: RunToolAttempt;
+  /**
+   * Whether a conversation opened now starts with its own switch off: a tool attempt of an offline conversation opens it (a delegation, a
+   * plugin's own Agent, a work handed on), in a project whose switch alone would leave it on. The person can turn it on in its menu.
+   */
+  startsOffline(projectId: string): boolean;
   close(): void;
 }
 
@@ -73,8 +81,10 @@ export function createRoundNetwork(deps: {
   readonly state: Pick<RoundState, "runRoots" | "runSessions" | "activeRuns">;
   readonly commands: Pick<NetworkCommands, "running">;
   readonly sandboxed: () => boolean;
+  readonly toolAttempt?: RunToolAttempt;
 }): RoundNetwork {
   const { permissions, index, state } = deps;
+  const askedBy = new AsyncLocalStorage<{ readonly session: string | undefined }>();
   /** The session the person sees: a sub-task answers to the conversation that opened it. */
   const conversationOf = (sessionId: string) => {
     let at = index.peek(sessionId);
@@ -123,6 +133,11 @@ export function createRoundNetwork(deps: {
       // Without a sandbox nothing keeps a command off the network, so none runs while the person wants it off.
       if (COMMAND_TOOLS.has(name) && !deps.sandboxed()) return { kind: "deny", why: toolReply(GATEWAY_FEEDBACK.commandsNeedNetworkOff, select) };
       return { kind: "allow" };
+    },
+    attempt: (attempt, run) => askedBy.run({ session: state.runSessions.get(attempt.run_id) }, () => deps.toolAttempt ? deps.toolAttempt(attempt, run) : run()),
+    startsOffline(projectId) {
+      const asked = askedBy.getStore();
+      return asked !== undefined && !(asked.session !== undefined && open(asked.session)) && permissions.agentNetworkOpen(projectId);
     },
     close: offRevoked,
   };

@@ -368,7 +368,7 @@ export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" |
     authority.assertCurrent();
     return page;
   }, ref.id, authority.selectPrompt));
-  const session = await deps.runtime.sessions.open(ref, { tools: [...bindRoundTools(tools.tools, tools.executors, parts.parameterBranches, deps.options.toolAttempt), ...readers] });
+  const session = await deps.runtime.sessions.open(ref, { tools: [...bindRoundTools(tools.tools, tools.executors, parts.parameterBranches, deps.network.attempt), ...readers] });
   if (!session) throw agentErrors.session_unknown("Child session not found", { key: "workbench.agent-host.error.session-missing" });
   deps.state.sessions.set(ref.id, ref);
   deps.state.actionToolSessions.add(ref.id);

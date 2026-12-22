@@ -379,7 +379,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const resolveCheck = await roundChecks(deps, input, index);
     const bindActions = !reach.bare && (!!input.actions || !!input.action_gateway || state.actionToolSessions.has(input.session_id) || hasExtensionTools);
     // The gateway also declares, on its capability tools, the capabilities this round has found (prologue-gateway-declared.ts).
-    const dynamicTools = bindActions ? bindRoundTools(actionTools!.tools, actionTools!.executors, parameterBranches, deps.options.toolAttempt) : undefined;
+    const dynamicTools = bindActions ? bindRoundTools(actionTools!.tools, actionTools!.executors, parameterBranches, deps.network.attempt) : undefined;
     // A pure inference round in a session an earlier round gave actions clears the session's tools: it is given none.
     const clearTools = reach.bare && state.actionToolSessions.has(input.session_id);
     const session = ref === undefined ? undefined : await runtime.sessions.open(ref, dynamicTools ? { tools: dynamicTools } : clearTools ? { tools: [] } : undefined);

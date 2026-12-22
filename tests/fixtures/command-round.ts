@@ -7,16 +7,18 @@ import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import type { AgentRunRef, AgentRunView, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
-/** One model turn: run a command (the SDK's `run-command`, a program and its argv, never a shell string), read or write a file in the folder, or finish with text. */
-export type ScriptedTurn = { executable: string; argv: string[]; grants?: { network?: boolean } } | { read: string } | { write: { path: string; text: string } } | { text: string };
-const toolOf = (turn: Exclude<ScriptedTurn, { text: string }>) => "write" in turn ? { name: "write", input: turn.write } : "read" in turn ? { name: "read", input: { path: turn.read } } : { name: "run-command", input: turn };
+/** One model turn: run a command (the SDK's `run-command`, a program and its argv, never a shell string), read or write a file in the folder, call the round's one action tool, or finish with text. */
+export type ScriptedTurn = { executable: string; argv: string[]; grants?: { network?: boolean } } | { read: string } | { write: { path: string; text: string } } | { action: object } | { text: string };
+const toolOf = (turn: Exclude<ScriptedTurn, { text: string }>, actionTool?: string) => "action" in turn ? { name: actionTool ?? "no-action-tool", input: turn.action } : "write" in turn ? { name: "write", input: turn.write } : "read" in turn ? { name: "read", input: { path: turn.read } } : { name: "run-command", input: turn };
 
-const sse = (id: string, turn: ScriptedTurn) => {
+const sse = (id: string, turn: ScriptedTurn, actionTool?: string) => {
   const block = "text" in turn
     ? [{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }, { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: turn.text } }]
-    : [{ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: `call-${id}`, name: toolOf(turn).name, input: {} } },
-      { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(toolOf(turn).input) } }];
+    : [{ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: `call-${id}`, name: toolOf(turn, actionTool).name, input: {} } },
+      { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(toolOf(turn, actionTool).input) } }];
   const frames = [
     { type: "message_start", message: { id, type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } },
     ...block, { type: "content_block_stop", index: 0 },
@@ -25,6 +27,9 @@ const sse = (id: string, turn: ScriptedTurn) => {
   ];
   return new Response(frames.map(frame => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
 };
+
+/** What the description of a round's action says, so the scripted model finds its tool. */
+export const ROUND_ACTION = "The round's own action";
 
 /** A plugin's one role that reads and writes files and runs commands in its project folder. */
 const runner = {
@@ -43,11 +48,11 @@ export async function commandRounds(t: { after(fn: () => unknown): void }, optio
   let turns = 0;
   const requests: string[] = [];
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as { tools?: unknown[] };
+    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as { tools?: Array<{ name: string; description?: string }> };
     // A request without tools is the Host's own text work (titles, review notes), never a turn of the round.
     if (!body.tools?.length) return sse(`aside-${turns}`, { text: "{}" });
     requests.push(JSON.stringify(body));
-    return sse(`turn-${++turns}`, script.shift() ?? { text: "Done." });
+    return sse(`turn-${++turns}`, script.shift() ?? { text: "Done." }, body.tools.find(tool => tool.description?.includes(ROUND_ACTION))?.name);
   });
   const owner = { project_id: options.project_id ?? "project-commands", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install", actor_id: "person" };
   // Asked about every command unless a test turns the efficient workspace on.
@@ -72,7 +77,7 @@ export async function commandRounds(t: { after(fn: () => unknown): void }, optio
     requests,
     get queue() { return current.queue; }, get adapter() { return current.adapter; },
     /** `beforeDispatch` is the Host's recheck at every real dispatch (a model call or an approved operation). */
-    async start(task: string, turnsToRun: ScriptedTurn[], { workspace = defaultFolder, session: held, ...hooks }: { workspace?: "work" | "other"; session?: AgentSessionRef; beforeDispatch?: () => void | Promise<void> } = {}): Promise<AgentRunRef> {
+    async start(task: string, turnsToRun: ScriptedTurn[], { workspace = defaultFolder, session: held, action_tools, ...hooks }: { workspace?: "work" | "other"; session?: AgentSessionRef; beforeDispatch?: () => void | Promise<void>; action_tools?: ExactActionReference[]; actions?: AgentStartAuthority["actions"] } = {}): Promise<AgentRunRef> {
       const directory = join(root, workspace);
       await mkdir(directory, { recursive: true });
       const location = { canonical_path: directory, realpath_verified: true };
@@ -80,7 +85,7 @@ export async function commandRounds(t: { after(fn: () => unknown): void }, optio
       const directories = { revision: "1", default: folder, folders: [{ ...folder, access: "read_write" as const }], instructions_trusted: false };
       script.push(...turnsToRun);
       const session = held ?? await current.adapter.createSession({ ...owner, title: task });
-      const handle = await current.host.start("prologue", { ...owner, session, directory: location, role_id: "runner", task },
+      const handle = await current.host.start("prologue", { ...owner, session, directory: location, role_id: "runner", task, ...(action_tools ? { action_tools } : {}) },
         { ...runner, authorizedDirectories: [directory], directories, ...hooks });
       return handle.ref;
     },

@@ -11,7 +11,7 @@ import { agentNetworkActions, ensureSystemAgentService } from "@molis-ai/molis-w
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
-import { commandRounds } from "./fixtures/command-round.js";
+import { commandRounds, ROUND_ACTION } from "./fixtures/command-round.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -114,6 +114,33 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
   ending.get("talk-local")!();
   await Promise.all(running);
   network.close();
+});
+
+test("a conversation that an offline conversation's work opens starts offline; one the person opens does not", { timeout: 60_000 }, async t => {
+  const f = await commandRounds(t), project = f.owner.project_id, talk = () => f.adapter.conversation!;
+  const reference = { capability_id: "fixture.hand-on", provider_id: "0d6c4f1e-1f5c-4c02-9a4f-3f6f2f6f7a10" };
+  const view = { ...reference, operation: "query", availability: { available: true }, provider: { provider_id: reference.provider_id, kind: "plugin", title: "Fixture" },
+    action: { title: "Hand on", description: ROUND_ACTION, kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} } } } as unknown as ActionView;
+  const opened: Array<{ runtime_id: string; session_id: string }> = [];
+  // What a plugin's handler does when it opens a conversation of its own while the call it answers is under way.
+  const actions = async () => ({ discover: async () => [view], invoke: async () => { await new Promise(resolve => setImmediate(resolve)); opened.push(await f.adapter.createSession({ ...f.owner, title: "Handed on" })); return { ok: true }; } }) as never;
+  const handOn = async (session: typeof opened[number]) => {
+    const ran = await f.next(await f.start("Hand it on", [{ action: {} }, { text: "Done." }], { session, action_tools: [reference], actions }));
+    assert.equal(ran.view?.phase, "completed", ran.view?.stop_reason ?? "asked");
+    return (await talk().read(opened.at(-1)!)).network;
+  };
+  const first = await f.start("Begin", [{ text: "Ready." }]), session = { runtime_id: "prologue", session_id: first.session_id };
+  await f.next(first);
+  assert.equal(await handOn(session), "on", "an online conversation's work opens an online one");
+  await talk().setNetwork(session, "off");
+  assert.equal(await handOn(session), "off");
+  assert.equal(await handOn(opened.at(-1)!), "off", "and so does the work of the one it opened");
+  assert.equal(opened.length, 3);
+  assert.equal((await talk().read(await f.adapter.createSession({ ...f.owner, title: "Mine" }))).network, "on");
+  // The project's own switch already covers it: turning the project on again leaves nothing behind.
+  await talk().setNetwork(session, "on");
+  await f.permissions.setAgentNetwork(person(project), project, false);
+  assert.equal(await handOn(session), "on");
 });
 
 test("with the network off an action that reaches out is refused before review and at dispatch, and local ones go on", async () => {

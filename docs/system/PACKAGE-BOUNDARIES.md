@@ -242,7 +242,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | Package | Layer | Source files | Lines | Largest file | Public entries | Internal deps | Depended on by | Status | Planned depth | Review |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `apps/desktop` | app | 5 | 478 | `shell.ts` 224 | 1 | 6 | 0 | in use | medium | reviewed |
-| `apps/local-host` | app | 387 | 119,194 | `assistant/assistant-delegation.ts` 873 | 1 | 45 | 1 | in use | deep | pending |
+| `apps/local-host` | app | 387 | 119,097 | `assistant/assistant-delegation.ts` 873 | 1 | 45 | 1 | in use | deep | pending |
 | `apps/mcp` | app | 6 | 1,020 | `runtime-context-tools.ts` 269 | 1 | 2 | 1 | in use | medium | reviewed |
 | `apps/workbench` | app | 411 | 118,478 | `browser/shell/tab-workspace-menus.ts` 798 | 4 | 7 | 1 | in use | deep | reviewed |
 | `horizontal/account` | horizontal | 9 | 3,491 | `client.ts` 750 | 1 | 2 | 1 | in use | medium | pending |
@@ -252,7 +252,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `horizontal/browser` | horizontal | 15 | 2,204 | `browser-page.ts` 683 | 1 | 5 | 1 | in use | medium | pending |
 | `horizontal/computer` | horizontal | 11 | 2,528 | `computer-driver.ts` 574 | 2 | 4 | 1 | in use | medium | pending |
 | `horizontal/code-intelligence` | horizontal | 5 | 1,324 | `code-intelligence.ts` 520 | 2 | 2 | 2 | in use | medium | pending |
-| `horizontal/connectors` | horizontal | 30 | 11,084 | `store-connections.ts` 781 | 2 | 13 | 1 | in use | medium | pending |
+| `horizontal/connectors` | horizontal | 31 | 11,110 | `store-connections.ts` 781 | 2 | 13 | 1 | in use | medium | pending |
 | `horizontal/evaluation` | horizontal | 15 | 4,746 | `rules.ts` 627 | 2 | 3 | 1 | in use | medium | pending |
 | `horizontal/knowledge` | horizontal | 6 | 1,868 | `index.ts` 636 | 1 | 3 | 1 | in use | shallow | pending |
 | `horizontal/installer` | horizontal | 19 | 4,526 | `runtime-config-adapters.ts` 538 | 2 | 7 | 1 | in use | medium | pending |

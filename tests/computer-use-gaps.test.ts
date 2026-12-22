@@ -1,5 +1,6 @@
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { presentComputerRecord } from "../apps/local-host/dist/computer/computer-records.js";
+import { presentComputerRecord, ComputerDesk, ComputerRecords, reviewProjectFor } from "@molis-ai/molis-work-service-computer";
+import { ComputerDriver, helperFailure, isRefused, refuseCapture, refuseDespiteWindowText, refuseLanding, refuseSelfApproval, type DeskContext } from "@molis-ai/molis-work-service-computer/testing";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
@@ -24,12 +25,7 @@ import type { HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/
 import {
   ASSISTANT_RULES_PROVIDER,
   COMPUTER_RECORD_SOURCE_ID,
-  ComputerDesk,
-  ComputerDriver,
-  ComputerRecords,
   ComputerSettings,
-  helperFailure,
-  isRefused,
   computerRecordFileSource,
   handleAgentReviewHttp,
   handleComputerHttp,
@@ -37,13 +33,7 @@ import {
   handleUnscopedComputerFiles,
   MolisWorkLocalHost,
   installHostUiText,
-  refuseCapture,
-  refuseDespiteWindowText,
-  refuseLanding,
-  refuseSelfApproval,
-  reviewProjectFor,
   type ComputerShelf,
-  type DeskContext,
 } from "@molis-ai/molis-work-app-local-host";
 
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
@@ -638,7 +628,7 @@ test("RAC-910 RAC-911: the Host puts a record on the Shelf only through Shelf's 
 });
 
 test("PF-A15: verifiable local app discovery lists human-readable app names, preserves built-in forbidden tiers, and enforces user forbidden changes", async () => {
-  const { listVerifiableComputerApps } = await import("@molis-ai/molis-work-app-local-host");
+  const { listVerifiableComputerApps } = await import("@molis-ai/molis-work-service-computer");
   const root = mkdtempSync(path.join(tmpdir(), "cu-apps-"));
   const home = mkdtempSync(path.join(tmpdir(), "cu-apps-home-"));
   const makeApp = (folder: string, bundleId: string, displayName: string) => {

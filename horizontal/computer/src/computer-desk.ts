@@ -5,19 +5,28 @@ import type { ComputerActivity, ComputerControlMode, ComputerState } from "@moli
 import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceRefusal, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { eachListener, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
-import type { DesktopActionRiskAssessor } from "./computer-action-risk.js";
+import type { DesktopActionRiskAssessor } from "./desktop-action-risk.js";
 import { ComputerDriver, type AppState, type DeskContext, type Target } from "./computer-driver.js";
 import { defaultSelfPids, isMolisApp, isSelfProcess, refused } from "./computer-policy.js";
 import type { ComputerRecords } from "./computer-records.js";
-import type { ComputerSettings } from "./computer-settings.js";
 import type { HelperConnection, HelperEvent, HelperStatus } from "./helper-connection.js";
 
 /** The helper methods the desk calls. A real connection satisfies this, and a test can stand in without starting one. */
 type ComputerHelper = Pick<HelperConnection, "on" | "ensure" | "call" | "status" | "unsupported" | "problem" | "ready" | "generation">;
 
+/**
+ * What the desk, its driver and a round read of the person's computer-use settings (whether control is on, the applications they
+ * forbade or allowed). The settings themselves are grants in the Host's permission service (`apps/local-host/src/computer/computer-settings.ts`).
+ */
+export interface ComputerSettingsView {
+  readonly enabled: boolean;
+  forbiddenIds(): readonly string[];
+  allowedAppIds(): readonly string[];
+}
+
 interface ComputerDeskOptions {
   readonly helper: ComputerHelper;
-  readonly settings: ComputerSettings;
+  readonly settings: ComputerSettingsView;
   readonly records: ComputerRecords;
   readonly live?: (sessionId: string) => boolean;
   readonly selfPids?: () => readonly number[];
@@ -99,7 +108,7 @@ export class ComputerDesk implements DeskContext {
   private readonly surfaceDriver: ComputerDriver;
 
   readonly helper: ComputerHelper;
-  readonly settings: ComputerSettings;
+  readonly settings: ComputerSettingsView;
   readonly assessActionRisk?: DesktopActionRiskAssessor;
 
   constructor(private readonly options: ComputerDeskOptions) {

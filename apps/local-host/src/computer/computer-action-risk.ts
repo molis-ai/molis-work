@@ -1,41 +1,18 @@
 import { randomBytes } from "node:crypto";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { COMPUTER_ACTION_RISK } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, type HostTextGeneration, type HostTextGenerationResult, type HostTextRequestOptions } from "../host-complete-text.js";
 import { hostTextOrigin, observeHostTextUsage } from "../host-complete-text.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { isRefused } from "./computer-policy.js";
+import { isDesktopRiskWithdrawalError, type DesktopActionRiskAssessor, type DesktopActionRiskInput, type DesktopActionRiskResult } from "@molis-ai/molis-work-service-computer";
 
 /**
- * C-08 / Decision 88 Ruling 28 D9 desktop action risk assessment:
- * replaces brittle EN/ZH wordlists with AI risk evaluation over fenced untrusted UI context,
- * failing closed to explicit approval whenever risky, uncertain, malformed, or model-unavailable.
+ * The model-backed half of the desktop action risk judgement (C-08 / decision 88 ruling 28 D9): the Host asks the protected
+ * `COMPUTER_ACTION_RISK` prompt about an action the package's `preAssessDesktopAction` left to the model, and fails closed to
+ * explicit approval whenever the reply is risky, uncertain, malformed or the model is unavailable.
  */
-export interface DesktopActionRiskInput {
-  readonly action: HostSurfaceAction;
-  readonly app: { readonly bundle_id: string; readonly name: string } | null;
-  readonly window_title: string;
-  readonly control_label?: string;
-  readonly control_role?: string;
-  readonly focused_field?: string;
-}
-
-export interface DesktopActionRiskResult {
-  readonly irreversible: boolean;
-  readonly why: string;
-  /** A kept model reply for the local computer record. The SDK shortens the approval summary. */
-  readonly raw_reply?: string;
-}
-
-export type DesktopActionRiskAssessor = (
-  input: DesktopActionRiskInput,
-  options?: { readonly signal?: AbortSignal; readonly beforeDispatch?: () => Promise<void> },
-) => Promise<DesktopActionRiskResult>;
-
 const RISK_VERDICT_SCHEMA = {
   type: "object",
   properties: {
@@ -47,33 +24,6 @@ const RISK_VERDICT_SCHEMA = {
 
 const failClosedUnavailable = () => readWorkbenchText("workbench.computer.risk.model-unavailable");
 const failClosedMalformed = () => readWorkbenchText("workbench.computer.risk.uncertain");
-
-/**
- * Deterministic structural pre-classification before invoking AI (zero wordlists):
- * - Purely non-mutating viewport/observation primitives (`wait`, `scroll`, `hover`) are provably reversible.
- * - `app` and `navigate` keep their own dedicated approval/refusal gates.
- * - `upload` and `download` cross the machine/app file boundary and are unconditionally C-08 irreversible.
- * - Every other action (`pointer`, `menu`, `key`, `drag`, `text`) returns `null` so AI judges it.
- */
-export function preAssessDesktopAction(action: HostSurfaceAction): DesktopActionRiskResult | null {
-  switch (action.what) {
-    case "wait":
-    case "scroll":
-    case "hover":
-    case "app":
-    case "navigate":
-      return { irreversible: false, why: "" };
-    case "upload":
-    case "download":
-      return { irreversible: true, why: readWorkbenchText("workbench.computer.risk.file-transfer") };
-    case "pointer":
-    case "menu":
-    case "key":
-    case "drag":
-    case "text":
-      return null;
-  }
-}
 
 /** Only a checked verdict can clear C-08. */
 function desktopActionRisk(result: HostTextGenerationResult): DesktopActionRiskResult {
@@ -120,17 +70,6 @@ function summarizeActionForModel(input: DesktopActionRiskInput): Record<string, 
     default:
       return base;
   }
-}
-
-export function isDesktopRiskWithdrawalError(error: unknown): boolean {
-  if (isRefused(error)) return true;
-  if (error instanceof Error && error.name === "AbortError") return true;
-  if (error instanceof ActionError) {
-    return error.code === "actions.forbidden"
-      || error.code === "actions.provider_changed"
-      || error.code === "agent.review_not_permitted";
-  }
-  return false;
 }
 
 /**

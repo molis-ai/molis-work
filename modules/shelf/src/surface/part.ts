@@ -49,10 +49,9 @@ async function prepareSources(
 ): Promise<{ text: SourceText[]; images: PluginModelImage[]; coverage: SourceCoverage[] }> {
   const { files, root } = input, text: SourceText[] = [], images: PluginModelImage[] = [], coverage: SourceCoverage[] = [];
   let totalBytes = 0, characters = 0;
-  const read = (relative: string) => {
-    const bytes = files.read(`${root}/${relative}`);
-    if (!bytes) throw shelfErrors.path_invalid("Staged material could not be read", { key: "common.error.invalid" });
-    return bytes;
+  const staged = <Content>(content: Content | null): Content => {
+    if (!content) throw shelfErrors.path_invalid("Staged material could not be read", { key: "common.error.invalid" });
+    return content;
   };
   const visit = async (relative: string, display: string, kind?: string, mime?: string): Promise<void> => {
     await check();
@@ -70,20 +69,20 @@ async function prepareSources(
     if (kind === "image" || format?.extractor === "image" || mime?.startsWith("image/")) {
       if (!originalImageTypes.includes(format?.mime ?? "") && !originalImageTypes.includes(mime ?? "")) throw shelfErrors.image_unsupported("Unsupported input image format", { key: "common.error.invalid" });
       if (images.length >= MAX_IMAGES) throw shelfErrors.too_large(`Model request exceeds the ${MAX_IMAGES} image limit`, { key: "common.error.invalid" });
-      images.push({ bytes: read(relative), label: display });
+      images.push({ bytes: staged(files.read(`${root}/${relative}`)), label: display });
       return;
     }
-    const bytes = read(relative);
+    const blob = staged(files.open(`${root}/${relative}`));
     if (!materials.extract) throw shelfErrors.extraction_unavailable("Material extractor unavailable", { key: "workbench.shelf.error.extract-unavailable" });
     let content: string;
     if (kind === "pdf" || format?.extractor === "pdf" || format?.extractor === "html" || format?.office) {
-      const extracted = await materials.extract({ file_name: kind === "pdf" ? "source.pdf" : path.posix.basename(relative), bytes },
+      const extracted = await materials.extract({ file_name: kind === "pdf" ? "source.pdf" : path.posix.basename(relative), blob },
         { signal: control.signal, pdfMode: "text", textFormat: "markdown", limits: { maxBytes: 32 * 1024 * 1024 } });
       if (extracted.coverage.status !== "sufficient" || extracted.coverage.truncated) coverage.push({ ...extracted.coverage, source: display });
       content = extracted.text;
       if (!content.trim()) throw shelfErrors.no_text("No text extracted from staged material", { key: "workbench.shelf.error.material-unreadable" });
     } else {
-      const extracted = await materials.extract({ file_name: "source.txt", bytes }, { signal: control.signal, textFormat: "text", limits: { maxBytes: 32 * 1024 * 1024, maxCharacters: 175_000 } });
+      const extracted = await materials.extract({ file_name: "source.txt", blob }, { signal: control.signal, textFormat: "text", limits: { maxBytes: 32 * 1024 * 1024, maxCharacters: 175_000 } });
       if (extracted.coverage.truncated) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "workbench.shelf.error.text-too-long", args: { limit: 175_000 } });
       content = extracted.text;
     }

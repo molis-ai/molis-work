@@ -1,6 +1,6 @@
 {
   "revision": "11e9dec50294aea18b81de075a24b2de9137a0cf",
-  "generatedAt": "2026-12-22T08:45:20Z",
+  "generatedAt": "2026-12-22T09:12:19Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -10181,6 +10181,10 @@
     {
       "number": 3702,
       "title": "123-3 · 演示稿的图片与数据图表（123-3a）"
+    },
+    {
+      "number": 3704,
+      "title": "平台收敛 · 插件用模型只剩 services.model 一条路"
     }
   ]
 }

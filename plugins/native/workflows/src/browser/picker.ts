@@ -1,0 +1,107 @@
+import { escapeHtml as esc, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { Ability, HandedValue, ValueType } from "../catalog.js";
+import { isStepValue, TEST_OPERATORS, type StepValue, type ValueSource, type WorkflowStep } from "../shape.js";
+import { abilityFor, type PickedObject, type Ui } from "./page.js";
+import { handedBy, testWords } from "./words.js";
+
+/** What opens under a word: the same rows everywhere, each a press. */
+
+const row = (label: string, data: Record<string, string>, extra: { note?: string; glyph?: string; now?: boolean; off?: string } = {}) =>
+  `<button type="button" class="wf-pick"${Object.entries(data).map(([name, value]) => ` data-${name}="${esc(value)}"`).join("")}${extra.now ? ' aria-current="true"' : ""}${extra.off ? ` aria-disabled="true" title="${esc(extra.off)}"` : ""}>`
+  + `${extra.glyph ? icon(extra.glyph as "plus") : ""}<span>${esc(label)}</span>${extra.note || extra.now ? `<small>${extra.now ? icon("check") : esc(extra.note!)}</small>` : ""}</button>`;
+const group = (label: string) => `<div class="wf-group">${esc(label)}</div>`;
+const quiet = (words: string) => `<p class="wf-low wf-quiet">${words}</p>`;
+
+/** What choosing an ability means, beside its name: that it changes something, or that it is shown before it goes out. */
+const effectNote = (ability: Ability) => !ability.available ? ability.reason ?? "" : ability.effect === "external_send" ? t.text("workflows.pick.asks") : ability.effect === "read" ? "" : t.text("workflows.pick.changes");
+const abilityRow = (ability: Ability, name = ability.title) => row(name, { wf: "choose-ability", capability: ability.action.capability_id, provider: ability.action.provider_id },
+  { note: effectNote(ability), ...(ability.available ? {} : { off: ability.reason ?? "" }) });
+const own = () => row(t.text("workflows.step.ai"), { wf: "choose-own", own: "ai" }, { glyph: "sparkles", note: t.text("workflows.pick.ai") })
+  + row(t.text("workflows.pick.judge"), { wf: "choose-own", own: "judge" }, { glyph: "git-branch", note: t.text("workflows.pick.judge-note") })
+  + row(t.text("workflows.pick.review"), { wf: "choose-own", own: "review" }, { glyph: "user", note: t.text("workflows.pick.review-note") });
+
+/** The abilities for one object: those of its owner that act on its kind and say which blank is the object. */
+export const abilitiesOn = (ui: Ui, object: PickedObject) => (ui.abilities ?? []).filter(one => one.owner === object.owner && one.subject_kinds.includes(object.kind) && one.fields.some(field => field.subject));
+
+const FOUND = 12;
+/** Step one of adding: a thing or a plugin; step two: what to do with it. Typing finds either at once. */
+export function pickerRows(ui: Ui): string {
+  if (!ui.abilities) return quiet(t("workflows.page.loading"));
+  const query = ui.query.trim().toLocaleLowerCase(), within = ui.within, has = (...texts: string[]) => texts.some(one => one.toLocaleLowerCase().includes(query));
+  if (within) {
+    const list = within.object ? abilitiesOn(ui, within.object) : ui.abilities.filter(one => one.group === within.group && one.owner === within.owner);
+    return `<button type="button" class="wf-pick wf-pick--back" data-wf="within-none">${icon("chevron-left")}<span>${esc(within.object?.title ?? within.group)}</span></button>`
+      + (list.filter(one => !query || has(one.title, one.description)).map(one => abilityRow(one)).join("") || quiet(t("workflows.pick.nothing-on")));
+  }
+  if (query) {
+    const found = ui.abilities.filter(one => has(one.group, one.title, one.description)).slice(0, FOUND), things = (ui.objects ?? []).filter(one => has(one.title)).slice(0, FOUND);
+    const rows = found.map(one => abilityRow(one, t.text("workflows.pick.of", { group: one.group, ability: one.title }))).join("") + things.map(objectRow).join("");
+    return rows || quiet(t("workflows.pick.none"));
+  }
+  const plugins = [...new Map(ui.abilities.map(one => [`${one.owner}\0${one.group}`, one])).values()], things = (ui.objects ?? []).filter(one => abilitiesOn(ui, one).length);
+  return own() + `<div class="wf-columns"><div>${things.length ? group(t.text("workflows.pick.things")) + things.slice(0, FOUND).map(objectRow).join("") : ""}</div><div>${group(t.text("workflows.pick.plugins"))}`
+    + `${plugins.map(one => row(one.group, { wf: "within", owner: one.owner, group: one.group }, { glyph: "workflow", note: "" })).join("")}</div></div>`;
+}
+const objectRow = (object: PickedObject) => row(object.title, { wf: "within-object", owner: object.owner, kind: object.kind, object: object.id }, { glyph: "file", note: object.group });
+
+export const pickerHtml = (ui: Ui) => `<input class="mw-input" type="search" data-wf-query autocomplete="off" placeholder="${t("workflows.pick.find")}" aria-label="${t("workflows.pick.find")}" value="${esc(ui.query)}"><div data-wf-rows>${pickerRows(ui)}</div>`;
+
+// ── One blank ──
+
+/** Whether a value can go into a blank: words take anything that reads as words, any other blank only its own type. */
+const fits = (value: HandedValue, wants: ValueType | undefined) => wants === undefined || wants === value.type || wants === "text" && value.type !== "object";
+const same = (left: ValueSource | undefined, right: StepValue) => !!left && isStepValue(left) && left.step === right.step && left.path === right.path;
+
+export function valueMenu(ui: Ui, steps: readonly WorkflowStep[], step: WorkflowStep, fieldName: string): string {
+  const index = steps.indexOf(step), field = step.type === "ability" ? abilityFor(ui, step)?.fields.find(one => one.name === fieldName) : undefined;
+  const now = step.type === "ability" ? step.input[fieldName] : undefined, chosen = step.type === "ability" ? [] : step.uses;
+  const earlier = steps.slice(0, index).map((from, at) => {
+    const values = handedBy(ui, from).filter(value => fits(value, field?.type));
+    return values.length ? group(t.text("workflows.pick.from-step", { step: at + 1 })) + values.map(value => row(value.title, { wf: "take", from: from.step_id, path: value.path },
+      { now: same(now, { step: from.step_id, path: value.path }) || chosen.some(use => use.step === from.step_id && use.path === value.path) })).join("") : "";
+  }).join("");
+  const nothing = earlier ? "" : quiet(t("workflows.pick.nothing-before"));
+  if (step.type !== "ability") return earlier + nothing;
+  const fixed = now && !isStepValue(now) && "value" in now ? now.value : undefined, words = now && "text" in now ? now.text.map(part => typeof part === "string" ? part : "").join("") : typeof fixed === "string" || typeof fixed === "number" ? String(fixed) : "";
+  if (field?.choices) return field.choices.map(choice => row(String(choice), { wf: "fix", json: JSON.stringify(choice) }, { now: fixed === choice })).join("") + earlier;
+  if (field?.type === "boolean") return [true, false].map(choice => row(choice ? t.text("workflows.value.yes") : t.text("workflows.value.no"), { wf: "fix", json: String(choice) }, { now: fixed === choice })).join("") + earlier;
+  // An object is picked by its name; its own id is what the blank is filled with.
+  const things = field?.subject && ui.objects ? ui.objects.filter(one => one.owner === abilityFor(ui, step)!.owner && abilityFor(ui, step)!.subject_kinds.includes(one.kind)) : [];
+  const typed = field?.type === "list" || field?.type === "object" ? "" : `<form class="wf-type" data-wf-type><input class="mw-input" name="fixed"${field?.type === "number" ? ' type="number" step="any"' : ""} value="${esc(words)}" placeholder="${t("workflows.pick.fixed")}" aria-label="${t("workflows.pick.fixed")}"><button class="mw-btn mw-btn--secondary mw-btn--sm">${t("workflows.pick.use")}</button></form>`;
+  return things.map(one => row(one.title, { wf: "fix", json: JSON.stringify(one.id), label: one.title }, { glyph: "file", now: fixed === one.id })).join("") + earlier + nothing + typed;
+}
+
+// ── How to decide ──
+
+export function howMenu(ui: Ui, step: WorkflowStep): string {
+  if (step.type !== "judge") return "";
+  const plain = TEST_OPERATORS.filter(operator => operator === "empty" || operator === "not_empty").map(operator => row(testWords({ operator }), { wf: "test", operator }, { now: step.test?.operator === operator })).join("");
+  const compared = (["at_least", "at_most", "equals", "contains"] as const);
+  const names = { at_least: t.text("workflows.test.at-least-label"), at_most: t.text("workflows.test.at-most-label"), equals: t.text("workflows.test.equals-label"), contains: t.text("workflows.test.contains-label") };
+  const chosen = step.test && compared.includes(step.test.operator as "equals") ? step.test.operator : "at_least";
+  const typed = `<form class="wf-type" data-wf-test><select class="mw-input" name="operator" aria-label="${t("workflows.test.compare")}">${compared.map(one => `<option value="${one}"${one === chosen ? " selected" : ""}>${esc(names[one])}</option>`).join("")}</select>`
+    + `<input class="mw-input" name="than" required value="${esc(step.test?.than ?? "")}" aria-label="${t("workflows.test.than")}"><button class="mw-btn mw-btn--secondary mw-btn--sm">${t("workflows.pick.use")}</button></form>`;
+  const rules = (ui.rules ?? []).map(rule => row(rule.title, { wf: "rule", capability: rule.action.capability_id, provider: rule.action.provider_id },
+    { now: step.rule?.capability_id === rule.action.capability_id && step.rule.provider_id === rule.action.provider_id, note: rule.reason ?? "", ...(rule.available ? {} : { off: rule.reason ?? "" }) })).join("");
+  return group(t.text("workflows.test.plain")) + plain + typed + group(t.text("workflows.test.rules")) + (rules || quiet(t("workflows.test.no-rules")));
+}
+
+export function passMenu(ui: Ui, step: WorkflowStep): string {
+  if (step.type !== "judge" || !step.rule) return "";
+  const rule = ui.rules?.find(one => one.action.capability_id === step.rule!.capability_id && one.action.provider_id === step.rule!.provider_id);
+  return (rule?.choices ?? step.pass ?? []).map(choice => row(choice, { wf: "pass", choice }, { now: step.pass?.includes(choice) ?? false })).join("");
+}
+
+/** The blanks an ability can also take: choosing one adds it to the sentence, empty. */
+export function moreMenu(ui: Ui, step: WorkflowStep): string {
+  if (step.type !== "ability") return "";
+  return (abilityFor(ui, step)?.fields ?? []).filter(field => !field.required && !step.input[field.name] && !(field.subject && step.subject)).map(field => row(field.title, { wf: "also", field: field.name })).join("");
+}
+
+export function stepMenu(steps: readonly WorkflowStep[], step: WorkflowStep): string {
+  const index = steps.indexOf(step);
+  return (index > 0 ? row(t.text("workflows.menu.up"), { wf: "move", by: "-1" }, { glyph: "chevron-up" }) : "") + (index < steps.length - 1 ? row(t.text("workflows.menu.down"), { wf: "move", by: "1" }, { glyph: "chevron-down" }) : "")
+    + row(t.text("workflows.menu.below"), { wf: "add", after: step.step_id }, { glyph: "plus" }) + row(t.text("workflows.menu.remove"), { wf: "remove" }, { glyph: "x" });
+}
+
+export type { PickedObject };

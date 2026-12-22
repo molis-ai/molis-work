@@ -1,43 +1,10 @@
-import type { EntityRef, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workflowsErrors } from "./errors.js";
+import { asText, isStepValue, record, TEST_OPERATORS, type AbilityStep, type JsonValue, type JudgeStep, type StepValue, type TestOperator, type ValueSource, type WorkflowStep } from "./shape.js";
 
-/** What a workflow is made of: steps in order, each one a thing to do. Pure data rules, no storage, network or other plugin. */
+/** The rules of a workflow's steps: reading a value, comparing it, and reading a saved or received workflow. No storage, network or other plugin. */
 
-export type JsonValue = string | number | boolean | null | readonly JsonValue[] | { readonly [key: string]: JsonValue };
-
-/** A value an earlier step handed on: `path` is a dot path in that step's result, `name[]` going through a list; empty, the whole result. */
-export interface StepValue { readonly step: string; readonly path: string }
-/** Where one blank of a step is filled from: a fixed value, an earlier step's result, or words with results written in between. */
-export type ValueSource = { readonly value: JsonValue } | StepValue | { readonly text: readonly (string | StepValue)[] };
-
-interface StepBase { readonly step_id: string }
-/** Something a plugin can do: any action it opens to workflows. `subject` is the object the person picked, for showing and opening it. */
-export interface AbilityStep extends StepBase {
-  readonly type: "ability";
-  readonly action: ExactActionReference;
-  /** The action's and its provider's names when it was picked, shown while the plugin is off or gone. */
-  readonly title: string;
-  readonly group: string;
-  readonly subject?: EntityRef & { readonly title: string };
-  readonly input: Readonly<Record<string, ValueSource>>;
-}
-/** Written by the model from what earlier steps handed on. Its result is `{ title, text }`. */
-export interface AiStep extends StepBase { readonly type: "ai"; readonly instructions: string; readonly uses: readonly StepValue[] }
-export const TEST_OPERATORS = ["empty", "not_empty", "equals", "contains", "at_least", "at_most"] as const;
-export type TestOperator = (typeof TEST_OPERATORS)[number];
-/** Decides whether the run goes on: by a published judgment rule and the answers that let it through, or by a plain comparison. */
-export interface JudgeStep extends StepBase {
-  readonly type: "judge";
-  readonly uses: readonly StepValue[];
-  readonly rule?: ExactActionReference & { readonly title: string };
-  readonly pass?: readonly string[];
-  readonly test?: { readonly operator: TestOperator; readonly than?: string | number };
-}
-/** Stops for the person to read, and change, what a step wrote. Its result is `{ text }`, as the person left it. */
-export interface ReviewStep extends StepBase { readonly type: "review"; readonly uses: readonly StepValue[] }
-export type WorkflowStep = AbilityStep | AiStep | JudgeStep | ReviewStep;
-
-export const isStepValue = (source: ValueSource | string): source is StepValue => typeof source === "object" && "step" in source;
+export * from "./shape.js";
 
 /** Every earlier result a step reads, in the order it names them. */
 export function valuesOf(step: WorkflowStep): readonly StepValue[] {
@@ -60,8 +27,6 @@ export function brokenValue(steps: readonly WorkflowStep[], index: number): { re
 
 // ── Reading a value ──
 
-const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-
 /** The value at a path of a step's result; `undefined` when the result has none there. `rows[].email` is the `email` of every row that has one. */
 export function valueAt(result: unknown, path: string): unknown {
   if (!path) return result;
@@ -71,14 +36,6 @@ export function valueAt(result: unknown, path: string): unknown {
   if (!list) return rest.length ? valueAt(found, rest.join(".")) : found;
   if (!Array.isArray(found)) return undefined;
   return rest.length ? found.map(item => valueAt(item, rest.join("."))).filter(item => item !== undefined && item !== null) : found;
-}
-
-/** A value as words, where words are wanted: a list of plain values reads as one line of them, anything with parts as its JSON. */
-export function asText(value: unknown): string {
-  if (value === undefined || value === null) return "";
-  if (typeof value === "string") return value;
-  if (Array.isArray(value) && value.every(item => !record(item) && !Array.isArray(item))) return value.map(asText).filter(Boolean).join(", ");
-  return typeof value === "object" ? JSON.stringify(value, null, 2) : String(value);
 }
 
 export type StepResults = (step: string) => unknown;
@@ -125,7 +82,7 @@ function parseSource(raw: unknown): ValueSource {
   if (!record(raw)) return refuse("Malformed value source");
   if ("step" in raw) return parseStepValue(raw);
   if (Array.isArray(raw.text)) return { text: raw.text.map(part => typeof part === "string" ? part : record(part) ? parseStepValue(part) : refuse("Malformed text part")) };
-  return "value" in raw && isJson(raw.value) ? { value: raw.value } : refuse("Malformed value source");
+  return "value" in raw && isJson(raw.value) ? { value: raw.value, ...(words(raw.label) ? { label: words(raw.label) } : {}) } : refuse("Malformed value source");
 }
 
 function parseReference(raw: unknown): ExactActionReference {

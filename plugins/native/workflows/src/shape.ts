@@ -1,0 +1,70 @@
+import type { EntityRef, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+
+/** What a workflow is made of: steps in order, each one a thing to do. Shapes and the few rules the page shares with the actions: nothing here needs a runtime. */
+
+export type JsonValue = string | number | boolean | null | readonly JsonValue[] | { readonly [key: string]: JsonValue };
+
+/** A value an earlier step handed on: `path` is a dot path in that step's result, `name[]` going through a list; empty, the whole result. */
+export interface StepValue { readonly step: string; readonly path: string }
+/**
+ * Where one blank of a step is filled from: a fixed value (`label` is what the person picked it by, when it is an object's id), an earlier step's
+ * result, or words with results written in between.
+ */
+export type ValueSource = { readonly value: JsonValue; readonly label?: string } | StepValue | { readonly text: readonly (string | StepValue)[] };
+
+interface StepBase { readonly step_id: string }
+/** Something a plugin can do: any action it opens to workflows. `subject` is the object the person picked, for showing and opening it. */
+export interface AbilityStep extends StepBase {
+  readonly type: "ability";
+  readonly action: ExactActionReference;
+  /** The action's and its provider's names when it was picked, shown while the plugin is off or gone. */
+  readonly title: string;
+  readonly group: string;
+  readonly subject?: EntityRef & { readonly title: string };
+  readonly input: Readonly<Record<string, ValueSource>>;
+}
+/** Written by the model from what earlier steps handed on. Its result is `{ title, text }`. */
+export interface AiStep extends StepBase { readonly type: "ai"; readonly instructions: string; readonly uses: readonly StepValue[] }
+export const TEST_OPERATORS = ["empty", "not_empty", "equals", "contains", "at_least", "at_most"] as const;
+export type TestOperator = (typeof TEST_OPERATORS)[number];
+/** Decides whether the run goes on: by a published judgment rule and the answers that let it through, or by a plain comparison. */
+export interface JudgeStep extends StepBase {
+  readonly type: "judge";
+  readonly uses: readonly StepValue[];
+  readonly rule?: ExactActionReference & { readonly title: string };
+  readonly pass?: readonly string[];
+  readonly test?: { readonly operator: TestOperator; readonly than?: string | number };
+}
+/** Stops for the person to read, and change, what a step wrote. Its result is `{ text }`, as the person left it. */
+export interface ReviewStep extends StepBase { readonly type: "review"; readonly uses: readonly StepValue[] }
+export type WorkflowStep = AbilityStep | AiStep | JudgeStep | ReviewStep;
+
+export const isStepValue = (source: ValueSource | string): source is StepValue => typeof source === "object" && "step" in source;
+
+export const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** A value as words, where words are wanted: a list of plain values reads as one line of them, anything with parts as its JSON. */
+export function asText(value: unknown): string {
+  if (value === undefined || value === null) return "";
+  if (typeof value === "string") return value;
+  if (Array.isArray(value) && value.every(item => !record(item) && !Array.isArray(item))) return value.map(asText).filter(Boolean).join(", ");
+  return typeof value === "object" ? JSON.stringify(value, null, 2) : String(value);
+}
+
+export type ValueType = "text" | "number" | "boolean" | "list" | "object";
+
+/** What an AI, review or judge step hands on. */
+export const OWN_VALUES: Record<Exclude<WorkflowStep["type"], "ability">, readonly { readonly path: string; readonly key: string; readonly type: ValueType }[]> = {
+  ai: [{ path: "title", key: "workflows.value.title", type: "text" }, { path: "text", key: "workflows.value.text", type: "text" }],
+  review: [{ path: "text", key: "workflows.value.text", type: "text" }],
+  judge: [{ path: "choice", key: "workflows.value.choice", type: "text" }],
+};
+
+/**
+ * `running`: it goes on by itself. `waiting`: only the person can move it on (a send to nod to, something to read). `checking`: a step changed or
+ * sent something and nobody said whether it happened. `held`: a step could not be done; the person tries again after fixing it. `ended`: a
+ * judge step let it go no further, which is a result, not a failure. `stopped`: the person stopped it, or chose not to send.
+ */
+export const RUN_STATES = ["running", "waiting", "checking", "held", "done", "ended", "stopped"] as const;
+export type RunState = (typeof RUN_STATES)[number];
+export const OPEN_RUN_STATES: readonly RunState[] = ["running", "waiting", "checking", "held"];

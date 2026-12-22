@@ -1,18 +1,12 @@
 import type { ActionResultPresentation, BackgroundJobStep, DeclaredUndo, EntityRef, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
-import type { StepResults, WorkflowStep } from "./steps.js";
+import { OPEN_RUN_STATES, type RunState, type WorkflowStep } from "./shape.js";
+import type { StepResults } from "./steps.js";
 
 /** One run of a workflow: where each step stands and what it handed on. Pure rules; the store saves what these return. */
 
-/**
- * `running`: it goes on by itself. `waiting`: only the person can move it on (a send to nod to, something to read). `checking`: a step changed or
- * sent something and nobody said whether it happened. `held`: a step could not be done; the person tries again after fixing it. `ended`: a
- * judge step let it go no further, which is a result, not a failure. `stopped`: the person stopped it, or chose not to send.
- */
-export const RUN_STATES = ["running", "waiting", "checking", "held", "done", "ended", "stopped"] as const;
-export type RunState = (typeof RUN_STATES)[number];
-export const OPEN_RUN_STATES: readonly RunState[] = ["running", "waiting", "checking", "held"];
+export { OPEN_RUN_STATES, RUN_STATES, type RunState } from "./shape.js";
 
 export interface Verdict { readonly passed: boolean; readonly choice?: string; readonly needs_review?: true }
 

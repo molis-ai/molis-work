@@ -20,6 +20,7 @@ import { drawAssistantTurn } from "./assistant-view-html.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { onHomePermissionRevoked } from "../permission-host.js";
+import { pluginPagesFor } from "../plugin-page-authority.js";
 import { localPersonCaller } from "../local-web-actions.js";
 import { ASSISTANT_LINE_ACTIONS } from "./assistant-line-actions.js";
 
@@ -70,7 +71,7 @@ export async function followAssistantWork(response: ServerResponse, ports: Assis
       try { check(); } catch { revoke(); return; }
       if (reason === "subtasks" && id === workId) state.childrenChanged();
       else if (reason !== "draft") state.invalidate(reason === "round" || reason === "objects");
-    }), ports.onPluginChanged(owner => state.jobsChanged(owner)), () => state.stop());
+    }), pluginPagesFor(ports.homeDirectory).events.raised(({ owner }) => { if (owner.partition_id === projectId) state.jobsChanged(owner.provider_id); }), () => state.stop());
     check();
     state.start();
     response.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });

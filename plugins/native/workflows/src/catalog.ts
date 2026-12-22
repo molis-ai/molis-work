@@ -2,11 +2,11 @@ import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { actionFieldLabel, isIrreversible, type ActionSchema, type ActionView, type EffectClass, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { refusalReason, WORKFLOWS_PLUGIN_ID } from "./errors.js";
-import { isStepValue, type AbilityStep, type WorkflowStep } from "./steps.js";
+import { isStepValue, type AbilityStep, type ValueType } from "./shape.js";
 
 /** What a workflow can be made of, read from the caller's own action directory: what a plugin opens to workflows is here, whoever made it. */
 
-export type ValueType = "text" | "number" | "boolean" | "list" | "object";
+export { OWN_VALUES, type ValueType } from "./shape.js";
 
 /** One blank of an ability. */
 export interface AbilityField {
@@ -63,7 +63,8 @@ const label = (name: string, schema: Schema) => cutCharacters(actionFieldLabel(n
 
 function fieldsOf(view: ActionView): AbilityField[] {
   const schema = plain(view.action.input_schema as Schema), required = Array.isArray(schema.required) ? schema.required : [];
-  const subject = view.action.input_subject?.id;
+  // Undeclared, an action on one kind of object names it `id` (`ActionMetadata.input_subject`).
+  const subject = view.action.input_subject?.id ?? (view.action.subject_kinds.length === 1 ? "id" : undefined);
   // A receiver takes the delivery's own identity (`workflow_content`); the run gives it, so it is not a blank for the person.
   const given = view.action.workflow_content?.role === "receive" ? ["request_id"] : [];
   return Object.entries(schema.properties ?? {}).filter(([name]) => !given.includes(name)).map(([name, raw]) => {
@@ -142,13 +143,6 @@ export function judgeRulesOf(directory: readonly ActionView[]): JudgeRule[] {
       ...(availability.available ? {} : { reason: refusalReason(availability, "workflows.ready.rule-unavailable") }) }];
   });
 }
-
-/** What an AI, review or judge step hands on. */
-export const OWN_VALUES: Record<Exclude<WorkflowStep["type"], "ability">, readonly { readonly path: string; readonly key: string; readonly type: ValueType }[]> = {
-  ai: [{ path: "title", key: "workflows.value.title", type: "text" }, { path: "text", key: "workflows.value.text", type: "text" }],
-  review: [{ path: "text", key: "workflows.value.text", type: "text" }],
-  judge: [{ path: "choice", key: "workflows.value.choice", type: "text" }],
-};
 
 export type StepGap =
   | { readonly why: "gone" | "off"; readonly reason?: string }

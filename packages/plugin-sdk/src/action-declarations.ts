@@ -149,6 +149,10 @@ function trustedDecisionProblems(key: string, operation: unknown, action: Action
     || !isId(reader.capability_id) || Object.keys(reader).length !== 1)) {
     return [`Action ${key} trusted_decision_request must reference a capability_id of the same provider`];
   }
+  const sends = action.trusted_send;
+  if (sends !== undefined && (action.requires_trusted_decision !== true || !isRecord(sends) || !isOutputPath(sends.action) || !isOutputPath(sends.input))) {
+    return [`Action ${key} trusted_send must give the input paths of the approved action and its input, on an action that requires a trusted decision`];
+  }
   if (action.requires_trusted_decision !== true) return [];
   if (reader === undefined) return [`Action ${key} must declare trusted_decision_request for the pending request`];
   if (operation === "command" && action.scope === "project" && action.effect !== "read"
@@ -376,7 +380,9 @@ function backgroundJobProblems(key: string, operation: unknown, a: ActionBody): 
   const job = a.background_job;
   const states = (value: unknown) => Array.isArray(value) && value.length > 0 && value.every(item => typeof item === "string" && item.length > 0);
   if (operation !== "command" || !isRecord(job) || !isRecord(job.status) || !isId(job.status.capability_id)
-    || !isOutputPath(job.id) || !isOutputPath(job.input) || !isOutputPath(job.state) || !states(job.done) || !states(job.failed)) {
+    || !isOutputPath(job.id) || !isOutputPath(job.input) || !isOutputPath(job.state) || !states(job.done)
+    // A job whose failures wait for the person ends only one way: it then lists no failed state, and says so with an empty list.
+    || !(states(job.failed) || Array.isArray(job.failed) && !job.failed.length && states(job.waiting))) {
     return [`Action ${key} background_job must be a command declaring status query, id/input/state paths, and done/failed states`];
   }
   if (job.deadline_ms !== undefined && (typeof job.deadline_ms !== "number" || !Number.isSafeInteger(job.deadline_ms) || job.deadline_ms <= 0)) {

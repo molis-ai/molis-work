@@ -459,6 +459,12 @@ export interface ActionMetadata {
   readonly requires_trusted_decision?: true;
   /** Same-provider query that projects the exact request and prepares its option inputs. */
   readonly trusted_decision_request?: Pick<ActionReference, "capability_id">;
+  /**
+   * The one outbound call this protected decision approves: the dot paths in this command's input to the action it calls and the input it sends.
+   * The Host lets that call, with exactly that input and once, use the person's account as an approved send; nothing else the command calls
+   * gets that. Only with `requires_trusted_decision` (S-irreversible-callers).
+   */
+  readonly trusted_send?: { readonly action: string; readonly input: string };
   /** Exact row and version check for a command whose project writer is a sandbox process. */
   readonly trusted_decision_row?: import("../services/project-approvals.js").TrustedReviewRow;
   readonly input_schema: ActionSchema;

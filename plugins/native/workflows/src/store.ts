@@ -1,125 +1,59 @@
 import { PAGE_REQUEST_PROPERTIES, compareTupleKeys, finishMappedPage, pageOutputSchema, pageWindow } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import {
-  type Workflow,
-  type WorkflowChain,
-  type WorkflowInstance,
-  type WorkflowInstanceStatus,
-  type WorkflowInstanceSummary,
-  type WorkflowStepItem,
-  type WorkflowStep,
-  type WorkflowUpdate,
-  advanceInstance,
-  holdInstance,
-  carryStepMarks,
-  nextUpdatedAt,
-  onlyStepMarksMoved,
-  startInstanceSteps,
-  stoppedOf,
-  workflowsErrors,
-} from "./model.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { workflowsErrors } from "./errors.js";
+import { newRun, nextUpdatedAt, OPEN_RUN_STATES, stoppedRun, type RunState, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
+import { parseSteps, type WorkflowStep } from "./steps.js";
 
-/**
- * The workflow store's one current schema (repository-anti-corruption §4.1): new stores are created from it, existing
- * ones must already be at its version.
- */
+/** The workflow store's one current schema (repository-anti-corruption §4.1). */
 const WORKFLOWS_SCHEMA = `
-CREATE TABLE workflow_editor_versions(workflow_id TEXT PRIMARY KEY, revision INTEGER NOT NULL);
-CREATE TABLE workflow_imported_instances(instance_id TEXT PRIMARY KEY);
-  CREATE TABLE workflows (
-    workflow_id TEXT PRIMARY KEY,
-    title TEXT NOT NULL,
-    chain_json TEXT NOT NULL,
-    revision INTEGER NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    deleted INTEGER NOT NULL DEFAULT 0
-  );
-  CREATE INDEX workflows_listed ON workflows (deleted, updated_at);
-  CREATE TABLE instances (
-    instance_id TEXT PRIMARY KEY,
-    workflow_id TEXT NOT NULL,
-    title TEXT NOT NULL,
-    status TEXT NOT NULL,
-    current INTEGER NOT NULL,
-    chain_json TEXT NOT NULL,
-    steps_json TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
-  CREATE INDEX instances_workflow ON instances (workflow_id, created_at);
-
+CREATE TABLE IF NOT EXISTS workflow_editor_versions(workflow_id TEXT PRIMARY KEY, revision INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS workflow_imported_runs(run_id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS workflow_definitions (
+  workflow_id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  steps_json TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS workflow_definitions_listed ON workflow_definitions (deleted, updated_at);
+CREATE TABLE IF NOT EXISTS workflow_runs (
+  run_id TEXT PRIMARY KEY,
+  workflow_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  state TEXT NOT NULL,
+  definition_json TEXT NOT NULL,
+  steps_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS workflow_runs_of ON workflow_runs (workflow_id, created_at);
 `;
 /**
  * Each partition (the personal space or a project) has its own copy of this library (`<partition>/libraries/<plugin_uuid>.db`), so no row
- * names its project; deleting a project takes its whole library with every instance that ran there.
+ * names its project; deleting a project takes its whole library with every run made there.
  */
 export const WORKFLOWS_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "workflows.project-deletion.data" }, order: 50 }, version: 1,
   read_permission: "workflows:read", write_permission: "workflows:write", schema: WORKFLOWS_SCHEMA };
 
-/** The paging fields of a list action's input, and the page it answers with. */
 export const pageFields = PAGE_REQUEST_PROPERTIES;
 export const pageOutput = (item: object) => pageOutputSchema(item).properties;
 
-const failPage = (cursorMessage: string) => (reason: "page_size" | "cursor"): never => {
-  throw workflowsErrors.invalid(
-    reason === "page_size" ? "Page size must be a positive integer" : cursorMessage,
-    { key: "common.error.invalid" },
-  );
+const failPage = (message: string) => (reason: "page_size" | "cursor"): never => {
+  throw workflowsErrors.invalid(reason === "page_size" ? "Page size must be a positive integer" : message, { key: "common.error.invalid" });
 };
 
-/**
- * Cursor-pages a list of choices (station start items, action steps, judgment rules) by a deterministic tuple key.
- * Validates `page_size` and `cursor` the same way SQL-backed pages do, and continues cleanly past a deleted boundary item.
- */
-export function choicePage<T>(
-  values: readonly T[],
-  request: PageRequest,
-  keyOf: (value: T) => readonly (string | number)[],
-  keyTypes?: readonly ("string" | "number")[],
-): Page<T> {
-  const { size, after } = pageWindow(request, 50, raw =>
-    Array.isArray(raw) && raw.length > 0
-      && (keyTypes ? raw.length === keyTypes.length && raw.every((part, index) => typeof part === keyTypes[index])
-        : raw.every(part => typeof part === "string" || typeof part === "number"))
-      ? raw as readonly (string | number)[] : null,
-  failPage("Invalid choice page cursor"));
-  const entries = values.map(value => ({ value, key: keyOf(value) }))
-    .filter(entry => after === null || compareTupleKeys(entry.key, after) > 0)
+/** Pages a list of choices (abilities, rules) by a text key; a page goes on past a boundary item that is gone. */
+export function choicePage<T>(values: readonly T[], request: PageRequest, keyOf: (value: T) => readonly string[]): Page<T> {
+  const { size, after } = pageWindow(request, 50, raw => Array.isArray(raw) && raw.length > 0 && raw.every(part => typeof part === "string") ? raw as readonly string[] : null, failPage("Invalid choice page cursor"));
+  const entries = values.map(value => ({ value, key: keyOf(value) })).filter(entry => after === null || compareTupleKeys(entry.key, after) > 0)
     .sort((left, right) => compareTupleKeys(left.key, right.key));
   return finishMappedPage(entries, size, entry => entry.key, entry => entry.value);
 }
 
-interface WorkflowRow {
-  workflow_id: string;
-  title: string;
-  chain_json: string;
-  revision: number;
-  created_at: string;
-  updated_at: string;
-}
-
-interface InstanceRow {
-  instance_id: string;
-  workflow_id: string;
-  title: string;
-  status: string;
-  current: number;
-  chain_json: string;
-  steps_json: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface WorkflowSummary extends Workflow {
-  readonly instance_count: number;
-  readonly active_count: number;
-  readonly last_activity_at: string | null;
-}
-
-/** The SQL the store runs: its own connection, or the library the Runtime gives the plugin. */
 export type WorkflowsSqlValue = string | number | null;
 export interface WorkflowsSql {
   get(sql: string, parameters?: readonly WorkflowsSqlValue[]): Readonly<Record<string, unknown>> | null | undefined;
@@ -130,230 +64,114 @@ export interface WorkflowsSql {
 /** Where the actions read and write: reads run on their own; a write waits for the call's authority. */
 export interface WorkflowsStores {
   read<T>(run: (store: WorkflowsStore) => T): T;
-  write<T>(caller: ActionExecutionContext, run: (store: WorkflowsStore) => T): Promise<T>;
+  write<T>(caller: Pick<ActionExecutionContext, "beforeEffect">, run: (store: WorkflowsStore) => T): Promise<T>;
 }
 
-/** One partition's workflows: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */
+interface WorkflowRow { workflow_id: string; title: string; steps_json: string; revision: number; created_at: string; updated_at: string }
+interface RunRow { run_id: string; workflow_id: string; title: string; state: string; definition_json: string; steps_json: string; created_at: string; updated_at: string }
+
+/** A run as a list shows it: what each step handed on is left behind; `run()` reads it. */
+export type RunSummary = Omit<WorkflowRun, "definition" | "steps"> & { readonly steps: readonly Pick<RunStep, "step_id" | "state">[] };
+export interface WorkflowSummary extends Workflow { readonly run_count: number; readonly last_run: { readonly run_id: string; readonly state: RunState; readonly updated_at: string } | null }
+
+/** One partition's workflows and their runs. */
 export class WorkflowsStore {
-  constructor(private readonly db: WorkflowsSql, readonly partition: string, private readonly release: () => void = () => {}) {}
+  constructor(private readonly db: WorkflowsSql, private readonly release: () => void = () => {}) {}
 
-  assertExecutableInstance(instanceId: string): void {
-    if (this.db.get("SELECT 1 FROM workflow_imported_instances WHERE instance_id=?", [instanceId]))
-      throw workflowsErrors.invalid("Imported workflow runs are read-only", { key: "workflows.error.run-other-device" });
+  close(): void { this.release(); }
+
+  private rows<T>(sql: string, parameters?: readonly WorkflowsSqlValue[]): T[] { return this.db.all(sql, parameters) as unknown as T[]; }
+
+  /** A run synced here from another computer is read here, and goes on only there. */
+  isImported(runId: string): boolean { return !!this.db.get("SELECT 1 FROM workflow_imported_runs WHERE run_id=?", [runId]); }
+  assertOwnRun(runId: string): void {
+    if (this.isImported(runId)) throw workflowsErrors.invalid("Imported workflow runs are read-only", { key: "workflows.error.run-other-device" });
   }
 
-  close(): void {
-    this.release();
-  }
-
-  /** The one cast from the SQL rows to this store's row shape: the columns are the schema's. */
-  private rows<T>(sql: string, parameters?: readonly WorkflowsSqlValue[]): T[] {
-    return this.db.all(sql, parameters) as unknown as T[];
-  }
-
-  /** Every listed workflow without its run counts, for reads that need the whole set (search entries, usages). */
+  /** Every listed workflow, for reads that need the whole set (search entries, usages). */
   list(): Workflow[] {
-    return this.rows<WorkflowRow>("SELECT * FROM workflows WHERE deleted = 0 ORDER BY updated_at DESC, workflow_id DESC").map(row => fromWorkflowRow(row, this.partition));
+    return this.rows<WorkflowRow>("SELECT * FROM workflow_definitions WHERE deleted = 0 ORDER BY updated_at DESC, workflow_id DESC").map(workflowOf);
   }
 
-  /** One page of the list, latest change first; the cursor is the last row's (updated_at, workflow_id). */
+  /** One page of the list, latest change first, each with its latest run. */
   listPage(request: PageRequest): Page<WorkflowSummary> {
-    const { size, after: cursor } = pageWindow(request, 50, ["string", "string"], failPage("Invalid workflow page cursor"));
-    type Row = WorkflowRow & { total: number; active: number; last: string | null };
-    const rows = this.rows<Row>(`WITH page AS (
-      SELECT * FROM workflows WHERE deleted = 0${cursor ? " AND (updated_at, workflow_id) < (?, ?)" : ""}
-      ORDER BY updated_at DESC, workflow_id DESC LIMIT ?)
-      SELECT page.*, COUNT(i.instance_id) AS total, SUM(CASE WHEN i.status = 'active' THEN 1 ELSE 0 END) AS active, MAX(i.updated_at) AS last
-      FROM page LEFT JOIN instances i ON i.workflow_id = page.workflow_id GROUP BY page.workflow_id
-      ORDER BY page.updated_at DESC, page.workflow_id DESC`, [...cursor ?? [], size + 1]);
-    return finishMappedPage(rows, size, row => [row.updated_at, row.workflow_id], row => ({
-      ...fromWorkflowRow(row, this.partition), instance_count: Number(row.total), active_count: Number(row.active), last_activity_at: row.last,
-    }));
+    const { size, after } = pageWindow(request, 50, ["string", "string"], failPage("Invalid workflow page cursor"));
+    type Row = WorkflowRow & { total: number; last_run: string | null; last_state: string | null; last_at: string | null };
+    const rows = this.rows<Row>(`SELECT d.*, (SELECT COUNT(*) FROM workflow_runs r WHERE r.workflow_id = d.workflow_id) AS total, l.run_id AS last_run, l.state AS last_state, l.updated_at AS last_at
+      FROM workflow_definitions d LEFT JOIN workflow_runs l ON l.run_id = (SELECT run_id FROM workflow_runs r WHERE r.workflow_id = d.workflow_id ORDER BY r.created_at DESC, r.run_id DESC LIMIT 1)
+      WHERE d.deleted = 0${after ? " AND (d.updated_at, d.workflow_id) < (?, ?)" : ""} ORDER BY d.updated_at DESC, d.workflow_id DESC LIMIT ?`, [...after ?? [], size + 1]);
+    return finishMappedPage(rows, size, row => [row.updated_at, row.workflow_id], row => ({ ...workflowOf(row), run_count: Number(row.total),
+      last_run: row.last_run ? { run_id: row.last_run, state: row.last_state as RunState, updated_at: row.last_at! } : null }));
   }
 
   get(workflowId: string): Workflow {
-    const row = this.rows<WorkflowRow>("SELECT * FROM workflows WHERE workflow_id = ? AND deleted = 0", [workflowId])[0];
+    const row = this.rows<WorkflowRow>("SELECT * FROM workflow_definitions WHERE workflow_id = ? AND deleted = 0", [workflowId])[0];
     if (!row) throw workflowsErrors.not_found("Workflow not found", { key: "workflows.error.not-found" });
-    return fromWorkflowRow(row, this.partition);
+    return workflowOf(row);
   }
 
-  create(input: { title: string; chain: WorkflowChain }, copyId?: string): Workflow {
-    if (copyId && this.db.get("SELECT 1 FROM workflows WHERE workflow_id = ?", [copyId])) return this.get(copyId);
-    const now = new Date().toISOString();
-    const workflow: Workflow = {
-      workflow_id: copyId ?? crypto.randomUUID(),
-      project_id: this.partition,
-      title: input.title.trim(),
-      stations: input.chain.stations,
-      links: input.chain.links,
-      revision: 1,
-      created_at: now,
-      updated_at: now,
-    };
-    this.db.run("INSERT INTO workflows (workflow_id, title, chain_json, revision, created_at, updated_at, deleted) VALUES (?, ?, ?, ?, ?, ?, 0)",
-      [workflow.workflow_id, workflow.title, chainJson(workflow), workflow.revision, now, now]);
+  create(input: { title: string; steps: readonly WorkflowStep[] }, copyId?: string): Workflow {
+    if (copyId && this.db.get("SELECT 1 FROM workflow_definitions WHERE workflow_id = ?", [copyId])) return this.get(copyId);
+    const at = new Date().toISOString(), workflow: Workflow = { workflow_id: copyId ?? crypto.randomUUID(), title: input.title.trim(), steps: input.steps, revision: 1, created_at: at, updated_at: at };
+    this.db.run("INSERT INTO workflow_definitions (workflow_id, title, steps_json, revision, created_at, updated_at, deleted) VALUES (?, ?, ?, ?, ?, ?, 0)",
+      [workflow.workflow_id, workflow.title, JSON.stringify(workflow.steps), workflow.revision, at, at]);
     return workflow;
   }
 
-  /** The last save wins for each supplied field (D6). The action uses the prior revision for undo. */
-  update(workflowId: string, patch: WorkflowUpdate & { chain?: WorkflowChain }): Workflow {
+  /** The last save wins for each supplied field (D6); the action hands back what stood before. */
+  update(workflowId: string, patch: { title?: string; steps?: readonly WorkflowStep[] }): Workflow {
     const current = this.get(workflowId);
-    const next: Workflow = {
-      ...current,
-      title: patch.title === undefined ? current.title : patch.title.trim(),
-      stations: patch.chain?.stations ?? current.stations,
-      links: patch.chain?.links ?? current.links,
-      revision: current.revision + 1,
-      updated_at: new Date().toISOString(),
-    };
-    this.db.run("UPDATE workflows SET title = ?, chain_json = ?, revision = ?, updated_at = ? WHERE workflow_id = ?",
-      [next.title, chainJson(next), next.revision, next.updated_at, workflowId]);
+    const next: Workflow = { ...current, title: patch.title === undefined ? current.title : patch.title.trim(), steps: patch.steps ?? current.steps,
+      revision: current.revision + 1, updated_at: nextUpdatedAt(current.updated_at) };
+    this.db.run("UPDATE workflow_definitions SET title = ?, steps_json = ?, revision = ?, updated_at = ? WHERE workflow_id = ?",
+      [next.title, JSON.stringify(next.steps), next.revision, next.updated_at, workflowId]);
     return next;
   }
 
-  /** Hidden from the list; its instances keep their history. */
+  /** Hidden from the list; its runs keep their history. */
   delete(workflowId: string): void {
     this.get(workflowId);
-    this.db.run("UPDATE workflows SET deleted = 1, updated_at = ? WHERE workflow_id = ?", [new Date().toISOString(), workflowId]);
+    this.db.run("UPDATE workflow_definitions SET deleted = 1, updated_at = ? WHERE workflow_id = ?", [new Date().toISOString(), workflowId]);
   }
 
-  /**
-   * One page of the workflow's runs as its list shows them, newest first; the cursor is the last row's (created_at, instance_id). SQLite
-   * leaves each step's received content and returned value behind, so runs with large results are not read whole; `instance()` reads one run.
-   */
-  instancesPage(workflowId: string, request: PageRequest): Page<WorkflowInstanceSummary> & { readonly total: number } {
-    this.get(workflowId);
-    const { size, after: cursor } = pageWindow(request, 50, ["string", "string"], failPage("Invalid workflow page cursor"));
-    const rows = this.rows<InstanceRow>(`SELECT instance_id, workflow_id, title, status, current, chain_json, created_at, updated_at,
-      (SELECT json_group_array(json_remove(step.value, '$.payload', '$.result')) FROM json_each(instances.steps_json) AS step) AS steps_json
-      FROM instances WHERE workflow_id = ?${cursor ? " AND (created_at, instance_id) < (?, ?)" : ""} ORDER BY created_at DESC, instance_id DESC LIMIT ?`,
-    [workflowId, ...cursor ?? [], size + 1]);
-    const total = Number(this.db.get("SELECT COUNT(*) AS total FROM instances WHERE workflow_id = ?", [workflowId])?.total ?? 0);
-    return { ...finishMappedPage(rows, size, row => [row.created_at, row.instance_id], row => fromInstanceRow(row, this.partition)), total };
+  runsPage(workflowId: string, request: PageRequest): Page<RunSummary> & { readonly total: number } {
+    const { size, after } = pageWindow(request, 50, ["string", "string"], failPage("Invalid run page cursor"));
+    const rows = this.rows<Omit<RunRow, "definition_json">>(`SELECT run_id, workflow_id, title, state, created_at, updated_at,
+      (SELECT json_group_array(json_object('step_id', step.value ->> 'step_id', 'state', step.value ->> 'state')) FROM json_each(workflow_runs.steps_json) AS step) AS steps_json
+      FROM workflow_runs WHERE workflow_id = ?${after ? " AND (created_at, run_id) < (?, ?)" : ""} ORDER BY created_at DESC, run_id DESC LIMIT ?`, [workflowId, ...after ?? [], size + 1]);
+    const total = Number(this.db.get("SELECT COUNT(*) AS total FROM workflow_runs WHERE workflow_id = ?", [workflowId])?.total ?? 0);
+    return { ...finishMappedPage(rows, size, row => [row.created_at, row.run_id], ({ steps_json, state, ...row }) => ({ ...row, state: state as RunState, steps: JSON.parse(steps_json) as RunSummary["steps"] })), total };
   }
 
-  instance(instanceId: string): WorkflowInstance {
-    const row = this.rows<InstanceRow>("SELECT * FROM instances WHERE instance_id = ?", [instanceId])[0];
+  run(runId: string): WorkflowRun {
+    const row = this.rows<RunRow>("SELECT * FROM workflow_runs WHERE run_id = ?", [runId])[0];
     if (!row) throw workflowsErrors.not_found("Workflow run not found", { key: "workflows.error.run-not-found" });
-    return fromInstanceRow(row, this.partition);
+    const { definition_json, steps_json, state, ...rest } = row;
+    return { ...rest, state: state as RunState, definition: JSON.parse(definition_json) as WorkflowStep[], steps: JSON.parse(steps_json) as RunStep[] };
   }
 
-  startInstance(workflow: Workflow, first: WorkflowStepItem): WorkflowInstance {
-    const now = new Date().toISOString();
-    const chain: WorkflowChain = { stations: workflow.stations, links: workflow.links };
-    const instance: WorkflowInstance = {
-      instance_id: crypto.randomUUID(),
-      workflow_id: workflow.workflow_id,
-      project_id: workflow.project_id,
-      title: first.title.trim(),
-      status: "active",
-      current: 0,
-      chain,
-      steps: startInstanceSteps(chain, first, now),
-      created_at: now,
-      updated_at: now,
-    };
-    this.db.run("INSERT INTO instances (instance_id, workflow_id, title, status, current, chain_json, steps_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [instance.instance_id, instance.workflow_id, instance.title, instance.status, instance.current,
-        JSON.stringify(chain), JSON.stringify(instance.steps), now, now]);
-    return instance;
+  startRun(workflow: Workflow): WorkflowRun {
+    const run = newRun(workflow, crypto.randomUUID(), new Date().toISOString());
+    this.db.run("INSERT INTO workflow_runs (run_id, workflow_id, title, state, definition_json, steps_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      [run.run_id, run.workflow_id, run.title, run.state, JSON.stringify(run.definition), JSON.stringify(run.steps), run.created_at, run.updated_at]);
+    return run;
   }
 
-  /**
-   * Writes only when the stored instance is still the one the change was computed from. `updated_at` is that
-   * comparison, so every write leaves a later one than it started from (`nextUpdatedAt`), and what comes back is what a
-   * reload gives: the stop reason is read from the held step, not taken from `next.stopped`.
-   * Marking a step does not move the run: its undo (`undo_sent_at`, `undo_error`, `undone_at`), or a model answer kept beside a handoff another
-   * call fixed first (`kept_handoffs`). A write that started before such a mark is made again over the stored run, keeping the marks it did not
-   * change itself, so a step running meanwhile keeps what it brought back.
-   */
-  saveInstance(previous: WorkflowInstance, next: WorkflowInstance): WorkflowInstance {
-    this.assertExecutableInstance(previous.instance_id);
-    let base = previous;
-    let updatedAt = this.#writeInstance(base, next);
-    if (!updatedAt) {
-      const latest = this.instance(previous.instance_id);
-      if (latest.updated_at !== previous.updated_at && onlyStepMarksMoved(previous, latest)) {
-        next = carryStepMarks(previous, next, latest);
-        base = latest;
-        updatedAt = this.#writeInstance(base, next);
-      }
-    }
-    if (!updatedAt) throw workflowsErrors.conflict("Workflow run changed before save", { key: "workflows.error.run-changed" });
-    const { stopped: _derived, ...saved } = next;
-    const stopped = stoppedOf(next.status, next.steps);
-    return { ...saved, updated_at: updatedAt, ...(stopped ? { stopped } : {}) };
+  /** Writes only over the run the change was computed from; `updated_at` is that comparison, so every save leaves a later one. */
+  saveRun(previous: WorkflowRun, next: WorkflowRun): WorkflowRun {
+    this.assertOwnRun(previous.run_id);
+    const updated_at = nextUpdatedAt(previous.updated_at);
+    const { changes } = this.db.run("UPDATE workflow_runs SET state = ?, steps_json = ?, updated_at = ? WHERE run_id = ? AND updated_at = ?",
+      [next.state, JSON.stringify(next.steps), updated_at, next.run_id, previous.updated_at]);
+    if (Number(changes) !== 1) throw workflowsErrors.conflict("Workflow run changed before save", { key: "workflows.error.run-changed" });
+    return { ...next, updated_at };
   }
 
-  /** The compare-and-set itself: the token it left, or null when the stored run is no longer `previous`. */
-  #writeInstance(previous: WorkflowInstance, next: WorkflowInstance): string | null {
-    const updatedAt = nextUpdatedAt(previous.updated_at, next.updated_at);
-    const result = this.db.run("UPDATE instances SET title = ?, status = ?, current = ?, chain_json = ?, steps_json = ?, updated_at = ? WHERE instance_id = ? AND updated_at = ?",
-      [next.title, next.status, next.current, JSON.stringify(next.chain), JSON.stringify(next.steps), updatedAt, next.instance_id, previous.updated_at]);
-    return Number(result.changes) === 1 ? updatedAt : null;
-  }
-
-  stopInstance(instanceId: string): WorkflowInstance {
-    this.assertExecutableInstance(instanceId);
-    const current = this.instance(instanceId);
-    if (current.status !== "active") return current;
-    const at = new Date().toISOString();
-    const pending = current.steps[current.current]?.pending;
-    const next = pending?.attempted_at ? holdInstance(current, current.current, { at,
-      reason: "unconfirmed" }) : { ...current, status: "stopped" as const, updated_at: at };
-    return this.saveInstance(current, next);
+  stopRun(runId: string): WorkflowRun {
+    const run = this.run(runId);
+    return OPEN_RUN_STATES.includes(run.state) ? this.saveRun(run, stoppedRun(run, new Date().toISOString())) : run;
   }
 }
 
-/** A real returned delivery can settle its original stopped attempt; cancellation never invents a receipt. */
-export function recordStoppedDelivery(store: WorkflowsStore, expected: WorkflowInstance, from: number,
-  arrived: WorkflowStepItem, arrival: NonNullable<Parameters<typeof advanceInstance>[5]>): WorkflowInstance | null {
-  const latest = store.instance(expected.instance_id);
-  const pending = expected.steps[from]?.pending;
-  const recorded = latest.steps[from]?.pending;
-  if (latest.status !== "stopped" || latest.current !== from || !pending || recorded?.key !== pending.key
-    || recorded.attempted_at !== pending.attempted_at) return null;
-  const { attempted_at: _attempted, attempt_error: _error, ...handoff } = pending;
-  // The arrival and the run's token are the same moment: taken past the attempt mark written in the same millisecond.
-  const at = nextUpdatedAt(latest.updated_at);
-  const next = advanceInstance({ ...latest, status: "active" }, from, handoff, arrived, at, arrival);
-  return store.saveInstance(latest, { ...next, status: "stopped", steps: next.steps.map((step, index) => index === from
-    ? { ...step, held: { at, reason: "returned" } } : step) });
-}
-
-function chainJson(chain: WorkflowChain): string {
-  return JSON.stringify({ stations: chain.stations, links: chain.links });
-}
-
-function fromWorkflowRow(row: WorkflowRow, partition: string): Workflow {
-  const chain = JSON.parse(row.chain_json) as WorkflowChain;
-  return {
-    workflow_id: row.workflow_id,
-    project_id: partition,
-    title: row.title,
-    stations: chain.stations ?? [],
-    links: chain.links ?? [],
-    revision: row.revision,
-    created_at: row.created_at,
-    updated_at: row.updated_at,
-  };
-}
-
-function fromInstanceRow(row: InstanceRow, partition: string): WorkflowInstance {
-  const status = (["active", "done", "stopped"].includes(row.status) ? row.status : "active") as WorkflowInstanceStatus;
-  const steps = JSON.parse(row.steps_json) as WorkflowStep[];
-  const stopped = stoppedOf(status, steps);
-  return {
-    instance_id: row.instance_id,
-    workflow_id: row.workflow_id,
-    project_id: partition,
-    title: row.title,
-    status,
-    current: row.current,
-    chain: JSON.parse(row.chain_json) as WorkflowChain,
-    steps,
-    ...(stopped ? { stopped } : {}),
-    created_at: row.created_at,
-    updated_at: row.updated_at,
-  };
-}
+const workflowOf = (row: WorkflowRow): Workflow => ({ workflow_id: row.workflow_id, title: row.title, steps: parseSteps(JSON.parse(row.steps_json)), revision: row.revision,
+  created_at: row.created_at, updated_at: row.updated_at });

@@ -153,7 +153,7 @@ export function createExecutor(ports: ExecutionPorts) {
       const sent = marked.steps[index]!.send!;
       return save(control, marked, withStep(marked, index, { ...back, send: { ...sent, version: sent.version + 1 } }, ["attempted_at"]));
     }
-    const presentation = presentActionResult(view.action.result_view, output, control.project_id ?? null), made = actionResultSubject(view.action, input, output);
+    const presentation = presentActionResult(view.action.result_view, output, control.project_id ?? undefined), made = actionResultSubject(view.action, input, output);
     const declared = declaredUndo(view, output), command = declared ? await reach.find(declared.reference) : undefined;
     const undo = declared && command?.availability.available && !isIrreversible(command.action.effect) ? declared : undefined;
     return save(control, marked, finish(marked, index, { output: output ?? null, ...(presentation ? { presentation } : {}), ...(made ? { subject: { owner: ownerOf(view), ...made.subject } } : {}), ...(undo ? { undo } : {}) }));

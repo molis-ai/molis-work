@@ -128,7 +128,10 @@ export function inspectActionCrossReferences(definitions: unknown): string[] {
 }
 
 function trustedReviewReaderProblems(source: Declared, group: DeclaredGroup): string[] {
-  const ref = source.action.trusted_decision_request;
+  const ref = source.action.trusted_decision_request, sends = source.action.trusted_send;
+  if (isRecord(sends) && ![sends.action, sends.input].every(path => typeof path === "string" && schemaPathExists(source.action.input_schema, path))) {
+    return [`能力 ${source.key} 点头放行的那次外发，动作或输入的位置不在本动作的输入合同里`];
+  }
   if (!isRecord(ref) || !isPointer(ref)) return [];
   const reader = group.get(referenceText(ref)), audiences = reader?.action.audiences;
   if (reader?.operation === "query" && reader.action.scope === "project" && Array.isArray(audiences) && audiences.includes("user")

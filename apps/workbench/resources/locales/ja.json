@@ -2034,7 +2034,7 @@
     "workbench.kernel.error.target-missing": "この判断ルールの適用先がなくなりました。適用先を選び直してください。",
     "workbench.kernel.error.wait-timeout": "待ち時間を過ぎましたが、処理は続いています。完了すると結果が保存されます。もう一度実行する前に結果を確認してください。",
     "workbench.kernel.error.workflow-delete": "ワークフローでは内容を自動で削除できません。このステップを外し、必要なときに手動で削除してください。",
-    "workbench.kernel.error.workflow-send": "ワークフローではこの端末の外に内容を自動送信できません。このステップを外し、必要なときに手動で送信してください。",
+    "workbench.kernel.error.workflow-send": "この端末の外への送信は、その場であなたの確認が必要です。自動では送信しません。",
     "workbench.projects.error.directory-revoked": "このフォルダーはどのプロジェクトにも関連付けられていません。",
     "workbench.projects.error.output-not-directory": "既定の場所かその親が通常のフォルダーではありません。シンボリックリンクなどの可能性があるため、ここではファイルを読み書きしません。",
     "workbench.projects.error.output-outside": "既定の場所が許可されたフォルダーの外を指しているため、そこではファイルを読み書きしません。",

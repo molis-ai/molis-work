@@ -2034,7 +2034,7 @@
     "workbench.kernel.error.target-missing": "原来应用判断规则的位置已不存在，请重新选择。",
     "workbench.kernel.error.wait-timeout": "等待已超时，工作还在继续。稍后完成的结果仍会保存，请先查看结果，避免重复操作。",
     "workbench.kernel.error.workflow-delete": "流程不能自动删除内容。请从流程中移除这一步，需要时手动删除。",
-    "workbench.kernel.error.workflow-send": "流程不能自动把内容发送到本机以外。请从流程中移除这一步，需要时手动发送。",
+    "workbench.kernel.error.workflow-send": "往外发要你当场点头，不能自动发。",
     "workbench.projects.error.directory-revoked": "这个文件夹已不再关联任何项目。",
     "workbench.projects.error.output-not-directory": "默认位置或它的上级文件夹不是普通文件夹，可能是符号链接。这里不会读写文件。",
     "workbench.projects.error.output-outside": "默认位置指向了指定范围外的文件夹。这里不会读写文件。",

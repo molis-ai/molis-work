@@ -2058,7 +2058,7 @@
     "workbench.kernel.error.target-missing": "The place where this rule was used is gone. Choose a new one.",
     "workbench.kernel.error.wait-timeout": "The wait timed out, but the work is still running. Any result will be saved when it finishes. Check back before trying again.",
     "workbench.kernel.error.workflow-delete": "Workflows can’t delete content automatically. Remove this step and delete the content yourself if needed.",
-    "workbench.kernel.error.workflow-send": "Workflows can’t automatically send content outside this device. Remove this step and send it yourself if needed.",
+    "workbench.kernel.error.workflow-send": "Sending outside this computer needs your OK at the time. It isn’t done automatically.",
     "workbench.projects.error.directory-revoked": "This folder is no longer linked to any project.",
     "workbench.projects.error.output-not-directory": "The default folder or its parent may be a symbolic link or a file. Nothing will be read or written here.",
     "workbench.projects.error.output-outside": "The default location points outside the allowed folder. Nothing will be read or written there.",

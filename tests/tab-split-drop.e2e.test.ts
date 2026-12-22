@@ -344,6 +344,76 @@ test("PTG-11 switching tabs after returning from the side panel keeps the main p
   await checkPage(focused, "Revised programme");
 });
 
+test("PTG-11 multi-tab switching, parking and splitting in one pane stay visible without moveBefore", sandboxTimeout, async t => {
+  const b = await open(t, true);
+  if (!b) return;
+  assert.equal(await b.evaluate("typeof Element.prototype.moveBefore === 'function'"), false);
+  const first = await b.current();
+  const frameOf = (surface: string, scope = focused) => `${scope} [data-work-surface="${surface}"]:not([hidden]) > iframe[data-plugin-frame="${surface}"]`;
+
+  await b.wait(frameOf(pages));
+  const pagesFrame = await pluginFrameBrowser(t, b, pages, undefined, frameOf(pages));
+  await pagesFrame.clientReady();
+  await b.evaluate(`window.pagesFrameBefore = document.querySelector(${JSON.stringify(frameOf(pages))})`);
+
+  await b.plugin(todo);
+  await b.wait(frameOf(todo));
+  const todoFrame = await pluginFrameBrowser(t, b, todo, undefined, frameOf(todo));
+  await todoFrame.clientReady();
+  await b.evaluate(`window.todoFrameBefore = document.querySelector(${JSON.stringify(frameOf(todo))})`);
+  assert.equal(await b.count("[data-tab-pane]"), 1);
+  assert.equal(await b.count("[data-parked-tab][hidden]"), 1, "first mounted tab stays connected in a parked section without moveBefore");
+
+  // Switching back to the first tab keeps the active pane visible and preserves its live iframe.
+  await b.click(tab(pages));
+  await b.settle();
+  assert.equal(await b.count("[data-tab-pane]"), 1);
+  assert.equal(await b.count("[data-parked-tab][hidden]"), 1);
+  assert.equal(await b.current(), first);
+  await b.wait(frameOf(pages));
+  assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(frameOf(pages))}) === window.pagesFrameBefore`), true);
+
+  // Switching back to the second tab keeps both frames live without blanking the active section.
+  await b.click(tab(todo));
+  await b.settle();
+  assert.equal(await b.count("[data-tab-pane]"), 1);
+  assert.equal(await b.count("[data-parked-tab][hidden]"), 1);
+  assert.equal(await b.current(), first);
+  await b.wait(frameOf(todo));
+  assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(frameOf(todo))}) === window.todoFrameBefore`), true);
+
+  // Switching to Home parks both mounted tab sections cleanly; switching back unparks and reveals the active tab.
+  await b.click("[data-tab-home] .tab-item-trigger");
+  await b.settle();
+  await b.wait(`${focused} [data-work-surface="home"]`);
+  assert.equal(await b.count("[data-tab-pane]"), 1);
+  assert.equal(await b.count("[data-parked-tab][hidden]"), 2);
+  await b.click(tab(todo));
+  await b.settle();
+  assert.equal(await b.count("[data-tab-pane]"), 1);
+  assert.equal(await b.count("[data-parked-tab][hidden]"), 1);
+  assert.equal(await b.current(), first);
+  await b.wait(frameOf(todo));
+  assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(frameOf(todo))}) === window.todoFrameBefore`), true);
+
+  // Splitting one tab out into a new pane keeps both panes visible and both live iframes intact.
+  const split = await b.start(tab(todo));
+  await split.move(`${pane(first)} ${body}`, .93, .45);
+  assert.equal(await b.edge(), "right");
+  await split.drop();
+  assert.equal(await b.count("[data-tab-pane]"), 2);
+  assert.equal(await b.count("[data-parked-tab]"), 0);
+  const right = await b.current();
+  assert.notEqual(right, first);
+  await b.wait(frameOf(todo, pane(right)));
+  await b.wait(frameOf(pages, pane(first)));
+  assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(frameOf(todo, pane(right)))}) === window.todoFrameBefore`), true, "the dragged active tab keeps its live iframe across the split");
+  assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(frameOf(pages, pane(first)))}) === window.pagesFrameBefore`), true, "the remaining tab keeps its live iframe across the split");
+  const panes = await b.layout() as Array<{ id: string; showing: string[] }>;
+  assert.deepEqual(panes.find(p => p.id === first)?.showing, [pages]);
+  assert.deepEqual(panes.find(p => p.id === right)?.showing, [todo]);
+});
+
 test("PTG-11 a slot after the last member of a manual group stays inside the group", sandboxTimeout, async t => {
   const start = await openProgramme(t);
   if (!start) return;

@@ -413,6 +413,7 @@ function arrangePaneSections(workspace: PanesWorkspace, canMove: boolean) {
     kept = new Set<HTMLElement>(),
     moves = new Map<HTMLElement, { pane: Pane; tab: Tab }>();
   for (const section of previous) {
+    const live: Array<{ node: HTMLElement; key: string; destination: { pane: Pane; tab: Tab } }> = [];
     for (const node of section.querySelectorAll<HTMLElement>(":scope > [data-tab-pane-body] > [data-pane-tab]")) {
       const key = node.dataset.paneTab!;
       const destination = destinations.get(key);
@@ -422,24 +423,32 @@ function arrangePaneSections(workspace: PanesWorkspace, canMove: boolean) {
         !workspace.clones.mountedObjects.has(node)
       )
         continue;
-      const { pane } = destination;
       if (canMove) {
-        if (section.dataset.tabPane !== pane.id) moves.set(node, destination);
+        if (section.dataset.tabPane !== destination.pane.id) moves.set(node, destination);
         continue;
       }
-      // WebKit without moveBefore reloads an iframe even on insertBefore. Keep a connected section per mounted tab there.
-      kept.add(section);
-      if (paneFrameKeyOf(workspace, pane) === key) {
-        sections.set(pane.id, section);
-        section.dataset.tabPane = pane.id;
-        delete section.dataset.parkedTab;
-      } else {
-        section.hidden = true;
-        section.dataset.parkedTab = key;
-        delete section.dataset.tabPane;
-        section.classList.remove("is-focused");
-        section.querySelector("[data-tab-strip]")?.replaceChildren();
-      }
+      live.push({ node, key, destination });
+    }
+    if (canMove || !live.length) continue;
+    // WebKit without moveBefore reloads an iframe even on insertBefore. Keep a connected section per mounted tab there,
+    // claiming a section once if any mounted child is active so inactive siblings in the same section never hide it.
+    const active = live.filter(
+      ({ key, destination: { pane } }) => paneFrameKeyOf(workspace, pane) === key && !sections.has(pane.id),
+    );
+    const chosen = active.find(({ node }) => !node.hidden) ?? active[0];
+    kept.add(section);
+    if (chosen) {
+      const { pane } = chosen.destination;
+      sections.set(pane.id, section);
+      section.hidden = false;
+      section.dataset.tabPane = pane.id;
+      delete section.dataset.parkedTab;
+    } else {
+      section.hidden = true;
+      section.dataset.parkedTab = live[0]!.key;
+      delete section.dataset.tabPane;
+      section.classList.remove("is-focused");
+      section.querySelector("[data-tab-strip]")?.replaceChildren();
     }
   }
   for (const pane of workspace.state.panes) {

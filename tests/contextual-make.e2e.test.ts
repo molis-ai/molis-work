@@ -120,9 +120,9 @@ test("selected words open what will be made, with what it needs; made on one pre
   await act("attach");
   await waitFor(`document.activeElement?.matches('[data-make-find]')`);
   await command("Input.insertText", { text: "入场指引" }, sessionId);
-  await waitFor(`${PANEL}.querySelector('[data-make=put]')?.textContent.includes('入场指引')`, 30_000);
+  await waitFor(`${PANEL}.querySelector('[data-make=take]')?.textContent.includes('入场指引')`, 30_000);
   await shot("attach-zh");
-  await act("put");
+  await act("take");
   await waitFor(`${CARD}?.textContent.includes('入场指引')`, 20_000);
   const body = JSON.stringify(pages(store => store.get(into!)).body);
   assert.ok(body.includes("原有的一段") && body.includes(LINES[0]!) && body.includes("志愿者提醒"), body);

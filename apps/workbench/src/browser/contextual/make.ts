@@ -165,7 +165,7 @@ function open(request: MakeRequest): void {
     if (lead) return item.kind === "text"
       ? `<textarea class="mw-textarea mw-make__lead" ${attrs} rows="3" data-fit aria-label="${escapeHtml(item.label)}">${escapeHtml(value)}</textarea>`
       : `<input class="mw-input mw-make__lead" ${attrs} aria-label="${escapeHtml(item.label)}" value="${escapeHtml(value)}">`;
-    const control = `<input class="mw-input" ${attrs} type="${item.kind === "date" ? "date" : "text"}" value="${escapeHtml(value)}">`;
+    const control = `<input class="mw-input" ${attrs} type="${item.kind === "date" ? 'date" data-mw-date="' : "text"}" value="${escapeHtml(value)}">`;
     const ring = renderStateRing({ state: missing ? "waiting" : value.trim() ? "done" : "idle", label: uiText.text(missing ? "workbench.make.need-missing" : value.trim() ? "workbench.make.need-ready" : "workbench.make.need-blank") });
     return `<div class="mw-make__need" data-state="${missing ? "missing" : value.trim() ? "ready" : "blank"}">${ring}<label for="${id}">${escapeHtml(item.label)}</label>${control}${
       !value.trim() && item.blank ? `<small>${escapeHtml(item.blank)}</small>` : ""}</div>`;
@@ -177,12 +177,12 @@ function open(request: MakeRequest): void {
   }
 
   function many(): string {
-    return `<h3>${uiText("workbench.make.found-n", { n: rows.length })}</h3>${rows.map((row, at) => {
+    return `<h3>${uiText("workbench.make.found-n", { n: rows.length })}</h3><div class="mw-make__items">${rows.map((row, at) => {
       const [lead, ...needs] = row.draft.form, date = needs.find(item => item.kind === "date" && row.values[item.field]);
       return `<div class="mw-make__item"><input type="checkbox" data-row="${at}" data-keep${row.keep ? " checked" : ""} aria-label="${uiText("workbench.make.include")}">${
         lead ? `<input class="mw-input" data-row="${at}" data-field="${escapeHtml(lead.field)}" aria-label="${escapeHtml(lead.label)}" value="${escapeHtml(row.values[lead.field] ?? "")}">` : ""}${
         date ? `<time>${escapeHtml(globalThis.format.date(row.values[date.field]!, "date"))}</time>` : ""}${row.error ? note(escapeHtml(row.error), "error") : ""}</div>`;
-    }).join("")}`;
+    }).join("")}</div>`;
   }
 
   function where(): string {
@@ -246,6 +246,7 @@ function open(request: MakeRequest): void {
     const caret = active && "selectionStart" in active && active.type !== "date" ? [active.selectionStart, active.selectionEnd] as const : undefined;
     panel.innerHTML = `${attaching ? "" : where()}<div class="mw-make__body">${body()}</div><footer>${foot()}</footer>`;
     panel.setAttribute("aria-busy", String(saving));
+    window.molisEnhanceDateInputs?.(panel);
     list();
     if (active) {
       const next = (at && panel.querySelector<HTMLInputElement>(at)) || panel.querySelector<HTMLInputElement>("input, textarea, button:not(:disabled)");

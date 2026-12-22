@@ -26,6 +26,9 @@
     "salesforce.setup.view-salesforce-connected-app-guide": "查看 Salesforce Connected App 说明",
     "salesforce.permission.network.reason": "查询 Salesforce 记录，经你确认后创建和更新记录",
     "salesforce.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
-    "salesforce.permission.secret.reason": "使用已安全保存的 Salesforce 连接凭据"
+    "salesforce.permission.secret.reason": "使用已安全保存的 Salesforce 连接凭据",
+    "salesforce.does.things": "客户记录",
+    "salesforce.does.writes": "新增、修改记录",
+    "salesforce.does.watches": "记录更新"
   }
 }

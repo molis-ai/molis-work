@@ -48,7 +48,7 @@ import { answerAside } from "./configured-text-port.js";
 import { hostTextOrigin } from "./host-complete-text.js";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentHostCapabilities, type AgentMcpLibrary, type AgentReviewRequest, type AgentRuntimeDescriptor, type AgentSkillOwner, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { resolveConfiguredHome } from "./product-home.js";
+import { installationCredentialFolders, resolveConfiguredHome } from "./product-home.js";
 import { memoryForAgentRun } from "./memory/memory-host.js";
 import { assistantConnectionCheckers } from "./assistant/assistant-action-policy.js";
 import { modelRoundLocale, replyLanguage } from "./product-home.js";
@@ -202,6 +202,8 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
         ...options.prologue,
         // D-28: the person's stored consent to run commands while this computer has no working system sandbox.
         commandSandboxConsent: consentToRunUnsandboxed(),
+        // A command may use this Mac's ports, and with these it could call the local service as the person (115-2).
+        privatePaths: () => installationCredentialFolders(options.homeDirectory ?? resolveConfiguredHome()),
         budgets: options.prologue.budgets ?? options.localHost.assistantStore?.().preferences.budgets(LOCAL_PERSON_ACTOR_ID),
         permissions: options.prologue.permissions ?? permissions,
         // File, owner and background-job waits each recheck the authority of their own source.

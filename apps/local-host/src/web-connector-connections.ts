@@ -464,8 +464,11 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
           serviceId: typeof body.service_id === "string" ? body.service_id : "",
           displayName: typeof body.display_name === "string" ? body.display_name : "",
           endpoint: typeof body.endpoint === "string" ? body.endpoint : undefined,
-          authentication: body.authentication as StartMcpConnectionInput["authentication"],
-          transport: body.transport as StartMcpConnectionInput["transport"],
+          authentication: (body.authentication || undefined) as StartMcpConnectionInput["authentication"],
+          transport: (body.transport || undefined) as StartMcpConnectionInput["transport"],
+          signInHeader: typeof body.sign_in_header === "string" ? body.sign_in_header : undefined,
+          waits: body.connect_timeout_ms === undefined && body.idle_timeout_ms === undefined ? undefined
+            : { connect_timeout_ms: Number(body.connect_timeout_ms), idle_timeout_ms: Number(body.idle_timeout_ms) },
           clientId: typeof body.client_id === "string" ? body.client_id : undefined,
           clientSecret: typeof body.client_secret === "string" ? body.client_secret : undefined,
           token: typeof body.token === "string" ? body.token : undefined,

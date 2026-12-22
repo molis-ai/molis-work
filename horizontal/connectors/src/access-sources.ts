@@ -350,7 +350,8 @@ function connectionViews(homeDirectory: string, rows: (store: ConnectorConnectio
     const service = row.auth_method === "oauth" ? connectorHost().integrations.known(homeDirectory)?.connectionService(row.service_id)?.declaration : undefined;
     const missing = row.auth_method === "token" && !granted ? undefined : service?.additional_scopes?.filter(scope => !granted?.includes(scope));
     const view = { ...store.view(row), ...(missing?.length ? { missing_scopes: missing, scope_upgrade: service?.scope_upgrade } : {}), state: shownState(homeDirectory, row, store.state(row), observations.read(row.connection_id).check ?? null), ...(row.auth_method === "mcp" ? { agent_available: Boolean(endpoint), ...(endpoint ? { mcp_endpoint: endpoint } : {}) } : {}),
-      ...(custom ? { mcp_authentication: custom.mode, mcp_endpoint: custom.endpoint } : {}),
+      ...(custom ? { mcp_authentication: custom.mode, mcp_endpoint: custom.endpoint, mcp_transport: custom.transport,
+        ...(custom.signInHeader ? { mcp_sign_in_header: custom.signInHeader } : {}), ...(custom.waits ? { mcp_waits: custom.waits } : {}) } : {}),
       ...(replacedOAuthShape(row) ? { reauth_note: readWorkbenchText("workbench.connectors.error.replaced-auth") } : {}) };
     if (row.source !== "external" || !row.enabled || row.disconnected_at) return view;
     // A CLI account stays usable while the CLI configuration that verified it is still there.

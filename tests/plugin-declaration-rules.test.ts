@@ -141,6 +141,8 @@ const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unk
   { rule: "a query whose kind is operation", actions: [defined({ kind: "operation" })], expected: [`Action ${KEY} operation does not match kind`] },
   { rule: "a query whose kind is judgment", actions: [defined({ kind: "judgment" })], expected: [`Action ${KEY} operation does not match kind`] },
   { rule: "a navigation whose operation is command", actions: [defined({ kind: "navigation", effect: "local_write" }, { operation: "command" })], expected: [`Action ${KEY} operation does not match kind`] },
+  { rule: "124-2 a write that says it searches", actions: [defined({ kind: "operation", effect: "local_write", finds: true }, { operation: "command" })], expected: [`Action ${KEY} finds may only be true, on an action whose effect is read`] },
+  { rule: "124-2 a field name that is not a word reference", actions: [defined({ input_schema: { type: "object", properties: { coupon: { type: "string", title_text: "优惠码" } } } })], expected: [`Action ${KEY} input coupon title_text must be a single-line text reference without args`] },
   { rule: "Decision 107 #26 a command claiming effect read", actions: [defined({ kind: "operation", effect: "read" }, { operation: "command" })],
     expected: [`Action ${KEY} cannot declare command with effect "read" (read-only actions must be declared as query)`] },
   { rule: "scenes are not a list", actions: undefined, scenes: {}, expected: ["action_scenes must be an array"] },

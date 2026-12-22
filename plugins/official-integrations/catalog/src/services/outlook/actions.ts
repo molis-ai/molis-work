@@ -10,7 +10,7 @@ const message = objectSchema({ id: str, conversationId: str, subject: text, rece
 const search = serviceAction("outlook.message.search", {
   title: "Search Outlook mail", description: "Search Outlook mail and return message and conversation IDs. Microsoft returns up to 1,000 matches.",
   title_text: { key: "outlook.message.search" }, description_text: { key: "outlook.message.search.description" },
-  account: mail, effect: "read", input: objectSchema({ query: str, cursor }, ["query"]),
+  account: mail, effect: "read", finds: true, input: objectSchema({ query: str, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(message), next_cursor: cursor }),
 }, async ({ query }, call) => {
   const params = graphQuery(call, { $search: JSON.stringify(query), $select: "id,conversationId,subject,receivedDateTime" });

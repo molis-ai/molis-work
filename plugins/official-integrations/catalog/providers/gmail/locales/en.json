@@ -44,6 +44,9 @@
     "gmail.message.send.description": "Send a plain-text email to the listed recipients, with optional Cc.",
     "gmail.message.reply": "Reply in Gmail",
     "gmail.message.reply.description": "Use the original subject, threadId and the message_id header as in_reply_to for a plain-text reply.",
-    "gmail.oauth.note": "Set up your Google Cloud client and local callback. The initial connection is read-only. Saving drafts and sending mail require extra permission."
+    "gmail.oauth.note": "Set up your Google Cloud client and local callback. The initial connection is read-only. Saving drafts and sending mail require extra permission.",
+    "gmail.does.things": "mail",
+    "gmail.does.writes": "saving drafts, sending or replying",
+    "gmail.does.watches": "new mail"
   }
 }

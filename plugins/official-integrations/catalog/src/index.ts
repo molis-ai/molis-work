@@ -2,7 +2,7 @@ import { services } from "./service-actions.js";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
-  PluginConnectionCardDeclaration,
+  PluginConnectionCardDeclaration, PluginConnectionDoesDeclaration,
   PluginConnectionCredentialDeclaration,
   PluginConnectionServiceDeclaration,
   PluginIntegrationDeclaration,
@@ -48,6 +48,47 @@ const CONNECTION_CARDS: Readonly<Record<string, PluginConnectionCardDeclaration>
   adobe: { credential: credential("|", [{ header: "x-api-key", query: "client_id" }, { key: "adobe.credential.client-key" }, "text"], ["secret", { key: "adobe.credential.access-token" }, "password"]) },
 };
 
+/** What an account of each service works on here, for the one line the connections page says about it. */
+const CONNECTION_DOES: Readonly<Record<string, PluginConnectionDoesDeclaration>> = {
+  "google-calendar": { things: { key: "google-calendar.does.things" }, writes: { key: "google-calendar.does.writes" }, watches: { key: "google-calendar.does.watches" } },
+  outlook: { things: { key: "outlook.does.things" }, writes: { key: "outlook.does.writes" }, watches: { key: "outlook.does.watches" } },
+  "google-drive": { things: { key: "google-drive.does.things" }, writes: { key: "google-drive.does.writes" }, watches: { key: "google-drive.does.watches" } },
+  onedrive: { things: { key: "onedrive.does.things" }, writes: { key: "onedrive.does.writes" }, watches: { key: "onedrive.does.watches" } },
+  dropbox: { things: { key: "dropbox.does.things" }, writes: { key: "dropbox.does.writes" }, watches: { key: "dropbox.does.watches" } },
+  box: { things: { key: "box.does.things" }, writes: { key: "box.does.writes" }, watches: { key: "box.does.watches" } },
+  sharepoint: { things: { key: "sharepoint.does.things" }, writes: { key: "sharepoint.does.writes" }, watches: { key: "sharepoint.does.watches" } },
+  notion: { things: { key: "notion.does.things" }, writes: { key: "notion.does.writes" }, watches: { key: "notion.does.watches" } },
+  slack: { things: { key: "slack.does.things" }, writes: { key: "slack.does.writes" }, watches: { key: "slack.does.watches" } },
+  teams: { things: { key: "teams.does.things" }, writes: { key: "teams.does.writes" }, watches: { key: "teams.does.watches" } },
+  discord: { things: { key: "discord.does.things" }, writes: { key: "discord.does.writes" }, watches: { key: "discord.does.watches" } },
+  feishu: { things: { key: "feishu.does.things" }, writes: { key: "feishu.does.writes" } },
+  lark: { things: { key: "lark.does.things" }, writes: { key: "lark.does.writes" } },
+  wechat: { things: { key: "wechat.does.things" }, writes: { key: "wechat.does.writes" } },
+  zoom: { things: { key: "zoom.does.things" }, writes: { key: "zoom.does.writes" }, watches: { key: "zoom.does.watches" } },
+  gitlab: { things: { key: "gitlab.does.things" }, writes: { key: "gitlab.does.writes" }, watches: { key: "gitlab.does.watches" } },
+  bitbucket: { things: { key: "bitbucket.does.things" }, writes: { key: "bitbucket.does.writes" } },
+  vercel: { things: { key: "vercel.does.things" }, writes: { key: "vercel.does.writes" }, watches: { key: "vercel.does.watches" } },
+  cloudflare: { things: { key: "cloudflare.does.things" }, writes: { key: "cloudflare.does.writes" }, watches: { key: "cloudflare.does.watches" } },
+  huggingface: { things: { key: "huggingface.does.things" }, watches: { key: "huggingface.does.watches" } },
+  sentry: { things: { key: "sentry.does.things" }, writes: { key: "sentry.does.writes" }, watches: { key: "sentry.does.watches" } },
+  supabase: { things: { key: "supabase.does.things" }, watches: { key: "supabase.does.watches" } },
+  linear: { things: { key: "linear.does.things" }, writes: { key: "linear.does.writes" }, watches: { key: "linear.does.watches" } },
+  jira: { things: { key: "jira.does.things" }, writes: { key: "jira.does.writes" }, watches: { key: "jira.does.watches" } },
+  asana: { things: { key: "asana.does.things" }, writes: { key: "asana.does.writes" }, watches: { key: "asana.does.watches" } },
+  clickup: { things: { key: "clickup.does.things" }, writes: { key: "clickup.does.writes" }, watches: { key: "clickup.does.watches" } },
+  monday: { things: { key: "monday.does.things" }, writes: { key: "monday.does.writes" }, watches: { key: "monday.does.watches" } },
+  confluence: { things: { key: "confluence.does.things" }, writes: { key: "confluence.does.writes" }, watches: { key: "confluence.does.watches" } },
+  airtable: { things: { key: "airtable.does.things" }, writes: { key: "airtable.does.writes" }, watches: { key: "airtable.does.watches" } },
+  figma: { things: { key: "figma.does.things" }, writes: { key: "figma.does.writes" } },
+  canva: { things: { key: "canva.does.things" }, writes: { key: "canva.does.writes" }, watches: { key: "canva.does.watches" } },
+  salesforce: { things: { key: "salesforce.does.things" }, writes: { key: "salesforce.does.writes" }, watches: { key: "salesforce.does.watches" } },
+  hubspot: { things: { key: "hubspot.does.things" }, writes: { key: "hubspot.does.writes" }, watches: { key: "hubspot.does.watches" } },
+  intercom: { things: { key: "intercom.does.things" }, writes: { key: "intercom.does.writes" }, watches: { key: "intercom.does.watches" } },
+  stripe: { things: { key: "stripe.does.things" }, watches: { key: "stripe.does.watches" } },
+  x: { things: { key: "x.does.things" }, writes: { key: "x.does.writes" }, watches: { key: "x.does.watches" } },
+  linkedin: { writes: { key: "linkedin.does.writes" } },
+};
+
 /** The service this connector is, and the card shown for it where a person connects accounts. */
 function catalogConnectionService(connectorId: string): PluginConnectionServiceDeclaration {
   const spec = getCatalogSpec(connectorId);
@@ -86,7 +127,8 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
     ...(profile ?? {}),
     ...(spec.categories?.length ? { categories: spec.categories } : {}),
     ...(spec.project_hints ? { project_hints: spec.project_hints } : {}),
-    ...(CONNECTION_CARDS[connectorId] ? { card: CONNECTION_CARDS[connectorId] } : {}),
+        ...(CONNECTION_CARDS[connectorId] || CONNECTION_DOES[connectorId]
+      ? { card: { ...CONNECTION_CARDS[connectorId], ...(CONNECTION_DOES[connectorId] ? { does: CONNECTION_DOES[connectorId] } : {}) } } : {}),
   };
 }
 

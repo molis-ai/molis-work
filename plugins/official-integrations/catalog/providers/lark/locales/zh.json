@@ -40,6 +40,8 @@
     "lark.import.error.too-large": "文档超过了 {limit} MB 的导入上限。请拆分后分别导入。",
     "lark.import.error.network": "没能连上文档服务，请检查网络后重试。",
     "lark.import.error.empty": "没有读到可导入的正文，请检查文档内容和读取权限。",
-    "lark.import.error.unsupported": "暂时无法直接导入这类文档。请先导出为 Markdown、纯文本或 HTML 文件，再导入。"
+    "lark.import.error.unsupported": "暂时无法直接导入这类文档。请先导出为 Markdown、纯文本或 HTML 文件，再导入。",
+    "lark.does.things": "聊天和文档",
+    "lark.does.writes": "发消息、回复、建文档"
   }
 }

@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test, { type TestContext } from "node:test";
 import { readMaterialLocalPage } from "@molis-ai/molis-work-service-materials";
-import { isHostEndpointPort, trackHostChildEndpoint, trackHostPort } from "@molis-ai/molis-work-host-base";
+import { isHostEndpointPort, trackHostPort } from "@molis-ai/molis-work-host-base";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { createExtractablePdf } from "@molis-ai/molis-work-module-shelf";
@@ -110,19 +108,6 @@ test("S-44 a Host port stops being the Host's when its server closes, and a port
   second();
   assert.equal(isHostEndpointPort(port), false);
   for (const bad of [0, -1, 70_000, 1.5, Number.NaN]) { trackHostPort(bad)(); assert.equal(isHostEndpointPort(bad), false); }
-});
-
-test("S-44 the debugging port of a browser the Host started is the Host's own until that process exits", { timeout: 30_000 }, async t => {
-  const port = 62_345 + (process.pid % 1000);
-  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
-  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill(); });
-  trackHostChildEndpoint(`ws://127.0.0.1:${port}/devtools/browser/${randomUUID()}`, child);
-  assert.equal(isHostEndpointPort(port), true);
-  const exited = new Promise(resolve => child.once("exit", resolve));
-  child.kill(); await exited;
-  assert.equal(isHostEndpointPort(port), false);
-  trackHostChildEndpoint("not an endpoint", child); trackHostChildEndpoint(`ws://127.0.0.1:${port}/x`, child);
-  assert.equal(isHostEndpointPort(port), false, "a process that already exited holds no port");
 });
 
 test("S-44 a redirect from a local page is held to the same rules, so a page cannot lead the reader anywhere else", { timeout: 60_000 }, async t => {

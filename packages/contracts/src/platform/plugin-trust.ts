@@ -86,6 +86,8 @@ export interface PluginInstalledView {
   readonly pending_defaults: readonly PluginPendingDefaultSource[];
   /** Why the Host's plugin host could not start this installation when it last tried (its kept package missing, its start failing); null when nothing is wrong with it. The `state` is the record's own. */
   readonly recovery_error: string | null;
+  /** The name of the plugin that holds a service or integration ID this one also declares; only while that is why it could not start. */
+  readonly recovery_holder?: string;
   /** An installation that runs a package, preinstalled or installed by the person, which the person can take off in the settings (BL-915), even when its
    * package is gone, altered or withdrawn: the exact installation an uninstall made from this row names, so it reaches this generation and content and
    * nothing installed after it. Absent on a platform part's row. */

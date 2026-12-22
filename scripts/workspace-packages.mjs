@@ -495,9 +495,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-sdk",
       "@molis-ai/molis-work-service-runtime-host",
       "@molis-ai/molis-work-storage"
-    ],
-    // The DevTools protocol connection to the Home's Chrome.
-    extraDependencies: { ws: "^8.23.1" }
+    ]
   }),
   // Language servers for one folder. The Agent Host gives a round its lookups and write checks; the Host reads a file's symbols for the `@` picker.
   entry("horizontal/code-intelligence", "@molis-ai/molis-work-contracts/services/agent-host", {

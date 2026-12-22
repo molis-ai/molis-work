@@ -39,6 +39,9 @@
     "hubspot.setup.view-hubspot-service-key-setup": "HubSpot Service Key の作成手順を見る",
     "hubspot.permission.network.reason": "HubSpot のレコードを検索し、確認を得てレコードを作成・更新します",
     "hubspot.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "hubspot.permission.secret.reason": "安全に保存された HubSpot の接続資格情報を使用します"
+    "hubspot.permission.secret.reason": "安全に保存された HubSpot の接続資格情報を使用します",
+    "hubspot.does.things": "連絡先・会社・商談",
+    "hubspot.does.writes": "追加と変更",
+    "hubspot.does.watches": "連絡先"
   }
 }

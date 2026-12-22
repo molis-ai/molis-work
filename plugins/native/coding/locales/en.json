@@ -1617,13 +1617,11 @@
     "coding.settings.mcp.auth.keep": "Keep the existing credentials",
     "coding.settings.mcp.auth.none": "No authentication",
     "coding.settings.mcp.choose-connection": "Choose a connection",
-    "coding.settings.mcp.connections": "Connect official tools or manage remote MCP keys",
     "coding.settings.mcp.enabled": "Enable this setting",
     "coding.settings.mcp.endpoint": "Server address",
     "coding.settings.mcp.endpoint-label": "MCP address",
     "coding.settings.mcp.executable": "Executable",
     "coding.settings.mcp.executable-label": "MCP executable",
-    "coding.settings.mcp.http-note": "Choosing an authorized official tool fills in the server address. After saving and connecting, choose in a session which tools this turn may use.",
     "coding.settings.mcp.loading": "Reading MCP settings…",
     "coding.settings.mcp.name": "Name",
     "coding.settings.mcp.name-label": "MCP name",
@@ -1631,9 +1629,25 @@
     "coding.settings.mcp.reset": "Cancel editing",
     "coding.settings.mcp.save": "Save MCP",
     "coding.settings.mcp.stdio-note": "Connecting starts this command. No environment variables are inherited; use a local server you trust, and do not write shell-joined commands.",
-    "coding.settings.mcp.timeout": "Request timeout (ms)",
-    "coding.settings.mcp.timeout-label": "MCP timeout",
     "coding.settings.mcp.title": "MCP servers",
+    "coding.settings.mcp.connect-wait": "Give up connecting after",
+    "coding.settings.mcp.idle-wait": "Stop a call when quiet for",
+    "coding.settings.mcp.wait-seconds": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} second",
+        "other": "{count} seconds"
+      }
+    },
+    "coding.settings.mcp.wait-minutes": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} minute",
+        "other": "{count} minutes"
+      }
+    },
+    "coding.settings.mcp.http-note": "Choosing a connected account fills in the server address and signs in the way that account does, including a custom sign-in header. After saving and connecting, choose in a session which tools this turn may use.",
+    "coding.settings.mcp.connections": "Connect an account, or add an MCP address with a sign-in header",
     "coding.settings.mcp.transport": "Connection",
     "coding.settings.mcp.transport-label": "MCP connection",
     "coding.settings.mcp.transport.http": "Authorized account / HTTP",

@@ -332,7 +332,7 @@ export async function draftIntake(input: DraftInput, ports: DraftPorts, signal: 
  */
 export async function draftSeveral(input: DraftInput, parts: readonly Pick<DraftInput, "material" | "prepared">[], ports: DraftPorts, signal: AbortSignal): Promise<DraftOutcome[]> {
   const { target } = input, fields = fillableFields(target.input_schema);
-  const named = (index: number) => ({ ...input, request_id: `${input.request_id}:${index + 1}` });
+  const named = (index: number) => ({ ...input, request_id: `${input.request_id}:${index + 1}`, prepared: unnamed(input.prepared) });
   const required = requiredFields(target.input_schema).filter(name => fields.names.includes(name));
   const request = { type: "object", required: ["items"], properties: { items: { type: "array",
     description: "One entry per separate thing in the material, in its order. Do not merge or repeat them.", items: { ...fields.request, ...(required.length ? { required } : {}) } } } };
@@ -348,9 +348,16 @@ export async function draftSeveral(input: DraftInput, parts: readonly Pick<Draft
   }
   const reason = asked && ("failed" in asked ? asked.failed : "invalid"), notes = asked?.notes ?? [];
   return Promise.all(parts.map(async (part, index) => {
-    const outcome = await draftIntake({ ...named(index), prepared: undefined, ...part, as_written: true }, ports, signal);
+    const outcome = await draftIntake({ ...named(index), material: part.material, prepared: unnamed(part.prepared), as_written: true }, ports, signal);
     return reason ? { ...outcome, notes, fallback: fallbackOf(reason, Boolean(part.prepared)) } : outcome;
   }));
+}
+
+/** A provider's reading without the request it was asked under: each of several is a request of its own, or the owner would make one and give it back again. */
+function unnamed(prepared: DraftInput["prepared"]): DraftInput["prepared"] {
+  if (!prepared) return undefined;
+  const { request_id: _request, ...input } = prepared.input;
+  return { ...prepared, input };
 }
 
 function only(fields: Fillable, names: readonly string[]): Fillable {

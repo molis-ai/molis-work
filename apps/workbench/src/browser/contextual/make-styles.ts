@@ -1,6 +1,7 @@
 /** The creation panel's look, taken up when its program loads (docs/design/whole-product `mkp`). */
 export const MAKE_STYLES = `
   .mw-make { position: fixed; z-index: 60; box-sizing: border-box; display: flex; flex-direction: column; max-block-size: min(560px, calc(100dvh - 24px)); padding: 12px; border-radius: var(--r-sheet); background: var(--paper); box-shadow: var(--lift-3); color: var(--ink); font-size: 14px; animation: mw-make-in var(--dur-arrive) var(--ease-quint); }
+  .mw-make:focus { outline: 0; }
   @keyframes mw-make-in { from { opacity: 0; transform: translateY(4px); } }
   .mw-make__where { display: flex; align-items: center; gap: 8px; margin-block-end: 10px; }
   .mw-make__where .mw-toggle-group { min-inline-size: 0; overflow: hidden; }

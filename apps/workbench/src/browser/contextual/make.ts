@@ -74,6 +74,7 @@ function open(request: MakeRequest): void {
   const panel = document.createElement("section");
   panel.className = "mw-make";
   panel.setAttribute("role", "dialog");
+  panel.tabIndex = -1;
   panel.setAttribute("aria-label", uiText.text("workbench.make.label"));
   const space = document.body.dataset.projectId ?? "";
 
@@ -377,7 +378,7 @@ function open(request: MakeRequest): void {
     const active = panel.contains(document.activeElement) ? document.activeElement as HTMLInputElement : null;
     const at = active?.dataset.field !== undefined ? `[data-row="${active.dataset.row}"][data-field="${CSS.escape(active.dataset.field)}"]`
       : active?.matches("[data-make-say]") ? "[data-make-say]" : active?.matches("[data-make-find]") ? "[data-make-find]" : active?.dataset.make ? `[data-make="${active.dataset.make}"]${active.dataset.key ? `[data-key="${CSS.escape(active.dataset.key)}"]` : ""}` : saving ? "" : parked;
-    parked = saving ? at || parked : "";
+    if (saving) parked = at || parked;
     const caret = active && "selectionStart" in active && active.type !== "date" ? [active.selectionStart, active.selectionEnd] as const : undefined;
     panel.innerHTML = `${seek ? "" : where()}<div class="mw-make__body">${body()}</div><footer>${foot()}</footer>`;
     panel.setAttribute("aria-busy", String(saving));
@@ -386,9 +387,11 @@ function open(request: MakeRequest): void {
     // What is being saved is what was pressed: nothing on the page changes under it.
     if (saving) { for (const control of panel.querySelectorAll<HTMLInputElement>("input, textarea, select, button")) control.disabled = true; }
     else if (active || at) {
-      const next = (at && panel.querySelector<HTMLInputElement>(at)) || panel.querySelector<HTMLInputElement>("input, textarea, button:not(:disabled)");
-      next?.focus({ preventScroll: true });
-      if (next && caret && next.matches(at || "*")) try { next.setSelectionRange(caret[0], caret[1]); } catch { /* A date field has no caret. */ }
+      const next = at ? panel.querySelector<HTMLInputElement>(at) : null;
+      // Gone for now (the fields are being fetched): the panel holds the focus until what was in use is back.
+      parked = next ? "" : at;
+      (next ?? panel).focus({ preventScroll: true });
+      if (next && caret) try { next.setSelectionRange(caret[0], caret[1]); } catch { /* A date field has no caret. */ }
     }
     place();
   }
@@ -406,7 +409,7 @@ function open(request: MakeRequest): void {
 
   /** A touch keyboard would cover what was just opened: there the person taps the field they want. */
   function aim() {
-    if (panel.contains(document.activeElement) || matchMedia("(pointer: coarse)").matches) return;
+    if (panel !== document.activeElement && panel.contains(document.activeElement) || matchMedia("(pointer: coarse)").matches) return;
     panel.querySelector<HTMLElement>("[data-make-say], .mw-make__lead, [data-make=make]")?.focus({ preventScroll: true });
   }
 

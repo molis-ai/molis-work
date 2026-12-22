@@ -354,14 +354,17 @@ test("119-2: completing a provider's own reading asks only for what the entry ne
 
 test("119-2: one passage becomes several: the model lists them, and without one each line is its own", async () => {
   const at = target({ material_field: "notes", needs: NEEDS }), text = "领工作牌\n两位同事去东门";
-  const parts = text.split("\n").map(line => ({ material: material({ text: line }) }));
-  const listed = await draftSeveral({ target: at, material: material({ text }), request_id: "r", prepared: { input: { title: text, sources: [{ kind: "pages_document" }] } } }, parts,
+  const reading = (title: string) => ({ input: { title, sources: [{ kind: "pages_document" }], request_id: "r" } });
+  const parts = text.split("\n").map(line => ({ material: material({ text: line }), prepared: reading(line) }));
+  const listed = await draftSeveral({ target: at, material: material({ text }), request_id: "r", prepared: reading(text) }, parts,
     ports(fake(() => ({ items: [{ title: "领工作牌和手电筒" }, { title: "去东门", due_date: "2026-10-16" }, {}] })).generate), live);
   assert.deepEqual(listed.map(item => item.input), [{ title: "领工作牌和手电筒", sources: [{ kind: "pages_document" }], request_id: "r:1" },
     { title: "去东门", due_date: "2026-10-16", sources: [{ kind: "pages_document" }], request_id: "r:2" }], "each keeps the source and its own request, and an empty one is left out");
   const plain = await draftSeveral({ target: at, material: material({ text }), request_id: "r" }, parts, ports(), live);
   assert.deepEqual(plain.map(item => [item.input.title, item.input.notes, item.input.request_id, item.fallback?.reason]),
-    [["领工作牌", "领工作牌", "r:1", "unconfigured"], ["两位同事去东门", "两位同事去东门", "r:2", "unconfigured"]]);
+    [["领工作牌", undefined, "r:1", "unconfigured"], ["两位同事去东门", undefined, "r:2", "unconfigured"]], "the provider's reading names the request it was asked under; each of several still gets its own");
+  const unread = await draftSeveral({ target: at, material: material({ text }), request_id: "r" }, parts.map(({ material: own }) => ({ material: own })), ports(), live);
+  assert.deepEqual(unread.map(item => [item.input.title, item.input.notes, item.input.request_id]), [["领工作牌", "领工作牌", "r:1"], ["两位同事去东门", "两位同事去东门", "r:2"]]);
 });
 
 // ---- the route ---------------------------------------------------------------------------------------------------

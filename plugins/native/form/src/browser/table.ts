@@ -1,3 +1,4 @@
+import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { FormTable, FormTableStatus } from "../tables.js";
 import { formPath, formTitle, placed, showFailure, type FormPage } from "./status.js";
 
@@ -88,7 +89,12 @@ export function createTableLink(page: FormPage) {
       const ask = JSON.stringify([form.id, target.provider_id]), request_id = asks.get(ask) ?? crypto.randomUUID();
       asks.set(ask, request_id);
       const { table, kind, added } = await page.request<{ table: FormTable; kind: string; added: number }>("POST", formPath(form.id, "/table/new"),
-        { provider_id: target.provider_id, title: formTitle(form) + " · " + uiText.text("form.result.response-word"), request_id });
+        { provider_id: target.provider_id, title: formTitle(form) + " · " + uiText.text("form.result.response-word"), request_id })
+        .catch((error: unknown) => {
+          // The table this ask made is gone again (the person deleted it half filled): the next press asks for another.
+          if (statusOf(error) === 404) asks.delete(ask);
+          throw error;
+        });
       asks.delete(ask);
       placed({ verb: "created", title: table.title, object: { kind, id: table.item_id }, note: uiText.text("form.note.dataset-made", { count: added }) });
       if (page.sel?.id !== form.id) return;

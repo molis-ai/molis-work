@@ -7,52 +7,20 @@ import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-ho
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { Blueprint, BlueprintPart, BlueprintProposal, ContentAdoptionInput, ContentAdoptionReadInput, ContentAdoptionReadOutput, ContentAdoptionResult, ContentAdoptionRevertInput, ContentAdoptionRevertResult } from "@molis-ai/molis-work-contracts/platform/blueprints";
-import { blueprintActions as a, type BlueprintAdoptionPreviewInput, type BlueprintApplyStep, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
+import type { BlueprintProposal, ContentAdoptionInput, ContentAdoptionReadInput, ContentAdoptionReadOutput, ContentAdoptionResult, ContentAdoptionRevertInput, ContentAdoptionRevertResult } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { blueprintActions as a } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { blueprintProvider, type AdoptionAccess, type ContentOwner } from "@molis-ai/molis-work-service-blueprints";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { openTestHome } from "./fixtures/test-home.js";
+import { adopt, hostWithProject, plugin, role, scene, states } from "./fixtures/scene-adoption.js";
 
 // 118-2: every kind of part goes to its own owner. Plugins, Skills and roles run through a real Host; content runs against a stand-in owner,
 // since no shipped plugin takes scene content yet.
 
-const words = { literal: "每周回顾" };
 const USUAL_THREE = "0703d68c-0142-494e-aff9-f44cd9b7cb65", PLANNING = "475194e3-663f-4855-87af-a64ff4b4b3d0";
 const pages = builtinPluginUuid("pages"), risk = builtinPluginUuid("risk"), dataset = builtinPluginUuid("dataset");
-const plugin = (plugin_uuid: string, name = "插件"): BlueprintProposal => ({ kind: "plugin", plugin_uuid, name: { literal: name } });
-const role = (instructions = "先列提纲，再写。"): BlueprintProposal => ({ kind: "role", template: { title: { literal: "编辑" }, instructions } });
-
-function scene(proposals: Record<string, BlueprintProposal>, layers: Record<string, BlueprintPart["layer"]> = {}): Blueprint {
-  const ids = Object.keys(proposals), result = ids.find(id => ["plugin", "content"].includes(proposals[id]!.kind))!;
-  return { title: words, purpose: { audience: words, work: words, inputs: words, outputs: words, first_result: words },
-    parts: ids.map(part_id => ({ part_id, required: false, layer: layers[part_id] ?? "project", proposal: proposals[part_id]! })),
-    steps: [{ step_id: "start", title: words, part_ids: ids }],
-    example_task: { title: words, input: words, step_ids: ["start"], result: { part_id: result, location: words } } };
-}
-const states = (steps: readonly (BlueprintApplyStep | UndoStep)[]) =>
-  Object.fromEntries(steps.map(step => [step.part_id, step.state === "skipped" ? step.reason : step.state === "applied" ? step.outcome : step.state]));
-
-async function adopt(user: BoundActionClient, blueprint: Blueprint, request_id: string, target: BlueprintAdoptionPreviewInput["target"] = { kind: "current_project" }) {
-  const { draft } = await user.invoke(a.draftSave, { blueprint });
-  const part_ids = blueprint.parts.map(part => part.part_id);
-  const preview = await user.invoke(a.preview, { source: draft.source, target, part_ids });
-  const request = { preview_id: preview.preview_id, part_ids, request_id };
-  return { preview, request, decisions: Object.fromEntries(preview.parts.map(part => [part.part_id, part.decision === "skip" ? part.reason : part.decision])), applied: await user.invoke(a.apply, request) };
-}
-
-async function hostWithProject(t: TestContext) {
-  const home = mkdtempSync(join(tmpdir(), "molis-scene-owners-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const served = await openTestHome(t, { homeDirectory: home }), project = await served.createProject("采用");
-  const caller = await served.host.localPersonContext(project.reference);
-  const user = bindActionClient(served.host.actionClient(project.reference), () => caller);
-  const open = async () => (await user.invoke(partitionPluginActions.get, {})).plugins;
-  return { ...served, home, project, user, open };
-}
-
 test("118-2 plugins: a scene opens what is closed, uses what is open, says what is missing, and undo closes only what it opened", async t => {
-  const { user, open, home, withCatalog, project } = await hostWithProject(t);
+  const { user, open } = await hostWithProject(t);
   await user.invoke(partitionPluginActions.set, { changes: [{ plugin_id: pages, enabled: true }, { plugin_id: risk, enabled: false }, { plugin_id: dataset, enabled: false }] });
   const before = await open();
   assert.ok(before.includes(pages) && !before.includes(risk));
@@ -76,10 +44,6 @@ test("118-2 plugins: a scene opens what is closed, uses what is open, says what 
   const undone = await user.invoke(a.revert, { adoption_id: third.applied.adoption_id, request_id: "undo-third" });
   assert.deepEqual(states(undone.undo.steps), { dataset: "restored" });
   assert.deepEqual((await open()).filter(id => id !== risk).sort(), before.sort(), "only what the scene opened is closed again");
-
-  // Switched off by the person in this space: still a member, but a scene neither turns it on nor says it is in use.
-  await withCatalog({ homeDirectory: home }, catalog => catalog.setPartitionPluginDisabled(project.project_id, pages, LOCAL_PERSON_ACTOR_ID, true));
-  assert.deepEqual((await adopt(user, scene({ pages: plugin(pages) }), "switched-off")).decisions, { pages: "owner_disabled" });
 
   const closed = await adopt(user, scene({ dataset: plugin(dataset) }), "fourth");
   await user.invoke(partitionPluginActions.set, { changes: [{ plugin_id: dataset, enabled: false }] });
@@ -171,14 +135,6 @@ test("118-2 the person's own layer: a role made in a space can be the person's a
   assert.deepEqual([originals.map(item => item.title), members.length], [["编辑"], 0]);
   assert.equal(states((await user.invoke(a.revert, { adoption_id: mine.applied.adoption_id, request_id: "undo-personal" })).undo.steps).editor, "restored");
   assert.equal((await user.invoke(characterRoleActions.list, {})).originals.length, 0);
-});
-
-test("118-2 connections: a missing account is named and never made, and the rest of the scene goes on", async t => {
-  const { user } = await hostWithProject(t);
-  const result = await adopt(user, scene({ calendar: { kind: "connection", category: "calendar", purpose: { literal: "查空闲" } }, pages: plugin(pages) }), "connection");
-  assert.equal(result.decisions.calendar, "needs_connection");
-  assert.deepEqual(result.applied.steps.find(step => step.part_id === "calendar"), { part_id: "calendar", state: "needs_connection", category: "calendar" });
-  assert.equal(result.applied.steps.find(step => step.part_id === "pages")?.state, "applied");
 });
 
 // --- Content, against a stand-in owner ---

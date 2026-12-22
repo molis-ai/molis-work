@@ -10,8 +10,13 @@ import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { runV1Cli, createHomeSnapshot, createMolisWorkLocalHost, MolisWorkUninstallService, MolisWorkWebServiceManager, RuntimeIntegrationService,
-  type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import {
+  hostInstaller, runningHost,
+  runV1Cli,
+  createHomeSnapshot,
+  createMolisWorkLocalHost,
+  type MolisWorkLocalHost,
+} from "@molis-ai/molis-work-app-local-host";
 import { createDesktopUninstallService, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { isCompletePrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
@@ -88,10 +93,10 @@ function pausedEntry(t: TestContext, mode: "snapshot" | "cli" | "ledger", home: 
 }
 
 function uninstallOptions(home: string, area: string, localHost?: MolisWorkLocalHost) {
-  return { homeDirectory: home, localHost,
-    runtimeIntegrationService: new RuntimeIntegrationService({ homeDirectory: home, userHomeDirectory: area,
+  return { homeDirectory: home, ...(localHost ? { runningHost: runningHost(localHost) } : {}),
+    runtimeIntegrationService: hostInstaller.runtimeIntegrations({ homeDirectory: home, userHomeDirectory: area,
       runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null } }),
-    webServiceManager: new MolisWorkWebServiceManager({ homeDirectory: home, userHomeDirectory: area, platform: "linux" }),
+    webServiceManager: hostInstaller.webService({ homeDirectory: home, userHomeDirectory: area, platform: "linux" }),
   };
 }
 
@@ -277,7 +282,7 @@ test("RAC-105-S-09 S-07: an accepted ordinary uninstall retains the real parent 
   let inspected = 0, entered!: () => void, release!: () => void;
   const reached = new Promise<void>(resolve => { entered = resolve; });
   const gate = new Promise<void>(resolve => { release = resolve; });
-  const service = new MolisWorkUninstallService({ ...uninstallOptions(f.home, f.area, host), projects: {
+  const service = hostInstaller.uninstall({ ...uninstallOptions(f.home, f.area, host), projects: {
     inspect: async () => {
       if (++inspected === 2) { entered(); await gate; }
       return { projects: [], conflict: null };

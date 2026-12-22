@@ -5,10 +5,10 @@ import path from "node:path";
 import { DEFAULT_HOST_PORT, isLocalOnlyHostname, isLocalServiceOrigin, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { parseAccountEnvironment } from "@molis-ai/molis-work-service-account";
-import { lstatOrNull } from "../directory-access.js";
-import { releaseProfile } from "../release-profile.js";
+import { lstatOrNull } from "@molis-ai/molis-work-host-base";
 import { installerErrors } from "./errors.js";
 import { createRelease } from "./home-release.js";
+import type { InstallerHost } from "./installer-host.js";
 import { assertFreshRepositoryBuild, collectRuntimeDependencies, copyReleaseEntries, declaredReleaseFileEntries, digestPaths, inspectSource, removedByOverrides } from "./home-source.js";
 
 // ── Desktop self-contained runtime payload ───────────────────────────────────
@@ -50,7 +50,7 @@ function validateDistributionSyncOrigin(syncOrigin: string | undefined, expected
 }
 
 /** Packages the same self-contained release used by Home installation, without installing or starting it. */
-export async function createMolisWorkRuntimePayload(options: MolisWorkRuntimePayloadOptions): Promise<{ directory: string; version: string }> {
+export async function createMolisWorkRuntimePayload(host: InstallerHost, options: MolisWorkRuntimePayloadOptions): Promise<{ directory: string; version: string }> {
   const destination = path.resolve(options.destinationDirectory);
   if (await lstatOrNull(destination)) throw installerErrors["installer.source.invalid"]("Runtime payload destination exists", { key: "workbench.installer.error.output-exists", args: { path: destination } });
   const nodeExecutable = path.resolve(options.nodeExecutablePath);
@@ -59,7 +59,7 @@ export async function createMolisWorkRuntimePayload(options: MolisWorkRuntimePay
   if (typeof distribution?.profile !== "string" || !distribution.profile) {
     throw installerErrors["installer.source.invalid"]("Missing desktopDistribution.profile for runtime payload", { key: "common.error.invalid" });
   }
-  const expected = releaseProfile(distribution.profile).accountEnvironment;
+  const expected = host.accountEnvironmentOf(distribution.profile);
   const account = parseAccountEnvironment(distribution.account);
   const kind = expected === "prod" ? "PRODUCTION" : expected === "test" ? "TEST" : "LOCAL";
   if (account.environmentKind !== kind || account.deliveryMode !== "LIVE" || account.providerMode !== "LIVE"
@@ -83,12 +83,12 @@ export async function createMolisWorkRuntimePayload(options: MolisWorkRuntimePay
   try {
     const staged = path.join(temporary, "payload");
     await createRelease(staged, source, source.version);
-    const host = path.join(staged, "node_modules", "@molis-ai", "molis-work-app-local-host", "dist");
-    await fs.mkdir(host, { recursive: true });
-    await fs.writeFile(path.join(host, "selected-release-profile"), distribution.profile + "\n", { flag: "wx" });
-    await fs.writeFile(path.join(host, "selected-account-config.json"), JSON.stringify({ account, syncOrigin }), { flag: "wx" });
+    const hostDist = path.join(staged, "node_modules", "@molis-ai", "molis-work-app-local-host", "dist");
+    await fs.mkdir(hostDist, { recursive: true });
+    await fs.writeFile(path.join(hostDist, "selected-release-profile"), distribution.profile + "\n", { flag: "wx" });
+    await fs.writeFile(path.join(hostDist, "selected-account-config.json"), JSON.stringify({ account, syncOrigin }), { flag: "wx" });
     if (distribution.bundledPackages) {
-      const bundled = path.join(host, "bundled-plugins");
+      const bundled = path.join(hostDist, "bundled-plugins");
       await fs.rm(bundled, { recursive: true, force: true });
       await fs.cp(distribution.bundledPackages, bundled, { recursive: true });
     }

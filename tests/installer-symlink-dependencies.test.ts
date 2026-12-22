@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, symlink, rm, realpath } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { collectRuntimeDependencies } from "../apps/local-host/src/installer/home-source.js";
+import { collectRuntimeDependencies } from "@molis-ai/molis-work-service-installer/testing";
 import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
 
 test("T405-FULL-10: Feed's own release dependency collection includes its rich-text runtime peers", async () => {
@@ -51,7 +51,7 @@ test("a wildcard exports entry cannot replace a dependency's own manifest with a
 });
 
 test("PR-07 / P1-02: createRelease rejects two-hop relative, broken, and nested symlink escapes via realpath (C-03)", async t => {
-  const { createRelease } = await import("../apps/local-host/src/installer/home-release.js");
+  const { createRelease } = await import("@molis-ai/molis-work-service-installer/testing");
   const root = await mkdtemp(join(tmpdir(), "release-symlink-escape-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const outsideSecret = join(root, "outside-secret.txt");

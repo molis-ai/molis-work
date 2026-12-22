@@ -1,10 +1,10 @@
 import { promises as fs, type Stats } from "node:fs";
+import type { SupportedRuntimeId } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readTextOrNull, statOrNull } from "../directory-access.js";
-import { changeMcpClientCredential, mcpClientCredentialStorePath } from "../mcp-client-credentials.js";
-import { readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
+import { readErrorWord, readWorkbenchText, resolveActionErrorText, readTextOrNull, statOrNull } from "@molis-ai/molis-work-host-base";
 import { digest, installerErrors, installerFailure, replaceTextFile, restoreTextSnapshot, textWriteMatches, type InstallerFailure } from "./errors.js";
+import type { ClientCredentials } from "./installer-host.js";
 import {
   INTEGRATION_OWNER,
   integrationResult,
@@ -16,13 +16,13 @@ import {
   type RuntimeIntegrationPlan,
   type RuntimeIntegrationResult,
   type RuntimeSnapshot,
-  type SupportedRuntimeId,
 } from "./runtime-integration-contract.js";
 
 // ── Runtime integration preview planner ──────────────────────────────────────
 
 interface RuntimeIntegrationPlanPaths {
   homeDirectory: string;
+  credentialStorePath: string;
   receiptPath(runtimeId: SupportedRuntimeId): string;
   backupPath(runtimeId: SupportedRuntimeId, planId: string): string;
 }
@@ -137,7 +137,7 @@ export class RuntimeIntegrationPlanner {
     }
     if (!snapshot.credentialPresent) {
       changes.push({
-        kind: "client_credential", target_path: mcpClientCredentialStorePath(this.paths.homeDirectory),
+        kind: "client_credential", target_path: this.paths.credentialStorePath,
         operation: "add", before: readWorkbenchText("workbench.installer.plan.none"),
         after: readWorkbenchText("workbench.installer.plan.credential-add"),
       });
@@ -169,7 +169,7 @@ export class RuntimeIntegrationPlanner {
     const backupPath = snapshot.configText !== null && nextConfig !== snapshot.configText
       ? this.paths.backupPath(adapter.id, common.planId) : null;
     const changes: RuntimeIntegrationChange[] = [
-      { kind: "client_credential", target_path: mcpClientCredentialStorePath(this.paths.homeDirectory), operation: "remove",
+      { kind: "client_credential", target_path: this.paths.credentialStorePath, operation: "remove",
         before: readWorkbenchText("workbench.installer.plan.credential-existing"), after: readWorkbenchText("workbench.installer.plan.credential-remove") },
       { kind: "runtime_config", target_path: adapter.configPath, operation: "remove",
         before: snapshot.configInspection.summary, after: readWorkbenchText("workbench.installer.plan.config-remove") },
@@ -212,6 +212,7 @@ export async function serializeRuntimeConfirmation<T>(targets: readonly string[]
 interface ApplyPorts {
   assertCurrent?: () => void;
   homeDirectory: string;
+  credentials: ClientCredentials;
   receiptPath: string;
   validate(): Promise<boolean>;
   writeBackup(contents: string, mode: number | undefined): Promise<void>;
@@ -231,7 +232,7 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
   let receiptMutated = false, receiptIdentity: Stats | null = null, receiptAfter: string | null = null;
   let configMutated = false;
   let configIdentity: Stats | null = null;
-  let credentialChange: ReturnType<typeof changeMcpClientCredential> | undefined;
+  let credentialChange: ReturnType<ClientCredentials["change"]> | undefined;
   try {
     if (prepared.nextConfigText !== prepared.beforeConfigText) {
       if (prepared.beforeConfigText != null && plan.backup_path) {
@@ -247,7 +248,7 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
       configMutated = true; current();
     } else if (prepared.nextConfigText != null) { configIdentity = await fs.lstat(configPath); current(); }
     current();
-    credentialChange = changeMcpClientCredential(ports.homeDirectory, `runtime:${plan.runtime_id}`, plan.action, current);
+    credentialChange = ports.credentials.change(ports.homeDirectory, `runtime:${plan.runtime_id}`, plan.action, current);
     if (!await ports.validate()) throw installerErrors["installer.installation_invalid"]("Runtime connection validation failed", { key: "workbench.installer.error.validation-failed" });
     current();
     if (!await textWriteMatches(configPath, prepared.nextConfigText, configIdentity)) throw installerErrors["installer.service.conflict"]("Runtime configuration changed during validation", { key: "workbench.installer.error.config-changed" });

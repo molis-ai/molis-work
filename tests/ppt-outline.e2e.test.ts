@@ -257,7 +257,6 @@ test("91B-3 PPT: the deck stays open to typing during a write, a failed save is 
       if (path.endsWith('/promote')) await new Promise(resolve => { window.releasePin = resolve; });
       return answer;
     }, original); })()`);
-  await click("details:has([data-ppt-artifact-bar]) > summary");
   await click("[data-ppt-artifact-bar]");
   await waitFor("typeof window.releasePin === 'function'");
   assert.equal(await evaluate("document.querySelector('[data-ppt-stage-workspace]').inert"), false);

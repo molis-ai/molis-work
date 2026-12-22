@@ -1,8 +1,7 @@
-import { ActionError, finishMappedPage, pageWindow } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, decimalSum, finishMappedPage, isDecimal, pageWindow } from "@molis-ai/molis-work-plugin-sdk";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { DatasetColumn, DatasetGroup, DatasetRow, DatasetRowsPage, DatasetTotal } from "./contract.js";
 import { datasetErrors } from "./errors.js";
-import { decimalSum, isDecimal } from "./decimal.js";
 import type { DatasetSql, DatasetSqlValue } from "./store.js";
 
 /** Rows in their table's order: the next page starts after the last one's place. */

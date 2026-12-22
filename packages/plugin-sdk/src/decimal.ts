@@ -1,4 +1,4 @@
-/** A number as a cell writes it. The exponent stays within what a number field can hold. */
+/** A number as text writes it. The exponent stays within what a number field can hold. */
 const DECIMAL = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d{1,3}))?$/iu;
 
 interface Decimal { readonly digits: bigint; readonly scale: number }
@@ -12,6 +12,7 @@ function parse(text: string): Decimal | null {
   return scale < 0 ? { digits: digits * 10n ** BigInt(-scale), scale: 0 } : { digits, scale };
 }
 
+/** Whether the text is one number, so it can go into `decimalSum`. */
 export const isDecimal = (text: string): boolean => parse(text) !== null;
 
 /** The exact sum, written plainly: no exponent and no trailing zeros. */

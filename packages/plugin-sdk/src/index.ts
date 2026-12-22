@@ -71,7 +71,7 @@ export { cardInputValues, instantIn, isTimeZone, wallClockIn, OFFSET_TIMESTAMP_F
 /** The rules of a question set and its answer, for a plugin that asks without an Agent run; the same verdicts as the Agent runtime's. */
 export { questionProblems, questionSetFlaw } from "./question-rules.js";
 export { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
-export { definePublishedKind, publishedCopyId } from "./published-kind.js";
+export { definePublishedKind, publishedCopyId, runPublishedCopy } from "./published-kind.js";
 export { localizeManifestActions, localizeManifestPermissions } from "./manifest-text.js";
 export { serviceAction, type ServiceCall } from "./actions.js";
 export { actionReferenceOf, assertDirectLocalPerson, callerProject, createActionDefinition, defineAction, definePrimaryPageContribution, hostBoundSession, sameActionReference, sha256Json, type ActionShape, type PrimaryPageContributionOptions } from "./actions.js";

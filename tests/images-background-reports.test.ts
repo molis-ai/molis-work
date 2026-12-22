@@ -9,6 +9,8 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { OVERVIEW_TABLE, type PluginStartContext, type PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
+import { FIXED_VERSIONS_SCHEMA_SQL, fixedVersionCopyReceiptRows } from "@molis-ai/molis-work-storage";
 import { createImagesPlugin, imagesActions, imagesManifest, ENDED_SHOWN_MS, IMAGES_DATABASE, ImagesService, imagesBackgroundTasksOf, imagesOverviewRow } from "@molis-ai/molis-work-plugin-images";
 import { IMAGE_JOB_FAILURES, type ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
@@ -140,6 +142,8 @@ test("S12 Images reports a committed deletion even if removing its image file fa
 
 test("Saved images and prompts never schedule a generation, and only a committed copy enters history", async t => {
   const database = memoryPluginDatabase(IMAGES_DATABASE.schema), files = new Map<string, Uint8Array>();
+  database.raw.exec(FIXED_VERSIONS_SCHEMA_SQL);
+  const receiptRows = fixedVersionCopyReceiptRows(database.raw as never);
   t.after(() => database.close());
   const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64");
   const uuid = randomUUID(), recipe = randomUUID(), restored = randomUUID(), published = randomUUID(), notices: InvalidateTarget[] = [];
@@ -147,7 +151,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
   const reading = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const pinned: PluginFixVersionInput[] = [];
   let pause = false, fileWrites = 0;
-  const context = { project_id: "p", requireGrant() {}, services: {
+  const makeContext = () => ({ project_id: "p", requireGrant() {}, services: {
     database, personSettings: { onChange() {}, snapshot: () => ({ records: [], current: () => true }) },
     imageGeneration: {}, background: {}, ui: { invalidate: (target: InvalidateTarget) => notices.push(target) },
     ownerFiles: { list: () => [], read: (name: string) => files.get(name),
@@ -166,6 +170,19 @@ test("Saved images and prompts never schedule a generation, and only a committed
         } };
       },
       async readJson(id: string) { assert.equal(id, recipe); return { prompt: "雪山", size: "", aspect_ratio: "3:2", connection_id: "private-account" }; },
+      getCopyReceipt: (requestId: string) => receiptRows.get("p", requestId),
+      async recordCopyReceipt(input: { readonly request_id: string; readonly version_uuid: string; readonly copy_id: string }) {
+        const existing = receiptRows.get("p", input.request_id);
+        if (existing) {
+          if (existing.version_uuid !== input.version_uuid) {
+            throw new ActionError("actions.conflict", "The copy request was already used for a different version", { text_key: "common.error.conflict" });
+          }
+          return existing;
+        }
+        const saved = { request_id: input.request_id, version_uuid: input.version_uuid, copy_id: input.copy_id, created_at: new Date().toISOString() };
+        receiptRows.insert("p", saved);
+        return saved;
+      },
     },
     // A picture restored from a work-assets bundle: the 成果库 keeps its bytes, and Images reads them there.
     artifacts: {
@@ -176,7 +193,8 @@ test("Saved images and prompts never schedule a generation, and only a committed
         return new Uint8Array(bytes);
       },
     },
-  } } as unknown as PluginStartContext;
+  } } as unknown as PluginStartContext);
+  const context = makeContext();
   const plugin = createImagesPlugin(), instance = await plugin.start(context);
   t.after(() => plugin.stop?.(context));
   const service = new ActionService();
@@ -257,4 +275,39 @@ test("Saved images and prompts never schedule a generation, and only a committed
   assert.equal(after.data, file.data);
   assert.deepEqual(database.all("SELECT * FROM " + OVERVIEW_TABLE), []);
   assert.deepEqual(notices.map(n => n.subjects?.[0]?.id), [picture.id, draft.id, draft.id, picture.id]);
+
+  // P1-7 restart boundary: stopping and re-starting Images over the same SQLite DB preserves 409 conflicts and replay across kinds.
+  await plugin.stop?.(context);
+  const restartedContext = makeContext();
+  const restartedPlugin = createImagesPlugin(), restartedInstance = await restartedPlugin.start(restartedContext);
+  t.after(() => restartedPlugin.stop?.(restartedContext));
+  const restartedService = new ActionService();
+  restartedService.registerProvider({ provider: { provider_id: id, title: "Images", kind: "plugin", project_id: "p" },
+    definitions: imagesManifest.actions!, handlers: restartedInstance!.actions! });
+  const restartedHarness = createIsolatedPluginHarness({ defaultCaller: caller, plugins: [{ id, actions: restartedService.discover(caller),
+    invoke: (ref, input, who) => restartedService.invoke(who, ref, input) }] });
+  const copyAfterRestart = (version_uuid: string, request_id: string) => {
+    const kind = imagesManifest.push!.kinds.find(k => k.kind === (version_uuid === uuid ? "generated_image" : "image_job"))!;
+    return restartedHarness.actions.invoke(caller, { capability_id: kind.continue_action }, {
+      request_id, artifact: { version_uuid, artifact_type_id: version_uuid === uuid ? "images.picture" : "images.recipe", availability: "available",
+        content_kind: "reference", content_ref: version_uuid },
+    }) as Promise<ArtifactContinueResult>;
+  };
+  const conflict409 = (error: unknown) => {
+    assert.equal((error as { code?: string }).code, "actions.conflict");
+    assert.equal((error as { text_key?: string }).text_key, "common.error.conflict");
+    assert.equal(actionHttpStatus(error), 409);
+    return true;
+  };
+  await assert.rejects(copyAfterRestart(recipe, "copy-picture"), conflict409);
+  await assert.rejects(copyAfterRestart(uuid, "copy-recipe"), conflict409);
+  assert.equal((await copyAfterRestart(recipe, "copy-recipe")).open.id, draft.id);
+  assert.equal((await copyAfterRestart(uuid, "copy-picture")).open.id, picture.id);
+  const persistedReceipts = database.raw.prepare(
+    "SELECT project_id, request_id, version_uuid, copy_id FROM molis_fixed_version_copy_receipts ORDER BY request_id",
+  ).all().map(row => ({ ...row }));
+  assert.deepEqual(persistedReceipts, [
+    { project_id: "p", request_id: "copy-picture", version_uuid: uuid, copy_id: picture.id },
+    { project_id: "p", request_id: "copy-recipe", version_uuid: recipe, copy_id: draft.id },
+  ]);
 });

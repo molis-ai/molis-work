@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  ActionError,
   actionHttpStatus,
   definePublishedKind,
   publishedCopyId,
@@ -14,6 +16,7 @@ import {
   pageByKey,
   parsePluginManifest,
 } from "@molis-ai/molis-work-plugin-sdk";
+import { FIXED_VERSIONS_SCHEMA_SQL, fixedVersionCopyReceiptRows } from "@molis-ai/molis-work-storage";
 
 // specs/archive/repository-anti-corruption W2-03 (§4.10): a plugin author builds with the helpers the contracts define (`define…Action`,
 // `bind…Handler`, `with…`), and gets them from the plugin SDK. The reminders, fragment offers and 成果库 helpers were
@@ -237,39 +240,59 @@ test("an author's published kind compares kept content and only continues from t
     availability: "available", version: 1, title: "Original", origin: { kind: "pinned", subject: { kind: "note", id: "a" } } };
   const artifact2 = { ...artifact, version_uuid: uuid2, content_ref: uuid2 };
   const stored = new Map<string, { title: string; body: string }>();
+  const receiptsDb = new DatabaseSync(":memory:");
+  receiptsDb.exec(FIXED_VERSIONS_SCHEMA_SQL);
+  const receiptRows = fixedVersionCopyReceiptRows(receiptsDb as never);
   let failSave = false;
   let body = "first", kept: unknown;
   const copies: string[] = [];
-  const handlers = note.bind({
-    async fix(input) {
+  const makeFixed = () => ({
+    async fix(input: Parameters<Parameters<typeof note.bind>[0]["fix"]>[0]) {
       assert.equal(input.object_id, "a");
       assert.equal(input.object_kind, "note");
       assert.ok("json" in input.content);
       kept = structuredClone(input.content.json);
       stored.set(uuid, kept as { title: string; body: string });
-      return { ref: { asset_uuid: uuid, owner: "system.notes", snapshot: { at: "2026-01-01T00:00:00Z", type: input.artifact_type_id, title: input.title } },
+      return { ref: { asset_uuid: uuid, owner: "system.notes" as const, snapshot: { at: "2026-01-01T00:00:00Z", type: input.artifact_type_id, title: input.title } },
         version: { ...input, version_uuid: uuid, ordinal: 1, source_revision: null, local_refs_json: null, fixed_by: "owner", withdrawn_at: null,
           media_type: "application/json", sha256: "a".repeat(64), size: 1, fixed_at: "2026-01-01T00:00:00Z" }, created: true };
     },
-    matchesJson(id, type, current) {
+    matchesJson(id: string, type: string, current: unknown) {
       assert.equal(id, uuid);
       assert.equal(type, "notes.note");
       return (current as { body: string }).body === (kept as { body: string }).body;
     },
-    async readJson(id) {
+    async readJson(id: string) {
       const found = stored.get(id);
       assert.ok(found, `unexpected version uuid ${id}`);
       return found;
     },
-  }, {
-    snapshot: () => ({ title: "Original", body }),
-    preview: note => ({ text: note.body, media_type: "text/plain" }),
-    async save(note, _caller, copyId) {
-      if (failSave) throw new Error("save failed");
-      copies.push(note.body);
-      return { surface: id, title: note.title, id: copyId };
+    getCopyReceipt(requestId: string, projectId?: string | null) {
+      return receiptRows.get(projectId ?? null, requestId);
+    },
+    async recordCopyReceipt(input: { readonly request_id: string; readonly version_uuid: string; readonly copy_id: string; readonly project_id?: string | null }) {
+      const existing = receiptRows.get(input.project_id ?? null, input.request_id);
+      if (existing) {
+        if (existing.version_uuid !== input.version_uuid) {
+          throw new ActionError("actions.conflict", "The copy request was already used for a different version", { text_key: "common.error.conflict" });
+        }
+        return existing;
+      }
+      const saved = { request_id: input.request_id, version_uuid: input.version_uuid, copy_id: input.copy_id, created_at: "2026-01-01T00:00:00Z" };
+      receiptRows.insert(input.project_id ?? null, saved);
+      return saved;
     },
   });
+  const owner = {
+    snapshot: () => ({ title: "Original", body }),
+    preview: (entry: { title: string; body: string }) => ({ text: entry.body, media_type: "text/plain" }),
+    async save(entry: { title: string; body: string }, _caller: unknown, copyId: string) {
+      if (failSave) throw new Error("save failed");
+      copies.push(entry.body);
+      return { surface: id, title: entry.title, id: copyId };
+    },
+  };
+  const handlers = note.bind(makeFixed(), owner);
   const id = "8e43f990-97be-478e-ad91-6fb430fba3e1";
   const { boundActions } = createIsolatedPluginHarness({
     defaultCaller: { actor_id: "local-person", project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" },
@@ -317,4 +340,18 @@ test("an author's published kind compares kept content and only continues from t
   const continueHandler = handlers.find(h => h.capability_id === note.push.continue_action)!;
   const otherProject = await continueHandler.handle(otherCaller, { artifact: artifact2, request_id: "copy" }) as { open: { id: string } };
   assert.notEqual(otherProject.open.id, (first as { open: { id: string } }).open.id);
+  // P1-7 restart boundary: a fresh bind instance over the same SQLite receipt DB still returns 409 on conflict and replays on match.
+  const restartedContinue = note.bind(makeFixed(), owner).find(h => h.capability_id === note.push.continue_action)!;
+  const sameProjectCaller = { ...otherCaller, project_id: "isolated-test-project" };
+  assert.deepEqual(await restartedContinue.handle(sameProjectCaller, { artifact, request_id: "copy" }), first);
+  await assert.rejects(
+    async () => restartedContinue.handle(sameProjectCaller, { artifact: artifact2, request_id: "copy" }),
+    (error: unknown) => {
+      assert.equal((error as { code?: string }).code, "actions.conflict");
+      assert.equal((error as { text_key?: string }).text_key, "common.error.conflict");
+      assert.equal(actionHttpStatus(error), 409);
+      return true;
+    },
+  );
+  receiptsDb.close();
 });

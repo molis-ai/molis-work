@@ -63,7 +63,8 @@ test("B27SRC-02: a fence's language and code are data, input NUL and &#0; cannot
 test("B27SRC-02: GFM reads as before: tables with alignment, task lists, strikethrough, autolinks; footnotes are not read", () => {
   const html = renderRichText("| a | b |\n|:-|-:|\n| 1 | 2 |\n\n- [x] done\n- [ ] todo\n\n~~gone~~ ~one~ www.example.com https://example.com/p\n\nnote[^1]\n\n[^1]: https://example.com/n");
   assert.match(html, /<th align="left">a<\/th>[\s\S]*<td align="right">2<\/td>/u);
-  assert.match(html, /<li> done<\/li>[\s\S]*<li> todo<\/li>/u, "the checkboxes are not on the allowlist, as before");
+  assert.match(html, /<li>☑ done<\/li>[\s\S]*<li>☐ todo<\/li>/u, "whether a task is done is kept, as a character no press can land on");
+  assert.match(renderRichText("3. third\n4. fourth"), /<ol start="3">/u, "a list keeps the number it starts from");
   assert.match(html, /<del>gone<\/del> <del>one<\/del>/u);
   assert.match(html, /<a href="http:\/\/www\.example\.com\/"[^>]*>www\.example\.com<\/a>/u);
   assert.match(html, /<a href="https:\/\/example\.com\/p"[^>]*>https:\/\/example\.com\/p<\/a>/u);

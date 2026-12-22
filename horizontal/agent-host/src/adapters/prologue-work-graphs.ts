@@ -6,6 +6,8 @@ import { projectPeerNotice } from "./prologue-recovery.js";
 import { readSdkRunEvents } from "./prologue-refusals.js";
 import { ACTION_QUERY_CHECKER, jobQueryRef, jobQueryTool, FILE_PRESENT_CHECKER, matchedState } from "./prologue-checkers.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
+import type { RoundState } from "./prologue-node-kit.js";
+import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -298,6 +300,30 @@ const ROOT = "work";
  * rounds. It is not an independent task, even during a direct answer. */
 export const isWorkRoot = (node: Node, session: string) => node.id === ROOT && !node.parent && !node.addedIn?.modelCall
   && node.assignee?.kind === "session" && node.assignee.id === session;
+
+/**
+ * A round of a work stands on the work's root step for as long as it runs, and the board lets a round hold one step and report only
+ * that one and its own directly under it. So a step the round plans without saying whose it is becomes its own, right under the root:
+ * it can then report it running and finished like any round that keeps a board. The root itself ends with the work, never by a report.
+ */
+export function registerWorkSteps({ runtime, conversationBoards, state }: { readonly runtime: Runtime; readonly conversationBoards: ConversationBoards; readonly state: Pick<RoundState, "activeRuns"> }): void {
+  runtime.hooks.register({ id: "molis-work-steps", event: "tool-before", blocking: true, toolFilter: ["board-open", "board-plan", "board-revise", "board-report"], handler: ({ toolName, origin, input }) => {
+    const { session, run } = origin ?? {}, at = run ? runtime.boards.attemptOf({ kind: "run", id: run, revision: 1 }) : undefined;
+    if (!session || !run || at?.node !== ROOT || conversationBoards.owner(at.board.id)?.kind !== "conversation"
+      || !runtime.boards.get(at.board).nodes.some(node => isWorkRoot(node, session))) return { kind: "allow" };
+    const refuse = (why: (typeof TOOL_PROMPTS)["workHeld"]) => ({ kind: "deny" as const, why: toolReply(why, state.activeRuns.get(run)?.selectPrompt) });
+    const call = input as { board?: unknown; node?: unknown; state?: unknown; change?: unknown; nodes?: unknown };
+    if (toolName === "board-open") return refuse(TOOL_PROMPTS.workHeld);
+    if (call.board !== undefined && call.board !== at.board.id) return { kind: "allow" };
+    if (toolName === "board-report") return call.node === ROOT && call.state !== undefined && call.state !== "running" ? refuse(TOOL_PROMPTS.workEnds) : { kind: "allow" };
+    if (toolName === "board-revise") return call.change === "add" ? refuse(TOOL_PROMPTS.workAdd) : { kind: "allow" };
+    if (!Array.isArray(call.nodes)) return { kind: "allow" };
+    const planned = call.nodes as ReadonlyArray<{ parent?: unknown; assignee?: unknown; session?: unknown } | null>;
+    if (planned.some(node => node?.parent !== undefined && node.parent !== ROOT)) return refuse(TOOL_PROMPTS.workFlat);
+    return { kind: "rewrite", why: "Steps planned in a work are its own, under the work's step.",
+      input: { ...call, nodes: planned.map(node => node && typeof node === "object" ? { ...node, parent: ROOT, ...(node.assignee === undefined && node.session === undefined ? { session } : {}) } : node) } };
+  } });
+}
 
 /** A step that changed hands or generation (the person ended it, a restart handed it on) is not the round's to end. */
 const NOT_OURS: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_STALE_GENERATION"];

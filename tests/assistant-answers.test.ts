@@ -818,14 +818,20 @@ test("a handoff carries the AI's own unfinished steps at any depth, and none tha
   ]), ["Programme", "Send invitations", "Print maps"]);
 });
 
-test("handoff includes the actual answer and the steps still open on the conversation's board", { timeout: 30_000 }, async t => {
+test("the assistant keeps its steps on the conversation's board: it plans them, reports them, and a handoff carries only those still open", { timeout: 30_000 }, async t => {
   const seen: any[] = [];
-  const board = () => { const [, id, version] = [...JSON.stringify(seen.at(-1)).matchAll(/board ([\w-]+) at version (\d+)/gu)].sort((a, b) => Number(a[2]) - Number(b[2])).at(-1)!; return { board: id, version: Number(version) }; };
-  const { service, project, completed } = await assistantJourney(t, [
+  const told = () => String(seen.at(-1).messages.at(-1).content[0]?.content);
+  const board = () => JSON.stringify(seen.at(-1)).match(/Conversation board: ([\w-]+)/u)![1]!;
+  const report = (node: string, state: string) => () => reply({ name: "board-report", input: { board: board(), version: Number(told().match(/at version (\d+)/u)?.[1] ?? 0), node, state, note: "Checked." } });
+  const read = () => reply({ name: "board-read", input: { board: board() } });
+  const answers: string[] = [], then = (next: () => Response) => () => { answers.push(told()); return next(); };
+  const { service, project, completed, adapter } = await assistantJourney(t, [
     () => reply({ name: "ask-user", input: { why: "Which entrance?" } }),
-    () => reply({ name: "board-plan", input: { nodes: [{ id: "guide", title: "Replace the guide", dependsOn: [] }, { id: "english", title: "Check English", dependsOn: [] }] } }), () => reply(),
-    () => reply({ name: "board-open", input: { node: "guide" } }),
-    () => reply({ name: "board-report", input: { ...board(), node: "guide", state: "succeeded", note: "The new guide is in place." } }), () => reply(),
+    () => reply({ name: "board-plan", input: { nodes: [{ id: "guide", title: "Replace the guide" }, { id: "english", title: "Check English", dependsOn: ["guide"] }, { id: "print", title: "Print the signs" }] } }),
+    report("guide", "running"), report("guide", "succeeded"), report("print", "running"), () => reply(),
+    // The work's own step stays the round's: another is not taken up, it is not reported finished, and steps are not nested out of reach.
+    () => reply({ name: "board-open", input: { node: "english" } }), then(read), then(report("work", "succeeded")),
+    then(() => reply({ name: "board-plan", input: { nodes: [{ id: "deep", title: "Too deep", parent: "english" }] } })), then(read), then(() => reply()),
   ], seen);
   const caller = { project_ref: project };
   const sent = await service.send({ text: "Prepare the programme", request_id: "gate-before" }, caller);
@@ -833,9 +839,15 @@ test("handoff includes the actual answer and the steps still open on the convers
   const ask = await until(async () => (await service.read(id)).rounds[0]?.awaiting_input[0], "entrance question");
   await service.outcomes.answer(id, { run_id: sent.run_id!, pending_id: ask.pending_id, pending_revision: ask.pending_revision, text: "East gate" }, caller);
   await completed(id);
-  await service.send({ work_id: id, text: "Replace the guide now", request_id: "gate-later" }, caller);
+  const tasks = async () => (await adapter.conversationBoard!.read({ session_id: (await service.read(id)).work.session_id!, runtime_id: "prologue" })).tasks.map(task => [task.title, task.state, task.title_from]);
+  assert.deepEqual(await tasks(), [["Replace the guide", "done", "ai"], ["Check English", "queued", "ai"], ["Print the signs", "held", "ai"]], "a step left running is held once nobody is doing it");
+  await service.send({ work_id: id, text: "Go on", request_id: "gate-later" }, caller);
   await completed(id);
+  assert.match(answers[0]!, /already hold this work's own step/u);
+  assert.match(answers[2]!, /ends with the work, not by a report/u);
+  assert.match(answers[3]!, /without a parent/u);
+  assert.equal((await tasks()).length, 3, "nothing refused was written");
   const { facts } = await service.handoff.preview(id, project.project_id);
   assert.deepEqual(facts.filter(fact => fact.kind === "decision" || fact.kind === "todo"),
-    [{ kind: "decision", text: "East gate" }, { kind: "todo", text: "Check English" }]);
+    [{ kind: "decision", text: "East gate" }, { kind: "todo", text: "Check English" }, { kind: "todo", text: "Print the signs" }]);
 });

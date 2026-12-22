@@ -54,6 +54,7 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
     return { kind: "session", relation: "conversation", session_id: who.id, ...(other?.plugin ? { plugin_id: other.plugin } : {}) };
   };
   const root = board.nodes.find(node => isWorkRoot(node, session));
+  const idle = root !== undefined && root.state !== "waiting" && !root.attempts.some(attempt => attempt.state === "running" || attempt.state === "dispatching");
   const shown = board.nodes.filter(node => node !== root && (!followedOf(node) || followedState(node)));
   const tasks = shown.map((node): AgentBoardTask => {
     const tries = node.attempts.filter(attempt => attempt.generation === node.generation), latest = tries.at(-1), holder = holderOf(node);
@@ -70,8 +71,10 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
       && (holder.relation === "subtask" ? child.session.id === holder.session_id : !latest && holder.relation === "self"));
     const returned = bound && holder?.kind === "session" && holder.relation === "self" && bound;
     const queued = bound && bound.queued && bound;
-    // A stopped sub-task gives its step back as "running" to the conversation; until that takes it up, nobody is doing it.
-    const stopped = returned && returned.state === "cancelled" && !latest && node.state === "running";
+    // A stopped sub-task gives its step back as "running" to the conversation; until that takes it up, nobody is doing it. Neither is
+    // anybody doing a step a work's own round reported running once that round is over.
+    const stopped = node.state === "running" && !latest && (returned ? returned.state === "cancelled"
+      : idle && node.parent === root!.id && holder?.kind === "session" && holder.relation === "self");
     return {
       id: node.id, generation: node.generation, title: node.title, title_from: node.addedIn?.modelCall ? "ai" : "host",
       state: followedOf(node) ? followedState(node)! : queued ? (unconfirmed?.has(queued) ? "checking" : "queued") : stopped ? "held" : stateOf(node),

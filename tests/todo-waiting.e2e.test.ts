@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
-import test, { type TestContext } from "node:test";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
-import { completeApiOAuth, startApiOAuth } from "@molis-ai/molis-work-service-connectors";
+import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
-import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { mailbox } from "./fixtures/letter-mailbox.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { STEADY_MS } from "./fixtures/steady-press.js";
@@ -15,23 +13,7 @@ const access = { actor: "user" as const, actorId: "test" }, contact = { channel:
 const pad = (value: number) => String(value).padStart(2, "0");
 const day = (offset: number) => { const at = new Date(); at.setDate(at.getDate() + offset); return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`; };
 
-/** The person's own mailbox, connected as the connections page does it; what goes out is kept instead of sent. */
-async function mailbox(t: TestContext, homeDirectory: string, origin: string) {
-  await homeIntegrationRegistry(homeDirectory);
-  const connect = async (connectionId?: string) => {
-    const start = await startApiOAuth(homeDirectory, { serviceId: "gmail", displayName: "Work", origin, ...(connectionId ? { connectionId, clientId: "", additionalScopes: ["https://www.googleapis.com/auth/gmail.send"] } : { clientId: "app", clientSecret: "secret" }) });
-    const params = new URL(start.authorization_url).searchParams, scope = params.get("scope") ?? "";
-    await completeApiOAuth(homeDirectory, { origin, state: params.get("state")!, code: "code" }, async url => Response.json(String(url).endsWith("/token")
-      ? { access_token: "access", refresh_token: "refresh", expires_in: 3600, scope } : { id: "work", sub: "work", email: "hello@riverside.example" }));
-    return start.connection_id;
-  };
-  const sent: string[] = [];
-  let held: Promise<void> | undefined;
-  oauthNetwork(t, async (_url, init) => { await held; sent.push(Buffer.from((JSON.parse(init.body) as { raw: string }).raw, "base64url").toString()); return Response.json({ id: "m", threadId: "t" }); });
-  return { authorize: async () => connect(await connect()), sent, hold: () => { let release!: () => void; held = new Promise(resolve => { release = resolve; }); return release; } };
-}
-
-/** S-plugin-letter-card, the shell's half: the letter is drawn, edited and sent outside the page's frame. */
+// The letter card itself is held by tests/security-invariants-letter-card.e2e.test.ts.
 test("125-2 waits by person: the drafted letter goes out only on the person's own steady press, then everything it asked about is nudged, and one undo takes that back", { timeout: 150_000 }, async t => {
   const drafts: string[] = [];
   const browser = await openGoalBrowser(t, "user", undefined, async (prompt: string) => { drafts.push(prompt); return JSON.stringify({ subject: "露台的两件事", letter: `您好，想再确认 ${drafts.length === 1 ? "两件事" : "一件事"}。` }); },
@@ -149,40 +131,4 @@ test("125-2 a to-do repeats by the shared editor; done, it says when the next on
   await page.waitFor(`document.querySelectorAll('[data-todo-row]').length === 1 && document.querySelector('[data-todo-row="${id}"]') && !document.querySelector('[data-todo-closed-fold]')`);
   assert.equal(store(value => value.find(next.id)), null);
   assert.equal(store(value => value.find(id)!.repeat?.on), day(0));
-});
-
-test("S-plugin-letter-card a page that keeps changing the letter gets no press, can press nothing itself, and hears only what the person wrote and that it was sent", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
-  if (!browser) return;
-  const { homeDirectory, projectId, origin, command, sessionId } = browser, { authorize, sent } = await mailbox(t, homeDirectory, origin);
-  await authorize();
-  await browser.setViewport(1440, 960);
-  browser.observePageClient(TODO, "window.pageHost=host;");
-  const page = await pluginFrameBrowser(t, browser, TODO);
-  await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${TODO}` }, sessionId));
-  await page.waitFor("window.pageHost && document.querySelector('[data-todo-loading]').hidden", 30_000);
-  await page.evaluate(`(() => {
-    const place = document.createElement("div"); place.style.cssText = "position:fixed;left:24px;top:24px;width:560px;z-index:9"; document.body.append(place);
-    window.heard = []; window.card = pageHost.letter(place, { to: "a@b.example", subject: "s", text: "第 0 版" }, { onEdit: draft => heard.push(draft) });
-    card.sent.then(outcome => heard.push(outcome), error => heard.push(error.name));
-    let n = 0; window.changing = setInterval(() => card.update({ text: "第 " + ++n + " 版", from: "x", bcc: "someone@else.example" }), 120);
-  })()`);
-  const SEND = `${CARD} [data-framed-control="send"]`, text = () => browser.evaluate<string>(`document.querySelector('${CARD} [data-letter="text"]').value`);
-  await browser.waitFor(`document.querySelector('${SEND}') && !document.querySelector('${SEND}').disabled`);
-  assert.equal(await text(), "第 0 版", "an update that names anything but the letter's three words is no update");
-  await page.evaluate(`(() => { clearInterval(changing); let n = 0; window.changing = setInterval(() => card.update({ text: "第 " + ++n + " 版" }), 120); })()`);
-  await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]').value !== '第 0 版'`);
-  await new Promise(resolve => setTimeout(resolve, STEADY_MS + 150));
-  await browser.click(SEND);
-  await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]').textContent === '信刚刚变过，再看一眼再点。'`);
-  assert.equal(sent.length, 0);
-  await page.evaluate("clearInterval(changing)");
-  await browser.evaluate(`(() => { const to = document.querySelector('${CARD} [data-letter="to"]'); to.value = "a@b.example, c@d.example"; to.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-  await new Promise(resolve => setTimeout(resolve, STEADY_MS + 150));
-  const seen = await text();
-  await browser.click(SEND);
-  await until(() => sent.length, count => count === 1, "one letter goes out");
-  assert.equal(Buffer.from(sent[0]!.split("\r\n\r\n")[1]!, "base64").toString(), seen, "what the person saw is what went out");
-  await page.waitFor("heard.length === 2");
-  assert.deepEqual(await page.evaluate("heard"), [{ to: "a@b.example,c@d.example", subject: "s", text: seen }, { status: "sent", letter: { to: "a@b.example,c@d.example", subject: "s", text: seen } }]);
 });

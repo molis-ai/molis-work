@@ -488,6 +488,27 @@ interface DestinationDeclaration {
   readonly places?: readonly SurfacePlace[];
 }
 
+/**
+ * One thing to have before the Item is made (119-2): 「截止日期」「放进哪张表」. The platform lists them in declared order wherever
+ * it drafts this entry, marks the ones it could not fill and never asks back; a guide for a whole task (118-4) reads the same list.
+ *
+ * Everything else such a guide needs is already the action's own: the field's schema checks what is entered, a field the schema
+ * requires must be there, the action that declares the intake is what adopts it, and its `result_subject` and `result_view` say
+ * where the finished Item is.
+ */
+export interface IntakeNeed {
+  /** The top-level field of this action's input that holds it. */
+  readonly field: string;
+  /** What it is, as a person says it. */
+  readonly title: string;
+  readonly title_text?: TextRef;
+  /** What leaving it out means: 「空着就是没有期限」. Every field the schema does not require says so. */
+  readonly blank?: string;
+  readonly blank_text?: TextRef;
+  /** It depends on another object of this kind: the field takes that object's id, and the person picks the object. */
+  readonly item_kind?: string;
+}
+
 /** This action creates an Item from what a person has in hand, or from nothing (`accepts: []`). */
 export interface PersonIntake extends DestinationDeclaration {
   /** Stable and unique among this provider's intakes; lowercase letters, digits, `_`, `.` and `-`, at most 50. */
@@ -500,8 +521,10 @@ export interface PersonIntake extends DestinationDeclaration {
   readonly examples: readonly string[];
   /** `proposes`: it only files a proposal that its owner confirms elsewhere (Goals); the person always sees a card first. */
   readonly effect?: "creates" | "proposes";
-  /** One passage can become several Items; the person sees one card and can drop single ones. */
+  /** One passage can become several Items; the person sees them together and can drop single ones. */
   readonly multiple?: boolean;
+  /** What to have ready first, in the order a person would gather it (119-2). */
+  readonly needs?: readonly IntakeNeed[];
   /** What it takes; omitted, the selected text (contract-design §2.1); `[]` makes a blank one. */
   readonly accepts?: readonly PersonMaterial[];
   /** A starting point for making one from nothing (§2.4). */
@@ -567,4 +590,9 @@ export interface ActionAttach extends DestinationDeclaration {
   readonly item_kind: string;
   /** Cursor and selection need an `expected_version` in the input, so a write to a document that changed is refused. */
   readonly positions?: readonly ItemAttachPosition[];
+  /**
+   * It also takes an Item the person finds by name (system search, over `item_kind`), not only the one open on the left. The input
+   * then carries that Item's `id` and the material, without a position or a version: it goes at the end.
+   */
+  readonly find?: true;
 }

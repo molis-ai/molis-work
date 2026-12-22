@@ -47,6 +47,8 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   report?: { pending?: import("./assistant-task-reports.js").ReportNotice[] };
   /** The next plugin round needs the handover. Read it with that send's current access, never cache document contents here. */
   pending_handover?: true;
+  /** The plugin whose time opened this conversation (`assistant.scheduled.run`): only that plugin may ask how it went. */
+  scheduled_by?: string;
   /** The Host binds executable works to the destination partition when it creates them. */
   project_ref: LocalHostProjectReference;
   /** The person named this work themselves: an automatic title never replaces theirs. */
@@ -447,7 +449,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   create(input: { handoff?: StoredWork["handoff"]; character?: AssistantCharacter; ask_each_step?: true; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
-    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true }): StoredWork {
+    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string }): StoredWork {
     const at = this.now().toISOString();
     if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("Work partition does not match project", { key: "common.error.forbidden" });
     const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
@@ -458,7 +460,8 @@ export class AssistantStore extends AssistantStoreEntries {
       executor: input.executor ?? { kind: "assistant" },
       session_id: input.handoff?.session_id ?? null, ...(input.handoff ? { handoff: input.handoff } : {}), draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,
       project_ref: structuredClone(input.project_ref),
-      ...(input.delegated_by ? { delegated_by: { ...input.delegated_by } } : {}), ...(input.work_item_id ? { work_item_id: input.work_item_id } : {}), ...(input.serves?.length ? { serves: input.serves.map(one => ({ ...one })) } : {}), ...(input.line_event ? { line_event: true as const } : {}) };
+      ...(input.delegated_by ? { delegated_by: { ...input.delegated_by } } : {}), ...(input.work_item_id ? { work_item_id: input.work_item_id } : {}), ...(input.serves?.length ? { serves: input.serves.map(one => ({ ...one })) } : {}), ...(input.line_event ? { line_event: true as const } : {}),
+      ...(input.scheduled_by ? { scheduled_by: input.scheduled_by } : {}) };
     this.db.prepare("INSERT INTO assistant_works(work_id,actor_id,revision,updated_at,archived,predecessor_id,body) VALUES (?,?,?,?,0,?,?)")
       .run(work.work_id, work.actor_id, work.revision, work.updated_at, work.handoff?.source ?? null, JSON.stringify(work));
     this.emitChange(work.work_id);

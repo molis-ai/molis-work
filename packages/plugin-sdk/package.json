@@ -79,6 +79,14 @@
       "types": "./dist/chunked-json.d.ts",
       "import": "./dist/chunked-json.js"
     },
+    "./recurrence": {
+      "types": "./dist/recurrence.d.ts",
+      "import": "./dist/recurrence.js"
+    },
+    "./recurrence-editor": {
+      "types": "./dist/recurrence-editor.d.ts",
+      "import": "./dist/recurrence-editor.js"
+    },
     "./merge": {
       "types": "./dist/merge.d.ts",
       "import": "./dist/merge.js"

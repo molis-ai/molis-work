@@ -1,5 +1,5 @@
 import { goalErrors } from "./errors.js";
-import { type GoalEventAgreementResult, type GoalRecord, type SetGoalEventAgreementInput, GOAL_CONCERN_CITED_SUBJECT_LIMIT, type GoalAcceptanceReading, type ApplyGoalConcernInput, type GoalCitedSubject, type GoalEventAppliedDecisionView, type GoalEventConcernResult, type GoalEventConcernStatus, type GoalEventScope, type CiteGoalDecisionInput, type GoalEventStateApi, type GoalEventProgressResult, type GoalProgressArtifactSource, type GoalEventSystemPayload, type GoalEventTrustedDecisionRecord, type GoalEventWorkStateView, type GoalSystemWorkEventRecord, type RecordGoalProgressSummaryInput, type RecordGoalUserDecisionInput, type RequestGoalDecisionInput, type RecordGoalNoteInput, type ResumeGoalEventWorkInput, type SubmitGoalEventClosureInput } from "../contract/goals.js";
+import { type GoalEventAgreementResult, type GoalRecord, type SetGoalEventAgreementInput, type GoalAcceptanceReading, type ApplyGoalConcernInput, type GoalCitedSubject, type GoalEventAppliedDecisionView, type GoalEventConcernResult, type GoalEventConcernStatus, type GoalEventScope, type CiteGoalDecisionInput, type GoalEventStateApi, type GoalEventProgressResult, type GoalProgressArtifactSource, type GoalEventSystemPayload, type GoalEventTrustedDecisionRecord, type GoalEventWorkStateView, type GoalSystemWorkEventRecord, type RecordGoalProgressSummaryInput, type RecordGoalUserDecisionInput, type RequestGoalDecisionInput, type RecordGoalNoteInput, type ResumeGoalEventWorkInput, type SubmitGoalEventClosureInput } from "../contract/goals.js";
 import { requestHash, GoalsCommandContext } from "./command-support.js";
 import { agreementChangeEquals, compactChange, isEmptyChange, isProtectedAgreementChange, normalizeAgreementChange, toWireChange, type CanonicalAgreementChange } from "./event-facts-validation.js";
 import { agreementChangeCommitmentCurrent, laterComparableDecision, decisionCoversConcern, decisionHasEffect, currentEffectiveDecisions } from "./event-state-authorization.js";
@@ -274,9 +274,6 @@ function citedSubjectsOf(subjects: readonly GoalCitedSubject[] | undefined): Goa
     const kind = subject.kind?.trim(), id = subject.id?.trim();
     if (!kind || !id) throw goalErrors["goals.event_concern.cited_subject_invalid"]("Cited subject lacks a kind or ID", { key: "common.error.invalid" });
     if (!cited.some((other) => other.kind === kind && other.id === id)) cited.push({ kind, id });
-  }
-  if (cited.length > GOAL_CONCERN_CITED_SUBJECT_LIMIT) {
-    throw goalErrors["goals.event_concern.cited_subject_invalid"]("Too many subjects cited for a concern", { key: "goals.error.event-concern.cited-subject-invalid", args: { limit: GOAL_CONCERN_CITED_SUBJECT_LIMIT } });
   }
   return cited;
 }

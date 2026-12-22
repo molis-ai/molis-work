@@ -7,7 +7,6 @@ const t = globalThis.t;
 /** A required element of the mounted page. */
 export const required = requiredQuery(selector => `Issue page is missing ${selector}`);
 
-const MAX_SHOTS = 6;
 const MAX_TOTAL_BYTES = 8 * 1024 * 1024;
 const MAX_ONE_BYTES = 2 << 20; // 2 MiB
 const MAX_SOURCE_BYTES = 20 * 1024 * 1024;
@@ -164,8 +163,6 @@ export function installImages(page: IssuesPage): void {
   const attach = async (files: File[], form: HTMLFormElement) => {
     const into = form === editor, owner = state.current;
     await restored;
-    const have = into ? state.edits : state.images;
-    if (have.length + files.length > MAX_SHOTS) { tip(form, t.text("issues.shots.max-count"), true); return; }
     state.importing++;
     page.ready();
     tip(form, t.text("issues.shots.reading"));
@@ -174,7 +171,6 @@ export function installImages(page: IssuesPage): void {
       if (into && (state.current !== owner || !state.editing)) return;
       const combine = (items: IssueImage[]) => {
         const combined = [...items, ...added];
-        if (combined.length > MAX_SHOTS) throw new Error(t.text("issues.shots.max-count"));
         if (bytes(combined) > MAX_TOTAL_BYTES) throw new Error(t.text("issues.shots.max-bytes"));
         return combined;
       };

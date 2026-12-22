@@ -55,7 +55,7 @@ test("ISSUE-09 images persist with the issue, unrelated edits preserve them, and
   assert.equal(connection.client.get("SELECT count(*) AS n FROM issues")!.n, 0);
 });
 
-test("ISSUE-09 image type, payload and count limits reject the whole write and preserve existing content", async t => {
+test("ISSUE-09 a wrong image type or an oversized payload rejects the whole write; the number of screenshots does not", async t => {
   const home = await mkdtemp(join(tmpdir(), "issue-images-invalid-")), connection = openIssueDb(home);
   t.after(async () => { connection.close(); await rm(home, { recursive: true, force: true }); });
   const store = new IssueStore(connection.client, "owner"), { creation_token: _token, ...saved } = await store.create(original, caller);
@@ -67,7 +67,6 @@ test("ISSUE-09 image type, payload and count limits reject the whole write and p
     [{...picture,data_url:"data:image/png;base64,SGVsbG8="}],
     [{...picture,data_url:picture.data_url.replace("image/png","image/jpeg")}],
     [{...picture,data_url:"data:image/png;base64,"+"A".repeat(3*1024*1024)}],
-    Array.from({length:7},()=>picture),
   ];
   for (const images of invalid) {
     await assert.rejects(store.update({id:saved.id,title:"must not persist",images},caller),{code:"actions.input_invalid"});
@@ -76,6 +75,9 @@ test("ISSUE-09 image type, payload and count limits reject the whole write and p
   const large = Buffer.alloc(2*1024*1024); Buffer.from(picture.data_url.split(",")[1]!,"base64").copy(large);
   await assert.rejects(store.create({...original,images:Array.from({length:5},()=>({...picture,data_url:"data:image/png;base64,"+large.toString("base64")}))},caller),
     { code: "actions.input_invalid", text_key: "issues.error.images-total", text_args: { limit: 8 } });
+  const seven = Array.from({ length: 7 }, (_, at) => ({ ...picture, name: `截图 ${at}.png` }));
+  await store.update({ id: saved.id, images: seven }, caller);
+  assert.deepEqual(store.read(saved.id).images, seven);
   assert.equal(store.list({}).items.length,1);
 });
 

@@ -1,26 +1,31 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { RecurrenceRule } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { activeUiIntlLocale, addLocalDays, dateArg, firstDayOfWeek, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { JellyCategory, JellyItem, JellyNote, JellyOccurrence, JellyRestoreReceipt, JellyRestoreRows, JellySeries } from "../contract.js";
 
 export type { JellyCategory, JellyItem, JellyNote, JellyOccurrence, JellyRestoreReceipt, JellyRestoreRows as Rows, JellySeries };
 /** What the workbench hands the Jelly page: its own actions, the shared toast (with 「撤销」), and how a refused read is said. */
 type PageHost = UiPluginClientHost<HTMLElement, HTMLDialogElement>;
-export type JellyHost = Pick<PageHost, "root" | "scope" | "invokeAction" | "showToast" | "readRefusal" | "onRefresh" | "confirmBox">;
+export type JellyHost = Pick<PageHost, "root" | "scope" | "invokeAction" | "actionAvailability" | "showToast" | "readRefusal" | "onRefresh" | "confirmBox">;
 /** A failed action: the Host's Error with its `code`, HTTP `status` and, for a conflict, which row and its revision now. */
 export type Failure = Error & { status?: number; code?: string; details?: { id?: string; revision?: number } };
 export type NoteSummary = Pick<JellyNote, "id" | "title" | "day" | "revision" | "updated_at"> & { /** What lists call it: its title, or its first line. */ name: string; excerpt: string };
-export type Scope = "onlyThis" | "thisAndFuture" | "all";
+export type Scope = "onlyThis" | "thisAndFuture";
 
 /** The entry being written in the side panel: a new one, a one-off entry, or one occurrence of a series. */
 export interface Draft {
   occurrence: JellyOccurrence | null;
   title: string; kind: "task" | "event"; allDay: boolean;
   start_date: string; end_date: string; start_time: string; end_time: string; reminder_minutes: string;
-  originalRule?: { weekdays: number[]; until: string };
-  repeat: boolean; weekdays: number[]; until: string;
-  category_id: string; notes: string; scope: Scope;
+  /** The series the occurrence is one of, as read: what a changed rule is compared with. */
+  series?: JellySeries;
+  /** How it repeats, or null when it does not. `zone`: the clock its times follow; null is this computer's. */
+  rule: RecurrenceRule | null; zone: string | null;
+  /** The repeat editor stands in for the form while it is open. */
+  editingRepeat: boolean;
+  category_id: string; notes: string;
   /** Set when the save met a newer version of this entry: the page says so and offers the latest. */
   conflict: boolean; error: unknown; busy: boolean;
   /** The field the error is about, by its name in the form. */
@@ -47,6 +52,8 @@ export interface JellyState {
   dayNote: NoteEditor; note: NoteEditor;
   notes: NoteSummary[]; notesCursor: string | null; noteQuery: string; noteRead: boolean; /** The list has been read once, so an empty one is empty. */ notesRead: boolean;
   categoriesOpen: boolean;
+  /** The list's selected entries, by occurrence id. */
+  picked: Set<string>;
   /** Keep the refused read until the next click so a repaint keeps its diagnostic controls. */
   notice: { error: unknown } | null;
 }
@@ -66,6 +73,8 @@ const JELLY_ACTIONS = [
   "jelly.series.create",
   "jelly.series.update",
   "jelly.series.delete",
+  "jelly.entries.change",
+  "jelly.item.discard",
   "jelly.category.save",
   "jelly.category.delete",
   "jelly.note.save",
@@ -114,11 +123,6 @@ export const dayOffset = (from: string, to: string): number =>
   Math.round((dayDate(to).getTime() - dayDate(from).getTime()) / 86400000);
 /** 1 is Monday, 7 Sunday, as Jelly's repeat rules store them. */
 export const isoWeekday = (key: string): number => dayDate(key).getDay() || 7;
-/** The seven weekdays (1 Monday … 7 Sunday) in the order the UI language's week runs. */
-export const weekdaysInOrder = (locale = activeUiIntlLocale()): number[] => {
-  const first = firstDayOfWeek(locale);
-  return Array.from({ length: 7 }, (_, index) => ((first - 1 + index) % 7) + 1);
-};
 /** The first day, in the UI language's week, of the week `key` is in. */
 export const weekStart = (key: string, locale = activeUiIntlLocale()): string =>
   addLocalDays(key, -((isoWeekday(key) - firstDayOfWeek(locale) + 7) % 7));

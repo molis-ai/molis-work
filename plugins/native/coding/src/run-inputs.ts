@@ -1,5 +1,5 @@
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES } from "@molis-ai/molis-work-contracts/services/materials";
-import { AGENT_PICKED_MATERIALS_MAX, AGENT_REASONING_EFFORTS, type AgentImageMaterial, type AgentReasoningEffort, type AgentRunControl } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_REASONING_EFFORTS, type AgentImageMaterial, type AgentReasoningEffort, type AgentRunControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_INPUT_KEY_PATTERN, AGENT_INPUT_SOURCES, AGENT_STEER_MODES, type AgentInputSend, type AgentInputSource, type AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { questionAnswer as cardAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -31,18 +31,17 @@ const identity = {
 } as const;
 /** A string the handler's text() accepts: present, within the cap, and not only spaces. */
 const words = (maximum: number) => ({ type: "string", minLength: 1, maxLength: maximum, pattern: "\\S" } as const);
-const REFERENCE_SELECTION_SIZE = 20;
 const reference = { type: "string", minLength: 1 } as const;
 /** A choice question's picks, or the value of any other question: words, a date or a moment as text, a number, picked objects, or nothing. */
 const answerItem = { oneOf: [{
   type: "object", required: ["question", "indexes"],
   properties: {
     question: { type: "integer" },
-    indexes: { type: "array", maxItems: 20, items: { type: "integer" } },
+    indexes: { type: "array", items: { type: "integer" } },
     other: { type: "string" },
   },
 }, { type: "object", required: ["question", "value"],
-  properties: { question: { type: "integer" }, value: { oneOf: [{ type: "string" }, { type: "number" }, { type: "null" }, { type: "array", maxItems: REFERENCE_SELECTION_SIZE, items: {
+  properties: { question: { type: "integer" }, value: { oneOf: [{ type: "string" }, { type: "number" }, { type: "null" }, { type: "array", items: {
     type: "object", required: ["kind", "id", "label"], properties: { kind: reference, id: reference, label: reference } } }] } } }],
 } as const;
 function controlBranch<const K extends string, const F extends Record<string, unknown>, const R extends readonly (keyof F & string)[]>(kind: K, extra: F, required: R) {
@@ -73,11 +72,11 @@ export const codingRunControlInput = {
     controlBranch("answer", { pending_id: words(200), pending_revision: { type: "integer", minimum: 1 }, text: { type: "string", pattern: "\\S" } }, ["pending_id", "pending_revision", "text"]),
     controlBranch("answer", {
       pending_id: words(200), pending_revision: { type: "integer", minimum: 1 },
-      answers: { type: "array", minItems: 1, maxItems: 10, items: answerItem },
+      answers: { type: "array", minItems: 1, items: answerItem },
     }, ["pending_id", "pending_revision", "answers"]),
     controlBranch("steer", { material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, text: { type: "string", pattern: "\\S" }, source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN },
       mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: words(200), command_prompt: { const: true },
-      materials: { type: "array", maxItems: AGENT_PICKED_MATERIALS_MAX, items: { type: "object" } } }, ["text"]),
+      materials: { type: "array", items: { type: "object" } } }, ["text"]),
     controlBranch("withdraw", { input_id: words(200) }, ["input_id"]),
     controlBranch("stop", {}, []),
     controlBranch("pause", {}, []),
@@ -141,9 +140,8 @@ export function codingBudgetSelection(value: unknown): {tokens:number}|null {
   return {tokens};
 }
 
-/** Picked objects as a reference question's answer: within this Coding form’s selection limits, each a kind, an id and a label as text. */
+/** Picked objects as a reference question's answer: each a kind, an id and a label as text. */
 function pickedObjects(given: unknown[]): Array<{ kind: string; id: string; label: string }> {
-  if (given.length > REFERENCE_SELECTION_SIZE) throw codingErrors.invalid("Too many selected references", { key: "coding.server.pick-limit", args: { count: REFERENCE_SELECTION_SIZE } });
   return given.map(item => {
     const { kind, id, label } = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
     if (![kind, id, label].every(field => typeof field === "string" && field.length > 0)) throw codingErrors.invalid("Invalid selected reference", { key: "coding.server.pick-shape" });
@@ -159,7 +157,7 @@ export function questionAnswer(body: Record<string, unknown>): Extract<AgentRunC
     if (typeof body.text !== "string" || !body.text.trim()) throw codingErrors.invalid("An answer is missing", { key: "coding.server.answer-every" });
     return { kind: "answer", pending_id, pending_revision, text: body.text };
   }
-  if (body.text !== undefined || !Array.isArray(body.answers) || body.answers.length < 1 || body.answers.length > 10) throw codingErrors.invalid("Invalid answer list", { key: "common.error.invalid" });
+  if (body.text !== undefined || !Array.isArray(body.answers) || body.answers.length < 1) throw codingErrors.invalid("Invalid answer list", { key: "common.error.invalid" });
   const answers = body.answers.map(value => {
     if (!value || typeof value !== "object") throw codingErrors.invalid("Invalid answer list", { key: "common.error.invalid" });
     const { question, indexes, other, value: given } = value as Record<string, unknown>;
@@ -171,7 +169,7 @@ export function questionAnswer(body: Record<string, unknown>): Extract<AgentRunC
       if (!(given === null || typeof given === "string" || typeof given === "number" && Number.isFinite(given)) || other !== undefined) throw codingErrors.invalid("Answer does not match the question", { key: "coding.server.answer-shape" });
       return { question, value: given as string | number | null };
     }
-    if (typeof question !== "number" || !Number.isInteger(question) || !Array.isArray(indexes) || indexes.length > 20
+    if (typeof question !== "number" || !Number.isInteger(question) || !Array.isArray(indexes)
       || !indexes.every(index => typeof index === "number" && Number.isInteger(index))
       || other !== undefined && typeof other !== "string") throw codingErrors.invalid("Invalid question or choice index", { key: "common.error.invalid" });
     return { question, indexes: indexes as number[], ...(other === undefined ? {} : { other: other as string }) };

@@ -118,6 +118,9 @@ test("S-57 a request is refused outside the instance's own concurrent action dec
   for (const url of ["https://api.github.com.evil.example/user", "https://api.github.com:8443/user", "https://evil.example/", "https://github.com/login"]) {
     await refusedIn({ url }, "connector.plugin_requests.origin_refused");
   }
+  // Size is no reason to refuse: a long address with many long headers gets as far as the origin rule.
+  await refusedIn({ url: `https://evil.example/${"a".repeat(9_000)}`,
+    headers: Object.fromEntries(Array.from({ length: 33 }, (_, at) => [`x-part-${at}`, "v".repeat(9_000)])) }, "connector.plugin_requests.origin_refused");
   // A request kept past the end of its action is refused.
   const release = deferred(); let late: Promise<unknown> | undefined;
   one.behavior.send = async context => { late = release.promise.then(() => context.services!.connections!.request("github", { url: "https://api.github.com/user" })); return "finished"; };

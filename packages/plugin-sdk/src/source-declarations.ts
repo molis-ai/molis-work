@@ -77,7 +77,7 @@ const DELIVERED: ReadonlySet<string> = new Set(DELIVERED_MATERIAL_KINDS);
 /** Delivered kinds the platform gives to one action of a plugin: every station has its own `handoff`, so that one is not counted. */
 const ONE_PER_MANIFEST: ReadonlySet<string> = new Set(DELIVERED_MATERIAL_KINDS.filter(kind => kind !== "handoff"));
 
-const PERSON_ONLY_FIELDS = ["title", "title_text", "verb", "verb_text", "describe", "examples", "start", "material_field", "prepare", "places", "effect", "multiple"] as const;
+const PERSON_ONLY_FIELDS = ["title", "title_text", "verb", "verb_text", "describe", "examples", "start", "material_field", "prepare", "places", "effect", "multiple", "needs"] as const;
 
 const isArtifactMaterial = (material: unknown) => isRecord(material) && material.kind === "artifact"
   && Object.keys(material).every(field => ["kind", "artifact_types", "file"].includes(field))
@@ -97,6 +97,33 @@ function startValid(value: unknown): boolean {
   return nonEmptyText(value.title) && nonEmptyText(value.hint) && key(value.title_text) && key(value.hint_text)
     && (value.icon === undefined || words(value.icon, 80))
     && (open === undefined || (isRecord(open) && words(open.view_id, 120) && words(open.panel, 120) && Object.keys(open).length === 2));
+}
+
+const NEED_FIELDS: readonly string[] = ["field", "title", "title_text", "blank", "blank_text", "item_kind"];
+
+/** `needs`: each names an input field once, in a person's words; one the schema does not require says what leaving it out means. */
+function needProblems(key: string, action: Record<string, unknown>, needs: unknown): string[] {
+  if (needs === undefined) return [];
+  if (!Array.isArray(needs) || needs.length === 0) return [`Action ${key} intake.needs must be a non-empty list, or omitted`];
+  const fields = inputFields(action), required = isRecord(action.input_schema) && Array.isArray(action.input_schema.required) ? action.input_schema.required : [];
+  const text = (ref: unknown) => ref === undefined || (isRecord(ref) && words(ref.key, 200));
+  const problems: string[] = [], seen = new Set<unknown>();
+  for (const need of needs as unknown[]) {
+    const value = isRecord(need) ? need : {}, name = String(value.field ?? "");
+    if (!isRecord(need) || Object.keys(need).some(field => !NEED_FIELDS.includes(field)) || !nonEmptyText(value.field) || !nonEmptyText(value.title) || !text(value.title_text)
+      || !text(value.blank_text) || (value.blank !== undefined && !nonEmptyText(value.blank)) || (value.item_kind !== undefined && !words(value.item_kind, 80))) {
+      problems.push(`Action ${key} intake.needs entry ${name} is invalid: requires field and title, with optional title_text, blank, blank_text and item_kind`);
+      continue;
+    }
+    if (seen.has(value.field)) problems.push(`Action ${key} intake.needs names ${name} more than once`);
+    seen.add(value.field);
+    if (!(name in fields)) problems.push(`Action ${key} intake.needs ${name} must be a top-level field of input_schema`);
+    else if (required.includes(value.field) === (value.blank !== undefined)) {
+      problems.push(value.blank === undefined ? `Action ${key} intake.needs ${name} is not required by input_schema: blank must say what leaving it out means`
+        : `Action ${key} intake.needs ${name} is required by input_schema and must not declare blank`);
+    }
+  }
+  return problems;
 }
 
 function intakeProblems(key: string, operation: unknown, action: Record<string, unknown>): string[] {
@@ -123,6 +150,7 @@ function personIntakeProblems(key: string, operation: unknown, action: Record<st
   const problems = valid ? [] : [`Action ${key} intake declaration is invalid: requires stable id, item_kind, title, verb, describe, and at least one example (optional when text is not accepted), and start must have title and hint`];
   if (!writes(operation, action)) problems.push(`Action ${key} intake must be declared on a reversible command (not query or destructive)`);
   if (typeof value.material_field === "string" && !(value.material_field in inputFields(action))) problems.push(`Action ${key} intake.material_field must be a top-level field of input_schema`);
+  problems.push(...needProblems(key, action, value.needs));
   if (new Set(kinds).size !== kinds.length || accepts.some(material => !(isText(material) || isArtifactMaterial(material)))) {
     problems.push(`Action ${key} intake may only accept selected text or artifacts (omit accepts, [], [{ kind: "text" }], or [{ kind: "artifact", artifact_types, file? }]); use placement_relation to attach objects`);
   }
@@ -165,7 +193,10 @@ function attachProblems(key: string, operation: unknown, action: Record<string, 
   const positions = value.positions;
   const positionsValid = positions === undefined || (Array.isArray(positions) && positions.length > 0 && positions.every(position => POSITIONS.has(String(position))) && new Set(positions).size === positions.length);
   const valid = isRecord(attach) && destinationValid(value) && ownId(value.attach_id) && words(value.item_kind, 80) && positionsValid;
+  const findable = !isRecord(attach) || attach.find === undefined || (attach.find === true && "id" in inputFields(action) && typeof value.material_field === "string"
+    && !(isRecord(action.input_schema) && Array.isArray(action.input_schema.required) && action.input_schema.required.some(field => field !== "id" && field !== value.material_field)));
   const problems = valid ? [] : [`Action ${key} attach declaration is invalid: requires stable id, item_kind, title, verb, and describe; positions must be cursor, selection, or end`];
+  if (!findable) problems.push(`Action ${key} attach.find must be true, with a material_field, and an input_schema that requires at most id and that field`);
   if (!writes(operation, action)) problems.push(`Action ${key} attach must be declared on a reversible command (not query or destructive)`);
   if (isRecord(attach) && typeof value.material_field === "string" && !(value.material_field in inputFields(action))) problems.push(`Action ${key} attach.material_field must be a top-level field of input_schema`);
   // A cursor or a selection is a position in the document the person was looking at: the write names that version, so a document

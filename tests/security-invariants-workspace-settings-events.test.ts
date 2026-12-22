@@ -287,14 +287,14 @@ async function openingRouteFixture(t: TestContext, output: () => unknown,
     } finally { store.close(); await rm(directory, { recursive: true, force: true }); }
   });
   const state = await ensureProjectPlugins(ports);
-  const SCHEDULE = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
-  const platform = projectPluginPlatform(state, SCHEDULE);
+  const DATASET = builtinPluginUuid("dataset");
+  const platform = projectPluginPlatform(state, DATASET);
   assert.ok(platform);
   assert.equal(projectPluginPlatform(state, GIT)?.supervisor.state(GIT)?.status, "running");
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");
-  // Schedule's own per-partition platform handles its ordinary list read, which needs none of the folder ports under test.
-  const request = () => fetch(`http://127.0.0.1:${address.port}/api/plugins/${SCHEDULE}/list`);
+  // Dataset's own per-partition platform handles its ordinary list read, which needs none of the folder ports under test.
+  const request = () => fetch(`http://127.0.0.1:${address.port}/api/plugins/${DATASET}/datasets`);
   const opened = () => heard.filter(item => item.host === platform.hostEvents && item.cause === "project-opened")
     .map(({ workspace_id, cause, queued }) => ({ workspace_id, cause, queued }));
   return { platform, ports, request, opened, heard, finished: () => finished };

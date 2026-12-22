@@ -2,7 +2,7 @@ import type { UiReturnOutcome } from "@molis-ai/molis-work-plugin-sdk";
 import { codeOf, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, listArg, renderButton, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reload, renderAskLine, renderDrafts } from "./list.js";
-import { MAX_SELECTED, filterValue, noticeFailure, part, q, type Ask, type AskInput, type CogniaPage, type Draft } from "./page.js";
+import { filterValue, noticeFailure, part, q, type Ask, type AskInput, type CogniaPage, type Draft } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -128,7 +128,7 @@ let chosen: readonly { readonly id: string; readonly revision: number; readonly 
 export function openSynthesis(page: CogniaPage, anchor: HTMLElement, current: boolean): void {
   const material = current ? page.cur?.material : undefined;
   chosen = material ? [material] : [...page.picks].flatMap(id => page.state.materials.find(item => item.id === id) ?? []);
-  if (!chosen.length || chosen.length > MAX_SELECTED) return;
+  if (!chosen.length) return;
   const form = q<HTMLFormElement>(page, "[data-cognia-synthesis]"), { state } = page;
   form.innerHTML = state.ai_available
     ? `<label class="mw-field__label" for="cognia-direction">${uiText("cognia.ai.direction")}</label><textarea class="mw-textarea" id="cognia-direction" name="question" rows="2" data-fit placeholder="${uiText("cognia.ai.optional")}"></textarea>`

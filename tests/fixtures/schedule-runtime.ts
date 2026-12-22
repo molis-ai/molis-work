@@ -4,12 +4,12 @@ import type { TestContext } from "node:test";
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionPluginScope, pluginInstallRecords, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
-import { createOwnScheduleJobs, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
+import { SCHEDULE_PLUGIN_ID, scheduleActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { LocalSqliteStorage, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./test-home.js";
 import { createLocalFeedApplication } from "./feed-library.js";
 
-interface OwnerOptions { name?: string; title?: string; reschedule?: boolean }
+interface OwnerOptions { name?: string; title?: string }
 
 /** Opens Schedule's own WAL partition database for a project under a Home. */
 export function openScheduleDatabase(home: string, projectId: string): LocalSqliteStorage {
@@ -45,7 +45,7 @@ export function scheduledOwnerPlugin(options: OwnerOptions = {}) {
   let calls = 0, execute: (caller: ActionExecutionContext, input: unknown) => Promise<unknown> = async (_caller, input) => input;
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: options.name ?? "定时笔记",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: options.reschedule ? [{ permission: "schedule:write", reason: "Reschedule a skipped reminder" }] : [],
+    permissions: [],
     capabilities: { provides: [] },
     actions: [action], artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start(value) { contexts.push(value); return { actions: [{ ...action, handle: async (caller, input) => { calls++; return execute(caller, input); } }] }; } };
@@ -67,7 +67,9 @@ export async function scheduleRuntimeFixture(t: TestContext, plugins: readonly s
     if (!ownStorage || !ownStorage.db.open) ownStorage = openScheduleDatabase(f.home, project.project_id);
     return ownStorage.db;
   };
-  const jobs = () => createOwnScheduleJobs(scheduleDb());
+  const person = { actor_id: "web-user", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["schedule:read", "schedule:write"] };
+  /** One scheduled item as the person's page reads it. */
+  const item = async (id: string) => (await client.invoke(person, scheduleActions.get, { id }) as { item: ScheduleItem }).item;
   // The installation is the Home's one (batch 109), read as this project sees it.
   const record = async () => pluginInstallRecords((await store()).db).list().find(row => row.plugin_id === id)!;
   const inbox = async () => {
@@ -76,7 +78,7 @@ export async function scheduleRuntimeFixture(t: TestContext, plugins: readonly s
     return feed.snapshot(project.project_id).feed_items.filter(item => item.source_id === "plugin-notifications:" + SCHEDULE_PLUGIN_ID)
       .map(item => feed.getFeedItem(project.project_id, item.item_id));
   };
-  return { ...f, project, id, client, prepare, store, scheduleDb, jobs, record, inbox, calls: owner.calls, execute: owner.execute,
+  return { ...f, project, id, client, prepare, store, scheduleDb, person, item, record, inbox, calls: owner.calls, execute: owner.execute,
     get sdk() { return owner.actions(project.project_id); },
     tick: async (at: string) => fireScheduleDue(f.home, project.project_id, new Date(Date.parse(at) + 1000)),
     reopen: async () => { closeScheduleDb(); await f.host.closeProject(project.reference); await prepare(); },

@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { addLocalDays, clockInstant, nextRecurrenceDates, nextRecurrenceTimes, recurrenceDates, recurrenceIncludes, recurrenceProblem, type RecurrenceRule } from "@molis-ai/molis-work-plugin-sdk";
+
+const next = (rule: RecurrenceRule, start: string, from = start, limit = 3) => nextRecurrenceDates(rule, start, from, limit).map(item => item.date);
+const lastDay = { on: "last" } as const;
+
+// The dates the confirmed prototype shows (docs/design/whole-product/b-time-125.js, today is Thursday 2026-12-17).
+test("a rule in each of the five units falls on the dates the confirmed editor shows", () => {
+  const from = "2026-12-18";
+  assert.deepEqual(next({ unit: "day", every: 1 }, from), ["2026-12-18", "2026-12-19", "2026-12-20"]);
+  assert.deepEqual(next({ unit: "week", every: 2, weekdays: [5] }, from), ["2026-12-18", "2027-01-01", "2027-01-15"]);
+  assert.deepEqual(next({ unit: "month", every: 1, day: lastDay }, from), ["2026-12-31", "2027-01-31", "2027-02-28"]);
+  assert.deepEqual(next({ unit: "month", every: 1, day: { on: "weekday", nth: -1, weekday: 5 } }, from), ["2026-12-25", "2027-01-29", "2027-02-26"]);
+  assert.deepEqual(next({ unit: "quarter", every: 1, month: 1, day: { on: "weekday", nth: 1, weekday: 1 } }, from), ["2027-01-04", "2027-04-05", "2027-07-05"]);
+  assert.deepEqual(next({ unit: "year", every: 1, month: 2, day: lastDay }, from), ["2027-02-28", "2028-02-29", "2029-02-28"]);
+});
+
+test("a day the month lacks falls back to the last one, or leaves the month out, and says which happened", () => {
+  const the31st = { unit: "month", every: 1, day: { on: "date", date: 31 } } as const;
+  assert.deepEqual(nextRecurrenceDates(the31st, "2026-12-18", "2026-12-18", 3), [
+    { date: "2026-12-31", moved: false, skipped: [] }, { date: "2027-01-31", moved: false, skipped: [] }, { date: "2027-02-28", moved: true, skipped: [] }]);
+  assert.deepEqual(nextRecurrenceDates({ ...the31st, missing: "skip" }, "2026-12-18", "2026-12-18", 3), [
+    { date: "2026-12-31", moved: false, skipped: [] }, { date: "2027-01-31", moved: false, skipped: [] }, { date: "2027-03-31", moved: false, skipped: ["2027-02"] }]);
+  const leap = { unit: "year", every: 1, month: 2, day: { on: "date", date: 29 } } as const;
+  assert.deepEqual(next(leap, "2026-12-18"), ["2027-02-28", "2028-02-29", "2029-02-28"]);
+  assert.deepEqual(next({ ...leap, missing: "skip" }, "2026-12-18"), ["2028-02-29", "2032-02-29", "2036-02-29"]);
+  assert.deepEqual(next({ unit: "month", every: 1, day: { on: "weekday", nth: 5, weekday: 1 }, missing: "skip" }, "2027-01-01"), ["2027-03-29", "2027-05-31", "2027-08-30"]);
+});
+
+test("a rule ends on its last date or after its count, counted from the start wherever the reading begins", () => {
+  assert.deepEqual(next({ unit: "week", every: 1, weekdays: [1, 3], until: "2026-12-23" }, "2026-12-17", undefined, 9), ["2026-12-21", "2026-12-23"]);
+  const five = { unit: "day", every: 3, count: 5 } as const;
+  assert.deepEqual(next(five, "2026-12-17", undefined, 9), ["2026-12-17", "2026-12-20", "2026-12-23", "2026-12-26", "2026-12-29"]);
+  assert.deepEqual(next(five, "2026-12-17", "2026-12-27", 9), ["2026-12-29"]);
+  assert.equal(recurrenceIncludes(five, "2026-12-17", "2027-01-01"), false);
+});
+
+test("reading from any later day gives the same dates as reading from the start", () => {
+  const rules: RecurrenceRule[] = [
+    { unit: "day", every: 5 }, { unit: "week", every: 3, weekdays: [7, 2] }, { unit: "month", every: 5, day: { on: "date", date: 30 }, missing: "skip" },
+    { unit: "quarter", every: 2, month: 3, day: { on: "weekday", nth: 2, weekday: 4 } }, { unit: "year", every: 3, month: 11, day: lastDay },
+    { unit: "week", every: 1, weekdays: [4], count: 40 },
+  ];
+  for (const rule of rules) {
+    const whole = recurrenceDates(rule, "2024-01-31", "2024-01-31", "2034-12-31");
+    assert.ok(whole.length > 2);
+    for (let from = "2024-01-01"; from < "2030-01-01"; from = addLocalDays(from, 97)) {
+      assert.deepEqual(recurrenceDates(rule, "2024-01-31", from, "2034-12-31"), whole.filter(date => date >= from), JSON.stringify([rule, from]));
+    }
+  }
+});
+
+test("a rule that cannot be used says what is wrong with it, a day that never comes included", () => {
+  const start = "2027-01-15";
+  assert.equal(recurrenceProblem({ unit: "week", every: 1, weekdays: [1] }, start), null);
+  assert.equal(recurrenceProblem({ unit: "week", every: 1 }, start), "weekdays");
+  assert.equal(recurrenceProblem({ unit: "day", every: 0 }, start), "every");
+  assert.equal(recurrenceProblem({ unit: "quarter", every: 1, month: 4, day: lastDay }, start), "month");
+  assert.equal(recurrenceProblem({ unit: "month", every: 1 }, start), "day");
+  assert.equal(recurrenceProblem({ unit: "day", every: 1, until: "2027-01-14" }, start), "until");
+  assert.equal(recurrenceProblem({ unit: "year", every: 1, month: 2, day: { on: "date", date: 30 }, missing: "skip" }, start), "never");
+  // Every fourth year from 2027 never meets a leap year.
+  assert.equal(recurrenceProblem({ unit: "year", every: 4, month: 2, day: { on: "date", date: 29 }, missing: "skip" }, start), "never");
+  assert.equal(recurrenceProblem({ unit: "day", every: 1 }, "2027-02-30"), "date");
+});
+
+test("a clock time keeps its hour across daylight saving, and one the clock skips or repeats still names one instant", () => {
+  const zone = "America/New_York";
+  const daily = (time: string, start: string) => nextRecurrenceTimes({ rule: { unit: "day", every: 1 }, start, time, time_zone: zone }, Date.parse(`${start}T00:00:00Z`), 3).map(item => item.at);
+  assert.deepEqual(daily("09:00", "2027-03-13"), ["2027-03-13T14:00:00.000Z", "2027-03-14T13:00:00.000Z", "2027-03-15T13:00:00.000Z"]);
+  assert.deepEqual(daily("02:30", "2027-03-13"), ["2027-03-13T07:30:00.000Z", "2027-03-14T07:30:00.000Z", "2027-03-15T06:30:00.000Z"], "02:30 does not exist on the 14th: it rings at 03:30");
+  assert.equal(clockInstant("2027-11-07", "01:30", zone), "2027-11-07T05:30:00.000Z", "01:30 comes twice: the first one");
+  assert.equal(clockInstant("2026-12-17", "09:00", "Asia/Shanghai"), "2026-12-17T01:00:00.000Z");
+  assert.equal(clockInstant("2027-04-04", "02:15", "Australia/Lord_Howe"), "2027-04-03T15:45:00.000Z", "a half-hour change");
+});
+
+test("a time with no zone of its own follows this computer's, also after the computer moved", t => {
+  const kept = process.env.TZ;
+  t.after(() => { if (kept === undefined) delete process.env.TZ; else process.env.TZ = kept; });
+  process.env.TZ = "Asia/Tokyo";
+  assert.equal(clockInstant("2026-12-17", "09:00", null), "2026-12-17T00:00:00.000Z");
+  process.env.TZ = "America/New_York";
+  assert.equal(clockInstant("2026-12-17", "09:00", null), "2026-12-17T14:00:00.000Z");
+});
+
+test("the next time is strictly after the moment asked about, and there is none once the rule has ended", () => {
+  const timing = { rule: { unit: "day", every: 1, count: 2 }, start: "2026-12-17", time: "09:00", time_zone: "Asia/Shanghai" } as const;
+  const first = Date.parse("2026-12-17T01:00:00.000Z");
+  assert.equal(nextRecurrenceTimes(timing, first - 1)[0]?.at, "2026-12-17T01:00:00.000Z");
+  assert.equal(nextRecurrenceTimes(timing, first)[0]?.at, "2026-12-18T01:00:00.000Z");
+  assert.deepEqual(nextRecurrenceTimes(timing, first + 86_400_000), []);
+});

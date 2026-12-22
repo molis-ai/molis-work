@@ -1739,7 +1739,6 @@ test("host-02 & ai-03: externally installed plugins dynamically surface slot=set
   assert.equal(extCoverage.state, "complete");
   assert.equal(extCoverage.kind, "flow", "record_kind: flow classifies external plugin facts as flow");
   assert.equal(extCoverage.scope_group, "flow");
-  assert.ok(beforeUninstall.entries.some(entry => entry.fact.endsWith(".task_turn") && entry.owner.startsWith("plugin:")), "Schedule coverage remains active from manifest");
   assert.ok(beforeUninstall.entries.some(entry => entry.fact.endsWith(".step") && entry.kind === "flow"), "Workflows flow coverage remains active from manifest");
 
   // Uninstalling the external plugin dynamically removes its coverage entry without restarting the Host

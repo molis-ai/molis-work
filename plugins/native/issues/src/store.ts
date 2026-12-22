@@ -26,7 +26,6 @@ export const ISSUES_DATABASE: PartitionPluginDatabaseDeclaration = {
 };
 
 const MIB = 1024 * 1024;
-export const ISSUE_IMAGE_LIMIT = 6;
 const ISSUE_IMAGE_BYTES = 2 * MIB;
 const ISSUE_IMAGES_BYTES = 8 * MIB;
 const DATA_URL_LENGTH = Math.ceil(ISSUE_IMAGE_BYTES / 3) * 4 + 32;
@@ -48,9 +47,7 @@ export const ISSUE_BODY_BYTES = Math.ceil(ISSUE_IMAGES_BYTES / 3) * 4 + 512 * 10
 
 /** Images are owned by the issue, never external URLs or executable SVG/HTML. */
 export function validateIssueImages(images: IssueImage[]): void {
-  if (!Array.isArray(images) || images.length > ISSUE_IMAGE_LIMIT) throw new ActionError("actions.input_invalid", "Invalid issue image list or count", {
-    text_key: "issues.error.images-limit", text_args: { limit: ISSUE_IMAGE_LIMIT },
-  });
+  if (!Array.isArray(images)) throw new ActionError("actions.input_invalid", "Invalid issue image list", { text_key: "common.error.invalid" });
   let total = 0;
   for (const image of images) {
     if (!image || typeof image.name !== "string" || !image.name.trim()
@@ -85,7 +82,7 @@ export const text = { type: "string" } as const, id = { type: "string", minLengt
 export const creationToken = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" } as const;
 export const title = { type: "string", minLength: 1, pattern: "\\S" } as const, type = { enum: ISSUE_TYPES } as const;
 export const description = { type: "string" } as const;
-export const images = { type: "array", maxItems: ISSUE_IMAGE_LIMIT, items: issueImage } as const;
+export const images = { type: "array", items: issueImage } as const;
 export const cursor = { type: ["string", "null"] } as const;
 /** Where the person was when they wrote it, as their page reported it (never proof of what was on screen). */
 const page = object({ url: { type: ["string", "null"], maxLength: 500 }, title: { type: ["string", "null"], maxLength: 200 } });

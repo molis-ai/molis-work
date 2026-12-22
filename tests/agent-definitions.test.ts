@@ -40,7 +40,7 @@ import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-con
 installHostUiText();
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { shippedQuestions } from "./fixtures/contextual-prompts.js";
-import { fragmentCandidates } from "@molis-ai/molis-work-kernel/contextual";
+import { fragmentCandidates } from "../apps/local-host/dist/contextual/ranking.js";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { SHELF_BUTTONS } from "@molis-ai/molis-work-module-shelf";
@@ -80,7 +80,7 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   const assistant = prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-base`)!;
   assert.equal(assistant.source.kind, "system");
   assert.equal(assistant.layer, "base");
-  assert.deepEqual(assistant.used_by, ["个人工作助理", "后台任务的汇报", "委派的子任务"], "a conversation, a background task's report and a delegated work run on the same base");
+  assert.deepEqual(assistant.used_by, ["个人工作助理", "后台任务的汇报", "定时办的事", "委派的子任务"], "a conversation, a background task's report, a time's conversation and a delegated work run on the same base");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-work`)!.used_by, ["个人工作助理"], "delegating and memory are the person's own work's layer (read-only reports carry only the base)");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-delegated`)!.used_by, ["委派的子任务"], "being delegated is that role's own layer");
   assert.equal(assistant.effective, "default");
@@ -170,6 +170,52 @@ const selection = (): SurfaceFocus => ({ context_id: "ctx-wording", plugin_id: "
   object: { kind: "pages_document", id: "d1", version: 3, title: "计划" }, targets: [{ kind: "text_range", role: "paragraph", text: "我们认为主因是上手困难。" }] });
 
 const instructionsOf = (questions: Record<string, unknown>, which: "next" | "surface") => (questions[which] as { instructions: string }).instructions;
+
+test("119-2 over HTTP: with no judgment service connected the person's default text model ranks a selection; with no model at all the rules do, and say so", { timeout: 60_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "contextual-default-model-"));
+  const names = ["TYPESAFE_API_KEY", "MINIMAX_API_KEY", "MOLIS_WORK_TEXT_API_KEY", "MOLIS_WORK_TEXT_BASE_URL", "MOLIS_WORK_TEXT_MODEL"] as const;
+  const before = names.map(name => [name, process.env[name]] as const);
+  for (const name of names) delete process.env[name];
+  const views = [pagesView("pages.fragment.offers", { ...pagesActions.fragmentOffers.action }), pagesView("pages.ai")];
+  const counter = fragmentCandidates(views, selection()).find(item => item.offer_id === "counter")!;
+  const sent: { prompt: string; structured?: { schema: { properties: Record<string, { enum: string[] }> } } }[] = [];
+  let pick: string = counter.key;
+  const unexpected = async (): Promise<never> => { throw new Error("unexpected model call"); };
+  const inference = { completeText: unexpected, generateImages: unexpected, probeModel: unexpected, evaluateTypeSafe: unexpected,
+    completeTextResult: async (input: { prompt: string; model: string; structured?: never; beforeDispatch?(): void | Promise<void>; onReceipt?(receipt: unknown): void }) => {
+      await input.beforeDispatch?.();
+      sent.push(input);
+      const structured = { next: pick, surface: "none" };
+      const receipt = { state: "completed", run_ref: { kind: "run", id: "judge", revision: 1 }, configuredModel: input.model, reportedModels: [], usage: [], attempts: [] };
+      input.onReceipt?.(receipt);
+      return { ...receipt, structured, value: JSON.stringify(structured) };
+    } } as unknown as PrologueInferenceClient;
+  const unbind = bindPrologueInference(home, inference);
+  const server = createServer((request, response) => {
+    void handleContextualHttp(request, response, new URL(request.url!, "http://local"), { homeDirectory: home, scope: "default-model", actor_id: "user", actions: () => ({ discover: async () => views, invoke: async () => ({ offers: [] }) }) });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    server.close(); unbind();
+    for (const [name, value] of before) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    await rm(home, { recursive: true, force: true });
+  });
+  const judge = async (context_id: string) => (await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/contextual/judge`, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ pane_id: "main", focus: { ...selection(), context_id } }) })).json() as Promise<{ plan: { basis: string; emphasis: string | null }; judgment: { model?: string } | null; receipt: { fallback?: string } }>;
+
+  const none = await judge("no-model");
+  assert.deepEqual([none.plan.basis, none.receipt.fallback, sent.length], ["rules", "unconfigured", 0]);
+
+  Object.assign(process.env, { MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: "http://127.0.0.1:1", MOLIS_WORK_TEXT_MODEL: "fixture-model" });
+  const judged = await judge("with-model");
+  assert.deepEqual([judged.plan.basis, judged.plan.emphasis, judged.judgment?.model, judged.receipt.fallback], ["judgment", counter.key, "fixture-model", undefined]);
+  assert.ok(sent[0]!.structured!.schema.properties.next!.enum.includes("none"), "the model may answer that nothing stands out");
+  assert.match(sent[0]!.prompt, /我们认为主因是上手困难。/u);
+
+  pick = "none";
+  const unsure = await judge("unsure");
+  assert.deepEqual([unsure.plan.basis, unsure.plan.emphasis, unsure.receipt.fallback], ["rules", null, undefined], "not a failure: the rule row stands and nothing is emphasised");
+});
 
 test("over HTTP: what the person saved in 设置 › 提示词 for the selection bar is what Jev is asked, the default is asked before, and a restored default again", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "contextual-wording-"));

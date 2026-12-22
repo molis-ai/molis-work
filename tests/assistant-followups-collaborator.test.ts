@@ -7,17 +7,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import type { AgentScheduleCapability, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantRule, AssistantSavedText, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { testPermissionService } from "./fixtures/test-permissions.js";
-import { AssistantFollowUpRecords, AssistantFollowUps, AssistantStore, FOLLOW_UP_KIND, type AssistantFollowUpPorts } from "@molis-ai/molis-work-app-local-host";
+import { AssistantFollowUpRecords, AssistantFollowUps, AssistantStore, type AssistantFollowUpPorts } from "@molis-ai/molis-work-app-local-host";
+import { dueClock } from "./fixtures/due-clock.js";
 import { listenerAttachments } from "./fixtures/web-core-attachments.js";
 
 /**
  * W4-05: the Assistant's reminders and follow-ups are a collaborator of their own, shaped like a package. These run it on
- * its ports alone — no AssistantService, no Agent Host, a queue and a clock of the test's — which is what lets the
+ * its ports alone — no AssistantService, no Agent Host, the platform's due registry on a clock of the test's — which is what lets the
  * Assistant later move into its own package as a plain directory move.
  */
 
@@ -29,21 +29,12 @@ function harness(start = "2026-10-15T08:00:00.000Z", options: { file?: string; t
   const store = new AssistantStore(db, () => now);
   const works = new Map<string, Work>([["w1", { work_id: "w1", title: "周报", session_id: "s1", archived: false, scope: { kind: "project", project_id: PERSONAL_SPACE_PROJECT_ID } }]]);
   const changed: string[] = [], notices: Array<{ text: AssistantSavedText; dedupe: string }> = [];
-  // Follow the Host boundary: the queue passes the task and label separately, and only the view binds a display key.
+  // Follow the Host boundary: a due time passes the task and label separately, and only the view binds a display key.
   type ScheduledRequest = Parameters<AssistantFollowUpPorts<Work>["send"]>[1];
   const sent: Array<{ request: ScheduledRequest; words: AssistantSavedText; requestId: string }> = [];
   const settings = new Map<string, string>();
   let rules: AssistantRule[] = [], workState: AssistantWorkState = "idle";
-  const tasks = new Map<string, AgentScheduledTask>();
-  let runner: ((task: AgentScheduledTask) => Promise<void>) | null = null;
-  const schedule: AgentScheduleCapability = {
-    claim: () => ({ survives_window_close: false, why: "test" }),
-    enqueue: async input => { const task = { task_id: input.key, attempts: 0, runs: 0, state: "queued" as const, max_attempts: undefined, ...input }; tasks.set(input.key, task); return task; },
-    cancel: async key => { const task = tasks.get(key) ?? null; tasks.delete(key); return task; },
-    find: key => tasks.get(key) ?? null,
-    list: () => [...tasks.values()],
-    handle: (kind, run) => { assert.equal(kind, FOLLOW_UP_KIND); runner = run; return () => { runner = null; }; },
-  };
+  const clock = dueClock({ now: () => now });
   const ports: AssistantFollowUpPorts<Work> = {
     actorId: "person", records: new AssistantFollowUpRecords(db, workId => changed.push(workId)), now: () => now, timeZone: options.timeZone ?? "Asia/Shanghai",
     work: id => { const work = works.get(id); if (!work) throw new Error("gone"); return work; },
@@ -52,11 +43,13 @@ function harness(start = "2026-10-15T08:00:00.000Z", options: { file?: string; t
     rules: () => rules, setRules: next => { rules = [...next]; }, pages: async () => ["home"],
     host: async () => ({}) as never, state: async () => workState, executorGone: async () => false,
     send: async (_work, request, requestId) => { sent.push({ request, words: scheduledMessage(request), requestId }); if (options.failSend !== undefined) throw new ActionError("actions.unavailable", "Attachment unavailable", { text_key: "workbench.assistant.error.file-unreadable", text_args: { title: options.failSend } }); }, // as AssistantService.send refuses: coded
-    schedule: async () => schedule,
+    due: clock.port,
   };
-  return { followUps: new AssistantFollowUps(ports), schedule, tasks, sent, notices, changed, settings, works, db, store,
-    run: async (key: string) => { assert.ok(runner, "a runner is attached"); await runner!(tasks.get(key)!); },
-    at: (iso: string) => { now = new Date(iso); }, working: (running: boolean) => { workState = running ? "running" : "idle"; }, state: (state: AssistantWorkState) => { workState = state; } };
+  const followUps = new AssistantFollowUps(ports);
+  followUps.attach();
+  return { followUps, clock, waiting: () => clock.entries().map(entry => [entry.entry_key, entry.due_at]), sent, notices, changed, settings, works, db, store,
+    at: async (iso: string) => { now = new Date(iso); await clock.fire(); }, set: (iso: string) => { now = new Date(iso); },
+    close: async () => { await clock.close(); db.close(); }, working: (running: boolean) => { workState = running ? "running" : "idle"; }, state: (state: AssistantWorkState) => { workState = state; } };
 }
 
 test("FSS-38 FSS-39 nonempty follow-ups and notices retain stable keys, zoned instants and whole failure arguments after a restart", async t => {
@@ -71,12 +64,11 @@ test("FSS-38 FSS-39 nonempty follow-ups and notices retain stable keys, zoned in
     const failed = await live.followUps.save({ work_id: "w1", text: "查原始记录", at: failureAt, label: "失败的跟进" });
     const missed = await live.followUps.save({ work_id: "w1", text: "未改写的安排", at: missedAt, label: "DST 原文" });
     missedId = missed.followup_id;
-    live.at("2026-03-08T09:59:30.000Z");
-    await live.run(`fu-${failed.followup_id}-${Date.parse(failureAt)}`);
-    live.at("2026-03-08T10:15:00.000Z");
-    await live.run(`fu-${missedId}-${Date.parse(missedAt)}`);
+    await live.at("2026-03-08T09:59:30.000Z");
+    assert.equal(live.followUps.list("w1").find(item => item.followup_id === failed.followup_id)?.last?.outcome, "failed");
+    await live.at("2026-03-08T10:15:00.000Z");
     assert.equal(live.sent.length, 1, "a missed follow-up never sends a late round");
-  } finally { live.db.close(); }
+  } finally { await live.close(); }
   const restarted = harness("2026-03-08T10:15:00.000Z", { file, timeZone });
   try {
     assert.equal(restarted.db.prepare("PRAGMA user_version").get()?.user_version, 1);
@@ -99,37 +91,45 @@ test("FSS-38 FSS-39 nonempty follow-ups and notices retain stable keys, zoned in
     const { notice_id: _id, created_at: _created, state: _state, ...body } = notice;
     assert.equal(restarted.store.raiseNotice("person", body, `followup:${missedId}:${missedAt}:missed`), null);
     assert.deepEqual(restarted.store.openNotices("person"), [notice], "a restart and replay of the same request cannot duplicate or rewrite the row");
-  } finally { restarted.db.close(); }
+  } finally { await restarted.close(); }
 });
 
-test("W4-05-01 a daily follow-up is queued, runs once at its time and queues the next day, on the collaborator's ports alone", async () => {
+const EVERY_DAY = { unit: "day", every: 1 } as const, EVERY_THURSDAY = { unit: "week" as const, every: 1, weekdays: [4] };
+
+test("W4-05-01 a daily follow-up waits in the platform's registry, runs once at its time and goes on to the next day, on the collaborator's ports alone", async t => {
   const h = harness();
-  const saved = await h.followUps.save({ work_id: "w1", text: "整理今天的进展", at: "2026-10-15T10:00:00.000Z", repeat: "daily", label: "每天十八点整理" });
-  const key = `fu-${saved.followup_id}-${Date.parse("2026-10-15T10:00:00.000Z")}`;
-  assert.deepEqual([...h.tasks.keys()], [key], "the durable queue holds it, not a timer of the Host's");
+  t.after(() => h.close());
+  const saved = await h.followUps.save({ work_id: "w1", text: "整理今天的进展", at: "2026-10-15T10:00:00.000Z", repeat: EVERY_DAY, label: "每天十八点整理" });
+  assert.deepEqual(h.waiting(), [[saved.followup_id, "2026-10-15T10:00:00.000Z"]], "the registry holds it, not a timer of the Assistant's");
   assert.deepEqual(h.changed, ["w1"], "the work's page hears that its stored facts changed");
-  h.at("2026-10-15T10:00:30.000Z");
-  await h.run(key);
+  await h.at("2026-10-15T10:00:30.000Z");
   assert.equal(h.sent.length, 1, "one round, keyed by its due time");
-  assert.equal(h.sent[0]!.requestId, key);
+  assert.equal(h.sent[0]!.requestId, `fu-${saved.followup_id}-${Date.parse("2026-10-15T10:00:00.000Z")}`);
   assert.deepEqual(h.sent[0]!.request, { label: "每天十八点整理", text: "整理今天的进展" });
   assert.deepEqual(h.sent[0]!.words, { owner: "workbench", key: "workbench.assistant-followup.scheduled-message",
     args: [{ name: "label", kind: "text", text: "每天十八点整理" }, { name: "text", kind: "text", text: "整理今天的进展" }] },
   "the timed round carries a bound key and the person's own words, not a Chinese shell built at the call site");
   const [after] = h.followUps.list("w1");
-  assert.equal(after?.next_at, "2026-10-16T10:00:00.000Z");
-  assert.equal(after?.last?.outcome, "started");
-  assert.ok(h.tasks.has(`fu-${saved.followup_id}-${Date.parse("2026-10-16T10:00:00.000Z")}`), "the next day is queued");
-  // The task of a time since moved on does nothing.
-  await h.run(key);
-  assert.equal(h.sent.length, 1);
+  assert.deepEqual([after?.next_at, after?.last?.outcome, h.waiting()], ["2026-10-16T10:00:00.000Z", "started", [[saved.followup_id, "2026-10-16T10:00:00.000Z"]]]);
+  await h.at("2026-10-15T10:01:30.000Z");
+  assert.equal(h.sent.length, 1, "a later round of the timer has nothing due");
+});
+
+test("125-4c a follow-up repeats by the platform's rule: the last day of the month stays the last day, and a rule with no time ahead is refused", async t => {
+  const h = harness("2027-01-30T00:00:00.000Z", { timeZone: "America/Los_Angeles" });
+  t.after(() => h.close());
+  await h.followUps.save({ work_id: "w1", text: "对账", at: "2027-02-01T02:00:00.000Z", repeat: { unit: "month", every: 1, day: { on: "last" } }, label: "月底对账" });
+  const times: string[] = [];
+  for (let i = 0; i < 3; i++) { const next = h.followUps.list("w1")[0]!.next_at!; times.push(next); await h.at(next); }
+  assert.deepEqual(times, ["2027-02-01T02:00:00.000Z", "2027-03-01T02:00:00.000Z", "2027-04-01T01:00:00.000Z"], "18:00 there each time, an hour earlier by UTC once the clocks went forward");
+  await assert.rejects(h.followUps.save({ work_id: "w1", text: "x", at: "2027-05-01T02:00:00.000Z", repeat: { ...EVERY_DAY, until: "2027-04-01" }, label: "过了" }), { code: "assistant.invalid", text_key: "workbench.assistant.error.schedule-repeat" });
 });
 
 test("W6 the timed round's words are read in the language in use and carry the person's label and request unchanged", async () => {
   const h = harness();
-  const saved = await h.followUps.save({ work_id: "w1", text: "整理今天的进展", at: "2026-10-15T10:00:00.000Z", label: "每天十八点整理" });
-  h.at("2026-10-15T10:00:30.000Z");
-  await h.run(`fu-${saved.followup_id}-${Date.parse("2026-10-15T10:00:00.000Z")}`);
+  await h.followUps.save({ work_id: "w1", text: "整理今天的进展", at: "2026-10-15T10:00:00.000Z", label: "每天十八点整理" });
+  await h.at("2026-10-15T10:00:30.000Z");
+  await h.close();
   const words = h.sent[0]!.words;
   const zh = savedText(words as AssistantSavedText, "zh")!, en = savedText(words as AssistantSavedText, "en")!;
   assert.match(zh, /按你的定时安排/u); assert.match(zh, /「每天十八点整理」/u);
@@ -142,16 +142,17 @@ test("W6 the timed round's words are read in the language in use and carry the p
 test("W4-05-01 a follow-up removed before its time does not run, and archiving stops the rest with a reason", async () => {
   const h = harness();
   const first = await h.followUps.save({ work_id: "w1", text: "a", at: "2026-10-15T09:00:00.000Z", label: "一次" });
-  const second = await h.followUps.save({ work_id: "w1", text: "b", at: "2026-10-15T09:30:00.000Z", repeat: "weekly", label: "每周" });
+  const second = await h.followUps.save({ work_id: "w1", text: "b", at: "2026-10-15T09:30:00.000Z", repeat: EVERY_THURSDAY, label: "每周" });
   assert.equal(await h.followUps.remove(first.followup_id), true);
-  assert.equal(h.tasks.size, 1, "its queued task is cancelled with it");
+  assert.deepEqual(h.waiting().map(([key]) => key), [second.followup_id], "its entry goes with it");
   await h.followUps.stopForArchive("w1");
   const [stopped] = h.followUps.list("w1");
   assert.equal(stopped?.followup_id, second.followup_id);
   assert.equal(stopped?.enabled, false);
   assert.equal(savedText(stopped?.last?.detail), "这项工作已归档，定时已停用");
-  assert.equal(h.tasks.size, 0);
+  assert.deepEqual(h.waiting(), []);
   assert.equal(h.followUps.pending(), false);
+  await h.close();
 });
 
 test("W4-05-02 due reminders are told once each occurrence; the same item at a new time, or in another partition, is told again", () => {
@@ -177,7 +178,7 @@ test("W4-05-02 attention rules are checked strictly and kept through the rules p
 
 test("RES-04 User 12-06 §5.3: missed follow-ups are never backfilled; upcoming times advance to the next slot and decideMissed returns gone", async () => {
   const h = harness("2026-11-11T08:00:00.000Z");
-  const daily = await h.followUps.save({ work_id: "w1", text: "汇总今天的工作", at: "2026-11-11T10:00:00.000Z", label: "每日汇总", repeat: "daily" });
+  const daily = await h.followUps.save({ work_id: "w1", text: "汇总今天的工作", at: "2026-11-11T10:00:00.000Z", label: "每日汇总", repeat: EVERY_DAY });
   const once = await h.followUps.save({ work_id: "w1", text: "看一眼合同", at: "2026-11-11T11:00:00.000Z", label: "看合同" });
   const window = (now: string, hours = 48) => ({ now, upcoming_until: new Date(Date.parse(now) + hours * 3_600_000).toISOString(), expired_after: null });
   let view = h.followUps.runsOverview(window("2026-11-11T08:00:00.000Z"));
@@ -188,9 +189,7 @@ test("RES-04 User 12-06 §5.3: missed follow-ups are never backfilled; upcoming 
   assert.deepEqual(h.followUps.runsOverview(window("2026-11-11T08:00:00.000Z", 1)).upcoming, [], "nothing outside the window");
 
   // Molis Work was off past both times: each is recorded as missed on `last`, nothing is sent, and neither enters a 7-day backfill queue.
-  h.at("2026-11-11T12:00:00.000Z");
-  await h.run(`fu-${daily.followup_id}-${Date.parse("2026-11-11T10:00:00.000Z")}`);
-  await h.run(`fu-${once.followup_id}-${Date.parse("2026-11-11T11:00:00.000Z")}`);
+  await h.at("2026-11-11T12:00:00.000Z");
   assert.equal(h.sent.length, 0);
   view = h.followUps.runsOverview(window("2026-11-11T12:00:00.000Z"));
   assert.deepEqual(view.missed, [], "missed follow-ups are never queued for backfill");
@@ -208,147 +207,78 @@ test("RES-04 User 12-06 §5.3: missed follow-ups are never backfilled; upcoming 
 test("a follow-up waits on a round the person has not checked and on a state that could not be read: skipped with its own reason", async () => {
   for (const [state, key] of [["needs-check", "workbench.assistant-followup.needs-check"], ["unreadable", "workbench.assistant-followup.unreadable"]] as const) {
     const h = harness("2026-11-21T08:00:00.000Z");
-    const due = "2026-11-21T09:00:00.000Z", saved = await h.followUps.save({ work_id: "w1", text: "看一眼", at: due, label: "一会儿看一眼" });
+    const due = "2026-11-21T09:00:00.000Z";
+    await h.followUps.save({ work_id: "w1", text: "看一眼", at: due, label: "一会儿看一眼" });
     h.state(state);
-    h.at("2026-11-21T09:00:20.000Z");
-    await h.run(`fu-${saved.followup_id}-${Date.parse(due)}`);
+    await h.at("2026-11-21T09:00:20.000Z");
     assert.equal(h.sent.length, 0, `${state}: no new round over what the person still owes`);
     const last = h.followUps.list("w1")[0]!.last!;
     assert.deepEqual([last.outcome, last.detail], ["skipped", { owner: "workbench", key }]);
     assert.notEqual(savedText(last.detail, "zh"), savedText({ owner: "workbench", key: "workbench.assistant-followup.busy" }, "zh"), "not told as a round still running");
+    await h.close();
   }
 });
 
-for (const stage of ["while the queue takes it", "once the queue took it"] as const) {
-  for (const change of ["cancelled", "withdrawn", "withdrawn and granted again", "left without its work"] as const) {
-    test(`C-09 a timed round ${change} ${stage} leaves no record, and nothing to run after a restart`, async () => {
-      const h = harness(), permissions = testPermissionService(), cancel = new AbortController(), enqueue = h.schedule.enqueue;
-      const key = { scopeKey: "home" as const, subjectKey: "assistant", capability: capability.action("assistant.followups.add") };
-      const turn = (enabled: boolean) => permissions.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: null },
-        { scope: { kind: "home" }, subjectKey: key.subjectKey, capability: key.capability, enabled });
-      let waiting = true;
-      const reach = async (point: typeof stage) => {
-        if (!waiting || point !== stage) return;
+for (const change of ["cancelled", "withdrawn", "withdrawn and granted again", "left without its work"] as const) {
+  test(`C-09 a timed round ${change} while it is being saved leaves no record and no time to wait for`, async t => {
+    const h = harness(), permissions = testPermissionService(), cancel = new AbortController();
+    t.after(() => h.close());
+    const key = { scopeKey: "home" as const, subjectKey: "assistant", capability: capability.action("assistant.followups.add") };
+    const turn = (enabled: boolean) => permissions.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: null },
+      { scope: { kind: "home" }, subjectKey: key.subjectKey, capability: key.capability, enabled });
+    let waiting = true;
+    // One request: it lives on the person's permission as it was when the request came in. The change lands in its last wait.
+    const save = (signal = new AbortController().signal) => {
+      const withdrawn = permissions.revocationSignal(key);
+      const assertCurrent = () => { signal.throwIfAborted(); if (withdrawn.aborted) throw new ActionError("actions.forbidden", "withdrawn", { text_key: "" }); };
+      return h.followUps.save({ work_id: "w1", text: "检查进展", at: "2026-10-15T09:00:00.000Z", label: "一小时后检查" }, { assertCurrent, beforeEffect: async () => {
+        assertCurrent();
+        if (!waiting) return;
         waiting = false;
         if (change === "cancelled") cancel.abort();
         else if (change === "left without its work") h.works.get("w1")!.archived = true;
         else { await turn(false); if (change === "withdrawn and granted again") await turn(true); }
-      };
-      // As the durable queue admits a task: the original call's own checks, a wait, the final synchronous check, then the commit.
-      h.schedule.enqueue = async (task, control) => {
-        const current = await control?.beforeCommit?.();
-        await reach("while the queue takes it");
-        current?.();
-        const kept = await enqueue(task);
-        await reach("once the queue took it");
-        return kept;
-      };
-      // One request: it lives on the person's permission as it was when the request came in.
-      const save = (signal = new AbortController().signal) => {
-        const withdrawn = permissions.revocationSignal(key);
-        const assertCurrent = () => { signal.throwIfAborted(); if (withdrawn.aborted) throw new ActionError("actions.forbidden", "withdrawn", { text_key: "" }); };
-        return h.followUps.save({ work_id: "w1", text: "检查进展", at: "2026-10-15T09:00:00.000Z", label: "一小时后检查" },
-          { beforeEffect: async () => assertCurrent(), assertCurrent });
-      };
-      const written = () => Number(h.db.prepare("SELECT total_changes() AS n").get()!.n), before = written();
-      await assert.rejects(save(cancel.signal), change === "cancelled" ? { name: "AbortError" }
-        : { code: change === "left without its work" ? "assistant.state" : "actions.forbidden" });
-      assert.equal(waiting, false, "the change happened while the save waited");
-      assert.equal(written(), before, "not written, so nothing is taken back either");
-      assert.deepEqual(h.followUps.list("w1"), []);
-      assert.deepEqual(h.changed, []);
-      const queued = [...h.tasks.keys()];
-      assert.equal(queued.length, stage === "while the queue takes it" ? 0 : 1);
-      // A restart queues nothing for it, and a time the queue had already taken passes without a round.
-      await h.followUps.attach(h.schedule);
-      assert.deepEqual([...h.tasks.keys()], queued);
-      h.at("2026-10-15T09:00:10.000Z");
-      for (const task of queued) await h.run(task);
-      assert.deepEqual([h.sent, h.notices, written()], [[], [], before]);
-      // The next request is served.
-      h.works.get("w1")!.archived = false; h.at("2026-10-15T08:30:00.000Z");
-      await save();
-      assert.equal(h.followUps.list("w1").length, 1);
-      assert.equal(written(), before + 1);
-    });
-  }
+      } });
+    };
+    const written = () => Number(h.db.prepare("SELECT total_changes() AS n").get()!.n), before = written();
+    await assert.rejects(save(cancel.signal), change === "cancelled" ? { name: "AbortError" }
+      : { code: change === "left without its work" ? "assistant.state" : "actions.forbidden" });
+    assert.deepEqual([waiting, written(), h.followUps.list("w1"), h.changed, h.waiting()], [false, before, [], [], []]);
+    h.followUps.attach();
+    await h.at("2026-10-15T09:00:10.000Z");
+    assert.deepEqual([h.waiting(), h.sent, h.notices, written()], [[], [], [], before], "nor after a restart");
+    h.works.get("w1")!.archived = false; h.set("2026-10-15T08:30:00.000Z");
+    await save();
+    assert.deepEqual([h.followUps.list("w1").length, h.waiting().length], [1, 1], "the next request is served");
+  });
 }
 
-test("F-host-subsystems-03 a save the queue refuses writes no row, and forwards control without holdWork", async () => {
-  const db = new DatabaseSync(":memory:");
-  const now = new Date("2026-11-20T08:00:00.000Z");
-  new AssistantStore(db, () => now);
-  const work: Work = { work_id: "w1", title: "跟进", session_id: "s1", archived: false, scope: { kind: "project", project_id: PERSONAL_SPACE_PROJECT_ID } };
-  let beforeCommitSeen = false;
-  let failQueue = false;
-  const schedule: AgentScheduleCapability = {
-    claim: () => ({ survives_window_close: false, why: "test" }),
-    enqueue: async (_input, control) => {
-      beforeCommitSeen = Boolean(control?.beforeCommit);
-      const syncCheck = await control?.beforeCommit?.();
-      syncCheck?.();
-      if (failQueue) throw new Error("queue unavailable");
-      throw new Error("unexpected");
-    },
-    cancel: async () => null,
-    find: () => null,
-    list: () => [],
-    handle: () => () => {},
-  };
-  const followUps = new AssistantFollowUps<Work>({
-    actorId: "person",
-    records: new AssistantFollowUpRecords(db, () => {}),
-    now: () => now,
-    timeZone: "Asia/Shanghai",
-    work: () => work,
-    notify: () => true,
-    setting: () => null,
-    setSetting: () => {},
-    rules: () => [],
-    setRules: () => {},
-    pages: async () => ["home"],
-    host: async () => ({}) as never,
-    state: async () => "idle",
-    executorGone: async () => false,
-    send: async () => undefined,
-    schedule: async () => schedule,
-  });
-
-  const written = () => Number(db.prepare("SELECT total_changes() AS n").get()!.n), before = written();
-  // Case 1: control is forwarded to enqueue even when holdWork is absent; cancellation in beforeCommit writes no row.
-  let beforeEffectCalls = 0;
-  let revoked = false;
-  await assert.rejects(
-    followUps.save(
-      { work_id: "w1", text: "检查进展", at: "2026-11-20T09:00:00.000Z", label: "一小时后检查" },
-      {
-        beforeEffect: async () => {
-          beforeEffectCalls += 1;
-          if (beforeEffectCalls === 2) revoked = true;
-        },
-        assertCurrent: () => {
-          if (revoked) throw new Error("control revoked in beforeCommit");
-        },
-      },
-    ),
-    /control revoked in beforeCommit/,
-  );
-  assert.equal(beforeCommitSeen, true);
-  assert.equal(beforeEffectCalls, 2, "control.beforeEffect must run inside enqueue beforeCommit even without holdWork");
-  assert.deepEqual(followUps.list("w1"), [], "a refused enqueue saves no follow-up row");
-
-  // Case 2: queue failure after beforeCommit also leaves no DB row.
-  failQueue = true;
-  await assert.rejects(
-    followUps.save({ work_id: "w1", text: "再次尝试", at: "2026-11-20T09:00:00.000Z", label: "队列失败" }),
-    /queue unavailable/,
-  );
-  assert.deepEqual(followUps.list("w1"), [], "queue failure must leave no ghost follow-up in SQLite");
-  assert.equal(written(), before, "neither was written and then taken back");
-  db.close();
+test("125-4c a start gives each standing follow-up its time again: one lost from the registry comes back, one long gone is told as missed", async t => {
+  const h = harness("2026-10-15T08:00:00.000Z");
+  t.after(() => h.close());
+  const daily = await h.followUps.save({ work_id: "w1", text: "a", at: "2026-10-15T10:00:00.000Z", repeat: EVERY_DAY, label: "每天" });
+  const once = await h.followUps.save({ work_id: "w1", text: "b", at: "2026-10-15T09:00:00.000Z", label: "一次" });
+  for (const id of [daily.followup_id, once.followup_id]) h.clock.port.cancel(PERSONAL_SPACE_PROJECT_ID, id);
+  h.set("2026-10-15T09:30:00.000Z");
+  h.followUps.attach();
+  assert.deepEqual(h.waiting(), [[daily.followup_id, "2026-10-15T10:00:00.000Z"]]);
+  assert.deepEqual([h.followUps.list("w1").find(item => item.followup_id === once.followup_id)?.last?.outcome, h.notices.length, h.sent.length], ["missed", 1, 0]);
 });
 
-test("a scheduler that becomes ready long after startup attaches, then stops retrying", async t => {
+test("125-4c a work that cannot be held, or whose store cannot be read, leaves its time to be tried again", async t => {
+  const h = harness();
+  t.after(() => h.close());
+  const saved = await h.followUps.save({ work_id: "w1", text: "a", at: "2026-10-15T09:00:00.000Z", label: "一次" });
+  const work = h.works.get("w1")!;
+  Object.defineProperty(work, "archived", { configurable: true, get() { throw new Error("store unreadable"); } });
+  await h.at("2026-10-15T09:00:00.000Z");
+  assert.deepEqual([h.sent.length, h.clock.failures.length, h.waiting()], [0, 1, [[saved.followup_id, "2026-10-15T09:00:00.000Z"]]]);
+  Object.defineProperty(work, "archived", { value: false, writable: true });
+  await h.at("2026-10-15T09:02:00.000Z");
+  assert.deepEqual([h.sent.length, h.waiting()], [1, []]);
+});
+
+test("an Agent runtime that becomes ready long after startup attaches the timed work, then stops retrying", async t => {
   const { attachWebAssistant } = await import("../apps/local-host/dist/web-composition.js");
   const { createServer } = await import("node:http");
   const directory = await mkdtemp(join(tmpdir(), "molis-late-scheduler-"));

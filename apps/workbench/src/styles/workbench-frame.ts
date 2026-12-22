@@ -166,6 +166,8 @@ ${PAGE} [data-directory="over"]>.workbench-directory{display:flex}
 /* The right column is the one thing that floats: whole cards from the top of the window to the bar, a tone up in the dark. What scrolls
    in a card goes out over the padding at its foot; a writing field or a plugin's own view keeps its foot whole. */
 @media (min-width:761px){
+  /* The maximized assistant keeps its own keys at the end of the strip, so a card opened over it starts under them. */
+  html body.immersive-workbench[data-assistant-max]:not(.arrival-page){--side-top:var(--desktop-titlebar-height)}
   html body[data-side-open=true].immersive-workbench:not(.arrival-page,[data-assistant-max]) .workbench-header.immersive-titlebar{margin-right:calc(var(--stage-end) - var(--frame-gap))}
   ${PAGE} .mw-side-column>.mw-side-block>.mw-side-block__body:not(:has(textarea,[contenteditable],iframe)){mask-image:linear-gradient(#000 calc(100% - 20px),transparent)}
 }

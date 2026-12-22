@@ -370,11 +370,12 @@ export const SETTINGS_DOCUMENT_STYLES = `
   .mw-settings-section[hidden] { display: none; }
   .mw-settings-section__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin: 0 0 8px; }
   .mw-settings-section__head > h2 { min-width: 0; margin: 0; color: var(--ink); font-size: 15px; font-weight: var(--weight-title, 600); line-height: 1.4; letter-spacing: -.01em; }
-  /* The last hairline of a group is tucked out of sight. The last thing shown, that is: a message
-     kept hidden at the end of the group (an error that has not happened) or a template is not it. The rule weighs what
+  /* A group is its rows: the title, the space and the hairlines between rows hold it (decision 110 ⑦). Nothing in it is cut, so a row's
+     menu can stand past the group. The last hairline goes under a pixel of the ground instead. The last thing shown, that is: a
+     message kept hidden at the end of the group (an error that has not happened) or a template is not it. The rule weighs what
      a plain last-child rule weighed, so a page's own margin on its last block still wins as it did. */
-  /* A group is its rows: the title, the space and the hairlines between rows hold it (decision 110 ⑦). It cuts only at its foot: a focus ring may stand past its sides, and a menu past the group. */
-  .mw-settings-section__rows { display: flow-root; min-width: 0; overflow-y: clip; }
+  .mw-settings-section__rows { display: flow-root; min-width: 0; }
+  .mw-settings-section__rows::after { content: ""; display: block; position: relative; height: 1px; background: var(--page); }
   .mw-settings-section__rows > :not([hidden], template, :empty):where(:not(:has(~ :not([hidden], template, :empty)))) { margin-bottom: -1px; }
   .mw-settings-section__note { margin: 0; padding: 16px 0; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.5; }
   /* What a card holds that is not a row (a form, a group under its own small heading): ruled off like a row, on the note's padding. */

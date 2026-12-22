@@ -51,7 +51,7 @@ export const holdReason = (view: CodingWaitView): string | undefined => {
 /**
  * The round a wait goes on to: what it waited for, how each thing stands, and the task it had been doing. What the wait
  * brought (a reply, a command's output) is put into the session's next turn by the Runtime; this only says where things
- * stand. `last` is the body of the round that waited (saved as `last-start:<session>`); `queued` is the round the person
+ * stand. `last` is the body of the round that waited (saved as `round-start:<run>`); `queued` is the round the person
  * queued behind another; `person` means the person chose to go on without it.
  */
 export const wakeBodyOf = (view: CodingWaitView, last: Record<string, unknown>, person = false, queued?: { body: Record<string, unknown> }) => {

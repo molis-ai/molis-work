@@ -480,8 +480,8 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
      * work's root step, as its rounds stand there while the work goes on (hand-outs and their waits hang on it). A root
      * held for the person goes back to ready: the person starting a round is their decision, recorded as theirs.
      */
-    async binding(session: string, actor: string): Promise<{ board: string; node?: string; requestKey?: string }> {
-      const at = await boards.bindingFor(session);
+    async binding(session: string, actor: string, wait?: string): Promise<{ board: string; node?: string; requestKey?: string }> {
+      const at = await boards.bindingFor(session, wait);
       if (at.node || !(await isWorkGraph(at.board))) return at;
       const ref = boardRef(at.board), step = runtime.boards.get(ref).nodes.find(node => node.id === ROOT && !node.parent);
       if (!step) return at;
@@ -674,18 +674,20 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
    */
   const stillHeld = (wait: StepWait, continuation: AgentContinuationView) => HELD.includes(continuation.state) && HELD.includes(nodeOf(wait.scope.board, wait.scope.node)?.state ?? "");
   /**
-   * A session's wait that still matters: the open one, or the latest whose continuation was not taken up or given up. A
-   * wait that ends its step (a job a work follows, §6.0o) is not one: nothing goes on in the session from it.
+   * A session's wait that still matters: the open one, or the latest whose continuation was not taken up or given up. Two rounds
+   * may each have left one: one that is over and goes on by itself comes first, the longest over of them, so what came back never
+   * waits for the other. A wait that ends its step (a job a work follows, §6.0o) is not one: nothing goes on in the session from it.
    */
   const sessionView = async (sessionId: string): Promise<AgentCollaborationSessionView> => {
     const held = [...runtime.waits.list({ session: sessionId })].filter(isStepWait).filter(wait => wait.afterwards !== "end-step").sort((a, b) => b.createdAtMs - a.createdAtMs);
-    for (const wait of held) {
+    const open = held.flatMap(wait => {
       const continuation = continuationOf(wait);
-      if (wait.state === "waiting" || continuation && !["started", "cancelled"].includes(continuation.state) && (!HELD.includes(continuation.state) || stillHeld(wait, continuation))) {
-        return { session_id: sessionId, wait: await waitView(runtime, sessions, wait), ...(continuation ? { continuation } : {}) };
-      }
-    }
-    return { session_id: sessionId };
+      return wait.state === "waiting" || continuation && !["started", "cancelled"].includes(continuation.state) && (!HELD.includes(continuation.state) || stillHeld(wait, continuation))
+        ? [{ wait, continuation }] : [];
+    });
+    const due = open.filter(({ continuation }) => continuation?.state === "claimed" || continuation?.state === "eligible" && continuation.auto);
+    const next = due.at(-1) ?? open[0];
+    return next ? { session_id: sessionId, wait: await waitView(runtime, sessions, next.wait), ...(next.continuation ? { continuation: next.continuation } : {}) } : { session_id: sessionId };
   };
   const read = async (project: string, sessionId?: string): Promise<AgentCollaborationSessionView[]> => {
     const ids = sessionId ? [sessionId] : [...new Set(runtime.waits.list().map(wait => wait.session.id))];

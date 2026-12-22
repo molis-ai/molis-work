@@ -1,4 +1,5 @@
 import { ActionError, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { sessionsActions } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ProjectGuidanceEntryRecord } from "@molis-ai/molis-work-contracts/modules/project-guidance";
@@ -37,6 +38,17 @@ function openablePlugins(home: string): (ArrangementPlugin & { manifest: Paramet
   });
 }
 
+/** What a space already has, for the round that arranges it and for the page beside it: its open plugins, its roles and what it is told. */
+export async function arrangedSpace(home: string, projectId: string, title: string, catalog: Promise<CharacterRoleCatalog>,
+  guidance: Promise<readonly Pick<ProjectGuidanceEntryRecord, "active" | "content">[]>): Promise<NonNullable<ArrangementState["space"]>> {
+  const reach = readPartitionReachSync(home, projectId);
+  const [roles, told] = await Promise.all([catalog, guidance]);
+  return { title,
+    plugins: reach && !reach.recycled ? openablePlugins(home).filter(({ plugin_uuid, manifest }) => partitionReachesPlugin(plugin_uuid, manifest, reach.reachable, reach.disabled))
+      .map(({ manifest: _manifest, ...plugin }) => plugin) : [],
+    roles: (roles.in_project ? roles.members : roles.originals).map(role => role.title), guidance: told.flatMap(entry => entry.active ? [entry.content] : []) };
+}
+
 /** The arranging conversation's tools over this Home (118-2): its rounds, their materials, and what the space already has. */
 export function hostArrangement(home: string, host: ArrangementHost): ActionProviderRegistration {
   /** Adopting closes the proposal: what the person accepted no longer changes under them. */
@@ -63,12 +75,7 @@ export function hostArrangement(home: string, host: ArrangementHost): ActionProv
     space: async (_caller, record): Promise<ArrangementState["space"]> => {
       if (!record.project_id) return null;
       const { reference, title } = await host.project(record.project_id);
-      const reach = readPartitionReachSync(home, record.project_id);
-      const [roles, guidance] = await Promise.all([assistantRoleCatalog(host.person(reference)), host.guidance(reference)]);
-      return { title,
-        plugins: reach && !reach.recycled ? openablePlugins(home).filter(({ plugin_uuid, manifest }) => partitionReachesPlugin(plugin_uuid, manifest, reach.reachable, reach.disabled))
-          .map(({ manifest: _manifest, ...plugin }) => plugin) : [],
-        roles: (roles.in_project ? roles.members : roles.originals).map(role => role.title), guidance: guidance.flatMap(entry => entry.active ? [entry.content] : []) };
+      return arrangedSpace(home, record.project_id, title, assistantRoleCatalog(host.person(reference)), host.guidance(reference));
     },
     readable: async record => {
       const keyed = new Map(adoptedReferences(withContextJourneys(home, store => store.get(record.id))).flatMap(ref => ref.session_key ? [[ref.label, ref.session_key] as const] : []));

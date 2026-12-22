@@ -6118,6 +6118,322 @@
     "workbench.context-onboarding-service.title-work-summary": "{title} · Work summary",
     "workbench.context-onboarding-service.todos-found-while-getting-started": "Todos found while getting started",
     "workbench.context-onboarding-service.todos-found-while-getting-started-batch-k-n": "Todos found while getting started (batch {k} of {n})",
+    "workbench.arrange.assistant": "Assistant",
+    "workbench.arrange.start": "Start",
+    "workbench.arrange.back": "Back",
+    "workbench.arrange.skip": "Skip",
+    "workbench.arrange.skip-first": "Skip to the workbench",
+    "workbench.arrange.skip-new": "Skip, empty project",
+    "workbench.arrange.skip-project": "Skip, back to the project",
+    "workbench.arrange.loading": "Getting ready…",
+    "workbench.arrange.press-to-change": "Press to change",
+    "workbench.arrange.step.language": "Language",
+    "workbench.arrange.step.appearance": "Look",
+    "workbench.arrange.step.ask": "Purpose",
+    "workbench.arrange.step.materials": "Material",
+    "workbench.arrange.step.model": "Model",
+    "workbench.arrange.step.talk": "Questions",
+    "workbench.arrange.step.plan": "Preview",
+    "workbench.arrange.step-n": "Step {n}: {name}",
+    "workbench.arrange.step-skipped": "{name}: not needed, skipped",
+    "workbench.arrange.language.ask": "Hi, I'm your assistant.\nShall we talk in English?",
+    "workbench.arrange.language.sub": "Same as this computer. You can change it in Settings.",
+    "workbench.arrange.language.go": "Yes, English",
+    "workbench.arrange.look.ask": "What's easiest on your eyes: light or dark?",
+    "workbench.arrange.look.sub": "It changes as you tap.",
+    "workbench.arrange.look.go": "Looks good",
+    "workbench.arrange.ask.first": "What would you like to start with? One sentence is enough. I'll set it up.",
+    "workbench.arrange.ask.new": "What should the new project start with? Tell me and I'll set it up.",
+    "workbench.arrange.ask.add": "What should I add to {name}?",
+    "workbench.arrange.ask.example": "For example, getting ready for Saturday's screening",
+    "workbench.arrange.ask.hint": "Bring material if you have it: a folder, mail or a web page",
+    "workbench.arrange.ask.tidy": "I looked at {name} as it is now. How would you like to tidy it?",
+    "workbench.arrange.ask.tidy-sub": "One sentence is enough. Nothing put away is deleted.",
+    "workbench.arrange.ask.tidy-example": "For example, this is finished, wrap it up",
+    "workbench.arrange.tidy.finish": "This is finished, wrap it up",
+    "workbench.arrange.tidy.next": "The next stage is about to start",
+    "workbench.arrange.tidy.slim": "Slim it down, put away what's unused",
+    "workbench.arrange.bring": "Attach material",
+    "workbench.arrange.files-n": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} file",
+        "other": "{n} files"
+      }
+    },
+    "workbench.arrange.source.files": "Files",
+    "workbench.arrange.source.folder": "Folder",
+    "workbench.arrange.source.folder-note": "Read-only, and you can take it back",
+    "workbench.arrange.source.more": "More sources",
+    "workbench.arrange.source.mail": "Mail",
+    "workbench.arrange.source.mail-note": "Account and days, read-only",
+    "workbench.arrange.source.mail-missing": "No mail service to sign in to yet",
+    "workbench.arrange.source.mail-skip": "Go on without mail",
+    "workbench.arrange.source.page": "Web page",
+    "workbench.arrange.source.page-note": "Paste text from the page",
+    "workbench.arrange.source.page-done": "Add this",
+    "workbench.arrange.source.chat-note": "An exported file",
+    "workbench.arrange.source.sessions": "This project's outside sessions",
+    "workbench.arrange.source.sessions-note": "Allow the project's AI first",
+    "workbench.arrange.packs": "Or pick one I've prepared",
+    "workbench.arrange.open-folder": "Open a folder",
+    "workbench.arrange.open-folder-note": "Start from what is inside",
+    "workbench.arrange.resume": "Your unfinished setup is still here.",
+    "workbench.arrange.resume-named": "Your unfinished setup “{title}” is still here.",
+    "workbench.arrange.resume-go": "Pick it up",
+    "workbench.arrange.kind.document": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} document",
+        "other": "{n} documents"
+      }
+    },
+    "workbench.arrange.kind.table": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} table",
+        "other": "{n} tables"
+      }
+    },
+    "workbench.arrange.kind.slides": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} slide deck",
+        "other": "{n} slide decks"
+      }
+    },
+    "workbench.arrange.kind.image": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} image",
+        "other": "{n} images"
+      }
+    },
+    "workbench.arrange.kind.code": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} code file",
+        "other": "{n} code files"
+      }
+    },
+    "workbench.arrange.kind.mail": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "Mail from the last {n} day",
+        "other": "Mail from the last {n} days"
+      }
+    },
+    "workbench.arrange.materials.found": "I found these in {name}. I'll read what you tick.",
+    "workbench.arrange.materials.open": "Here's what's in {name}. I'll read what you tick.",
+    "workbench.arrange.materials.brought": "Here's what you brought. I'll read what you tick.",
+    "workbench.arrange.materials.sub": "Your files stay as they are. Long ones I read whole, as needed, with no summary first.",
+    "workbench.arrange.materials.go": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "Read this",
+        "other": "Read these {n}"
+      }
+    },
+    "workbench.arrange.materials.left": "Skipped",
+    "workbench.arrange.materials.places": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} source",
+        "other": "{n} sources"
+      }
+    },
+    "workbench.arrange.materials.secret": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} password-like file",
+        "other": "{n} password-like files"
+      }
+    },
+    "workbench.arrange.materials.secret-note": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "I left {n} password-like file alone. Pick it on its own if you need it.",
+        "other": "I left {n} password-like files alone. Pick one on its own if you need it."
+      }
+    },
+    "workbench.arrange.materials.one-by-one": "Pick one by one",
+    "workbench.arrange.materials.more": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "List more, {n} left",
+        "other": "List more, {n} left"
+      }
+    },
+    "workbench.arrange.held.ask": "“{name}” looks like it holds passwords. What should I do?",
+    "workbench.arrange.held.sub": "I haven't read it. With names only, no model ever gets the values.",
+    "workbench.arrange.held.leave": "Leave it out",
+    "workbench.arrange.held.names": "Use the names only",
+    "workbench.arrange.held.more": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} more after this",
+        "other": "{n} more after this"
+      }
+    },
+    "workbench.arrange.held.preview": "Names in it",
+    "workbench.arrange.folder.closed": "I can't read {name} yet.",
+    "workbench.arrange.folder.closed-sub": "This computer hasn't allowed Molis Work to read it. Allow it once under Privacy & Security in System Settings, then carry on from here.",
+    "workbench.arrange.folder.empty": "I found nothing to read in {name}.",
+    "workbench.arrange.folder.empty-sub": "Pick another, or start an empty project and add files later.",
+    "workbench.arrange.folder.other": "Another folder",
+    "workbench.arrange.folder.again": "Allowed it, try again",
+    "workbench.arrange.folder.anyway": "Start an empty project",
+    "workbench.arrange.from-materials": "Set it up from the material I brought",
+    "workbench.arrange.said-pack": "Let's use “{name}”",
+    "workbench.arrange.model.ask": "To understand what you wrote, I need a model first.",
+    "workbench.arrange.model.sub": "Ready-made setups need no model at all.",
+    "workbench.arrange.model.key": "A service key",
+    "workbench.arrange.model.key-note": "Entered in Model settings. Come back here to carry on",
+    "workbench.arrange.model.settings": "Open Model settings",
+    "workbench.arrange.model.without": "No AI, pick a setup",
+    "workbench.arrange.model.ready": "The model is connected. Let’s carry on.",
+    "workbench.arrange.model.ready-sub": "What you wrote is still here.",
+    "workbench.arrange.model.yours": "The model you set up",
+    "workbench.arrange.model.from-settings": "The one from Model settings",
+    "workbench.arrange.model.use": "Use it",
+    "workbench.arrange.talk.reading": "Let me read what you brought first",
+    "workbench.arrange.talk.reading-sub": "I will pick up right after. Your files stay as they are.",
+    "workbench.arrange.talk.read-n": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} read",
+        "other": "{n} read"
+      }
+    },
+    "workbench.arrange.talk.unread": "I couldn't finish reading the material.",
+    "workbench.arrange.talk.thinking": "Let me think about what to ask",
+    "workbench.arrange.talk.deciding": "All right, no questions. Setting it out",
+    "workbench.arrange.talk.soon": "This takes a moment.",
+    "workbench.arrange.talk.skip": "Skip the questions",
+    "workbench.arrange.talk.ask": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "One quick question:",
+        "other": "{n} quick questions:"
+      }
+    },
+    "workbench.arrange.talk.leave": "You can leave them; I'll go with the usual.",
+    "workbench.arrange.talk.needed": "One of these needs your answer. You can leave the rest.",
+    "workbench.arrange.talk.own": "I'll type it",
+    "workbench.arrange.talk.done": "Done",
+    "workbench.arrange.talk.decide": "You decide",
+    "workbench.arrange.talk.other": "It’s something else",
+    "workbench.arrange.talk.blank": "Start empty",
+    "workbench.arrange.talk.failed": "The model didn't answer me.",
+    "workbench.arrange.talk.kept": "I still have what you wrote and the material.",
+    "workbench.arrange.talk.again": "Try again",
+    "workbench.arrange.talk.once-more": "That didn’t finish. Please try again",
+    "workbench.arrange.talk.packs": "Pick a ready-made setup",
+    "workbench.arrange.talk.replied": "Nothing is laid out yet. Here is where I am:",
+    "workbench.arrange.talk.more": "Tell me more",
+    "workbench.arrange.talk.send": "Send",
+    "workbench.arrange.plan.preparing": "Laying it out…",
+    "workbench.arrange.plan.gone": "This setup is gone. Go back and tell me again.",
+    "workbench.arrange.plan.here": "Here's how I'll set it up:",
+    "workbench.arrange.plan.press": "Press anything underlined to change it.",
+    "workbench.arrange.plan.called": "Call it {name}, in {where}.",
+    "workbench.arrange.plan.name": "Name",
+    "workbench.arrange.plan.personal": "your personal space",
+    "workbench.arrange.plan.new-project": "a new project",
+    "workbench.arrange.plan.into": "It goes into {name}.",
+    "workbench.arrange.plan.plugins": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "Turn on {n} plugin:",
+        "other": "Turn on {n} plugins:"
+      }
+    },
+    "workbench.arrange.plan.no-plugins": "No new plugins.",
+    "workbench.arrange.plan.what": "what are these",
+    "workbench.arrange.plan.what-title": "What this turns on. Leave out any of it",
+    "workbench.arrange.plan.role": "Role",
+    "workbench.arrange.plan.roles": "{roles} will help.",
+    "workbench.arrange.plan.others": "Also set up: {items}.",
+    "workbench.arrange.plan.materials": "Material: what you brought.",
+    "workbench.arrange.plan.found": "I found {todos} in it.",
+    "workbench.arrange.plan.todos": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} to-do to keep",
+        "other": "{n} to-dos to keep"
+      }
+    },
+    "workbench.arrange.plan.todos-none": "to-dos, none kept",
+    "workbench.arrange.plan.todos-title": "Ticked ones are kept as to-dos",
+    "workbench.arrange.plan.looking": "Still looking for to-dos in it.",
+    "workbench.arrange.plan.kept-by": "{plugin} keeps it as documents.",
+    "workbench.arrange.plan.folder": "Folder {folder}: {plugin}.",
+    "workbench.arrange.plan.folder-to": "goes to {name}",
+    "workbench.arrange.plan.folder-none": "stays with no plugin",
+    "workbench.arrange.plan.unread": "I couldn't read {count}.",
+    "workbench.arrange.plan.unread-n": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} of them",
+        "other": "{n} of them"
+      }
+    },
+    "workbench.arrange.plan.unread-title": "Not read",
+    "workbench.arrange.plan.first": "First task: {task}.",
+    "workbench.arrange.plan.first-name": "First task",
+    "workbench.arrange.plan.connection": "{name}: you can start without it and connect later.",
+    "workbench.arrange.plan.missing": "{name} isn't on this computer, so it stays off.",
+    "workbench.arrange.plan.switched-off": "You turned {name} off here, so it stays off.",
+    "workbench.arrange.plan.go": "Looks good, start",
+    "workbench.arrange.plan.tidy": "Here's what I'd change:",
+    "workbench.arrange.plan.tidy-sub": "Nothing put away is deleted. Press anything underlined to change it.",
+    "workbench.arrange.plan.tidy-go": "Make these changes",
+    "workbench.arrange.adopt.plugins": "Plugins",
+    "workbench.arrange.adopt.roles": "Roles",
+    "workbench.arrange.adopt.others": "Settings and content",
+    "workbench.arrange.adopt.accounts": "Connections",
+    "workbench.arrange.adopt.materials": "Material",
+    "workbench.arrange.adopt.waiting": "Not started",
+    "workbench.arrange.adopt.running": "In progress",
+    "workbench.arrange.adopt.done": "Done",
+    "workbench.arrange.adopt.failed": "Not done",
+    "workbench.arrange.adopt.setting": "Setting it up, one thing at a time.",
+    "workbench.arrange.adopt.changing": "Changing it, one thing at a time.",
+    "workbench.arrange.adopt.leave": "You can still skip at the top right.",
+    "workbench.arrange.adopt.ready": "All set. The first task is in the input. Press Return to start.",
+    "workbench.arrange.adopt.mostly": "Some of it is missing. Everything else is ready, so go on in.",
+    "workbench.arrange.adopt.stopped": "The space is ready, but the material didn’t all go in.",
+    "workbench.arrange.adopt.needs-account": "{name} isn’t connected. Connect it from inside.",
+    "workbench.arrange.adopt.part-failed": "{name} didn’t work. You can turn it on from inside.",
+    "workbench.arrange.adopt.enter": "Go in",
+    "workbench.arrange.adopt.enter-anyway": "Go in anyway",
+    "workbench.arrange.adopt.tidied": "Done. What was put away is still under Plugins at the bottom left.",
+    "workbench.arrange.adopt.tidied-sub": "The whole tidy-up can be undone.",
+    "workbench.arrange.adopt.undone": "Undone. The project is as it was.",
+    "workbench.arrange.adopt.undo": "Undo this tidy-up",
+    "workbench.arrange.adopt.back": "Back to the project",
+    "workbench.arrange.tidy.now": "As it is now",
+    "workbench.arrange.tidy.reading": "Looking…",
+    "workbench.arrange.tidy.open-n": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} plugin is on:",
+        "other": "{n} plugins are on:"
+      }
+    },
+    "workbench.arrange.tidy.open-none": "No plugins are on.",
+    "workbench.arrange.tidy.roles": "Roles: {roles}.",
+    "workbench.arrange.tidy.roles-none": "No roles yet.",
+    "workbench.arrange.tidy.add": "Add:",
+    "workbench.arrange.tidy.away": "Put away:",
+    "workbench.arrange.tidy.stay": "Unchanged:",
+    "workbench.arrange.tidy.adding": "goes in",
+    "workbench.arrange.tidy.not-adding": "not for now",
+    "workbench.arrange.tidy.put-away": "goes away",
+    "workbench.arrange.tidy.keep": "stays for now",
+    "workbench.arrange.tidy.compare": "Now and after",
+    "workbench.arrange.tidy.before": "Now",
+    "workbench.arrange.tidy.after": "After",
     "workbench.context-onboarding.about-h-h-m-min-left": "About {h} h {m} min left",
     "workbench.context-onboarding.about-n-min-left": "About {n} min left",
     "workbench.context-onboarding.add": "Add",
@@ -12916,6 +13232,7 @@
     "workbench.capability-library.system-onboarding--onboarding-context-create.title": "Set up a new collection of materials",
     "workbench.capability-library.system-onboarding--onboarding-context-draft.title": "Save the draft summary",
     "workbench.capability-library.system-onboarding--onboarding-context-reopen.title": "Choose material sources again",
+    "workbench.capability-library.system-onboarding--onboarding-context-say.title": "Tell the Assistant how to set it up",
     "workbench.capability-library.system-onboarding--onboarding-context-secret.title": "Choose how to send material that may contain secrets",
     "workbench.capability-library.system-onboarding--onboarding-context-select.title": "Save selected sources",
     "workbench.capability-library.system-onboarding--onboarding-context-stage_file.title": "Temporarily save the selected file",

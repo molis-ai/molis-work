@@ -156,6 +156,9 @@ export interface ContextJourney {
   arrangement?: { target: ArrangementTargetKind; work_id?: string; proposal: ArrangementProposal | null; replaced?: ReplacedProposal };
   /** The folders this round linked to the personal space, read-only, by their real path; adoption passes them to the project it makes. */
   folders?: string[];
+  /** What the person wrote before the conversation started, exactly as typed, and the ready-made scene they picked instead. */
+  wish?: string;
+  pick?: { plugin_id: string };
   /** Set only for a workbench selection. Its original read authorization also binds review and adoption after restart. */
   session_keys?: string[];
   session_revision?: string;
@@ -287,13 +290,15 @@ class ContextJourneyStore {
         ELSE json_extract(body, '$.existing') = 1 AND json_extract(body, '$.project_id') = ? END)
       AND (json_extract(body, '$.adoption') IS NOT NULL
         OR json_type(body, '$.arrangement') IS NOT NULL
+        OR json_type(body, '$.wish') IS NOT NULL
+        OR json_type(body, '$.pick') IS NOT NULL
         OR json_extract(body, '$.phase') != 'selecting'
         OR EXISTS (SELECT 1 FROM json_each(json_extract(body, '$.sources'))
           WHERE json_extract(value, '$.selected') = 1))
       ORDER BY updated_at DESC, rowid DESC LIMIT 1`).get(projectId ?? null, projectId ?? null) as { body: string } | undefined;
     if (!row) return null;
     const j = JSON.parse(row.body) as ContextJourney;
-    return { id: j.id, phase: j.phase, updated_at: j.updated_at, title: j.adoption?.title ?? j.arrangement?.proposal?.title ?? j.summary?.title ?? null };
+    return { id: j.id, phase: j.phase, updated_at: j.updated_at, title: j.adoption?.title ?? j.arrangement?.proposal?.title ?? j.wish?.trim() ?? j.summary?.title ?? null };
   }
   /** Only the two most recent pointers for this project. Reopened (cancelled) selections never resume on their own. */
   sessionJourneys(projectId: string) {

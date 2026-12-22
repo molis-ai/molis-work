@@ -1,3 +1,4 @@
+import type { ArrangementState } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import type { Readable } from "node:stream";
@@ -49,6 +50,8 @@ export interface ContextOnboardingPorts {
   adopted?: (home: string, adoptionId: string, projectId: string | null) => Promise<{ project_id: string; title: string } | null>;
   /** The person's own folder actions in one space (`projects.directories.*`), whose access the permission service keeps. */
   folders?: (home: string, projectId: string) => Promise<BoundActionClient>;
+  /** What a space the person has looks like now: what is open in it, its roles and what it is told. */
+  space?: (home: string, projectId: string) => Promise<NonNullable<ArrangementState["space"]>>;
   readSource?: typeof readContextSource;
   /**
    * The actions of an existing project's AI (not the person): the round reads the external sessions filed to that project through them,
@@ -208,6 +211,8 @@ async function passFolders(home: string, journey: ContextJourney, ports: Context
   withContextJourneys(home, store => store.save(journey));
 }
 
+const isPick = (value: unknown): value is { plugin_id: string } => typeof (value as { plugin_id?: unknown } | null | undefined)?.plugin_id === "string";
+
 export function selectContextSources(home: string, id: string, input: Record<string, unknown>): ContextJourney {
   const journey = selectingJourney(home, id);
   if (journey.session_keys || hasSessionSelection(input)) {
@@ -221,6 +226,8 @@ export function selectContextSources(home: string, id: string, input: Record<str
   journey.previewed = input.previewed === true;
   // Which plugin drafts, when several declare it (contract-design §2.5); kept by its id and checked against the takers when the round runs.
   if (typeof input.drafts_taker === "string" && input.drafts_taker.length <= 200) journey.drafts_taker = input.drafts_taker;
+  journey.wish = typeof input.wish === "string" && input.wish.trim() ? input.wish : undefined;
+  journey.pick = isPick(input.pick) ? { plugin_id: input.pick.plugin_id } : undefined;
   if (journey.oauth_status === "pending" && !journey.sources.some(s => s.kind === "mail" && s.selected)) {
     journey.oauth_status = "cancelled";
     journey.auto_start = false;
@@ -456,7 +463,9 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   if (journey.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
   if (journey.phase === "complete") return presentContextJourney(journey);
   // Adopting ends the drafting that may still go on beside the conversation; what it drafted so far stays.
-  const arranged = typeof input.adoption_id === "string" && journey.phase === "arranging" && !journey.adoption ? input.adoption_id : undefined;
+  // A ready-made scene needs no conversation: with nothing to read, it is adopted from the first step.
+  const open = journey.phase === "arranging" || (journey.phase === "selecting" && !journey.sources.some(source => source.selected));
+  const arranged = typeof input.adoption_id === "string" && open && !journey.adoption ? input.adoption_id : undefined;
   if (!journey.adoption && input.blank !== true && !arranged && !(journey.phase === "review" && journey.summary)) throw contextOnboardingErrors.invalid("Onboarding round is not ready for adoption", { key: "common.error.invalid" });
   if (journey.session_keys && !journey.adoption) {
     editSessionReview(journey, input, true);

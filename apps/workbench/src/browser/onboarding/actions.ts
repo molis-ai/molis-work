@@ -1,563 +1,232 @@
-import type { Flow } from "./journey.js";
-import type { ModelSlide } from "./model-slide.js";
-import type { Frame, Welcome } from "./parts.js";
-import type { Dialogs } from "./review.js";
-import { directories as places, included, invalidateSource, invalidateSourceForEdit, type Sessions, type Sources } from "./selection.js";
-import { pickerOf } from "./sources.js";
-import {
-  api,
-  invoke,
-  keepFailure,
-  native,
-  pickedFile,
-  type Choices,
-  type Page,
-  type Progress,
-  type Render,
-  type Saves,
-  type Selection,
-  type SourceKind,
-  type UploadFile,
-} from "./state.js";
-import type { Directories, Uploads } from "./uploads.js";
+import type { AskHost } from "./ask.js";
+import type { Flow } from "./flow.js";
+import { setPaths, toggleGroup } from "./materials.js";
+import type { Render } from "./parts.js";
+import { keptDrafts, type PlanHost } from "./plan.js";
+import { directory, invalidateSource, invalidateSourceForEdit, type Sessions } from "./selection.js";
+import { keepFailure, native, pickedFile, type Saves, type SourceKind, type UploadFile } from "./state.js";
+import { questionOf, type TalkHost } from "./talk.js";
+import type { Directories, Uploads, UploadStore } from "./uploads.js";
+import type { Welcome } from "./welcome.js";
 
-interface ActionHost extends Frame {
-  selection: Selection;
-  page: Page;
-  progress: Progress;
+interface ActionHost extends AskHost, PlanHost, TalkHost {
+  frame: HTMLElement;
+  app: HTMLElement;
   render: Render;
+  flow: Flow;
+  welcome: Welcome;
   directories: Directories;
   uploads: Uploads;
-  flow: Flow;
+  store: UploadStore;
   sessions: Sessions;
-  sources: Sources;
-  dialogs: Dialogs;
   saves: Saves;
-  welcome: Welcome;
-  model: ModelSlide;
-  exitPath: string;
-}
-
-async function runBusy(
-  page: Page,
-  render: Render,
-  work: () => Promise<void>,
-  opts?: { keepError?: boolean; clearCounting?: Progress },
-) {
-  page.busy = true;
-  if (!opts?.keepError) page.error = "";
-  render();
-  try {
-    await work();
-  } catch (err) {
-    page.error = keepFailure(err);
-  } finally {
-    page.busy = false;
-    if (opts?.clearCounting) opts.clearCounting.counting = null;
-    render();
-  }
-}
-
-async function handleScanOrControlClick(host: ActionHost, b: HTMLButtonElement): Promise<boolean> {
-  const { page, progress, selection, render, directories, uploads } = host;
-  if (b.dataset.detailKind) {
-    host.dialogs.showFileDetail(b);
-    return true;
-  }
-  if (b.dataset.action === "stop-scan") {
-    uploads.stop();
-    directories.stopDirectoryScan();
-    return true;
-  }
-  if (b.dataset.action === "continue-scan") {
-    const dirTarget = b.dataset.continueDir ? selection.source(b.dataset.continueDir) : directories.pausedNativeDir();
-    if (progress.pausedScan || dirTarget)
-      await runBusy(
-        page,
-        render,
-        async () => {
-          if (progress.pausedScan) await uploads.resume(progress.pausedScan);
-          else if (dirTarget) await directories.metadata(dirTarget, dirTarget.metadata?.total_entries || 0);
-          await host.saves.save();
-        },
-        { clearCounting: progress },
-      );
-    return true;
-  }
-  if (b.dataset.action === "continue-upload") {
-    const paused = progress.pausedUploads.get(b.dataset.continueUpload!);
-    if (paused)
-      await runBusy(
-        page,
-        render,
-        async () => {
-          await uploads.resume(paused);
-          progress.pausedUploads.delete(b.dataset.continueUpload!);
-          await host.saves.save();
-        },
-        { clearCounting: progress },
-      );
-    return true;
-  }
-  if (b.dataset.moreFiles) {
-    page.scopeVisible[b.dataset.moreFiles] = (page.scopeVisible[b.dataset.moreFiles] || 200) + 400;
-    render();
-    return true;
-  }
-  if (b.dataset.mrFilter) {
-    page.mrFilter = b.dataset.mrFilter;
-    render();
-    return true;
-  }
-  if (b.dataset.secretKey) {
-    await runBusy(page, render, () => host.flow.decideSecret(b.dataset.secretKey!, b.dataset.secretDecision));
-    return true;
-  }
-  if (b.dataset.fold) {
-    if (page.folded.has(b.dataset.fold)) page.folded.delete(b.dataset.fold);
-    else page.folded.add(b.dataset.fold);
-    render();
-    return true;
-  }
-  if (b.id === "cx-exit") {
-    try {
-      await host.saves.pending();
-      location.assign(host.exitPath);
-    } catch (err) {
-      page.error = keepFailure(err);
-      render();
-    }
-    return true;
-  }
-  return false;
-}
-
-async function handleSourceClick(host: ActionHost, b: HTMLButtonElement): Promise<boolean> {
-  const { app, arrival, page, selection, render, directories } = host;
-  const { source, grants } = selection;
-  if (b.dataset.open && pickerOf(b.dataset.open)) {
-    document.getElementById("cx-upload-" + pickerOf(b.dataset.open))?.click();
-    return true;
-  }
-  if (b.dataset.open) {
-    page.expanded = page.expanded === b.dataset.open ? null : b.dataset.open;
-    render();
-    arrival.arrive(
-      app.querySelector(".ob-source__cfg"),
-      [
-        { opacity: 0, transform: "translateY(-4px)" },
-        { opacity: 1, transform: "none" },
-      ],
-      { duration: 250 },
-    );
-    app.querySelector<HTMLElement>("#cx-browser-text")?.focus({ preventScroll: true });
-    return true;
-  }
-  if (await host.sessions.sessionsAct(b)) return true;
-  if (b.dataset.pick) {
-    const kind = b.dataset.pick as SourceKind,
-      s = source(kind)!;
-    await runBusy(page, render, async () => {
-      if (s.selected) s.selected = false;
-      else if (grants[kind]?.state === "ready") {
-        await directories.metadata(s);
-        s.selected = Boolean(s.metadata);
-      } else {
-        await directories.authorize(kind);
-        if (grants[kind]?.state === "ready") {
-          await directories.metadata(s);
-          s.selected = Boolean(s.metadata);
-        }
-      }
-      await host.saves.save();
-    });
-    return true;
-  }
-  if (b.dataset.rangePick !== undefined) {
-    const days = Number(b.dataset.rangePick);
-    await runBusy(page, render, async () => {
-      for (const kind of places) {
-        const s = source(kind)!;
-        if (!s) continue;
-        const changed = (s.days ?? 30) !== days;
-        s.days = days;
-        if (!changed || !s.selected || grants[kind]?.state !== "ready") continue;
-        invalidateSource(s);
-        delete s.metadata;
-        s.excluded = [];
-        await directories.metadata(s);
-        s.selected = Boolean(s.metadata);
-      }
-      await host.saves.save();
-    });
-    return true;
-  }
-  if (b.dataset.remove) {
-    await runBusy(page, render, () => host.flow.removeSource(b.dataset.remove!), { keepError: true });
-    return true;
-  }
-  if (b.dataset.cite) {
-    await host.dialogs.cite(b);
-    return true;
-  }
-  if (b.dataset.authorize || b.dataset.forget || b.dataset.refresh || b.dataset.skip || b.dataset.range || b.dataset.add) {
-    await runBusy(page, render, async () => {
-      if (b.dataset.authorize) {
-        const kind = b.dataset.authorize as SourceKind;
-        await directories.authorize(kind);
-        const s = source(kind)!;
-        if (host.sources.ready(s)) {
-          await directories.metadata(s);
-          s.selected = Boolean(s.metadata);
-        }
-      } else if (b.dataset.forget) {
-        const kind = b.dataset.forget as SourceKind;
-        grants[kind] = await invoke("context_directory_forget", { id: kind });
-        const s = source(kind)!;
-        invalidateSource(s);
-        delete s.metadata;
-        delete s.path;
-        s.selected = false;
-      } else if (b.dataset.refresh) {
-        const s = source(b.dataset.refresh)!;
-        page.folded.delete(s.kind);
-        invalidateSource(s);
-        await directories.metadata(s);
-      } else if (b.dataset.range) {
-        const s = source(b.dataset.range)!;
-        page.folded.delete(s.kind);
-        invalidateSource(s);
-        s.days = Number(b.dataset.days);
-        s.excluded = [];
-        await directories.metadata(s);
-      } else if (b.dataset.skip) source(b.dataset.skip)!.selected = false;
-      else if (b.dataset.add) {
-        selection.journey!.previewed = false;
-        page.expanded = b.dataset.add === "directory" ? "folder" : b.dataset.add;
-      }
-      await host.saves.save();
-    });
-    return true;
-  }
-  if (b.dataset.obTemplate) {
-    await host.model.pick(b.dataset.obTemplate);
-    return true;
-  }
-  return false;
-}
-
-async function handleNamedActionClick(host: ActionHost, b: HTMLButtonElement, action: string) {
-  const { page, selection, render, model } = host;
-  if (action === "intro-next" || action === "intro-back") {
-    if (page.introStep === "opening") {
-      await host.welcome.leaveOpening("language");
-      return;
-    }
-    host.welcome.setIntro(
-      action === "intro-next"
-        ? page.introStep === "language"
-          ? "appearance"
-          : null
-        : page.introStep === "appearance"
-          ? "language"
-          : "appearance",
-    );
-    render();
-    return;
-  }
-  if (action === "choose-account") {
-    selection.source("mail")!.selected = true;
-    page.expanded = "mail";
-    render("cx-account");
-    try {
-      await host.saves.save();
-    } catch (err) {
-      page.error = keepFailure(err);
-      render();
-    }
-    return;
-  }
-  if (action === "edit") {
-    host.saves.preserveEdits();
-    if (page.editing) {
-      try {
-        await host.saves.saveDraft();
-      } catch (err) {
-        page.error = keepFailure(err);
-        render("cx-summary-editor");
-        return;
-      }
-    }
-    page.editing = !page.editing;
-    render(page.editing ? "cx-summary-editor" : "cx-project-title");
-    return;
-  }
-  if (action === "blank" || action === "materials-only") {
-    page.materialsOnly = action === "materials-only";
-    page.blank = true;
-    page.error = "";
-    render("cx-blank-name");
-    return;
-  }
-  if (action === "back") {
-    page.blank = false;
-    page.materialsOnly = false;
-    page.error = "";
-    render();
-    return;
-  }
-  if (action === "personal") {
-    page.busy = true;
-    render();
-    try {
-      await host.saves.pending();
-      const result = await api<{ path: string }>("/api/onboarding/personal", {});
-      location.assign(result.path);
-    } catch (err) {
-      page.error = keepFailure(err);
-      page.busy = false;
-      render();
-    }
-    return;
-  }
-  if (action === "load-again") {
-    selection.journey = null;
-    page.loadError = "";
-    page.error = "";
-    render();
-    await host.flow.load();
-    return;
-  }
-  if (action === "model" || action === "model-back" || action === "model-save" || action === "model-test") {
-    await model.act(action);
-    return;
-  }
-  if (action === "take-continue") {
-    location.assign(host.flow.projectLocation());
-    return;
-  }
-  page.busy = true;
-  page.error = "";
-  try {
-    await window.molisBusy!(b, async () => {
-      if (action === "new-journey") await host.flow.restart();
-      else if (action === "resume") {
-        await host.saves.save();
-        const url = new URL(location.href);
-        url.searchParams.set("journey", selection.config.resume!.id);
-        url.searchParams.delete("oauth");
-        location.assign(url);
-      } else if (action === "skip-auth") await host.flow.skipAuth();
-      else if (action === "sources") {
-        selection.journey!.previewed = false;
-        await host.saves.save();
-      } else if (action === "prepare") await host.flow.prepare();
-      else if (action === "connect") await host.flow.connect(selection.journey!.previewed === true);
-      else if (action === "start" || action === "retry") await host.flow.start();
-      else if (action === "restart") await host.flow.reopen();
-      else if (action === "adopt") await host.flow.adopt();
-    });
-  } catch (err) {
-    page.error = keepFailure(err);
-  } finally {
-    page.busy = false;
-    render();
-  }
 }
 
 export function bindActions(host: ActionHost) {
-  host.frame.addEventListener("click", async (e) => {
-    if ((e.target as Element).closest('a[href^="/locale"]')) return;
-    // Size and “未读取” sit outside the name's label; the whole row is the choice.
-    const rowHit = (e.target as Element).closest(".mw-file-row");
-    if (rowHit && !(e.target as Element).closest("label,button,a,input")) {
-      const box = rowHit.querySelector<HTMLInputElement>("input.mw-check");
-      if (box) {
-        box.click();
-        return;
-      }
-    }
-    const b = (e.target as Element).closest("button");
-    if (!b || b.disabled) return;
-    if (await handleScanOrControlClick(host, b)) return;
-    if (await handleSourceClick(host, b)) return;
-    if (b.dataset.action) await handleNamedActionClick(host, b, b.dataset.action);
-  });
-}
+  const { selection, page, progress, choices, render, flow, welcome, directories, uploads, saves, sources } = host;
+  const source = (kind: string) => selection.source(kind)!;
 
-interface Editor {
-  root: HTMLElement;
-  app: HTMLElement;
-  selection: Selection;
-  page: Page;
-  progress: Progress;
-  choices: Choices;
-  sources: Sources;
-  saves: Saves;
-  uploads: Uploads;
-  render: Render;
-  updateBlankName(field: HTMLInputElement): void;
-  refreshSelection(app: HTMLElement, render: Render): void;
-}
-
-async function handleEditChange(host: Editor, el: HTMLInputElement) {
-  const { app, selection, page, progress, choices, render } = host;
-  // The name is kept by input. Redrawing here after an error would replace the form before it can submit again.
-  if (!(el instanceof HTMLElement) || !app.contains(el) || el.id === "cx-blank-name") return;
-  // Only what changes the selection is saved; leaving the name field, say, must not touch it (a journey already read refuses).
-  // Redraw for this change or its own failure only. An earlier failure still on screen must not redraw here: a field's
-  // change fires as the press that leaves it lands, and a redraw then replaces the pressed button, so its click never comes.
-  let changed = false,
-    failed = false;
-  try {
-    if (el.dataset.draftsTaker !== undefined) {
-      choices.draftsPicked = el.dataset.draftsTaker;
-      void host.saves.save();
-      return;
-    }
-    if (el.dataset.documentsTaker !== undefined) {
-      choices.documentsPicked = el.dataset.documentsTaker;
-      return;
-    }
-    if (el.dataset.take !== undefined) {
-      choices.takePicked = el.checked ? el.dataset.take : "";
-      document.querySelectorAll<HTMLInputElement>("[data-take]").forEach((box) => {
-        if (box !== el) box.checked = false;
-      });
-      return;
-    }
-    if (el.dataset.draft) {
-      if (el.checked) choices.draftPicked!.add(el.dataset.draft);
-      else choices.draftPicked!.delete(el.dataset.draft);
-      render();
-      return;
-    }
-    if (el.id === "cx-project-title" || el.id === "cx-summary-editor") {
-      host.saves.preserveEdits();
-      await host.saves.saveDraft();
-      return;
-    }
-    if (el.dataset.filesAll !== undefined) {
-      const s = selection.source(el.dataset.filesAll)!;
-      if (!s.metadata!.files.length) s.selected = el.checked;
-      else {
-        const all = included(s).length === s.metadata!.files.length;
-        invalidateSourceForEdit(s);
-        s.excluded = all ? s.metadata!.files.map((f) => f.path) : [];
-      }
-      changed = true;
-    } else if (el.dataset.field) {
-      if (el.tagName !== "SELECT") {
-        const pending = host.saves.flushInput();
-        if (pending) await pending;
-        return;
-      }
-      const s = selection.source(el.dataset.kind!)!;
-      invalidateSource(s);
-      if (el.dataset.field === "days") s.days = Number(el.value);
-      else s[el.dataset.field as "service_id" | "connection_id"] = el.value;
-      if (el.dataset.field === "service_id") {
-        s.connection_id = "";
-        const conns = host.sources.mailConnections(s);
-        if (conns.length === 1) s.connection_id = conns[0].connection_id;
-        s.selected = Boolean(s.connection_id);
-      }
-      if (el.dataset.field === "connection_id") {
-        s.selected = Boolean(el.value);
-        if (s.kind === "mail" && !s.service_id && host.sources.mailProvider(s)) s.service_id = host.sources.mailProvider(s)!.service_id;
-      }
-      changed = true;
-    } else if (el.dataset.file || el.dataset.folder) {
-      const s = selection.source((el.dataset.file || el.dataset.folder)!)!;
-      invalidateSourceForEdit(s);
-      const path = el.dataset.folder ? el.dataset.path! : s.metadata!.files[Number(el.dataset.index)].path;
-      const excluded = new Set(s.excluded || []);
-      if (el.checked) {
-        for (const p of excluded) if (p === path || p.startsWith(path + "/")) excluded.delete(p);
-        if (el.dataset.file) {
-          for (const p of [...excluded])
-            if (path.startsWith(p + "/")) {
-              excluded.delete(p);
-              for (const f of s.metadata!.files) if (f.path.startsWith(p + "/") && f.path !== path) excluded.add(f.path);
-            }
-        }
-      } else excluded.add(path);
-      s.excluded = [...excluded];
-      changed = true;
-    } else if (el.dataset.upload) {
-      await host.uploads.acceptUpload(el.dataset.upload, Array.from(el.files!, pickedFile));
-      changed = true;
-    }
-    if (changed) await host.saves.save();
-  } catch (e) {
-    page.error = keepFailure(e);
-    failed = true;
-  } finally {
-    page.busy = false;
-    progress.counting = null;
-    if (changed || failed) render(el.id);
+  /** One thing at a time: what is pressed runs, its failure is said where the person is, and the page is drawn once it is over. */
+  async function run(work: () => Promise<unknown> | void, focus?: string) {
+    if (page.busy) return;
+    page.busy = true; page.error = "";
+    try { await work(); } catch (error) { page.error = keepFailure(error); } finally { page.busy = false; progress.counting = null; render(focus); }
   }
-}
+  const change = async (work: () => Promise<unknown> | void) => { await flow.reopen(); await work(); await saves.save(); };
 
-export function bindEdits(host: Editor) {
-  const { root, app, selection, page, render, updateBlankName, refreshSelection } = host;
-  root.addEventListener("input", (e) => {
-    const field = e.target as HTMLInputElement;
-    if (field.id === "cx-project-title" || field.id === "cx-summary-editor") {
-      host.saves.preserveEdits();
-      const preview = app.querySelector(".ob-project-name");
-      if (preview && field.id === "cx-project-title")
-        preview.textContent = field.value.trim() || globalThis.t.text("workbench.context-onboarding.new-project");
+  async function removeSource(kind: SourceKind) {
+    const one = source(kind);
+    invalidateSource(one);
+    delete one.metadata; delete one.text; delete one.url;
+    one.excluded = []; one.selected = false;
+    selection.uploads.delete(kind);
+    if (page.adding === kind) page.adding = null;
+    await host.store.dropUploadFiles(kind);
+  }
+  /** What a row of the plus menu brings in, once the system or the person has answered. */
+  async function bring(kind: SourceKind, asProject: boolean) {
+    const one = source(kind);
+    if (kind === "browser") { page.adding = "browser"; one.selected = true; return; }
+    if (kind === "mail") {
+      if (!sources.mailConnections(one).length) return flow.connectMail();
+      one.selected = true; one.service_id ||= sources.mailProvider(one)?.service_id; one.connection_id ||= sources.mailConnections(one)[0]!.connection_id;
       return;
     }
-    if (field.id === "cx-blank-name") {
-      updateBlankName(field);
+    if (kind === "sessions") { one.selected = !one.selected; return; }
+    if (selection.grants[kind]?.state !== "ready" || kind === "custom") await directories.authorize(kind);
+    if (selection.grants[kind]?.state !== "ready") return;
+    await directories.metadata(one);
+    one.selected = true;
+    if (asProject || !one.metadata?.files.length) { page.opened = asProject; await saves.save(); await flow.toMaterials(); }
+  }
+  async function take(kind: "directory" | "files" | "chat", files: UploadFile[], asProject: boolean) {
+    try { await uploads.acceptUpload(kind, files); }
+    catch (error) {
+      if (kind !== "directory") throw error;
+      page.folder = { state: "empty", kind, name: files[0]?.path.split("/")[0] ?? "" }; page.at = "materials";
       return;
     }
-    if (field.dataset.field && field.tagName !== "SELECT") {
-      const s = selection.source(field.dataset.kind!)!,
-        key = field.dataset.field as "text" | "url";
-      if (s[key] !== field.value) invalidateSource(s);
-      s[key] = field.value;
-      if (s.kind === "browser" && key === "text") s.selected = Boolean(s.text?.trim());
-      refreshSelection(app, render);
-      host.saves.scheduleSave((err) => {
-        page.error = keepFailure(err);
-        render();
-      });
+    if (asProject) { page.opened = true; await saves.save(); await flow.toMaterials(); }
+  }
+
+  const actions: Record<string, (button: HTMLButtonElement) => Promise<unknown> | void> = {
+    begin: () => run(() => flow.begin()),
+    read: () => run(() => flow.onward()),
+    talk: () => run(() => flow.onward()),
+    answer: () => run(() => flow.answer()),
+    decide: () => run(() => flow.decide()),
+    again: () => run(() => flow.again()),
+    "read-again": () => run(() => flow.readAgain()),
+    "say-more": () => { const words = document.querySelector<HTMLTextAreaElement>("#ob-more")?.value.trim(); if (words) return run(() => flow.tell(words)); },
+    "plan-again": () => run(() => flow.showPlan()),
+    adopt: () => run(() => flow.adopt()),
+    "undo-tidy": () => run(() => flow.undoTidy()),
+    land: () => flow.land(),
+    skip: () => run(() => flow.skip()),
+    "empty-project": () => run(() => flow.skip()),
+    back: () => welcome.at === "appearance" ? (welcome.go("language"), render()) : page.at === "ask" ? (welcome.go("appearance"), render()) : run(() => flow.back()),
+    "to-packs": () => run(async () => { page.at = "ask"; }),
+    "page-done": () => run(async () => { page.adding = null; source("browser").selected = Boolean(source("browser").text?.trim()); await saves.save(); }, "ob-wish"),
+    "sessions-permit": () => run(async () => { await host.sessions.allow(); source("sessions").selected = Boolean(selection.sessions?.allowed); await saves.save(); }),
+    "skip-auth": () => run(() => flow.skipMail()),
+    "model-settings": () => run(async () => { await saves.flush(); location.assign("/settings/models"); }),
+    "load-again": () => run(async () => { page.loadError = ""; await flow.load(); }),
+    "other-folder": button => { const kind = button.dataset.kind as SourceKind; page.folder = null; page.at = "ask"; if (native && directory(source(kind))) return run(() => change(() => bring(kind, page.opened))); render(); document.getElementById("ob-pick-directory")?.click(); },
+    "folder-again": () => run(async () => { const { kind } = page.folder!; page.folder = null; await change(() => bring(kind, page.opened)); }),
+    "more-files": () => { page.shown += 400; render(); },
+    "stop-scan": () => { uploads.stop(); directories.stopDirectoryScan(); },
+    "continue-scan": button => run(async () => {
+      const kind = button.dataset.kind as SourceKind, paused = progress.pausedScan ?? progress.pausedUploads.get(kind);
+      if (paused) { await uploads.resume(paused); progress.pausedUploads.delete(kind); } else await directories.metadata(source(kind), source(kind).metadata?.total_entries ?? 0);
+      await saves.save();
+    }),
+    resume: () => run(async () => { await saves.flush(); const url = new URL(location.href); url.searchParams.set("journey", selection.config.resume!.id); url.searchParams.delete("oauth"); location.assign(url); }),
+    "intro-next": async () => {
+      if (welcome.at === "opening") await welcome.leaveOpening(); else welcome.go(welcome.at === "language" ? "appearance" : null);
+      render();
+    },
+  };
+
+  /** Presses that carry what they are about in their own attributes. */
+  function pressed(button: HTMLButtonElement): boolean {
+    const { dataset: data } = button;
+    if (data.choose) { const input = document.getElementById("ob-pick-" + data.choose); if (input) { input.toggleAttribute("data-open-folder", "openFolder" in data); input.click(); } }
+    else if (data.bring) void run(() => change(() => bring(data.bring as SourceKind, "openFolder" in data)), data.bring === "browser" ? "ob-page-text" : "ob-wish");
+    else if (data.remove) void run(() => change(() => removeSource(data.remove as SourceKind)), "ob-wish");
+    else if (data.pack) void run(() => flow.choosePack(data.pack!));
+    else if (data.wish) { selection.journey!.wish = data.wish; void run(() => flow.begin()); }
+    else if (data.group) { toggleGroup(host, data.group); void run(() => saves.save()); }
+    else if (data.secret) void run(() => flow.decideSecret(data.secret!, data.decision as "strip" | "exclude"));
+    else if (data.mailDays) void run(() => change(() => { const mail = source("mail"); invalidateSource(mail); mail.days = mail.days === 7 ? 30 : 7; }));
+    else if (data.mailAccount) void run(() => change(() => { const mail = source("mail"), all = sources.mailConnections(mail); invalidateSource(mail); mail.connection_id = all[(all.findIndex(one => one.connection_id === mail.connection_id) + 1) % all.length]!.connection_id; }));
+    else if (data.folderDays) void run(async () => {
+      const ranges = [7, 30, 90, 0], places = selection.picked().filter(directory), next = ranges[(ranges.indexOf(places[0]?.days ?? 30) + 1) % ranges.length]!;
+      for (const place of places) { place.days = next; invalidateSource(place); delete place.metadata; place.excluded = []; await directories.metadata(place); }
+      await saves.save();
+    });
+    else if (data.option) {
+      const question = questionOf(host.talk())!.questions!.find(one => one.index === Number(data.question))!, at = Number(data.option), reply = host.replies.get(question.index) ?? { indexes: new Set<number>(), words: "" }, had = reply.indexes.has(at);
+      if (!question.multiple) { reply.indexes.clear(); reply.words = ""; reply.own = false; }
+      if (had) reply.indexes.delete(at); else reply.indexes.add(at);
+      host.replies.set(question.index, reply); render();
     }
+    else if (data.ownOpen) {
+      const at = Number(data.ownOpen), reply = host.replies.get(at) ?? { indexes: new Set<number>(), words: "" };
+      reply.own = !reply.own; reply.words = "";
+      if (reply.own && !questionOf(host.talk())!.questions!.find(one => one.index === at)!.multiple) reply.indexes.clear();
+      host.replies.set(at, reply); render(reply.own ? "ob-own-" + at : undefined);
+    }
+    else if (data.part) { if (choices.left.has(data.part)) choices.left.delete(data.part); else choices.left.add(data.part); render(button.id); }
+    else if (data.draft) { const kept = new Set(keptDrafts(host)); if (!kept.delete(data.draft)) kept.add(data.draft); choices.drafts = kept; render(button.id); }
+    else if (data.where) void run(() => flow.where());
+    else if (data.documentsNext) { const all = selection.config.document_takers!; choices.documents = all[(Math.max(0, all.findIndex(one => one.plugin_id === choices.documents)) + 1) % all.length]!.plugin_id; render(); }
+    else if (data.takeNext) { const all = ["", ...selection.journey!.takers!.map(one => one.plugin_id)], now = choices.take ?? ""; choices.take = all[(all.indexOf(now) + 1) % all.length]!; render(); }
+    else return false;
+    return true;
+  }
+
+  host.frame.addEventListener("click", event => {
+    const target = event.target as Element, button = target.closest("button");
+    if (welcome.endTyping()) return;
+    // The menu closes as its row is taken; the panels the person ticks things in stay.
+    if (button?.closest("#ob-sources") && !button.disabled) document.getElementById("ob-sources")?.hidePopover();
+    if (!button || button.disabled) return;
+    if (button.dataset.action) void actions[button.dataset.action]?.(button); else pressed(button);
   });
-  root.addEventListener("change", (e) => void handleEditChange(host, e.target as HTMLInputElement));
+
+  const later = () => saves.later(error => { page.error = keepFailure(error); render(); });
+  host.frame.addEventListener("input", event => {
+    const field = event.target as HTMLElement & { value: string }, journey = selection.journey;
+    if (!journey) return;
+    if (field.id === "ob-wish") { journey.wish = field.value; if (journey.phase === "selecting") later(); render(); }
+    else if (field.dataset.sourceField) {
+      const page_ = source("browser"), key = field.dataset.sourceField as "text" | "url";
+      invalidateSource(page_); page_[key] = field.value; later();
+    }
+    else if (field.dataset.own !== undefined) {
+      const index = Number(field.dataset.own), question = questionOf(host.talk())?.questions!.find(one => one.index === index), reply = host.replies.get(index) ?? { indexes: new Set<number>(), words: "" };
+      reply.words = field.value;
+      if (field.value.trim() && question?.type === "choice" && !question.multiple) reply.indexes.clear();
+      host.replies.set(index, reply); render();
+    }
+    else if (field.id === "ob-title-word") choices.title = field.textContent;
+    else if (field.id === "ob-first-word") choices.firstTask = field.textContent;
+  });
+  // Drawn again only once the words are done, so the caret never moves under the person's fingers.
+  host.frame.addEventListener("focusout", event => { if ((event.target as Element).matches?.(".ob-token.is-editable")) render(); });
+  host.frame.addEventListener("change", event => {
+    const field = event.target as HTMLInputElement;
+    if (field.dataset.upload) {
+      const files = Array.from(field.files ?? [], pickedFile), kind = field.dataset.upload as "directory" | "files" | "chat", asProject = field.hasAttribute("data-open-folder");
+      if (files.length) void run(async () => { await flow.reopen(); await take(kind, files, asProject); await saves.save(); }, "ob-wish");
+    }
+    else if (field.dataset.file) { invalidateSourceForEdit(source(field.dataset.file)); setPaths(source(field.dataset.file), [field.dataset.path!], field.checked); void run(() => saves.save(), field.id); }
+  });
+  host.frame.addEventListener("toggle", event => {
+    const list = event.target as HTMLDetailsElement;
+    if (list.id === "ob-files" && list.open !== page.listing) { page.listing = list.open; render(); }
+  }, true);
+
+  document.addEventListener("keydown", event => {
+    const target = event.target as HTMLElement;
+    if (event.isComposing || event.defaultPrevented) return;
+    if (event.key === "Escape" && !document.querySelector(".ob-layer:popover-open")) {
+      const back = document.querySelector<HTMLButtonElement>('[data-action="back"]');
+      if (back && !target.matches("input, textarea, [contenteditable]")) { event.preventDefault(); back.click(); }
+      return;
+    }
+    if (event.key !== "Enter" || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) { if (event.key !== "Tab") welcome.endTyping(); return; }
+    if (welcome.endTyping()) { event.preventDefault(); return; }
+    if (target.matches("[contenteditable]")) { event.preventDefault(); target.blur(); return; }
+    if (target.matches("button, a, summary, input[type=url], input[type=checkbox], #ob-page-text")) return;
+    const next = document.querySelector<HTMLButtonElement>(".ob-continue");
+    if (next) event.preventDefault();
+    if (next && !next.disabled) next.click();
+  });
+
+  bindDrop(host, (kind, files) => run(async () => { await flow.reopen(); await take(kind, files, false); await saves.save(); }, "ob-wish"));
 }
 
 type DropItem = { entry: FileSystemEntry | null; file: File | null };
-export function bindDrop(
-  root: HTMLElement,
-  page: Page,
-  progress: Progress,
-  { acceptUpload }: Uploads,
-  render: Render,
-  save: () => Promise<unknown>,
-) {
-  // Files and folders dragged onto the sources are taken like the ones picked (BLIND-16): files join 「选择文件」; a folder, in the web
-  // page, is the folder source with its paths kept (the desktop app reads folders where they are, so there its files join the files).
-  const dropped = async (items: DropItem[]) => {
-    const files: UploadFile[] = [],
-      folder: UploadFile[] = [];
+/**
+ * Files and folders dragged onto the first question are taken like the ones picked (BLIND-16). In the web page a folder is the folder source,
+ * with its paths kept; the desktop app reads folders where they are, so there its files join the files.
+ */
+function bindDrop({ frame, page }: Pick<ActionHost, "frame" | "page">, take: (kind: "directory" | "files", files: UploadFile[]) => Promise<void>) {
+  const over = (event: DragEvent) => !page.busy && (event.target as Element).closest?.("[data-ob-drop]") && event.dataTransfer?.types.includes("Files");
+  window.molisDropZone?.("[data-ob-drop]", on => document.querySelector("[data-ob-drop]")?.toggleAttribute("data-dropping", on));
+  frame.addEventListener("dragover", event => { if (over(event)) { event.preventDefault(); event.dataTransfer!.dropEffect = "copy"; } });
+  frame.addEventListener("drop", async event => {
+    if (!over(event)) return;
+    event.preventDefault();
+    // The items are read now: the drop's list is gone once this handler waits.
+    const items = [...event.dataTransfer!.items].filter(item => item.kind === "file").map((item): DropItem => ({ entry: item.webkitGetAsEntry?.() ?? null, file: item.getAsFile() }));
+    const files: UploadFile[] = [], folder: UploadFile[] = [];
     const read = (entry: FileSystemEntry) => new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
     const walk = async (entry: FileSystemEntry, into: UploadFile[]): Promise<void> => {
-      if (entry.isFile) {
-        into.push({ path: entry.fullPath.replace(/^\//, ""), file: await read(entry) });
-        return;
-      }
-      const reader = (entry as FileSystemDirectoryEntry).createReader();
-      for (
-        let batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
-        batch.length;
-        batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject))
-      ) {
-        for (const child of batch) await walk(child, into);
-      }
+      if (entry.isFile) { into.push({ path: entry.fullPath.replace(/^\//, ""), file: await read(entry) }); return; }
+      const reader = (entry as FileSystemDirectoryEntry).createReader(), next = () => new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
+      for (let batch = await next(); batch.length; batch = await next()) for (const child of batch) await walk(child, into);
     };
     // An item with no entry (a browser that gives none) is still its file.
     for (const { entry, file } of items) {
@@ -565,33 +234,7 @@ export function bindDrop(
       else if (entry) files.push(pickedFile(await read(entry)));
       else if (file) files.push(pickedFile(file));
     }
-    if (folder.length) await acceptUpload("directory", folder);
-    if (files.length) await acceptUpload("files", files);
-    return folder.length + files.length > 0;
-  };
-  window.molisDropZone?.(".ob-sources", (on) => document.querySelector(".ob-sources")?.toggleAttribute("data-dropping", on));
-  root.addEventListener("dragover", (e) => {
-    if (!(e.target as Element).closest?.(".ob-sources") || page.busy || !e.dataTransfer?.types?.includes("Files")) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
-  });
-  root.addEventListener("drop", async (e) => {
-    if (!(e.target as Element).closest?.(".ob-sources") || page.busy || !e.dataTransfer?.types?.includes("Files")) return;
-    e.preventDefault();
-    // The items are read now: the drop's list is gone once this handler waits.
-    const items = [...e.dataTransfer.items]
-      .filter((item) => item.kind === "file")
-      .map((item) => ({ entry: item.webkitGetAsEntry?.() || null, file: item.getAsFile() }));
-    try {
-      page.busy = true;
-      render();
-      if (await dropped(items)) await save();
-    } catch (failure) {
-      page.error = keepFailure(failure);
-    } finally {
-      page.busy = false;
-      progress.counting = null;
-      render();
-    }
+    if (folder.length) await take("directory", folder);
+    if (files.length) await take("files", files);
   });
 }

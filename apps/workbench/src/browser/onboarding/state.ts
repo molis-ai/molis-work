@@ -1,4 +1,6 @@
 import type { OnboardingDraftBatch, OnboardingDocumentsResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
+import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import type { ArrangementPlugin, ArrangementProposal, ArrangementTargetKind } from "@molis-ai/molis-work-contracts/services/arrangement";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 
 /** Only the fields the page reads or edits in the Host's /api/onboarding/context responses. */
@@ -70,24 +72,22 @@ export interface Timing {
 export type NotTaken = "unavailable" | "moved" | "refused";
 export interface Journey {
   id: string;
-  phase: "selecting" | "reading" | "review" | "failed" | "adopting" | "complete";
+  phase: "selecting" | "reading" | "arranging" | "review" | "failed" | "adopting" | "complete";
   sources: Source[];
   model: string | null;
   error: string | null;
   summary: { title: string; body: string; truncated: boolean; references: Reference[] } | null;
   project_id: string;
   project_title?: string | null;
+  /** What the person wrote before the conversation, and the ready-made scene they picked instead. */
+  wish?: string;
+  pick?: { plugin_id: string };
+  arrangement?: { target: ArrangementTargetKind; work_id?: string; proposal: ArrangementProposal | null };
   takers?: Taker[];
-  summary_open?: OnboardingDocumentsResult["parts"][number]["open"] | null;
   existing?: boolean;
   failure_kind?: string | null;
-  last_read_paths?: string[];
-  scope_delta?: { added: string[]; added_count: number; removed: string[]; removed_count: number; reused: number } | null;
-  stale_summary?: { title: string; body: string; truncated: boolean } | null;
-  late_ignored?: { model: string | null } | null;
   adoption?: { title: string; body: string; blank: boolean; take?: { surface: string } };
   take_result?: { open: { item_id: string; title: string } | null; materials: number; of: number; not_taken?: NotTaken };
-  drafts_taker?: string;
   drafts?: {
     plugin_id: string | null;
     surface: string | null;
@@ -98,14 +98,26 @@ export interface Journey {
     added?: string[];
     timing: Timing;
   };
+  /** Where a kept summary opens (external-session rounds). */
+  summary_open?: OnboardingDocumentsResult["parts"][number]["open"] | null;
   auto_start?: boolean;
   previewed?: boolean;
   requires_reselection?: boolean;
-  needs_model?: boolean;
   oauth_status?: "pending" | "connected" | "cancelled" | "failed";
-  synthesis?: { stage: number; completed: number; total: number; batches: { done: number; all: number }; timing: Timing };
   reading_bytes?: { done: number; total: number };
 }
+/** What an existing project looks like before the round changes it. */
+export interface Space { title: string; plugins: ArrangementPlugin[]; roles: string[] }
+export interface TalkRound {
+  run_id: string;
+  text: string;
+  phase: string;
+  turns: { kind: string; text: string }[];
+  awaiting_input: readonly AgentPendingQuestion[];
+  stop_reason?: string;
+}
+/** The round's conversation, as the Assistant's own endpoint answers it. */
+export interface Talk { work: { work_id: string; state: string }; rounds: TalkRound[] }
 
 export type SourceKind = keyof typeof names;
 export const names = {
@@ -120,19 +132,6 @@ export const names = {
   mail: "workbench.context-onboarding.work-email",
   chat: "workbench.context-onboarding.chat-history",
 };
-export interface Step {
-  kind: string;
-  view: string;
-  step: string;
-  bar: { start: string; center: string; end: string };
-  html?: string;
-  left?: string;
-  right?: string;
-  rightCls?: string;
-  modelFailure?: { error: unknown } | null;
-}
-export type Render = (focus?: string, part?: "right") => void;
-
 // IndexedDB keeps the File's bytes but does not reliably clone webkitRelativePath.
 export type UploadFile = { path: string; file: File };
 export const pickedFile = (file: File): UploadFile => ({ path: file.webkitRelativePath || file.name, file });
@@ -176,12 +175,9 @@ export const uploadsByPath = (files: readonly UploadFile[]) => {
 };
 
 export type Problem = string | object;
-export type Intro = "opening" | "language" | "appearance" | null;
 export interface SessionCounts {
   allowed: boolean;
   readable: number;
-  reported: number;
-  blocked: number;
   error?: Problem;
 }
 
@@ -206,28 +202,40 @@ export class Progress {
   partialRestoredKinds = new Set<string>();
 }
 
+/** What the person changed in the plan before adopting it. Kept in the page: the scene itself stays as it was proposed. */
 export class Choices {
-  takePicked = "";
-  documentsPicked = "";
-  draftsPicked = "";
-  draftPicked: Set<string> | null = null;
-  takeNotice: NotTaken | "partial" | "" = "";
+  title: string | null = null;
+  firstTask: string | null = null;
+  personal = false;
+  left = new Set<string>();
+  /** The to-dos found in the materials that are kept; null until the person looks, which keeps them all. */
+  drafts: Set<string> | null = null;
+  take: string | null = null;
+  documents = "";
 }
 
+/** The step the person is on, among those the round's own phase leaves open. */
+export type At = "ask" | "materials" | "model" | "talk" | "plan";
 export class Page {
   busy = false;
   error: Problem = "";
   loadError: unknown = "";
-  introStep: Intro = null;
-  expanded: string | null = null;
-  blank = false;
-  blankName = "";
-  materialsOnly = false;
-  editing = false;
-  reviewFiles = false;
-  folded = new Set<string>();
-  scopeVisible: Record<string, number> = {};
-  mrFilter = "all";
+  at: At = "ask";
+  /** The round changes a project the person has: adds to it, or tidies it. */
+  tidy = false;
+  /** A folder was opened as the project, so the materials step names it. */
+  opened = false;
+  title = "";
+  adding: "browser" | "account" | null = null;
+  /** The files are listed one by one, and how many of them. */
+  listing = false;
+  shown = 200;
+  /** Sources taken off the list on the materials step stay there, unticked, until the person leaves it. */
+  unticked = new Set<SourceKind>();
+  /** The chosen folder has nothing that can be read, or this computer does not let it be read. */
+  folder: { state: "empty" | "closed"; name: string; kind: SourceKind } | null = null;
+  /** The person would rather see the plan than answer: a question that arrives is left to the Assistant. */
+  decide = false;
 }
 
 export const contextPath = "/api/onboarding/context";
@@ -248,77 +256,35 @@ export function journeyRequests(selection: Selection) {
 }
 export type Requests = ReturnType<typeof journeyRequests>;
 
-/** A selection or draft is snapshotted now, then written after the preceding save. */
-export function createSaves(selection: Selection, choices: Choices) {
-  let queue: Promise<unknown> = Promise.resolve();
-  let inputTimer = 0;
+/** The selection is snapshotted now, then written after the preceding save. Nothing is written once the round has moved on. */
+export function createSaves(selection: Selection) {
+  let queue: Promise<unknown> = Promise.resolve(), inputTimer = 0;
 
   function save() {
-    clearTimeout(inputTimer);
-    const journey = selection.journey!;
-    const id = journey.id;
-    const sources = journey.sources.map(({ references, issues, error, skipped, held_secrets, reused_references, reading, ...s }) =>
-      JSON.parse(JSON.stringify(s)),
-    );
-    const auto_start = journey.auto_start === true,
-      previewed = journey.previewed === true;
-    const next = queue
-      .catch(() => {})
-      .then(async () => {
-        const saved = await api<Journey>(contextPath + "/" + id + "/selection", {
-          sources,
-          auto_start,
-          previewed,
-          ...(choices.draftsPicked ? { drafts_taker: choices.draftsPicked } : {}),
-        });
-        const current = selection.journey;
-        if (current && current.id === id) {
-          current.scope_delta = saved.scope_delta;
-          current.stale_summary = saved.stale_summary;
-          current.summary = saved.summary;
-          for (const ss of saved.sources) {
-            const cur = selection.source(ss.kind);
-            if (cur) {
-              cur.references = ss.references;
-              cur.reused_references = ss.reused_references;
-              cur.held_secrets = ss.held_secrets;
-              cur.staged_digests = ss.staged_digests;
-            }
-          }
-        }
-        return saved;
-      });
+    clearTimeout(inputTimer); inputTimer = 0;
+    const journey = selection.journey!, { id, wish, pick } = journey;
+    if (journey.phase !== "selecting") return queue;
+    const sources = journey.sources.map(({ references, issues, error, skipped, held_secrets, reused_references, reading, ...source }) => structuredClone(source));
+    const body = { sources, auto_start: journey.auto_start === true, previewed: journey.previewed === true, ...(wish ? { wish } : {}), ...(pick ? { pick } : {}) };
+    const next = queue.catch(() => {}).then(async () => {
+      const saved = await api<Journey>(contextPath + "/" + id + "/selection", body);
+      if (selection.journey?.id !== id) return saved;
+      for (const kept of saved.sources) {
+        const source = selection.source(kept.kind);
+        if (source) Object.assign(source, { references: kept.references, reused_references: kept.reused_references, held_secrets: kept.held_secrets, staged_digests: kept.staged_digests });
+      }
+      return saved;
+    });
     queue = next;
     return next;
   }
-  function scheduleSave(failed: (error: unknown) => void) {
-    clearTimeout(inputTimer);
-    inputTimer = window.setTimeout(() => {
-      inputTimer = 0;
-      save().catch(failed);
-    }, 400);
-  }
-  function flushInput() {
-    if (!inputTimer) return;
-    clearTimeout(inputTimer);
-    inputTimer = 0;
-    return save();
-  }
-  function preserveEdits() {
-    const summary = selection.journey!.summary;
-    if (!summary) return;
-    const name = document.getElementById("cx-project-title") as HTMLInputElement | null;
-    const body = document.getElementById("cx-summary-editor") as HTMLTextAreaElement | null;
-    if (name) summary.title = name.value;
-    if (body) summary.body = body.value;
-  }
-  function saveDraft() {
-    const { id, summary } = selection.journey!;
-    const draft = { title: summary!.title, body: summary!.body };
-    const next = queue.catch(() => {}).then(() => api(contextPath + "/" + id + "/draft", draft));
-    queue = next;
-    return next;
-  }
-  return { save, scheduleSave, flushInput, preserveEdits, saveDraft, pending: () => queue };
+  return {
+    save,
+    later(failed: (error: unknown) => void) {
+      clearTimeout(inputTimer);
+      inputTimer = window.setTimeout(() => { save().catch(failed); }, 400);
+    },
+    flush: () => inputTimer ? save() : queue,
+  };
 }
 export type Saves = ReturnType<typeof createSaves>;

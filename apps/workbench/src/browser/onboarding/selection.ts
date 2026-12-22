@@ -1,9 +1,9 @@
 import type { ExternalSessionScopeView } from "@molis-ai/molis-work-contracts/services/sessions";
-import { btn, choice, note } from "./parts.js";
-import { failureText, keepFailure, names, type api as request, type Page, type Render, type Selection, type Source, type SourceKind } from "./state.js";
+import { say } from "./parts.js";
+import { api, keepFailure, names, type Selection, type Source, type SourceKind } from "./state.js";
 
 export const directories: SourceKind[] = ["downloads", "documents", "desktop", "custom"];
-export const sourceName = (kind: SourceKind) => globalThis.t.text(names[kind]);
+export const sourceName = (kind: SourceKind) => say(names[kind]);
 export const sourceIcons = {
   downloads: "folder",
   documents: "folder",
@@ -32,14 +32,9 @@ export function invalidateSourceForEdit(s: Source) {
   delete s.skipped;
   delete s.issues;
 }
-export const RANGES = [7, 30, 90, 0];
-export const rangeLabel = (days: number) =>
-  days === 0
-    ? globalThis.t.text("workbench.context-onboarding.any-time")
-    : globalThis.t.text("workbench.context-onboarding.range-days", { n: days });
 
 export function createSelection(selection: Selection, native: boolean) {
-  const { source, grants, uploads, picked, existing } = selection;
+  const { grants, uploads, picked, existing } = selection;
   const kinds: SourceKind[] = [...(native ? directories : (["directory"] as const)), "files", "browser", "mail", "chat", "sessions"];
   const mailboxes = () => selection.config.mailboxes || [];
   const mailProvider = (s?: Source) => {
@@ -51,16 +46,8 @@ export function createSelection(selection: Selection, native: boolean) {
   };
   const mailConnections = (s?: Source) => (mailProvider(s)?.connections || []).filter((c) => c.state === "connected");
   const mailConfigured = (s?: Source) => Boolean(mailProvider(s)?.configured);
-  const mailTitle = (s?: Source) => mailProvider(s)?.title || globalThis.t.text("workbench.context-onboarding.work-email");
+  const mailTitle = (s?: Source) => mailProvider(s)?.title || say("workbench.context-onboarding.work-email");
   const mailAccountTitle = (s?: Source) => mailProvider(s)?.account_title || mailTitle(s);
-  const mailUnavailable = () => {
-    const s = source("mail");
-    return (
-      !mailConfigured(s) &&
-      !mailConnections(s).length &&
-      !mailboxes().some((m) => m.configured || (m.connections || []).some((c) => c.state === "connected"))
-    );
-  };
   const stagedReady = (s: Source) => included(s).length > 0 && included(s).every((f) => Boolean(s.staged_digests?.[f.path]));
   const ready = (s: Source) =>
     s.references?.length || s.held_secrets?.length
@@ -74,25 +61,6 @@ export function createSelection(selection: Selection, native: boolean) {
             : s.kind === "browser"
               ? Boolean(s.text?.trim())
               : Boolean(s.files?.length || uploads.has(s.kind) || stagedReady(s));
-  const sourceStatus = (s: Source) =>
-    globalThis.t.text(
-      s.references?.length
-        ? "workbench.context-onboarding.staged"
-        : directory(s)
-          ? grants[s.kind]?.state === "ready"
-            ? "workbench.context-onboarding.authorized"
-            : grants[s.kind]?.state === "unavailable"
-              ? "workbench.context-onboarding.reauthorization-required"
-              : "workbench.context-onboarding.awaiting-authorization"
-          : ready(s)
-            ? "workbench.context-onboarding.added"
-            : s.kind === "mail"
-              ? mailConfigured(s)
-                ? "workbench.context-onboarding.awaiting-connection"
-                : "workbench.context-onboarding.unavailable-now"
-              : "workbench.context-onboarding.awaiting-material",
-    );
-  const docState = (s: Source) => (s.error ? "failed" : s.references?.length ? "done" : ready(s) ? "ready" : "pending");
   const previewReady = (s: Source) => ready(s) && (!directory(s) || Boolean(s.references?.length || s.metadata));
   function selectionTotal() {
     let count = 0,
@@ -115,173 +83,29 @@ export function createSelection(selection: Selection, native: boolean) {
     return { count, bytes };
   }
 
-  return {
-    kinds,
-    ready,
-    sourceStatus,
-    docState,
-    previewReady,
-    selectionTotal,
-    mailboxes,
-    mailProvider,
-    mailConnections,
-    mailConfigured,
-    mailTitle,
-    mailAccountTitle,
-    mailUnavailable,
-  };
+  return { kinds, ready, previewReady, selectionTotal, mailProvider, mailConnections, mailConfigured, mailTitle, mailAccountTitle };
 }
 export type Sources = ReturnType<typeof createSelection>;
 
-function sessionsReason(selection: Selection) {
-  if (!selection.sessions) return globalThis.t.text("workbench.context-onboarding.sessions-checking");
-  if (selection.sessions.error) return failureText(selection.sessions.error);
-  if (!selection.sessions.allowed) return globalThis.t.text("workbench.context-onboarding.sessions-permit-off");
-  return selection.sessions.readable
-    ? globalThis.t.text("workbench.context-onboarding.sessions-readable", { n: selection.sessions.readable })
-    : globalThis.t.text("workbench.context-onboarding.sessions-none");
-}
-
-function sessionsPermitButton() {
-  return btn({
-    variant: "secondary",
-    size: "sm",
-    icon: "shield",
-    label: globalThis.t.text("workbench.context-onboarding.sessions-permit-allow"),
-    attrs: { "data-action": "sessions-permit" },
-  });
-}
-
-function renderSessionsConfig(selection: Selection, ready: (s: Source) => boolean) {
-  const s = selection.source("sessions");
-  if (!selection.existing())
-    return (
-      '<div class="ob-cfg-block"><div class="ob-picks" role="group">' +
-      choice({
-        label: globalThis.t.text("workbench.context-onboarding.sessions-choose-later"),
-        selected: Boolean(s?.selected),
-        attrs: { "data-sessions-pick": "1" },
-      }) +
-      "</div></div>" +
-      note(globalThis.t.text("workbench.context-onboarding.sessions-new-note"), "info")
-    );
-  const off = selection.sessions && !selection.sessions.error && !selection.sessions.allowed;
-  const more = selection.sessions?.allowed
-    ? [
-        selection.sessions.reported
-          ? globalThis.t.text("workbench.context-onboarding.sessions-reported", { n: selection.sessions.reported })
-          : "",
-        selection.sessions.blocked
-          ? globalThis.t.text("workbench.context-onboarding.sessions-blocked", { n: selection.sessions.blocked })
-          : "",
-      ].filter(Boolean)
-    : [];
-  return (
-    note(
-      sessionsReason(selection),
-      off ? "circle-alert" : selection.sessions?.allowed && selection.sessions.readable ? "check" : "info",
-      off ? "warning" : undefined,
-    ) +
-    (off
-      ? '<div class="ob-cfg-actions">' +
-        sessionsPermitButton() +
-        "</div>" +
-        note(globalThis.t.text("workbench.context-onboarding.sessions-permit-note"), "shield")
-      : "") +
-    more.map((text) => note(text, "info")).join("") +
-    (ready(s!)
-      ? '<div class="ob-cfg-block"><div class="ob-picks" role="group">' +
-        choice({
-          label: globalThis.t.text("workbench.context-onboarding.sessions-use"),
-          note: globalThis.t.text("workbench.context-onboarding.sessions-n", { n: selection.sessions!.readable }),
-          selected: Boolean(s?.selected),
-          attrs: { "data-sessions-pick": "1" },
-        }) +
-        "</div></div>"
-      : "")
-  );
-}
-
 /**
- * The onboarding step that brings in sessions from the person's AI tools (batch 35 item 1, SRB-09).
- * A round for an existing project reads those filed to it, as the project's AI, once the person allows that project's AI to read them; a new
- * project has none and no permit yet, so they are read in the step after it is made.
+ * The sessions of the person's own AI tools, for a project they have. The project's AI may read those filed to it only once the person allows
+ * it, on this page or in 「外部会话」, and the permit is asked again at every read.
  */
-export function createSessions(
-  selection: Selection,
-  page: Page,
-  { ready }: Pick<Sources, "ready">,
-  { api, render, save }: { api: typeof request; render: Render; save(): Promise<unknown> },
-) {
-  const { source, existing } = selection;
-  const sessionsLater = () => !existing() && Boolean(source("sessions")?.selected);
-  // The permit is the person's alone (sessions-rebuild contract design §7.4): this page is theirs, so it may turn it on, and says what that means.
-  const sessionsWhy = () => sessionsReason(selection);
-  const permitButton = sessionsPermitButton;
-  const sessionsConfig = () => renderSessionsConfig(selection, ready);
+export function createSessions(selection: Selection, request: typeof api = api) {
+  const at = (path: string) => "/projects/" + encodeURIComponent(selection.journey!.project_id) + "/api/sessions/" + path;
   /** The project's AI read permit and what it reaches, read fresh: only the person's page reads the scope (the Sessions scope action). */
-  async function refreshSessions() {
-    if (!existing()) {
-      selection.sessions = null;
-      return;
-    }
+  async function refresh() {
+    if (!selection.existing()) { selection.sessions = null; return; }
     try {
-      const scope = await api<ExternalSessionScopeView>(
-        "/projects/" + encodeURIComponent(selection.journey!.project_id) + "/api/sessions/scope?counts=1",
-      );
-      const row = (scope.project_ai_reads || []).find((r) => r.current) || null,
-        counts = row?.counts || null;
-      selection.sessions = {
-        allowed: Boolean(row?.allowed),
-        readable: counts?.ai_readable || 0,
-        reported: counts?.reported || 0,
-        blocked: (counts?.blocked || []).reduce((n, b) => n + b.count, 0),
-      };
-    } catch (err) {
-      selection.sessions = { error: keepFailure(err), allowed: false, readable: 0, reported: 0, blocked: 0 };
-    }
+      const scope = await request<ExternalSessionScopeView>(at("scope?counts=1"));
+      const row = (scope.project_ai_reads || []).find(one => one.current);
+      selection.sessions = { allowed: Boolean(row?.allowed), readable: row?.counts?.ai_readable || 0 };
+    } catch (error) { selection.sessions = { error: keepFailure(error), allowed: false, readable: 0 }; }
   }
-  async function allowSessions() {
-    page.busy = true;
-    page.error = "";
-    render();
-    try {
-      await api("/projects/" + encodeURIComponent(selection.journey!.project_id) + "/api/sessions/project-ai-read", { allowed: true });
-      await refreshSessions();
-      await useSessions();
-    } catch (err) {
-      page.error = keepFailure(err);
-    } finally {
-      page.busy = false;
-      render();
-    }
+  async function allow() {
+    await request(at("project-ai-read"), { allowed: true });
+    await refresh();
   }
-  async function useSessions() {
-    const s = source("sessions");
-    if (s && ready(s) && !s.selected) {
-      s.selected = true;
-      await save();
-    }
-  }
-  /** The project exists now: the sessions the person chose are read in the next step, in it, once they allow its AI to read them. */
-  const sessionsNext = () => !selection.journey!.existing && selection.journey!.sources.some((s) => s.kind === "sessions" && s.selected);
-  async function sessionsAct(b: { dataset: DOMStringMap }) {
-    if (b.dataset.sessionsPick) {
-      const s = source("sessions");
-      if (s && (s.selected || !existing() || ready(s))) {
-        s.selected = !s.selected;
-        await save();
-      }
-      render();
-      return true;
-    }
-    if (b.dataset.action === "sessions-permit") {
-      await allowSessions();
-      return true;
-    }
-    return false;
-  }
-
-  return { sessionsLater, sessionsWhy, permitButton, sessionsConfig, refreshSessions, useSessions, sessionsNext, sessionsAct };
+  return { refresh, allow };
 }
 export type Sessions = ReturnType<typeof createSessions>;

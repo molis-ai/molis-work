@@ -80,7 +80,7 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   const assistant = prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-base`)!;
   assert.equal(assistant.source.kind, "system");
   assert.equal(assistant.layer, "base");
-  assert.deepEqual(assistant.used_by, ["个人工作助理", "后台任务的汇报", "委派的子任务"], "a conversation, a background task's report and a delegated work run on the same base");
+  assert.deepEqual(assistant.used_by, ["个人工作助理", "后台任务的汇报", "委派的子任务", "整理空间"], "a conversation, a background task's report, a delegated work and an arranging conversation run on the same base");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-work`)!.used_by, ["个人工作助理"], "delegating and memory are the person's own work's layer (read-only reports carry only the base)");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-delegated`)!.used_by, ["委派的子任务"], "being delegated is that role's own layer");
   assert.equal(assistant.effective, "default");
@@ -410,7 +410,7 @@ test("a run starts with the person's version of a registered prompt, and its rec
 test("PMAT-25 PMAT-30 how to search project knowledge is one method, project-materials, that the Assistant's and Coding's working roles carry; their base keeps only the rule to read the original", () => {
   const carries = (role: { skills?: readonly { source: { plugin_id: string }; skill_id: string }[] }) =>
     role.skills?.some(ref => ref.source.plugin_id === ASSISTANT_PLUGIN_ID && ref.skill_id === "project-materials") ?? false;
-  assert.deepEqual(ASSISTANT_AGENT.roles.filter(role => !carries(role)).map(role => role.role_id), ["thread-reply"], "every Assistant role that works with materials carries it");
+  assert.deepEqual(ASSISTANT_AGENT.roles.filter(role => !carries(role)).map(role => role.role_id), ["thread-reply", "assistant-arrange"], "every Assistant role that works with project materials carries it");
   assert.deepEqual(codingManifest.agent!.roles.filter(role => !carries(role)).map(role => role.role_id), [], "every Coding role carries it");
   assert.ok(HOST_METHOD_OWNERS.some(owner => owner.methods.some(method => method.skill_id === "project-materials")), "the platform registers it");
   for (const id of ["assistant-work", "assistant-delegated"]) assert.doesNotMatch(ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === id)!.body, /project materials/iu, "not repeated in a role prompt");

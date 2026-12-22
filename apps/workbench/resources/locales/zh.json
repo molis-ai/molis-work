@@ -5844,6 +5844,303 @@
     "workbench.context-onboarding-service.title-work-summary": "{title} · 工作摘要",
     "workbench.context-onboarding-service.todos-found-while-getting-started": "开始使用时整理的待办",
     "workbench.context-onboarding-service.todos-found-while-getting-started-batch-k-n": "开始使用时整理的待办（第 {k} / {n} 批）",
+    "workbench.arrange.assistant": "助理",
+    "workbench.arrange.start": "开始",
+    "workbench.arrange.back": "上一步",
+    "workbench.arrange.skip": "跳过",
+    "workbench.arrange.skip-first": "跳过，直接进工作台",
+    "workbench.arrange.skip-new": "跳过，建个空项目",
+    "workbench.arrange.skip-project": "跳过，回到项目",
+    "workbench.arrange.loading": "正在准备…",
+    "workbench.arrange.press-to-change": "点一下换",
+    "workbench.arrange.step.language": "语言",
+    "workbench.arrange.step.appearance": "外观",
+    "workbench.arrange.step.ask": "想做什么",
+    "workbench.arrange.step.materials": "读哪些",
+    "workbench.arrange.step.model": "模型",
+    "workbench.arrange.step.talk": "补两句",
+    "workbench.arrange.step.plan": "看一眼",
+    "workbench.arrange.step-n": "引导的步骤，第 {n} 步：{name}",
+    "workbench.arrange.step-skipped": "{name}：这一步用不上，跳过了",
+    "workbench.arrange.language.ask": "你好，我是你的助理。\n我们用中文聊？",
+    "workbench.arrange.language.sub": "跟这台电脑一样，之后在设置里也能改。",
+    "workbench.arrange.language.go": "好，就用中文",
+    "workbench.arrange.look.ask": "看着舒服最要紧。要浅一点，还是深一点？",
+    "workbench.arrange.look.sub": "点一下就换，看着定。",
+    "workbench.arrange.look.go": "就这样",
+    "workbench.arrange.ask.first": "想从哪件事开始？说一句就行，我来摆好。",
+    "workbench.arrange.ask.new": "新项目想从什么开始？说一句，我来摆好。",
+    "workbench.arrange.ask.add": "想给「{name}」加点什么？",
+    "workbench.arrange.ask.example": "例如，筹备周六的放映会",
+    "workbench.arrange.ask.hint": "有资料就带上，文件夹、邮箱、网页都行",
+    "workbench.arrange.ask.tidy": "我看了一下「{name}」现在的样子。想怎么整理？",
+    "workbench.arrange.ask.tidy-sub": "说一句就行；收起来的不会删，数据都在。",
+    "workbench.arrange.ask.tidy-example": "例如，这件事办完了，收个尾",
+    "workbench.arrange.tidy.finish": "这件事办完了，收个尾",
+    "workbench.arrange.tidy.next": "要开始下一阶段了",
+    "workbench.arrange.tidy.slim": "精简一下，不用的收起来",
+    "workbench.arrange.bring": "带上材料",
+    "workbench.arrange.files-n": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 个文件"
+      }
+    },
+    "workbench.arrange.source.files": "文件",
+    "workbench.arrange.source.folder": "文件夹",
+    "workbench.arrange.source.folder-note": "只读，随时能撤",
+    "workbench.arrange.source.more": "更多来源",
+    "workbench.arrange.source.mail": "邮箱",
+    "workbench.arrange.source.mail-note": "选账号和天数，只读",
+    "workbench.arrange.source.mail-missing": "还没有可以登录的邮箱服务",
+    "workbench.arrange.source.mail-skip": "先不带邮箱",
+    "workbench.arrange.source.page": "网页",
+    "workbench.arrange.source.page-note": "贴网页里的一段文字",
+    "workbench.arrange.source.page-done": "带上这段",
+    "workbench.arrange.source.chat-note": "导出的文件",
+    "workbench.arrange.source.sessions": "这个项目的外部会话",
+    "workbench.arrange.source.sessions-note": "先允许项目 AI 读",
+    "workbench.arrange.packs": "或者挑一套我备好的",
+    "workbench.arrange.open-folder": "打开一个文件夹",
+    "workbench.arrange.open-folder-note": "里面有什么就连什么",
+    "workbench.arrange.resume": "上次说到一半的还在。",
+    "workbench.arrange.resume-named": "上次说到一半的「{title}」还在。",
+    "workbench.arrange.resume-go": "接着弄",
+    "workbench.arrange.kind.document": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 份文稿"
+      }
+    },
+    "workbench.arrange.kind.table": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 张表"
+      }
+    },
+    "workbench.arrange.kind.slides": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 份演示"
+      }
+    },
+    "workbench.arrange.kind.image": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 张图片"
+      }
+    },
+    "workbench.arrange.kind.code": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 个代码文件"
+      }
+    },
+    "workbench.arrange.kind.mail": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "近 {n} 天的邮件"
+      }
+    },
+    "workbench.arrange.materials.found": "我在「{name}」里找到这些。你勾哪些，我就读哪些。",
+    "workbench.arrange.materials.open": "「{name}」里有这些。你勾哪些，我就读哪些。",
+    "workbench.arrange.materials.brought": "你带的东西里有这些。你勾哪些，我就读哪些。",
+    "workbench.arrange.materials.sub": "原文件不动。很长的我整份按需读，不先缩成摘要。",
+    "workbench.arrange.materials.go": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "就读这 {n} 样"
+      }
+    },
+    "workbench.arrange.materials.left": "不读",
+    "workbench.arrange.materials.places": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 处资料"
+      }
+    },
+    "workbench.arrange.materials.secret": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 份像密码的"
+      }
+    },
+    "workbench.arrange.materials.secret-note": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "有 {n} 份像是放密码的，我没碰。要用就单独选那个文件。"
+      }
+    },
+    "workbench.arrange.materials.one-by-one": "一份份挑",
+    "workbench.arrange.materials.more": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "再列一些，还有 {n} 份"
+      }
+    },
+    "workbench.arrange.held.ask": "「{name}」像是放密码的，怎么办？",
+    "workbench.arrange.held.sub": "我还没读它。只看变量名的话，值不会给任何模型。",
+    "workbench.arrange.held.leave": "不读这份",
+    "workbench.arrange.held.names": "只看变量名",
+    "workbench.arrange.held.more": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "后面还有 {n} 份"
+      }
+    },
+    "workbench.arrange.held.preview": "里面的变量名",
+    "workbench.arrange.folder.closed": "「{name}」我还读不了。",
+    "workbench.arrange.folder.closed-sub": "这台电脑还没让 Molis Work 读它。在系统设置的「隐私与安全性」里允许一次，回来从这里接着走。",
+    "workbench.arrange.folder.empty": "「{name}」里没有我能读的东西。",
+    "workbench.arrange.folder.empty-sub": "换一个也行；先建个空项目、以后往里放也行。",
+    "workbench.arrange.folder.other": "换个文件夹",
+    "workbench.arrange.folder.again": "允许了，再试一次",
+    "workbench.arrange.folder.anyway": "就建个空项目",
+    "workbench.arrange.from-materials": "按我带的资料来摆",
+    "workbench.arrange.said-pack": "就用「{name}」",
+    "workbench.arrange.model.ask": "要看懂你这句话，我得先用上一个模型。",
+    "workbench.arrange.model.sub": "挑现成的一套就用不着模型。",
+    "workbench.arrange.model.key": "服务的密钥",
+    "workbench.arrange.model.key-note": "在模型设置里填，填完回到这里接着走",
+    "workbench.arrange.model.settings": "去模型设置",
+    "workbench.arrange.model.without": "先不用 AI，挑现成的",
+    "workbench.arrange.model.ready": "模型接上了，接着来。",
+    "workbench.arrange.model.ready-sub": "你写的那句还在。",
+    "workbench.arrange.model.yours": "你设置的模型",
+    "workbench.arrange.model.from-settings": "用的是模型设置里的这一个",
+    "workbench.arrange.model.use": "就用它",
+    "workbench.arrange.talk.reading": "我先读一遍你带的资料",
+    "workbench.arrange.talk.reading-sub": "读完就接着说。原文件不动。",
+    "workbench.arrange.talk.read-n": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "读了 {n} 份"
+      }
+    },
+    "workbench.arrange.talk.unread": "资料没读完。",
+    "workbench.arrange.talk.thinking": "我想想要问你什么",
+    "workbench.arrange.talk.deciding": "好，不问了，我直接摆",
+    "workbench.arrange.talk.soon": "稍等一下就好。",
+    "workbench.arrange.talk.skip": "不问了，直接看",
+    "workbench.arrange.talk.ask": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "再问你 {n} 句："
+      }
+    },
+    "workbench.arrange.talk.leave": "不答也行，我就按常见的来。",
+    "workbench.arrange.talk.needed": "有一句要你定，别的不答也行。",
+    "workbench.arrange.talk.own": "我自己写",
+    "workbench.arrange.talk.done": "好了",
+    "workbench.arrange.talk.decide": "你看着办",
+    "workbench.arrange.talk.other": "其实是别的",
+    "workbench.arrange.talk.blank": "从空白开始",
+    "workbench.arrange.talk.failed": "我这边没等到模型回应。",
+    "workbench.arrange.talk.kept": "你说的和带的资料我都记着。",
+    "workbench.arrange.talk.again": "再试一次",
+    "workbench.arrange.talk.once-more": "刚才没回完，再来一次",
+    "workbench.arrange.talk.packs": "挑一套现成的",
+    "workbench.arrange.talk.replied": "我还没摆出来，先跟你说一声：",
+    "workbench.arrange.talk.more": "接着跟我说",
+    "workbench.arrange.talk.send": "发给助理",
+    "workbench.arrange.plan.preparing": "正在摆给你看…",
+    "workbench.arrange.plan.gone": "这份摆法已经不在了，回上一步再说一次。",
+    "workbench.arrange.plan.here": "好，我这样给你摆：",
+    "workbench.arrange.plan.press": "下划线的地方点一下就能改。",
+    "workbench.arrange.plan.called": "叫它{name}，放在{where}。",
+    "workbench.arrange.plan.name": "名字",
+    "workbench.arrange.plan.personal": "个人空间",
+    "workbench.arrange.plan.new-project": "一个新项目",
+    "workbench.arrange.plan.into": "放进「{name}」。",
+    "workbench.arrange.plan.plugins": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "打开 {n} 个插件："
+      }
+    },
+    "workbench.arrange.plan.no-plugins": "不开新的插件。",
+    "workbench.arrange.plan.what": "这些是什么",
+    "workbench.arrange.plan.what-title": "这一套会打开的，去掉哪个都行",
+    "workbench.arrange.plan.role": "角色",
+    "workbench.arrange.plan.roles": "请{roles}帮你。",
+    "workbench.arrange.plan.others": "还会设好：{items}。",
+    "workbench.arrange.plan.materials": "资料用你带的那些。",
+    "workbench.arrange.plan.found": "从里面找到{todos}。",
+    "workbench.arrange.plan.todos": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 件要办的，会放进待办"
+      }
+    },
+    "workbench.arrange.plan.todos-none": "要办的，先不放",
+    "workbench.arrange.plan.todos-title": "勾上的放进待办",
+    "workbench.arrange.plan.looking": "还在里面找要办的事。",
+    "workbench.arrange.plan.kept-by": "由{plugin}存成文档。",
+    "workbench.arrange.plan.folder": "文件夹「{folder}」{plugin}。",
+    "workbench.arrange.plan.folder-to": "交给 {name}",
+    "workbench.arrange.plan.folder-none": "先不交给插件",
+    "workbench.arrange.plan.unread": "有{count}没读成。",
+    "workbench.arrange.plan.unread-n": {
+      "plural_arg": "n",
+      "forms": {
+        "other": " {n} 份"
+      }
+    },
+    "workbench.arrange.plan.unread-title": "没读成的",
+    "workbench.arrange.plan.first": "第一件事是{task}。",
+    "workbench.arrange.plan.first-name": "第一件事",
+    "workbench.arrange.plan.connection": "{name}：没连也能先用，之后在连接里接上。",
+    "workbench.arrange.plan.missing": "这台电脑上没有 {name}，这次先不开。",
+    "workbench.arrange.plan.switched-off": "{name} 是你在这里关掉的，这次不替你打开。",
+    "workbench.arrange.plan.go": "就这样，开始",
+    "workbench.arrange.plan.tidy": "好，我打算这样改：",
+    "workbench.arrange.plan.tidy-sub": "收起来的不删，数据都在；下划线的地方点一下就能换。",
+    "workbench.arrange.plan.tidy-go": "就这样改",
+    "workbench.arrange.adopt.plugins": "插件",
+    "workbench.arrange.adopt.roles": "角色",
+    "workbench.arrange.adopt.others": "设置和内容",
+    "workbench.arrange.adopt.accounts": "连接",
+    "workbench.arrange.adopt.materials": "资料",
+    "workbench.arrange.adopt.waiting": "还没开始",
+    "workbench.arrange.adopt.running": "正在弄",
+    "workbench.arrange.adopt.done": "好了",
+    "workbench.arrange.adopt.failed": "没成",
+    "workbench.arrange.adopt.setting": "在摆了，好一样勾一样。",
+    "workbench.arrange.adopt.changing": "在改了，好一样勾一样。",
+    "workbench.arrange.adopt.leave": "不想等，右上角也能先跳过。",
+    "workbench.arrange.adopt.ready": "摆好了。第一件事我放在输入框里，回车就开始。",
+    "workbench.arrange.adopt.mostly": "有的没弄好，别的都摆好了，先进去用吧。",
+    "workbench.arrange.adopt.stopped": "空间摆好了，资料没放完。",
+    "workbench.arrange.adopt.needs-account": "{name}还没连上，进去后在连接里接上。",
+    "workbench.arrange.adopt.part-failed": "{name}没弄好，进去后可以再打开。",
+    "workbench.arrange.adopt.enter": "进去",
+    "workbench.arrange.adopt.enter-anyway": "先进去",
+    "workbench.arrange.adopt.tidied": "改好了。收起来的在左下角「插件」里还能找回。",
+    "workbench.arrange.adopt.tidied-sub": "这次整理也能整个撤销。",
+    "workbench.arrange.adopt.undone": "撤销了，项目回到原样。",
+    "workbench.arrange.adopt.undo": "撤销这次整理",
+    "workbench.arrange.adopt.back": "回到项目",
+    "workbench.arrange.tidy.now": "现在的样子",
+    "workbench.arrange.tidy.reading": "正在看…",
+    "workbench.arrange.tidy.open-n": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "开着 {n} 个插件："
+      }
+    },
+    "workbench.arrange.tidy.open-none": "没有开着的插件。",
+    "workbench.arrange.tidy.roles": "角色有{roles}。",
+    "workbench.arrange.tidy.roles-none": "还没有角色。",
+    "workbench.arrange.tidy.add": "加上：",
+    "workbench.arrange.tidy.away": "收起来：",
+    "workbench.arrange.tidy.stay": "不动：",
+    "workbench.arrange.tidy.adding": "加上",
+    "workbench.arrange.tidy.not-adding": "先不加",
+    "workbench.arrange.tidy.put-away": "收起来",
+    "workbench.arrange.tidy.keep": "先留着",
+    "workbench.arrange.tidy.compare": "现在和改完",
+    "workbench.arrange.tidy.before": "现在",
+    "workbench.arrange.tidy.after": "改完",
     "workbench.context-onboarding.about-h-h-m-min-left": "约还要 {h} 小时 {m} 分钟",
     "workbench.context-onboarding.about-n-min-left": "约还要 {n} 分钟",
     "workbench.context-onboarding.add": "添加",
@@ -12445,6 +12742,7 @@
     "workbench.capability-library.system-onboarding--onboarding-context-create.title": "新建一次材料整理",
     "workbench.capability-library.system-onboarding--onboarding-context-draft.title": "保存整理草稿",
     "workbench.capability-library.system-onboarding--onboarding-context-reopen.title": "重新选择材料来源",
+    "workbench.capability-library.system-onboarding--onboarding-context-say.title": "跟助理说想怎么摆",
     "workbench.capability-library.system-onboarding--onboarding-context-secret.title": "选择如何发送可能含密钥的材料",
     "workbench.capability-library.system-onboarding--onboarding-context-select.title": "保存选定的材料来源",
     "workbench.capability-library.system-onboarding--onboarding-context-stage_file.title": "暂存选中的文件",

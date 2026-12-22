@@ -48,7 +48,7 @@ export interface AdoptionAccess extends SettingsAccess {
   /** One owner's public action; `home` reaches what the person keeps across projects. */
   invoke<Input, Output>(action: ActionDefinition<Input, Output> & { provider_id: string }, input: Input, at?: "home"): Promise<Output>;
   /** The plugins on this computer that a space can open, by `plugin_uuid`; `switched_off` when the person turned that one off in this space. */
-  installedPlugins(): ReadonlyMap<string, { readonly title: OwnedTextRef; readonly switched_off: boolean }>;
+  installedPlugins(): ReadonlyMap<string, { readonly title: OwnedTextRef; readonly summary?: OwnedTextRef; readonly switched_off: boolean }>;
   contentOwners(type: string): readonly ContentOwner[];
   /** Whether an account that can stand in for this category is connected. */
   connected(category: string): Promise<boolean>;
@@ -153,7 +153,7 @@ export function pluginOwner({ access, personal, unmade }: PartScope): PartOwner<
         // Only the person turns it back on: a scene neither does that nor claims the plugin is in use.
         if (plugin.switched_off) return { decision: "skip", reason: "owner_disabled", title: plugin.title };
         const isOpen = before.includes(plugin_uuid);
-        return { decision: isOpen ? "reuse" : "create", title: plugin.title, candidates: [candidate(action, present(isOpen), at)],
+        return { decision: isOpen ? "reuse" : "create", title: plugin.title, ...plugin.summary && { summary: plugin.summary }, candidates: [candidate(action, present(isOpen), at)],
           ...(!unmade && { plan: { kind: "plugin", plugin_uuid, before } }) };
       });
     },

@@ -162,7 +162,7 @@ export interface BlueprintAdoptionUndoResult<Operation extends UndoOperation = U
 
 export interface BlueprintLibraryResult {
   /** The scenes on this computer that a package carries, in the reader's language. Empty when one record was asked for. */
-  packs: { source: PackageSource; title: TextRef; work: TextRef }[];
+  packs: { source: PackageSource; title: TextRef; work: TextRef; first_task: TextRef; part_ids: string[] }[];
   /** Newest first, one page. */
   drafts: { source: DraftSource; title: TextRef }[];
   /** Newest first, one page. */
@@ -322,7 +322,7 @@ const libraryInput = inputSchemaFor<BlueprintLibraryInput>()({ oneOf: [
   objectSchema({ adoption_id: token }), objectSchema({ preview_id: token }),
 ] });
 const libraryOutput = objectSchema({
-  packs: items(objectSchema({ source: BLUEPRINT_SOURCE_SCHEMA, title: TEXT_REF_SCHEMA, work: TEXT_REF_SCHEMA })),
+  packs: items(objectSchema({ source: BLUEPRINT_SOURCE_SCHEMA, title: TEXT_REF_SCHEMA, work: TEXT_REF_SCHEMA, first_task: TEXT_REF_SCHEMA, part_ids: partIds })),
   drafts: items(objectSchema({ source: blueprintDraftSourceSchema, title: TEXT_REF_SCHEMA })),
   adoptions: items(objectSchema({ adoption_id: token, title: TEXT_REF_SCHEMA, target: adoptedTarget, request: applyInput })),
   drafts_next_cursor: NEXT_CURSOR_SCHEMA, adoptions_next_cursor: NEXT_CURSOR_SCHEMA,

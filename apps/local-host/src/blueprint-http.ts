@@ -26,7 +26,8 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import { appearanceLocale, captureWebSessionAuthority, hostLog, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { projectRuntimeSettingOwner, runtimeSettingSnapshot } from "./project-guidance-actions.js";
 import { systemSettingOwners } from "./platform-identities.js";
-import { manifestWordResolver, pluginDisplayName, projectTextPacks } from "./ui-text-provider.js";
+import { manifestWordResolver, pluginDisplayName, pluginPackageText, projectTextPacks } from "./ui-text-provider.js";
+import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import type { LocalWebComposition } from "./web-composition.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { readLocalWebBody, refuseLocalWebRequest, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
@@ -193,7 +194,10 @@ export function hostBlueprints(home: string, host: HostPersonEntry, catalog: () 
         .map(entry => contentOwner(entry, resolveActionProviderId(record), true, manifest.plugin_uuid, record, "owner_disabled")))];
     };
     return {
-      installedPlugins: () => new Map(installed.map(({ manifest }) => [manifest.plugin_uuid, { title: { literal: pluginDisplayName(manifest, null) }, switched_off: switchedOff.has(manifest.plugin_uuid) }])),
+      installedPlugins: () => new Map(installed.map(({ manifest }) => {
+        const { summary } = pluginNameWords(manifest, manifestWordResolver(pluginPackageText(manifest)));
+        return [manifest.plugin_uuid, { title: { literal: pluginDisplayName(manifest, null) }, ...(summary && { summary: { literal: summary } }), switched_off: switchedOff.has(manifest.plugin_uuid) }];
+      })),
       contentOwners,
       connected: async category => Boolean((await homeCategoryAccounts(home)).get(category)?.length),
       async invoke<Input, Output>(action: ActionDefinition<Input, Output> & { provider_id: string }, input: Input, at?: "home") {

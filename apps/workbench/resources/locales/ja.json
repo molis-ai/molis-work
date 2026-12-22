@@ -5794,6 +5794,303 @@
     "workbench.context-onboarding-service.title-work-summary": "{title} · 作業サマリー",
     "workbench.context-onboarding-service.todos-found-while-getting-started": "開始時に整理したTodo",
     "workbench.context-onboarding-service.todos-found-while-getting-started-batch-k-n": "開始時に整理したTodo（第{k} / {n}バッチ）",
+    "workbench.arrange.assistant": "アシスタント",
+    "workbench.arrange.start": "始める",
+    "workbench.arrange.back": "戻る",
+    "workbench.arrange.skip": "スキップ",
+    "workbench.arrange.skip-first": "スキップしてワークベンチへ",
+    "workbench.arrange.skip-new": "スキップして空のプロジェクト",
+    "workbench.arrange.skip-project": "スキップしてプロジェクトへ",
+    "workbench.arrange.loading": "準備しています…",
+    "workbench.arrange.press-to-change": "押して変更",
+    "workbench.arrange.step.language": "言語",
+    "workbench.arrange.step.appearance": "外観",
+    "workbench.arrange.step.ask": "やりたいこと",
+    "workbench.arrange.step.materials": "読むもの",
+    "workbench.arrange.step.model": "モデル",
+    "workbench.arrange.step.talk": "質問",
+    "workbench.arrange.step.plan": "確認",
+    "workbench.arrange.step-n": "ステップ {n}：{name}",
+    "workbench.arrange.step-skipped": "{name}：不要なのでスキップ",
+    "workbench.arrange.language.ask": "こんにちは、アシスタントです。\n日本語で話しましょうか？",
+    "workbench.arrange.language.sub": "このパソコンと同じです。あとで設定から変えられます。",
+    "workbench.arrange.language.go": "はい、日本語で",
+    "workbench.arrange.look.ask": "見やすいのはどちら？ 明るめ、暗め？",
+    "workbench.arrange.look.sub": "押すとすぐ切り替わります。",
+    "workbench.arrange.look.go": "これでいい",
+    "workbench.arrange.ask.first": "何から始めますか？ひとことで、こちらで用意します。",
+    "workbench.arrange.ask.new": "新しいプロジェクトは何から始めますか？ひとことで用意します。",
+    "workbench.arrange.ask.add": "「{name}」に何を加えますか？",
+    "workbench.arrange.ask.example": "例：土曜の上映会の準備",
+    "workbench.arrange.ask.hint": "資料があれば添えてください（フォルダー、メール、ウェブページ）",
+    "workbench.arrange.ask.tidy": "「{name}」の今の様子を見ました。どう整理しますか？",
+    "workbench.arrange.ask.tidy-sub": "ひとことで大丈夫です。しまったものは削除しません。",
+    "workbench.arrange.ask.tidy-example": "例：終わったので締めくくる",
+    "workbench.arrange.tidy.finish": "終わったので締めくくる",
+    "workbench.arrange.tidy.next": "次の段階を始める",
+    "workbench.arrange.tidy.slim": "使っていないものをしまう",
+    "workbench.arrange.bring": "資料を添える",
+    "workbench.arrange.files-n": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 件のファイル"
+      }
+    },
+    "workbench.arrange.source.files": "ファイル",
+    "workbench.arrange.source.folder": "フォルダー",
+    "workbench.arrange.source.folder-note": "閲覧のみ・いつでも取り消し可",
+    "workbench.arrange.source.more": "ほかの資料",
+    "workbench.arrange.source.mail": "メール",
+    "workbench.arrange.source.mail-note": "アカウントと日数・閲覧のみ",
+    "workbench.arrange.source.mail-missing": "ログインできるメールサービスがまだありません",
+    "workbench.arrange.source.mail-skip": "メールなしで続ける",
+    "workbench.arrange.source.page": "ウェブページ",
+    "workbench.arrange.source.page-note": "ページの文章を貼り付け",
+    "workbench.arrange.source.page-done": "これを添える",
+    "workbench.arrange.source.chat-note": "書き出したファイル",
+    "workbench.arrange.source.sessions": "このプロジェクトの外部セッション",
+    "workbench.arrange.source.sessions-note": "先にプロジェクトの AI の閲覧を許可",
+    "workbench.arrange.packs": "または用意したセットから",
+    "workbench.arrange.open-folder": "フォルダーを開く",
+    "workbench.arrange.open-folder-note": "中身から始める",
+    "workbench.arrange.resume": "前回の続きがあります。",
+    "workbench.arrange.resume-named": "前回の続き「{title}」があります。",
+    "workbench.arrange.resume-go": "続ける",
+    "workbench.arrange.kind.document": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "文書 {n} 件"
+      }
+    },
+    "workbench.arrange.kind.table": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "表 {n} 件"
+      }
+    },
+    "workbench.arrange.kind.slides": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "スライド {n} 件"
+      }
+    },
+    "workbench.arrange.kind.image": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "画像 {n} 件"
+      }
+    },
+    "workbench.arrange.kind.code": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "コード {n} 件"
+      }
+    },
+    "workbench.arrange.kind.mail": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "直近 {n} 日のメール"
+      }
+    },
+    "workbench.arrange.materials.found": "「{name}」でこれを見つけました。チェックしたものだけ読みます。",
+    "workbench.arrange.materials.open": "「{name}」にはこれがあります。チェックしたものだけ読みます。",
+    "workbench.arrange.materials.brought": "お持ちの資料にはこれがあります。チェックしたものだけ読みます。",
+    "workbench.arrange.materials.sub": "元のファイルはそのままです。長いものも要約せず、必要な所だけ読みます。",
+    "workbench.arrange.materials.go": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "この {n} つを読む"
+      }
+    },
+    "workbench.arrange.materials.left": "読まない",
+    "workbench.arrange.materials.places": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "資料 {n} か所"
+      }
+    },
+    "workbench.arrange.materials.secret": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "パスワードらしいもの {n} 件"
+      }
+    },
+    "workbench.arrange.materials.secret-note": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "パスワードらしいもの {n} 件には触れていません。必要ならそのファイルを個別に選んでください。"
+      }
+    },
+    "workbench.arrange.materials.one-by-one": "1 件ずつ選ぶ",
+    "workbench.arrange.materials.more": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "さらに表示（残り {n} 件）"
+      }
+    },
+    "workbench.arrange.held.ask": "「{name}」はパスワードのようです。どうしますか？",
+    "workbench.arrange.held.sub": "まだ読んでいません。変数名だけなら、値はどのモデルにも渡りません。",
+    "workbench.arrange.held.leave": "読まない",
+    "workbench.arrange.held.names": "変数名だけ使う",
+    "workbench.arrange.held.more": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "あと {n} 件"
+      }
+    },
+    "workbench.arrange.held.preview": "含まれる変数名",
+    "workbench.arrange.folder.closed": "「{name}」はまだ読めません。",
+    "workbench.arrange.folder.closed-sub": "このパソコンが Molis Work による読み取りを許可していません。システム設定の「プライバシーとセキュリティ」で許可すれば、ここから続けられます。",
+    "workbench.arrange.folder.empty": "「{name}」には読めるものがありません。",
+    "workbench.arrange.folder.empty-sub": "別のフォルダーを選ぶか、空のプロジェクトにして後で追加できます。",
+    "workbench.arrange.folder.other": "別のフォルダー",
+    "workbench.arrange.folder.again": "許可したので、もう一度",
+    "workbench.arrange.folder.anyway": "空のプロジェクトにする",
+    "workbench.arrange.from-materials": "持ってきた資料に合わせて用意して",
+    "workbench.arrange.said-pack": "「{name}」にする",
+    "workbench.arrange.model.ask": "書いた内容を理解するには、まずモデルが必要です。",
+    "workbench.arrange.model.sub": "用意されたセットならモデルは不要です。",
+    "workbench.arrange.model.key": "サービスのキー",
+    "workbench.arrange.model.key-note": "モデル設定で入力し、ここに戻って続けます",
+    "workbench.arrange.model.settings": "モデル設定へ",
+    "workbench.arrange.model.without": "AI なしでセットを選ぶ",
+    "workbench.arrange.model.ready": "モデルにつながりました。続けましょう。",
+    "workbench.arrange.model.ready-sub": "書いた内容は残っています。",
+    "workbench.arrange.model.yours": "設定したモデル",
+    "workbench.arrange.model.from-settings": "モデル設定で選んだものです",
+    "workbench.arrange.model.use": "これを使う",
+    "workbench.arrange.talk.reading": "まず資料を読みます",
+    "workbench.arrange.talk.reading-sub": "読み終えたら続けます。元のファイルはそのままです。",
+    "workbench.arrange.talk.read-n": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 件読みました"
+      }
+    },
+    "workbench.arrange.talk.unread": "資料を最後まで読めませんでした。",
+    "workbench.arrange.talk.thinking": "何を聞くか考えています",
+    "workbench.arrange.talk.deciding": "では質問なしで組み立てます",
+    "workbench.arrange.talk.soon": "少しお待ちください。",
+    "workbench.arrange.talk.skip": "質問せずに見る",
+    "workbench.arrange.talk.ask": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} つだけ聞かせてください："
+      }
+    },
+    "workbench.arrange.talk.leave": "答えなくても、よくある形で進めます。",
+    "workbench.arrange.talk.needed": "1 つは答えが必要です。ほかは答えなくても構いません。",
+    "workbench.arrange.talk.own": "自分で書く",
+    "workbench.arrange.talk.done": "できた",
+    "workbench.arrange.talk.decide": "おまかせ",
+    "workbench.arrange.talk.other": "実は別のこと",
+    "workbench.arrange.talk.blank": "空から始める",
+    "workbench.arrange.talk.failed": "モデルから応答がありませんでした。",
+    "workbench.arrange.talk.kept": "書いた内容と資料は残っています。",
+    "workbench.arrange.talk.again": "もう一度",
+    "workbench.arrange.talk.once-more": "途中で止まったので、もう一度お願いします",
+    "workbench.arrange.talk.packs": "用意されたセットを選ぶ",
+    "workbench.arrange.talk.replied": "まだ組み立てていません。お伝えしたいことがあります：",
+    "workbench.arrange.talk.more": "続けて話してください",
+    "workbench.arrange.talk.send": "送る",
+    "workbench.arrange.plan.preparing": "組み立てています…",
+    "workbench.arrange.plan.gone": "この案はもうありません。戻ってもう一度伝えてください。",
+    "workbench.arrange.plan.here": "こんなふうに用意します：",
+    "workbench.arrange.plan.press": "下線のところは押すと変えられます。",
+    "workbench.arrange.plan.called": "名前は{name}、置き場所は{where}。",
+    "workbench.arrange.plan.name": "名前",
+    "workbench.arrange.plan.personal": "個人スペース",
+    "workbench.arrange.plan.new-project": "新しいプロジェクト",
+    "workbench.arrange.plan.into": "「{name}」に入れます。",
+    "workbench.arrange.plan.plugins": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} つのプラグインを使います："
+      }
+    },
+    "workbench.arrange.plan.no-plugins": "新しいプラグインは使いません。",
+    "workbench.arrange.plan.what": "これは何？",
+    "workbench.arrange.plan.what-title": "このセットで使うもの。どれでも外せます",
+    "workbench.arrange.plan.role": "役割",
+    "workbench.arrange.plan.roles": "{roles}が手伝います。",
+    "workbench.arrange.plan.others": "あわせて設定：{items}。",
+    "workbench.arrange.plan.materials": "資料はお持ちのものを使います。",
+    "workbench.arrange.plan.found": "その中から{todos}。",
+    "workbench.arrange.plan.todos": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 件の用件を ToDo に入れます"
+      }
+    },
+    "workbench.arrange.plan.todos-none": "用件は入れません",
+    "workbench.arrange.plan.todos-title": "チェックしたものを ToDo へ",
+    "workbench.arrange.plan.looking": "用件をまだ探しています。",
+    "workbench.arrange.plan.kept-by": "{plugin}が文書として保存します。",
+    "workbench.arrange.plan.folder": "フォルダー「{folder}」は{plugin}。",
+    "workbench.arrange.plan.folder-to": "{name} に渡します",
+    "workbench.arrange.plan.folder-none": "どのプラグインにも渡しません",
+    "workbench.arrange.plan.unread": "{count}は読めませんでした。",
+    "workbench.arrange.plan.unread-n": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "{n} 件"
+      }
+    },
+    "workbench.arrange.plan.unread-title": "読めなかったもの",
+    "workbench.arrange.plan.first": "最初の作業は{task}。",
+    "workbench.arrange.plan.first-name": "最初の作業",
+    "workbench.arrange.plan.connection": "{name}：未接続でも始められます。あとで接続できます。",
+    "workbench.arrange.plan.missing": "このパソコンに {name} がないため、今回は使いません。",
+    "workbench.arrange.plan.switched-off": "{name} はここでオフにしたため、そのままにします。",
+    "workbench.arrange.plan.go": "これで始める",
+    "workbench.arrange.plan.tidy": "こう変えるつもりです：",
+    "workbench.arrange.plan.tidy-sub": "しまったものは削除しません。下線のところは押すと変えられます。",
+    "workbench.arrange.plan.tidy-go": "これで変更する",
+    "workbench.arrange.adopt.plugins": "プラグイン",
+    "workbench.arrange.adopt.roles": "役割",
+    "workbench.arrange.adopt.others": "設定と内容",
+    "workbench.arrange.adopt.accounts": "接続",
+    "workbench.arrange.adopt.materials": "資料",
+    "workbench.arrange.adopt.waiting": "未開始",
+    "workbench.arrange.adopt.running": "進行中",
+    "workbench.arrange.adopt.done": "完了",
+    "workbench.arrange.adopt.failed": "できませんでした",
+    "workbench.arrange.adopt.setting": "1 つずつ用意しています。",
+    "workbench.arrange.adopt.changing": "1 つずつ変えています。",
+    "workbench.arrange.adopt.leave": "待たずに右上からスキップもできます。",
+    "workbench.arrange.adopt.ready": "準備できました。最初の作業は入力欄にあります。Enter で始まります。",
+    "workbench.arrange.adopt.mostly": "一部は未完了ですが、ほかは準備できました。先に入りましょう。",
+    "workbench.arrange.adopt.stopped": "スペースは準備できましたが、資料が入りきりませんでした。",
+    "workbench.arrange.adopt.needs-account": "{name} は未接続です。入ってから接続できます。",
+    "workbench.arrange.adopt.part-failed": "{name} は用意できませんでした。入ってから使えます。",
+    "workbench.arrange.adopt.enter": "入る",
+    "workbench.arrange.adopt.enter-anyway": "このまま入る",
+    "workbench.arrange.adopt.tidied": "できました。しまったものは左下の「プラグイン」から戻せます。",
+    "workbench.arrange.adopt.tidied-sub": "この整理はまとめて元に戻せます。",
+    "workbench.arrange.adopt.undone": "元に戻しました。",
+    "workbench.arrange.adopt.undo": "この整理を元に戻す",
+    "workbench.arrange.adopt.back": "プロジェクトへ",
+    "workbench.arrange.tidy.now": "現在の様子",
+    "workbench.arrange.tidy.reading": "確認しています…",
+    "workbench.arrange.tidy.open-n": {
+      "plural_arg": "n",
+      "forms": {
+        "other": "使っているプラグインは {n} つ："
+      }
+    },
+    "workbench.arrange.tidy.open-none": "使っているプラグインはありません。",
+    "workbench.arrange.tidy.roles": "役割は{roles}です。",
+    "workbench.arrange.tidy.roles-none": "役割はまだありません。",
+    "workbench.arrange.tidy.add": "追加：",
+    "workbench.arrange.tidy.away": "しまう：",
+    "workbench.arrange.tidy.stay": "そのまま：",
+    "workbench.arrange.tidy.adding": "追加する",
+    "workbench.arrange.tidy.not-adding": "追加しない",
+    "workbench.arrange.tidy.put-away": "しまう",
+    "workbench.arrange.tidy.keep": "残しておく",
+    "workbench.arrange.tidy.compare": "現在と変更後",
+    "workbench.arrange.tidy.before": "現在",
+    "workbench.arrange.tidy.after": "変更後",
     "workbench.context-onboarding.about-h-h-m-min-left": "残り約{h}時間{m}分",
     "workbench.context-onboarding.about-n-min-left": "残り約{n}分",
     "workbench.context-onboarding.add": "追加",
@@ -12295,6 +12592,7 @@
     "workbench.capability-library.system-onboarding--onboarding-context-create.title": "資料の整理を新しく始める",
     "workbench.capability-library.system-onboarding--onboarding-context-draft.title": "要約の下書きを保存",
     "workbench.capability-library.system-onboarding--onboarding-context-reopen.title": "資料の取得元を選び直す",
+    "workbench.capability-library.system-onboarding--onboarding-context-say.title": "どう整えるかをアシスタントに伝える",
     "workbench.capability-library.system-onboarding--onboarding-context-secret.title": "秘密情報を含む可能性がある資料の送信方法を選択",
     "workbench.capability-library.system-onboarding--onboarding-context-select.title": "選んだ資料の取得元を保存",
     "workbench.capability-library.system-onboarding--onboarding-context-stage_file.title": "選んだファイルを一時保存",

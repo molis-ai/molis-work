@@ -76,7 +76,7 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
     bindActionHandler(a.library, async (input, caller) => {
       assertAdopter(caller);
       const one = "adoption_id" in input && input.adoption_id !== undefined || "preview_id" in input && input.preview_id !== undefined;
-      const packs = one ? [] : host.packs(caller).flatMap(({ source, blueprint }) => source.kind === "package" ? [{ source, title: blueprint.title, work: blueprint.purpose.work }] : []);
+      const packs = one ? [] : host.packs(caller).flatMap(({ source, blueprint }) => source.kind === "package" ? [{ source, title: blueprint.title, work: blueprint.purpose.work, first_task: blueprint.example_task.input, part_ids: blueprint.parts.map(part => part.part_id) }] : []);
       const library: BlueprintLibraryResult = { packs, ...store.library(caller, input) }, target = library.adoptions[0]?.target;
       if (library.preview) previewForReader(library.preview);
       if (library.preview?.target.kind === "new_project" && target?.kind === "project") {

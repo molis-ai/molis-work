@@ -79,7 +79,6 @@ export function mountPagesWorkbench(root: HTMLElement): void {
       <header class="plugin-stage-chrome pages-stage-chrome">
         <div class="pages-create">
           <button class="mw-btn mw-btn--ghost tree-create" type="button" data-pages-new data-craft-tip aria-label="${uiText("pages.action.new-doc")}">${icon("plus")}<span>${uiText("pages.action.new-doc")}</span></button>
-          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-context-new="document" data-craft-tip aria-haspopup="dialog" aria-label="${uiText("pages.action.new-from-sentence")}">${icon("sparkles")}</button>
           <button class="mw-btn mw-btn--ghost pages-create-more" type="button" data-pages-create-more data-craft-tip aria-expanded="false" aria-haspopup="true" aria-label="${uiText("pages.action.more-new")}">${icon("chevron-down")}</button>
           <div class="mw-menu pages-create-menu" data-pages-create-menu hidden>
             <button class="mw-menu__item" type="button" data-pages-new-blank>${icon("note")}${uiText("pages.action.new-blank")}</button>
@@ -88,6 +87,7 @@ export function mountPagesWorkbench(root: HTMLElement): void {
             <button class="mw-menu__item" type="button" data-pages-new-folder>${icon("folder")}${uiText("pages.folder.new")}</button>
           </div>
         </div>
+        <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-context-new="document" data-craft-tip aria-haspopup="dialog" aria-label="${uiText("pages.action.new-from-sentence")}">${icon("sparkles")}</button>
         <button class="mw-btn mw-btn--ghost pages-import-trigger" type="button" data-pages-import data-craft-tip aria-label="${uiText("pages.import.open")}">${icon("upload")}<span>${uiText("pages.import.open")}</span></button>
       </header>
       <label class="pages-search mw-input-group">

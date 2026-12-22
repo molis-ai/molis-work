@@ -8,13 +8,17 @@ const { Terminal } = createRequire(import.meta.url)("@xterm/xterm") as typeof im
 
 /** How much of a terminal can still be read: what scrolled off before that is gone for a reader, and the reading says it is a part. */
 const KEPT_LINES = 1000;
-const OPEN_KEY = "[REDACTED PRIVATE KEY]";
+const WITHHELD = "[REDACTED]", KEY = "[REDACTED PRIVATE KEY]";
 const REDACTED = /\[REDACTED(?: TOKEN| PRIVATE KEY)?\]/gu;
+const KEY_EDGE = /-----(BEGIN|END)(?: [A-Z0-9]+){0,4} PRIVATE KEY(?: BLOCK)?-----/giu;
+/** The most rows of one line looked at together from each of its rows on. A longer secret is still found from its beginning. */
+const WINDOW = 6;
 const marks = (text: string) => text.match(REDACTED)?.length ?? 0;
+const bare = (text: string) => text.replace(/\s+/gu, "");
 
 interface Line {
   readonly row: number; end: number; text: string;
-  /** The row was filled to its last cell and the terminal did not mark it as wrapped: the next line may be the rest of this one. */
+  /** One of its rows was filled to the last cell and the terminal did not mark it as wrapped: the next line may be the rest of this one. */
   goesOn: boolean;
 }
 
@@ -24,28 +28,50 @@ function linesOf(buffer: IBuffer, cols: number, filled: ReadonlySet<number> = ne
   for (let row = 0; row < buffer.length; row++) {
     const line = buffer.getLine(row);
     if (!line) continue;
-    const text = line.translateToString(!buffer.getLine(row + 1)?.isWrapped), goesOn = filled.has(row) || Boolean(line.getCell(cols - 1)?.getChars().trim());
-    const last = lines.at(-1);
-    if (last && line.isWrapped) Object.assign(last, { end: row, text: last.text + text, goesOn: last.goesOn && filled.has(last.end) || goesOn });
-    else lines.push({ row, end: row, text, goesOn });
+    const wraps = buffer.getLine(row + 1)?.isWrapped === true, text = line.translateToString(!wraps, 0, cols), last = lines.at(-1);
+    const goesOn = filled.has(row) || !wraps && Boolean(line.getCell(cols - 1)?.getChars().trim());
+    if (last && line.isWrapped) { last.end = row; last.text += text; last.goesOn ||= goesOn; } else lines.push({ row, end: row, text, goesOn });
   }
   while (lines.length && !lines.at(-1)!.text.trim()) lines.pop();
   return lines;
 }
 
 /**
- * The text of `lines` after the first `cut`, secrets out. Secrets are looked for in all of them, so one that began before the cut is still
- * known for what it is, and twice: line by line, and with every line that may go on joined to the next. A shell draws its own long command
- * line that way (zsh), and a key split over two rows is no key to a line-by-line look. Where the two disagree, the joined one is given.
+ * Whether lines that may be one can be given line by line: every way of putting their rows together finds the same secrets as each line does
+ * alone. A shell draws its own long command line row by row (zsh), a pager adds a margin, and a key split that way is no key to a look at one
+ * line; put together with a line that only happens to fill the width, a key may stop looking like one.
  */
-function withoutSecrets(lines: readonly Line[], cut: number): string {
-  const [split, joined] = [false, true].map(join => {
-    const textOf = (some: readonly Line[]) => some.map(line => line.text + (join && line.goesOn ? "" : "\n")).join("");
-    const before = redactSecrets(textOf(lines.slice(0, cut))), whole = redactSecrets(textOf(lines));
-    return { whole, news: !whole.startsWith(before) ? whole : (before.endsWith(OPEN_KEY) ? OPEN_KEY : "") + whole.slice(before.length) };
-  }) as [{ whole: string; news: string }, { whole: string; news: string }];
-  const plain = (text: string) => text.replaceAll("\n", "");
-  return (plain(split.whole) === plain(joined.whole) ? split : joined).news.replace(/\n+$/u, "");
+function sameAlone(lines: readonly string[], alone: readonly string[]): boolean {
+  const same = (from: number, to: number) => {
+    const rows = lines.slice(from, to), expected = bare(alone.slice(from, to).join(""));
+    return [rows.join(""), rows.map(row => row.trimStart()).join("")].every(text => bare(redactSecrets(text)) === expected);
+  };
+  if (!same(0, lines.length)) return false;
+  for (let from = 0; from < lines.length; from++) for (let to = from + 2; to <= Math.min(from + WINDOW, lines.length); to++) if (!same(from, to)) return false;
+  return true;
+}
+
+/**
+ * The lines from `cut` on, secrets out. They are looked for in all of `lines`, so one that began before the cut is still known for what it is.
+ * Where it is not certain which part of a line is the secret, the whole line is withheld; a private key is withheld from its first line to its
+ * last, or from the top when its first line is gone.
+ */
+function withoutSecrets(lines: readonly Line[], cut: number): string[] {
+  const given: (string | undefined)[] = lines.map(() => undefined);
+  const withhold = (from: number, to: number, mark: string) => { given.fill(undefined, from, to); if (to > cut) given[Math.max(from, cut)] = mark; };
+  let opened = -1;
+  for (let from = 0, to = 0; from < lines.length; from = to) {
+    do to++; while (to < lines.length && lines[to - 1]!.goesOn);
+    const rows = lines.slice(from, to).map(line => line.text), alone = rows.map(redactSecrets);
+    if (rows.length === 1 || sameAlone(rows, alone)) alone.forEach((text, at) => { given[from + at] = text; }); else withhold(from, to, WITHHELD);
+    const edges = new Set([rows.join("\n"), rows.join(""), rows.map(row => row.trimStart()).join("")].flatMap(text => [...text.matchAll(KEY_EDGE)].map(edge => edge[1]!.toUpperCase())));
+    if (edges.has("BEGIN") && opened < 0) opened = from;
+    if (edges.has("END")) { withhold(Math.max(opened, 0), to, KEY); opened = -1; }
+  }
+  if (opened >= 0) withhold(opened, lines.length, KEY);
+  // A header whose value stands on the next line is only seen with both.
+  const text = redactSecrets(given.slice(cut).filter(line => line !== undefined).join("\n")).replace(/\n+$/u, "");
+  return text ? text.split("\n") : [];
 }
 
 export interface TerminalText {
@@ -74,6 +100,7 @@ export class TerminalScreen {
   #taken = 0;
   #clears = 0;
   #dropped = false;
+  #disposed = false;
 
   constructor(cols: number, rows: number) {
     this.#terminal = new Terminal({ cols, rows, scrollback: KEPT_LINES, allowProposedApi: true });
@@ -81,9 +108,10 @@ export class TerminalScreen {
     // A cleared screen starts again from its top, where the row last read may still be further down. Both hooks run before the terminal acts.
     parser.registerCsiHandler({ final: "J" }, params => {
       const { cursorX, cursorY, type } = this.#terminal.buffer.active, how = params[0] ?? 0;
-      if (type === "normal" && (how === 2 || how === 3 || how === 0 && cursorX === 0 && cursorY === 0)) { this.#clears++; this.#dropped = false; this.#read = this.#mark(-cursorY - 1); }
+      if (type === "normal" && (how === 2 || how === 3 || how === 0 && cursorX === 0 && cursorY === 0)) this.#cleared(this.#mark(-cursorY - 1));
       return false;
     });
+    parser.registerEscHandler({ final: "c" }, () => { this.#cleared(undefined); return false; });
     parser.registerCsiHandler({ prefix: "?", final: "h" }, params => {
       if (params.some(param => param === 1049 || param === 1047 || param === 47)) { this.#keepFilled(); this.#before = this.#mark(-1); }
       return false;
@@ -92,31 +120,39 @@ export class TerminalScreen {
 
   print(data: string): void {
     this.#printed++;
-    this.#terminal.write(data, () => { this.#dropped ||= this.#terminal.buffer.normal.length >= this.#terminal.rows + KEPT_LINES; });
+    this.#terminal.write(data, () => { if (!this.#disposed) this.#dropped ||= this.#terminal.buffer.normal.length >= this.#terminal.rows + KEPT_LINES; });
   }
 
   /** Applied after what was printed before it, as the program saw it. */
-  resize(cols: number, rows: number): void { this.#terminal.write("", () => { if (cols !== this.#terminal.cols) this.#keepFilled(); this.#terminal.resize(cols, rows); }); }
+  resize(cols: number, rows: number): void { this.#terminal.write("", () => { if (this.#disposed) return; if (cols !== this.#terminal.cols) this.#keepFilled(); this.#terminal.resize(cols, rows); }); }
 
-  dispose(): void { this.#terminal.dispose(); }
+  dispose(): void { this.#disposed = true; this.#terminal.dispose(); }
 
   /** What is new since the reading last taken; null while nothing was printed since. */
   async read(): Promise<TerminalText | null> {
-    if (this.#printed === this.#taken) return null;
+    // Counted before waiting: what is printed meanwhile is not in this reading, and is new for the next one.
+    const printed = this.#printed;
+    if (printed === this.#taken) return null;
     await new Promise<void>(resolve => { this.#terminal.write("", resolve); });
+    if (this.#disposed) return null;
     const { cols } = this.#terminal, { normal, alternate, active } = this.#terminal.buffer, screenful = active.type === "alternate";
-    const lost = this.#read?.isDisposed === true, from = this.#read && !lost ? this.#read.line + 1 : 0;
-    const all = linesOf(normal, cols, new Set([...this.#filled].map(mark => mark.line))), first = all.findIndex(line => line.end >= from), cut = first < 0 ? all.length : first;
-    const front = screenful ? linesOf(alternate, cols) : [];
-    const news = withoutSecrets(all, cut), shown = withoutSecrets(front, 0), raw = [...all.slice(cut), ...front].map(line => line.text).join("\n");
-    const mark = screenful ? this.#before : this.#mark(-1), clears = this.#clears, printed = this.#printed;
-    return { lines: [news, shown].flatMap(text => text ? text.split("\n") : []), secrets: Math.max(0, marks(news) + marks(shown) - marks(raw)), clipped: this.#dropped && (lost || !this.#read),
+    const lost = this.#read?.isDisposed === true, from = this.#read && !lost ? this.#read.line + 1 : 0, clipped = this.#dropped && (lost || !this.#read);
+    const all = linesOf(normal, cols, new Set([...this.#filled].map(mark => mark.line)));
+    // Once lines are dropped, the first one left may be the end of a longer one, and nothing tells what it was the end of.
+    if (this.#dropped) all.shift();
+    const first = all.findIndex(line => line.end >= from), cut = first < 0 ? all.length : first, front = screenful ? linesOf(alternate, cols) : [];
+    const lines = [...withoutSecrets(all, cut), ...withoutSecrets(front, 0)], raw = [...all.slice(cut), ...front].map(line => line.text).join("\n");
+    const mark = screenful ? this.#before : this.#mark(-1), clears = this.#clears;
+    return { lines, secrets: Math.max(0, marks(lines.join("\n")) - marks(raw)), clipped,
       taken: () => {
         this.#taken = printed;
         // Cleared meanwhile: the next reading starts at the top of the new screen, not after a row that is gone.
         if (clears === this.#clears) { this.#read = mark; this.#dropped = false; }
       } };
   }
+
+  /** The screen starts again: what comes is read from below `above`, or from the top. */
+  #cleared(above: IMarker | undefined): void { this.#clears++; this.#dropped = false; this.#read = above; }
 
   /** A mark that keeps to its row while the lines move, `offset` rows from the cursor; none above the first row. */
   #mark(offset: number): IMarker | undefined {

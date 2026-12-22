@@ -24,7 +24,7 @@ export interface TerminalReading { readonly material: ReadMaterial; taken(): voi
  */
 export class AssistantTerminals {
   /** The running terminals of these conversations, each followed as it prints. */
-  readonly #running = new Map<string, { readonly panelId: string; readonly projectId: string; readonly screen: TerminalScreen }>();
+  readonly #running = new Map<string, { readonly panelId: string; readonly projectId: string; readonly screen: TerminalScreen; stop(): void }>();
   readonly #leave: () => void;
 
   constructor(private readonly home: string, private readonly store: AssistantStore, private readonly actorId: string) {
@@ -36,7 +36,7 @@ export class AssistantTerminals {
     });
   }
 
-  close(): void { this.#leave(); for (const { screen } of this.#running.values()) screen.dispose(); this.#running.clear(); }
+  close(): void { this.#leave(); for (const workId of [...this.#running.keys()]) this.#let(workId); }
 
   /** The terminal as the page shows it; undefined while none runs. */
   view(work: Pick<StoredWork, "work_id" | "scope">): AssistantTerminal | undefined {
@@ -108,15 +108,16 @@ export class AssistantTerminals {
   #watch(work: Pick<StoredWork, "work_id" | "scope">, panelId: string): void {
     const workId = work.work_id;
     if (this.#running.has(workId)) return;
-    const host = this.#host(), screen = host?.follow(panelId, (cols, rows) => new TerminalScreen(cols, rows));
-    if (!host || !screen) return;
-    this.#running.set(workId, { panelId, projectId: workPartition(work), screen });
+    const host = this.#host(), followed = host?.follow(panelId, (cols, rows) => new TerminalScreen(cols, rows));
+    if (!host || !followed) return;
+    this.#running.set(workId, { panelId, projectId: workPartition(work), screen: followed.follower, stop: followed.stop });
     host.whenGone(panelId, () => { if (this.#let(workId)) this.store.workChanged(workId); });
   }
 
   /** Lets go of what is kept of a running terminal; false when none was. */
   #let(workId: string): boolean {
-    this.#running.get(workId)?.screen.dispose();
+    const running = this.#running.get(workId);
+    running?.stop(); running?.screen.dispose();
     return this.#running.delete(workId);
   }
 

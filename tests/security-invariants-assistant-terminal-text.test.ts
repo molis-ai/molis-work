@@ -47,6 +47,45 @@ test("a secret split over two rows is whole when it is looked for, also at anoth
   assert.ok(!rest.lines.join("").includes("c2VjcmV0LXR3bw") && rest.lines.includes("$ done"), JSON.stringify(rest.lines));
 });
 
+const LONG = "sk-ant-api03-" + "Ab9_".repeat(24);
+/** As a shell draws a line longer than the window: a row filled to its edge, the next one begun anew. */
+const drawn = (text: string, cols: number) => text.match(new RegExp(`.{1,${cols}}`, "gu"))!.join(" \r\u001b[K") + "\r\n$ ";
+const clean = (lines: readonly string[], secret: string) => { const all = lines.join("").replaceAll(" ", ""); for (let at = 0; at + 12 <= secret.length; at++) assert.ok(!all.includes(secret.slice(at, at + 12)), JSON.stringify(lines)); };
+
+test("a long key is taken out at every width it is drawn at and every width it is read at", async () => {
+  for (const drawnAt of [110, 80, 46, 30]) for (const readAt of [110, 80, 50, 38, 22]) {
+    const one = screen(drawn(`$ export ANTHROPIC_API_KEY=${LONG}`, drawnAt), drawnAt); one.resize(readAt, 10); one.print("ls\r\nREADME.md\r\n$ ");
+    const seen = (await one.read())!; clean(seen.lines, LONG); assert.ok(seen.lines.includes("README.md") && seen.secrets >= 1, `${drawnAt} to ${readAt}: ${JSON.stringify(seen)}`);
+  }
+});
+
+test("a key beside a line that only fills the width is taken out", async () => {
+  const cols = 50, full = "a".repeat(cols), access = "AKIA" + "ABCDEFGHIJ234567";
+  for (const [secret, output] of [["hunter2hunter2zz", `${full}\r\nAPI_KEY=hunter2hunter2zz\r\nok\r\n`], [TOKEN, `${full}\r\n${TOKEN}\r\nok\r\n`],
+    [access, `${"x ".repeat(15)}${access}\r\nletters\r\nok\r\n`], [LONG, `${full}\r\n${drawn(LONG, cols)}\r\nok\r\n`]] as const) {
+    const seen = (await screen(output, cols).read())!; clean(seen.lines, secret); assert.ok(seen.lines.includes("ok"));
+  }
+});
+
+test("a full-screen program's key is taken out after its window is made narrower, and behind a margin", async () => {
+  const one = screen(`\u001b[?1049h\u001b[H${drawn(`KEY=${LONG}`, 80)}`, 80); one.resize(50, 10);
+  clean((await one.read())!.lines, LONG);
+  const paged = screen(`\u001b[?1049h\u001b[H      1 KEY=${LONG.slice(0, 28)}\r\n        ${LONG.slice(28, 60)}\r\n        ${LONG.slice(60)}\r\n`, 40);
+  clean((await paged.read())!.lines, LONG);
+});
+
+test("a private key whose first line is gone is withheld from the top", async () => {
+  const rows = Array.from({ length: 1200 }, () => "c2VjcmV0LWxpbmU"), one = screen([edge("BEGIN"), ...rows, edge("END"), "$ after"].join("\r\n"));
+  const seen = (await one.read())!; assert.ok(!seen.lines.join("").includes("c2VjcmV0")); assert.equal(seen.lines.at(-1), "$ after");
+});
+
+test("what is printed while a reading is under way is new for the next one, and a reset screen is read from its top", async () => {
+  const one = screen("$ first\r\n$ "), reading = one.read(); one.print("late\r\nerror: gate\r\n$ "); (await reading)!.taken();
+  assert.ok((await one.read()) !== null, "it counts as printed since");
+  const reset = screen(Array.from({ length: 30 }, (_, i) => `line ${i}`).join("\r\n")); await take(reset);
+  reset.print("\u001bc$ npm test\r\nFAIL\r\n$ "); assert.deepEqual((await reset.read())!.lines, ["$ npm test", "FAIL", "$ "]);
+});
+
 test("lines that only fill the width stay lines, and output older than what is kept is named as left out", async () => {
   assert.deepEqual((await screen(`${"-".repeat(40)}\r\nname\r\n`).read())!.lines, ["-".repeat(40), "name"]);
   const long = await screen(Array.from({ length: 1500 }, (_, i) => `row ${i}`).join("\r\n")).read();

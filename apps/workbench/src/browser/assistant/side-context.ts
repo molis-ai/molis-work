@@ -120,6 +120,7 @@ type MaterialReading = { image?: { media_type: string; data: string }; material?
 export function answerSources(thread: HTMLElement, session: Session, host: Host, api: Api, t: ReadText, release: () => void) {
   const previews = sourcePreviews(thread, { loading: t("workbench.assistant-source.loading"), open: t("workbench.assistant-source.open"),
     close: t("workbench.assistant-source.close"), failed: error => molisWorkRequest.text(error, t("workbench.assistant-source.failed")), onReading: release });
+  const titleOf = (item: Pick<SourceMaterial, "title" | "terminal">) => item.terminal ? t("workbench.assistant-terminal.title") : item.title;
   let side: { controller: AbortController; available(): boolean } | undefined;
   function closeSide() { side?.controller.abort(); side = undefined; }
   const reset = () => { previews.dismiss(); closeSide(); };
@@ -187,11 +188,11 @@ export function answerSources(thread: HTMLElement, session: Session, host: Host,
   }
   const bind = (trigger: HTMLElement, round: Round, index: number, line?: number) => {
     const item = round.materials[index];
-    const source = reader(item, item.title, round.run_id, line);
+    const source = reader(item, titleOf(item), round.run_id, line);
     if (!source) return false;
     const where = location(round, index, line);
-    trigger.setAttribute("aria-label", t("workbench.assistant-source.marker", { name: item.title, where }));
-    previews.bind(trigger, { title: item.title, available: source.available, async read(signal) {
+    trigger.setAttribute("aria-label", t("workbench.assistant-source.marker", { name: titleOf(item), where }));
+    previews.bind(trigger, { title: titleOf(item), available: source.available, async read(signal) {
       const preview = await source.read(signal);
       if (preview.problem) return { problem: preview.problem, location: where };
       const { text, mark } = preview;
@@ -234,7 +235,7 @@ export function answerSources(thread: HTMLElement, session: Session, host: Host,
     if (!links || !links.length) { old?.remove(); return; }
     const box = old ?? keyed(parent, "data-entry", key, () => el("details", "assistant-sources"));
     sourceList(box, links, round.materials.map((item, index) => item.kind === "method" || item.kind === "capability" ? null
-      : { name: t("workbench.assistant-source.marker", { name: item.title, where: location(round, index) }), preview: button => bind(button, round, index) }),
+      : { name: t("workbench.assistant-source.marker", { name: titleOf(item), where: location(round, index) }), preview: button => bind(button, round, index) }),
     { cited: t("workbench.assistant-source.cited"), attached: t("workbench.assistant-source.attached"), jump: (name, count) => t("workbench.assistant-source.jump", { name, count }) });
     return box;
   }

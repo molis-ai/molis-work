@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { WebSocket } from "ws";
 import { connectorAssistantModel } from "./fixtures/connector-assistant-model.js";
@@ -99,6 +101,17 @@ test("S-assistant-terminal ② · what a message brings into a running round is 
   const told = JSON.stringify(f.model.requests);
   assert.ok(told.includes("while-running") && !told.includes(SECRET));
   assert.deepEqual((await f.say("还有吗", id)).round.materials.filter(item => item.terminal), [], "and it is not brought again");
+});
+
+test("S-assistant-terminal ② · a material that comes before its round is recorded is recorded with it", () => {
+  const store = new AssistantStore(new DatabaseSync(":memory:")), project_ref = { project_id: "p", storage_key: "memory:p" };
+  const { work_id } = store.create({ actor_id: "me", title: "t", scope: "p", origin: null, project_ref });
+  const material = { material_id: "terminal-1", kind: "text" as const, title: "Terminal", explicit: false, text: "seen", terminal: { lines: 1, input: "send.1" } };
+  store.joinRound(work_id, "run", material);
+  store.addRound(work_id, { run_id: "run", text: "开始", materials: [], context: null, started_at: "2026-12-22T00:00:00.000Z" });
+  assert.deepEqual(store.round(work_id, "run")!.materials, [material]);
+  store.addRound(work_id, { run_id: "next", text: "接着", materials: [], context: null, started_at: "2026-12-22T00:00:00.000Z" });
+  assert.deepEqual(store.round(work_id, "next")!.materials, [], "and with no other");
 });
 
 test("S-assistant-terminal ③ · kept from the Assistant, nothing the terminal printed reaches the model or the record", { timeout: 60_000 }, async t => {

@@ -482,8 +482,10 @@ export function createConversation(options: Options) {
     let process: ReturnType<typeof kit.proc.place> | undefined, skillsPut = false, terminalPut = false;
     // Over the reply to the words it came with: those that opened the round, or a message it was given while it ran.
     const putTerminal = (input?: string) => {
-      if (!round.materials.some(material => material.terminal && material.terminal.input === input)) return;
-      const box = keyed(node, "data-entry", "terminal" + (input ? ":" + input : ""), () => el("div", "assistant-terminal-notes")); options.terminal.notes(box, round, round.run_id === session.view?.rounds.at(-1)?.run_id, input); put(box);
+      // A message that waited for the next round is shown there; what it brought was kept with the round it was sent to.
+      const brought = (one: Round) => one.materials.some(material => material.terminal && material.terminal.input === input), holder = brought(round) ? round : input && session.view?.rounds.find(brought);
+      if (!holder) return;
+      const box = keyed(node, "data-entry", "terminal" + (input ? ":" + input : ""), () => el("div", "assistant-terminal-notes")); options.terminal.notes(box, holder, round.run_id === session.view?.rounds.at(-1)?.run_id, input); put(box);
     };
     if (run.length || !round.skills_html) node.querySelector(':scope > [data-entry="skills"]')?.remove();
     for (const entry of entries) {

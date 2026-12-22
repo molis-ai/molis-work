@@ -483,15 +483,15 @@ export class MolisWorkPtyHost {
 
   /**
    * Follow a running terminal from here on, until its process is gone. `follower` is made for the terminal's size now, and first given the kept
-   * end of what it printed before. Null when no process runs.
+   * end of what it printed before. `stop` ends it earlier. Null when no process runs.
    */
-  follow<T extends PtyFollower>(panelId: string, make: (cols: number, rows: number) => T): T | null {
+  follow<T extends PtyFollower>(panelId: string, make: (cols: number, rows: number) => T): { readonly follower: T; stop(): void } | null {
     const size = this.sizes.get(panelId);
     if (!size || !this.sessions.has(panelId)) return null;
     const follower = make(size.cols, size.rows), replay = this.replay.get(panelId), followers = this.followers.get(panelId) ?? new Set();
     if (replay) follower.print(replay);
     this.followers.set(panelId, followers.add(follower));
-    return follower;
+    return { follower, stop: () => { followers.delete(follower); } };
   }
 
   /**

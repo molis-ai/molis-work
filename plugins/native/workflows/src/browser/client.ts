@@ -6,7 +6,7 @@ import { isStepValue, TEST_OPERATORS, type AbilityStep, type JsonValue, type Tes
 import type { RunSummary, WorkflowSummary } from "../store.js";
 import { drawFlow, drawList, isLive, letterOf, sameSteps } from "./draw.js";
 import { abilityFor, createPage, loadAbilities, loadObjects, mountWorkflows, type Menu, type WorkflowsHost, type WorkflowsPage } from "./page.js";
-import { howMenu, moreMenu, passMenu, pickerHtml, pickerRows, stepMenu, valueMenu } from "./picker.js";
+import { doingMenu, howMenu, moreMenu, outMenu, passMenu, pickerHtml, pickerRows, stepMenu, valueMenu, whoMenu } from "./picker.js";
 
 const PAGE = 50;
 const placeKey = (page: WorkflowsPage) => "molis-workflows:" + page.host.route("/");
@@ -140,7 +140,7 @@ function chooseAbility(page: WorkflowsPage, capability: string, provider: string
 
 const chooseOwn = (page: WorkflowsPage, kind: string) => insert(page, index => {
   const uses = likely(page, index), step_id = newId();
-  return kind === "ai" ? { step_id, type: "ai", instructions: "", uses } : kind === "review" ? { step_id, type: "review", uses } : { step_id, type: "judge", uses, test: { operator: "not_empty" } };
+  return kind === "ai" ? { step_id, type: "ai", how: "write", instructions: "", uses } : kind === "review" ? { step_id, type: "review", uses } : { step_id, type: "judge", uses, test: { operator: "not_empty" } };
 });
 
 /** Fills one blank. The words an AI, judge or review step reads can come from several results: each press adds or takes away one. */
@@ -164,6 +164,9 @@ function menuHtml(page: WorkflowsPage, menu: Menu): string {
   if (menu.kind === "value") return valueMenu(ui, steps, step, menu.field);
   if (menu.kind === "how") return howMenu(ui, step);
   if (menu.kind === "pass") return passMenu(ui, step);
+  if (menu.kind === "who") return whoMenu(ui, step);
+  if (menu.kind === "doing") return doingMenu(step);
+  if (menu.kind === "out") return outMenu(step);
   return menu.kind === "more" ? moreMenu(ui, step) : stepMenu(steps, step);
 }
 
@@ -270,6 +273,7 @@ function pressed(page: WorkflowsPage, button: HTMLElement): void {
     case "send": return run(send(page, step));
     case "undo-step": case "undo-step-again": return run(act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(ui.run!.run.run_id)}/undo-step`, { step, ...(wf === "undo-step-again" ? { again: true } : {}) })));
     case "open-made": { const made = ui.run?.run.steps.find(one => one.step_id === step)?.subject; if (made) page.host.openItem(made.owner, made.id); return; }
+    case "talk": { const work_id = ui.run?.run.steps.find(one => one.step_id === step)?.conversation; if (work_id) document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id } })); return; }
     case "fold": ui.folds = { ...ui.folds, [step]: button.getAttribute("aria-expanded") !== "true" }; return drawFlow(page);
     case "run": return run(readRun(page, button.dataset.run!).then(found => { ui.run = found; ui.past = !isLive({ ...ui, past: false, run: found }); drawFlow(page); page.space.scrollTo({ top: 0 }); }));
     case "back": ui.past = false; return run(openFlow(page, ui.flow!.workflow_id));
@@ -309,6 +313,12 @@ function chosen(page: WorkflowsPage, menu: Exclude<Menu, { kind: "add" }>, butto
     return;
   }
   if (data.wf === "pass") return changeStep(page, menu.step, step => step.type === "judge" && step.rule ? { ...step, pass: step.pass?.includes(data.choice!) ? step.pass.filter(one => one !== data.choice) : [...step.pass ?? [], data.choice!] } : step);
+  if (data.wf === "role") {
+    const role = data.role === "" ? undefined : ui.roles[Number(data.role)];
+    return changeStep(page, menu.step, step => { if (step.type !== "ai") return step; const { role: _role, ...rest } = step; return role ? { ...rest, role: { ref: role.ref, title: role.title } } : rest; });
+  }
+  if (data.wf === "doing") return changeStep(page, menu.step, step => step.type === "ai" ? { ...step, how: data.how === "work" ? "work" : "write" } : step);
+  if (data.wf === "part-off") return changeStep(page, menu.step, step => step.type === "ai" ? { ...step, parts: step.parts?.filter(part => part.id !== data.part) ?? [] } : step);
   if (data.wf === "remove") return change(page, steps.filter(step => step.step_id !== menu.step));
   if (data.wf === "move") {
     const to = index + Number(data.by), next = [...steps];
@@ -345,6 +355,10 @@ function wire(page: WorkflowsPage): void {
     if (form.matches("[data-wf-type]") && menu?.kind === "value") {
       const input = form.elements.namedItem("fixed") as HTMLInputElement;
       fill(page, menu, { value: input.type === "number" ? input.valueAsNumber || 0 : input.value });
+    }
+    if (form.matches("[data-wf-part]") && menu?.kind === "out") {
+      const title = String(data.get("part")).trim(), id = `part_${crypto.randomUUID().slice(0, 8)}`;
+      if (title) changeStep(page, menu.step, step => step.type === "ai" ? { ...step, parts: [...step.parts ?? [], { id, title }] } : step);
     }
     if (form.matches("[data-wf-test]") && menu?.kind === "how") {
       const operator = String(data.get("operator")) as TestOperator;

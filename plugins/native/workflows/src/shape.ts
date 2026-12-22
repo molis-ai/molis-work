@@ -1,3 +1,4 @@
+import type { CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { EntityRef, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** What a workflow is made of: steps in order, each one a thing to do. Shapes and the few rules the page shares with the actions: nothing here needs a runtime. */
@@ -23,8 +24,19 @@ export interface AbilityStep extends StepBase {
   readonly subject?: EntityRef & { readonly title: string };
   readonly input: Readonly<Record<string, ValueSource>>;
 }
-/** Written by the model from what earlier steps handed on. Its result is `{ title, text }`. */
-export interface AiStep extends StepBase { readonly type: "ai"; readonly instructions: string; readonly uses: readonly StepValue[] }
+/**
+ * Done by AI from what earlier steps handed on. `write`: the model writes it at once. `work`: the Assistant or the role does it in a conversation of
+ * its own, with its tools. `role` is whose way of working it takes; none, the Assistant's own. Writing hands on `{ title, text }`, and under
+ * `parts` each further piece the person asked for by name; work hands on `{ text }`, what the conversation answered.
+ */
+export interface AiStep extends StepBase {
+  readonly type: "ai";
+  readonly how: "write" | "work";
+  readonly instructions: string;
+  readonly uses: readonly StepValue[];
+  readonly role?: { readonly ref: CharacterTaskSelection; readonly title: string };
+  readonly parts?: readonly { readonly id: string; readonly title: string }[];
+}
 export const TEST_OPERATORS = ["empty", "not_empty", "equals", "contains", "at_least", "at_most"] as const;
 export type TestOperator = (typeof TEST_OPERATORS)[number];
 /** Decides whether the run goes on: by a published judgment rule and the answers that let it through, or by a plain comparison. */
@@ -55,7 +67,8 @@ export type ValueType = "text" | "number" | "boolean" | "list" | "object";
 
 /** What an AI, review or judge step hands on. */
 export const OWN_VALUES: Record<Exclude<WorkflowStep["type"], "ability">, readonly { readonly path: string; readonly key: string; readonly type: ValueType }[]> = {
-  ai: [{ path: "title", key: "workflows.value.title", type: "text" }, { path: "text", key: "workflows.value.text", type: "text" }],
+  // Writing also hands on its title, and each piece asked for by name (`AiStep.parts`).
+  ai: [{ path: "text", key: "workflows.value.text", type: "text" }],
   review: [{ path: "text", key: "workflows.value.text", type: "text" }],
   judge: [{ path: "choice", key: "workflows.value.choice", type: "text" }],
 };

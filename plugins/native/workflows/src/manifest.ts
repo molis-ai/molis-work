@@ -65,6 +65,8 @@ export const workflowsManifest: PluginManifest = {
     // `feed:read` declaration on any delegating plugin rather than passing via `scope_default`.
     { permission: "feed:read", reason: "工作流读取 Feed 时用到消息内容", reason_text: { key: "workflows.permission.feed-read.reason" } },
     { permission: "model:invoke", reason: "在交给 AI 的那一步调用模型写内容", reason_text: { key: "workflows.permission.model-invoke.reason" } },
+    { permission: "agent:run", reason: "让助理或你的角色在对话里带着工具做一步", reason_text: { key: "workflows.permission.agent-run.reason" } },
+    { permission: "connections:use", reason: "读取你连接的账号里的内容，比如找一封来信", reason_text: { key: "workflows.permission.connections-use.reason" } },
   ],
   // Each step is reported to the work records as this installation (specs/observation-collection/design.md §4「工作流」).
   capabilities: { provides: [] },

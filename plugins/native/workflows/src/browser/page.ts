@@ -1,5 +1,6 @@
 import { createFailureToast, pluginRequest, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { icon, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { CharacterRoleCatalog, CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page as Paged } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiPluginClientHost, UiProjectReviewPort } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -16,11 +17,13 @@ export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTML
 /** One object a person can pick, with whose it is and what its owner calls that kind. */
 export interface PickedObject { readonly owner: string; readonly group: string; readonly kind: string; readonly id: string; readonly title: string }
 
+export interface PickedRole { readonly ref: CharacterTaskSelection; readonly title: string; readonly note: string; readonly off?: true }
+
 /** What an open menu is about: adding a step after another, or one word of a step's sentence. */
 export type Menu =
   | { readonly kind: "add"; readonly after: string | null }
   | { readonly kind: "value"; readonly step: string; readonly field: string }
-  | { readonly kind: "swap" | "how" | "pass" | "more" | "step"; readonly step: string };
+  | { readonly kind: "swap" | "how" | "pass" | "more" | "step" | "who" | "doing" | "out"; readonly step: string };
 
 export interface Ui {
   list: readonly WorkflowSummary[];
@@ -39,6 +42,8 @@ export interface Ui {
   sources: readonly ObjectSource[];
   objects: PickedObject[] | null;
   rules: readonly JudgeRule[] | null;
+  /** The person's roles, as an AI step can work as one. */
+  roles: readonly PickedRole[];
   menu: Menu | null;
   query: string;
   /** In the picker: the plugin or the object whose abilities are listed. */
@@ -76,7 +81,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
   const request = pluginRequest(host, { readRefusal: true, fallback: () => t.text("workflows.error.request") });
   return { host, root, listEl: required(root, "[data-wf-list]"), space: required(root, "[data-wf-workspace]"), view: required(root, "[data-wf-view]"), pop: required(root, "[data-wf-pop]"),
     api: (path, body) => request(body === undefined ? "GET" : "POST", "/workflows" + path, body), failure: createFailureToast(root, host.scope),
-    ui: { list: [], listCursor: null, loaded: false, flow: null, gaps: {}, ai: false, run: null, past: false, runs: [], runsCursor: null, abilities: null, sources: [], objects: null, rules: null,
+    ui: { list: [], listCursor: null, loaded: false, flow: null, gaps: {}, ai: false, run: null, past: false, runs: [], runsCursor: null, abilities: null, sources: [], objects: null, rules: null, roles: [],
       menu: null, query: "", within: null, undo: null, asked: false, letter: null, folds: {}, busy: false },
     nav: 0, saving: Promise.resolve(), typed: null };
 }
@@ -106,8 +111,16 @@ export async function everyPage<T, A extends Paged<T>>(page: WorkflowsPage, path
 export async function loadAbilities(page: WorkflowsPage, again = false): Promise<void> {
   const { ui } = page;
   if (ui.abilities && !again) return;
-  const [{ items, last }, rules] = await Promise.all([everyPage<Ability, Paged<Ability> & { objects: readonly ObjectSource[] }>(page, "/abilities"), everyPage<JudgeRule, Paged<JudgeRule>>(page, "/judgments")]);
-  ui.abilities = items; ui.sources = last.objects; ui.rules = rules.items;
+  const [{ items, last }, rules] = await Promise.all([everyPage<Ability, Paged<Ability> & { objects: readonly ObjectSource[]; roles: CharacterRoleCatalog | null }>(page, "/abilities"), everyPage<JudgeRule, Paged<JudgeRule>>(page, "/judgments")]);
+  ui.abilities = items; ui.sources = last.objects; ui.rules = rules.items; ui.roles = rolesOf(last.roles);
+}
+
+/** The roles of this project first, then the person's own that are not in it. */
+function rolesOf(catalog: CharacterRoleCatalog | null): PickedRole[] {
+  if (!catalog) return [];
+  const members = catalog.members.map((entry): PickedRole => ({ ref: { kind: "project", member_id: entry.role.current.member_id }, title: entry.title, note: t.text("workflows.ai.in-project"), ...(entry.availability.available ? {} : { off: true }) }));
+  const here = new Set(catalog.members.map(entry => entry.role.current.original.character_id));
+  return [...members, ...catalog.originals.filter(entry => !here.has(entry.ref.character_id)).map((entry): PickedRole => ({ ref: { kind: "personal", character_id: entry.ref.character_id }, title: entry.title, note: "", ...(entry.availability.available ? {} : { off: true }) }))];
 }
 
 /** The things of this project that can be picked. A plugin that cannot list its own just now leaves the others there. */

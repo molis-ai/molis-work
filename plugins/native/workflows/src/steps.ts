@@ -1,6 +1,6 @@
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workflowsErrors } from "./errors.js";
-import { asText, isStepValue, record, TEST_OPERATORS, type AbilityStep, type JsonValue, type JudgeStep, type StepValue, type TestOperator, type ValueSource, type WorkflowStep } from "./shape.js";
+import { asText, isStepValue, record, TEST_OPERATORS, type AbilityStep, type AiStep, type JsonValue, type JudgeStep, type StepValue, type TestOperator, type ValueSource, type WorkflowStep } from "./shape.js";
 
 /** The rules of a workflow's steps: reading a value, comparing it, and reading a saved or received workflow. No storage, network or other plugin. */
 
@@ -96,6 +96,16 @@ function parseSubject(raw: unknown): AbilityStep["subject"] {
   return { owner: raw.owner as string, kind: raw.kind as string, id: raw.id as string, title: words(raw.title) };
 }
 
+function parseRole(raw: Record<string, unknown>): NonNullable<AiStep["role"]> {
+  const ref = record(raw.ref) ? raw.ref : {}, title = words(raw.title);
+  if (ref.kind === "assistant") return { ref: { kind: "assistant" }, title };
+  if (ref.kind === "personal" && words(ref.character_id)) return { ref: { kind: "personal", character_id: ref.character_id as string }, title };
+  return ref.kind === "project" && words(ref.member_id) ? { ref: { kind: "project", member_id: ref.member_id as string }, title } : refuse("Malformed role");
+}
+
+const PART_ID = /^part_[a-z0-9]{1,24}$/;
+const parsePart = (raw: unknown) => record(raw) && PART_ID.test(words(raw.id)) && words(raw.title).trim() ? { id: raw.id as string, title: words(raw.title).trim() } : refuse("Malformed part of a step");
+
 function parseTest(raw: unknown): JudgeStep["test"] {
   if (raw === undefined || raw === null) return undefined;
   if (!record(raw) || !TEST_OPERATORS.includes(raw.operator as TestOperator)) return refuse("Unknown comparison");
@@ -116,7 +126,11 @@ export function parseStep(value: unknown): WorkflowStep {
       input: Object.fromEntries(Object.entries(value.input).map(([name, source]) => [name, parseSource(source)])) };
   }
   const uses = Array.isArray(value.uses) ? value.uses.map(use => record(use) ? parseStepValue(use) : refuse("Malformed step value")) : [];
-  if (value.type === "ai") return { step_id, type: "ai", instructions: words(value.instructions), uses };
+  if (value.type === "ai") {
+    const role = record(value.role) ? parseRole(value.role) : undefined, parts = Array.isArray(value.parts) ? value.parts.map(parsePart) : [];
+    if (new Set(parts.map(part => part.id)).size !== parts.length) return refuse("Parts of a step repeat");
+    return { step_id, type: "ai", how: value.how === "work" ? "work" : "write", instructions: words(value.instructions), uses, ...(role ? { role } : {}), ...(parts.length ? { parts } : {}) };
+  }
   if (value.type === "review") return { step_id, type: "review", uses };
   if (value.type !== "judge") return refuse("Unknown step type");
   const rule = record(value.rule) ? { ...parseReference(value.rule), title: words(value.rule.title) } : undefined, test = parseTest(value.test);

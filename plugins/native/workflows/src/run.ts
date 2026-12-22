@@ -25,6 +25,8 @@ export interface RunStep {
   readonly subject?: EntityRef;
   readonly verdict?: Verdict;
   readonly send?: PendingSend;
+  /** The conversation that does this step's work (`AiStep.how`), kept once it is open: a run cut off goes on following it and never opens a second one. */
+  readonly conversation?: string;
   /** Saved before an action that changes or sends something is called, removed once it answered: left behind, its outcome is not known. */
   readonly attempted_at?: string;
   /** Why it stands still, as words read in the page's language. */
@@ -108,7 +110,8 @@ export function stoppedRun(run: WorkflowRun, at: string): WorkflowRun {
 /** The Home closed, or the app quit, while it ran: a step that had called something that changes things is to be checked, any other is tried again. */
 export function interruptedRun(run: WorkflowRun): WorkflowRun {
   const index = currentStep(run), step = run.steps[index];
-  if (run.state !== "running" || !step) return run;
+  // One that waited on a conversation is not followed any more either: trying again goes on following the same one.
+  if (!step || run.state !== "running" && !(run.state === "waiting" && step.conversation)) return run;
   return step.attempted_at ? withStep(run, index, { state: "checking" })
     : withStep(run, index, { state: "held", problem: { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.run.interrupted" } });
 }

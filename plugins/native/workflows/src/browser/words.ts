@@ -15,7 +15,9 @@ export function sentence(words: (slots: Record<string, string>) => string, piece
 export function handedBy(ui: Ui, step: WorkflowStep): readonly HandedValue[] {
   if (step.type === "ability") return abilityFor(ui, step)?.gives ?? [];
   const own = { "workflows.value.title": t.text("workflows.value.title"), "workflows.value.text": t.text("workflows.value.text"), "workflows.value.choice": t.text("workflows.value.choice") };
-  return OWN_VALUES[step.type].map(({ path, key, type }) => ({ path, type, title: own[key as keyof typeof own] }));
+  const written: readonly HandedValue[] = step.type === "ai" && step.how === "write" ? [{ path: "title", type: "text", title: own["workflows.value.title"] }] : [];
+  const parts: readonly HandedValue[] = step.type === "ai" && step.how === "write" ? (step.parts ?? []).map(part => ({ path: part.id, type: "text", title: part.title })) : [];
+  return [...written, ...OWN_VALUES[step.type].map(({ path, key, type }) => ({ path, type, title: own[key as keyof typeof own] })), ...parts];
 }
 
 export const valueTitle = (ui: Ui, steps: readonly WorkflowStep[], value: StepValue): string => {
@@ -58,7 +60,13 @@ export function testWords(test: NonNullable<JudgeStep["test"]>): string {
 export function stepSentence(ui: Ui, steps: readonly WorkflowStep[], step: WorkflowStep): string {
   const id = step.step_id;
   if (step.type === "review") return sentence(slots => t.text("workflows.say.review", slots), { value: usesWord(ui, steps, step) });
-  if (step.type === "ai") return sentence(slots => t.text("workflows.say.ai", slots), { value: usesWord(ui, steps, step) });
+  if (step.type === "ai") {
+    const pieces = { who: word(id, "who", esc(step.role?.title || t.text("workflows.ai.assistant"))), value: usesWord(ui, steps, step),
+      how: word(id, "doing", step.how === "work" ? t("workflows.ai.with-tools") : t("workflows.ai.straight")) };
+    // Work answers with one text; only writing can be asked for in pieces.
+    return step.how === "work" ? sentence(slots => t.text("workflows.say.ai-work", slots), pieces)
+      : sentence(slots => t.text("workflows.say.ai", slots), { ...pieces, out: word(id, "out", handedBy(ui, step).map(one => esc(one.title)).join(t("workflows.say.and"))) });
+  }
   if (step.type === "judge") {
     const value = usesWord(ui, steps, step);
     if (step.rule) return sentence(slots => t.text("workflows.say.judge-rule", slots), { value, rule: word(id, "how", esc(step.rule.title)), pass: word(id, "pass", (step.pass ?? []).map(esc).join(t("workflows.say.and"))) });

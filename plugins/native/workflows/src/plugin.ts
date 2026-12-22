@@ -1,6 +1,6 @@
 import { workflowsCollection } from "./replication.js";
 import { createPartitionStores, createPluginRouteBinder, modelAvailabilityOf } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, type ActionReference, type BoundActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionReference, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginDefinition, PluginExecutionControl, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { createWorkflowsActionHandlers, stepTitle, workflowsActions, type WorkflowsActionPorts } from "./actions.js";
@@ -41,7 +41,7 @@ function reachThrough(directory: PluginActionDirectory, control: PluginExecution
     discover: () => views ??= directory.discover(),
     // Asked afresh each time: a run can go on long after its directory was first read, and a plugin may have been turned off since.
     find: (reference: ActionReference) => directory.discoverOne(reference),
-    invoke: (reference: ExactActionReference, input) => directory.invoke(reference, input, control),
+    invoke: (reference: ActionReference, input) => directory.invoke(reference, input, control),
     check: (reference, input) => directory.check(reference, input),
   };
 }

@@ -6,6 +6,8 @@ import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-p
 import type { PluginExecutionControl, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ACTION_ERROR_TEXT_KEYS, isActionErrorKind, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
+import { assistantHandedActions, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { abilityGap, abilityOf, asksPerson, isAbility, ownerOf, unavailableReason, type Ability } from "./catalog.js";
 import { asCodedError, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
@@ -22,13 +24,16 @@ import type { WorkflowsStore, WorkflowsStores } from "./store.js";
 export interface ActionReach {
   discover(): Promise<readonly ActionView[]>;
   find(reference: ActionReference): Promise<ActionView | undefined>;
-  invoke(reference: ExactActionReference, input: unknown): Promise<unknown>;
+  /** One that names no provider is a platform action, answered by the platform's own. */
+  invoke(reference: ActionReference, input: unknown): Promise<unknown>;
   check(reference: ExactActionReference, input: unknown): Promise<void>;
 }
 
 export interface ExecutionPorts extends WorkflowsStores {
   reach(control: PluginExecutionControl): ActionReach;
   textModel(): ActionAvailability;
+  /** A step as a person reads it in a list. */
+  titleOf(step: WorkflowStep): string;
   complete?(prompt: PromptCall, options: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch(): void | Promise<void> }): Promise<PluginModelResult>;
   /** Tells open pages, and whoever follows the run, that it moved. */
   moved(run: WorkflowRun): void;
@@ -91,13 +96,17 @@ export function assertReady(steps: readonly WorkflowStep[], index: number, abili
   if (step.type === "judge" && step.rule && !step.pass?.length) say("workflows.ready.no-pass");
 }
 
-const AI_OUTPUT: PluginModelSchemaOutput = { name: "workflow_text", schema: { type: "object", additionalProperties: false, required: ["title", "text"],
-  properties: { title: { type: "string", description: "A short title or subject line." }, text: { type: "string", minLength: 1, pattern: "\\S", description: "The finished text. It may use Markdown." } } } };
+/** What writing answers with: a title, the text, and each further piece the person named. */
+const writingOutput = (step: AiStep): PluginModelSchemaOutput => {
+  const parts = Object.fromEntries((step.parts ?? []).map(part => [part.id, { type: "string", description: part.title }]));
+  return { name: "workflow_text", schema: { type: "object", additionalProperties: false, required: ["title", "text", ...Object.keys(parts)],
+    properties: { title: { type: "string", description: "A short title or subject line." }, text: { type: "string", minLength: 1, pattern: "\\S", description: "The finished text. It may use Markdown." }, ...parts } } };
+};
 
 /** What a step reads, named by the step it came from. */
-const materialsOf = (run: WorkflowRun, uses: readonly StepValue[]) => uses.map(use => {
+const materialsOf = (run: WorkflowRun, uses: readonly StepValue[], titleOf: ExecutionPorts["titleOf"]) => uses.map(use => {
   const at = run.definition.findIndex(step => step.step_id === use.step);
-  return { from_step: at + 1, part: use.path, content: asText(readValue(use, resultsOf(run))) };
+  return { from_step: at + 1, from: titleOf(run.definition[at]!), part: use.path, content: asText(readValue(use, resultsOf(run))) };
 });
 
 export function createExecutor(ports: ExecutionPorts) {
@@ -159,11 +168,35 @@ export function createExecutor(ports: ExecutionPorts) {
     return save(control, marked, finish(marked, index, { output: output ?? null, ...(presentation ? { presentation } : {}), ...(made ? { subject: { owner: ownerOf(view), ...made.subject } } : {}), ...(undo ? { undo } : {}) }));
   };
 
-  const write = async (control: PluginExecutionControl, run: WorkflowRun, index: number, step: AiStep): Promise<Moved> => {
+  /**
+   * Has a role do the step in a conversation of its own and waits for what it answers. The conversation is kept as soon as it is open. While it waits
+   * for the person the step does too, and what they say there moves both on.
+   */
+  const work = async (control: PluginExecutionControl, reach: ActionReach, given: WorkflowRun, index: number, step: AiStep): Promise<Moved> => {
+    let run = given, id = run.steps[index]!.conversation;
+    if (!id) {
+      const title = step.instructions.trim().split("\n")[0]!;
+      const opened = await reach.invoke(assistantHandedActions.run, { request_id: `${run.run_id}:${step.step_id}:${run.steps[index]!.started_at ?? ""}`, title, text: step.instructions,
+        materials: materialsOf(run, step.uses, ports.titleOf).map(item => ({ title: item.from, text: item.content })), ...(step.role ? { character: step.role.ref } : {}) }) as { work_id: string };
+      id = opened.work_id;
+      run = await save(control, run, withStep(run, index, { state: "running", conversation: id }, ["problem"]));
+    }
+    for (let wait = 1_000; ; wait = Math.min(wait * 2, 15_000)) {
+      const { state, reply } = await reach.invoke(assistantHandedActions.read, { work_id: id }) as AssistantHandedWork;
+      if (state === "succeeded") return { run: await save(control, run, finish(run, index, { output: { text: reply ?? "" } })), go: true };
+      if (state === "failed" || state === "gone") throw workflowsErrors.unavailable("Handed work did not finish", { key: state === "gone" ? "workflows.work.gone" : "workflows.work.failed" });
+      if (run.steps[index]!.state !== state) run = await save(control, run, withStep(run, index, { state }));
+      await pause(wait, control.signal);
+    }
+  };
+
+  const write = async (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number, step: AiStep): Promise<Moved> => {
     const model = ports.textModel();
     if (!model.available || !ports.complete) throw workflowsErrors.unavailable("No text model for a workflow step", { key: "workflows.ready.no-model" });
-    const prompt: PromptCall = { prompt_id: "workflows.write", data: JSON.stringify({ instructions: step.instructions }), materials: materialsOf(run, step.uses) };
-    const answer = await ports.complete(prompt, { output: AI_OUTPUT, ...(control.signal ? { signal: control.signal } : {}), beforeDispatch: () => control.beforeEffect?.() });
+    // A role lends its way of working. Its words are the person's own, so they go with the request, not with the material.
+    const role = step.role && step.role.ref.kind !== "assistant" ? { name: step.role.title, way_of_working: (await reach.invoke(characterRoleActions.content, { role: step.role.ref }) as { instructions: string }).instructions } : undefined;
+    const prompt: PromptCall = { prompt_id: "workflows.write", data: JSON.stringify({ instructions: step.instructions, ...(role ? { role } : {}) }), materials: materialsOf(run, step.uses, ports.titleOf) };
+    const answer = await ports.complete(prompt, { output: writingOutput(step), ...(control.signal ? { signal: control.signal } : {}), beforeDispatch: () => control.beforeEffect?.() });
     // A paid answer outside the asked shape is kept whole, for the person to read.
     const output = answer.json_invalid ? { title: "", text: answer.text } : answer.value as { title: string; text: string };
     const flags = { ...(answer.json_invalid ? { json_invalid: true as const } : {}), ...(answer.truncated ? { truncated: true as const } : {}) };
@@ -177,7 +210,7 @@ export function createExecutor(ports: ExecutionPorts) {
       const view = await reach.find(step.rule!);
       if (!view) throw workflowsErrors.not_ready("Judgment rule not found", { key: "workflows.ready.rule-gone" });
       if (unavailableReason(view) !== undefined) throw workflowsErrors.not_ready("Judgment rule is unavailable", { key: "workflows.ready.rule-unavailable" });
-      const content = materialsOf(run, step.uses).map(item => item.content).filter(Boolean).join("\n\n");
+      const content = materialsOf(run, step.uses, ports.titleOf).map(item => item.content).filter(Boolean).join("\n\n");
       const answer = await reach.invoke({ capability_id: step.rule!.capability_id, provider_id: step.rule!.provider_id }, { content }) as { status: "ok" | "needs_review"; data?: { choice?: string | null } };
       const choice = answer.data?.choice ?? undefined;
       verdict = { passed: answer.status === "ok" && !!choice && step.pass!.includes(choice), ...(choice ? { choice } : {}), ...(answer.status === "needs_review" ? { needs_review: true as const } : {}) };
@@ -187,7 +220,7 @@ export function createExecutor(ports: ExecutionPorts) {
   };
 
   const review = async (control: PluginExecutionControl, run: WorkflowRun, index: number, step: ReviewStep): Promise<Moved> => {
-    const text = materialsOf(run, step.uses).map(item => item.content).filter(Boolean).join("\n\n");
+    const text = materialsOf(run, step.uses, ports.titleOf).map(item => item.content).filter(Boolean).join("\n\n");
     return { run: await save(control, run, withStep(run, index, { state: "waiting", output: { text } }, ["problem"])), go: false };
   };
 
@@ -195,7 +228,7 @@ export function createExecutor(ports: ExecutionPorts) {
     const at = run.definition[index]!;
     if (at.type === "ability") return ability(control, reach, run, index, at);
     assertReady(run.definition, index);
-    return at.type === "ai" ? write(control, run, index, at) : at.type === "judge" ? judge(control, reach, run, index, at) : review(control, run, index, at);
+    return at.type === "ai" ? at.how === "work" ? work(control, reach, run, index, at) : write(control, reach, run, index, at) : at.type === "judge" ? judge(control, reach, run, index, at) : review(control, run, index, at);
   };
 
   return {

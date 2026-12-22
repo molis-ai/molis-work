@@ -1,0 +1,71 @@
+import { ActionError, bindActionHandler, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
+import { assistantHandedActions, type AssistantHandedRunInput, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
+import { assistantErrors, whenThere } from "./assistant-errors.js";
+import { hostedOutcome, openHostedWork, type HoldFolder, type HostedPorts } from "./assistant-hosted.js";
+import { workPartition } from "./assistant-service-shared.js";
+import type { StoredWork } from "./assistant-store.js";
+
+export interface HandedPorts extends HostedPorts {
+  /** The conversation as the role it was handed to, checked against the roles the person may choose there now; none named, the default for new work. */
+  asRole(work: StoredWork, role: CharacterTaskSelection | undefined, assertCurrent: () => void): Promise<StoredWork>;
+  stop(work: StoredWork): Promise<void>;
+}
+
+/**
+ * A piece of the person's work a plugin hands to the Assistant or to one of their roles (batch 124, a workflow's step): an ordinary conversation is opened
+ * in that project, and its first round does the work with that role's own tools. The words are the person's; the round is still one the Host
+ * started, so what it wants to change or send is asked in the conversation, and nothing here answers for the person. The plugin keeps the
+ * conversation's id, and may ask about and stop only the ones it handed over.
+ */
+export class AssistantHandedWorks {
+  constructor(private readonly ports: HandedPorts) {}
+
+  async run(input: AssistantHandedRunInput, project: LocalHostProjectReference, caller: ActionExecutionContext, holdFolder: HoldFolder): Promise<{ work_id: string }> {
+    const surface = handingPlugin(caller), held = holdFolder(project.project_id), title = input.title.trim();
+    return openHostedWork(this.ports, { kind: "handed", surface, request_id: input.request_id, title, text: input.text, project, mark: { handed_by: surface }, context: null,
+      materials: (input.materials ?? []).map((item, index) => ({ material_id: `handed-${index}`, kind: "text" as const, title: item.title, text: item.text, explicit: false })),
+      intent: { byHost: true, ...(held ? { folder: held } : {}) },
+      prepare: work => this.ports.asRole(work, input.character, () => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); }) }, caller);
+  }
+
+  async read(workId: string, projectId: string, caller: ActionExecutionContext): Promise<AssistantHandedWork> {
+    const work = this.own(workId, projectId, handingPlugin(caller));
+    return work ? hostedOutcome(this.ports, work, true) : { state: "gone", reply: null };
+  }
+
+  async stop(workId: string, projectId: string, caller: ActionExecutionContext): Promise<{ stopped: true }> {
+    const work = this.own(workId, projectId, handingPlugin(caller));
+    if (work) { await caller.beforeEffect(); await this.ports.stop(work); }
+    return { stopped: true };
+  }
+
+  /** Another project's conversation, or one this plugin did not hand over, is no more there than one that was deleted. */
+  private own(workId: string, projectId: string, surface: string): StoredWork | undefined {
+    const work = whenThere(() => this.ports.store.get(this.ports.actorId, workId));
+    return work && work.handed_by === surface && workPartition(work) === projectId ? work : undefined;
+  }
+}
+
+/**
+ * The plugin that hands the work over, on behalf of the person or their Assistant. An external tool's call, or one the Host makes for a time or a
+ * scene, would reach through it everything the person's Assistant may do (C-11), so it is refused.
+ */
+function handingPlugin(caller: ActionExecutionContext): string {
+  const { kind } = caller.principal;
+  if (!caller.delegated_by || kind !== "human" && kind !== "assistant" || caller.scene_binding) throw new ActionError("actions.forbidden", "Only the person or their Assistant hands work over through a plugin", { text_key: "common.error.forbidden" });
+  return caller.delegated_by;
+}
+
+export function assistantHandedRegistration(service: () => AssistantHandedWorks, project: (projectId: string) => Promise<LocalHostProjectReference>, holdFolder: HoldFolder): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
+  const here = (caller: ActionExecutionContext) => {
+    if (caller.project_id === null) throw assistantErrors.scope("Handed work requires a project", { key: "common.error.project-required" });
+    return caller.project_id;
+  };
+  return { definitions: Object.values(assistantHandedActions), handlers: [
+    bindActionHandler(assistantHandedActions.run, async (input, caller) => service().run(input, await project(here(caller)), caller, holdFolder)),
+    bindActionHandler(assistantHandedActions.read, (input, caller) => service().read(input.work_id, here(caller), caller)),
+    bindActionHandler(assistantHandedActions.stop, (input, caller) => service().stop(input.work_id, here(caller), caller)),
+  ] };
+}

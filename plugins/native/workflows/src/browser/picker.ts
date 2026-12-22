@@ -71,6 +71,28 @@ export function valueMenu(ui: Ui, steps: readonly WorkflowStep[], step: Workflow
   return things.map(one => row(one.title, { wf: "fix", json: JSON.stringify(one.id), label: one.title }, { glyph: "file", now: fixed === one.id })).join("") + earlier + nothing + typed;
 }
 
+// ── Who does an AI step, how, and what it hands on ──
+
+const sameRole = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+export function whoMenu(ui: Ui, step: WorkflowStep): string {
+  if (step.type !== "ai") return "";
+  return row(t.text("workflows.ai.assistant"), { wf: "role", role: "" }, { glyph: "sparkles", now: !step.role })
+    + ui.roles.map((role, index) => row(role.title, { wf: "role", role: String(index) }, { glyph: "user", note: role.note, now: sameRole(role.ref, step.role?.ref), ...(role.off ? { off: t.text("workflows.ai.role-off") } : {}) })).join("");
+}
+
+export function doingMenu(step: WorkflowStep): string {
+  if (step.type !== "ai") return "";
+  return row(t.text("workflows.ai.straight-label"), { wf: "doing", how: "write" }, { note: t.text("workflows.ai.straight-note"), now: step.how === "write" })
+    + row(t.text("workflows.ai.with-tools-label"), { wf: "doing", how: "work" }, { note: t.text("workflows.ai.with-tools-note"), now: step.how === "work" }) + quiet(t("workflows.ai.with-tools-hint"));
+}
+
+export function outMenu(step: WorkflowStep): string {
+  if (step.type !== "ai") return "";
+  const parts = (step.parts ?? []).map(part => row(part.title, { wf: "part-off", part: part.id }, { glyph: "x", note: t.text("workflows.ai.part-off") })).join("");
+  return group(t.text("workflows.ai.always")) + quiet(t("workflows.ai.title-and-text")) + group(t.text("workflows.ai.parts")) + parts
+    + `<form class="wf-type" data-wf-part><input class="mw-input" name="part" required placeholder="${t("workflows.ai.part-name")}" aria-label="${t("workflows.ai.part-name")}"><button class="mw-btn mw-btn--secondary mw-btn--sm">${t("workflows.ai.part-add")}</button></form>`;
+}
+
 // ── How to decide ──
 
 export function howMenu(ui: Ui, step: WorkflowStep): string {

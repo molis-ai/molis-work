@@ -59,15 +59,19 @@ function resultRows(rows: readonly Record<string, unknown>[]): string {
     + (rows.length > ROWS ? note(t("workflows.result.more-rows", { count: rows.length - ROWS })) : "");
 }
 
+/** The conversation a role did this step in. */
+const talk = (step: RunStep) => button(t("workflows.work.open"), "talk", { step: step.step_id }, "link");
+
 const written = (value: unknown) => value as { title?: string; text?: string };
 
 function textResult(page: WorkflowsPage, run: WorkflowRun, index: number): string {
-  const { ui } = page, step = run.steps[index]!, { title, text } = written(step.output);
+  const { ui } = page, step = run.steps[index]!, { title, text } = written(step.output), definition = run.definition[index]!;
+  const parts = definition.type === "ai" ? (definition.parts ?? []).map(part => `<p><b>${esc(part.title)}</b> ${esc((step.output as Record<string, unknown> | null)?.[part.id] ?? "")}</p>`).join("") : "";
   // Once a later step shows it, the words fold to one line: the same text is not read twice down the page.
   const used = run.steps.slice(index + 1).some(later => later.state !== "queued"), shown = ui.folds[step.step_id] ?? !used;
   const head = used ? `<button type="button" class="wf-fold" data-wf="fold" data-step="${esc(step.step_id)}" aria-expanded="${shown}">${icon(shown ? "chevron-down" : "chevron-right")}<span>${t("workflows.result.written", { title: title || asText(text).slice(0, 60) })}</span></button>` : "";
   const flags = step.flags?.truncated ? note(t("workflows.result.cut")) : step.flags?.json_invalid ? note(t("workflows.result.untidy")) : "";
-  return head + (shown ? `<div class="wf-box wf-text">${title ? `<b>${esc(title)}</b>` : ""}<p>${esc(text ?? "")}</p></div>` : "") + flags;
+  return head + (shown ? `<div class="wf-box wf-text">${title ? `<b>${esc(title)}</b>` : ""}<p>${esc(text ?? "")}</p>${parts}</div>` : "") + flags + (step.conversation ? note(talk(step)) : "");
 }
 
 /** The editable copy of what waits: what the person changed so far, else what the step prepared. */
@@ -114,6 +118,7 @@ function result(page: WorkflowsPage, run: WorkflowRun, index: number): string {
   const step = run.steps[index]!, definition = run.definition[index]!, here = isLive(page.ui), again = (label: string) => here ? button(label, "again", { step: step.step_id }) : "";
   const stop = here ? button(t("workflows.page.stop"), "stop", {}, "ghost") : "";
   if (step.state === "done") return doneResult(page, run, index);
+  if (step.conversation && (step.state === "running" || step.state === "waiting")) return problem(step.state === "waiting" ? t("workflows.work.waiting") : t("workflows.work.running"), talk(step));
   if (step.state === "running") return definition.type === "ai" ? `<div class="wf-box wf-text wf-writing" aria-live="off"><span></span></div>` : note(t("workflows.result.working"));
   if (step.state === "waiting" && here) return definition.type === "ability" ? sendCard(page.ui, step, definition) : definition.type === "review" ? reviewCard(step, definition) : "";
   if (step.state === "checking") return `<div class="wf-box wf-unsure" role="group"><b>${step.send ? t("workflows.check.sent-title") : t("workflows.check.done-title")}</b><p>${step.send ? t("workflows.check.sent-hint") : t("workflows.check.done-hint")}</p>

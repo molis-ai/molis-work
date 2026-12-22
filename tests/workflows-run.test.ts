@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionHandler, type ActionCallContext, type ActionDefinition, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
+import { assistantHandedActions, type AssistantHandedRunInput, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { createActionDefinition, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { brokenValue, parseSteps, withFreshIds, workflowsActions as w, type RunView, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
@@ -11,7 +13,7 @@ import { memoryWorkflowsStore, workflowChoices, workflowsTestService } from "./f
 test.after(installTextForTest({ locale: "zh", packs: [shippedPagePack("workflows", "zh"), shippedPagePack("workbench", "zh")] }));
 
 const PROJECT = "project-1", TABLE = "9b1c2f0e-6a55-4a0e-9e53-2a7f7d0a5b11", POST = "0d3f8a52-1f0b-4c1c-8a51-7f7c9e1d2b33";
-const person: ActionCallContext = { actor_id: "person", principal: { kind: "human", entry: "workbench" }, audience: "user", project_id: PROJECT, permissions: ["workflows:read", "workflows:write", "model:invoke"] };
+const person: ActionCallContext = { actor_id: "person", principal: { kind: "human", entry: "workbench" }, audience: "user", project_id: PROJECT, permissions: ["workflows:read", "workflows:write", "model:invoke", "agent:run", ...characterRoleActions.content.action.permissions] };
 const text = { type: "string" } as const;
 const define = <I, O>(id: string, effect: "query" | "local_write" | "external_send", title: string, input_schema: object, output_schema: object) => createActionDefinition<I, O>(id, effect,
   { title, description: title, scope: "project", audiences: ["user", "agent", "workflow"], permissions: [], subject_kinds: ["row"], scheduling: "concurrent", input_schema: input_schema as never, output_schema: output_schema as never }) as ActionDefinition<I, O>;
@@ -141,7 +143,7 @@ test("any plugin's open action is an ability, with its blanks and what it hands 
   assert.ok(abilities.every(one => one.available), "a send is offered: it asks at its own step");
 });
 
-const AI = (overrides = {}) => ({ step_id: WRITE, type: "ai", instructions: "写一段提醒", uses: [{ step: QUERY, path: "left" }], ...overrides });
+const AI = (overrides = {}) => ({ step_id: WRITE, type: "ai", how: "write", instructions: "写一段提醒", uses: [{ step: QUERY, path: "left" }], ...overrides });
 
 test("decision 91: what the person wrote and what a step hands on reach the model and the next step whole, however long", async () => {
   const long = "很长的要求。".repeat(60_000), asked: string[] = [];
@@ -174,6 +176,66 @@ test("a paid answer that did not keep the asked shape is kept whole and marked",
   await s.settled();
   const step = (await s.call(w.run, { id: run.run_id })).run.steps[1]!;
   assert.deepEqual([step.output, step.flags], [{ title: "", text: "模型说的原话" }, { json_invalid: true, truncated: true }]);
+});
+
+/** The platform's own actions a step can reach: the person's roles, and conversations handed to them. */
+function platform(s: ReturnType<typeof world>) {
+  const works: { id: string; input: AssistantHandedRunInput; state: AssistantHandedWork["state"]; reply: string | null }[] = [], stopped: string[] = [];
+  const role = { ...characterRoleActions.content };
+  s.service.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "助理", kind: "system" }, definitions: Object.values(assistantHandedActions), handlers: [
+    bindActionHandler(assistantHandedActions.run, async input => { const had = works.find(one => one.input.request_id === input.request_id); if (had) return { work_id: had.id };
+      works.push({ id: `work-${works.length + 1}`, input, state: "running", reply: null }); return { work_id: works.at(-1)!.id }; }),
+    bindActionHandler(assistantHandedActions.read, async input => { const { state, reply } = works.find(one => one.id === input.work_id)!; return { state, reply }; }),
+    bindActionHandler(assistantHandedActions.stop, async input => { stopped.push(input.work_id); return { stopped: true as const }; })] });
+  s.service.registerProvider({ provider: { provider_id: "system.characters", title: "角色", kind: "system" }, definitions: [role], handlers: [
+    bindActionHandler(role, async () => ({ instructions: "说话短，不催人。", host_tools: null, action_tools: null, skills: [], mcp: [] }) as never)] });
+  return { works, stopped };
+}
+const until = async (ready: () => Promise<boolean>) => { while (!await ready()) await new Promise(resolve => setTimeout(resolve, 20)); };
+
+test("a step written as a role takes that role's way of working, and hands on each piece asked for by name", async () => {
+  const asked: Record<string, unknown>[] = [], place = { id: "part_place", title: "地点" };
+  const s = world({ complete: async (prompt, { output }) => { asked.push(JSON.parse(prompt.data), output.schema as Record<string, unknown>); return { text: "", validateResult() {}, value: { title: "提醒", text: "正文", part_place: "东门" } }; } });
+  platform(s);
+  const { workflow } = await s.call(w.create, { title: "", steps: [steps[0]!, AI({ role: { ref: { kind: "personal", character_id: "editor" }, title: "编辑" }, parts: [place] }),
+    { step_id: "step-file1", type: "ability", title: "加一行", group: "报名表", action: { capability_id: "table.rows.add", provider_id: TABLE }, input: { title: { step: WRITE, path: "part_place" } } }] });
+  await s.call(w.start, { id: workflow.workflow_id });
+  await s.settled();
+  assert.deepEqual(asked[0], { instructions: "写一段提醒", role: { name: "编辑", way_of_working: "说话短，不催人。" } });
+  assert.deepEqual((asked[1] as { required: string[] }).required, ["title", "text", "part_place"]);
+  assert.deepEqual(s.filed, ["东门"]);
+});
+
+test("a step done with tools is one conversation of that role: the run waits when it waits, and goes on with what it answers", async () => {
+  const s = world(), { works } = platform(s);
+  const { workflow } = await s.call(w.create, { title: "", steps: [steps[0]!, AI({ how: "work", role: { ref: { kind: "personal", character_id: "editor" }, title: "编辑" } }),
+    { step_id: "step-file1", type: "ability", title: "加一行", group: "报名表", action: { capability_id: "table.rows.add", provider_id: TABLE }, input: { title: { step: WRITE, path: "text" } } }] });
+  const { run } = await s.call(w.start, { id: workflow.workflow_id }), state = async () => (await s.call(w.run, { id: run.run_id })).run.state;
+  await until(async () => works.length === 1);
+  assert.deepEqual([works[0]!.input.text, works[0]!.input.character, works[0]!.input.materials], ["写一段提醒", { kind: "personal", character_id: "editor" }, [{ title: "报名表 · 查场次", text: "12" }]]);
+  works[0]!.state = "waiting";
+  await until(async () => await state() === "waiting");
+  Object.assign(works[0]!, { state: "succeeded", reply: "办好了" });
+  await s.settled();
+  assert.deepEqual([await state(), s.filed, works.length], ["done", ["办好了"], 1]);
+});
+
+test("stopping a run stops the conversation doing its step; work lost from sight is followed on, not handed over twice", async () => {
+  const s = world(), { works, stopped } = platform(s);
+  const { workflow } = await s.call(w.create, { title: "", steps: [AI({ how: "work", uses: [] })] });
+  const { run } = await s.call(w.start, { id: workflow.workflow_id });
+  await until(async () => !!(await s.call(w.run, { id: run.run_id })).run.steps[0]!.conversation);
+  await s.call(w.stop, { id: run.run_id });
+  await s.settled();
+  assert.deepEqual([stopped, (await s.call(w.run, { id: run.run_id })).run.state], [["work-1"], "stopped"]);
+  // The Home closed while a conversation waited on the person: nothing follows it until they say so.
+  const lost = s.store.startRun(s.store.get(workflow.workflow_id));
+  s.store.saveRun(lost, { ...lost, state: "waiting", steps: [{ ...lost.steps[0]!, state: "waiting", conversation: "work-1" }] });
+  assert.equal((await s.call(w.run, { id: lost.run_id })).run.state, "held");
+  Object.assign(works[0]!, { state: "succeeded", reply: "接上了" });
+  await s.call(w.answer, { id: lost.run_id, step: WRITE, answer: "again" });
+  await s.settled();
+  assert.deepEqual([(await s.call(w.run, { id: lost.run_id })).run.steps[0]!.output, works.length], [{ text: "接上了" }, 1]);
 });
 
 test("a review waits for the person, and what they changed is what goes on", async () => {

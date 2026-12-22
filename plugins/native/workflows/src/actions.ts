@@ -3,6 +3,8 @@ import type { PluginBackgroundClient, PluginExecutionControl } from "@molis-ai/m
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { objectSchema as object, createActionDefinition, definePublishedKind, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
+import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import {
   ActionError, bindActionHandler, defineActionUsagesAction, referencesAction,
@@ -12,13 +14,13 @@ import {
 import { abilitiesOf, judgeRulesOf, objectSourcesOf, type Ability, type JudgeRule, type ObjectSource } from "./catalog.js";
 import { asCodedError, refusalReason, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
 import { assertReady, createExecutor, type ActionReach, type ExecutionPorts } from "./execute.js";
-import { interruptedRun, jobSteps, stepToAnswer, withStep, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
+import { currentStep, interruptedRun, jobSteps, OPEN_RUN_STATES, stepToAnswer, withStep, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
 import { choicePage, pageFields, pageOutput, type RunSummary, type WorkflowSummary, type WorkflowsStore } from "./store.js";
 import { parseSteps, withFreshIds, type WorkflowStep } from "./steps.js";
 
 /** Where the handlers read and write, and how they reach the rest of the directory: always as the running call, never as the plugin itself. */
-export interface WorkflowsActionPorts extends ExecutionPorts {
+export interface WorkflowsActionPorts extends Omit<ExecutionPorts, "titleOf"> {
   readonly fixedVersions: PluginFixedVersionsClient;
   readonly background: Pick<PluginBackgroundClient, "start">;
 }
@@ -62,15 +64,15 @@ export const workflowsActions = {
   list: define<Page<WorkflowSummary>>()("list", "工作流列表", "List the project's workflows by most recent edit, each with its latest run.", "query", object(pageFields, []), object(pageOutput(workflow)), read),
   get: define<{ workflow: Workflow; gaps: StepGaps; ai_available: boolean }>()("get", "读取工作流",
     "Read a workflow's steps. `gaps` says, by step, what keeps it from running as it stands.", "query", object({ id }), object({ workflow, gaps: { type: "object" }, ai_available: { type: "boolean" } }), read),
-  abilities: define<Page<Ability> & { objects: readonly ObjectSource[] }>()("abilities.list", "能放进工作流的事",
-    "Page through what a workflow step can do: every action a plugin opens to workflows, with the blanks it takes (`fields`) and what it hands on to later steps (`gives`). An `external_send` ability always waits for the person's OK at that step. `objects` lists where to pick the things they act on.",
-    "query", object(pageFields, []), object({ ...pageOutput({ type: "object" }), objects: { type: "array" } }), read),
+  abilities: define<Page<Ability> & { objects: readonly ObjectSource[]; roles: CharacterRoleCatalog | null }>()("abilities.list", "能放进工作流的事",
+    "Page through what a workflow step can do: every action a plugin opens to workflows, with the blanks it takes (`fields`) and what it hands on to later steps (`gives`). An `external_send` ability always waits for the person's OK at that step. `objects` lists where to pick the things they act on, and `roles` whom an `ai` step can work as.",
+    "query", object(pageFields, []), object({ ...pageOutput({ type: "object" }), objects: { type: "array" }, roles: { type: ["object", "null"] } }), read),
   objects: define<{ items: readonly SearchEntry[]; next_cursor: string | null }>()("objects.list", "可以选的东西",
     "List the objects of one source from `workflows.abilities.list`, a page at a time.", "query", objectsInput, object({ items: { type: "array" }, next_cursor: { type: ["string", "null"] } }), read),
   judgments: define<Page<JudgeRule>>()("judgments.list", "可用的判断规则", "Page through the judgment rules a judge step can decide by, with the answers each can give.", "query",
     object(pageFields, []), object(pageOutput({ type: "object" })), read),
   create: define<{ workflow: Workflow }>()("create", "新建工作流",
-    "Create a workflow from ordered steps. A step is one of: `ability` ({ action, title, group, subject?, input }), `ai` ({ instructions, uses }), `judge` ({ uses, rule and pass, or test }) and `review` ({ uses }). Every step has a `step_id`. A blank in `input` is { value }, { step, path } for something an earlier step handed on, or { text: [...] } mixing words and such values. Creating never runs it.",
+    "Create a workflow from ordered steps. A step is one of: `ability` ({ action, title, group, subject?, input }), `ai` ({ how: write | work, instructions, uses, role?, parts? }; work has the role do it in a conversation with its tools), `judge` ({ uses, rule and pass, or test }) and `review` ({ uses }). Every step has a `step_id`. A blank in `input` is { value }, { step, path } for something an earlier step handed on, or { text: [...] } mixing words and such values. Creating never runs it.",
     "local_write", createInput, object({ workflow }), write, workflowWrite),
   update: define<{ workflow: Workflow; previous?: Workflow }>()("update", "修改工作流",
     "Update the title or steps. The last save wins. Include the revision you read to get the previous workflow back when another save came between.", "local_write", updateInput,
@@ -117,7 +119,7 @@ export function stepTitle(step: WorkflowStep): string {
 }
 
 export function createWorkflowsActionHandlers(projectId: string, ports: WorkflowsActionPorts): ActionHandlerBinding[] {
-  const executor = createExecutor(ports);
+  const executor = createExecutor({ ...ports, titleOf: stepTitle });
   /** Runs this activation is carrying on now, each with the way to stop it. A run saved as running that is not here was cut off. */
   const active = new Map<string, AbortController>();
 
@@ -197,7 +199,9 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     }),
     bind(workflowsActions.abilities, async (input, _caller, reach) => {
       const directory = await reach.discover();
-      return { ...choicePage(abilitiesOf(directory), input, one => [one.group, one.title, one.action.provider_id, one.action.capability_id]), objects: objectSourcesOf(directory) };
+      return { ...choicePage(abilitiesOf(directory), input, one => [one.group, one.title, one.action.provider_id, one.action.capability_id]), objects: objectSourcesOf(directory),
+        // Someone who may not read the roles still sees everything else; an AI step then works as the Assistant.
+        roles: await reach.invoke(characterRoleActions.list, {}).then(found => found as CharacterRoleCatalog, () => null) };
     }),
     bind(workflowsActions.objects, async (input, _caller, reach) => {
       const source = await reach.find(input.source);
@@ -247,7 +251,8 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         const index = stepToAnswer(stored, input.step, ["checking", "held", "failed"]), step = stored.steps[index]!;
         // A send is never repeated from here: it waits for the person's nod again, over what it would send.
         return store.saveRun(stored, step.send ? withStep(stored, index, { state: "waiting", send: { ...step.send, version: step.send.version + 1 } }, ["attempted_at", "problem"])
-          : withStep(stored, index, { state: "queued" }, ["attempted_at", "problem", "started_at"]));
+          // Work that ended without an answer is handed over anew; work only lost from sight is followed on.
+          : withStep(stored, index, { state: "queued" }, ["attempted_at", "problem", "started_at", ...(step.state === "failed" ? ["conversation"] as const : [])]));
       });
       if (answered.state === "running") await carryOn(answered);
       return view(answered);
@@ -279,9 +284,12 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       if (sent.state === "running") await carryOn(sent);
       return view(sent);
     }),
-    bind(workflowsActions.stop, async (input, caller) => {
-      const stopped = await commit(caller, store => { store.assertOwnRun(input.id); return store.stopRun(input.id); });
+    bind(workflowsActions.stop, async (input, caller, reach) => {
+      const { before, stopped } = await commit(caller, store => { store.assertOwnRun(input.id); return { before: store.run(input.id), stopped: store.stopRun(input.id) }; });
       active.get(input.id)?.abort(new ActionError("actions.cancelled", "Workflow run stopped", { text_key: "workflows.error.run-cancelled" }));
+      // The role doing a step stops with the run. Its conversation stays, and a stop that does not reach it leaves the run stopped all the same.
+      const working = OPEN_RUN_STATES.includes(before.state) ? before.steps[currentStep(before)]?.conversation : undefined;
+      if (working) await reach.invoke(assistantHandedActions.stop, { work_id: working }).catch(() => undefined);
       return view(stopped);
     }),
     bind(workflowsActions.undoStep, undo),

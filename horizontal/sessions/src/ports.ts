@@ -1,4 +1,4 @@
-import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentFollowedSessionsCapability, AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   PermissionCaller,
@@ -14,6 +14,8 @@ import {
   sessionsErrors as errors,
   type ExternalSessionActivity,
   type ExternalSessionConnectionChoice,
+  type ExternalSessionControlAsk,
+  type ExternalSessionControlFailure,
   type ExternalSessionEntry,
   type ExternalSessionHistoryInput,
   type ExternalSessionSourceStatus,
@@ -145,7 +147,6 @@ export interface SessionSuggestDraft {
 }
 
 export interface SessionAttributionSuggester {
-  promptFingerprint(): string;
   suggest(
     input: SessionSuggestInput,
     signal: AbortSignal,
@@ -182,7 +183,61 @@ export interface SessionPermissionsPort {
   onRevoked(listener: (event: PermissionRevokedEvent) => void): () => void;
 }
 
+/** What a run of a tool reports while it works (specs/sessions-rebuild/control-design.md). */
+export type SessionControlEvent =
+  /** The tool took the message with this id: it is in, or on its way into, its own record. */
+  | { kind: "delivered"; message_id: string }
+  | { kind: "working"; tool: string | null }
+  | { kind: "asking"; ask: ExternalSessionControlAsk }
+  | { kind: "answered"; ask_id: string }
+  /** The run is over and its process is gone. `away`: the tool itself refused a second writer. */
+  | { kind: "ended"; outcome: "done" | "stopped" | "away" | ExternalSessionControlFailure };
+
+/** One run of a tool on one session: it ends by itself once everything sent to it is worked through. */
+export interface SessionControlRun {
+  send(messageId: string, text: string): void;
+  answer(askId: string, allow: boolean): void;
+  /** Asks the tool to stop the turn. The run then ends as `stopped`, with the commands the turn started gone too. */
+  interrupt(): void;
+  /** Ends the tool and everything it started, now. */
+  kill(): void;
+  /** Settles once the run has ended and nothing it started is left. It never fails. */
+  readonly over: Promise<void>;
+}
+
+/** Starts tools on the person's own sessions. Only the control actions reach it, and those are the person's alone. */
+export interface SessionControlPort {
+  supports(entry: ExternalToolId): boolean;
+  /** Refuses with the failure a run would end with when the tool or the folder is not there; starts nothing. */
+  ready(entry: ExternalToolId, directory: string | null, signal: AbortSignal): Promise<ExternalSessionControlFailure | null>;
+  start(input: { entry: ExternalToolId; native_id: string; directory: string; on(event: SessionControlEvent): void }): SessionControlRun;
+  /** Starts the tool on a session of its own that is not there yet, and names it once the tool has made it. */
+  create(input: { entry: ExternalToolId; directory: string; on(event: SessionControlEvent): void }): Promise<{ native_id: string; run: SessionControlRun } | ExternalSessionControlFailure>;
+}
+
+/** What a model picks for a handoff; `entry` is an index into the entries it was given. */
+export interface SessionHandoffDraft { task: string; items: Array<{ text: string; entry: number }> }
+export interface SessionHandoffPort {
+  /** Null when no text model is there. */
+  prepare: ((entries: readonly { who: "person" | "tool"; text: string }[], signal: AbortSignal, beforeDispatch: () => void | Promise<void>) => Promise<SessionHandoffDraft>) | null;
+  /** Writes the conversation where the person's own tools can read it, and nobody else, and returns the file's path. */
+  writeConversation(handoffId: string, pages: AsyncIterable<string>): Promise<string>;
+  /** Takes that file away again; one that is not there is fine. */
+  discardConversation(handoffId: string): Promise<void>;
+}
+
+/** The task boards of the Agent's conversations. */
+export interface SessionBoardPort {
+  /** Starts the Agent runtime when it has not started yet. */
+  ready(): Promise<AgentFollowedSessionsCapability>;
+  /** The plugins in a project whose conversations carry work. */
+  plugins(projectId: string): Promise<string[]>;
+}
+
 export interface SessionsPorts {
+  control?: SessionControlPort;
+  board?: SessionBoardPort;
+  handoff?(): SessionHandoffPort;
   commands: {
     run(entry: ExternalToolId, argv: readonly string[], signal: AbortSignal): Promise<SessionCommandResult>;
   };
@@ -195,6 +250,8 @@ export interface SessionsPorts {
   protocols?: {
     codexThreadList(root: string, cursor: string | null, signal: AbortSignal): Promise<CodexThreadListResponse>;
     codexThreadRead(root: string, nativeId: string, signal: AbortSignal): Promise<CodexThreadReadResponse>;
+    /** The ids the clients gave the person's messages, as the thread keeps them. */
+    codexThreadMessageIds(root: string, nativeId: string, signal: AbortSignal): Promise<ReadonlySet<string>>;
   };
   connections: {
     current(connectionId: string): { enabled: boolean; account_label?: string | null } | null;
@@ -278,6 +335,12 @@ export interface ExternalSessionSourceAdapter {
     input: AdapterHistoryInput,
     signal: AbortSignal,
   ): Promise<AdapterReadOutput>;
+  /** Whether another process has the session open; `null` when the tool cannot say. Absent is the same as `null`. */
+  openElsewhere?(context: AdapterSourceContext, nativeId: string, signal: AbortSignal): Promise<boolean | null>;
+  /** The tool refuses a second writer by itself, so nobody has to be asked whether the session is closed. */
+  readonly refusesSecondWriter?: true;
+  /** Whether the tool's own record has the message with this id. */
+  hasMessage?(context: AdapterSourceContext, nativeId: string, messageId: string, signal: AbortSignal): Promise<boolean>;
   searchTool?(
     context: AdapterSourceContext,
     query: string,

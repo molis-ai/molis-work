@@ -153,12 +153,10 @@ function computeGroupInputDigest(
   tools: readonly string[],
   titles: readonly string[],
   projects: readonly SessionSuggestProjectMaterial[],
-  promptFingerprint: string,
 ): string {
   return createHash("sha256").update(canonicalJsonText({
     directory, tools: [...tools].sort(), titles, opening_sample: "first-user-messages",
     projects: projects.map(p => ({ name: p.name, directories: [...p.directories].sort() })),
-    prompt_fingerprint: promptFingerprint,
   }, "null")).digest("hex").slice(0, 32);
 }
 
@@ -191,7 +189,6 @@ async function readOpeningMessages(session: StoredExternalSessionRow, scopeConne
 
 function prepareSuggestionGroups(
   input: ExternalSessionAttributionSuggestInput,
-  promptFingerprint: string,
   store: SessionsStore,
   ports: SessionsPorts,
 ): Promise<InitialSuggestionPlan> {
@@ -232,10 +229,10 @@ function prepareSuggestionGroups(
         const title = redactSecrets(r.title);
         if (title && !titles.includes(title)) titles.push(title);
       }
-      const digest = computeGroupInputDigest(directory, tools, titles, projectMaterials, promptFingerprint);
+      const digest = computeGroupInputDigest(directory, tools, titles, projectMaterials);
       if (!input.retry && rows.every(row => {
         const existing = store.decisions.getSuggestion(row.session_key);
-        return Boolean(existing && existing.status !== "failed" && existing.input_digest === digest && existing.prompt_fingerprint === promptFingerprint);
+        return Boolean(existing && existing.status !== "failed" && existing.input_digest === digest);
       })) {
         for (const row of rows) cachedKeys.add(row.session_key);
         continue;
@@ -333,8 +330,7 @@ export async function runAttributionSuggest(
 ): Promise<ExternalSessionAttributionSuggestOutput> {
   const signal = caller.signal ?? AbortSignal.any([]);
   const suggester = typeof ports.suggester === "function" ? ports.suggester() : ports.suggester;
-  const promptFingerprint = suggester ? suggester.promptFingerprint() : "";
-  const initial = await prepareSuggestionGroups(input, promptFingerprint, store, ports);
+  const initial = await prepareSuggestionGroups(input, store, ports);
   if (initial.inScopeOrder.length === 0) return { suggestions: [] };
 
   const tracked = activeOps && initial.sourceRevocations.length > 0
@@ -413,7 +409,7 @@ export async function runAttributionSuggest(
               project_id: sanitized.status === "ready" ? sanitized.chosenProjectId : null,
               alternatives: sanitized.alternativeIds, reason: sanitized.reason,
               ...(reason_code ? { reason_code } : {}), evidence: sanitized.evidence,
-              input_digest: group.input_digest, prompt_fingerprint: promptFingerprint, created_at: createdAt,
+              input_digest: group.input_digest, created_at: createdAt,
             };
             store.decisions.upsertSuggestion(stored);
             const materialized = materializeSuggestion(stored, projectMap);

@@ -120,7 +120,7 @@ export function createCodingExecutionReport(input: {
   const activity = run.activity.filter(item => item.name !== "reasoning").map(item => item.name === "subagent"
     ? `${codingText("coding.field.subtask")} · ${item.target} · ${childStepLabel(item)}`
     : `${item.name} · ${item.name === "compaction" ? item.target || codingText("common.agent.compaction.target") : item.target} · ${
-    codingText(item.state === "completed" ? "coding.report.doc.activity-returned" : item.state === "failed" ? "coding.report.doc.activity-failed" : "coding.report.doc.activity-unknown")
+    codingText(item.state === "completed" ? "coding.report.doc.activity-returned" : item.ended_by === "person-declined" ? "coding.timeline.declined" : item.state === "failed" ? "coding.report.doc.activity-failed" : "coding.report.doc.activity-unknown")
   }`).join("\n");
   const changedFiles = [...new Set(run.activity.filter(item => item.activity_kind === "file-change" && item.state === "completed" && item.target).map(item => item.target))];
   let lastEditAt = -1, lastPassAt = -1;

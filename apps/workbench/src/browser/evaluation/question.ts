@@ -361,7 +361,7 @@ function renderQuestionBody(v: QuestionViewState): string {
     ${!run ? `<p class="ev-low">${esc(readText("workbench.settings-evaluation.not-done-yet"))}</p>` : `
     ${own && run.sample_version !== own.version ? `<p class="ev-small ev-ended">${esc(readText("workbench.settings-evaluation.older-version", { version: number(run.sample_version) }))}</p>` : ""}
     <h3 class="ev-h3">${esc(readText("workbench.settings-evaluation.what-it-did"))}</h3>
-    ${run.answer && run.answer.ended !== "finished" ? `<p class="ev-small ev-ended">${esc(readText(ENDED[run.answer.ended]))}</p>` : ""}
+    ${run.answer && run.answer.ended !== "finished" ? `<p class="ev-small ev-ended">${esc(readText(run.answer.stopped?.model_failure === "context_overflow" ? "workbench.settings-evaluation.ended-too-long" : ENDED[run.answer.ended]))}</p>` : ""}
     ${run.answer ? run.answer.steps.map(stepLine).join("") || `<p class="ev-low ev-small">${esc(readText("workbench.settings-evaluation.no-steps"))}</p>` : `<p class="ev-low ev-small">${esc(readText("workbench.settings-evaluation.from-records", { count: number(run.observed_conditions.record_count) }))}</p>`}
     ${run.answer ? `<button type="button" class="ev-link ev-small" data-ev-full aria-expanded="${full}">${esc(readText("workbench.settings-evaluation.full-record"))}</button>${full ? `<div class="ev-full">
       <h4>${esc(readText("workbench.settings-evaluation.reply"))}</h4><pre>${esc(run.answer.reply || readText("workbench.settings-evaluation.no-reply"))}</pre>

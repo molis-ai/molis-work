@@ -39,7 +39,7 @@ function sessionsClient(sessions: readonly Session[], options: { off?: boolean; 
   authorize?: (keys: string[]) => string; scope?: (keys: string[]) => string; maxPageSize?: number; onList?: (cursor: string | null) => void; onHistory?: () => void } = {}): BoundActionClient {
   const row = (session: Session) => ({ session_key: session.key, tool: { entry_id: "claude-code", display_name: "Claude Code", surface: "cli", region: "global" }, seen_via: [],
     title: session.title, directory: "/work/app", last_activity_at: "2026-10-03T10:00:00.000Z", activity: "idle", forked_from: null, return_target: null,
-    attribution: { state: "automatic", project: { project_id: options.project ?? "p", display_name: "App" }, evidence: { kind: "directory", path: "/work/app" } } });
+    attribution: { state: "auto", project: { project_id: options.project ?? "p", display_name: "App" }, evidence: { kind: "directory", path: "/work/app" } } });
   return {
     discoverOne: async () => undefined, discover: async () => [],
     invoke: (async (definition: { capability_id: string }, input: { session_key?: string; session_keys?: string[]; expected?: ExternalSessionHistoryAuthorizeInput["expected"];

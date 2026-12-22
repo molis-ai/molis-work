@@ -90,12 +90,13 @@ for (const source of ["claude-code", "codex"] as const) {
       })).join("\n") + "\n");
       let captured: string[] = [];
       const state = { searchEvents: 0, snapshot: { projects: [{ project_id: "p1", display_name: "Project" }], directories: [], bindings: [] },
-        suggester: { promptFingerprint: () => "1", suggest: async (input, _signal, beforeDispatch) => {
+        suggester: { suggest: async (input, _signal, beforeDispatch) => {
           await beforeDispatch?.(); captured = input.groups[0]!.opening;
           return { items: [{ group: 0, project: 0, alternatives: [], reason: "Original purpose", evidence: [] }] };
         } } satisfies SessionAttributionSuggester };
       const base = buildTestPorts(homeDir, userHome, state);
       const svc = new SessionsService(homeDir, { ...base, ...(source === "codex" ? { protocols: {
+        codexThreadMessageIds: async () => new Set<string>(),
         codexThreadList: async () => ({ threads: [{ id: nativeId, title: "Opening fixture", cwd: null, updated_at: at, activity: "idle" as const, parent_thread_id: null }], next_cursor: null }),
         codexThreadRead: async () => ({ entries: messages.map((m, i) => ({ ...m, position: `turn:${i}`, at, truncated: false })), activity: "idle" as const }),
       } } : {}) });
@@ -126,7 +127,6 @@ for (const change of ["disable", "narrow"] as const) for (const stage of ["openi
         searchEvents: 0,
         snapshot: { projects: [{ project_id: "p1", display_name: "Project" }], directories: [], bindings: [] },
         suggester: {
-          promptFingerprint: () => "1",
           suggest: async (input, _signal, beforeDispatch) => {
             await beforeDispatch?.();
             dispatched++;
@@ -186,7 +186,7 @@ for (const change of ["disable", "narrow"] as const) for (const stage of ["openi
   });
 }
 
-test("SRB-14 SRB-15 nine attribution levels, later_suggestion, tool_reported_other and monotonic clear revision", async () => {
+test("SRB-14 SRB-15 a session is filed by the person, by their folder, or not at all, and a tool never files one", async () => {
   await withTempDir("molis-sessions-svc-", async root => {
     const homeDir = path.join(root, "home");
     const userHome = path.join(root, "user");
@@ -216,7 +216,6 @@ test("SRB-14 SRB-15 nine attribution levels, later_suggestion, tool_reported_oth
       searchEvents: 0,
       nowIso: "2026-11-10T11:00:00.000Z",
       suggester: {
-        promptFingerprint: () => "1",
         suggest: async input => ({
           items: input.groups.map(g => ({
             group: g.ref,
@@ -257,7 +256,7 @@ test("SRB-14 SRB-15 nine attribution levels, later_suggestion, tool_reported_oth
       await svc.waitForDiscoveryIdle();
       // First read primes derived directory cache while `dirFormerlyLinked` is linked to `proj-a`.
       await svc.list({ view: "all" }, PERSON_CALLER);
-      // Unlink `dirFormerlyLinked`: its cached directory transitions from `automatic` to `relation_gone` (level 8)!
+      // Unlink `dirFormerlyLinked`: what its folder filed is filed no longer.
       state.snapshot = {
         ...state.snapshot,
         directories: state.snapshot.directories.filter(d => d.workspace_id !== "ws-former"),
@@ -265,19 +264,22 @@ test("SRB-14 SRB-15 nine attribution levels, later_suggestion, tool_reported_oth
 
       const all = await svc.list({ view: "all" }, PERSON_CALLER);
       const byNative = new Map((all.sessions as ExternalSessionRow[]).map(r => [r.identity.native_id, r]));
-      assert.equal(byNative.get("sess-auto")?.attribution.state, "automatic");
+      assert.equal(byNative.get("sess-auto")?.attribution.state, "auto");
       const otherReportAttr = byNative.get("sess-other-report")?.attribution;
-      assert.equal(otherReportAttr?.state, "automatic");
-      assert.equal(otherReportAttr?.state === "automatic" ? otherReportAttr.tool_reported_other?.project.project_id : undefined, "proj-b");
-      const unfiledReason = (id: string) => {
+      assert.equal(otherReportAttr?.state, "auto");
+      assert.equal(otherReportAttr?.state === "auto" ? otherReportAttr.tool_reported_other?.project.project_id : undefined, "proj-b");
+      const waiting = (id: string) => {
         const attr = byNative.get(id)?.attribution;
-        return attr?.state === "unfiled" ? attr.reason : undefined;
+        return attr?.state === "unfiled" ? { candidates: attr.candidates.map(one => one.project_id), reported: attr.reported?.project.project_id, left: attr.left } : attr?.state;
       };
-      assert.equal(unfiledReason("sess-ambig"), "ambiguous");
-      assert.equal(byNative.get("sess-reported")?.attribution.state, "reported");
-      assert.equal(unfiledReason("sess-tool-linked"), "tool_linked");
-      assert.equal(unfiledReason("sess-rel-gone"), "relation_gone");
-      assert.equal(unfiledReason("sess-none"), "no_relation");
+      const nothing = { candidates: [], reported: undefined, left: undefined };
+      assert.deepEqual(waiting("sess-ambig"), { ...nothing, candidates: ["proj-a", "proj-b"] });
+      assert.deepEqual(waiting("sess-reported"), { ...nothing, reported: "proj-b" }, "what a tool says is offered, not filed");
+      // A folder only a tool brought in, one no longer linked and one never linked say the same: nothing.
+      for (const id of ["sess-tool-linked", "sess-rel-gone", "sess-none"]) assert.deepEqual(waiting(id), nothing, id);
+      const inBeta = await svc.list({ view: "project" }, { ...PERSON_CALLER, project_id: "proj-b" });
+      assert.equal(inBeta.sessions.length, 0, "and it is not listed in that project either");
+      assert.equal((await svc.list({ view: "unfiled" }, PERSON_CALLER)).total, 5);
 
       const targetRow = byNative.get("sess-none")!;
       assert.equal(targetRow.attribution_revision, 0);
@@ -285,48 +287,48 @@ test("SRB-14 SRB-15 nine attribution levels, later_suggestion, tool_reported_oth
         { session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-b" } },
         PERSON_CALLER,
       );
-      assert.equal(confirmed.attribution.state, "confirmed");
+      assert.equal(confirmed.attribution.state, "manual");
       assert.equal(confirmed.attribution_revision, 1);
 
       const leftUnfiled = await svc.attributionSet(
         { session_key: targetRow.session_key, decision: { kind: "leave_unfiled" } },
         PERSON_CALLER,
       );
-      assert.equal(leftUnfiled.attribution.state === "unfiled" ? leftUnfiled.attribution.reason : undefined, "left_unfiled");
+      assert.equal(leftUnfiled.attribution.state === "unfiled" && leftUnfiled.attribution.left, true);
       assert.equal(leftUnfiled.attribution_revision, 2);
 
       const restored = await svc.attributionSet({ session_key: targetRow.session_key, decision: { kind: "undo" } }, PERSON_CALLER);
-      assert.equal(restored.attribution.state === "confirmed" && restored.attribution.project.project_id, "proj-b");
+      assert.equal(restored.attribution.state === "manual" && restored.attribution.project.project_id, "proj-b");
       assert.equal(restored.attribution_revision, 3);
 
       const cleared = await svc.attributionSet(
         { session_key: targetRow.session_key, decision: { kind: "clear" } },
         PERSON_CALLER,
       );
-      assert.equal(cleared.attribution.state === "unfiled" ? cleared.attribution.reason : undefined, "no_relation");
+      assert.deepEqual(cleared.attribution, { state: "unfiled", candidates: [], suggestion: null });
       assert.equal(cleared.attribution_revision, 4, "clear never resets attribution_revision to 0");
 
       const noCas = await svc.attributionSet(
         { session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-a" } },
         PERSON_CALLER,
       );
-      assert.equal(noCas.attribution.state, "confirmed", "Decision 70 / P1-05: single-user save succeeds without CAS rejection");
+      assert.equal(noCas.attribution.state, "manual", "Decision 70 / P1-05: single-user save succeeds without CAS rejection");
       assert.equal(noCas.attribution_revision, 5);
 
-      // Confirm `targetRow` to `proj-b` at 11:00, then run a suggestion at 12:00 pointing to `proj-a`: surfaces `later_suggestion` without altering `confirmed`!
+      // Confirm `targetRow` to `proj-b` at 11:00, then run a suggestion at 12:00 pointing to `proj-a`: surfaces `later_suggestion` without altering what they chose.
       const reconfirmed = await svc.attributionSet(
         { session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-b" } },
         PERSON_CALLER,
       );
-      assert.equal(reconfirmed.attribution.state, "confirmed");
+      assert.equal(reconfirmed.attribution.state, "manual");
       state.nowIso = "2026-11-10T12:00:00.000Z";
       await svc.attributionSuggest({ session_keys: [targetRow.session_key] }, PERSON_CALLER);
       const withLater = (await svc.list({ view: "all" }, PERSON_CALLER)).sessions.find(r => r.session_key === targetRow.session_key) as ExternalSessionRow;
-      assert.equal(withLater.attribution.state, "confirmed");
-      assert.equal(withLater.attribution.state === "confirmed" ? withLater.attribution.project.project_id : undefined, "proj-b");
-      assert.equal(withLater.attribution.state === "confirmed" ? withLater.attribution.later_suggestion?.project?.project_id : undefined, "proj-a");
+      assert.equal(withLater.attribution.state, "manual");
+      assert.equal(withLater.attribution.state === "manual" ? withLater.attribution.project.project_id : undefined, "proj-b");
+      assert.equal(withLater.attribution.state === "manual" ? withLater.attribution.later_suggestion?.project?.project_id : undefined, "proj-a");
 
-      // Delete `proj-b`: `session_attributions` survives and surfaces `project_gone`.
+      // Delete `proj-b`: the choice survives, so no rule files the session elsewhere in its place.
       state.snapshot = {
         ...state.snapshot,
         projects: [{ project_id: "proj-a", display_name: "Project Alpha" }],
@@ -334,7 +336,7 @@ test("SRB-14 SRB-15 nine attribution levels, later_suggestion, tool_reported_oth
       svc.purgeProject("proj-b");
       const afterPurge = await svc.list({ view: "unfiled" }, PERSON_CALLER);
       const goneRow = (afterPurge.sessions as ExternalSessionRow[]).find(r => r.session_key === targetRow.session_key);
-      assert.equal(goneRow?.attribution.state === "unfiled" ? goneRow.attribution.reason : undefined, "project_gone");
+      assert.equal(goneRow?.attribution.state, "unfiled");
     } finally {
       svc.close();
     }
@@ -366,7 +368,6 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
     const state: { snapshot: SessionProjectSnapshot; suggester?: SessionAttributionSuggester | null; searchEvents: number } = {
       searchEvents: 0,
       suggester: {
-        promptFingerprint: () => "1",
         suggest: async input => {
           suggestCalls++;
           return {
@@ -561,7 +562,7 @@ test("F-horiz-runtime-44: cold-start historyAuthorize succeeds in linked_project
       await svc1.projectAiReadSet({ allowed: true }, personInProject("proj-1"));
       const listed = await svc1.list({ view: "all" }, PERSON_CALLER);
       assert.equal(listed.sessions.length, 1);
-      assert.equal(listed.sessions[0]?.attribution.state, "automatic");
+      assert.equal(listed.sessions[0]?.attribution.state, "auto");
       sessionKey = listed.sessions[0]!.session_key;
     } finally {
       svc1.close();
@@ -697,7 +698,6 @@ test("Decision 70: attribution suggestions keep >120-char reason, >4 evidence it
     assert.ok(longEvidenceText.length > 260);
     const snapshot: SessionProjectSnapshot = { projects: [{ project_id: "p1", display_name: "Alpha" }], directories: [], bindings: [] };
     const suggester: SessionAttributionSuggester = {
-      promptFingerprint: () => "1",
       suggest: async () => ({
         items: [{
           group: 0, project: 0, alternatives: [],
@@ -943,6 +943,24 @@ for await (const line of createInterface({ input: process.stdin })) {
   });
 });
 
+test("a Codex thread this app-server has not opened reads as unknown, because another process may be running it", async () => {
+  await withTempDir("molis-codex-status-", async homeRoot => {
+    const binary = path.join(homeRoot, "codex.mjs");
+    await writeFile(binary, `#!${process.execPath}
+import { createInterface } from "node:readline";
+for await (const line of createInterface({ input: process.stdin })) {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) continue;
+  const result = method === "initialize" ? {} : { thread: { status: { type: params.threadId, activeFlags: [] }, turns: [] } };
+  process.stdout.write(JSON.stringify({ id, jsonrpc: "2.0", result }) + "\\n");
+}`, { mode: 0o755 });
+    const rpc = createHostCodexProtocolsPort({ homeRoot, sourceEnv: {}, resolveBinary: async () => ({ binary, env: {} }) });
+    assert.ok(rpc);
+    const activity = async (status: string) => (await rpc.codexThreadRead(homeRoot, status, new AbortController().signal)).activity;
+    assert.deepEqual(await Promise.all(["notLoaded", "idle", "active"].map(activity)), ["unknown", "idle", "running"]);
+  });
+});
+
 test("C-02 ai-04: attribution suggest redacts secrets in the opening messages, titles, directories, and project names it sends whole", async () => {
   await withTempDir("molis-sessions-redact-before-cut-", async root => {
     const homeDir = path.join(root, "home"), userHome = path.join(root, "user");
@@ -971,7 +989,6 @@ test("C-02 ai-04: attribution suggest redacts secrets in the opening messages, t
     let capturedDirectory = "";
     let capturedProjectName = "";
     const suggester: SessionAttributionSuggester = {
-      promptFingerprint: () => "1",
       suggest: async input => {
         capturedTitle = input.groups[0]?.titles[0] ?? "";
         capturedOpening = input.groups[0]?.opening[0] ?? "";

@@ -388,9 +388,11 @@ test("only a known concurrent query can overlap another read, with no replay or 
     const registration = fixed.tools.find(tool => tool.registration.name === agentActionToolName(ref))!.registration;
     assert.equal(accepts(ref), view === parallel);
     assert.equal(registration.concurrentRead === true, view === parallel);
-    assert.notEqual(registration.idempotent, true);
+    // Reads may leave the context once they are old; a command's receipt may not. Which reads overlap does not follow from it.
+    assert.equal(registration.idempotent === true, view !== command);
   }
-  assert.notEqual(read.idempotent, true);
+  assert.equal(read.idempotent, true);
+  assert.equal(gateway.tools.find(tool => tool.registration.name === "find-capabilities")!.registration.concurrentRead, false);
   assert.equal(accepts({ capability_id: "notes.read" }), false);
   gateway.declare({ ...parallel, availability: { available: false, code: "actions.unavailable", reason: "Disabled" } });
   assert.equal(accepts(target), false);

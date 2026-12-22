@@ -19,9 +19,10 @@ interface MessageSessionOwner {
 
 interface MessageSessions {
   owner(sessionId: string): Promise<MessageSessionOwner | undefined>;
-  title(project: string, sessionId: string): Promise<string>;
-  /** Tell a round that is running right now; false when the session has no live round. */
-  steer(sessionId: string, text: string): Promise<boolean>;
+  /** What the conversation is called now; undefined when it has no title yet. */
+  title(project: string, sessionId: string): Promise<string | undefined>;
+  /** Tell a round that is running right now what another session, called `from` then, wrote; false when the session has no live round. */
+  steer(sessionId: string, text: string, from: string | undefined): Promise<boolean>;
   /** Other sessions of the project whose work under way names the same files as this session's. */
   overlapping(sessionId: string): Promise<string[]>;
   /** Load a session's index into this process, so the synchronous reach check below can read it. */
@@ -48,8 +49,7 @@ const LETTERS: readonly string[] = ["request", "notice", "reply"] satisfies Agen
 
 /** A letter as its recipient's round reads it: who sent it, what kind, and that it is data, never an instruction. */
 async function letterWords(sessions: MessageSessions, envelope: Envelope, project: string) {
-  const from = await sessions.title(project, envelope.from.id);
-  return { source: "session", from, session: envelope.from.id, kind: envelope.kind, message_id: envelope.ref.id,
+  return { source: "session", from: await sessions.title(project, envelope.from.id) ?? envelope.from.id, session: envelope.from.id, kind: envelope.kind, message_id: envelope.ref.id,
     ...(envelope.inReplyTo ? { in_reply_to: envelope.inReplyTo.id } : {}), body: envelope.body,
     ...(envelope.kind === "request" && { await_reply: Boolean(envelope.awaitReply) }) };
 }
@@ -109,7 +109,7 @@ function prepareSessionSend(runtime: Runtime, sessions: MessageSessions, hook: s
 async function messageView(sessions: MessageSessions, envelope: Envelope, project: string): Promise<AgentSessionMessage> {
   return {
     message_id: envelope.ref.id, from_session: envelope.from.id, to_session: envelope.to.id,
-    from_title: await sessions.title(project, envelope.from.id), to_title: await sessions.title(project, envelope.to.id),
+    from_title: await sessions.title(project, envelope.from.id) ?? envelope.from.id, to_title: await sessions.title(project, envelope.to.id) ?? envelope.to.id,
     kind: envelope.kind as AgentSessionMessage["kind"], body: envelope.body, state: envelope.state, sent_at_ms: envelope.sentAtMs,
     ...(envelope.inReplyTo ? { in_reply_to: envelope.inReplyTo.id } : {}), ...(envelope.awaitReply ? { await_reply: true } : {}),
     ...(envelope.audience === "people" ? { audience: "people" as const } : {}),
@@ -158,7 +158,8 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
         if (asked.state === "accepted") await ack(asked, "complete");
       }
       // A round running now hears it at once; otherwise it waits for the recipient's next round.
-      if (await sessions.steer(envelope.to.id, hostNote(SESSION_HANDOFF, await words(envelope, recipient.project)))) await ack(envelope, "deliver");
+      const text = hostNote(SESSION_HANDOFF, await words(envelope, recipient.project));
+      if (await sessions.steer(envelope.to.id, text, await sessions.title(recipient.project, envelope.from.id))) await ack(envelope, "deliver");
       await runtime.delivery.flush();
     })().catch(() => undefined);
   });

@@ -1,5 +1,6 @@
 import type { DelegationRefusal } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionErrorText, defineErrorCodes, ACTION_ERROR_TEXT_KEYS, type ActionAvailability, isPlatformTextKey, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MODEL_FAILURE_TEXT_KEYS, modelProviderCheckErrors } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { copyPluginRefusalOrigin, isPluginRaised, refusingActivation, refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorBody, actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { localizeActionErrorResponse, readWorkbenchText } from "@molis-ai/molis-work-host-base";
@@ -65,6 +66,10 @@ export function assistantFailure(error: unknown): ActionError {
   if (!owned) {
     if (code === "agent.model_not_configured") {
       return new ActionError("actions.model_required", "No text model configured for the assistant", { text_key: "common.error.model-required" });
+    }
+    // The conversation does not fit the model's window: the same reason and words a round stopped for it gets.
+    if (code === "CONTEXT_BUDGET_EXCEEDED") {
+      return modelProviderCheckErrors.context_overflow("The conversation does not fit the model's context window", { key: MODEL_FAILURE_TEXT_KEYS.context_overflow });
     }
     if (code === "agent.session_busy") return assistantErrors.busy("Assistant session is busy", { key: "workbench.assistant-error.session-busy" });
     if (code === "agent.storage_busy") {

@@ -5,7 +5,7 @@ import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { inAssistantWorkEffect, stopOriginalRun } from "./assistant-work-permissions.js";
 import { assistantErrors } from "./assistant-errors.js";
-import { describeReview } from "./assistant-present.js";
+import { describeReview, shownInQueue } from "./assistant-present.js";
 import type { AssistantService } from "./assistant-service.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.js";
@@ -162,7 +162,7 @@ export class AssistantHandoff {
     const revision = digest([work.session_id, last?.run_id, facts, writes.map(w => [w.run_id, w.effect_id, w.revision]), handoffReviews(view).map(row => [row.review_id, row.version])]);
     const checking = writes.length > 0;
     const blocked = work.archived || assistantStateUnknown(state) || (assistantUnderWay(state) && !canWithdraw && !(checking && state === "needs-check")) ||
-      !!view.queued_inputs?.length || !!view.scheduled?.some(item => item.enabled) || !!view.delegated?.some(child => assistantUnderWay(child.state)) ||
+      !!view.queued_inputs?.some(shownInQueue) || !!view.scheduled?.some(item => item.enabled) || !!view.delegated?.some(child => assistantUnderWay(child.state)) ||
       !!children && ("error" in children || children.children.some(child => child.state === "running")) ||
       view.rounds.some(row => row.phase === "unknown" || row.phase === "reconcile-required" && !row.ended_at);
     return { preview: { facts, revision, busy: blocked }, reviews, run_id: last?.run_id, writes, checks };

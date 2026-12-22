@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
-import { assertCurrentCatalog, initializeCatalog, MolisWorkWebServiceManager, RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller, assertCurrentCatalog, initializeCatalog } from "@molis-ai/molis-work-app-local-host";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { createDesktopUninstallService as createLocalUninstallService } from "@molis-ai/molis-work-app-desktop";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -38,11 +38,11 @@ for (const owned of [true, false]) {
       const before = await readFile(databasePath);
       const service = createLocalUninstallService({
         homeDirectory: home,
-        runtimeIntegrationService: new RuntimeIntegrationService({
+        runtimeIntegrationService: hostInstaller.runtimeIntegrations({
           homeDirectory: home, userHomeDirectory: directory,
           runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null },
         }),
-        webServiceManager: new MolisWorkWebServiceManager({ homeDirectory: home, userHomeDirectory: directory, platform: "linux" }),
+        webServiceManager: hostInstaller.webService({ homeDirectory: home, userHomeDirectory: directory, platform: "linux" }),
       });
       const plan = await service.prepare();
       assert.equal(plan.status, owned ? "no_change" : "conflict");
@@ -69,11 +69,11 @@ async function previewCatalog(build: (db: SqliteDatabase) => void) {
     const before = await readFile(databasePath);
     const service = createLocalUninstallService({
       homeDirectory: home,
-      runtimeIntegrationService: new RuntimeIntegrationService({
+      runtimeIntegrationService: hostInstaller.runtimeIntegrations({
         homeDirectory: home, userHomeDirectory: directory,
         runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null },
       }),
-      webServiceManager: new MolisWorkWebServiceManager({ homeDirectory: home, userHomeDirectory: directory, platform: "linux" }),
+      webServiceManager: hostInstaller.webService({ homeDirectory: home, userHomeDirectory: directory, platform: "linux" }),
     });
     const plan = await service.prepare();
     return { plan, databasePath, untouched: Buffer.compare(await readFile(databasePath), before) === 0 };

@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
 
 /** The actual Runtime integration owner, with a throwaway user configuration and local launcher. */
 export async function runtimeBackupFixture(t: TestContext) {
@@ -24,7 +24,7 @@ export async function runtimeBackupFixture(t: TestContext) {
       created_at: "2026-01-01T00:00:00.000Z" }))]);
   // Creation modes pass through umask, so the fixture sets the exact sample permissions itself (BL-tests-umask).
   await Promise.all([chmod(launcher, 0o755), chmod(config, 0o640)]);
-  const service = () => new RuntimeIntegrationService({ homeDirectory: home, userHomeDirectory: userHome,
+  const service = () => hostInstaller.runtimeIntegrations({ homeDirectory: home, userHomeDirectory: userHome,
     runtimeExecutables: { codex: launcher }, validateConnection: () => true });
   return { home, userHome, directory, secret, contents, config, service };
 }

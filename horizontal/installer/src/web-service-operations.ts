@@ -1,6 +1,7 @@
 import { promises as fs, type Stats } from "node:fs";
 import path from "node:path";
-import { lstatOrNull, readTextOrNull } from "../directory-access.js";
+import type { MolisWorkWebServiceDetection } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { lstatOrNull, readTextOrNull } from "@molis-ai/molis-work-host-base";
 import { digest, installerErrors, replaceTextFile, textWriteMatches, unboundConfirmation, type ConfirmationAuthority } from "./errors.js";
 import {
   commandError,
@@ -9,10 +10,8 @@ import {
   launchAgentProcessId,
   SERVICE_LABEL,
   SERVICE_OWNER,
-  servicePortsBusy,
   WebServiceEnvironment,
   writeServiceFileAtomic,
-  type MolisWorkWebServiceDetection,
   type WebServiceReceipt,
 } from "./web-service-platform.js";
 
@@ -156,7 +155,7 @@ export class WebServiceProcess {
     authority.current();
     if (!await this.environment.portCheck()) return;
     authority.current();
-    throw installerErrors["installer.service.conflict"]("All web service ports are occupied", servicePortsBusy);
+    throw installerErrors["installer.service.conflict"]("All web service ports are occupied", this.environment.portsBusy);
   }
 }
 

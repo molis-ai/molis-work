@@ -114,6 +114,8 @@ export interface AssistantCard {
   capability_title: string;
   /** So the surface that owns the data can refresh once it has run. */
   capability_id: string;
+  /** Who registered the action: with `capability_id`, what a platform action is called in the reader's language. */
+  provider_id?: string;
   effect: EffectClass;
   /** The prepared input, field by field as the person reads it; `editable` ones can be changed before running. */
   /** `options`: the choices of a field that has them (the value sent is `raw`; `value` is its label). */

@@ -164,14 +164,40 @@ test("RAC-2114 an entry of an unknown kind is refused", () => {
   });
 });
 
-test("RAC-2114 the same kind and text added twice is one entry, and an edit to the same text is refused", () => {
+test("RAC-2114 the same kind and text added twice is one entry, and an edit to the same text succeeds without a new revision", () => {
   withProject((data) => {
     const first = add(data, "只记一次");
     const again = add(data, "只记一次");
     assert.equal(again.created, false);
     assert.equal(again.entry.guidance_id, first.entry.guidance_id);
     assert.deepEqual(contents(data), ["只记一次"]);
-    assert.throws(() => edit(data, first.entry.guidance_id, "只记一次"), refusedWith("projects.guidance.no_changes", "workbench.project-guidance.error.no-changes"));
+    assert.equal(again.changed, false);
+    const same = edit(data, first.entry.guidance_id, "只记一次");
+    assert.deepEqual([same.changed, same.entry, same.revision.revision], [false, first.entry, 1]);
+    assert.equal(view(data).revisions.length, 1, "nothing changed, so nothing is written");
+  });
+});
+
+test("118-2 the person edits a switched-off entry in one write, and switching it the way it already is succeeds", () => {
+  withProject((data) => {
+    const { guidance_id } = add(data, "先写测试").entry;
+    assert.equal(change(data, guidance_id, "restore").changed, false, "in force already");
+    change(data, guidance_id, "deactivate");
+    const again = change(data, guidance_id, "deactivate");
+    assert.deepEqual([again.changed, again.entry.active, again.revision.change_kind], [false, false, "deactivated"]);
+    assert.equal(view(data).revisions.length, 2);
+
+    const edited = edit(data, guidance_id, "先写测试，再写实现");
+    assert.deepEqual([edited.changed, edited.entry.active, edited.entry.revision, edited.revision.change_kind], [true, true, 3, "edited"]);
+    assert.deepEqual(contents(data), ["先写测试，再写实现"]);
+
+    change(data, guidance_id, "deactivate");
+    const restored = edit(data, guidance_id, "先写测试，再写实现");
+    assert.equal(restored.revision.change_kind, "restored", "the same text saved again only puts the entry back in force");
+    change(data, guidance_id, "deactivate");
+    const added = add(data, "先写测试，再写实现");
+    assert.deepEqual([added.created, added.changed, added.entry.guidance_id, added.entry.active], [false, true, guidance_id, true],
+      "adding a switched-off entry's own text puts that entry back in force instead of leaving it off");
   });
 });
 
@@ -185,18 +211,32 @@ test("RAC-2114 an entry of 4000 characters can be deactivated and restored", () 
   });
 });
 
-test("RAC-1265: unreadable guidance source refs stop the guidance read, pointing at the row (Goals' rule, kept by the platform since batch 44)", () => {
+test("RAC-1265: one entry's unreadable sources mark that entry only; the project's guidance still reads and writes", () => {
   withProject((data) => {
-    add(data, "用户数据只保存在本机。", "constraint");
-    data.store.db.prepare("UPDATE guidance_entries SET source_refs_json = ? WHERE project_id = ?").run('{"unreadable":', PROJECT);
-    const row = data.store.db.prepare("SELECT rowid AS r FROM guidance_entries WHERE project_id = ?").get(PROJECT) as { r: number };
-    let thrown: unknown = null;
-    try { view(data); } catch (error) { thrown = error; }
-    assert.ok(thrown instanceof ActionError, "an unreadable value is an error, not read as no source");
-    assert.equal(thrown.code, "projects.guidance.record_unreadable");
-    assert.equal(thrown.text_key, "common.error.internal");
-    assert.equal(thrown.kind, "internal");
-    assert.deepEqual(thrown.details, { storage: { table: "guidance_entries", column: "source_refs_json", row_ref: String(row.r) } });
-    assert.doesNotMatch(thrown.message, /unreadable/, "the stored text is not quoted");
+    const broken = add(data, "用户数据只保存在本机。", "constraint").entry.guidance_id;
+    data.guidance.add(PROJECT, "user-1", { ...writeNotes(), kind: "context", content: "面向个人", source_refs: ["conversation://1"] });
+    data.guidance.propose(PROJECT, "assistant", { action: "edit", guidance_id: broken, kind: "constraint", content: "数据只在本机", idempotency_key: "p" });
+    const stored = '{"unreadable":';
+    const rawSources = (table: string) => (data.store.db.prepare(`SELECT source_refs_json AS raw FROM ${table} WHERE guidance_id = ?`).all(broken) as { raw: string }[]).map(row => row.raw);
+    for (const table of ["guidance_entries", "guidance_revisions", "guidance_proposals"]) {
+      data.store.db.prepare(`UPDATE ${table} SET source_refs_json = ? WHERE guidance_id = ?`).run(stored, broken);
+    }
+
+    const read = view(data);
+    assert.deepEqual(read.entries.map(entry => [entry.content, entry.source_refs, entry.sources_unreadable]),
+      [["用户数据只保存在本机。", [], true], ["面向个人", ["conversation://1"], undefined]], "told apart from an entry with no sources");
+    assert.equal(read.revisions.find(revision => revision.guidance_id === broken)?.sources_unreadable, true);
+    assert.equal(read.proposals[0]?.sources_unreadable, true);
+    assert.match(projectGuidancePrompt(read.entries), /用户数据只保存在本机/, "the entry stays in force");
+    assert.doesNotMatch(JSON.stringify(read), /unreadable\\":/, "the stored text is not quoted");
+
+    change(data, broken, "deactivate");
+    change(data, broken, "restore");
+    const accepted = data.guidance.decide(PROJECT, "user-1", { proposal_id: read.proposals[0]!.proposal_id, decision: "accept" });
+    assert.deepEqual([accepted.applied, accepted.entry?.content, accepted.entry?.sources_unreadable], ["edit", "数据只在本机", true]);
+    assert.deepEqual([...rawSources("guidance_entries"), ...rawSources("guidance_revisions")], Array.from({ length: 5 }, () => stored),
+      "a write that does not replace the sources keeps them as stored, never as none");
+    const replaced = data.guidance.update(PROJECT, "user-1", { ...writeNotes(), guidance_id: broken, action: "edit", kind: "constraint", content: "数据只在本机", source_refs: [] });
+    assert.deepEqual([replaced.changed, replaced.entry.source_refs, replaced.entry.sources_unreadable], [true, [], undefined], "new sources replace the broken ones");
   });
 });

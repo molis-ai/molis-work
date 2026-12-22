@@ -1,7 +1,6 @@
 import { type ActionSchema, ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionReference, type ActionSubject, type InferActionInput } from "./actions.js";
 import type { JsonSchema, JsonValue } from "./json.js";
 import type { RoleTemplate } from "../modules/characters.js";
-import type { PluginRequirementDeclaration } from "./plugin-core-specs.js";
 import type { SettingLayer } from "./settings.js";
 import type { TextRef } from "./ui-surface-types.js";
 import { BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA, objectSchema, type BlueprintPartOrigin, type BlueprintSource } from "./shared-helpers.js";
@@ -25,7 +24,10 @@ export interface BlueprintPart {
 }
 
 export type BlueprintProposal =
-  | { kind: "capability"; requires: PluginRequirementDeclaration }
+  /** A plugin the space opens, by its `plugin_uuid` alone; `name` says which one is missing where it is not installed. */
+  | { kind: "plugin"; plugin_uuid: string; name: TextRef;
+      /** The space puts this plugin away instead: out of its directory, with everything it keeps left as it is. Only a draft made for a space that has it. */
+      put_away?: true }
   | { kind: "skill"; skill: { pack: string; skill_id: string }; state: "auto" | "manual" }
   | { kind: "role"; template: RoleTemplate }
   | { kind: "setting"; key: string; value: JsonValue }

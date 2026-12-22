@@ -16,7 +16,7 @@ export { ACTION_SCENE_TARGETS_SCHEMA, sceneConfigurationActions, type SceneConfi
 export { ACTION_RESULT_SUMMARY_KEYS, type ActionResultPresentation, type ActionResultSummaryKey, type ActionResultSummaryRef, type ActionResultView, presentActionResult, validActionResultSummaryRef, validActionResultView } from "./action-types-meta.js";
 export { actionDotPathValue, declaredUndo, type DeclaredUndo } from "./action-types-meta.js";
 export { bindActionHandler, type DeepReadonly, type FlatUnion, type InferActionInput, inputSchemaFor } from "./action-types-meta.js";
-export { actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldChoiceKey, type ActionFieldTextReader } from "./action-presentation.js";
+export { actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldChoiceKey, type ActionFieldTextReader, type ActionFieldWords } from "./action-presentation.js";
 export { type ActionExecutionPolicy, validActionExecutionPolicy } from "./action-types-meta.js";
 export { requireSynchronous, type ActionClient, type ActionClientControl, actionErrorFromAvailability, type ActionInvokeTransport, type ActionProgressEvent, actionViewFor, bindActionClient, type BoundActionClient, exactActionView, exactBoundActionView, pinProvider, retainActionAuthority, type SyncActionClient, withControlChecks } from "./action-errors-and-client.js";
 export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-types-meta.js";
@@ -50,6 +50,9 @@ export { actionSchemaForModel, type ActionSchema } from "./action-types-meta.js"
 
 // Keep a named table here so callers' choices are visible to the translation checker.
 export const ACTION_ERROR_TEXT_KEYS = errorTextKeys;
+/** The Assistant's conversations with tools of their own: `arrangement` sets up a space (`services/arrangement.ts`). */
+export type AgentSessionKind = "arrangement";
+
 export type ActionAudience = "user" | "agent" | "workflow" | "mcp" | "plugin";
 
 export interface ActionReference {
@@ -220,6 +223,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * (`S-acceptance-subject-owner`). Never business input.
    */
   readonly acting_for?: { readonly provider_id: string; readonly kind: string; readonly id: string };
+  /** The kind of conversation this Assistant round is in, from its own work's record. It reaches the actions of that kind and no others. Never business input. */
+  readonly agent_session?: AgentSessionKind;
   /** Host-bound installation identity for private Plugin SDK services. */
   readonly plugin_install_id?: string;
   /** Exact Host-issued installations whose code this read passed through; never supplied by business input. */
@@ -414,6 +419,8 @@ export interface ActionMetadata {
    * irreversible action is never offered to plugins. `external` below is a separate mark for display and cost, not this class.
    */
   readonly effect: EffectClass;
+  /** A read that looks things up by the words or conditions its caller gives, rather than returning one thing or a whole list already known. */
+  readonly finds?: true;
   /** The provider declares that this action sends content outside the Home. */
   readonly external?: true;
   /**
@@ -491,6 +498,12 @@ export interface ActionMetadata {
   readonly intake?: ActionIntake;
   /** This command puts material into an existing Item of the provider's own kind, at a position in it (context-program §3.4). */
   readonly attach?: ActionAttach;
+  /**
+   * This action belongs to one kind of the Assistant's conversations (118-2): among agents it is seen and called only by a round of that
+   * kind, which the Host writes on the call (`ActionCallContext.agent_session`), and such a round sees no other action. Only the
+   * platform's own actions declare it.
+   */
+  readonly agent_session?: AgentSessionKind;
   /** A trigger action needs an enabled compatible binding in this consumer scene. */
   readonly required_scene?: { readonly scene_id: string; readonly version: number };
   readonly result_scene?: ActionSceneReference;
@@ -555,7 +568,7 @@ export interface ActionDefinition<Input = unknown, Output = unknown> extends Omi
 export interface ActionProvider {
   /** A Host registration kept only to refuse calls by reference. It contributes no offers to the directory. */
   readonly call_refusal?: Extract<ActionAvailability, { available: false }>;
-  /** On the accepting action's directory entry, the content types this system provider accepts there. */
+  /** On the accepting action's directory entry, the content types this provider accepts there: a system provider's own, or a plugin's from its Manifest. */
   readonly adopts?: readonly import("./blueprints.js").AdoptsDeclaration[];
   readonly provider_id: string;
   readonly title: string;
@@ -612,6 +625,11 @@ export const isIrreversible = (effect: EffectClass): boolean => effect === "exte
 export function actionReachesAudience(action: Pick<ActionMetadata, "effect" | "plugin" | "audiences">, audience: ActionAudience): boolean {
   if (action.audiences.includes(audience)) return audience !== "plugin" || !isIrreversible(action.effect);
   return audience === "plugin" && action.audiences.includes("agent") && action.plugin !== false && !isIrreversible(action.effect);
+}
+
+/** Whether an Agent's call is in the kind of conversation the action belongs to (`agent_session`). Other callers are not in one. */
+export function actionReachesSession(action: Pick<ActionMetadata, "agent_session">, caller: Pick<ActionCallContext, "audience" | "agent_session">): boolean {
+  return caller.audience !== "agent" || action.agent_session === caller.agent_session;
 }
 
 export interface ActionView extends ActionReference {

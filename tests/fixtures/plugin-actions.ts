@@ -210,7 +210,7 @@ const USAGE = { tokens: { input: 0, output: 0 } };
 const RUN_VIEW = { ref: { session_id: "session", run_id: "run" }, phase: "completed", frozen: FROZEN, turns: [], activity: [], usage: USAGE, awaiting_input: [], started_at: "2026-01-01T00:00:00.000Z", ended_at: null };
 const SESSION_VIEW = { owner: { project_id: "project", plugin_id: "plugin", install_id: "install" }, session: { session_id: "session", runtime_id: "runtime" }, title: "", runs: [], latest_run: null };
 const RUNTIME = { display_name: "", provider_version: "", capabilities: {} };
-const MCP_SERVER = { id: "server", version: 0, label: "", enabled: true, transport: "http", timeout_ms: 1000, credential: "none", health: "disconnected", tools: [], resources: [] };
+const MCP_SERVER = { id: "server", version: 0, label: "", enabled: true, transport: "http", connect_timeout_ms: 1000, idle_timeout_ms: 1000, credential: "none", health: "disconnected", tools: [], resources: [] };
 const runView = (value: unknown) => isRecord(value)
   ? { ...RUN_VIEW, ...value, frozen: { ...FROZEN, ...(isRecord(value.frozen) ? value.frozen : {}) }, usage: { ...USAGE, ...(isRecord(value.usage) ? value.usage : {}) } } : value;
 const filled = (base: object) => (value: unknown) => isRecord(value) ? { ...base, ...value } : value;

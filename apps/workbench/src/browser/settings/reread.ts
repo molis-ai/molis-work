@@ -34,7 +34,6 @@ globalThis.molisWorkBindSettingsPage = (root, { page, saved } = {}) => {
   globalThis.molisWorkBindAssistantSettings?.(root);
   globalThis.molisWorkBindAuthorizationSettings?.(root);
   globalThis.molisWorkBindLocalDirectorySettings?.(root, { search });
-  globalThis.molisWorkBindWebSearchSettings?.(root);
   globalThis.molisWorkBindMemorySettings?.(root, { search });
   globalThis.molisWorkBindAgentDiagnostics?.(root);
   globalThis.molisWorkBindStorageSettings?.(root);

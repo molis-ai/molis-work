@@ -31,6 +31,9 @@
     "gitlab.setup.create-gitlab-personal-access-token": "创建 GitLab Personal Access Token",
     "gitlab.permission.network.reason": "读取 GitLab 账号数据，并执行你确认的外部操作",
     "gitlab.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
-    "gitlab.permission.secret.reason": "使用已安全保存的 GitLab 连接凭据"
+    "gitlab.permission.secret.reason": "使用已安全保存的 GitLab 连接凭据",
+    "gitlab.does.things": "仓库文件、issue 和 MR",
+    "gitlab.does.writes": "开 issue、评论、改状态",
+    "gitlab.does.watches": "issue 和 MR 的动态"
   }
 }

@@ -288,12 +288,12 @@ async function documentClick(page: PagesPage, event: MouseEvent, hit: Hit): Prom
   const exported = hit("[data-pages-export]");
   if (exported && page.sel) {
     closeMore(page);
-    exportDocument(page, exported.dataset.pagesExport || "html");
+    await exportDocument(page, exported.dataset.pagesExport || "html");
     return;
   }
   if (hit("[data-pages-print]") && page.sel) {
     closeMore(page);
-    printDocument(page);
+    await printDocument(page);
     return;
   }
   if (hit("[data-pages-delete]") && page.sel) {

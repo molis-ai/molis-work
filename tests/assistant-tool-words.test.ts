@@ -167,10 +167,10 @@ test("a successful desktop action reads as operating an app, and the same browse
 
 // User 2026-10-23 ⑤: a refused step carries what sort of failure it was and which fields broke which rule, never values.
 // Decision 90: the sort comes from the code the Host stored under the call id when it refused, never from searching its words.
-function refusedStep(text: string, errorCode = "HOST_RESPONSE_INVALID", name = "change-reversible", recorded?: ToolFailureRecords[string]) {
+function refusedStep(text: string, errorCode = "HOST_RESPONSE_INVALID", name = "change-reversible", recorded?: ToolFailureRecords[string], deniedBy?: "person" | "policy") {
   const state = emptyPrologueStreamState();
   for (const event of [{ type: "tool-call", call: { id: "c", name, input: {} } },
-    { type: "tool-result", callId: "c", name, text, outcome: "failed", errorCode }] as PrologueEvent[]) applyRunEvent(state, event, "2026-10-10T00:00:00.000Z");
+    { type: "tool-result", callId: "c", name, text, outcome: "failed", errorCode, deniedBy }] as PrologueEvent[]) applyRunEvent(state, event, "2026-10-10T00:00:00.000Z");
   applyToolFailures(state.activity, recorded ? { c: recorded } : {});
   return presentActivity(state.activity, undefined)[0]!;
 }
@@ -226,9 +226,10 @@ test("a provider's error kind survives unrelated wording or no output and never 
 });
 
 test("why a step did not happen comes from how it ended and its code, never from its words", () => {
-  // The person declined it on its confirmation (the runtime's own sentence for a denied effect, its one signal of that).
-  const declined = refusedStep('EFFECT_NOT_AUTHORIZED: This effect is denied; only an authorized effect may be dispatched. Policy blocked it: the decision was "rule-ask"', "EFFECT_NOT_AUTHORIZED");
-  assert.equal(declined.reason, "declined");
+  // The person declined it on its confirmation: the runtime says who refused in a field, and the same words without it decide nothing.
+  const sentence = "EFFECT_NOT_AUTHORIZED: Nothing was executed. The person declined this action. It was their own decision, not a policy or sandbox limit.";
+  assert.equal(refusedStep(sentence, "EFFECT_NOT_AUTHORIZED", "write", undefined, "person").reason, "declined");
+  assert.equal(refusedStep(sentence, "EFFECT_NOT_AUTHORIZED", "write", undefined, "policy").reason, "not-authorized");
   // Switched off for the Assistant by the time it would run: the Host's code, in whatever language its words are.
   assert.equal(hostRefused("assistant.action_revoked", "This capability was switched off for the Assistant").reason, "unavailable");
   assert.equal(hostRefused("actions.unavailable", "That capability is not offered here any more; nothing ran.").reason, "unavailable");

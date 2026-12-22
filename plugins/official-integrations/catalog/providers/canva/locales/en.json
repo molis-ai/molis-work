@@ -19,6 +19,9 @@
     "canva.design.read": "Read Canva design details",
     "canva.design.read.description": "Read the title, timestamps and available page count for a Canva design.",
     "canva.comment.create": "Comment on a Canva design",
-    "canva.comment.create.help": "Start a comment thread with a plain text message on the selected Canva design."
+    "canva.comment.create.help": "Start a comment thread with a plain text message on the selected Canva design.",
+    "canva.does.things": "designs",
+    "canva.does.writes": "commenting",
+    "canva.does.watches": "the design list"
   }
 }

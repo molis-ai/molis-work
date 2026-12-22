@@ -7,7 +7,9 @@ import { dropSelectedBlock, hoverKey, hoveredGroup } from "./editor-block-menu.j
 import { blockPos, commitGap, deleteSpan, replaceSpanWithNodes } from "./commands.js";
 import { overlayRoot, readPagesImage, t } from "./editor-ui.js";
 import type { Translate } from "./editor-ui.js";
-import { acceptedImageFile, toneFromCssColor } from "./schema-attrs.js";
+import { picturesFor } from "./editor-pictures.js";
+import { isPictureRef, pictureAddress } from "./picture-refs.js";
+import { toneFromCssColor } from "./schema-attrs.js";
 import { nodesInSpan } from "./reorder.js";
 import { markdownLooksStructured } from "./written-markdown.js";
 import { nodesForSpanPaste, nodesToMarkdown, pasteHtml, pasteMarkdown, pastePlain, pasteUrl } from "./markdown.js";
@@ -27,6 +29,9 @@ export function clipboardImage(data: DataTransfer | null): File | null {
   return null;
 }
 
+/** An emoji, an icon or a tracking dot of a web page: part of its line, and no picture of its own. */
+const isIcon = (img: HTMLElement) => ["width", "height"].some(side => { const pixels = Number.parseFloat(img.getAttribute(side) ?? ""); return pixels <= 32; });
+
 function leafFromDom(node: globalThis.Node): PasteLeaf | string | null {
   if (node.nodeType === 3) return node.textContent || null;
   if (node.nodeType !== 1) return null;
@@ -44,7 +49,7 @@ function leafFromDom(node: globalThis.Node): PasteLeaf | string | null {
   return {
     tag,
     href: el.getAttribute("href") ?? undefined,
-    src: el.getAttribute("src") ?? undefined,
+    ...(tag === "img" && !isIcon(el) ? { src: pictureAddress(el) ?? undefined } : {}),
     ...(ink ? { ink } : {}),
     ...(wash ? { wash } : {}),
     ...(el.hasAttribute("data-pages-bookmark") ? { bookmark: true } : {}),
@@ -87,10 +92,10 @@ export function handlePaste(current: EditorView, event: ClipboardEvent): boolean
     current.dispatch(linked.scrollIntoView());
     return true;
   }
-  const html = event.clipboardData?.getData("text/html") ?? "";
-  const marks = /data-pages-ink|data-pages-wash|<\s*u[\s>]|<\s*mark[\s>]/i.test(html);
-  if (html && typeof DOMParser !== "undefined" && (!markdownLooksStructured(text) || marks)) {
-    const body = new DOMParser().parseFromString(html, "text/html").body;
+  const html = event.clipboardData?.getData("text/html") ?? "", body = html && typeof DOMParser !== "undefined" ? new DOMParser().parseFromString(html, "text/html").body : null;
+  if (body) noteLeftBehind(current, body);
+  const marks = /data-pages-ink|data-pages-wash|data-pages-image|<\s*u[\s>]|<\s*mark[\s>]/i.test(html);
+  if (body && (!markdownLooksStructured(text) || marks)) {
     const nodes = leavesFromDom(body);
     const rich = nodes.length ? pasteHtml(current.state, nodes) : null;
     if (rich) {
@@ -106,11 +111,17 @@ export function handlePaste(current: EditorView, event: ClipboardEvent): boolean
   return true;
 }
 
+/** Pictures that came as a reference alone (copied before they were read, or too much at once) and are not here stayed behind: the person is told. */
+function noteLeftBehind(view: EditorView, body: HTMLElement): void {
+  const pictures = picturesFor(view), alone = [...new Set(Array.from(body.querySelectorAll("img[data-pages-picture]"), pictureAddress))].filter(isPictureRef);
+  if (!pictures || !alone.length) return;
+  pictures.missing(alone).then(missing => { if (missing.length) pictures.leftBehind(missing.length); }, () => { /* The pictures say themselves that they are not here. */ });
+}
+
 export function handleDrop(current: EditorView, event: DragEvent): boolean {
   const file = clipboardImage(event.dataTransfer);
   if (!file) return false;
   event.preventDefault();
-  if (!acceptedImageFile(file)) return true;
   const point = current.posAtCoords({ left: event.clientX, top: event.clientY });
   if (point) {
     const selection = TextSelection.near(current.state.doc.resolve(point.pos));

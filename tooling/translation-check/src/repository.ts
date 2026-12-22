@@ -134,6 +134,11 @@ function addContentPackOwners(snapshot: TranslationSnapshot, owners: Owners, pro
     if (typeof prefix !== "string") { problems.push(file + ": declare locales.text_prefix, the first segment of the pack's keys"); continue; }
     owners.set(directory, { directory, languages: available as string[], default: fallback!, contentPack: true, prefix });
     mentionReferences(manifest, mentions);
+    // The scene a pack carries says its words by key, in the default file and in each language's own one.
+    const root = path.posix.dirname(file) + "/";
+    for (const scene of snapshot.files.filter(name => name.startsWith(root) && /^blueprint(?:\.[A-Za-z0-9-]+)?\.json$/u.test(name.slice(root.length)))) {
+      mentionReferences(readJson<unknown>(snapshot, scene, problems), mentions);
+    }
     // A pack generated at build time names its Skills in `skill-sources.json` (their bodies live elsewhere): the same declarations.
     const generated = path.posix.dirname(file) + "/skill-sources.json";
     if (snapshot.files.includes(generated)) {

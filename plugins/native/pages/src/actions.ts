@@ -66,6 +66,7 @@ const artifactDiffOutput = object({
 const generationFields = { request_id: id, project_id: id, request_hash: id, status: { enum: ["running", "failed", "completed"] }, document_id: { type: ["string", "null"] }, inputs: array(snapshot), instructions: text, title: text, error: { type: ["string", "null"] }, updated_at: text };
 const generation = object({ ...generationFields, mode: DOCUMENT_GENERATION_MODE, truncated: { const: true } }, Object.keys(generationFields));
 const read = ["pages:read"], write = ["pages:write"];
+const pictureSource = { type: "string", pattern: "^picture:[0-9a-f]{64}$" } as const;
 /** Parsing uploaded files (Word, ZIP, text) is the platform's material reader, asked from inside the importing action. */
 const MATERIALS_READ = "materials:read";
 const afterCommit = { invalidates: [] } as const;
@@ -151,6 +152,13 @@ export const pagesActions = {
     "Export one fixed version as a Base64 Word file with its title, text, lists, tables and embedded pictures. Comments, block notes and internal marks are excluded. pictures_left_out counts web pictures, which stay links, and formats Word may not open.", "query",
     fixedVersionInput, object({ filename: text, mime_type: { const: DOCX_MIME_TYPE }, content_base64: text, pictures_left_out: count }), [...read, "artifact:read"]),
   get: withAction(define<{ document: PagesRecord }>()("get", "读取文档", "Read one document in this project, including its title, body, folder and version. Keep the returned version for later edits.", "query", object({ id }), object({ document: page }), read), DOCUMENT_GENERATION_PROTOCOL["document.get"]),
+  /** Pictures are kept apart from the text (`pictures.ts`): the page adds one before it puts its reference in a body, and shows it by that reference. */
+  addPicture: withAction(define<{ src: string }>()("pictures.add", "保存图片", "Keep one picture, given as a data address, in this space's document library and answer the reference a body shows it by. The same picture is kept once. One no document shows is deleted later.", "local_write",
+    object({ src: { type: "string", minLength: 1 } }), object({ src: pictureSource }), write), { audiences: ["user"], subject_kinds: [] }),
+  picture: withAction(define<{ media_type: string; base64: string }>()("pictures.get", "读取图片", "Read the bytes of one picture kept in this space's document library, by the reference a body shows it by.", "query",
+    object({ src: pictureSource }), object({ media_type: text, base64: text }), read), { audiences: ["user", "workflow"], subject_kinds: [] }),
+  missingPictures: withAction(define<{ missing: string[] }>()("pictures.missing", "查找缺少的图片", "Of these picture references, list the ones this space's document library does not have yet.", "query",
+    object({ srcs: { ...array(pictureSource), maxItems: 20_000 } }), object({ missing: array(pictureSource) }), read), { audiences: ["user"], subject_kinds: [] }),
   // A new document can be taken back while no one has changed it using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).
   // Only the call that made it receives `creation_token`: a retry under the same request id returns the document as it is now (maybe edited
   // since) and carries no `creation_token`, so the undo, which reads it, is not offered there.
@@ -411,6 +419,12 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.version, async input => ({ version_uuid: input.version_uuid, ...await fixedVersionOf(ports, input) })),
     bind(pagesActions.docx, input => exportDocx(ports, input)),
     bind(pagesActions.get, (input) => ports.read(store => ({ document: store.get(input.id) }))),
+    bind(pagesActions.addPicture, ({ src }) => ports.write(store => ({ src: store.keepPicture(src) }))),
+    bind(pagesActions.picture, ({ src }) => ports.read(store => {
+      const { media_type, bytes } = store.picture(src);
+      return { media_type, base64: Buffer.from(bytes).toString("base64") };
+    })),
+    bind(pagesActions.missingPictures, ({ srcs }) => ports.read(store => ({ missing: store.missingPictures(srcs) }))),
     bind(pagesActions.create, async ({ request_id, ...rest }, caller) => {
       const asked = written(rest, caller, true), fields = await withPublishedTemplate(ports, asked);
       return ports.write(store => createPagesDocument(store, fields, request_id, asked));
@@ -496,7 +510,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bindArtifactCompare(pagesActions.artifactCompare, PAGES_ARTIFACT_TYPE_ID,
       // A document moved to another partition is not in this library: the 成果库 asks placement whether it moved (`artifact-library-http.ts`).
       // Strip `room_checkpoint` the same way `pinPagesDocument` does so collab documents never falsely report "source changed".
-      (id) => objectOrMissing(() => ports.read(store => fixedPagesContent(store.get(id)))),
+      (id) => objectOrMissing(() => ports.read(store => fixedPagesContent(store.whole(id, { partial: true })))),
       (payload, object) => sameArtifactFields(payload, object, ["title", "body", "template_key"]), undefined, ports.kept),
     bind(pagesActions.extract, (input) => ports.write(store => store.extract(input.id))),
   ];

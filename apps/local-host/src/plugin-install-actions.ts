@@ -50,7 +50,7 @@ const installedView = {
     consents: { type: "array", items: consentRow },
     pending_defaults: { type: "array", items: { type: "object", required: ["port", "source_plugin_id", "source_name", "source_port"],
       properties: { port: text, source_plugin_id: text, source_name: text, source_port: text } } },
-    recovery_error: { type: ["string", "null"] }, uninstall_target: uninstallTarget, pending_keep_data: { type: "boolean" } },
+    recovery_error: { type: ["string", "null"] }, recovery_holder: { type: "string" }, uninstall_target: uninstallTarget, pending_keep_data: { type: "boolean" } },
 };
 
 export const pluginInstallActions = {

@@ -11,7 +11,7 @@ const ref = objectSchema({ id: str, threadId: str });
 const search = serviceAction("gmail.message.search", {
   title: "Search Gmail", description: "Find message and thread IDs using a Gmail search query.",
   title_text: { key: "gmail.message.search" }, description_text: { key: "gmail.message.search.description" },
-  account: read, effect: "read", input: objectSchema({ query: str, cursor }, ["query"]),
+  account: read, effect: "read", finds: true, input: objectSchema({ query: str, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(ref), next_cursor: cursor }),
 }, async ({ query }, { request, cursor }) => {
   const params = new URLSearchParams({ q: query });

@@ -19,6 +19,8 @@
     "huggingface.setup.create-hugging-face-access-token": "Create Hugging Face access token",
     "huggingface.permission.network.reason": "Read your Hugging Face account info and latest updates",
     "huggingface.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
-    "huggingface.permission.secret.reason": "Use your securely stored Hugging Face connection credentials"
+    "huggingface.permission.secret.reason": "Use your securely stored Hugging Face connection credentials",
+    "huggingface.does.things": "models, datasets and READMEs",
+    "huggingface.does.watches": "your model list"
   }
 }

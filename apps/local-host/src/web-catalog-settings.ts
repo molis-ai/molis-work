@@ -7,7 +7,6 @@ import type { WebSearchSettingsView } from "@molis-ai/molis-work-contracts/servi
 import { inLanguagePreview } from "@molis-ai/molis-work-host-base";
 import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js";
 import { agentDisplayModel } from "./agent-definitions/display-words.js";
-import { documentImports } from "./artifact-document-import.js";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
@@ -15,7 +14,7 @@ import { homeIntegrationRegistry } from "./integration-registry.js";
 import { functionsConnectionStatus } from "./judgment-rules-host.js";
 import {
   connectorAuthorizationStatus, connectorDirectory, connectorManagementActions, connectorMcpProviderId, listConnectorConnectionViews,
-  readConnectorAuthorizationPresentation, supportsAccountSource, supportsConnectorRecords, withConnectorConnections,
+  readConnectorAuthorizationPresentation, withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { withModelChecks } from "./model-provider-setup.js";
@@ -49,18 +48,7 @@ export async function connectorSettingsView(host: HostPersonEntry, home: string 
     project_id: row.project_id, revision: row.revision, status: row.status,
   } as const : row);
   const registry = home ? await homeIntegrationRegistry(home) : undefined;
-  const documents = home ? Object.values(await documentImports(home, project?.project_id ?? PERSONAL_SPACE_PROJECT_ID)) : [];
-  const connectors = (registry ? connectorDirectory(registry) : []).map(card => {
-    const live = accounts.filter(row => row.service_id === card.connector_id && row.enabled && row.state === "connected");
-    const ready = {
-      source_pull: live.some(supportsAccountSource),
-      document_import: documents.some(entry => entry.problem === null && entry.service === card.connector_id && live.some(row => entry.methods.includes(row.auth_method))),
-      assistant_read: live.some(row => supportsConnectorRecords(row, registry!)),
-      web_search: live.some(row => row.auth_method === "token" || row.auth_method === "oauth"),
-      category: live.length > 0,
-    };
-    return { ...card, mark_uri: registry?.connectionService(card.connector_id)?.markUri, ready_uses: card.uses?.filter(use => ready[use]) };
-  });
+  const connectors = (registry ? connectorDirectory(registry) : []).map(card => ({ ...card, mark_uri: registry?.connectionService(card.connector_id)?.markUri }));
   return {
     connectors,
     ...(home ? { plugin_slots: await pluginSlotRows(host, project, home) } : {}),

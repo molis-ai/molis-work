@@ -209,6 +209,14 @@
     "pages.editor.icon": "Icon",
     "pages.editor.idea": "Idea",
     "pages.editor.image": "Image",
+    "pages.editor.picture-not-here": "This picture isn’t on this computer yet",
+    "pages.editor.pictures-left-behind": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} picture didn’t come along. Go back to the original document, select it on its own and copy it again.",
+        "other": "{count} pictures didn’t come along. Go back to the original document, select them on their own and copy them again."
+      }
+    },
     "pages.editor.insert-block": "Insert block",
     "pages.editor.insert-here": "Insert here",
     "pages.editor.italic": "Italic",
@@ -314,7 +322,12 @@
     "pages.error.import-empty": "{name} has no text. Add some content before importing it.",
     "pages.error.import-format": "The format of {name} isn’t supported. Try exporting it as Markdown and importing it again.",
     "pages.error.import-no-content": "There’s no content in {name} that can be imported.",
-    "pages.error.picture-refused": "{name} can’t go in a document. Pictures must be PNG, JPEG, GIF or WebP, up to about 1 MB.",
+    "pages.error.picture-refused": "{name} can’t go in a document. Pictures must be PNG, JPEG, GIF or WebP, up to 32 MB.",
+    "pages.error.picture-unfit": "This picture can’t go in a document. Pictures must be PNG, JPEG, GIF or WebP, up to 32 MB.",
+    "pages.error.picture-missing": "This picture can’t be found.",
+    "pages.error.picture-pending": "A picture in this document hasn’t reached this computer yet. Try again once it has.",
+    "pages.error.pictures-too-large": "The pictures in this document are too large together to hand over at once. Remove some or split the document, then try again.",
+    "pages.error.sync-picture-pending": "A picture in this document hasn’t reached this computer yet. Sync continues once it has.",
     "pages.error.file-several": "{name} holds more than one document ({count}). Use Import in Pages to choose.",
     "pages.error.import-removed": "This batch was already imported. Documents deleted since then haven’t been recreated.",
     "pages.error.import-selection-empty": "Choose at least one document to import.",
@@ -352,6 +365,14 @@
     "pages.export.print": "Print or save as PDF",
     "pages.export.word": "Export Word",
     "pages.export.web": "Web page",
+    "pages.export.press-again": "The pictures are ready. Choose it once more to finish.",
+    "pages.export.pictures-left-out": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} picture couldn’t be read and isn’t in the file.",
+        "other": "{count} pictures couldn’t be read and aren’t in the file."
+      }
+    },
     "pages.folder.delete": "Delete folder",
     "pages.folder.deleted": "Deleted the folder “{title}”; its documents are in Unfiled",
     "pages.folder.move": "Move to folder",
@@ -436,6 +457,13 @@
     "pages.leave.deleted": "This document was deleted elsewhere",
     "pages.leave.deleted-hint": "What you wrote here is not saved. You can keep it as a new document.",
     "pages.leave.keep-new": "Keep as new document",
+    "pages.leave.pictures-missing": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} picture can’t be read and won’t be in the file. Press again to download the rest.",
+        "other": "{count} pictures can’t be read and won’t be in the file. Press again to download the rest."
+      }
+    },
     "pages.list.empty": "No pages yet",
     "pages.list.empty-hint": "Create a page and start writing. Everything stays saved after a refresh.",
     "pages.list.no-match": "No matching pages",
@@ -630,6 +658,12 @@
     "pages.cap.content-read.description": "Read the content of a selected document to pass to the next workflow step. Read-only.",
     "pages.cap.content-pictures.title": "Read the pictures in a document",
     "pages.cap.content-pictures.description": "Hands the pictures kept in a document, with their captions, to another plugin, such as one that puts them on a slide. Web pictures are only counted, not downloaded.",
+    "pages.cap.pictures-add.title": "Keep a picture",
+    "pages.cap.pictures-add.description": "Keeps a picture in this space’s document library for documents to show. The same picture is kept once, and one no document shows is deleted later.",
+    "pages.cap.pictures-get.title": "Read a picture",
+    "pages.cap.pictures-get.description": "Reads one picture kept in the document library.",
+    "pages.cap.pictures-missing.title": "Find missing pictures",
+    "pages.cap.pictures-missing.description": "Checks which pictures a document refers to are not here yet.",
     "pages.cap.content-read.title": "Read handoff document",
     "pages.cap.content-receive.description": "Write content handed off from an earlier workflow step into a document.",
     "pages.cap.content-receive.title": "Receive document content",

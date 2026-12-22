@@ -5,6 +5,7 @@ import type { AgentSessionRef, AgentRunRef, AgentRunPhase } from "./agent-host-r
 import type { AgentReviewRequest } from "./agent-host-reviews.js";
 import type { AgentToolActivity, AgentRunUsage, AgentTurnView } from "./agent-host-run-view.js";
 import type { AgentStartExecution } from "./agent-host-start.js";
+import type { McpWaits } from "../platform/mcp-connection.js";
 
 export interface AgentCheckpoint {
   checkpoint_id: string;
@@ -27,12 +28,11 @@ export interface AgentCheckpointsCapability {
 /** The project and plugin a runtime library (today its MCP servers) belongs to. */
 export interface AgentSkillOwner { project_id: string; plugin_id: string }
 
-export interface AgentMcpServerInput {
+export interface AgentMcpServerInput extends McpWaits {
   id?: string;
   expected_version: number;
   label: string;
   enabled: boolean;
-  timeout_ms: number;
   transport: "stdio" | "http";
   directory?: AgentWorkingDirectory;
   executable?: string;
@@ -41,11 +41,11 @@ export interface AgentMcpServerInput {
   auth?: { kind: "none" | "keep-existing" | "replace-secret" | "connection"; secret?: string; connection_id?: string };
 }
 
-export interface AgentMcpServerView {
+export interface AgentMcpServerView extends McpWaits {
   id: string; version: number; label: string; enabled: boolean;
   /** Opaque target and source, independent of token freshness and display settings. */
   connection_identity: string;
-  transport: "stdio" | "http"; timeout_ms: number;
+  transport: "stdio" | "http";
   directory?: AgentWorkingDirectory; executable?: string; argv?: string[];
   /** The address as entered by the person, with surrounding whitespace trimmed. */
   endpoint?: string;

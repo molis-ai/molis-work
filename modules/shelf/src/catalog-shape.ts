@@ -5,6 +5,7 @@ import { readTextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { shelfPreferenceKey, type ShelfAiStatus, type ShelfClipboardRecord, type ShelfDeviceSettings, type ShelfItemRecord, type ShelfJobRecord, type ShelfPreferenceKey } from "./contract.js";
 import { defaultShelfDeviceSettings, normalizeShelfSettings } from "./settings.js";
 import { shelfErrors } from "./errors.js";
+import type { ShelfExtras } from "./sync-data.js";
 
 export const CATALOG_VERSION = 1;
 
@@ -30,6 +31,8 @@ export interface CatalogFile {
   seeded_sample: boolean;
   items: StoredItem[];
   jobs: ShelfJobRecord[];
+  /** What the last synced copy of an item or job carried that this version does not know, by its sync key: sent back unchanged, read by nothing else. */
+  synced_extras: Record<string, ShelfExtras>;
   clipboard: ShelfClipboardRecord[];
   current_clip_id: string | null;
   settings: ShelfDeviceSettings;
@@ -37,7 +40,7 @@ export interface CatalogFile {
 }
 
 export function emptyShelfCatalog(): CatalogFile {
-  return { version: CATALOG_VERSION, seeded_sample: false, items: [], jobs: [], clipboard: [], current_clip_id: null, settings: defaultShelfDeviceSettings(), preferences: { layers: {}, receipts: {} } };
+  return { version: CATALOG_VERSION, seeded_sample: false, items: [], jobs: [], synced_extras: {}, clipboard: [], current_clip_id: null, settings: defaultShelfDeviceSettings(), preferences: { layers: {}, receipts: {} } };
 }
 
 function validReceipt(receipt: unknown): receipt is SettingsWriteReceipt {
@@ -122,6 +125,13 @@ function isolateUnique<T>(raw: unknown, check: (entry: unknown) => entry is T, k
   return kept;
 }
 
+/** Kept only with the row they belong to: a copy deleted here takes them along. */
+function extrasOf(raw: unknown, items: readonly StoredItem[], jobs: readonly ShelfJobRecord[]): CatalogFile["synced_extras"] {
+  if (!isRecord(raw)) return {};
+  const keys = [...items.map(item => ["item", item.item_id]), ...jobs.map(job => ["job", job.job_id])].map(key => JSON.stringify(key));
+  return Object.fromEntries(keys.filter(key => Object.hasOwn(raw, key) && isRecord(raw[key])).map(key => [key, raw[key] as ShelfExtras]));
+}
+
 /**
  * Reads a current-version catalog leniently (D-59 / 3C #53): unknown top-level keys are ignored, missing top-level
  * fields fall back to defaults, and single corrupted or duplicate item/job/clipboard/preference entries are isolated
@@ -133,11 +143,13 @@ export function readCurrentCatalog(value: unknown): CatalogFile {
     throw shelfErrors.invalid_file(`Invalid Shelf catalog, expected version ${CATALOG_VERSION}`, { key: "common.error.invalid" });
   }
   const raw = value as Partial<CatalogFile>;
+  const items = isolateUnique(raw.items, validItem, item => item.item_id), jobs = isolateUnique(raw.jobs, validJob, job => job.job_id);
   return {
     version: CATALOG_VERSION,
     seeded_sample: typeof raw.seeded_sample === "boolean" ? raw.seeded_sample : false,
-    items: isolateUnique(raw.items, validItem, item => item.item_id),
-    jobs: isolateUnique(raw.jobs, validJob, job => job.job_id),
+    items,
+    jobs,
+    synced_extras: extrasOf(raw.synced_extras, items, jobs),
     clipboard: isolateUnique(raw.clipboard, validClip, clip => clip.clip_id),
     current_clip_id: typeof raw.current_clip_id === "string" ? raw.current_clip_id : null,
     settings: normalizeShelfSettings(raw.settings),

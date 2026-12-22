@@ -1,19 +1,22 @@
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
 import type { SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { createSyncDocument, type SyncDocumentOwner, type SyncDocumentStorage } from "@molis-ai/molis-work-plugin-sdk";
+import { createSyncDocument, setOwnProperty, type SyncDocumentOwner, type SyncDocumentStorage } from "@molis-ai/molis-work-plugin-sdk";
 import { emptyShelfCatalog, readCurrentCatalog, shelfDocumentStorage, type CatalogFile, type StoredItem } from "./catalog-shape.js";
 import { SHELF_PLUGIN_ID } from "./contract.js";
 import { sha256 } from "./copy-tree.js";
 import { shelfErrors } from "./errors.js";
 import { createShelfFileCollector, verifyShelfFileCommit } from "./file-gc.js";
 import {
+  SHELF_PORTABLE_CHILD_FIELDS,
   SHELF_PORTABLE_ITEM_FIELDS,
   SHELF_PORTABLE_JOB_FIELDS,
   readShelfPortableFiles,
+  shelfExtras,
   shelfSyncKey,
   stageShelfPortableFiles,
   validateShelfPortable,
+  withShelfExtras,
   type ShelfPortableJob,
   type ShelfPortableRecord,
 } from "./sync-data.js";
@@ -26,17 +29,18 @@ function pickFields(value: object, keys: readonly string[]): Record<string, unkn
   return Object.fromEntries(keys.filter(key => Object.hasOwn(value, key)).map(key => [key, Reflect.get(value, key)]));
 }
 
-function portableItem(item: StoredItem): ShelfPortableRecord {
-  const source = item.artifact_source;
+/** This version's own fields of a stored item, or of a received one. */
+function portableItem(item: StoredItem | ShelfPortableRecord): ShelfPortableRecord {
+  const source = item.artifact_source, children = item.children.map(child => pickFields(child, SHELF_PORTABLE_CHILD_FIELDS));
   return {
-    ...pickFields(item, [...SHELF_PORTABLE_ITEM_FIELDS, "material_coverage"]),
-    ...(source ? { artifact_source: { project_id: source.project_id, reference: source.reference, producer_plugin_id: source.producer_plugin_id, content_hash: source.content_hash } } : {}),
+    ...pickFields({ ...item, children }, [...SHELF_PORTABLE_ITEM_FIELDS, "material_coverage"]),
+    ...(source ? { artifact_source: { project_id: source.project_id, reference: { version_uuid: source.reference.version_uuid }, producer_plugin_id: source.producer_plugin_id, content_hash: source.content_hash } } : {}),
   } as ShelfPortableRecord;
 }
 
 // Only the status travels. Failure arguments and provider details stay on the originating device.
 const syncedFailure = { code: "shelf.job_failed", text_key: "shelf.panes.the-job-failed" };
-const portableJob = (job: CatalogFile["jobs"][number]): ShelfPortableJob => pickFields(job, [...SHELF_PORTABLE_JOB_FIELDS, "material_coverage"]) as ShelfPortableJob;
+const portableJob = (job: CatalogFile["jobs"][number] | ShelfPortableJob): ShelfPortableJob => pickFields(job, [...SHELF_PORTABLE_JOB_FIELDS, "material_coverage"]) as ShelfPortableJob;
 const token = (value: unknown): string => sha256(JSON.stringify(value));
 
 /** Each material/result and terminal job has its own conflict key; device settings and live jobs never enter this projection. */
@@ -57,12 +61,13 @@ function shelfCatalogOwner(context: ShelfSyncOptions, assertIdle?: (catalog: Cat
       const job = kind === "job" ? data.jobs.find(entry => entry.job_id === id && entry.status !== "running") : undefined;
       if (!item && !job) return null;
       const record = item ? portableItem(item) : undefined;
-      return validateShelfPortable({
+      const extras = Object.hasOwn(data.synced_extras, key) ? data.synced_extras[key] : undefined;
+      return validateShelfPortable(withShelfExtras({
         format: 1,
         spaceId: context.spaceId,
         items: item && record ? [{ record, files: readShelfPortableFiles(context.storage.files!, item.relative_path, record) }] : [],
         jobs: job ? [portableJob(job)] : [],
-      }, context.spaceId, key);
+      }, extras), context.spaceId, key);
     },
     canUpload(data, key) {
       try { assertIdle?.(data, key); return true; }
@@ -79,7 +84,7 @@ function shelfCatalogOwner(context: ShelfSyncOptions, assertIdle?: (catalog: Cat
         const incoming = value?.items[0], old = data.items.find(row => row.item_id === id);
         if (incoming) {
           const relative = stageShelfPortableFiles(context.storage.files!, incoming, context.authorize);
-          const { artifact_source: source, ...record } = incoming.record;
+          const { artifact_source: source, ...record } = portableItem(incoming.record);
           const localSource = old?.artifact_source;
           const sensitive = isCredentialPath(record.name)
             || record.children.some(child => isCredentialPath(child.relative) || isCredentialPath(`${record.name}/${child.relative}`))
@@ -101,8 +106,11 @@ function shelfCatalogOwner(context: ShelfSyncOptions, assertIdle?: (catalog: Cat
       } else {
         const incoming = value?.jobs[0];
         data.jobs = data.jobs.filter(row => row.job_id !== id);
-        if (incoming) data.jobs.unshift({ ...incoming, runtime: "", isolation: "", error: incoming.status === "failed" ? syncedFailure : null });
+        if (incoming) data.jobs.unshift({ ...portableJob(incoming), runtime: "", isolation: "", error: incoming.status === "failed" ? syncedFailure : null });
       }
+      const extras = value ? shelfExtras(value) : undefined;
+      if (extras) setOwnProperty(data.synced_extras, key, extras);
+      else delete data.synced_extras[key];
       context.authorize();
       data.seeded_sample = true;
     },

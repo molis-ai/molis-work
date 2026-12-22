@@ -2,7 +2,7 @@ import type { ProjectPluginRegistry } from "@molis-ai/molis-work-contracts/modul
 import type { ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
-import { readInstalledManifest, readPluginRuntimeRecord, resolveActionProviderId, stateMachineActionProvider, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
+import { offeredCapabilities, readInstalledManifest, readPluginRuntimeRecord, resolveActionProviderId, stateMachineActionProvider, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveHomeDirectory, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { activeReleaseProfile } from "./active-release-profile.js";
@@ -218,6 +218,15 @@ export function effectivePluginManifests(
     }
   }
   return [...declarations.values()].filter(manifest => !reach?.disabled.has(manifest.plugin_uuid));
+}
+
+/**
+ * Whether a capability a plugin `requires` is offered in this partition: an action of the platform or of a running plugin (`available`), or
+ * one a plugin that is on here declares, started yet or not. The preview, the install and every start ask this one rule.
+ */
+export function capabilityOffered(projectId: string, home: string | undefined, capabilityId: string, pluginId: string, available: (reference: { capability_id: string }) => boolean): boolean {
+  return available({ capability_id: capabilityId })
+    || effectivePluginManifests(projectId, home).some(manifest => manifest.plugin_uuid !== pluginId && offeredCapabilities(manifest).has(capabilityId));
 }
 
 /** Local installation status includes a package whose declaration is unavailable for enablement. */

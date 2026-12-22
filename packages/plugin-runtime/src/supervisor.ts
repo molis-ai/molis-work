@@ -26,7 +26,7 @@ import {
 } from "./lifecycle.js";
 import {
   resolvePluginActivation,
-  type PluginCapabilityProvider,
+  type PluginCapabilityOffered,
   type PluginResolutionDiagnostic,
 } from "./resolution.js";
 import { definitionKey, safeErrorCode, safeVersionDetails, startRefusal } from "./runtime-rules.js";
@@ -118,7 +118,7 @@ type SupervisorRuntime = PluginRuntimeApi & {
 
 interface SupervisorState {
   readonly runtime: SupervisorRuntime;
-  readonly hostCapabilities: readonly PluginCapabilityProvider[];
+  readonly offered: PluginCapabilityOffered | undefined;
   /** Candidate definitions remain available for manual upgrade. */
   readonly entries: Map<string, PluginSupervisorEntry>;
   /** Implementation selected for the currently installed Runtime record. */
@@ -232,11 +232,23 @@ function setRunning(s: SupervisorState, pluginId: string, install: Pick<PluginIn
   return readState(state);
 }
 
+/** A Plugin held back by a missing capability is looked at again each time it is asked to start: what it needs may be here by now. */
+function stillBlocked(s: SupervisorState, pluginId: string): PluginSupervisorState | null {
+  const state = s.states.get(pluginId);
+  if (state?.status !== "blocked") return null;
+  const manifests = [...s.activeEntries.values()].map(entry => entry.definition.manifest)
+    .filter(manifest => manifest.plugin_uuid === pluginId || !s.revoked.has(manifest.plugin_uuid));
+  if (resolvePluginActivation({ manifests, offered: s.offered }).blocked.includes(pluginId)) return readState(state);
+  s.states.delete(pluginId);
+  return null;
+}
+
 async function restartPlugin(s: SupervisorState, pluginId: string, releaseQuarantine = false): Promise<PluginSupervisorState> {
   const entry = s.activeEntries.get(pluginId);
   if (!entry) return setFailed(s, pluginId, null, unknownPlugin);
+  const blocked = stillBlocked(s, pluginId);
+  if (blocked) return blocked;
   const state = s.states.get(pluginId);
-  if (state?.status === "blocked") return readState(state);
   if (s.revoked.has(pluginId)) return setRevokedState(s, pluginId);
   const epoch = s.epochs.get(pluginId) ?? 0, installId = state?.install_id ?? null;
   if (releaseQuarantine && installId === null) {
@@ -335,7 +347,7 @@ async function startAllPlugins(s: SupervisorState, entries: readonly PluginSuper
       setFailed(s, pluginId, s.runtime.list().find(record => record.plugin_id === pluginId && record.state !== "uninstalled")?.install_id ?? null, failureOf(error));
     }
   }
-  const resolution = resolvePluginActivation({ manifests: admitted.map((entry) => entry.definition.manifest), hostCapabilities: s.hostCapabilities });
+  const resolution = resolvePluginActivation({ manifests: admitted.map((entry) => entry.definition.manifest), offered: s.offered });
   for (const pluginId of resolution.blocked) {
     const diagnostic = resolution.diagnostics.find((item) => item.plugin_id === pluginId);
     s.states.set(pluginId, {
@@ -348,6 +360,7 @@ async function startAllPlugins(s: SupervisorState, entries: readonly PluginSuper
   // Each Plugin starts once the Plugins it requires have finished starting (running or failed); independent plugins start concurrently.
   const starts = new Map<string, Promise<PluginSupervisorState>>();
   for (const pluginId of resolution.order) {
+    if (s.states.get(pluginId)?.status === "blocked") s.states.delete(pluginId);
     const dependencies = (resolution.dependencies[pluginId] ?? []).flatMap((dependency) => starts.get(dependency) ?? []);
     starts.set(pluginId, Promise.allSettled(dependencies).then(() => {
       beginOp(s, pluginId);
@@ -420,9 +433,9 @@ async function upgradePlugin(
 export class PluginSupervisor implements PluginHostLifecycle {
   readonly #s: SupervisorState;
 
-  constructor(runtime: SupervisorRuntime, options: { changed?: () => void; hostCapabilities?: readonly PluginCapabilityProvider[] } = {}) {
+  constructor(runtime: SupervisorRuntime, options: { changed?: () => void; offered?: PluginCapabilityOffered } = {}) {
     this.#s = {
-      runtime, hostCapabilities: options.hostCapabilities ?? [], directoryChanged: options.changed,
+      runtime, offered: options.offered, directoryChanged: options.changed,
       entries: new Map(), activeEntries: new Map(), grants: new Map(), startingGrants: new Map(),
       states: new Map(), inFlight: new Map(), contracts: new Map(), generations: new Map(),
       revoked: new Set(), tokens: new Map(), epochs: new Map(), pending: new Map(),
@@ -542,8 +555,8 @@ export class PluginSupervisor implements PluginHostLifecycle {
     }
     control?.assertCurrent();
     if (!s.entries.get(pluginId)) return setFailed(s, pluginId, null, unknownPlugin);
-    const state = s.states.get(pluginId);
-    if (state?.status === "blocked") return readState(state);
+    const blocked = stillBlocked(s, pluginId);
+    if (blocked) return blocked;
     if (control) {
       const current = s.runtime.get(control.installation.install_id);
       if (s.epochs.get(pluginId) !== epoch || !sameRelease(current, control.installation) || current.state !== "disabled") throw enableReplaced();

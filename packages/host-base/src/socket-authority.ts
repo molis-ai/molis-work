@@ -1,4 +1,6 @@
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, Server } from "node:http";
+import type { Duplex } from "node:stream";
+import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { webSocketAuthority } from "./web-sessions.js";
 
 /** What binding a socket's authority needs from the socket: close it when the session is revoked, and stop listening when it closes. */
@@ -39,4 +41,40 @@ export function bindWebSocketAuthority(request: AuthorityRequest, controlToken: 
   // An open page socket keeps its sessions from expiring until it closes (S-web-sessions, S-account-refresh).
   authority.hold?.(socket);
   return authority;
+}
+
+/** Takes an upgrade that is its own and says so; `false` leaves the raw socket to the next one. */
+export type UpgradeHandler = (request: IncomingMessage, socket: Duplex, head: Buffer) => boolean;
+
+function refuseUpgrade(socket: Duplex, status: "400 Bad Request" | "403 Forbidden" | "404 Not Found"): void {
+  socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
+  socket.destroy();
+}
+
+/** The path an upgrade asks for, or `null` when the address is none (`//[::1`). */
+export function upgradePath(request: IncomingMessage): string | null {
+  const address = request.url ?? "/";
+  return URL.canParse(address, "http://127.0.0.1") ? new URL(address, "http://127.0.0.1").pathname : null;
+}
+
+/** The page's own origin, on a name of this machine; a client that sends no Origin is not a browser page and still has to authenticate. */
+function fromOwnOrigin(request: IncomingMessage): boolean {
+  const host = loopbackHost(request.headers.host);
+  if (!host) return false;
+  const { origin } = request.headers;
+  return origin === undefined || (URL.canParse(origin) && new URL(origin).protocol === "http:" && new URL(origin).host === host);
+}
+
+/**
+ * The one entry of every WebSocket upgrade a Host listener receives. Node takes its own listeners off a socket it hands over for an upgrade,
+ * and an `error` nobody listens for ends the process, so the raw socket is held from this first moment, through whatever `accept` waits for.
+ * Then the one Host and Origin check (S-04). An address that is none is answered 400, one `accept` does not claim 404; an upgrade it fails on is closed.
+ */
+export function receiveUpgrades(server: Server, accept: (...upgrade: Parameters<UpgradeHandler>) => boolean | Promise<boolean>): void {
+  server.on("upgrade", (request, socket, head) => {
+    socket.on("error", () => socket.destroy());
+    if (!fromOwnOrigin(request)) { refuseUpgrade(socket, "403 Forbidden"); return; }
+    if (upgradePath(request) === null) { refuseUpgrade(socket, "400 Bad Request"); return; }
+    void (async () => accept(request, socket, head))().then(claimed => { if (!claimed) refuseUpgrade(socket, "404 Not Found"); }, () => socket.destroy());
+  });
 }

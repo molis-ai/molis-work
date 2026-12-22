@@ -1,6 +1,7 @@
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImMessage, ImSearchPage, ImThread } from "@molis-ai/molis-work-contracts/services/im";
 import type { DiscussionObjectBridge } from "../../project-position.js";
+import type { Reading } from "./reading.js";
 import { el, imApi, projectId, type DiscussionState, type Drafts, type Room } from "./room.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 
@@ -10,8 +11,9 @@ type MessageAction = (message: ImMessage) => void;
 interface StreamActions {
   paintAll(): void;
   setError(message: DiscussionState["error"]): void;
-  refreshRoom(): Promise<void>;
+  reread(): Promise<void>;
   selectTarget(threadId: string): Promise<void>;
+  hold: Reading["hold"];
 }
 
 const formatTime = (iso: string) => (iso ? globalThis.format.date(String(iso), "time") : "");
@@ -94,18 +96,18 @@ function renderMessageRow(
 
 export function paintStream(
   state: DiscussionState,
-  { paintAll, setError, refreshRoom, selectTarget }: StreamActions,
+  { paintAll, setError, reread, selectTarget, hold }: StreamActions,
   scrollEl: HTMLElement | null,
   emptyEl: HTMLElement | null,
-  latestBtn: HTMLElement | null,
 ) {
   if (!scrollEl) return;
-  const wasFollowing = state.before === null && scrollEl.dataset.follow !== "detached";
-  const prevTop = scrollEl.scrollTop;
+  const keepPlace = hold(scrollEl);
+  scrollEl.setAttribute("aria-busy", String(!state.loaded && !state.error));
   const existing = new Map(
     [...scrollEl.querySelectorAll<HTMLElement>(":scope > [data-message]")].map((node) => [node.dataset.message!, node]),
   );
-  if (emptyEl) emptyEl.hidden = state.messages.length > 0 || Boolean(state.error);
+  // An empty conversation is said to be empty only once it has been read.
+  if (emptyEl) emptyEl.hidden = !state.loaded || state.messages.length > 0 || Boolean(state.error);
   const onQuote = (msg: ImMessage) => {
     state.quote = { id: msg.id, author: msg.author?.display_name || "", body: msg.body || "" };
     paintAll();
@@ -116,6 +118,7 @@ export function paintStream(
   };
   const onTopic = async (msg: ImMessage) => {
     if (!state.room) return;
+    const room = state.room.id;
     // The topic's name is a field of its own the person writes; the message it starts from stays whole and linked (决定 91).
     const title = String(
       (await globalThis.molisWorkPagePrompt?.({
@@ -123,22 +126,24 @@ export function paintStream(
         confirmLabel: globalThis.t.text("workbench.discussion.create-topic"),
       })) || "",
     ).trim();
-    if (!title || !state.room) return;
+    if (!title || state.room?.id !== room) return;
     try {
       setError("");
-      const res = await imApi<{ thread: ImThread }>("/rooms/" + encodeURIComponent(state.room.id) + "/threads", {
+      const res = await imApi<{ thread: ImThread }>("/rooms/" + encodeURIComponent(room) + "/threads", {
         client_id: crypto.randomUUID(),
         title,
         source_message_id: msg.id,
       });
-      await refreshRoom();
-      if (res.thread?.id) await selectTarget(res.thread.id);
+      if (state.room?.id !== room) return;
+      await reread();
+      if (res.thread?.id && state.room?.id === room) await selectTarget(res.thread.id);
     } catch (error) {
-      setError({ cause: error });
+      if (state.room?.id === room) setError({ cause: error });
     }
   };
   const onShare = async (msg: ImMessage) => {
     if (!state.room || !state.target.threadId) return;
+    const room = state.room.id;
     try {
       setError("");
       await imApi(
@@ -152,32 +157,26 @@ export function paintStream(
           message_id: msg.id,
         },
       );
-      await refreshRoom();
+      if (state.room?.id === room) await reread();
     } catch (error) {
-      setError({ cause: error });
+      if (state.room?.id === room) setError({ cause: error });
     }
   };
-  const keep = new Set<string>();
-  let prev: HTMLElement | null = null;
+  const keep = new Set(state.messages.map((msg) => msg.id));
+  for (const [id, node] of existing) if (!keep.has(id)) node.remove();
+  let prev = emptyEl?.parentElement === scrollEl ? emptyEl : null;
   for (const msg of state.messages) {
-    keep.add(msg.id);
     const old = existing.get(msg.id);
     const node = old || renderMessageRow(msg, onQuote, onTopic, onShare);
-    if (!old) scrollEl.append(node);
-    else if (node.previousElementSibling !== prev) {
+    // Earlier messages go in above; the rows already here, and the unread line between them, are not moved.
+    const above = node.previousElementSibling;
+    if (!old || (above?.matches("[data-discussion-unread]") ? above.previousElementSibling : above) !== prev) {
       if (prev) prev.after(node);
       else scrollEl.prepend(node);
     }
     prev = node;
   }
-  for (const [id, node] of existing) if (!keep.has(id)) node.remove();
-  if (wasFollowing) {
-    scrollEl.scrollTop = scrollEl.scrollHeight;
-    if (latestBtn) latestBtn.hidden = true;
-  } else {
-    scrollEl.scrollTop = prevTop;
-    if (latestBtn) latestBtn.hidden = false;
-  }
+  keepPlace();
 }
 
 function paintStatusBars(state: DiscussionState): void {
@@ -306,15 +305,16 @@ function syncPrimaryYield(): void {
 }
 
 interface ViewActions {
-  refreshRoom(): Promise<void>;
+  reread(): Promise<void>;
   selectTarget(threadId: string): Promise<void>;
 }
 
-/** The bottom composer and the dock render one conversation, with independent focus and scroll. */
+/** The bottom and the right side render one conversation. `reading.ts` keeps the one place the person is at in it. */
 export function createView(
   state: DiscussionState,
   { draftKey, readDraft, saveSubjects }: Drafts,
-  { refreshRoom, selectTarget }: ViewActions,
+  { reread, selectTarget }: ViewActions,
+  reading: Reading,
   discussionObjects?: DiscussionObjects,
 ) {
   const setError = (message: DiscussionState["error"], retryRefresh: DiscussionState["retryRefresh"] = null) => {
@@ -379,19 +379,27 @@ export function createView(
         globalThis.t.text("workbench.discussion.topic-untitled")
       : globalThis.t.text("workbench.discussion.main-title");
 
+  const paintDraft = () => {
+    const dockInput = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
+    if (dockInput && dockInput.dataset.draftFor !== draftKey()) {
+      dockInput.value = readDraft().text;
+      dockInput.dataset.draftFor = draftKey();
+      dockInput.toggleAttribute("data-draft-kept", true);
+    }
+    paintSubjectChips(state, saveSubjects, paintAll);
+  };
   const paintAll = () => {
     const needsName = Boolean(state.booted && !state.member);
     for (const gate of document.querySelectorAll<HTMLElement>(
       "[data-discussion-name-gate], [data-discussion-dock-name-gate]",
     ))
       gate.hidden = !needsName;
-    const actions: StreamActions = { paintAll, setError, refreshRoom, selectTarget };
+    const actions: StreamActions = { paintAll, setError, reread, selectTarget, hold: reading.hold };
     paintStream(
       state,
       actions,
       document.querySelector<HTMLElement>("[data-discussion-messages]"),
       document.querySelector<HTMLElement>("[data-discussion-empty]"),
-      document.querySelector<HTMLElement>("[data-discussion-latest]"),
     );
     paintTopics();
     const membersEl = document.querySelector<HTMLElement>("[data-discussion-members]");
@@ -409,17 +417,10 @@ export function createView(
       actions,
       document.querySelector<HTMLElement>("[data-discussion-dock-messages]"),
       document.querySelector<HTMLElement>("[data-discussion-dock-empty]"),
-      document.querySelector<HTMLElement>("[data-discussion-dock-latest]"),
     );
     paintSourceAndQuote(state, "dock-");
-    const dockInput = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
-    if (dockInput && dockInput.dataset.draftFor !== draftKey()) {
-      dockInput.value = readDraft().text;
-      dockInput.dataset.draftFor = draftKey();
-      dockInput.toggleAttribute("data-draft-kept", true);
-    }
+    paintDraft();
     paintStatusBars(state);
-    paintSubjectChips(state, saveSubjects, paintAll);
     const bottomContainer = document.querySelector<HTMLElement>("[data-discussion-bottom]"),
       bottomScroll = document.querySelector<HTMLElement>("[data-discussion-messages]");
     if (bottomContainer && bottomScroll)
@@ -433,12 +434,13 @@ export function createView(
     if (dockContainer && dockScroll)
       bridgeFor(dockContainer)?.update(state.room?.id || "", dockScroll, Boolean(state.room && visibleInSide()));
     syncPrimaryYield();
+    reading.settle();
     emitState();
   };
   return {
     paintAll,
+    paintDraft,
     paintTopics,
-    visibleInSide,
     emitState,
     setError,
     syncPrimaryYield,
@@ -448,35 +450,6 @@ export function createView(
   };
 }
 export type DiscussionView = ReturnType<typeof createView>;
-
-export function bindScroll(
-  state: DiscussionState,
-  selectTarget: Room["selectTarget"],
-  scrollEl: HTMLElement | null,
-  latestBtn: HTMLElement | null,
-): void {
-  if (!scrollEl || scrollEl.dataset.discScrollBound) return;
-  scrollEl.dataset.discScrollBound = "1";
-  scrollEl.addEventListener(
-    "scroll",
-    () => {
-      const gap = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
-      const following = state.before === null && gap <= 48;
-      scrollEl.dataset.follow = following ? "following" : "detached";
-      if (latestBtn) latestBtn.hidden = following;
-    },
-    { passive: true },
-  );
-  latestBtn?.addEventListener("click", () => {
-    if (state.before !== null) {
-      void selectTarget(state.target.threadId);
-      return;
-    }
-    scrollEl.dataset.follow = "following";
-    scrollEl.scrollTop = scrollEl.scrollHeight;
-    latestBtn.hidden = true;
-  });
-}
 
 export function bindSearch(
   state: DiscussionState,

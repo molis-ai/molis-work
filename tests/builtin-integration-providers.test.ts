@@ -189,6 +189,46 @@ test("RAC-2663 plugins-06 each shipped account source dispatches through Extensi
   });
 });
 
+test("the HubSpot source reads its latest contacts with the read-only search its Manifest declares", async t => {
+  await withIntegrationHome(async home => {
+    const registry = await homeIntegrationRegistry(home.directory);
+    const { connection_id } = withConnectorConnections(home.directory, store =>
+      store.createToken({ serviceId: "hubspot", displayName: "Work", token: FIXTURE }));
+    const sent: unknown[] = [];
+    oauthNetwork(t, (url, init) => {
+      sent.push([init.method, url, ...(init.body ? [JSON.parse(init.body)] : [])]);
+      return Response.json(url.endsWith("/me") ? { hub_domain: "fixture" } : { results: [{ id: "1", properties: { email: "ada@example.test" } }] });
+    });
+    const source = (await registry.bind("hubspot", "source", binding({ connection_id }))).connector_driver;
+    const pulled = await source.poll({ cursor: null }, accountControl(home.directory, registry, "hubspot", connection_id));
+    assert.ok(pulled.ok, JSON.stringify(pulled));
+    assert.deepEqual(pulled.events.map(event => event.provider_dedupe_id), ["hubspot-1"]);
+    // The declared method is not limited to one path by the Host: the source's own requests are these two, with nothing from the account or a person in them.
+    assert.deepEqual(sent, [["GET", "https://api.hubapi.com/integrations/v1/me"], ["POST", "https://api.hubapi.com/crm/v3/objects/contacts/search",
+      { sorts: [{ propertyName: "lastmodifieddate", direction: "DESCENDING" }], properties: ["email", "firstname", "lastname", "lastmodifieddate"], limit: 20 }]]);
+  });
+});
+
+test("a Gmail source that stopped at its batch limit says so across the extension process", async t => {
+  await withIntegrationHome(async home => {
+    const registry = await homeIntegrationRegistry(home.directory);
+    const { connection_id } = withConnectorConnections(home.directory, store =>
+      store.createToken({ serviceId: "gmail", displayName: "Work", token: FIXTURE }));
+    const ids = Array.from({ length: 26 }, (_, index) => `m-${index + 1}`);
+    oauthNetwork(t, url => {
+      const { pathname } = new URL(url);
+      if (pathname.endsWith("/profile")) return Response.json({ historyId: "200", emailAddress: "me@example.test" });
+      if (pathname.endsWith("/history")) return Response.json({ historyId: "200", history: [{ id: "101", messagesAdded: ids.map(id => ({ message: { id } })) }] });
+      return Response.json({ id: pathname.split("/").at(-1), labelIds: ["INBOX", "UNREAD"], payload: { headers: [] } });
+    });
+    const source = (await registry.bind("gmail", "source", binding({ connection_id }))).connector_driver;
+    const pulled = await source.poll({ cursor: { v: 1, historyId: "100", mode: "live", at: "2026-09-02T08:00:00.000Z", provenance: "full_sync", scope: "in:inbox is:unread" } },
+      accountControl(home.directory, registry, "gmail", connection_id));
+    assert.ok(pulled.ok, JSON.stringify(pulled));
+    assert.deepEqual([pulled.events.length, pulled.more], [25, true]);
+  });
+});
+
 test("GitHub notifications return an empty successful poll when the account answers 304", async t => {
   await withIntegrationHome(async home => {
     const registry = await homeIntegrationRegistry(home.directory);

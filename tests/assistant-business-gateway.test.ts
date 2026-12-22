@@ -2691,6 +2691,28 @@ test("D-61 / D18: a reply that shows the capability id the round found is saniti
   } finally { await f.close(); }
 });
 
+test("D-61: business data a capability answered with reaches the person whole, live and after the conversation is reopened, while the identifiers the Host issued stay masked", { timeout: 60_000 }, async t => {
+  const orders = "70c1ad52-55f3-4c02-9a53-6ad5d7a5c7b1";
+  const answer = (one: string, two: string, code: string) => ["有三列：order_id、unit_price、customer_name，最新一单是 A-1001，工单 TICKET-42。", "", "```sql", "SELECT order_id, unit_price FROM orders;", "```", "", "```json",
+    "{\"order_id\": \"A-1001\"}", "```", "", `我用 ${one}（${two}）查的，另一次没成（${code}）。`].join("\n");
+  const f = await fixture(t, [
+    () => reply({ name: "read-capability", input: { capability_id: "fixture.orders.query", provider_id: orders, input: {} } }),
+    () => reply({ name: "change-capability", input: { capability_id: "fixture.orders.query", provider_id: orders, input: {} } }),
+    () => reply(undefined, answer("fixture.orders.query", orders, "actions.gateway_mismatch")),
+  ]);
+  const off = f.local.actionRegistry(f.project).registerProvider({ provider: { provider_id: orders, kind: "plugin", title: "Orders" },
+    definitions: [{ ...count, capability_id: "fixture.orders.query" }], handlers: [{ ...count, capability_id: "fixture.orders.query",
+      handle: () => ({ rows: [{ order_id: "A-1001", unit_price: 12, customer_name: "Lin", ticket_id: "TICKET-42" }] }) }] });
+  try {
+    const sent = await f.service.send({ text: "这张表有哪些列？顺便给我一段 SQL", request_id: "req-00000094" }, { project_ref: f.project });
+    const reply = async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v.rounds[0]!.turns.filter(turn => turn.kind === "assistant").at(-1)!.text : undefined; };
+    const shown = answer("[redacted]", "[redacted]", "[redacted]");
+    assert.equal(await until(reply, "completion"), shown);
+    await f.reopen();
+    assert.equal(await reply(), shown, "the reopened conversation reads the same");
+  } finally { off(); await f.close(); }
+});
+
 test("the developer diagnostics trace a round by its exact identities and frozen versions, with the call that failed", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
     () => reply({ name: "find-capabilities", input: {} }),
@@ -3032,13 +3054,13 @@ test("a change's receipt survives micro-compaction in the next request; gateway 
     const held = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     await f.service.outcomes.decide(sent.work.work_id, { review_id: held.reviews[0]!.review_id, version: held.reviews[0]!.version, decision: "approve" });
     await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
-    // The runtime compacts only reads declared idempotent, and replays an idempotent call with the same arguments for the rest of
-    // the run. A capability read through the gateway can change between two calls (here a page counter), so the gateway does not
-    // declare its reads idempotent: each of the six identical reads reaches the owner, and none is answered from a held copy.
+    // The runtime compacts only reads declared idempotent. It never answers a `read` from an earlier one, so a capability whose answer
+    // can change between two calls (here a page counter) is declared too: each of the six identical reads reaches the owner.
     assert.equal(pages, 6, "every read reached the owner: none was replayed from an earlier call in the same run");
     const last = JSON.stringify(f.requests.at(-1));
-    for (let n = 1; n <= 6; n += 1) assert.ok(last.includes(`PAGE-${n}-${"p".repeat(800)}`), `read ${n} is still in the request as it was read`);
-    assert.ok(!last.includes("[observation compacted: read-capability"), "a read that may change is not swapped for 'call it again'");
+    assert.ok(last.includes("[observation compacted: read-capability"), "the first read, behind the last four tool turns, was compacted: compaction ran");
+    assert.ok(!last.includes(`PAGE-1-${"p".repeat(800)}`), "and its text is gone from the request");
+    for (let n = 3; n <= 6; n += 1) assert.ok(last.includes(`PAGE-${n}-${"p".repeat(800)}`), `recent read ${n} is in the request as it was read`);
     assert.ok(last.includes(receipt), "the change's receipt is still there in full: it cannot be fetched again, calling again would do it again");
   } finally { await f.close(); }
 });

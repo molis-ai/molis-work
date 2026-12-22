@@ -275,6 +275,7 @@ export interface SessionConfiguration {
 
 /** `GET /sessions/<id>`: the open session, its newest rounds in full, and what the page needs of the rest. */
 export interface SessionData extends UsageData {
+  readonly held_drafts?: readonly import("../../inputs.js").CodingHeldMessage[];
   readonly input_revision: number;
   readonly plan_revision: number;
   readonly saved_history?: import("./read.js").SavedHistory;

@@ -23,6 +23,20 @@ function fixture(t: test.TestContext) {
   return { store, service, storeBody };
 }
 
+test("held messages are kept whole beside the draft by id, and leave its own text and revision alone", t => {
+  const { store, service } = fixture(t);
+  const work = store.create({ actor_id: "web-user", title: "整理周报", scope: "p1", origin: null, project_ref: { project_id: "p1", storage_key: "p1" } });
+  const saved = service.saveDraft(work.work_id, "接着写的");
+  const text = "  原话\n\n一字不改 ";
+  for (const keep of [{ id: "one", text }, { id: "two", text }, { id: "one", text }]) service.changeHeldDrafts(work.work_id, { keep });
+  const view = service.changeHeldDrafts(work.work_id, { drop: "gone" });
+  assert.deepEqual(view.held_drafts, [{ id: "two", text }, { id: "one", text }], "asking twice keeps one");
+  assert.deepEqual([view.draft, view.draft_revision], [saved.draft, saved.draft_revision]);
+  service.changeHeldDrafts(work.work_id, { drop: "two" });
+  assert.ok(!("held_drafts" in service.changeHeldDrafts(work.work_id, { drop: "one" })));
+  for (const change of [{}, { keep: { id: "one" } }, { keep: { text } }]) assert.throws(() => service.changeHeldDrafts(work.work_id, change), { code: "assistant.invalid" });
+});
+
 // W2-18-A4-VIEW-01: the view is the contract's fields taken by name; nothing else a stored body holds reaches it.
 test("W2-18-A4-VIEW-01 a work's view holds exactly the AssistantWork fields, whatever its stored body carries", t => {
   const { store, service, storeBody } = fixture(t);

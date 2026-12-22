@@ -2,6 +2,7 @@ import { Fragment, Mark, Node, Slice } from "prosemirror-model";
 import { bookmarkLabel, cardText, imageAlt, readPagesText as localized, safePagesBookmarkTitle, safePagesHref, safePagesImageSrc, safePagesLanguage, safePagesTone } from "./schema-attrs.js";
 import { pagesSchema, safePagesHeadingLevel } from "./schema.js";
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
+import { blocksFromMarkdown } from "./written-markdown.js";
 
 function inlineToMarkdown(node: Node): string {
   if (node.isText) {
@@ -32,7 +33,7 @@ function indentLines(text: string, indent: number): string {
   return text.split("\n").map((line) => (line ? pad + line : line)).join("\n");
 }
 
-function listToMarkdown(node: Node, indent: number): string {
+function listToMarkdown(node: Node, indent: number, localImages: boolean): string {
   const lines: string[] = [];
   node.forEach((item, _offset, index) => {
     const marker = node.type.name === "ordered_list"
@@ -43,22 +44,22 @@ function listToMarkdown(node: Node, indent: number): string {
     const first = item.firstChild ? inlineToMarkdown(item.firstChild) : "";
     lines.push(`${"  ".repeat(indent)}${marker}${first}`);
     for (let child = 1; child < item.childCount; child += 1) {
-      const nested = blockToMarkdown(item.child(child), indent + 1);
+      const nested = blockToMarkdown(item.child(child), indent + 1, localImages);
       if (nested) lines.push(nested);
     }
   });
   return lines.join("\n");
 }
 
-function blockToMarkdown(node: Node, indent: number): string {
+function blockToMarkdown(node: Node, indent: number, localImages: boolean): string {
   const name = node.type.name;
   const card = cardText(node);
   if (card.length) return indentLines(card.join("\n"), indent);
   if (name === "heading") return indentLines(`${"#".repeat(safePagesHeadingLevel(node.attrs.level))} ${inlineToMarkdown(node)}`, indent);
   if (name === "paragraph") return indentLines(inlineToMarkdown(node), indent);
-  if (name === "bullet_list" || name === "ordered_list" || name === "task_list") return listToMarkdown(node, indent);
+  if (name === "bullet_list" || name === "ordered_list" || name === "task_list") return listToMarkdown(node, indent, localImages);
   if (name === "blockquote" || name === "callout") {
-    const inner = nodesToMarkdown(childrenOf(node));
+    const inner = nodesToMarkdown(childrenOf(node), { localImages });
     return inner.split("\n").map((line) => `${"  ".repeat(indent)}> ${line}`).join("\n");
   }
   if (name === "code_block") {
@@ -69,7 +70,7 @@ function blockToMarkdown(node: Node, indent: number): string {
   if (name === "image") {
     const src = safePagesImageSrc(node.attrs.src);
     const alt = String(node.attrs.alt || localized("pages.media.image", "Image"));
-    return indentLines(!src || src.startsWith("data:") ? `![${alt}]` : `![${alt}](${src})`, indent);
+    return indentLines(!src || (src.startsWith("data:") && !localImages) ? `![${alt}]` : `![${alt}](${src})`, indent);
   }
   if (name === "bookmark") {
     const href = safePagesHref(node.attrs.href);
@@ -77,7 +78,7 @@ function blockToMarkdown(node: Node, indent: number): string {
     return indentLines(href ? `[${title}](${href})` : title, indent);
   }
   if (name === "table") return indentLines(tableToMarkdown(node), indent);
-  if (name === "column_list" || name === "column" || name === "toggle") return nodesToMarkdown(childrenOf(node));
+  if (name === "column_list" || name === "column" || name === "toggle") return nodesToMarkdown(childrenOf(node), { localImages });
   return indentLines(node.textContent, indent);
 }
 
@@ -102,9 +103,12 @@ function tableToMarkdown(node: Node): string {
   return [rows[0], sep, ...rows.slice(1)].join("\n");
 }
 
-/** Plain text for the clipboard. Headings, lists, tasks, and code keep their markers. */
-export function nodesToMarkdown(nodes: readonly Node[]): string {
-  return nodes.map((node) => blockToMarkdown(node, 0)).filter((text) => text.trim()).join("\n\n");
+/**
+ * Text for a model, the clipboard or a file. Headings, lists, tasks, and code keep their markers. A picture kept inside the document
+ * is only named, because its bytes are of no use to a reader of text; `localImages` writes them, for the file a person takes away.
+ */
+export function nodesToMarkdown(nodes: readonly Node[], { localImages = false }: { readonly localImages?: boolean } = {}): string {
+  return nodes.map((node) => blockToMarkdown(node, 0, localImages)).filter((text) => text.trim()).join("\n\n");
 }
 
 /** A tag from pasted HTML, without the browser document. */
@@ -351,209 +355,6 @@ export function pasteHtml(state: EditorState, nodes: Array<PasteLeaf | string>) 
   return tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min($from.before() + 1, tr.doc.content.size)), 1));
 }
 
-const FENCE_OPEN = /^```([A-Za-z0-9_+#-]*)$/u;
-const FENCE_CLOSE = /^```$/u;
-const DIVIDER = /^(?:---|\*\*\*|___)$/u;
-const HEADING = /^(#{1,3})\s+(\S.*)$/u;
-const BULLET = /^[-*]\s+(\S.*)$/u;
-const ORDERED = /^\d+\.\s+(\S.*)$/u;
-const TASK = /^(?:[-*]\s+)?\[( ?|x|X)\]\s+(\S.*)$/u;
-const QUOTE = /^>(?:$|\s(.*))$/u;
-const IMAGE_LINE = /^!\[([^\]]*)\]\(([^)\s]+)\)$/u;
-const LINK_LINE = /^\[([^\]]+)\]\(([^)\s]+)\)$/u;
-const TABLE_ROW = /^\|(.+)\|$/u;
-const TABLE_SEP_CELL = /^:?-{3,}:?$/u;
-const INLINE = /(\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/gu;
-
-function textNode(value: string, marks: ReturnType<typeof pagesSchema.marks.strong.create>[] = []) {
-  return marks.length ? pagesSchema.text(value, marks) : pagesSchema.text(value);
-}
-
-/** Inline marks Notion paste keeps: bold, italic, strike, code, and a safe link. */
-function inlineFromMarkdown(value: string): Node[] {
-  const nodes: Node[] = [];
-  let cursor = 0;
-  for (const match of value.matchAll(INLINE)) {
-    const index = match.index ?? 0;
-    if (index > cursor) nodes.push(textNode(value.slice(cursor, index)));
-    const token = match[0];
-    if (token.startsWith("**")) nodes.push(textNode(token.slice(2, -2), [pagesSchema.marks.strong.create()]));
-    else if (token.startsWith("*")) nodes.push(textNode(token.slice(1, -1), [pagesSchema.marks.em.create()]));
-    else if (token.startsWith("~~")) nodes.push(textNode(token.slice(2, -2), [pagesSchema.marks.strike.create()]));
-    else if (token.startsWith("`")) nodes.push(textNode(token.slice(1, -1), [pagesSchema.marks.code.create()]));
-    else {
-      const linked = /^\[([^\]]+)\]\(([^)\s]+)\)$/u.exec(token);
-      const href = linked ? safePagesHref(linked[2]) : "";
-      if (linked && href) nodes.push(textNode(linked[1], [pagesSchema.marks.link.create({ href })]));
-      else nodes.push(textNode(token));
-    }
-    cursor = index + token.length;
-  }
-  if (cursor < value.length) nodes.push(textNode(value.slice(cursor)));
-  return nodes;
-}
-
-function paragraph(value: string): Node {
-  const content = value ? inlineFromMarkdown(value) : [];
-  return pagesSchema.nodes.paragraph.create(null, content);
-}
-
-function listItem(value: string, checked?: boolean): Node {
-  const body = paragraph(value);
-  return checked === undefined
-    ? pagesSchema.nodes.list_item.create(null, body)
-    : pagesSchema.nodes.task_item.create({ checked }, body);
-}
-
-function splitTableRow(line: string): string[] {
-  return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
-}
-
-function isTableRow(line: string): boolean {
-  const trimmed = line.trim();
-  return TABLE_ROW.test(trimmed) && splitTableRow(trimmed).length > 1;
-}
-
-function isTableSeparator(line: string): boolean {
-  if (!isTableRow(line)) return false;
-  return splitTableRow(line).every((cell) => TABLE_SEP_CELL.test(cell));
-}
-
-function tableFromRows(rows: string[][], header: boolean): Node {
-  const width = Math.max(...rows.map((row) => row.length));
-  const build = (cells: string[], asHeader: boolean) => {
-    const padded = cells.slice();
-    while (padded.length < width) padded.push("");
-    const type = asHeader ? pagesSchema.nodes.table_header : pagesSchema.nodes.table_cell;
-    return pagesSchema.nodes.table_row.create(null, padded.map((value) => type.create(null, paragraph(value))));
-  };
-  const [first, ...rest] = rows;
-  return pagesSchema.nodes.table.create(null, [
-    build(first ?? [], header),
-    ...rest.map((row) => build(row, false)),
-  ]);
-}
-
-function isStructural(line: string): boolean {
-  const trimmed = line.trim();
-  return FENCE_OPEN.test(trimmed)
-    || DIVIDER.test(trimmed)
-    || HEADING.test(trimmed)
-    || BULLET.test(trimmed)
-    || ORDERED.test(trimmed)
-    || TASK.test(trimmed)
-    || QUOTE.test(trimmed)
-    || IMAGE_LINE.test(trimmed)
-    || LINK_LINE.test(trimmed)
-    || isTableRow(trimmed);
-}
-
-/** Parse a paste into blocks when it contains markdown structure; plain lines stay null. */
-export function blocksFromMarkdown(text: string): Node[] | null {
-  const lines = text.replace(/\r\n/gu, "\n").trim().split("\n");
-  if (!lines.some(isStructural)) return null;
-  const blocks: Node[] = [];
-  let index = 0;
-  while (index < lines.length) {
-    const trimmed = lines[index].trim();
-    if (!trimmed) {
-      index += 1;
-      continue;
-    }
-    const fence = FENCE_OPEN.exec(trimmed);
-    if (fence) {
-      const body: string[] = [];
-      index += 1;
-      while (index < lines.length && !FENCE_CLOSE.test(lines[index].trim())) {
-        body.push(lines[index]);
-        index += 1;
-      }
-      if (index < lines.length) index += 1;
-      const code = body.join("\n");
-      blocks.push(code
-        ? pagesSchema.nodes.code_block.create({ language: safePagesLanguage(fence[1] ?? "") }, pagesSchema.text(code))
-        : pagesSchema.nodes.code_block.create({ language: safePagesLanguage(fence[1] ?? "") }));
-      continue;
-    }
-    if (DIVIDER.test(trimmed)) {
-      blocks.push(pagesSchema.nodes.horizontal_rule.create());
-      index += 1;
-      continue;
-    }
-    if (isTableRow(trimmed)) {
-      const raw: string[] = [];
-      while (index < lines.length && isTableRow(lines[index])) {
-        raw.push(lines[index].trim());
-        index += 1;
-      }
-      const header = raw.length > 1 && isTableSeparator(raw[1]);
-      const body = raw.filter((line) => !isTableSeparator(line)).map(splitTableRow);
-      if (body.length) blocks.push(tableFromRows(body, header));
-      continue;
-    }
-    if (QUOTE.test(trimmed)) {
-      const parts: Node[] = [];
-      while (index < lines.length && QUOTE.test(lines[index].trim())) {
-        const found = QUOTE.exec(lines[index].trim());
-        parts.push(paragraph(found?.[1] ?? ""));
-        index += 1;
-      }
-      blocks.push(pagesSchema.nodes.blockquote.create(null, parts));
-      continue;
-    }
-    const heading = HEADING.exec(trimmed);
-    if (heading) {
-      blocks.push(pagesSchema.nodes.heading.create({ level: heading[1].length }, inlineFromMarkdown(heading[2])));
-      index += 1;
-      continue;
-    }
-    const take = (pattern: RegExp, build: (line: string) => Node | null, wrap: (items: Node[]) => Node) => {
-      const items: Node[] = [];
-      while (index < lines.length) {
-        const item = build(lines[index].trim());
-        if (!item || !pattern.test(lines[index].trim())) break;
-        items.push(item);
-        index += 1;
-      }
-      if (items.length) blocks.push(wrap(items));
-      return items.length > 0;
-    };
-    if (take(TASK, (line) => {
-      const found = TASK.exec(line);
-      return found ? listItem(found[2], found[1].toLowerCase() === "x") : null;
-    }, (items) => pagesSchema.nodes.task_list.create(null, items))) continue;
-    if (take(BULLET, (line) => {
-      const found = BULLET.exec(line);
-      return found ? listItem(found[1]) : null;
-    }, (items) => pagesSchema.nodes.bullet_list.create(null, items))) continue;
-    if (take(ORDERED, (line) => {
-      const found = ORDERED.exec(line);
-      return found ? listItem(found[1]) : null;
-    }, (items) => pagesSchema.nodes.ordered_list.create(null, items))) continue;
-    const image = IMAGE_LINE.exec(trimmed);
-    if (image) {
-      const src = safePagesImageSrc(image[2]);
-      if (src) {
-        blocks.push(pagesSchema.nodes.image.create({ src, alt: image[1] || imageAlt(src) }));
-        index += 1;
-        continue;
-      }
-    }
-    const linked = LINK_LINE.exec(trimmed);
-    if (linked) {
-      const href = safePagesHref(linked[2]);
-      if (href) {
-        blocks.push(pagesSchema.nodes.bookmark.create({ href, title: linked[1] }));
-        index += 1;
-        continue;
-      }
-    }
-    blocks.push(paragraph(trimmed));
-    index += 1;
-  }
-  return blocks.length ? blocks : null;
-}
-
 /** Blocks that should replace a multi-block selection. Plain text stays paragraphs, one per line. */
 export function nodesForSpanPaste(text: string, plain: boolean): Node[] | null {
   if (!plain) {
@@ -565,16 +366,6 @@ export function nodesForSpanPaste(text: string, plain: boolean): Node[] | null {
   return normalized.split("\n").map((line) => (
     line ? pagesSchema.nodes.paragraph.create(null, pagesSchema.text(line)) : pagesSchema.nodes.paragraph.create()
   ));
-}
-
-/** True when plain text is already a heading, list, quote, table, fence, or divider. */
-export function markdownLooksStructured(text: string): boolean {
-  return text.replaceAll("\r\n", "\n").split("\n").some((line) => {
-    const trimmed = line.trim();
-    return HEADING.test(trimmed) || BULLET.test(trimmed) || ORDERED.test(trimmed) || TASK.test(trimmed)
-      || QUOTE.test(trimmed) || DIVIDER.test(trimmed) || FENCE_OPEN.test(trimmed) || IMAGE_LINE.test(trimmed)
-      || LINK_LINE.test(trimmed) || isTableRow(trimmed);
-  });
 }
 
 /** Replace the empty paragraph under the cursor. A non-empty line, or a parent that cannot hold the blocks, keeps the default paste. */

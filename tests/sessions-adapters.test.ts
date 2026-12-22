@@ -377,6 +377,7 @@ test("SRB-01 SRB-07 SRB-12 SRB-13 command/protocol/cloud adapters (Codex + subag
       projects: { read: async op => op(EMPTY_SNAPSHOT) },
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
       protocols: {
+        codexThreadMessageIds: async () => new Set<string>(),
         codexThreadList: async () => ({
           threads: [
             { id: "codex-parent-1", title: "Parent Codex", cwd: repoDir, updated_at: "2026-11-10T08:00:00Z", activity: "idle", parent_thread_id: null },
@@ -727,6 +728,7 @@ test("S-sessions-untrusted-text 3 F-horiz-runtime-46: codexAdapter preserves ups
       projects: { read: async op => op(EMPTY_SNAPSHOT) },
       directories: { identify: () => null },
       protocols: {
+        codexThreadMessageIds: async () => new Set<string>(),
         codexThreadList: async () => ({
           threads: [{ id: "codex-trunc-1", title: "Truncated Codex", cwd: repoDir, updated_at: "2026-11-10T08:00:00Z", activity: "idle", parent_thread_id: null }],
           next_cursor: null,

@@ -2,6 +2,7 @@ import type { ComposerControl, ComposerDraftAdapter, ComposerFileFact, ComposerH
 import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { PLUGIN_ICON_NAMES, type MwComposerAiLabels, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { barReceivers } from "./bar-receivers.js";
 import type { BarReceiver, BridgedOutcome, ComposerCalls, ComposerDown, ComposerOp, ComposerSnapshot, ComposerUp } from "./composer-bridge.js";
 import type { FramePack, FrameScope } from "./types.js";
 
@@ -36,33 +37,6 @@ function parentComposerReadiness(post: (message: ReadyAnswer) => void, current: 
 }
 
 /* ─── The bar's receivers ─── */
-
-const receivers = new Set<BarReceiver>();
-let scheduled = 0, watching: MutationObserver | null = null;
-
-function changed(): void {
-  if (scheduled) return;
-  scheduled = requestAnimationFrame(() => { scheduled = 0; globalThis.molisBarReceiverChanged?.(); });
-}
-
-function front(): BarReceiver | null {
-  const pane = document.querySelector<HTMLElement>(".tab-workspace-panes > [data-tab-pane].is-focused:not([hidden])");
-  let found: BarReceiver | null = null;
-  for (const receiver of receivers) if (receiver.root.isConnected && (!pane || pane.contains(receiver.root)) && receiver.visible() && receiver.options.kind === "ai" && receiver.options.receiver?.()) found = receiver;
-  return found;
-}
-
-function watch(): void {
-  const panes = document.querySelector(".tab-workspace-panes");
-  if (receivers.size && panes && !watching) {
-    watching = new MutationObserver(changed);
-    watching.observe(panes, { attributes: true, subtree: true, attributeFilter: ["class", "hidden"] });
-    const workspace = panes.closest(".tab-workspace");
-    if (workspace) watching.observe(workspace, { attributes: true, attributeFilter: ["data-exclusive", "data-solo", "data-split-narrow"] });
-  } else if (!receivers.size && watching) { watching.disconnect(); watching = null; }
-}
-
-globalThis.molisBarReceivers = { front };
 
 export const barTakes = (side: boolean): boolean => typeof globalThis.molisBarReceiverChanged === "function" && !side;
 
@@ -176,7 +150,7 @@ function bounded(snapshot: ComposerSnapshot): ComposerSnapshot | null {
       entry: text(raw.entry), labels: words(record(raw.labels)), placeholder: text(raw.placeholder),
       receiver: receiverOf(raw.receiver), delivery: deliveryOf(raw.delivery),
       pause: pause ? { label: text(pause.label), title: text(pause.title), ...(flag(pause.busy) ? { busy: true } : {}) } : null,
-      stop: raw.stop as boolean, mentions: raw.mentions as boolean, sources: raw.sources as boolean, submitKeys: raw.submitKeys as boolean, draft: raw.draft as ComposerSnapshot["draft"],
+      stop: raw.stop as boolean, mentions: raw.mentions as boolean, sources: raw.sources as boolean, submitKeys: raw.submitKeys as boolean, draft: raw.draft as ComposerSnapshot["draft"], ...(flag(raw.held) ? { held: true } : {}),
       controls: list(raw.controls).map(controlOf), commands: list(raw.commands).map(commandOf), commandMenu: commandMenuOf(raw.commandMenu), chip: chipOf(raw.chip),
       ...(next ? { newDraftOnSend: { restore: text(next.restore), returnToDraft: text(next.returnToDraft), checking: text(next.checking) } } : {}),
       attachments: attachments ? { ...(flag(attachments.release) ? { release: true } : {}), ...optional("accept", maybe(attachments.accept)), ...picturesOf(attachments.pictures) } : null,
@@ -219,7 +193,7 @@ const uploadOf = (raw: unknown): ComposerCalls["upload"][1] => {
 };
 
 const shape = (snapshot: ComposerSnapshot) => JSON.stringify([snapshot.entry, snapshot.stop, snapshot.mentions,
-  snapshot.newDraftOnSend, snapshot.attachments && { accept: snapshot.attachments.accept, release: snapshot.attachments.release, pictures: Boolean(snapshot.attachments.pictures) }, snapshot.sources, snapshot.voice, snapshot.submitKeys, snapshot.draft]);
+  snapshot.newDraftOnSend, snapshot.attachments && { accept: snapshot.attachments.accept, release: snapshot.attachments.release, pictures: Boolean(snapshot.attachments.pictures) }, snapshot.sources, snapshot.voice, snapshot.submitKeys, snapshot.draft, snapshot.held]);
 
 function outcomeOf(value: BridgedOutcome, check: (key: number) => Promise<ComposerCalls["check"][1]>): ComposerOutcome {
   return !value || typeof value !== "object" ? { state: "failed", message: "" }
@@ -251,7 +225,11 @@ function buildReceiverOptions(
   const now = () => readSnapshot() ? (last = readSnapshot()!) : last;
   const mapControl = (item: ComposerSnapshot["controls"][number]): ComposerControl => item.kind === "select" ? { ...item, change: (value: string) => act(mine, "control", item.id, value) }
     : item.kind === "toggle" ? { ...item, change: (on: boolean) => act(mine, "control", item.id, on ? "on" : "off") } : { ...item, run: () => act(mine, "control", item.id) };
+  const held: NonNullable<ComposerDraftAdapter["held"]> = {
+    read: () => call(mine, "held-read", undefined).then(value => list(value).map(one => { const { id, text: words } = record(one); return { id: text(id), text: text(words) }; })),
+    keep: message => call(mine, "held-keep", message), drop: id => call(mine, "held-drop", id) };
   const draft = drafts.get(mine) ?? {
+    get held() { return now().held ? held : undefined; },
     get serializesWrites() { return now().draft === "owner" ? true as const : undefined; },
     read: (signal: AbortSignal) => call(mine, "draft-read", undefined, signal).then(value => typeof value === "string" ? value : ""),
     write: (value: string) => call(mine, "draft-write", value), sent: () => call(mine, "draft-sent", undefined) };
@@ -294,6 +272,7 @@ function boxAct(message: ComposerUp, bound: ComposerHandle, field: HTMLTextAreaE
 /** The parent's side of the one input (composer-bridge.ts). */
 export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, pack: FramePack, visible: () => boolean, itemTabId: () => string | null) {
   let id = 0, snapshot: ComposerSnapshot | null = null, receiver: BarReceiver | null = null, bound: ComposerHandle | null = null, field: HTMLTextAreaElement | null = null;
+  let withdraw: (() => void) | undefined;
   let retitle: (() => void) | undefined, selected: (() => boolean) | undefined;
   let sequence = 0, shown = "", lit = "", text = "", generation = 0, named = false, col = "";
   const answers = new Map<number, { readonly mount: number; resolve(value: unknown): void; reject(error: Error): void }>();
@@ -325,7 +304,7 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
   const sendMaterials = (targetId: number, handle: ComposerHandle) =>
     post({ type: "composer-materials", id: targetId, materials: handle.materials().filter(item => item.kind === "attachment"), files: handle.files().map(({ name, size, type, lastModified }) => ({ name, size, type, lastModified })) });
   const apply = () => {
-    if (Boolean(snapshot?.receiver) !== named) { named = !named; changed(); }
+    if (Boolean(snapshot?.receiver) !== named) { named = !named; barReceivers.changed(); }
     if (!snapshot || !receiver) return;
     receiver.options.labels = snapshot.labels as MwComposerAiLabels;
     const pictures = snapshot.attachments?.pictures;
@@ -340,7 +319,7 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
   };
   const make = () => {
     const at = snapshot!, key = pack.plugin_id + ":" + id + ":" + ++generation, mine = id;
-    if (receiver) receivers.delete(receiver);
+    withdraw?.();
     receiver = {
       key, root, visible, itemTabId, placeholder: at.placeholder,
       options: buildReceiverOptions(mine, pack.plugin_id, () => mine === id ? snapshot : null, drafts, call, act, owner => { if (bound && owner === id) sendMaterials(id, bound); }),
@@ -356,7 +335,7 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
         if (pendingChecks.delete(id)) triggerComposerCheck(handle, field, () => bound === handle && id === mine);
       },
     };
-    receivers.add(receiver); watch(); named = Boolean(at.receiver); changed();
+    named = Boolean(at.receiver); withdraw = barReceivers.offer(receiver);
   };
   const forget = (mount?: number) => {
     if (mount === undefined) receipts.clear(); else receipts.delete(mount);
@@ -364,11 +343,11 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
   };
   const drop = () => {
     readiness.discard(); field?.removeEventListener("input", typed); measure.disconnect(); window.removeEventListener("resize", sendColumn);
-    if (receiver) { receivers.delete(receiver); receiver = null; watch(); changed(); }
+    receiver = null; withdraw?.(); withdraw = undefined;
     bound = null; field = null; snapshot = null; retitle = selected = undefined;
   };
   scope.own(() => { drop(); forget(); drafts.clear(); pendingChecks.clear(); });
-  scope.whenVisible(() => { changed(); return changed; });
+  scope.whenVisible(() => { barReceivers.changed(); return barReceivers.changed; });
   return (message: ComposerUp) => {
     if (message.type === "composer-picker-open" || message.type === "composer-picker-close" || !Number.isSafeInteger(message.id) || message.id <= 0) return;
     if (message.type === "composer-state") {

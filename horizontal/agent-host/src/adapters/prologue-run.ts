@@ -455,16 +455,16 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const observation = await readObservationText?.(id, offset, length);
       return observation && { ...observation, source: "untrusted-browser-observation" };
     }, index.ref.id, input.selectPrompt) : undefined;
-    // A round the person queued and starts now anyway: its queue cell is settled by the person and its wait goes with it,
-    // so nothing starts it a second time and the cell does not keep the conversation waiting on them. A start revoked or
-    // stopped by now leaves the queue as it was: the start's check comes first, so the cell is not cancelled for a start that
-    // does not go ahead. Each write of the settling (the cell, then the queue dropped from the conversation's scope, all a
-    // cell already ended goes to) passes the same fence again just before it is written.
-    const queuedCell = input.queued_wait_id && !index.parent_run ? await deps.conversationBoards.project.queuedCell(session.ref.id, input.queued_wait_id) : undefined;
-    if (queuedCell) {
+    // A round the person queued, started because its wait is over or because they start it now anyway: it is taken out of the queue
+    // here, before the round's intent is recorded and long before a tool can run, so nothing starts it a second time and the cell does
+    // not keep the conversation waiting on them. One no longer there was given up meanwhile: this start is refused (C-09). A start
+    // revoked or stopped by now leaves the queue as it was: the start's check comes first, and each write of the taking (the cell,
+    // then the queue dropped from the conversation's scope) passes the same fence again just before it is written.
+    if (input.queued_wait_id) {
       await surfaceControl.beforeEffect();
-      await deps.conversationBoards.project.release(index.owner.project_id, { session: session.ref.id, cell: queuedCell }, index.owner.actor_id ?? "user",
-        tryUiText("workbench.agent-host.wait.started-without-waiting") ?? "You started this turn without waiting").catch(() => undefined);
+      if (!await deps.conversationBoards.project.takeQueued(session.ref.id, input.queued_wait_id, index.owner.actor_id ?? "user",
+        tryUiText("workbench.agent-host.wait.started-without-waiting") ?? "You started this turn without waiting"))
+        throw agentErrors.queue_given_up("The queued round was given up or already started", { key: "workbench.agent-host.error.wait-given-up" });
     }
     const binding = await roundBinding(deps, index, session, onBoard);
     if (input.background_wait_id) {
@@ -571,6 +571,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         const code = (error as { code?: string }).code;
         let current = true;
         try { requireSynchronous(input.assertBeforeStart?.(), "Final authorization check must be synchronous"); } catch { current = false; }
+        // The conversation did not fit the window: nothing was sent, and the caller may say so instead of "unconfirmed".
+        if (current && code === "CONTEXT_BUDGET_EXCEEDED" && error instanceof Error) markDispatchRefusal(error);
         if (!current || !code || !REFUSED_BEFORE_RUN.has(code)) await abandon();
         else await deps.index.update(input.session_id, saved => { saved.attempts[attemptIndex]!.refused = { code, at: new Date().toISOString() }; }).catch(() => undefined);
       }
@@ -578,6 +580,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       throw error;
     });
     accepted = started;
+    if (input.queued_wait_id) deps.conversationBoards.project.queueStarted(session.ref.id);
     if (revoked) throw agentErrors.review_not_permitted("Run authority revoked", { key: "workbench.prologue.error.run-revoked" });
     work?.accept(started.run);
     const reminders = root && remindersOn(switches) ? roundReminders(deps, input, switches, started, session, root) : undefined;

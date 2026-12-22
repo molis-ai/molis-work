@@ -56,5 +56,5 @@ export async function accountRefreshFixture(t:TestContext,createCore:(home:strin
 }
 
 /** A business core that answers with `handleRequest` and closes at once; an upgrade it is handed is refused. */
-export const fakeCore=(handleRequest:SpaceWebSurface['handleRequest']):SpaceWebSurface=>({handleRequest,handleUpgrade:(_request,socket)=>{socket.destroy();},close:async()=>{}});
+export const fakeCore=(handleRequest:SpaceWebSurface['handleRequest']):SpaceWebSurface=>({handleRequest,handleUpgrade:(_request,socket)=>{socket.destroy();return true;},close:async()=>{}});
 export const accountProbeCore=(home:string)=>fakeCore((_request,response)=>{response.end(home);});

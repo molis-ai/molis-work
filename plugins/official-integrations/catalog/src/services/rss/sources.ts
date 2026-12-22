@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createDefaultFeedParser } from "@adeptify/search-evidence-layer/feeds";
 import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
@@ -159,6 +160,11 @@ const RSS_HTTP_CURSOR_SCHEMA = "molis-work-rss-http-v1";
 const MAX_HEADER_LENGTH = 1_024;
 const MAX_URL_LENGTH = 2_048;
 const MAX_TITLE_LENGTH = 240;
+// Entries are remembered by a short hash, and only a document's first ones: a source cursor must stay within what a source presentation
+// accepts (16 KB). Deeper entries are the feed's history.
+const MARK_LENGTH = 8;
+const MAX_MARKS = 800;
+const markOf = (key: string): string => createHash("sha256").update(key).digest("base64url").slice(0, MARK_LENGTH);
 
 export interface RssHttpState {
   readonly schema: typeof RSS_HTTP_CURSOR_SCHEMA;
@@ -168,6 +174,8 @@ export interface RssHttpState {
   readonly feed_title?: string;
   readonly home_url?: string;
   readonly last_success_at?: string;
+  /** Marks of the last document's entries a later pull does not owe: delivered, or already there when the feed was first read. */
+  readonly read?: string;
   readonly consecutive_failures: number;
 }
 
@@ -235,20 +243,27 @@ export function readRssHttpState(cursor: unknown): RssHttpState {
     ...optionalField("feed_title", safeText(state.feed_title, MAX_TITLE_LENGTH)),
     ...optionalField("home_url", safeHttpUrl(state.home_url)),
     ...optionalField("last_success_at", lastSuccess),
+    ...(typeof state.read === "string" && state.read.length <= MAX_MARKS * MARK_LENGTH ? { read: state.read } : {}),
     consecutive_failures: safeFailureCount(state.consecutive_failures),
   };
 }
 
-export function withRssHttpSuccess(cursor: unknown, receipt: RssFetchReceipt | null, completedAt: string): unknown {
+/** `entries` is what a read document leaves: its marks, and whether entries the source owes are still unread. */
+export function withRssHttpSuccess(cursor: unknown, receipt: RssFetchReceipt | null, completedAt: string, entries?: { read: string; unread: boolean }): unknown {
   const root = plainRecord(cursor) ?? {};
   const previous = readRssHttpState(cursor);
+  const read = entries?.read ?? previous.read;
   const next: RssHttpState = {
     schema: RSS_HTTP_CURSOR_SCHEMA,
-    ...optionalField("etag", safeHeader(receipt?.etag) ?? previous.etag),
-    ...optionalField("last_modified", safeHeader(receipt?.last_modified) ?? previous.last_modified),
+    // A validator kept over unread entries would be answered with 304 and hide them.
+    ...(entries?.unread ? {} : {
+      ...optionalField("etag", safeHeader(receipt?.etag) ?? previous.etag),
+      ...optionalField("last_modified", safeHeader(receipt?.last_modified) ?? previous.last_modified),
+    }),
     ...optionalField("final_url", safeHttpsUrl(receipt?.final_url) ?? previous.final_url),
     ...optionalField("feed_title", safeText(receipt?.feed_title, MAX_TITLE_LENGTH) ?? previous.feed_title),
     ...optionalField("home_url", safeHttpUrl(receipt?.home_url) ?? previous.home_url),
+    ...(read === undefined ? {} : { read }),
     last_success_at: completedAt,
     consecutive_failures: 0,
   };
@@ -311,6 +326,7 @@ function reader(conditional: boolean): IntegrationProviderPort {
       };
       const items: IntegrationProviderItem[] = [];
       let partial = false;
+      let entries: { read: string; unread: boolean } | undefined;
       try {
         const response = await control.request!(conditional ? {
           ...(previous.etag ? { etag: previous.etag } : {}), ...(previous.last_modified ? { last_modified: previous.last_modified } : {}),
@@ -324,15 +340,30 @@ function reader(conditional: boolean): IntegrationProviderPort {
           const parsed = await createDefaultFeedParser().parse({ xml: body, url: final_url });
           Object.assign(receipt, extractRssDocumentMetadata(body, final_url));
           const seen = new Set<string>();
-          for (const entry of parsed.entries) {
-            const published_at = entry.publishedAt ?? entry.updatedAt;
-            const key = JSON.stringify([entry.url, published_at]);
-            if (seen.has(key)) continue;
-            seen.add(key);
-            const text = entry.summary || entry.title;
-            const size = new TextEncoder().encode(text).length;
-            if (items.length >= (limits.max_items ?? 20) || limits.max_bytes && budget.bytes + size > limits.max_bytes) { partial = true; break; }
+          const found = parsed.entries.filter(entry => {
+            const key = JSON.stringify([entry.url, entry.publishedAt ?? entry.updatedAt]);
+            return !seen.has(key) && Boolean(seen.add(key));
+          }).map(entry => ({ entry, mark: markOf(entry.id || entry.url) }));
+          const tracked = found.slice(0, MAX_MARKS);
+          // Nothing is remembered before the first read: it takes the newest entries, and what was older is not owed.
+          const known = previous.read === undefined ? undefined : new Set(previous.read.match(/.{8}/gu) ?? []);
+          const owed = known ? tracked.filter(row => !known.has(row.mark)) : found;
+          const maxItems = limits.max_items ?? 20;
+          // What is owed goes first; the rest of the batch reads the top of the document again, which is how an edit arrives.
+          const order = known ? [...owed, ...tracked.slice(0, maxItems).filter(row => known.has(row.mark))] : owed;
+          const taken = new Set<typeof found[number]>();
+          for (const row of order) {
+            const size = new TextEncoder().encode(row.entry.summary || row.entry.title).length;
+            if (taken.size >= maxItems || limits.max_bytes && budget.bytes + size > limits.max_bytes) break;
             budget.bytes += size;
+            taken.add(row);
+          }
+          partial = owed.some(row => !taken.has(row));
+          entries = { unread: Boolean(known) && partial,
+            read: tracked.filter(row => !known || known.has(row.mark) || taken.has(row)).map(row => row.mark).join("") };
+          for (const { entry } of found.filter(row => taken.has(row))) {
+            const published_at = entry.publishedAt ?? entry.updatedAt;
+            const text = entry.summary || entry.title;
             items.push({ externalId: "feed:exact-1:" + (entry.id || entry.url), title: entry.title, summary: text, url: entry.url,
               author: entry.author, occurredAt: published_at, material: { text, content_type: "text/markdown", published_at,
                 provenance: { providerId: "rss", feedUrl: final_url, author: entry.author, entryId: entry.id } } });
@@ -343,7 +374,7 @@ function reader(conditional: boolean): IntegrationProviderPort {
         return failure(receipt ? "feed_parse_failed" : ["provider_protocol_invalid", "content_too_large", "provider_not_configured"].includes(code) ? code : "feed_unavailable");
       }
       if (partial && !items.length) return failure("budget_exhausted");
-      return { ok: true, mode: "live", items, cursor: conditional ? withRssHttpSuccess(cursor, receipt, new Date().toISOString()) : cursor,
+      return { ok: true, mode: "live", items, cursor: conditional ? withRssHttpSuccess(cursor, receipt, new Date().toISOString(), entries) : cursor,
         details: { outcome: partial ? "partial" : "completed", requirement_met: true, receipts: receipts(), budget, warnings: partial ? ["budget_exhausted"] : [] } };
     },
   };

@@ -1049,6 +1049,37 @@ test("tab-workspace openSource clears openingSource on failure or empty target a
   assert.equal(toast.classList.contains("is-visible"), false);
 });
 
+test("a saved layout from another version opens with its tabs, and the page keeps the session history; one without its panes starts empty", () => {
+  const tabs = [{ id: "t1", plugin: "notes", kind: "plugin", title: "Notes" }, { id: "t2", plugin: "notes", kind: "item", itemId: "a", title: "A" }];
+  const layout = (panes: unknown) => ({ panes, layout: { direction: "row", sizes: [1], tree: { paneId: "p" } }, focusedPaneId: "p", exclusive: null, solo: null, side: { id: "side", blocks: [], recent: [], open: false, width: null }, density: "compact" });
+  const history = JSON.stringify({ p: { stack: ["t1", "t2"], index: 1 } });
+  const open = (saved: unknown) => {
+    const document = new FakeDocument();
+    for (const [tag, name] of [["div", "data-tab-workspace"], ["div", "data-tab-panes"], ["div", "data-surface-pool"]] as const) {
+      const node = document.createElement(tag);
+      node.setAttribute(name, "");
+      document.body.append(node);
+    }
+    const { realm, readText } = makeRealm(document, () => Promise.resolve({}));
+    const local = realm.localStorage as FakeStorage, session = realm.sessionStorage as FakeStorage;
+    local.setItem("molis-work-tab-workspace:p1", JSON.stringify(saved));
+    session.setItem("molis-work-tab-history:p1", history);
+    const mod = browserModule("shell/tab-workspace", realm) as { createTabWorkspace: (host: Record<string, unknown>) => { state(): { panes: { tabs: { id: string }[] }[] }; restore(): void } };
+    const workspace = mod.createTabWorkspace({
+      prepareSurface() {}, mountMaterialsClone: () => null, mountHomeClone: () => undefined, returned() {}, discussionObjects: { ensure() {}, refresh() {} }, showToast() {},
+      route: (p: string) => "/projects/p1" + p, translate: readText, getSurface: () => "home", setWorkSurface() {}, setDirectory() {}, setWorkspaceMode() {}, setMobileView() {}, getProjectId: () => "p1", openEntry() {},
+    });
+    workspace.restore();
+    return { shown: workspace.state().panes.flatMap(pane => pane.tabs.map(tab => tab.id)), history: session.getItem("molis-work-tab-history:p1"), saved: JSON.parse(local.getItem("molis-work-tab-workspace:p1")!) as Record<string, unknown> };
+  };
+  const kept = open(layout([{ id: "p", tabs, activeTabId: "t2", groups: [], viewPlugin: "notes", pinnedRow: 2 }]));
+  assert.equal(kept.shown.join(), "t1,t2");
+  assert.ok(kept.history?.includes("t2"));
+  assert.equal("density" in kept.saved, false, "the next save writes only what this version knows");
+  const broken = open(layout([{ id: "p", activeTabId: null, groups: [], viewPlugin: null }]));
+  assert.equal(broken.shown.length, 0);
+});
+
 test("plugin-workbench fetches artifact handler bytes via molisWorkRequest and refuses empty dispatch on failure", async () => {
   const document = new FakeDocument();
   const market = document.createElement("div");

@@ -4,11 +4,13 @@ import {
   CloudImClient,
   IM_HISTORY_PAGE_SIZE,
   cloudImFailure,
+  cloudImOffline,
   cloudImStatus,
   type Binding,
   type CloudImCache,
   type CloudMessage,
   type CloudThread,
+  type WaitingMessage,
 } from "./cloud-im-client.js";
 import { readLocalWebBody, sendLocalWebJson, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
@@ -61,8 +63,20 @@ function positive(raw: string | null, fallback: number | null): number | null {
   if (!/^[1-9]\d*$/u.test(raw) || !Number.isSafeInteger(n)) throw cloudImFailure(400);
   return n;
 }
-const offline = (err: unknown) =>
-  err instanceof TypeError || [429, 502, 503, 504].includes(cloudImStatus(err));
+/** What its author sees of a message that did not reach the others; `refused` says why it never will. */
+function waitingMessage(row: WaitingMessage) {
+  const payload = JSON.parse(row.payload) as Record<string, unknown>;
+  return {
+    client_id: row.client,
+    thread_id: payload.threadId ?? null,
+    title: payload.title ?? null,
+    body: row.text,
+    quote_id: payload.quoteId ?? null,
+    shared_message_id: payload.sharedMessageId ?? null,
+    subjects: payload.subjects ?? [],
+    refused: row.refused ? localizeActionErrorResponse(cloudImFailure(row.refused)).body : null,
+  };
+}
 async function roomAction(
   client: CloudImClient,
   link: Binding,
@@ -75,7 +89,7 @@ async function roomAction(
     try {
       await client.refresh(link);
     } catch (err) {
-      if (!offline(err)) throw err;
+      if (!cloudImOffline(err)) throw err;
     }
     return { member: client.member };
   }
@@ -88,7 +102,7 @@ async function roomAction(
     try {
       await client.refresh(link);
     } catch (err) {
-      if (!offline(err)) throw err;
+      if (!cloudImOffline(err)) throw err;
     }
     return { ok: true };
   }
@@ -105,7 +119,7 @@ async function roomAction(
         try {
           await client.read(link, msg);
         } catch (err) {
-          if (!offline(err)) throw err;
+          if (!cloudImOffline(err)) throw err;
         }
     }
     return { positions: client.cache((c) => c.positions(link.room)), unread: {} };
@@ -124,6 +138,14 @@ async function roomAction(
       next_cursor: found.next === null ? null : String(found.next),
     };
   }
+  if (!body && sub === "/waiting") return { waiting: client.cache((c) => c.waiting(link.room)).map(waitingMessage) };
+  const withdrawal = body && sub.match(/^\/waiting\/([^/]+)\/withdraw$/);
+  if (withdrawal) {
+    const result = await client.withdraw(link, decodeURIComponent(withdrawal[1]!));
+    return "sent" in result
+      ? { withdrawn: null, sent: client.cache((c) => message(c, result.sent)) }
+      : { withdrawn: waitingMessage(result.withdrawn), sent: null };
+  }
   const parts = sub.match(/^\/threads\/([^/]+)(\/messages|\/share)?$/);
   const thread = parts?.[1] ?? "";
   if (!body && thread && !parts?.[2])
@@ -141,7 +163,7 @@ async function roomAction(
       try {
         await client.history(link, thread, before);
       } catch (err) {
-        if (!offline(err)) throw err;
+        if (!cloudImOffline(err)) throw err;
       }
     }
     return client.cache((c) => {

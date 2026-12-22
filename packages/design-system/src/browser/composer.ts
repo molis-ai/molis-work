@@ -147,6 +147,11 @@ const mount: ComposerMount = (root, options, { state, edits, onRemoval }, compos
     },
     materials: () => attached(c),
     files: () => c.items.flatMap((item) => item.file ? [item.file] : []),
+    landed(id) {
+      const found = c.heldDrafts.find((one) => one.kept === id);
+      if (!found) return;
+      c.heldDrafts = c.heldDrafts.filter((one) => one !== found); drafts.drop(found); c.paint();
+    },
     destroy: release,
   };
   return { handle, send: sender.send };

@@ -66,8 +66,13 @@ function paintSideWidth(c: SideCtx, keepGiveWay = false) {
 function focusSideBlock(c: SideCtx, key: string, into = false) {
   const frame = into ? sideFrameOf(c, key) : null;
   if (frame) {
+    // A page may come long after it was asked for. By then the person may have opened another block or gone to write elsewhere:
+    // taking the focus would pull them away and count this block as just touched, so another would fold in its place.
+    const front = () => c.host.ops.sideFront(c.host.getState())?.itemId;
+    const asked = { front: front(), focus: document.activeElement };
     whenLoaded(frame, () => {
-      if (!sideShows(c, key)) return;
+      const now = document.activeElement;
+      if (!sideShows(c, key) || front() !== asked.front || (now !== asked.focus && now !== document.body)) return;
       frame.focus();
       frame.contentWindow?.focus();
     });

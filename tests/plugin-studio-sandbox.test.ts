@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { after, before, test, type TestContext } from "node:test";
@@ -15,7 +16,7 @@ import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import {
   assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
-  PluginPackageStore, pluginStudioSandboxFor, STUDIO_SANDBOX_DIRECTORY,
+  handlePluginStudioSandboxPreviewHttp, PluginPackageStore, pluginStudioSandboxFor, STUDIO_SANDBOX_DIRECTORY,
 } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { simulatedPrincipal } from "./fixtures/principals.js";
@@ -438,4 +439,77 @@ test("PR-10 / P0-19: drafts.delete and drafts.create enforce C-09 cancel/revocat
     (error: unknown) => error instanceof Error && (error.name === "AbortError" || /CREATE_REVOKED/.test(error.message)),
   );
   assert.equal(drafts.list().length, beforeCount, "aborted create must insert zero draft rows");
+});
+
+const STAGED_NOTES = `
+export default { start(context: any) {
+  const notes: string[] = [];
+  const surfaces = [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }];
+  return { views: [{ descriptor: { contribution_id: "CONTRIBUTION", kind: "primary-page", label: "Notes", slots: [], surfaces } }], actions: [
+    { capability_id: "staged.add", version: 1, handle(_caller: any, input: any) { notes.push(input.text); return notes.length; } },
+    { capability_id: "staged.list", version: 1, handle(_caller: any, input: any) { return { rows: notes, input }; } },
+  ] };
+} };
+`;
+
+test("the preview reads its stage and hears of changes only from its own live sandbox, by the installed page's rules", async () => {
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const drafts = new StudioDrafts(home, () => join(home, "projects", "personal")), draft = await drafts.create("Staged notes");
+  const folders = drafts.folders(draft.build_uuid), contribution = draft.plugin_uuid + ".main";
+  const action = (capability_id: string, operation: string, effect: string) => ({ capability_id, operation, action: {
+    local_id: capability_id, title: capability_id, description: capability_id, scope: "project", audiences: ["user", "agent"], subject_kinds: [], permissions: [],
+    kind: operation === "query" ? "query" : "operation", effect, input_schema: { type: "object" }, output_schema: {},
+  } });
+  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...manifest(draft.plugin_uuid), databases: undefined, permissions: [{ permission: "ui:register", reason: "views" }],
+    actions: [action("staged.add", "command", "local_write"), action("staged.list", "query", "read")],
+    ui: { contributions: [contribution], views: [{ view_id: "main", slot: "stage", title: "Notes", contribution_id: contribution, stage_data: { action: "staged.list", read_input: ["cursor"] } }] } }));
+  writeFileSync(join(folders.draft, "src/index.ts"), STAGED_NOTES.replace("CONTRIBUTION", contribution));
+  const built = await drafts.build(draft.build_uuid);
+  assert.equal(built.ok, true, JSON.stringify(built.errors));
+  const where = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: null };
+  const preview = await sandbox.preview(where);
+  assert.ok(preview.ok && preview.preview_url, JSON.stringify(preview.problems));
+
+  const server = createServer(async (request, response) => {
+    const origin = `http://${request.headers.host}`;
+    if (!await handlePluginStudioSandboxPreviewHttp(request, response, new URL(request.url!, origin), home, origin)) { response.writeHead(404); response.end(); }
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const origin = `http://127.0.0.1:${address.port}`, signed = preview.preview_url.split("?")[1]!;
+    const post = async (route: string, body: unknown, query = signed) => {
+      const response = await fetch(`${origin}/api/plugin-studio/sandbox-preview/${draft.build_uuid}/${route}?${query}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      return { status: response.status, body: await response.json() as StudioSandboxCall };
+    };
+    const stage = (path = "", plugin = draft.plugin_uuid) => post("stage", { path: `/api/stage/${plugin}${path}` });
+    const forged = signed.replace(/k=[0-9a-f]+/u, "k=" + "0".repeat(64));
+
+    assert.deepEqual((await stage("?cursor=2")).body.output, { producer: preview.instance_id, page: { data: { rows: [], input: { cursor: "2" } }, request: { cursor: "2" } } });
+    for (const refused of [await stage("?page=2"), await stage("?cursor=1&cursor=2"), await stage("", "00000000-0000-4000-8000-000000000001"), await post("stage", {})]) {
+      assert.equal(refused.body.ok, false);
+      assert.ok(refused.status >= 400, String(refused.status));
+    }
+    assert.equal((await post("stage", { path: `/api/stage/${draft.plugin_uuid}` }, forged)).status, 404);
+    assert.equal((await fetch(`${origin}/studio-sandbox/${draft.build_uuid}/events?${forged}`)).status, 404);
+
+    const events = await fetch(`${origin}/studio-sandbox/${draft.build_uuid}/events?${signed}`);
+    assert.equal(events.status, 200);
+    const reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
+    const frame = async () => JSON.parse((await reader.read()).value!.slice("data: ".length)) as Record<string, unknown>;
+    assert.equal((await post("invoke", { capability_id: "staged.add", input: { text: "a" } }, signed + "&p=this-page")).body.output, 1);
+    assert.partialDeepStrictEqual(await frame(), { kind: "invalidate", plugin_uuid: draft.plugin_uuid, topics: ["self"], origin_page: "this-page" });
+    await sandbox.invoke(where, { capability_id: "staged.add", input: { text: "b" } });
+    assert.equal("origin_page" in await frame(), false, "a change from elsewhere names no page, so every open preview hears of it");
+    assert.equal((await post("invoke", { capability_id: "staged.list", provider_id: "another-plugin", input: {} })).body.error?.code, "actions.forbidden");
+
+    await sandbox.reset(draft.build_uuid);
+    assert.equal((await reader.read()).done, true, "the stream ends with the sandbox it followed");
+    assert.equal((await stage()).status, 404);
+    assert.equal((await fetch(`${origin}/studio-sandbox/${draft.build_uuid}/events?${signed}`)).status, 404);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });

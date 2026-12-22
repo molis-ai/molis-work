@@ -2,6 +2,7 @@ import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/plat
 import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { mergeWritten } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { randomUUID } from "node:crypto";
 import type { CreateMaterialInput, Filters, ImportInput, UpdateMaterialInput } from "./actions.js";
 import { contentHash, decodeFile, ignoredPath, linksFor, materialRole, metadata, safeRelativePath } from "./content.js";
@@ -319,15 +320,19 @@ export class CogniaStore {
     // An imported material may be edited here too: it is marked as changed here, and importing its source again keeps this version.
     const current = this.read(id), imported = !isBuiltInSource(current.source_id);
     requireCognia(canEditMaterial(current), "Imported attachments are read-only", { key: "cognia.error.attachment-edit-source" });
-    const title = stringField(input.title, "A material needs a title", { key: "cognia.error.title-required" }), body = input.body;
-    const next = { ...current, title, domain_id: resolveDomain(this.db, input.domain_id), revision: current.revision + 1, updated_at: new Date().toISOString() };
+    const title = stringField(input.title, "A material needs a title", { key: "cognia.error.title-required" }), { body: mine, read } = input;
+    // What was saved since the writer read it is merged, not overwritten (D6).
+    const kept = read && title === read.title ? current.title : title;
+    const domain_id = read && (input.domain_id ?? null) === read.domain_id ? current.domain_id : resolveDomain(this.db, input.domain_id);
+    const body = read ? mergeWritten({ base: read.body, mine, theirs: current.body }) : mine;
+    const next = { ...current, title: kept, domain_id, revision: current.revision + 1, updated_at: new Date().toISOString() };
     if (current.role === "attachment") {
       requireCognia(body === current.body, "Attachment content is read-only", { key: "cognia.error.attachment-fields-only" });
       putMaterial(this.db, next, versionData(this.db, current));
       return next;
     }
     assertTextSize(body);
-    const material: Material = { ...next, ...metadata(body, title), title, body, hash: contentHash(body), bytes: Buffer.byteLength(body), ...(imported ? { edited: true as const } : {}) };
+    const material: Material = { ...next, ...metadata(body, kept), title: kept, body, hash: contentHash(body), bytes: Buffer.byteLength(body), ...(imported ? { edited: true as const } : {}) };
     putMaterial(this.db, material, Buffer.from(body).toString("base64")); return material;
   }); }
   deleteMaterial(id: string): void {

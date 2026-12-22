@@ -2,17 +2,17 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
-import type { Duplex } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { capability, subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
+import { BROWSER_MESSAGE_MAX_BYTES, BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { bindWebSocketAuthority, localizeActionErrorResponse, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
+import { bindWebSocketAuthority, hostLog, localizeActionErrorResponse, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
 import { actionErrorKind, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { browserErrors, isBrowserError, type BrowserHost, type BrowserListener, type BrowserPage } from "@molis-ai/molis-work-service-browser";
-import { WebSocketServer, type RawData, type WebSocket } from "ws";
+import type { RawData, WebSocket } from "ws";
 import { readNativePluginJsonBody, writeNativePluginJsonResponse } from "../native-plugin-http.js";
+import { servePageSocket } from "../page-socket.js";
 import { homePermissionServiceFor } from "../permission-host.js";
 import { sendLocalWebRefusal, writeLocalJson } from "../web-http.js";
 import { resolveWebLocale } from "../web-locale.js";
@@ -216,31 +216,41 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
         throw browserErrors.invalid("Invalid browser upload filename", { key: "workbench.desktop-shelf.invalid-filename" });
       }
       const dir = path.join(ports.browsers().uploadsRoot, randomUUID());
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-      let total = 0;
-      const written = files.map((file, index) => {
-        const bytes = Buffer.from(String(file.data ?? ""), "base64");
-        total += bytes.byteLength;
-        if (total > MAX_UPLOAD_BYTES) throw browserErrors.load_failed("Browser upload exceeds the byte limit", { key: "common.error.browser-file-too-large" });
-        const target = path.join(dir, names[index]!);
-        fs.writeFileSync(target, bytes, { mode: 0o600 });
-        return target;
-      });
-      await page.chooseFiles(String(body.chooser_id ?? ""), written);
-      json(200, { chosen: written.map(file => path.basename(file)) });
+      try {
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        let total = 0;
+        const written = files.map((file, index) => {
+          const bytes = Buffer.from(String(file.data ?? ""), "base64");
+          total += bytes.byteLength;
+          if (total > MAX_UPLOAD_BYTES) throw browserErrors.load_failed("Browser upload exceeds the byte limit", { key: "common.error.browser-file-too-large" });
+          const target = path.join(dir, names[index]!);
+          fs.writeFileSync(target, bytes, { mode: 0o600 });
+          return target;
+        });
+        await page.chooseFiles(String(body.chooser_id ?? ""), written);
+        json(200, { chosen: written.map(file => path.basename(file)) });
+      } catch (error) {
+        // The page did not take the copy. One it took is the page's until it closes (`BrowserPage.chooseFiles`).
+        ports.browsers().removeUpload(dir);
+        throw error;
+      }
       return true;
     }
     if (match[3] && request.method === "GET") {
       const download = page?.download(match[3]);
-      const file = ports.browsers().downloadPath(match[3]);
-      if (!download || download.state !== "completed" || !fs.existsSync(file)) throw browserErrors.download_missing("Browser download missing or incomplete", { key: "common.error.browser-download-missing" });
+      const file = download?.state === "completed" ? fs.statSync(ports.browsers().downloadPath(match[3]), { throwIfNoEntry: false }) : undefined;
+      if (!download || !file?.isFile()) throw browserErrors.download_missing("Browser download missing or incomplete", { key: "common.error.browser-download-missing" });
       response.writeHead(200, {
+        "content-length": file.size,
         "content-type": "application/octet-stream",
         "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(download.filename)}`,
         "cache-control": "no-store",
         "x-content-type-options": "nosniff",
       });
-      fs.createReadStream(file).pipe(response);
+      // The answer has begun, so what goes wrong now can only end it: `pipeline` closes both sides, and a person who left is no failure.
+      await pipeline(fs.createReadStream(ports.browsers().downloadPath(match[3])), response).catch(error => {
+        if (!request.socket.destroyed) hostLog.warn("browser", "download_send_failed", error);
+      });
       return true;
     }
     json(405, { error: "Method not allowed" });
@@ -432,21 +442,6 @@ function handleBrowserSocketConnection(ws: WebSocket, request: IncomingMessage, 
  * channel — same-host origin, then the control token as the first message — and bound to one project's page.
  */
 export function attachMolisWorkBrowserSocket(core: WebCoreAttachments, controlToken: string, browsers: () => BrowserHost, options: BrowserSocketOptions): void {
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
-  core.onUpgrade((request: IncomingMessage, socket: Duplex, head: Buffer) => {
-    let pathname = "";
-    try { pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname; } catch { return; }
-    if (pathname !== BROWSER_SOCKET_PATH) return;
-    const httpHost = loopbackHost(request.headers.host);
-    const origin = request.headers.origin;
-    let sameHost = !!httpHost;
-    if (sameHost && typeof origin === "string") {
-      try { const parsed = new URL(origin); sameHost = parsed.protocol === "http:" && parsed.host === httpHost; } catch { sameHost = false; }
-    }
-    if (!sameHost) { socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); socket.destroy(); return; }
-    wss.handleUpgrade(request, socket, head, ws => wss.emit("connection", ws, request));
-  });
-  wss.on("connection", (ws: WebSocket, request: IncomingMessage) => {
-    handleBrowserSocketConnection(ws, request, controlToken, browsers, options);
-  });
+  servePageSocket(core, { path: BROWSER_SOCKET_PATH, maxPayload: BROWSER_MESSAGE_MAX_BYTES,
+    connected: (ws, request) => handleBrowserSocketConnection(ws, request, controlToken, browsers, options) });
 }

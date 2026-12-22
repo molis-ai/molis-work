@@ -1,0 +1,212 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test, { type TestContext } from "node:test";
+import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ExternalSessionHandoffBeginInput, ExternalSessionHandoffStage } from "@molis-ai/molis-work-contracts/services/sessions";
+import { SessionsService, type SessionHandoffPort } from "@molis-ai/molis-work-service-sessions";
+import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { codingProductHost } from "./fixtures/coding-product-host.js";
+import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { writeSessionTools } from "./fixtures/session-tools.js";
+
+const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
+const SECRET = ["ghp", "a1B2".repeat(9)].join("_");
+const HEADINGS = { carried: "What to know:", whole: "The whole conversation:" };
+
+/** A Claude Code session to hand over, with Codex allowed beside it; both tools are stand-ins. */
+async function setup(t: TestContext, options: { codex?: boolean; prepare?: SessionHandoffPort["prepare"] } = {}) {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "molis-session-handoff-")));
+  const user = path.join(root, "user"), bin = path.join(root, "bin"), folder = path.join(root, "web"), id = randomUUID();
+  for (const dir of [path.join(root, "home"), path.join(user, ".claude/projects/p"), bin, folder]) await mkdir(dir, { recursive: true });
+  await writeSessionTools(bin);
+  const record = (type: string, content: string, minute: number) => JSON.stringify({ type, uuid: randomUUID(), sessionId: id, cwd: folder, timestamp: `2026-12-21T06:0${minute}:00Z`, message: { role: type, content } });
+  await writeFile(path.join(user, ".claude/projects/p", `${id}.jsonl`), `${[record("user", "The signup button wraps", 0), record("assistant", "Padding is 12 now", 1), record("user", "Keep the icon", 2)].join("\n")}\n`);
+  const open = () => {
+    const ports = createHostSessionsPorts(path.join(root, "home"), () => undefined, () => {}, {
+      homeRoot: user, env: { PATH: bin, HOME: user }, ports: { projects: { read: async op => op({ projects: [], directories: [], bindings: [] }) } },
+    });
+    const handoff = ports.handoff!();
+    return new SessionsService(path.join(root, "home"), { ...ports, handoff: () => ({ ...handoff, prepare: options.prepare ?? null }) });
+  };
+  const s = { service: open(), folder, key: "" };
+  const lines = async (name: string) => (await readFile(path.join(user, name), "utf8").catch(() => "")).split("\n").filter(Boolean);
+  t.after(async () => {
+    await s.service.close();
+    for (const pid of await lines("commands")) try { process.kill(Number(pid), "SIGKILL"); } catch { /* already gone */ }
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+  /** The scope is set whole: what is left out is not allowed. */
+  const allow = (claude: boolean) => s.service.scopeSet({ sources: [{ entry_id: "claude-code", allowed: claude, directories: { mode: "all" } },
+    ...(options.codex === false ? [] : [{ entry_id: "codex" as const, allowed: true, directories: { mode: "all" as const } }])] }, PERSON);
+  await allow(true);
+  await s.service.waitForDiscoveryIdle();
+  s.key = (await s.service.list({ view: "all" }, PERSON)).sessions.find(row => "identity" in row && row.identity.native_id === id)!.session_key;
+  const begin = (input: Partial<ExternalSessionHandoffBeginInput> = {}) => s.service.handoffs.begin({ handoff_id: randomUUID(), session_key: s.key, to: { kind: "tool", entry_id: "codex" }, original: "stopped",
+    task: "  Fit it at 320 px too. ", carried: ["Keep the icon"], whole: false, headings: HEADINGS, ...input }, PERSON);
+  const latest = async () => (await s.service.handoffs.read({ session_key: s.key }, PERSON)).handoff;
+  const until = async (stage: ExternalSessionHandoffStage) => {
+    for (;;) { const now = await latest(); if (now?.stage === stage) return now; await new Promise(resolve => setTimeout(resolve, 25)); }
+  };
+  const say = (text: string) => s.service.control.send({ session_key: s.key, message_id: randomUUID(), text }, PERSON);
+  const starts = async () => (await lines("starts")).map(line => JSON.parse(line) as { argv: string[]; cwd: string }).filter(run => run.argv.includes("app-server") && run.cwd === folder).length;
+  return { s, id, allow, begin, latest, until, say, starts, user, reopen: async () => { await s.service.close(); s.service = open(); } };
+}
+
+test("another tool goes on in a session of its own, told the person's words, what they kept and where the conversation is", async t => {
+  const { s, allow, begin, user, starts } = await setup(t);
+  assert.deepEqual((await s.service.handoffs.read({ session_key: s.key }, PERSON)).tools, [{ entry_id: "codex", display_name: "Codex", starts: true }]);
+  const done = await begin({ whole: true });
+  assert.deepEqual([done.stage, done.target?.kind, done.failure], ["taken", "session", null]);
+  const [words, carried, whole] = done.message!.split("\n\n");
+  assert.deepEqual([words, carried], ["  Fit it at 320 px too. ", "What to know:\n- Keep the icon"]);
+  const file = whole!.slice(HEADINGS.whole.length + 1), text = await readFile(file, "utf8");
+  assert.ok(text.indexOf("The signup button wraps") < text.indexOf("Padding is 12 now") && text.includes("Keep the icon"));
+  assert.deepEqual([(await stat(file)).mode & 0o777, (await stat(path.dirname(file))).mode & 0o777], [0o400, 0o700], "only the person can open it");
+  assert.equal(await starts(), 1);
+  assert.equal(JSON.parse(await readFile(path.join(user, "thread.json"), "utf8")).items[0].content[0].text, done.message, "sent as shown");
+  assert.equal((await s.service.control.read({ session_key: done.target!.id }, PERSON)).controllable, true, "the new session can be followed from here");
+  await allow(false);
+  for (let i = 0; i < 100 && await stat(file).then(() => true, () => false); i++) await new Promise(resolve => setTimeout(resolve, 20));
+  await assert.rejects(stat(path.dirname(file)), { code: "ENOENT" }, "and the copy goes with the read scope it came from");
+});
+
+test("nothing is handed over before the original has stopped, and a repeat starts nothing twice", async t => {
+  const { s, begin, until, say, starts } = await setup(t);
+  await say("deaf");
+  await assert.rejects(begin(), { code: "sessions.control_changed" }, "it is not stopped");
+  const handoff_id = randomUUID();
+  assert.equal((await begin({ handoff_id, original: "stop" })).stage, "stopping");
+  assert.equal(await starts(), 0);
+  assert.equal((await begin({ handoff_id, original: "stop" })).stage, "stopping");
+  await s.service.control.stop({ session_key: s.key, force: true }, PERSON);
+  const taken = await until("taken");
+  assert.equal(await starts(), 1);
+  assert.deepEqual(await begin({ handoff_id, original: "stop" }), taken);
+  assert.equal(await starts(), 1);
+  // Two windows at once, and one of them twice: one receiver.
+  const twice = randomUUID(), pressed = await Promise.allSettled([begin({ handoff_id: twice }), begin({ handoff_id: twice }), begin()]);
+  assert.deepEqual(pressed.map(one => one.status === "fulfilled" ? one.value.stage : (one.reason as { code: string }).code), ["taken", "taken", "sessions.control_changed"]);
+  assert.equal(await starts(), 2);
+});
+
+test("a read scope withdrawn while the receiver starts hands nothing on, and nothing is left running", async t => {
+  const { s, allow, begin, user, starts } = await setup(t);
+  await writeFile(path.join(user, "late"), "");
+  const beginning = begin({ whole: true });
+  while (!await starts()) await new Promise(resolve => setTimeout(resolve, 20));
+  await allow(false);
+  const failed = await beginning;
+  assert.deepEqual([failed.stage, failed.target], ["failed", null]);
+  assert.deepEqual(JSON.parse(await readFile(path.join(user, "thread.json"), "utf8")).items, [], "the receiver was told nothing");
+  // Allowed again and tried again, the receiver finds the conversation where the message says it is.
+  await allow(true);
+  await s.service.waitForDiscoveryIdle();
+  const taken = await s.service.handoffs.retry({ handoff_id: failed.handoff_id }, PERSON);
+  assert.equal(taken.stage, "taken");
+  assert.match(await readFile(taken.message!.split("\n").at(-1)!, "utf8"), /The signup button wraps/u);
+  await allow(false);
+});
+
+test("in parallel the original keeps running", async t => {
+  const { s, begin, say } = await setup(t);
+  await say("slow");
+  assert.equal((await begin({ original: "parallel" })).stage, "taken");
+  assert.ok(["running", "asking"].includes((await s.service.control.read({ session_key: s.key }, PERSON)).state));
+});
+
+test("the Assistant or a plugin is started by the page under one request id, and a refusal gets a new one", async t => {
+  const { s, begin } = await setup(t);
+  const ready = await begin({ to: { kind: "assistant" } });
+  assert.deepEqual([ready.stage, ready.request_id, ready.message], ["ready", ready.handoff_id, null]);
+  const ref = { handoff_id: ready.handoff_id }, start = { ...ref, request_id: ready.request_id, to: { kind: "assistant" as const } };
+  const brief = await s.service.handoffs.brief(start, PERSON);
+  assert.deepEqual([brief.carried, brief.conversation], [["Keep the icon"], null]);
+  for (const other of [{ ...start, request_id: randomUUID() }, { ...start, to: { kind: "plugin" as const, plugin_id: "p" } }]) {
+    await assert.rejects(s.service.handoffs.brief(other, PERSON), { code: "sessions.control_changed" }, "only the start it waits for gets it");
+  }
+  await assert.rejects(s.service.handoffs.brief(start, { ...PERSON, audience: "agent" }), { code: "actions.forbidden" });
+  const refused = await s.service.handoffs.settle({ ...ref, request_id: ready.request_id, work_id: null }, PERSON);
+  assert.equal(refused.stage, "failed");
+  assert.notEqual(refused.request_id, ready.request_id);
+  await assert.rejects(s.service.handoffs.settle({ ...ref, request_id: ready.request_id, work_id: "w" }, PERSON), { code: "sessions.control_changed" });
+  const again = await s.service.handoffs.retry(ref, PERSON);
+  assert.deepEqual([again.stage, again.task], ["ready", "  Fit it at 320 px too. "]);
+  const taken = await s.service.handoffs.settle({ ...ref, request_id: again.request_id, work_id: "w" }, PERSON);
+  assert.deepEqual([taken.stage, taken.target], ["taken", { kind: "work", id: "w" }]);
+  await assert.rejects(s.service.handoffs.brief({ ...start, request_id: again.request_id }, PERSON), { code: "sessions.control_changed" }, "nor once it was taken");
+});
+
+test("a stop the Host did not see through is the person's to go on from, and withdrawing the read scope hands nothing on", async t => {
+  const { s, allow, begin, say, latest, reopen, starts, user, id } = await setup(t);
+  await say("deaf");
+  await begin({ original: "stop" });
+  await allow(false);
+  await new Promise(resolve => setTimeout(resolve, 1_500));
+  assert.equal(await starts(), 0);
+  await allow(true);
+  assert.equal((await latest())!.stage, "failed");
+  await s.service.waitForDiscoveryIdle();
+  await say("deaf");
+  await begin({ original: "stop" });
+  await reopen();
+  const left = (await latest())!;
+  assert.deepEqual([left.stage, left.original, await starts()], ["failed", "stopped", 0], "a new Host does not take the original for stopped");
+  await writeFile(path.join(user, "open.json"), JSON.stringify([{ sessionId: id, status: "busy" }]));
+  await assert.rejects(s.service.handoffs.retry({ handoff_id: left.handoff_id }, PERSON), { code: "sessions.open_elsewhere" });
+  await rm(path.join(user, "open.json"));
+  assert.equal((await s.service.handoffs.retry({ handoff_id: left.handoff_id }, PERSON)).stage, "taken");
+  assert.equal(await starts(), 1);
+});
+
+test("a handoff goes on in the project it was started in, keeps secrets out, and the work keeps that it came, not what was said", { timeout: 120_000 }, async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "molis-handoff-product-"))), user = path.join(root, "user"), id = randomUUID(), said = "ORIGINAL_WORDS_5521";
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  await mkdir(path.join(user, ".claude/projects/p"), { recursive: true });
+  await writeFile(path.join(user, ".claude/projects/p", `${id}.jsonl`), `${JSON.stringify({ type: "user", uuid: randomUUID(), sessionId: id, cwd: root, timestamp: "2026-12-21T06:00:00Z", message: { role: "user", content: `${SECRET} ${said}` } })}\n`);
+  const f = await codingProductHost(t, async () => cogniaModelResponse("Done."), { memoryExtractAside: true, sessions: { homeRoot: user, env: { HOME: user } } }), project = f.project.project_id;
+  const service = f.host.sessions!.service;
+  await service.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+  await service.waitForDiscoveryIdle();
+  const session_key = (await service.list({ view: "all" }, PERSON)).sessions[0]!.session_key, handoff_id = randomUUID(), executor = { kind: "plugin" as const, plugin_id: builtinPluginUuid("coding") };
+  const ready = await service.handoffs.begin({ handoff_id, session_key, project_id: project, to: executor, original: "stopped", task: "Go on", carried: [], whole: true }, PERSON);
+  assert.equal(ready.stage, "ready");
+  const send = (from: string) => f.call<AssistantSendResult>(from, "/api/assistant/send", { text: "Go on", request_id: ready.request_id, executor, session_handoff: { handoff_id, title: "From Claude Code" } });
+  assert.equal((await send(f.other.project_id)).status, 403, "another project's page does not start it there");
+  const sent = await send(project);
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  while (!f.providerRequests.some(body => body.includes(said))) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.ok(!f.providerRequests.some(body => body.includes(SECRET)), "neither the title nor the conversation carries a key");
+  const [round] = f.host.assistantStore!().rounds(sent.body.work.work_id);
+  assert.deepEqual(round!.materials.map(({ kind, text }) => [kind, text]), [["text", undefined]], "what is stored has no words of the session");
+  service.purgeProject(project);
+  assert.equal((await service.handoffs.read({ session_key }, PERSON)).handoff, null, "a deleted project takes its handoffs along");
+});
+
+test("what a model picks keeps only what points at the conversation, and without a model the person still writes the line", async t => {
+  const given: unknown[] = [];
+  const { s } = await setup(t, { prepare: async (entries, _signal, before) => {
+    await before();
+    given.push(...entries);
+    return { task: "Fit 320 px", items: [{ text: "Keep the icon", entry: 2 }, { text: "invented", entry: 9 }, { text: " ", entry: 0 }] };
+  } });
+  const draft = await s.service.handoffs.prepare({ session_key: s.key }, PERSON), { entries } = await s.service.historyRead({ session_key: s.key }, PERSON);
+  assert.deepEqual(draft, { task: "Fit 320 px", items: [{ text: "Keep the icon", position: entries[2]!.position }] });
+  assert.deepEqual(given, [{ who: "person", text: "The signup button wraps" }, { who: "tool", text: "Padding is 12 now" }, { who: "person", text: "Keep the icon" }]);
+  const { s: bare } = await setup(t);
+  await assert.rejects(bare.service.handoffs.prepare({ session_key: bare.key }, PERSON), { code: "sessions.handoff_unprepared" });
+});
+
+test("S-sessions-control-person: only the person, directly, can hand a session over", async t => {
+  const { s } = await setup(t, { codex: false });
+  const input = { handoff_id: randomUUID(), session_key: s.key, to: { kind: "assistant" as const }, original: "stopped" as const, task: "x", carried: [], whole: false };
+  for (const caller of [{ ...PERSON, audience: "agent" as const }, { ...PERSON, delegated_by: "plugin:x" }]) {
+    await assert.rejects(s.service.handoffs.begin(input, caller as ActionCallContext), { code: "actions.forbidden" });
+    await assert.rejects(s.service.handoffs.prepare({ session_key: s.key }, caller as ActionCallContext), { code: "actions.forbidden" });
+  }
+  assert.deepEqual((await s.service.handoffs.read({ session_key: s.key }, PERSON)), { handoff: null, tools: [] }, "a tool the person does not let Molis read is not offered");
+});

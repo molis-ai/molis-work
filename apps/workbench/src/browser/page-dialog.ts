@@ -6,6 +6,8 @@ import type { AccountTransition, TransitionPurpose } from "./account-transition.
 export interface PageDialogHooks {
   /** A text field's starting value; given only for a prompt. */
   initial?: string;
+  /** What is edited may hold line breaks: a text area instead of one line, which would drop them. */
+  multiline?: boolean;
   maxLength?: number;
   /** The dialog closes with no answer once this aborts. */
   signal?: AbortSignal;
@@ -43,14 +45,14 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
     const footer = document.createElement("footer");
     body.className = "mw-form__body";
     footer.className = "mw-form__footer";
-    const inputEl = initial === undefined ? null : document.createElement("input");
+    const inputEl = initial === undefined ? null : document.createElement(hooks.multiline ? "textarea" : "input");
     if (options.body) {
       const copy = document.createElement("p");
       copy.textContent = options.body;
       body.append(copy);
     }
     if (inputEl) {
-      inputEl.className = "mw-input";
+      inputEl.className = hooks.multiline ? "mw-textarea" : "mw-input";
       if (hooks.maxLength !== undefined) inputEl.maxLength = hooks.maxLength;
       inputEl.value = initial ?? "";
       inputEl.setAttribute("aria-labelledby", title.id);
@@ -113,7 +115,7 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
     dialog.showModal();
     if (inputEl) {
       inputEl.focus();
-      inputEl.select();
+      if (!hooks.multiline) inputEl.select();
     } else {
       cancel.focus();
     }

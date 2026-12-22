@@ -1,5 +1,5 @@
 import { webSurfaceSession, hostLog } from "@molis-ai/molis-work-host-base";
-import { pluginPagesFor } from "./plugin-page-authority.js";
+import { homeLayoutChanged, pluginPagesFor } from "./plugin-page-authority.js";
 import { ActionError, READ_ONLY_EFFECTS, bindActionClient, bindActionHandler, narrowAllowedEffects, requireSynchronous, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compileActionSchema, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
@@ -137,21 +137,30 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
     current();
     return { layouts: createHomeLayouts(store.db, caller), control: { beforeEffect: caller.beforeEffect, current }, now: () => ports.now().toISOString() };
   };
+  /** The home may be open in another tab, or beside the assistant that made this change: it draws what is kept before it saves over it. */
+  const announced = async <Result>(written: Result | Promise<Result>): Promise<Result> => {
+    const result = await written;
+    if (ports.homeDirectory) homeLayoutChanged(ports.homeDirectory, projectId);
+    return result;
+  };
   return {
     provider: { provider_id: SURFACES_PROVIDER_ID, kind: "system", title: "操作面组合", title_text: { owner: "workbench", key: "workbench.provider.surfaces" }, project_id: projectId },
     definitions: SURFACE_ACTION_DEFINITIONS,
     handlers: [
       bindActionHandler(surfaceCompositionActions.compose, (input, caller) => service.compose(input, forCall(caller, input.slot.kind))),
-      bindActionHandler(surfaceCompositionActions.correct, (input, caller) => service.correct(input, forCall(caller, input.slot.kind))),
+      bindActionHandler(surfaceCompositionActions.correct, (input, caller) => {
+        const corrected = service.correct(input, forCall(caller, input.slot.kind));
+        return input.slot.kind === "home" ? announced(corrected) : corrected;
+      }),
       bindActionHandler(surfaceCompositionActions.candidates, async (_input, caller) => {
         const own = bindActionClient(client, () => caller);
         const [views, { skills }] = await Promise.all([own.discover(), own.invoke({ ...skillCatalogActions.list, provider_id: SKILLS_PROVIDER_ID }, {})]);
         return { candidates: surfaceCandidates(views, skills, view => isMcpToolCapability(view.capability_id)) };
       }),
       bindActionHandler(homeLayoutActions.read, (_input, caller) => layout(caller).layouts.read()),
-      bindActionHandler(homeLayoutActions.save, (input, caller) => { const { layouts, control, now } = layout(caller); return layouts.save(input.layout, control, now); }),
-      bindActionHandler(homeLayoutActions.undo, (_input, caller) => { const { layouts, control, now } = layout(caller); return layouts.undo(control, now); }),
-      bindActionHandler(homeLayoutActions.reset, (_input, caller) => { const { layouts, control, now } = layout(caller); return layouts.reset(control, now); }),
+      bindActionHandler(homeLayoutActions.save, (input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.save(input.layout, control, now)); }),
+      bindActionHandler(homeLayoutActions.undo, (_input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.undo(control, now)); }),
+      bindActionHandler(homeLayoutActions.reset, (_input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.reset(control, now)); }),
     ],
   };
 }

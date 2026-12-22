@@ -1,6 +1,9 @@
 import type { Runtime } from "@prologue/sdk";
 import type { AgentBoardHolder, AgentBoardTask, AgentBoardTaskState, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
+import { followedOf, followedState } from "./prologue-followed-cell.js";
+import { followedSessionsPort } from "./prologue-followed-sessions.js";
 import { isWorkRoot } from "./prologue-work-graphs.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 import type { AgentConversationState, AgentGoal, AgentGoalCheckInput, AgentGoalCheckResult, AgentGoalInput } from "@molis-ai/molis-work-contracts/services/agent-conversations";
@@ -40,6 +43,8 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
   const holderOf = (node: Node): AgentBoardHolder | undefined => {
     const who = node.assignee;
     if (!who) return undefined;
+    const followed = followedOf(node);
+    if (followed) return { kind: "external", ...followed, open: { surface: EXTERNAL_SESSION_SURFACE, id: followed.session_key } };
     if (who.kind === "human") return { kind: "person", actor_id: who.id };
     if (who.kind === "character") return { kind: "role", character_id: who.id };
     const other = others.get(who.id);
@@ -49,7 +54,8 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
     return { kind: "session", relation: "conversation", session_id: who.id, ...(other?.plugin ? { plugin_id: other.plugin } : {}) };
   };
   const root = board.nodes.find(node => isWorkRoot(node, session));
-  const tasks = board.nodes.filter(node => node !== root).map((node): AgentBoardTask => {
+  const shown = board.nodes.filter(node => node !== root && (!followedOf(node) || followedState(node)));
+  const tasks = shown.map((node): AgentBoardTask => {
     const tries = node.attempts.filter(attempt => attempt.generation === node.generation), latest = tries.at(-1), holder = holderOf(node);
     const receipts = latest?.receipts ?? [];
     const commands = receipts.flatMap(receipt => receipt.kind === "command" ? [receipt.commandId] : []);
@@ -65,7 +71,8 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
     const returned = bound && holder?.kind === "session" && holder.relation === "self" && bound;
     const queued = bound && bound.queued && bound;
     return {
-      id: node.id, generation: node.generation, title: node.title, title_from: node.addedIn?.modelCall ? "ai" : "host", state: queued ? (unconfirmed?.has(queued) ? "checking" : "queued") : stateOf(node),
+      id: node.id, generation: node.generation, title: node.title, title_from: node.addedIn?.modelCall ? "ai" : "host",
+      state: followedOf(node) ? followedState(node)! : queued ? (unconfirmed?.has(queued) ? "checking" : "queued") : stateOf(node),
       ...(node.parent && node.parent !== root?.id ? { parent: node.parent } : {}),
       ...(node.dependsOn.length ? { after: [...node.dependsOn] } : {}),
       ...(holder ? { holder } : {}),
@@ -92,7 +99,7 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
     const others = new Map<string, { plugin?: string; own: boolean }>();
     for (const node of board.nodes) {
       const who = node.assignee;
-      if (who?.kind !== "session" || who.id === session || others.has(who.id)) continue;
+      if (who?.kind !== "session" || who.id === session || others.has(who.id) || followedOf(node)) continue;
       if (!known.has(who.id)) {
         const entry = await index.read(who.id).catch(() => null);
         if (entry === null) continue;
@@ -105,6 +112,7 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
   };
   return {
     read,
+    followed: followedSessionsPort(runtime, boards, index),
     // A spawned run belongs to the SDK. Its open questions and approvals survive
     // normal shutdown in the pending ledger, outside the Host's own run store.
     subtaskAsking(session: string, run: string) {
@@ -176,6 +184,8 @@ export function goalObjective(goal: AgentGoalInput, board: Board, held: Objectiv
 function goalStanding(board: Board, scope: GoalScope, session: string): AgentGoalCheckResult["status"] | undefined {
   const byId = new Map(board.nodes.map(node => [node.id, node]));
   const within = (node: Node) => {
+    // Another tool's session is followed for its news; the goal neither waits for it nor is met by it.
+    if (followedOf(node)) return false;
     if (!scope.task) return !node.from && !scope.before?.includes(node.id);
     for (let at: Node | undefined = node; at; at = at.parent ? byId.get(at.parent) : undefined) if (at.id === scope.task) return true;
     return false;

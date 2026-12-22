@@ -2463,6 +2463,7 @@
     "coding.tasks.failed": "失敗",
     "coding.tasks.skipped": "スキップ",
     "coding.tasks.done": "完了",
+    "coding.tasks.unknown": "状態不明",
     "coding.tasks.just-now": "1分未満",
     "coding.tasks.minutes": "{count}分",
     "coding.tasks.finished": "{count}件完了",

@@ -131,7 +131,7 @@ function readBindingScope(value: unknown): MolisWorkProjectBindingScope | undefi
 async function resolveRuntimeContext(ports: McpRuntimeContextPorts, callContext: McpToolCallContext): Promise<string> {
   const host = ports.requireHost(callContext);
   // A later resolve must never keep using an earlier in-process answer.
-  ports.connection.clear(false);
+  ports.connection.clear(host.runtimeContext, false);
   return ports.catalogs.withCatalog(host.homeDirectory, (catalog) => {
     return ports.presentResolution(
       catalog.resolveRuntimeContext(host.runtimeContext),
@@ -145,7 +145,7 @@ async function listRuntimeProjects(ports: McpRuntimeContextPorts, callContext: M
   return ports.catalogs.withCatalog(host.homeDirectory, (catalog) => {
     const current = catalog.resolveRuntimeContext(host.runtimeContext);
     if (current.status !== "bound") {
-      ports.connection.clear();
+      ports.connection.clear(host.runtimeContext);
     }
     return JSON.stringify(
       {
@@ -190,7 +190,7 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
       });
       // A rejection only applies while unbound. Do not let an earlier process
       // connection survive a new suggestion-first routing decision.
-      ports.connection.clear();
+      ports.connection.clear(host.runtimeContext);
       return JSON.stringify(result, null, 2);
     });
   }
@@ -221,7 +221,7 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
         binding_scope: readBindingScope(arguments_.binding_scope) ?? "session",
         project_id: typeof arguments_.project_id === "string" ? arguments_.project_id : undefined,
       });
-      ports.connection.clear();
+      ports.connection.clear(host.runtimeContext);
       return JSON.stringify(result, null, 2);
     });
   }
@@ -250,7 +250,7 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
     }, host, callContext);
     await ports.catalogs.withCatalog(host.homeDirectory, (catalog) => {
       if (catalog.resolveRuntimeContext(host.runtimeContext).status !== "bound") {
-        ports.connection.clear();
+        ports.connection.clear(host.runtimeContext);
       }
     });
     return JSON.stringify(result, null, 2);

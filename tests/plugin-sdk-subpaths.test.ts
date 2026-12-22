@@ -285,6 +285,30 @@ test("C-02 ai-04: redactSecrets parses JSON and nested JSON strings to redact Co
   }
 });
 
+test("C-02 redactSecrets leaves an ordinary word after basic or bearer, and still removes everything that could be a credential", () => {
+  for (const prose of ["Our basic principles are simple", "Basic training plan", "the ring bearer walked slowly", "Bearer Certificates", "BASIC  English",
+    "These are basic principles.", "Learn the basic principles..."]) {
+    assert.equal(redactSecrets(prose), prose);
+    assert.equal(redactSecrets(JSON.stringify({ title: prose })), JSON.stringify({ title: prose }));
+  }
+  // Fixtures are assembled at run time so the repository's own secret scan does not flag them.
+  const jwt = `eyJ${"a".repeat(12)}.${"b".repeat(12)}.${"c".repeat(12)}`;
+  const github = `ghp_${"x".repeat(24)}`;
+  for (const credential of ["dXNlcjpwYXNz", "dXNlcjpwYXNzd29yZA==", "deadbeefcafe0123", "abc123def456", "lower-case-token", "lower_case_token", "lower.case", "abcdef.ghi.", "well-known", "principles.=", ".principles", "camelCase",
+    "ALLCAPITALS", "abcdefG", jwt, github]) {
+    for (const scheme of ["Bearer", "bearer", "Basic"]) {
+      const redacted = redactSecrets(`sent ${scheme} ${credential} once`);
+      assert.equal(redacted.includes(credential), false, `${scheme} ${credential}`);
+      assert.match(redacted, /^sent (?:Bearer|bearer|Basic) \[REDACTED\] once$/u);
+    }
+  }
+  // The header and key rules decide by name, whatever the value looks like.
+  assert.equal(redactSecrets("Authorization: Basic lowercaseonly"), "Authorization: [REDACTED]");
+  assert.equal(redactSecrets("Proxy-Authorization: Bearer lowercaseonly"), "Proxy-Authorization: [REDACTED]");
+  assert.equal(redactSecrets("Cookie: lowercaseonly"), "Cookie: [REDACTED]");
+  assert.equal(redactSecrets(JSON.stringify({ authorization: "Bearer lowercaseonly" })), JSON.stringify({ authorization: "[REDACTED]" }));
+});
+
 test("P1-25 C-02: redactSecrets closes [REDACTED ...] prefix bypasses in JSON, nested JSON, flat key-values, and Bearer/Basic headers while keeping exact markers", () => {
   const awsLike = ["AKIA", "1234567890ABCDEF"].join("");
   const jsonPayload = JSON.stringify({

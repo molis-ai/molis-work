@@ -197,13 +197,6 @@ export function providerFailure(
   });
 }
 
-export function staleHistoryFailure(): ConnectorSyncFailure {
-  return liveFailure("stale_history", "Gmail history is too old to read - full resync required", {
-    action: gmailSays("gmail.error.resync"),
-    httpStatus: 404,
-  });
-}
-
 export function invalidCursorFailure(message: string): ConnectorSyncFailure {
   return liveFailure("provider", message, { action: gmailSays("gmail.error.resync") });
 }

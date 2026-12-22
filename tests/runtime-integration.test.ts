@@ -261,7 +261,7 @@ test("detect and prepare are read-only and public plans never expose the user's 
     assert.equal(claudePlan.status, "ready");
     assert.match(codexPlan.changes[0].after, /MOLIS_WORK_RUNTIME_ID/);
     assert.match(claudePlan.changes[0].after, /molis-work-mcp/);
-    assert.match(codexPlan.restart_instructions.join("\n"), /每个 Session 都要由你确认关联哪个项目/);
+    assert.match(codexPlan.restart_instructions.join("\n"), /只关联一个项目时会自动连上/);
     assert.doesNotMatch(codexPlan.restart_instructions.join("\n"), /设为这个目录的默认项目/);
     const publicPlans = JSON.stringify([codexPlan, claudePlan]);
     assert.doesNotMatch(publicPlans, /DO-NOT-LEAK/);
@@ -486,6 +486,35 @@ test("Codex first and repeated connection preserve unrelated TOML and create a b
     const freshPlan = await integration.prepare("codex", "connect");
     assert.equal(freshPlan.status, "no_change");
     assert.equal((await integration.detect("codex")).connection_state, "connected");
+  });
+});
+
+test("a person's comments above the table after ours are theirs: they neither ask for a repair nor go with a repair or a removal", async () => {
+  await withFixture(async fixture => {
+    for (const [runtime, directory] of [["codex", ".codex"], ["grok-build", ".grok"]] as const) {
+      const config = join(fixture.userHome, directory, "config.toml"), integration = service(fixture);
+      const run = async (action: "connect" | "remove") => {
+        const plan = await integration.prepare(runtime, action);
+        assert.equal(plan.status, "ready", `${runtime} ${action}: ${plan.message}`);
+        return (await integration.confirm({ runtime_id: runtime, plan_id: plan.plan_id, decision: "confirmed" })).status;
+      };
+      await mkdir(join(fixture.userHome, directory), { recursive: true });
+      await writeFile(config, 'model = "keep"\n\n');
+      assert.equal(await run("connect"), "connected");
+      const theirs = "\n# my own GitHub server, do not remove\n\n  # token lives in 1Password\n[mcp_servers.github]\ncommand = \"gh-mcp\" # mine\n\n# last words\n";
+      const connected = await readFile(config, "utf8") + theirs;
+      await writeFile(config, connected);
+      assert.equal((await integration.detect(runtime)).connection_state, "connected", `${runtime}: nothing of ours changed`);
+
+      // A repair rewrites our own keys and leaves every byte of theirs.
+      await writeFile(config, connected.replace(/^command = .*$/mu, 'command = "/old/molis-work-mcp"'));
+      assert.equal((await integration.detect(runtime)).connection_state, "needs_repair");
+      assert.equal(await run("connect"), "connected");
+      assert.equal(await readFile(config, "utf8"), connected);
+
+      assert.equal(await run("remove"), "removed");
+      assert.equal(await readFile(config, "utf8"), 'model = "keep"\n\n' + theirs);
+    }
   });
 });
 

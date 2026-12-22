@@ -97,10 +97,10 @@ function foldProjectSessionCounts(
     if (g.decision === "project" && g.decision_project_id && countsByProject.has(g.decision_project_id)) {
       targetProjectId = g.decision_project_id;
       kind = "filed";
-    } else if (g.decision !== "leave_unfiled" && g.decision !== "project" && g.derived_state === "automatic" && g.derived_project_id && countsByProject.has(g.derived_project_id)) {
+    } else if (g.decision !== "leave_unfiled" && g.decision !== "project" && g.derived_project_id && countsByProject.has(g.derived_project_id)) {
       targetProjectId = g.derived_project_id;
       kind = "filed";
-    } else if (g.decision !== "leave_unfiled" && g.decision !== "project" && g.derived_state !== "ambiguous" && g.reported_project_id && countsByProject.has(g.reported_project_id)) {
+    } else if (g.decision !== "leave_unfiled" && g.decision !== "project" && g.reported_project_id && countsByProject.has(g.reported_project_id)) {
       targetProjectId = g.reported_project_id;
       kind = "reported";
     }
@@ -129,7 +129,7 @@ function foldProjectSessionCounts(
       const bCount = c.blockedByTool.get(tool.id) ?? 0;
       if (bCount > 0) { blocked.push({ entry_id: tool.id, display_name: tool.display_name, count: bCount }); blockedSum += bCount; }
     }
-    materialized.set(proj.project_id, { filed: c.ai_readable + c.reported + blockedSum, ai_readable: c.ai_readable, reported: c.reported, blocked });
+    materialized.set(proj.project_id, { filed: c.ai_readable + blockedSum, ai_readable: c.ai_readable, reported: c.reported, blocked });
   }
   return materialized;
 }
@@ -296,7 +296,7 @@ export async function runProjectAiReadSet(
     const updated = store.decisions.setProjectAiRead(projectId, input.allowed, caller.actor_id, nowIso(ports), caller);
     return {
       project: { project_id: project.project_id, display_name: project.display_name },
-      directories: workspaces.filter(ws => ws.person_project_ids.includes(projectId)).map(ws => ws.canonical_path),
+      directories: workspaces.filter(ws => ws.project_ids.includes(projectId)).map(ws => ws.canonical_path),
       current: true, allowed: updated.allowed, revision: updated.revision, decided_at: updated.decided_at, counts: null,
     };
   });
@@ -349,24 +349,21 @@ export async function runAttributionSet(
     }
 
     let targetProjectId: string | null = null;
-    let basis: "user_chose" | "suggestion_accepted" | null = null;
     const prior = input.decision.kind === "undo" ? store.decisions.previousAttribution(session.session_key) : null;
     if (input.decision.kind === "undo") {
       if (!prior) throw errors.not_found("No prior session filing to restore", { key: "workbench.sessions.error.nothing-to-undo" });
       if (prior.project_id && !projectMap.has(prior.project_id)) throw errors.project_unavailable("Target project not found", { key: "workbench.index.project-not-found" });
       targetProjectId = prior.project_id;
-      basis = prior.basis;
     } else if (input.decision.kind === "project") {
       if (!projectMap.has(input.decision.project_id)) throw errors.project_unavailable("Target project not found", { key: "workbench.index.project-not-found" });
       targetProjectId = input.decision.project_id;
-      basis = input.decision.suggestion_accepted === true ? "suggestion_accepted" : "user_chose";
     }
 
     assertCallerCurrent(caller);
     store.inTransaction(() => {
       store.decisions.setAttributionDecision({
         session_key: session.session_key, decision: input.decision.kind === "undo" ? prior!.decision : input.decision.kind,
-        project_id: targetProjectId, basis, actor_id: caller.actor_id, decided_at: nowIso(ports),
+        project_id: targetProjectId, actor_id: caller.actor_id, decided_at: nowIso(ports),
       });
       store.bumpScopeRevision();
     });

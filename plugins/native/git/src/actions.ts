@@ -285,7 +285,6 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
         metadata: { title: cutWithEllipsis(`${result.review.action === "stage" ? "git add" : "git restore --staged"} · ${result.review.paths.join(", ")}`, 200), operation_id: result.operation_id, review_id: result.review.review_id },
       });
       const reference = { version_uuid: published.artifact.version_uuid };
-      services.outputs!.retain(reference);
       platform.remember(RESULTS_KEY, scope.savedKey(result), reference);
       return { reference, version: published.artifact.version, result, saved_at: published.artifact.created_at };
     }, browsing),

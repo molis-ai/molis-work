@@ -85,7 +85,7 @@ test("LOGIC-08 moving the open form stores its unsaved editor edits first", asyn
         calls.push({ method, url, body: init?.body });
         if (method === "GET") abortWhileReading?.abort();
         if (url.includes("/forms/f0")) return { form: second };
-        if (url.includes("/forms/f1")) return { form: { ...form, title: String(init?.body?.title ?? form.title), version: method === "POST" ? form.version + 1 : form.version } };
+        if (url.includes("/forms/f1")) return { form: { ...form, title: String(init?.body?.title ?? form.title).trim(), version: method === "POST" ? form.version + 1 : form.version } };
         const query = new URL(url, "http://localhost").searchParams;
         if (query.get("cursor") === boundary) return { items: [second], next_cursor: null, ai_available: false };
         if (Number(query.get("page_size")) > 50) return { items: [form, second], next_cursor: null, ai_available: false };
@@ -132,6 +132,17 @@ test("LOGIC-08 moving the open form stores its unsaved editor edits first", asyn
     await Promise.all(settle);
     const savedCall = calls.find(call => call.body?.title === "改过的问卷");
     assert.ok(savedCall, "the editor title is stored before the move");
+
+    const flush = async () => {
+      const waits: Array<Promise<unknown>> = [];
+      for (const fn of windowListeners.get("molis:placement-flush") ?? []) fn({ type: "molis:placement-flush", detail: { mode: "move", object: { kind: "form", id: "f1" }, settle: waits } });
+      await Promise.all(waits);
+    };
+    title.value = "改过的问卷 ";
+    bench.listeners.input?.({ target: title });
+    await flush();
+    assert.equal(calls.at(-1)?.body?.title, undefined, "the space before the next word is no change to send");
+    assert.equal(title.value, "改过的问卷 ", "and stays in the field");
   } finally {
     lifetime.abort();
     Object.assign(globalThis, saved);

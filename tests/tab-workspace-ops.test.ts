@@ -1,8 +1,9 @@
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createTabWorkspaceOps as rawCreateTabWorkspaceOps, isCurrentTabWorkspace, isLoosePluginTab, settlePluginTabs, withLayout as rawWithLayout, withPluginGroups as rawWithPluginGroups, withSidePane as rawWithSidePane } from "../apps/workbench/src/tab-workspace-ops.js";
+import { createTabWorkspaceOps as rawCreateTabWorkspaceOps, isLoosePluginTab, readTabWorkspace, settlePluginTabs, withLayout as rawWithLayout, withPluginGroups as rawWithPluginGroups, withSidePane as rawWithSidePane } from "../apps/workbench/src/tab-workspace-ops.js";
 
+const isCurrentTabWorkspace = (saved: unknown): boolean => readTabWorkspace(saved) !== null;
 const CODING_PLUGIN_ID = builtinPluginUuid("coding");
 const FEED_PLUGIN_ID = builtinPluginUuid("feed");
 const GOALS_PLUGIN_ID = builtinPluginUuid("goals");
@@ -409,8 +410,6 @@ test("W1-18-TAB-FORMAT-01: unsupported saved shapes are rejected instead of beco
     state => { delete state.solo; },
     state => { state.solo = "pane"; },
     state => { state.panes[0].tabs[0].kind = "mother"; },
-    state => { state.panes[0].tabs[0].preview = true; },
-    state => { state.panes[0].collapsed = { [GOALS_PLUGIN_ID]: true }; },
     state => { state.panes[0].tabs[0] = { id: "saved", plugin: "task", kind: "item", goalId: "CORE", title: "Core" }; },
     state => { state.panes[0].tabs[0] = { id: "saved", plugin: "", kind: "item", itemId: "CORE", title: "Core" }; },
   ] as Array<(state: WorkspaceState) => void>)) {
@@ -429,8 +428,61 @@ test("PFG-22 a saved layout naming a plugin nobody knows any more is still curre
   state.panes[0].viewPlugin = "gone-plugin";
   state.side.blocks.push({ id: "side-gone", kind: "side", plugin: "gone-plugin", itemId: "plugin:gone-plugin/side", title: "Gone" });
   const saved = JSON.parse(JSON.stringify(state));
-  assert.equal(isCurrentTabWorkspace(saved), true);
-  assert.deepEqual(saved, JSON.parse(JSON.stringify(state)), "nothing in it is changed by reading it");
+  assert.deepEqual(readTabWorkspace(saved), saved, "nothing in it is changed by reading it");
+});
+
+// User decision 2026-12-21: a field this version does not know costs nobody their tabs.
+test("a saved layout with a field this version does not know, at any level, keeps its tabs, groups, split and right side", () => {
+  const ops = grouped(), state = ops.create(), first = state.focusedPaneId;
+  const goal = ops.openItem(state, GOALS_PLUGIN_ID, "CORE", "Core");
+  ops.writeView(state, first, "work", goal.id);
+  ops.addTabToNewGroup(state, first, goal.id);
+  ops.openItem(state, PAGES_PLUGIN_ID, "SIDE", "Side");
+  ops.moveToSide(state, first);
+  ops.openSide(state, "browser", [{ key: "browser", plugin: "", title: "浏览器" }]);
+  ops.togglePluginGroup(state, first, GOALS_PLUGIN_ID);
+  ops.openBeside(state, PAGES_PLUGIN_ID, "DOC", "Doc");
+  ops.toggleSolo(state);
+  state.panes[0]!.tabs.push({ id: "system:wi-1", kind: "system", owner: "work-item", plugin: "", itemId: "wi-1", title: "轻量事项" });
+  const saved = () => JSON.parse(JSON.stringify(state));
+  const levels: Record<string, (layout: WorkspaceState) => object> = {
+    layout: layout => layout, solo: layout => layout.solo, side: layout => layout.side, "side view": layout => layout.side.blocks[1]!, "moved tab": layout => layout.side.blocks[0]!,
+    split: layout => layout.layout, "split node": layout => layout.layout.tree, "split leaf": layout => layout.layout.tree.children[0], pane: layout => layout.panes[0]!, group: layout => layout.panes[0]!.groups[0]!,
+    ...Object.fromEntries(["plugin", "item", "system"].map(kind => [kind + " tab", (layout: WorkspaceState) => layout.panes[0]!.tabs.find(tab => tab.kind === kind)!])),
+  };
+  assert.deepEqual(readTabWorkspace(saved()), saved());
+  const all = saved();
+  for (const [level, find] of Object.entries(levels)) {
+    const one = saved();
+    for (const layout of [one, all]) Object.assign(find(layout), { fromANewerVersion: { any: ["thing"] } });
+    assert.deepEqual(readTabWorkspace(one), saved(), level);
+  }
+  assert.deepEqual(readTabWorkspace(all), saved(), "and it is gone with the next save");
+});
+
+test("an optional part of another shape is left out and the tabs stay; nothing saved makes the reading throw", () => {
+  const ops = grouped(), state = ops.create();
+  ops.openItem(state, GOALS_PLUGIN_ID, "CORE", "Core");
+  ops.openBeside(state, PAGES_PLUGIN_ID, "DOC", "Doc");
+  const kept = (alter: (layout: WorkspaceState) => void) => {
+    const saved = JSON.parse(JSON.stringify(state)); alter(saved);
+    const read = readTabWorkspace(saved) as WorkspaceState | null;
+    assert.ok(read);
+    ops.normalizeLayout(read);
+    assert.deepEqual(read.panes, state.panes);
+    return read;
+  };
+  for (const [field, value] of [["view", 1], ["pinned", "yes"], ["groupId", {}], ["collapsed", "yes"]] as const) {
+    kept(layout => { for (const pane of layout.panes) for (const tab of pane.tabs) tab[field] = value; });
+  }
+  const [left, right] = state.panes.map(pane => pane.id);
+  for (const tree of [null, "row", {}, { children: null }, { ...state.layout.tree, children: [{ paneId: left }] }, { ...state.layout.tree, children: [{ paneId: left }, { paneId: left }] },
+    { ...state.layout.tree, children: [{ paneId: left }, { paneId: "gone" }] }, { ...state.layout.tree, ratio: "half" }]) {
+    const { layout } = kept(saved => { saved.layout.tree = tree; });
+    assert.deepEqual(layout.tree.children, [{ paneId: left }, { paneId: right }], "every pane is on screen again");
+  }
+  for (const saved of [null, undefined, 1, "layout", [], {}, { panes: [] }, { ...state, panes: [null] }, { ...state, panes: [{ ...state.panes[0], tabs: [null] }] }, { ...state, panes: [{ ...state.panes[0], groups: null }] },
+    { ...state, side: { ...state.side, blocks: [null] } }, { ...state, side: { ...state.side, blocks: {} } }, { ...state, layout: null }]) assert.equal(readTabWorkspace(saved), null);
 });
 
 // 口径 3, 4: the home is not a tab, and a layout saved with one is started again, so opening it beside must not write one.
@@ -629,7 +681,7 @@ test("PTG-08 a saved plugin page without its plugin tab gets one, and plugin tab
   assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(saved))), true);
   const tampered = JSON.parse(JSON.stringify(saved));
   tampered.panes[0].tabs.find((tab: WorkspaceTab) => tab.kind === "item").collapsed = true;
-  assert.equal(isCurrentTabWorkspace(tampered), false);
+  assert.deepEqual(readTabWorkspace(tampered), JSON.parse(JSON.stringify(saved)), "only a plugin tab folds");
 });
 
 test("a plugin tab dragged to another pane takes its group, and the pane it left stops showing it", () => {
@@ -868,13 +920,10 @@ test("PFG-22 口径 4 a saved layout without the side, or with a side of another
   for (const alter of ([
     (state) => { state.side.open = "true"; },
     (state) => { Reflect.set(state.side, "width", "420"); },
-    (state) => { state.side.ratio = .35; },
     (state) => { Reflect.set(state.side, "recent", [1]); },
     (state) => { state.side.blocks.push({ ...state.side.blocks[0], id: "t-double" }); },
     (state) => { state.side.blocks[0].kind = "item"; },
     (state) => { state.side.blocks[0].kind = "pane"; },
-    (state) => { state.side.blocks[0].folded = "yes"; },
-    (state) => { state.side.blocks[0].target = { url: "https://example.com" }; },
     (state) => { state.side.id = "pane-2"; },
   ] as Array<(state: WorkspaceState) => void>)) {
     const state = ops.create();
@@ -1014,7 +1063,7 @@ test("merging puts every pane's tabs into the focused one, which keeps what it s
   assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
 });
 
-test("MLN-05 / PFG-22 system tabs (lightweight work-item First Page) round-trip through isCurrentTabWorkspace", () => {
+test("MLN-05 / PFG-22 system tabs (lightweight work-item First Page) are read back from a saved layout", () => {
   const state = ops.create();
   const pane = state.panes[0];
   pane.tabs.push({ id: "system:wi-1", kind: "system", owner: "work-item", plugin: "", itemId: "wi-1", title: "轻量事项" });

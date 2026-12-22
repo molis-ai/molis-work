@@ -1,6 +1,6 @@
 # IM 项目讨论 · 看懂变化、回复和留下结论
 
-状态：需求与排期（2026-12-20）。需求与样稿维护 Codex，产品实现待分配。一骏已确认[第 132 批](../post-anticorruption-roadmap/reference/batches/132.md)独立成批，纳入 1.0 前的本地体验验收，排在团队协作之前。2026-12-21 本人确认 132-1 的[交互定样](#im-01-sample)。产品未改。
+状态：需求与排期（2026-12-20）。需求与样稿维护 Codex，132-2 由 Claude 实现，其余待分配。一骏已确认[第 132 批](../post-anticorruption-roadmap/reference/batches/132.md)独立成批，纳入 1.0 前的本地体验验收，排在团队协作之前。2026-12-21 本人确认 132-1 的[交互定样](#im-01-sample)。132-2 的[阅读与未读](#im-reading)已落到产品，132-3～6 未开始。
 
 **如何使用**　本文维护当前 IM 需求。沿用个人空间一人群、主群和项目内公开话题、统一聊天底座及工作台布局等已有决定。交互定样和保留的候选见[范围与取舍](#choices)。[归档版](../archive/molis-work-im/redesign-v2/spec.md)保留原始场景与历史证据。
 
@@ -22,7 +22,7 @@
 | [个人分区 R21](../unified-partition-plugins/spec.md)、[本机连接](../../apps/local-host/src/im-server.ts)、[消息合同](../../packages/contracts/src/services/im.ts)支持个人一人群、每项目唯一主群和项目内公开话题 | 首次命名、空群、同名项目、切账号和拒绝访问时，能否辨认当前身份、收件人及可见范围 |
 | [113 合并聊天底座](../slimming-and-unified-permissions/spec.md)和 [91B-1](../post-anticorruption-roadmap/reference/batches/91b.md#details-91b-1)已交付。[底部与右栏](../../apps/workbench/src/discussion-unified.ts)共用[讨论控制器](../../apps/workbench/src/browser/side-tools/discussion/entry.ts)，底部信息栏有新话题、成员，右栏抽屉有搜索和话题 | 从右栏独立完成同样的任务需要几步，收起、停靠、返回时去向和焦点是否明确。归档版的独立分屏、顶部常驻标签和旧 `im-ui` 不再作为实现依据 |
 | [消息行](../../apps/workbench/src/browser/side-tools/discussion/stream.ts)已能引用、从原话开题及分享回复。[搜索](../../apps/workbench/src/browser/side-tools/discussion/bindings.ts)可查正文和话题，[房间读取](../../apps/workbench/src/browser/side-tools/discussion/room.ts)能跨页定位和回到最新 | 引用和分享能否直接回原句，再回结果与原阅读位置。现有读游标在显示最新页时取末条，实测上翻、遮挡和后台到达会不会提前消未读 |
-| [草稿](../../apps/workbench/src/browser/side-tools/discussion/drafts.ts)按项目、群和话题保存文字及对象，引用消息另在内存。[发送](../../apps/workbench/src/browser/side-tools/discussion/send.ts)有在途复用、重载重试和确认后刷新 | 核对账号隔离、引用随草稿恢复和迟到回执。开题与分享有独立提交路径，需分别验证丢回执时只写一次 |
+| [草稿](../../apps/workbench/src/browser/side-tools/discussion/drafts.ts)按项目和话题保存文字及对象（一个项目只有一个群，群开好之前写的字也在同一份草稿里），引用消息另在内存。[发送](../../apps/workbench/src/browser/side-tools/discussion/send.ts)有在途复用、重载重试和确认后刷新 | 核对账号隔离、引用随草稿恢复和迟到回执。开题与分享有独立提交路径，需分别验证丢回执时只写一次 |
 | [本机 IM](../../modules/local-collab/src/im/)与[对象读取](../../apps/local-host/src/im-discussion-surfaces.ts)已有真实路径。[云端讨论](../../server/src/im/)、[云端适配](../../apps/local-host/src/cloud-im-http.ts)和[双账号记录](../../docs/qa/2026-12-12/team-sync.md)也已存在 | 132 负责本地路径和已有隔离，团队空间拒绝本机通道时绝不转成本地群。后续按[团队同步整改](../team-collaboration/sync-remediation.md)补验共享与撤权 |
 
 产品线归工作台讨论。沿[设计规范](../../docs/design/DESIGN.md)和[整体样稿](../../docs/design/whole-product/README.md)，复用统一输入、右栏、对象呈现、跳转、授权和模型调用。IM 服务持有消息、话题、回执和读游标。讨论只引用业务对象，正文及修改由各对象的主人负责。涉及新公共合同、可见范围变化、新的外发或成本时，先评估影响并按现有授权流程处理。
@@ -136,6 +136,26 @@ AI 只准备供人核对的内容。发布、指派、发起确认、覆盖业�
 本样以原文、选区、引用和查找为主。格式、回应、复制定位链接、按人或时间筛选、文件检索暂缓，先核对原句能否找回。撤回、删除、归档等保留 §5 的权限与历史问题。没有为这些候选放空按钮。
 
 **验证与边界。** Node 24.15.0、pnpm 11.9.0 构建通过。沿用隔离测试入口 `node scripts/machine-slot.mjs run test --label im132-local-suite -- node scripts/run-tests.mjs --verbose tests/im-local-project.test.ts tests/discussion-unified.test.ts tests/discussion-unified.e2e.test.ts`，共 18 项通过。上述两项中断另在隔离环境实操复现。样稿定向操作覆盖中英日、深浅、1440／1024／390、键盘输入与返回、触屏模拟开题、切换语言后保留引用与后写文字、三种中断恢复、结论修订和事项回查。仅样稿内存演示，不跨刷新。未读分界、查找分页、送达核对、文件选区与事项关系均使用示例，未接入真实权限、通知、模型或团队。未验证系统软键盘、读屏、真机和本人实际操作感受，IM-02～14 仍按原表。
+
+<a id="im-reading"></a>
+### 132-2 · 双入口、阅读与未读（2026-12-22）
+
+底部和右栏是同一段讨论的两个位置，同一时刻只有一处能写。[阅读模块](../../apps/workbench/src/browser/side-tools/discussion/reading.ts)记住人停在哪条消息、离顶边多远，换位置、折叠、重载后放回原处。滚动本身交给平台的 `molisFollow`，不另写离底判断。消息由[房间读取](../../apps/workbench/src/browser/side-tools/discussion/room.ts)保持成一段不缺条的记录。
+
+| 场景 | 现在的行为 |
+| --- | --- |
+| 打开 | 有上次位置就回到那里。没有则从第一条未读开始，上方留 40 px 前文并标「N 条未读」。都读过就停在最新。未读超过一页时向前补齐再定位，从没读过的讨论从第一条开始 |
+| 读到哪里 | 只算屏幕里完整露出、没被遮住的消息，且中间不能跳过没见过的。折叠、切走浏览器标签时不推进，查找命中不会把中间没看的一并算已读。人到了末尾或点「回到最新」才读到最后一条 |
+| 来了新消息 | 停在末尾时跟随。一次来的比一屏还多时从第一条开始。往上翻时当前句不动，按钮显示「N 条未读」，点一次到未读处，已在未读处则到最新 |
+| 历史 | 接近顶部时向前加载。重画、向前加载和上方卡片长高都不移动正在读的那行，由阅读模块手动补偿，讨论流关掉浏览器自带的滚动锚定。加载失败原处可重试，之后的刷新成功也会放开 |
+| 发送 | 上翻时发送，成功后到最新，期间自己又去别处读则不打断。没发出去时留在原处 |
+| 换位置 | 从右栏打开时底部交还助理，回到底部时右栏那块关闭。草稿跟着讨论走，助理的草稿留在原处 |
+| 换项目、失去权限 | 先移除旧消息、话题和成员，再装入当前项目。旧请求晚到也不显示。被拒绝时清掉读过的内容，保留本人草稿，重试会重新连接 |
+| 计数 | 位置只前进。晚到的回执不覆盖较新的状态，改为重新读取。自己写的话不算自己的未读。其他话题只有「有没有未读」时显示圆点，不再写成「1」 |
+
+**验证。** `tests/discussion-unified.e2e.test.ts` 的 7 个 IM-02、IM-03、IM-12 用例在隔离 Home 和专用浏览器里跑，第二位成员的消息直接写入本机讨论库，读位置从库里核对。`tests/discussion-unified.test.ts` 验连接途中换项目。中英日、深浅色、1440 与 390 宽度各截图看过。
+
+**没有验的。** 真机触屏与系统软键盘、读屏、桌面版的 WebKit、两台设备的真实成员。换账号沿用整页重载，没有单独实测。团队空间目前不走这套界面。接入时，协作批要处理团队服务不给出未读、撤回后同一条消息换序号，以及离线缓存误报没有更早历史。几千条未读会一次补齐，没有测过耗时。查找命中后往后续读、从查找结果返回原位置归 132-4，光标随草稿恢复归 132-3。
 
 <a id="handoff"></a>
 ## 6. 分工与交接

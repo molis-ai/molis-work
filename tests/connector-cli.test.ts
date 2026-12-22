@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { checkCli, cliAvailability, ConnectorCliError, connectCli, inspectCliConnection, startCliLogin, cliLoginJob } from "../apps/local-host/dist/connectors/cli.js";
+import { checkCli, cliAvailability, cliConnectionApi, ConnectorCliError, connectCli, inspectCliConnection, startCliLogin, cliLoginJob } from "../apps/local-host/dist/connectors/cli.js";
 import { connectorMethodsOf } from "../apps/local-host/dist/agent-connector-ports.js";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -196,6 +196,59 @@ else process.exit(1);`, { mode: 0o755 });
     await assert.rejects(inspectCliConnection(home, org.connection.connection_id), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.cli-identity" });
     writeFileSync(response, JSON.stringify({ loggedIn: true, authType: "API Token", accounts: [{ id: "account-1", name: "Account" }] }));
     await assert.rejects(connectCli(home, { serviceId: "cloudflare", displayName: "Ambiguous" }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.cli-identity" });
+  } finally { process.env.PATH = prior; rmSync(home, { recursive: true, force: true }); }
+});
+
+// C-02: Feishu names its page cursors and document ids `*_token`. They are data; a real credential field or shape still refuses the whole response.
+test("C-02 a CLI response passes page cursors and document ids, and is refused whole when it holds a credential", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-cli-response-")), prior = process.env.PATH;
+  const identity = join(home, "identity.json"), response = join(home, "response.json");
+  await startService(home, "feishu");
+  writeFileSync(identity, JSON.stringify({ brand: "feishu", appId: "cli_a", identities: { user: { available: true, verified: true, openId: "ou_a", userName: "Ada" } } }));
+  writeFileSync(join(home, "lark-cli"), `#!/bin/sh\nif [ "$1" = api ]; then cat '${response}'; elif [ "$1" = auth ]; then cat '${identity}'; else echo '[]'; fi\n`, { mode: 0o755 });
+  process.env.PATH = `${home}:${prior}`;
+  try {
+    const { connection } = await connectCli(home, { serviceId: "feishu", displayName: "Ada" });
+    const { fetchImpl } = await cliConnectionApi(home, connection.connection_id, "feishu");
+    const read = (data: unknown) => {
+      writeFileSync(response, JSON.stringify({ ok: true, data: { code: 0, data } }));
+      return fetchImpl("https://open.feishu.cn/open-apis/im/v1/chats");
+    };
+    const document = "Pi3idVfUzoqpmHxd3qLcZfmFnPc", cursor = "eVQrYzJBNDNONlk4VFZBZVlSdzlKdFJ4bVVHVQ==";
+    const passes: Record<string, unknown> = {
+      "a second page of chats": { items: [{ chat_id: "oc_1", name: "Team" }], has_more: true, page_token: cursor },
+      "a last page": { items: [], has_more: false, page_token: "" },
+      "a wiki node": { node: { space_id: "7", node_token: document, obj_token: document, obj_type: "docx", parent_node_token: "", origin_node_token: document } },
+      "a drive listing": { files: [{ token: document, name: "Plan", type: "docx", parent_token: document, url: "https://example.feishu.cn/docx/x" },
+        { token: document, name: "Link", type: "shortcut", shortcut_info: { target_type: "docx", target_token: document } }], has_more: true, next_page_token: "7037002132" },
+      "a document with a cover": { document: { document_id: document, title: "Notes", cover: { token: document, offset_ratio_x: 0, offset_ratio_y: 0.5 } } },
+      "a document image": { items: [{ block_type: 27, image: { token: document, width: 800, height: 600 } }], has_more: false },
+      "file and folder ids": { file_token: document, folder_token: document },
+    };
+    for (const [name, data] of Object.entries(passes)) assert.deepEqual((await (await read(data)).json() as { data: unknown }).data, data, name);
+
+    // Made-up values, put together here so that no file holds something shaped like a credential.
+    const made = "fixture-value-" + "1".repeat(5), shaped = (prefix: string, length: number) => prefix + "0a1B".repeat(length).slice(0, length);
+    const refused: Record<string, unknown> = {
+      ...Object.fromEntries(["access_token", "refresh_token", "id_token", "tenant_access_token", "app_access_token", "user_access_token", "accessToken",
+        "client_secret", "app_secret", "secret", "password", "cookie", "set-cookie", "authorization", "private_key", "api_key", "credentials", "session",
+        // Not known to be a reference, so it stays refused.
+        "token", "app_token", "session_token", "csrf_token", "sync_token", "next_token"].map(key => [key, { [key]: made }])),
+      "a credential beside a cursor": { page_token: cursor, has_more: true, access_token: made },
+      "a credential inside a listed file": { files: [{ token: document, type: "docx", extra: { refresh_token: made } }] },
+      "a bearer token record": { token: made, type: "bearer" },
+      "a named token": { token: made, name: "Deploy key" },
+      "a cursor that holds a record": { page_token: { access_token: made } },
+      "a cursor that holds JSON text": { page_token: JSON.stringify({ access_token: made }) },
+      "a reference name inside a credential": { credentials: { page_token: made } },
+      "a Feishu user token under a cursor's name": { page_token: shaped("u-", 30) },
+      "a Feishu tenant token under a document's name": { obj_token: shaped("t-", 40) },
+      "a GitHub token under a cursor's name": { page_token: shaped("ghp_", 36) },
+      "a signed token under a document's name": { file_token: [shaped("eyJ", 17), shaped("eyJ", 24), shaped("", 20)].join(".") },
+      "a bearer header in text": { items: [{ name: "Authorization: Bearer fixture-credential" }] },
+    };
+    for (const [name, data] of Object.entries(refused))
+      await assert.rejects(read(data), error => error instanceof ConnectorCliError && error.message === "CLI response contains credentials", name);
   } finally { process.env.PATH = prior; rmSync(home, { recursive: true, force: true }); }
 });
 

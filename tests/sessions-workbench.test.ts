@@ -64,7 +64,7 @@ test("QEA-29: real HTTP scope withdrawal during Host model preparation refuses d
   } finally { release.resolve(); }
 });
 
-test("Sessions reuses only a suggestion generated with the prompt in force, including after restore", { timeout: 60_000 }, async t => {
+test("Sessions keeps a suggestion while its material is unchanged, whatever the prompt says now; asking again uses the prompt in force", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), "sessions-effective-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const source = path.join(root, ".claude", "projects", "fixture");
@@ -86,18 +86,18 @@ test("Sessions reuses only a suggestion generated with the prompt in force, incl
   const key = (await home.web.get<ExternalSessionListOutput>("/api/sessions/list?view=unfiled")).sessions[0]!.session_key;
   const register = homePrompts(home.home), editor = allowedEditor("web-user");
   const id = "system:sessions/sessions.attribution.suggest", rewrite = "プロジェクト名で判断して。";
-  const check = async (count: number) => {
-    const result = await home.web.post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", { session_keys: [key] });
+  const check = async (count: number, retry = false) => {
+    const result = await home.web.post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", { session_keys: [key], ...(retry ? { retry } : {}) });
     assert.equal(result.suggestions[0]?.suggestion.reason, `Match ${count}`);
     assert.equal(requests.length, count);
     assert.equal(register.uses(id).length, count, "a cache hit records no use");
   };
   await check(1); await check(1);
   register.save(id, rewrite, editor);
-  await check(2); await check(2);
+  await check(1); await check(2, true); await check(2);
   assert.ok(requests[1]!.includes(rewrite));
   register.reset(id, editor);
-  await check(3); await check(3);
+  await check(2); await check(3, true); await check(3);
   assert.equal(requests[2], requests[0]);
 });
 
@@ -207,10 +207,10 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
   const ready2 = await home.web.get<SessionsListReadiness>(`/projects/${alpha.project_id}/api/sessions/readiness`);
   assert.deepEqual(ready2, { ready: true, has_allowed_source: true, project_ai_read_allowed: true, next_step: null });
 
-  // 3. Project list shows `sess-alpha` (`automatic`), unfiled list shows `sess-unfiled` (`unfiled`).
+  // 3. Project list shows `sess-alpha` (`auto`), unfiled list shows `sess-unfiled` (`unfiled`).
   const projList = await home.web.get<ExternalSessionListOutput>(`/projects/${alpha.project_id}/api/sessions/list?view=project`);
   assert.equal(projList.sessions.length, 1);
-  assert.equal(projList.sessions[0]!.attribution.state, "automatic");
+  assert.equal(projList.sessions[0]!.attribution.state, "auto");
   assert.equal(projList.sessions[0]!.return_target?.kind, "command");
   assert.equal(projList.unfiled_count, 1);
 
@@ -237,7 +237,7 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
   assert.equal(filed.attribution_revision, 1);
   const betaList = await home.web.get<ExternalSessionListOutput>(`/projects/${beta.project_id}/api/sessions/list?view=project`);
   assert.equal(betaList.sessions.length, 1);
-  assert.equal(betaList.sessions[0]!.attribution.state, "confirmed");
+  assert.equal(betaList.sessions[0]!.attribution.state, "manual");
 
   // 6. Cross-project AI read toggle succeeds without single-user CAS blocking (Decision 70 / P1-05).
   const toggledOn = await home.web.post<ExternalSessionProjectAiRead>(
@@ -322,7 +322,7 @@ test("SRB-14 S-sessions-person-decides: Project Settings distinguishes tool-brou
   await home.host.sessions!.service.waitForDiscoveryIdle();
   const listAfter = await home.web.get<ExternalSessionListOutput>(`/projects/${proj.project_id}/api/sessions/list?view=project`);
   assert.equal(listAfter.sessions.length, 1);
-  assert.equal(listAfter.sessions[0]!.attribution.state, "automatic");
+  assert.equal(listAfter.sessions[0]!.attribution.state, "auto");
 });
 
 test("sessions-http localizes external tool names across zh, en, and ja over real HTTP without falling back to Chinese in ja", { timeout: 60_000 }, async (t) => {

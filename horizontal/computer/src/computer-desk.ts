@@ -92,6 +92,8 @@ export class ComputerDesk implements DeskContext {
   private mode: ComputerControlMode = "idle";
   private pausedReason: "person-input" | "person" | null = null;
   private lease: DeskLease | null = null;
+  /** The lease whose round the person stopped: letting go of it frees the computer, with nothing to hand back. */
+  private stopping: DeskLease | null = null;
   private closed = false;
   private monitorGeneration = 0;
   private targetApp: Target | null = null;
@@ -128,6 +130,7 @@ export class ComputerDesk implements DeskContext {
   private interrupt(mode: "paused" | "taken-over", reason: "person" | "person-input", error: Error, countTakeover = false): void {
     this.mode = mode;
     this.pausedReason = reason;
+    this.stopping = null;
     if (countTakeover) this.takeoverCount += 1;
     this.activityNow = null;
     this.abortAssessments(error);
@@ -138,8 +141,15 @@ export class ComputerDesk implements DeskContext {
     if (this.closed) return;
     if (event.capability === capability.operateComputer
       || (this.targetApp && event.subjectKey === subjectKeyOf({ kind: "desktop_app", bundleId: this.targetApp.bundle_id }))) {
-      this.panicStop();
+      if (this.lease) this.panicStop();
+      else this.withdrawIdle();
     }
+  }
+
+  /** Computer use was withdrawn while no round holds the computer. Input monitoring ended with the last round, and nobody took over: nothing is left to hand back. */
+  private withdrawIdle(): void {
+    this.abortAssessments(refused("driver-unavailable", "Computer control withdrawn", { key: "workbench.side-panel-computer.needs-system-permissions-affects-whole-computer-so-off" }));
+    this.changed();
   }
 
   assertCurrent(control: HostSurfaceContext): void {
@@ -203,7 +213,7 @@ export class ComputerDesk implements DeskContext {
         problem, version: status?.version ?? null },
       permissions: status ? { ...status.permissions } : null,
       presence: presenceOf(status),
-      control: { mode: this.mode, work_id: this.lease?.session_id ?? null, paused_reason: this.pausedReason, activity: this.activityNow },
+      control: { mode: this.mode, session_id: this.lease?.session_id ?? null, paused_reason: this.pausedReason, activity: this.activityNow },
       target: this.targetApp ? { bundle_id: this.targetApp.bundle_id, name: this.targetApp.name, tier: this.targetApp.verdict.tier, reason: this.targetApp.verdict.reason } : null,
       allowed_apps: this.options.settings.allowedAppIds(),
       record_id: this.lease?.record_id ?? null,
@@ -219,8 +229,30 @@ export class ComputerDesk implements DeskContext {
     this.interrupt("paused", "person", refused("person-present", "User paused computer control", { key: "workbench.side-panel-computer.while-have-paused-taken-over-step-will-not" }));
   }
 
+  /** The person turned computer use off: the round holding the computer is paused until they hand back. */
+  switchedOff(): void {
+    if (this.lease) this.pause();
+    else this.withdrawIdle();
+  }
+
   takeOver(): void {
     this.interrupt("taken-over", "person", refused("person-present", "User took over computer control", { key: "workbench.side-panel-computer.while-have-paused-taken-over-step-will-not" }), true);
+  }
+
+  /**
+   * The person stops the round holding the computer: nothing more is done on the computer from this moment, and `endRound` ends that round
+   * through its own stop. A pause or a takeover the person had already made stays theirs to hand back (C-07).
+   */
+  async stop(endRound: (sessionId: string) => Promise<void>): Promise<void> {
+    const lease = this.lease;
+    if (!lease) return;
+    if (this.mode === "assistant") { this.pause(); this.stopping = lease; }
+    try { await endRound(lease.session_id); }
+    catch (error) {
+      if (this.lease !== lease) return;
+      this.stopping = null;
+      throw error;
+    }
   }
 
   /** C-07 panic stop: immediately interrupts desktop control, invalidates prior observations, and stops helper monitoring. */
@@ -243,16 +275,12 @@ export class ComputerDesk implements DeskContext {
     this.contexts.delete(control);
     if (this.lease?.control !== control) return;
     this.abortAssessments(refused("driver-unavailable", "Computer lease released", { key: "workbench.computer.error.release" }));
-    const record = this.lease.record_id ? this.options.records.get(this.lease.record_id) : null;
-    if (record) {
-      const unfinished = record.steps.flatMap((step, index) => step.kind === "refused" || step.kind === "failed" || step.kind === "declined" ? [index] : []);
-      this.options.records.finish(record.id, { outcome: ended ?? "stopped", unfinished });
-    }
-    this.lease = null;
+    if (this.lease.record_id) this.options.records.settle(this.lease.record_id, ended ?? "stopped");
+    if (this.mode === "assistant" || this.stopping === this.lease) { this.mode = "idle"; this.pausedReason = null; }
+    this.lease = this.stopping = null;
     this.targetApp = null;
     this.activityNow = null;
     this.produced.length = 0;
-    if (this.mode === "assistant") this.mode = "idle";
     const generation = ++this.monitorGeneration;
     stopHelperMonitor(this.options.helper, () => this.monitorGeneration === generation && !this.lease);
     this.changed();
@@ -360,5 +388,5 @@ export class ComputerDesk implements DeskContext {
     });
   }
 
-  close(): void { this.closed = true; this.monitorGeneration++; this.abortAssessments(refused("driver-unavailable", "Computer service closed", { key: "common.error.unavailable" })); this.unsubscribe(); this.unsubscribeRevoked(); this.listeners.clear(); this.frameListeners.clear(); }
+  close(): void { this.closed = true; this.monitorGeneration++; this.abortAssessments(refused("driver-unavailable", "Computer service closed", { key: "common.error.unavailable" })); this.unsubscribe(); this.unsubscribeRevoked(); this.listeners.clear(); this.frameListeners.clear(); if (this.lease?.record_id) this.options.records.settle(this.lease.record_id, "stopped"); }
 }

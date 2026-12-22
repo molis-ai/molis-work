@@ -204,6 +204,9 @@ export function createFeedCapture(
   ports: Pick<FeedApplicationPorts, "outRules" | "deferCapture" | "attention" | "appendEvent" | "changed">,
   inbox: FeedCaptureInbox,
 ) {
+  /** The reports still waiting about keeping this message: its own entries only, never a read of everyone's. */
+  const openFailures = (item: FeedItemRecord) => ports.attention.query.findForSubject(item.project_id, "feed_item", item.item_id)
+    .filter(entry => entry.reason === "artifact_out_failed" && (entry.status === "open" || entry.status === "in_progress"));
   return {
     afterIngest: (item: FeedItemRecord): void => {
       const rules = ports.outRules?.list(item.project_id) ?? [];
@@ -246,12 +249,10 @@ export function createFeedCapture(
         throwIfCallRefused(error);
       }
     },
+    hasOpenFailure: (item: FeedItemRecord): boolean => openFailures(item).length > 0,
     completeFailure: (item: FeedItemRecord): void => {
       try {
-        for (const entry of ports.attention.query.findForSubject(item.project_id, "feed_item", item.item_id)) {
-          if (entry.reason !== "artifact_out_failed") continue;
-          if (entry.status === "open" || entry.status === "in_progress") inbox.setInboxEntryStatus(item.project_id, entry.entry_id, "done");
-        }
+        for (const entry of openFailures(item)) inbox.setInboxEntryStatus(item.project_id, entry.entry_id, "done");
       } catch (error) {
         throwIfCallRefused(error);
       }

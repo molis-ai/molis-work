@@ -125,6 +125,9 @@ export function atomicWriteFileSync(
   }
 }
 
+/** The name `atomicWriteFileSync` stages under. One left behind by a process that ended before the rename belongs to nobody. */
+export const ATOMIC_WRITE_STAGING_NAME = /^\..+\.\d+\.\d{13}\.[0-9a-f]{8}\.tmp$/u;
+
 /** Cross-process file mutex. SQLite releases a crashed holder; no stale-lock guessing or reaping. */
 export function withFileLock<T>(filename: string, operation: () => T): T {
   fs.mkdirSync(path.dirname(filename), { recursive: true });

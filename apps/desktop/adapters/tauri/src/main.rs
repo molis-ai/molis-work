@@ -1139,7 +1139,8 @@ async fn files_open(endpoint: String, page_id: String, paths: Vec<String>) -> Re
 }
 
 fn files_open_blocking(endpoint: &str, page_id: &str, paths: &[String]) -> Result<(), String> {
-    let files = page_files::plugin_page_files(endpoint, page_id, paths)?;
+    let files =
+        page_files::plugin_page_files(page_files::Operation::Open, endpoint, page_id, paths)?;
     let [path] = files.as_slice() else {
         return Err(text(words::APP_SELECT_ONE_FILE_OPEN).into());
     };
@@ -1198,7 +1199,8 @@ async fn files_copy(endpoint: String, page_id: String, paths: Vec<String>) -> Re
 }
 
 fn files_copy_blocking(endpoint: &str, page_id: &str, paths: &[String]) -> Result<(), String> {
-    let files = page_files::plugin_page_files(endpoint, page_id, paths)?;
+    let files =
+        page_files::plugin_page_files(page_files::Operation::Copy, endpoint, page_id, paths)?;
     #[cfg(target_os = "macos")]
     {
         shelf_drag_macos::copy_files(&files)
@@ -1247,7 +1249,8 @@ fn files_drag_out_blocking(
     paths: &[String],
     begin: impl FnOnce(&[String]) -> Result<(), String>,
 ) -> Result<(), String> {
-    let files = page_files::plugin_page_files(endpoint, page_id, paths)?;
+    let files =
+        page_files::plugin_page_files(page_files::Operation::Drag, endpoint, page_id, paths)?;
     begin(&files)
 }
 
@@ -1779,8 +1782,13 @@ mod tests {
             ("/api/host/plugin-page-files", "short", files.clone()),
             ("/api/host/plugin-page-files", page, Vec::new()),
         ] {
-            let refused =
-                crate::page_files::plugin_page_files(endpoint, page_id, &paths).unwrap_err();
+            let refused = crate::page_files::plugin_page_files(
+                crate::page_files::Operation::Open,
+                endpoint,
+                page_id,
+                &paths,
+            )
+            .unwrap_err();
             assert_eq!(
                 files_open_blocking(endpoint, page_id, &paths),
                 Err(refused.clone())

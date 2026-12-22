@@ -2,7 +2,7 @@ import type { IntegrationProviderItem, IntegrationProviderPort, IntegrationProvi
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { controlledConnectorFetch, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 import { catalogAction } from "../../fallback-text.js";
-import { decideGmailScopeChangeRecovery, decideGmailStaleHistoryRecovery, decideGmailSyncFromCursor, type GmailSyncEntryDecision } from "./history-cursor.js";
+import { decideGmailScopeChangeRecovery, decideGmailSyncFromCursor } from "./history-cursor.js";
 import { GMAIL_HOST, PROFILE_PATH, runFullSync, runIncremental, type GmailFetchContext } from "./provider-sync.js";
 import { classifyGmailHttpBoundaryFailure, invalidCursorFailure, liveFailure, normalizeGmailScope, safeFetchUnavailableFailure, type GmailScope } from "./scope.js";
 
@@ -174,7 +174,7 @@ async function syncGmail(operations: GmailProviderOperations, { cursor, mode }: 
     return fixtureSuccess(operations.fixture);
   }
   if (!fetchImpl) return safeFetchUnavailableFailure();
-  const baseDecision = mode === "rebuild_cursor" ? decideGmailStaleHistoryRecovery() : decideGmailSyncFromCursor(cursor);
+  const baseDecision = decideGmailSyncFromCursor(mode === "rebuild_cursor" ? null : cursor);
   const decision = baseDecision.decision === "incremental" && baseDecision.cursor.scope !== operations.scope
     ? decideGmailScopeChangeRecovery()
     : baseDecision;
@@ -189,9 +189,4 @@ async function syncGmail(operations: GmailProviderOperations, { cursor, mode }: 
     void e;
     return liveFailure("provider", "Gmail sync failed", { action: catalogAction("catalog.error.retry") });
   }
-}
-
-/** Stale-history decision exposed for callers that convert stale_history into a forced full_sync cursor decision. */
-export function resolveStaleHistoryRecovery(): GmailSyncEntryDecision {
-  return decideGmailStaleHistoryRecovery();
 }

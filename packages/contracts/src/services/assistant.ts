@@ -307,6 +307,9 @@ export interface AssistantExecutorOffer {
   problem?: string;
 }
 
+/** One message kept beside a draft. `id` is its send's request id, when it had one. */
+export interface AssistantHeldDraft { id: string; text: string }
+
 export interface AssistantWork {
   /** This work replies into an owner-held discussion; its scope cannot become global. */
   reply_target?: AssistantReplyTarget;
@@ -328,6 +331,8 @@ export interface AssistantWork {
   draft: string;
   /** Advances on every draft write, independently of other work changes. */
   draft_revision: number;
+  /** Whole messages newer words displaced from `draft` before they were known to have been sent. Never read by a model. */
+  held_drafts?: AssistantHeldDraft[];
   created_at: string;
   updated_at: string;
   archived: boolean;
@@ -582,6 +587,11 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   text: string;
   context?: AssistantContextSnapshot;
   materials?: AssistantMaterial[];
+  /**
+   * For a new work: the external session handoff this Send starts, by its id; `title` names what is carried, in the person's language. The
+   * Host adds what the handoff keeps and refuses a Send that is not the start it waits for, so a page cannot claim its content.
+   */
+  session_handoff?: { handoff_id: string; title: string };
   /** On a new work, the explicit material whose object the person handed over to start it. This only records the origin. */
   origin_material_id?: string;
   /**

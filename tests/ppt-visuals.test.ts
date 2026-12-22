@@ -66,6 +66,31 @@ test("a picture is kept with its deck once, stays through edits that do not name
   assert.deepEqual(pictures(), [], "a deleted deck takes its pictures along");
 });
 
+test("a removed slide put back has its picture and its chart again, for as long as the removal can be undone", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-22T06:00:00.000Z") });
+  const { store, pictures } = openStore(t);
+  const deck = store.create({ title: "放映介绍" }), words = (title: string) => ({ title, bullets: [], notes: "" });
+  const [first, second] = store.update(deck.id, { slides: [words("One"), words("Two")] }).slides;
+  assert.ok(first && second);
+  store.addPicture(deck.id, second.id, PNG, "月色");
+  const whole = store.setCharts(deck.id, new Map([[second.id, { chart: CHART }]]));
+  const seen = (record: PptRecord) => record.slides.map(({ id, title, image, chart }) => ({ id, title, image, chart }));
+  const slides = [{ id: first.id, ...words("One") }, { id: second.id, ...words("Two"), image: whole.slides[1]!.image, chart: whole.slides[1]!.chart }];
+  for (const round of [1, 2]) {
+    store.update(deck.id, { slides: slides.slice(0, 1) });
+    assert.deepEqual(pictures(), [], "no slide of the deck shows it");
+    const back = store.update(deck.id, { slides });
+    assert.deepEqual(seen(back), seen(whole), "round " + round);
+    assert.equal(store.picture(deck.id, back.slides[1]!.image!.id).data, PNG);
+  }
+  // Only what the store itself took off comes back: figures named by a save for a slide it never had are not taken.
+  const made = store.update(deck.id, { slides: [...slides, { id: "stranger", ...words("Three"), image: { id: "other", alt: "" }, chart: CHART }] }).slides[2]!;
+  assert.deepEqual([made.image, made.chart], [undefined, undefined]);
+  store.update(deck.id, { slides: slides.slice(0, 1) });
+  t.mock.timers.tick(10 * 60_000 + 1);
+  assert.equal(store.update(deck.id, { slides }).slides[1]!.image, undefined, "past that time it is gone for good");
+});
+
 test("a save never writes figures: it can rename a chart or take it off", t => {
   const { store } = openStore(t);
   const deck = store.create({ title: "" }), slide = deck.slides[0]!.id;

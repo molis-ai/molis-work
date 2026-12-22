@@ -2,7 +2,7 @@ import type { ImportedDocumentWarning } from "../modules/artifacts.js";
 import type { ConnectorCallControl } from "../services/connector-host.js";
 import type { MaterialExtraction, MaterialSource, MaterialSourceContent } from "../services/materials.js";
 import type { WebSearchResult } from "../services/web-search.js";
-import type { TextArg } from "./ui-surface-types.js";
+import type { TextArg, TextRef } from "./ui-surface-types.js";
 
 export interface SiteResponse {
   readonly final_url: string;
@@ -31,7 +31,7 @@ export interface DocumentReader {
   }>;
 }
 
-export interface MailFile { path: string; text?: string; reason?: string }
+export interface MailFile { path: string; text?: string; reason?: string; reason_ref?: TextRef }
 export interface RecentMailReader {
   read(input: { days: 7 | 30 }, control: ConnectorCallControl): Promise<MailFile[]>;
 }

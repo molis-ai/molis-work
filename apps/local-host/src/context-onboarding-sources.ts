@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { textArgs, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, type ActionErrorText, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codeRootFile, contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import {
@@ -209,9 +209,14 @@ export async function readOnboardingMail(home: string, source: ContextSource, ou
       const files: ImportFile[] = read.map(file => {
         const path = contextFilePath(file.path);
         if (typeof file.text === "string") return { path, bytes: Buffer.from(file.text) };
-        if (typeof file.reason !== "string") throw invalidInput("Invalid staged file content", { key: "workbench.context-onboarding.error.select-again" });
-        const reason = file.reason.trim();
-        return { path, ...(reason ? { reason } : {}), failure: { code: "actions.source_unavailable", text_key: "workbench.context-onboarding.couldn-t-read-file" } };
+        const reasonRef = file.reason_ref ? tryOwnedTextRef(file.reason_ref, provider.service.textOwner) : null;
+        if (!reasonRef && typeof file.reason !== "string") throw invalidInput("Invalid staged file content", { key: "workbench.context-onboarding.error.select-again" });
+        const reason = typeof file.reason === "string" ? file.reason.trim() : "";
+        return {
+          path,
+          ...(reasonRef ? { reason_ref: reasonRef } : reason ? { reason } : {}),
+          failure: { code: "actions.source_unavailable", text_key: "workbench.context-onboarding.couldn-t-read-file" },
+        };
       });
       current();
       return { name: `${box.title} · ${selected.account_label ?? selected.display_name}`, locator: "upload", files, current };

@@ -139,9 +139,9 @@ const diffFields = {
   capabilities: (content: CharacterRoleContent) => [
     content.host_tools === null ? say("workbench.characters.inherit-caller") : globalThis.format.list.text(content.host_tools) || say("workbench.characters.no-builtins"),
     content.action_tools == null ? say("workbench.characters.actions-inherit-task")
-      : content.action_tools.length ? say("workbench.characters.selected-actions-count", { count: globalThis.format.number(content.action_tools.length) })
+      : content.action_tools.length ? say("workbench.characters.selected-actions-count", { count: content.action_tools.length })
       : say("workbench.characters.actions-none"),
-    content.skills?.length ? say("workbench.characters.selected-skills-count", { count: globalThis.format.number(content.skills.length) })
+    content.skills?.length ? say("workbench.characters.selected-skills-count", { count: content.skills.length })
       : say("workbench.characters.skills-none"),
   ],
 };

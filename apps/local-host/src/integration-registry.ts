@@ -100,6 +100,7 @@ interface Registration {
   readonly install_id: string;
   readonly instances: Map<string, PackageInstance>;
   readonly declared: string;
+  readonly reader: PluginLocaleReader | null;
 }
 
 /** A search source advertised by this registry. Account sources use a call-scoped handle to the selected connection. */
@@ -143,8 +144,12 @@ export class IntegrationRegistry {
     assertConnectorText(manifest, source);
     if (!instance.current()) return false;
     this.declarations.declare(manifest, source, iconDataUris, installId, confirmed ? builtinIntegrationDeclarations : undefined);
-    this.registrations.set(id, { install_id: installId, instances, declared });
+    this.registrations.set(id, { install_id: installId, instances, declared, reader });
     return true;
+  }
+
+  localeReader(pluginId: string): PluginLocaleReader | null {
+    return this.registrations.get(pluginId)?.reader ?? null;
   }
 
   detach(pluginId: string, instance?: PackageInstance): void {

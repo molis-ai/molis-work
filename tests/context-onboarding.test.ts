@@ -1249,28 +1249,73 @@ test("P2-02: context-onboarding-staging invalid digest throws structured ActionE
   assert.ok(unhandledError instanceof Error && unhandledError.message.includes("EIO"));
 });
 
-test("3C #46 gmail.mail.no-body reason passes through readOnboardingMail, prepareContextDocument and presentContextJourney", async t => {
+test("3C #46 gmail.mail.no-body reason_ref resolves by viewer locale and async startContextJourney preserves request locale", async t => {
   const dir = await home(t);
   await startService(dir, "gmail");
   await runWithMolisWorkHome(dir, async () => {
     const connection = withConnectorConnections(dir, s => s.createToken({ serviceId: "gmail", displayName: "Fixture account", token: "fixture-token", accountLabel: "fixture@example.com" }));
     oauthNetwork(t, async input => {
       const url = new URL(String(input));
-      if (url.pathname.endsWith("/messages")) return Response.json({ messages: [{ id: "empty123" }] });
-      return Response.json({ payload: { mimeType: "multipart/mixed", headers: [{ name: "Subject", value: "Attachment only" }], parts: [{ mimeType: "application/pdf", filename: "doc.pdf", body: { attachmentId: "att1" } }] } });
+      if (url.pathname.endsWith("/messages")) return Response.json({ messages: [{ id: "empty123" }, { id: "body456" }] });
+      if (url.pathname.endsWith("/messages/empty123")) {
+        return Response.json({ payload: { mimeType: "multipart/mixed", headers: [{ name: "Subject", value: "Attachment only" }], parts: [{ mimeType: "application/pdf", filename: "doc.pdf", body: { attachmentId: "att1" } }] } });
+      }
+      return Response.json({
+        payload: {
+          mimeType: "text/plain",
+          headers: [{ name: "From", value: "alice@example.com" }, { name: "Date", value: "Mon, 10 Nov 2026 09:00:00 +0000" }],
+          body: { data: Buffer.from("Quarterly launch checklist").toString("base64url") },
+        },
+      });
     });
     const read = await runWithLocale("en", () => readOnboardingMail(dir, { kind: "mail", service_id: "gmail", selected: true, connection_id: connection.connection_id, days: 7 }));
-    assert.equal(read.files.length, 1);
-    assert.match(read.files[0]!.reason ?? "", /No readable email body/u);
-    const prepared = await prepareContextDocument(dir, "journey-no-body", "mail", read.files[0]!);
+    assert.equal(read.files.length, 2);
+    const noBody = read.files.find(f => f.path === "empty123.md")!;
+    assert.equal(noBody.reason, undefined);
+    assert.equal(noBody.reason_ref && "key" in noBody.reason_ref ? noBody.reason_ref.key : null, "gmail.mail.no-body");
+    const prepared = await prepareContextDocument(dir, "journey-no-body", "mail", noBody);
     assert.ok("issue" in prepared);
-    assert.match(prepared.issue.reason ?? "", /No readable email body/u);
-    const presented = presentContextJourney({
+    assert.equal(prepared.issue.reason, undefined);
+    assert.equal(prepared.issue.reason_ref && "key" in prepared.issue.reason_ref ? prepared.issue.reason_ref.key : null, "gmail.mail.no-body");
+
+    // Same stored journey renders in EN, JA, and ZH at presentation time.
+    const stored = {
       id: "journey-no-body",
       status: "idle",
-      sources: [{ kind: "mail", selected: true, files: read.files, issues: [prepared.issue] }],
-    } as unknown as ContextJourney);
-    assert.match(presented.sources[0]!.files![0]!.reason ?? "", /No readable email body/u);
-    assert.match(presented.sources[0]!.issues![0]!.reason ?? "", /No readable email body/u);
+      sources: [{ kind: "mail", selected: true, files: [noBody], issues: [prepared.issue] }],
+    } as unknown as ContextJourney;
+    const enPresented = runWithLocale("en", () => presentContextJourney(stored, dir));
+    assert.match(enPresented.sources[0]!.files![0]!.reason ?? "", /No readable email body/u);
+    assert.match(enPresented.sources[0]!.issues![0]!.reason ?? "", /No readable email body/u);
+    const jaPresented = runWithLocale("ja", () => presentContextJourney(stored, dir));
+    assert.match(jaPresented.sources[0]!.issues![0]!.reason ?? "", /読み取れるメール本文がありません/u);
+    const zhPresented = runWithLocale("zh", () => presentContextJourney(stored, dir));
+    assert.match(zhPresented.sources[0]!.issues![0]!.reason ?? "", /没有可读取的邮件正文/u);
+
+    // Async startContextJourney returns synchronously (ending runWithLocale) yet background organize() keeps captured EN locale.
+    const journeyId = randomUUID();
+    withContextJourneys(dir, store => store.create(journeyId));
+    selectContextSources(dir, journeyId, { sources: [{ kind: "mail", service_id: "gmail", selected: true, connection_id: connection.connection_id, days: 7 }] });
+    runWithLocale("en", () => startContextJourney(dir, journeyId, {
+      withCatalog,
+      model: async () => ({
+        runtimeLabel: "fixture",
+        completeText: async () => onboardingProposal("Launch", "Ready [M1]", ["M1"]),
+      }),
+    }));
+    const finished = await waitContextJourney(dir, journeyId);
+    assert.equal(finished.phase, "review");
+    const mailSource = finished.sources.find(s => s.kind === "mail")!;
+    const bodyRef = mailSource.references?.find(r => r.path === "body456.md");
+    assert.ok(bodyRef, "readable email staged as reference");
+    const stagedText = await contextReferenceText(dir, journeyId, bodyRef.text.sha256);
+    assert.match(stagedText, /^# Untitled email$/mu);
+    assert.match(stagedText, /^From: alice@example\.com$/mu);
+    assert.doesNotMatch(stagedText, /无主题|发件人/u);
+    // Stored issue still resolves cleanly in EN and JA even after the async run ended.
+    const enRead = runWithLocale("en", () => readContextJourney(dir, journeyId));
+    assert.match(enRead.sources.find(s => s.kind === "mail")!.issues![0]!.reason ?? "", /No readable email body/u);
+    const jaRead = runWithLocale("ja", () => readContextJourney(dir, journeyId));
+    assert.match(jaRead.sources.find(s => s.kind === "mail")!.issues![0]!.reason ?? "", /読み取れるメール本文がありません/u);
   });
 });

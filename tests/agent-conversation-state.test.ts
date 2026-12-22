@@ -443,19 +443,36 @@ test("2A-2: conversation end cancels S1..Sk waits synchronously and remove keeps
 
   adapter = await open(); host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
   const s2 = await adapter.conversation!.continue(s1);
-  // Arm a board-step wait on S2 queued behind `other`.
+  // Arm a board-step wait on S2 queued behind `other`, plus a live session-scoped wait directly on S2.
   const queued = await adapter.projectBoard!.queue("project", { session: s2, directory: root, task: "等另一对话结束", after: other.session_id }, "user");
   assert.ok(queued.wait_id);
   assert.equal((await adapter.collaboration!.read("project", s2.session_id))[0]?.wait?.state, "waiting");
+  await adapter.close();
+  raw = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }) });
+  const { wait: s2SessionWait } = await raw.waits.arm({
+    session: { kind: "session", id: s2.session_id, revision: 1 },
+    reason: "watch other session from head", by: "app",
+    arrangement: { scope: { kind: "session", session: { kind: "session", id: s2.session_id, revision: 1 } }, mode: "all", until: "success",
+      on: [{ kind: "node", board: otherBoard.id, node: "hold" }] },
+  });
+  assert.equal(raw.waits.get(s2SessionWait.ref.id)?.state, "waiting");
+  await raw.shutdown();
+  adapter = await open(); host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
 
-  // Ending S2 must cancel BOTH S2's board-step wait AND S1's session-scoped wait synchronously before returning.
+  // Ending S2 must cancel S2's board-step wait, S2's session-scoped wait, and S1's session-scoped wait synchronously before returning.
   await adapter.sessionLifecycle!.end(s2);
   assert.equal((await adapter.collaboration!.read("project", s2.session_id)).some(item => item.wait?.state === "waiting"), false,
     "no waiting wait remains on S2 when end() resolves");
   await adapter.close();
   raw = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }) });
-  assert.equal(raw.waits.get(sessionWait.ref.id)?.state, "cancelled", "S1 session-scoped wait is cancelled by end(S2)");
-  assert.equal(raw.waits.get(queued.wait_id!)?.state, "cancelled", "S2 board-step wait is persisted as cancelled");
+  const cancelledSessionWait = raw.waits.get(sessionWait.ref.id);
+  const cancelledHeadSessionWait = raw.waits.get(s2SessionWait.ref.id);
+  const cancelledBoardWait = raw.waits.get(queued.wait_id!);
+  assert.equal(cancelledSessionWait?.state, "cancelled", "S1 session-scoped wait is cancelled");
+  assert.equal(cancelledHeadSessionWait?.state, "cancelled", "S2 session-scoped wait is cancelled by end(S2)");
+  assert.equal(cancelledHeadSessionWait?.note, "This conversation ended and unfinished work was cancelled", "cancelled session wait must not hardcode Chinese (Decision 97)");
+  assert.equal(cancelledBoardWait?.state, "cancelled", "S2 board-step wait is persisted as cancelled");
+  assert.doesNotMatch(cancelledBoardWait?.note ?? "", /[\u4e00-\u9fff]/u, "cancelled board wait note must not hardcode Chinese (Decision 97)");
   await raw.shutdown();
 
   // Per #2573 / Ruling A1, removing head S2 takes it off its board without purging S1, S2, or their SessionIndex records.

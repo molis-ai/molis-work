@@ -536,7 +536,13 @@
       }
     },
     "todo.batch.material-fallback": "Material {n}",
-    "todo.batch.note.ignored-again": "{count} previously ignored items were omitted",
+    "todo.batch.note.ignored-again": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} previously ignored item was omitted",
+        "other": "{count} previously ignored items were omitted"
+      }
+    },
     "todo.batch.note.handled-again": {
       "plural_arg": "count",
       "forms": {

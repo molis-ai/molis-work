@@ -854,7 +854,7 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
   await flush(4);
   assert.equal(sideBody.querySelector("[data-ev-why]")?.value, "Updated rationale draft");
 
-  // 2) Judge failure renders localized unavailable message, rationale, and judge_failure.
+  // 2) Judge failure renders localized unavailable message and rationale, never developer-only judge_failure (Decision 97).
   openQuestion(root as unknown as HTMLElement, {
     sample_id: "board-in-order",
     run_ids: ["run-judge-fail"],
@@ -865,7 +865,48 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
   const failBody = root.querySelector("[data-ev-side-body]")!;
   assert.equal(failBody.querySelector('[data-ev-unknown-reason="judge_unavailable"]')?.textContent, translate("workbench.evaluation.error.model-unavailable"));
   assert.equal(failBody.querySelector("[data-ev-rationale]")?.textContent, "Judge model returned no usable output");
-  assert.equal(failBody.querySelector("[data-ev-judge-failure]")?.textContent, "HTTP 503 upstream judge timeout");
+  assert.equal(failBody.querySelector("[data-ev-judge-failure]"), null);
+  assert.doesNotMatch(failBody.textContent, /HTTP 503 upstream judge timeout/u);
+
+  // 3) Every non-judge_unavailable unknown_reason without rationale renders localized dictionary text, never raw enum tokens.
+  const runOtherUnknown = makeRun({
+    run_id: "run-other-unknown",
+    sample_id: "board-in-order",
+    automated_verdict: "unknown",
+    effective_verdict: "unknown",
+    unknown_reasons: ["not_answered", "evidence_missing"],
+    expectation_results: [{
+      expectation_id: "answer",
+      stage: "delivery",
+      source: "evaluator",
+      rule_id: "board-in-order",
+      rule_version: "1",
+      automated_verdict: "unknown",
+      effective_verdict: "unknown",
+      verdict_source: "automated",
+      unknown_reasons: ["not_answered", "evidence_missing"],
+      rationale: "",
+      evidence_refs: [],
+    }],
+  });
+  runs.set("run-other-unknown", runOtherUnknown);
+  openQuestion(root as unknown as HTMLElement, {
+    sample_id: "board-in-order",
+    run_ids: ["run-other-unknown"],
+    results: [],
+    edit: () => {},
+  }, async () => {});
+  await flush(16);
+  const otherBody = root.querySelector("[data-ev-side-body]")!;
+  assert.equal(
+    otherBody.querySelector('[data-ev-unknown-reason="not_answered"]')?.textContent,
+    translate("workbench.settings-evaluation.unknown-reason.not-answered"),
+  );
+  assert.equal(
+    otherBody.querySelector('[data-ev-unknown-reason="evidence_missing"]')?.textContent,
+    translate("workbench.settings-evaluation.unknown-reason.evidence-missing"),
+  );
+  assert.doesNotMatch(otherBody.textContent, /\b(not_answered|evidence_missing)\b/u);
 });
 
 test("single-set recent round with no 'all' latest round displays localized question title and set subtitle, never raw sample_id", async () => {

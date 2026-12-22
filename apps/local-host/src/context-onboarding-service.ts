@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, type OwnedPrompt, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { activeLocale, hostLog, pageLocale, runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { ARTIFACTS_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
@@ -26,6 +26,7 @@ import {
 import { editSessionReview, hasSessionSelection, selectSessionKeys, SESSION_PROPOSAL_SCHEMA, sessionReview } from "./context-onboarding-session-review.js";
 import { assertOnboardingWritable, completeMolisWorkOnboarding, type OnboardingMaterialKind, type OnboardingTaker } from "./onboarding.js";
 import { descriptionFromSummary, setProjectDescription } from "./project-arrival.js";
+import { runBackgroundWorkIn } from "./product-home.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { PeriodicTasks } from "./periodic-tasks.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -63,7 +64,7 @@ const key = (home: string, id: string) => home + ":" + id;
 const STALE_EPOCH = Symbol("stale_epoch");
 
 export function readContextJourney(home: string, id: string, expectedProject?: string | null): ContextJourney {
-  return presentContextJourney(loadContextJourney(home, id, expectedProject));
+  return presentContextJourney(loadContextJourney(home, id, expectedProject), home);
 }
 
 function loadContextJourney(home: string, id: string, expectedProject?: string | null): ContextJourney {
@@ -145,7 +146,7 @@ export async function selectAuthorizedContextSources(home: string, id: string, i
     throw new ActionError("actions.conflict", "Session selection superseded", { text_key: "workbench.sessions.organize-changed" });
   }
   journey.epoch = (journey.epoch ?? 0) + 1;
-  return presentContextJourney(withContextJourneys(home, store => store.save(journey)));
+  return presentContextJourney(withContextJourneys(home, store => store.save(journey)), home);
 }
 
 export function selectContextSources(home: string, id: string, input: Record<string, unknown>): ContextJourney {
@@ -169,7 +170,7 @@ export function selectContextSources(home: string, id: string, input: Record<str
     journey.oauth_status = "cancelled";
     journey.auto_start = false;
   }
-  return presentContextJourney(withContextJourneys(home, store => store.save(journey)));
+  return presentContextJourney(withContextJourneys(home, store => store.save(journey)), home);
 }
 
 /**
@@ -286,7 +287,7 @@ export function reopenContextJourney(home: string, id: string): ContextJourney {
   journey.failure = undefined;
   journey.failure_kind = null;
   journey.auto_start = false;
-  return presentContextJourney(withContextJourneys(home, store => store.save(journey)));
+  return presentContextJourney(withContextJourneys(home, store => store.save(journey)), home);
 }
 
 export function startContextJourney(home: string, id: string, ports: ContextOnboardingPorts): ContextJourney {
@@ -294,7 +295,7 @@ export function startContextJourney(home: string, id: string, ports: ContextOnbo
   if (running.has(k)) return readContextJourney(home, id);
   const journey = loadContextJourney(home, id);
   if (journey.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
-  if (journey.phase === "complete" || (journey.phase === "review" && journey.summary)) return presentContextJourney(journey);
+  if (journey.phase === "complete" || (journey.phase === "review" && journey.summary)) return presentContextJourney(journey, home);
   if (journey.adoption) throw contextOnboardingErrors.invalid("Project adoption already confirmed", { key: "common.error.invalid" });
   if (!journey.sources.some(s => s.selected)) throw contextOnboardingErrors.invalid("No source selected", { key: "common.error.invalid" });
   const runEpoch = (journey.epoch ?? 0) + 1;
@@ -307,17 +308,20 @@ export function startContextJourney(home: string, id: string, ports: ContextOnbo
   journey.auto_start = false;
   journey.needs_model = false;
   withContextJourneys(home, store => store.save(journey));
+  const locale = activeLocale() ?? pageLocale();
   const working = structuredClone(journey);
   const controller = new AbortController();
   controllers.set(k, controller);
   const job = Promise.resolve()
-    .then(() => organize(home, working, runEpoch, controller.signal, ports))
+    .then(() => locale
+      ? runBackgroundWork(locale, () => organize(home, working, runEpoch, controller.signal, ports))
+      : runBackgroundWorkIn(home, () => organize(home, working, runEpoch, controller.signal, ports)))
     .finally(() => {
       if (running.get(k) === job) running.delete(k);
       if (controllers.get(k) === controller) controllers.delete(k);
     });
   running.set(k, job);
-  return presentContextJourney(journey);
+  return presentContextJourney(journey, home);
 }
 
 export async function waitContextJourney(home: string, id: string): Promise<ContextJourney> {
@@ -565,7 +569,7 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   if (running.has(key(home, id))) { await running.get(key(home, id)); return readContextJourney(home, id); }
   const journey = loadContextJourney(home, id);
   if (journey.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
-  if (journey.phase === "complete") return presentContextJourney(journey);
+  if (journey.phase === "complete") return presentContextJourney(journey, home);
   if (!journey.adoption && input.blank !== true && !(journey.phase === "review" && journey.summary)
     && !(input.materials_only === true && journey.phase === "failed" && journey.sources.some(s => s.selected && s.references?.length))) throw contextOnboardingErrors.invalid("Onboarding round is not ready for adoption", { key: "common.error.invalid" });
   if (journey.session_keys && !journey.adoption) {
@@ -681,7 +685,7 @@ export function updateContextDraft(home: string, id: string, input: Record<strin
   if (typeof input.title !== "string" || typeof input.body !== "string") throw contextOnboardingErrors.invalid("Invalid summary fields", { key: "common.error.invalid" });
   if (journey.session_keys) editSessionReview(journey, input, false);
   else { journey.summary.title = input.title; journey.summary.body = input.body; }
-  return presentContextJourney(withContextJourneys(home, store => store.save(journey)));
+  return presentContextJourney(withContextJourneys(home, store => store.save(journey)), home);
 }
 
 /** What the onboarding page's route hands its actions for one request: the Home, the journey's ports and, for a file, the request body itself. */
@@ -713,7 +717,7 @@ export const contextOnboardingActions = {
     // The project is one the person has: read from the catalog, never made here (batch 35 item 1).
     if (input.project_id) await entry.ports.withCatalog({ homeDirectory: entry.home }, catalog => catalog.getProject(input.project_id!));
     assertCallerCurrent(caller);
-    return presentContextJourney(withContextJourneys(entry.home, store => store.create(input.id ?? "", input.project_id)));
+    return presentContextJourney(withContextJourneys(entry.home, store => store.create(input.id ?? "", input.project_id)), entry.home);
   }),
   stageFile: contextOnboardingDoor.define({ capability_id: "onboarding.context.stage_file", scope: actionScope, effect: "local_write",
     title: "暂存一份原文件", description: "首次引导：把本人选的一份文件按内容摘要存进这一轮的暂存，供选择引用。",

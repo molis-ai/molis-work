@@ -425,10 +425,10 @@ function formatDocumentWarning(warning: DocumentWorkerWarning): string {
   switch (warning.kind) {
     case "nested-archive": return readWorkbenchText("workbench.material.warning.nested-archive", undefined, textArgs({ name: warning.name }));
     case "unsupported-file": return readWorkbenchText("workbench.material.warning.unsupported-file", undefined, textArgs({ name: warning.name }));
-    case "docx-images": return readWorkbenchText("workbench.material.warning.docx-images", undefined, textArgs({ count: String(warning.count) }));
+    case "docx-images": return readWorkbenchText("workbench.material.warning.docx-images", undefined, textArgs({ count: warning.count }));
     case "word-note": return readWorkbenchText("workbench.material.warning.word-note", undefined, textArgs({ message: warning.message }));
     case "empty-body": return readWorkbenchText("workbench.material.warning.empty-body");
-    case "ignored-metadata": return readWorkbenchText("workbench.material.warning.ignored-metadata", undefined, textArgs({ name: warning.name, count: String(warning.count) }));
+    case "ignored-metadata": return readWorkbenchText("workbench.material.warning.ignored-metadata", undefined, textArgs({ name: warning.name, count: warning.count }));
   }
 }
 

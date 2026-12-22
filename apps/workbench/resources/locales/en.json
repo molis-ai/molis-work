@@ -5778,7 +5778,13 @@
     "workbench.connectors-settings.checking-what-uses-name": "Checking what uses “{name}”…",
     "workbench.connectors-settings.client-operation-did-not-finish-check-its-prompt": "The client operation did not finish. Check its prompt and try again.",
     "workbench.connectors-settings.client-ready-can-sign": "The client is ready. You can sign in.",
-    "workbench.connectors-settings.connected-count-tool-s-available": "Connected. {count} tool(s) available.",
+    "workbench.connectors-settings.connected-count-tool-s-available": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Connected. {count} tool available.",
+        "other": "Connected. {count} tools available."
+      }
+    },
     "workbench.connectors-settings.connection-check-passed": "Connection check passed.",
     "workbench.connectors-settings.connection-check-passed-account": "Connection check passed: {account}",
     "workbench.connectors-settings.connection-name-updated": "Connection name updated.",
@@ -10420,7 +10426,13 @@
     "workbench.side-panel-browser.files-choose-will-be-sent-origin": "The files you choose will be sent to {origin}.",
     "workbench.side-panel-browser.files-were-not-given-page": "The files were not given to the page",
     "workbench.side-panel-browser.forward": "Forward",
-    "workbench.side-panel-browser.gave-count-file-s-page": "Gave {count} file(s) to the page",
+    "workbench.side-panel-browser.gave-count-file-s-page": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Gave {count} file to the page",
+        "other": "Gave {count} files to the page"
+      }
+    },
     "workbench.side-panel-browser.hand-back-assistant": "Hand back to the Assistant",
     "workbench.side-panel-browser.hand-page-assistant": "Hand this page to the Assistant",
     "workbench.side-panel-browser.handed-back-assistant-looks-page-again-before-going": "Handed back. The Assistant looks at the page again before going on.",
@@ -14428,7 +14440,13 @@
     "workbench.skill.skill-authoring.description": "Write a Skill’s name, when to use it and when not to, and its find-out-first, steps, result and done criteria. Use it when drafting, revising or reviewing a Skill.",
     "workbench.skill.skill-authoring.when-to-use": "Someone wants to write a new Skill, improve one, or understand why a Skill is not picked or not followed.",
     "workbench.skill.skill-authoring.when-not-to-use": "Carrying out the work a Skill describes.",
-    "common.plugin-declaration.more-problems": "{count} more problems",
+    "common.plugin-declaration.more-problems": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more problem",
+        "other": "{count} more problems"
+      }
+    },
     "common.skill-refused.plugin-disabled": "its plugin is disabled; enable it in Settings and try again",
     "common.skill-refused.resource-invalid": "its instructions or files are missing; reinstall it",
     "common.skill-refused.requires-unmet": "a capability it needs is currently unavailable",
@@ -14469,6 +14487,17 @@
     "workbench.settings-evaluation.import-back": "Back to conversations",
     "workbench.settings-evaluation.import-pick-turn": "Choose the request to save as a question.",
     "workbench.settings-evaluation.import-more": "Load more",
+    "workbench.settings-evaluation.unknown-reason.coverage-gap-expired": "Observation records for this time window have expired.",
+    "workbench.settings-evaluation.unknown-reason.coverage-gap-paused": "Observation recording was paused during this run.",
+    "workbench.settings-evaluation.unknown-reason.coverage-gap-purged": "Observation records for this run were cleared.",
+    "workbench.settings-evaluation.unknown-reason.coverage-gap-lost": "Some observation records for this run are missing.",
+    "workbench.settings-evaluation.unknown-reason.no-matching-records": "No matching observation records were found for this check.",
+    "workbench.settings-evaluation.unknown-reason.evidence-missing": "Not enough recorded evidence to judge this check.",
+    "workbench.settings-evaluation.unknown-reason.unexposed": "This situation did not occur during the run.",
+    "workbench.settings-evaluation.unknown-reason.window-incomplete": "The observation window did not cover the full run.",
+    "workbench.settings-evaluation.unknown-reason.awaiting-human-review": "Waiting for your review.",
+    "workbench.settings-evaluation.unknown-reason.judge-unsettled": "Multiple judge checks did not agree on one verdict.",
+    "workbench.settings-evaluation.unknown-reason.not-answered": "The assistant did not finish answering this question.",
     "common.intake.continue": "Continue from this version",
     "common.intake.new": "New",
     "workbench.placement.noun.work-event": "Event",
@@ -14792,7 +14821,13 @@
     },
     "workbench.material.warning.word-note": "Word conversion note: {message}",
     "workbench.material.warning.empty-body": "No readable text could be extracted.",
-    "workbench.material.warning.ignored-metadata": "{name}: Ignored {count} system metadata files.",
+    "workbench.material.warning.ignored-metadata": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{name}: Ignored {count} system metadata file.",
+        "other": "{name}: Ignored {count} system metadata files."
+      }
+    },
     "workbench.material.issue.pdf-page-no-text": "Page {page} has no readable text layer; scanned pages must be converted to text first.",
     "workbench.material.issue.pdf-text-limit": "PDF text reached the extraction capacity limit; remaining content was not extracted.",
     "workbench.material.issue.pdf-page-limit": "PDF exceeds {max} pages; remaining pages were not extracted.",
@@ -14880,13 +14915,31 @@
     "workbench.connectors.status.capabilities-note": "Plugin operations on specific sources, models, or records remain governed by the plugin's current configuration and action catalog.",
     "workbench.connectors.status.other-project": "Check caller permissions inside the project that owns this connection.",
     "workbench.connectors.usage.installation": "All requests from this plugin installation use this account.",
-    "workbench.connectors.usage.records": "{count} record(s) in project “{project}” use this account.",
+    "workbench.connectors.usage.records": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} record in project “{project}” uses this account.",
+        "other": "{count} records in project “{project}” use this account."
+      }
+    },
     "workbench.browser.step.blank-page": "blank page",
     "workbench.browser.step.click-label": "Click “{label}” on {origin}",
     "workbench.browser.step.click-point": "Click ({x}, {y}) on {origin}",
     "workbench.browser.step.press": "Press {label} on {origin}",
-    "workbench.browser.step.type-field": "Type {count} character(s) into “{field}” on {origin}",
-    "workbench.browser.step.type": "Type {count} character(s) on {origin}",
+    "workbench.browser.step.type-field": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Type {count} character into “{field}” on {origin}",
+        "other": "Type {count} characters into “{field}” on {origin}"
+      }
+    },
+    "workbench.browser.step.type": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Type {count} character on {origin}",
+        "other": "Type {count} characters on {origin}"
+      }
+    },
     "workbench.browser.step.open": "Open {target}",
     "workbench.browser.step.wait": "Wait on page ({seconds} s)",
     "workbench.browser.step.upload": "Upload {file} to {origin}",
@@ -14932,8 +14985,20 @@
     "workbench.computer.inject.scroll": "Scroll in “{app}”",
     "workbench.computer.inject.drag": "Drag from ({x}, {y}) to ({toX}, {toY}) in “{app}”",
     "workbench.computer.inject.key": "Press {keys} in “{app}”",
-    "workbench.computer.inject.type-field": "Type {count} character(s) into “{field}” in “{app}”",
-    "workbench.computer.inject.type": "Type {count} character(s) in “{app}”",
+    "workbench.computer.inject.type-field": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Type {count} character into “{field}” in “{app}”",
+        "other": "Type {count} characters into “{field}” in “{app}”"
+      }
+    },
+    "workbench.computer.inject.type": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Type {count} character in “{app}”",
+        "other": "Type {count} characters in “{app}”"
+      }
+    },
     "workbench.computer.inject.menu": "Choose menu {path} in “{app}”",
     "workbench.computer.inject.wait": "Wait in “{app}” ({seconds} s)",
     "workbench.computer.inject.upload": "Pass local file {file} to “{app}”",
@@ -14979,10 +15044,22 @@
     "workbench.installer.uninstall.change-runtime": "Remove {tool} integration created by Molis Work",
     "workbench.installer.uninstall.change-web-service": "Stop and remove the Molis Work background web service",
     "workbench.installer.uninstall.change-asset": "Remove Molis Work {kind}",
-    "workbench.installer.uninstall.change-projects": "Permanently delete {count} user project(s) and the catalog",
+    "workbench.installer.uninstall.change-projects": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Permanently delete {count} user project and the catalog",
+        "other": "Permanently delete {count} user projects and the catalog"
+      }
+    },
     "workbench.installer.uninstall.change-agent-runtime": "Erase agent data and secrets while keeping the mutex lock skeleton",
     "workbench.installer.uninstall.change-data": "Permanently delete {name} generated by Molis Work",
-    "workbench.installer.uninstall.confirm-purge": "Permanently erase {count} user project(s) and secrets in {path}, keeping only the lock skeleton; you must supply the exact same directory and project count again.",
+    "workbench.installer.uninstall.confirm-purge": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Permanently erase {count} user project and secrets in {path}, keeping only the lock skeleton; you must supply the exact same directory and project count again.",
+        "other": "Permanently erase {count} user projects and secrets in {path}, keeping only the lock skeleton; you must supply the exact same directory and project count again."
+      }
+    },
     "workbench.installer.uninstall.confirm-keep": "Uninstall Molis Work program files and owned integrations while keeping user projects, catalog, backups, and logs.",
     "workbench.installer.uninstall.no-change": "No Molis Work program files or integrations to uninstall.",
     "workbench.installer.uninstall.preview-purge": "Permanent purge preview generated; this requires a separate confirmation from standard uninstall.",
@@ -15044,8 +15121,20 @@
     "workbench.characters.untitled": "Untitled role",
     "workbench.characters.agent-label": "AI tool",
     "workbench.characters.actions-kept-unavailable-short": "Unavailable capability",
-    "workbench.characters.selected-actions-count": "{count} selected capabilities",
-    "workbench.characters.selected-skills-count": "{count} selected skills",
+    "workbench.characters.selected-actions-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} selected capability",
+        "other": "{count} selected capabilities"
+      }
+    },
+    "workbench.characters.selected-skills-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} selected skill",
+        "other": "{count} selected skills"
+      }
+    },
     "workbench.judgment-rules.usage-model-detail": "Judgment model: {model}",
     "workbench.projects.default-location": "Default location",
     "workbench.artifacts.source-library": "Artifacts",

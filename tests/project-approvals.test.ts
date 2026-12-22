@@ -21,7 +21,7 @@ import { FUNCTIONS_PROVIDER_ID, functionAuthoringActions, functionsActionProvide
 import {
   connectionEffectGuard, connectorCliActions, connectorLocalActions, pluginBindingScope, requireConnectionForCaller,
 } from "@molis-ai/molis-work-service-connectors/testing";
-import { connectorAccountActionProvider, connectorManagementActions, connectorRecordActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { connectorManagementActions, connectorRecordActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { PROJECT_ROOT_SCHEMA_SQL } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage, isPathWithin, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -34,6 +34,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
+import { connectionsActionProvider } from "../apps/local-host/dist/connector-actions.js";
 import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
 import { notePageCommand } from "../apps/local-host/dist/plugin-callers.js";
 import { openFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
@@ -1286,7 +1287,7 @@ test("113 P3 C-11 S-54 a project plugin reaches no Home connector setting, usage
   // 统筹 12-05 ruling (c): a Home action a project plugin can call narrows to its own space in the handler; one that cannot is refused.
   // Connection settings are the person's (or the personal space's). Availability answers only for a connection bound to the caller
   // (security-invariants-connection-changed), records and MCP tools pass `requireConnectionForCaller` (next test), web search reads the web.
-  const provider = connectorAccountActionProvider(hostHome(t), () => {});
+  const provider = connectionsActionProvider(hostHome(t), () => {});
   // 统筹 12-05 ruling (not the user's words): the person's Home-wide things declare `space: "home"` and the permission service refuses a
   // project's plugin them in the Home scope (next test); was: each one carried `plugin: false`.
   const reaching = provider.definitions.filter(definition => actionReachesAudience(definition.action, "plugin") && definition.action.space !== "home").map(definition => definition.capability_id).sort();

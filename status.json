@@ -1,11 +1,11 @@
 {
   "revision": "2c85434d6bd288df999671a0fa5c7dd1c3c43319",
-  "generatedAt": "2026-12-22T11:02:23Z",
+  "generatedAt": "2026-12-22T11:03:30Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
-    "next": 2,
-    "ready": 11,
+    "active": 6,
+    "next": 3,
+    "ready": 9,
     "design": 1,
     "check": 0,
     "paused": 1
@@ -15,11 +15,14 @@
       "115-2",
       "115-6",
       "125-4",
-      "133-1"
+      "132-2",
+      "133-1",
+      "134-2"
     ],
     "next": [
       "115-2A",
-      "117-10"
+      "117-10",
+      "132-3"
     ],
     "ready": [
       "62-4B-2",
@@ -30,9 +33,7 @@
       "119-4",
       "120-2",
       "124-3",
-      "125-2",
-      "132-2",
-      "134-2"
+      "125-2"
     ],
     "design": [
       "134-1"
@@ -7477,15 +7478,19 @@
       "batch": "132",
       "title": "IM · 双入口、阅读与未读",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3710"
+      ],
+      "openPrs": [
+        "3710"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3710 lane/132-2-dual-entry-reading",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7539,15 +7544,19 @@
       "batch": "134",
       "title": "内部说明与可见记录分离",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3711"
+      ],
+      "openPrs": [
+        "3711"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3711 lane/134-2-visible-records",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7981,7 +7990,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 132-2",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

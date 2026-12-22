@@ -18,7 +18,7 @@ function letterWords(value: unknown, whole: boolean): Partial<UiLetterDraft> | n
 interface Entry {
   readonly id: number; readonly area: FramedArea; readonly heights: { narrow: number; wide: number };
   draft: UiLetterDraft; stage: LetterStage; note: string; failure?: unknown; accounts: readonly Mailbox[]; chosen: number;
-  services: readonly { service_id: string; title: string }[]; repair?: string; written: boolean; changedAt: number;
+  services: readonly { service_id: string; title: string }[]; repair?: string; written: boolean; addressed: boolean; changedAt: number;
 }
 
 /**
@@ -47,7 +47,8 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
     const own = entry;
     entry = null;
     own.area.close();
-    if (error) send("done", own.id, { error });
+    // A letter on its way cannot be called back: the page still hears what became of it (`deliver`).
+    if (error && own.stage !== "sending") send("done", own.id, { error });
   };
   scope.own(() => close());
 
@@ -67,15 +68,16 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
     if (!own.draft.text.trim()) { say(own, own.stage, t("workbench.letter-card.nothing-written")); field(own, "text")?.focus(); return; }
     const letter = { ...own.draft };
     say(own, "sending");
+    send("sending", own.id);
     try {
       await ask({ operation: "send", capability_id: mailbox.capability_id, provider_id: mailbox.provider_id, account: mailbox.account, ...letter });
+      send("done", own.id, { outcome: { status: "sent", letter } satisfies UiLetterOutcome });
       if (entry !== own) return;
       own.heights.narrow = own.heights.wide = LETTER_CARD_HEIGHTS.line;
       Object.assign(own, { stage: "sent", note: t("workbench.letter-card.sent", { to: letter.to.trim() }) });
       own.area.redraw(letterCardHtml(t, own));
-      send("done", own.id, { outcome: { status: "sent", letter } satisfies UiLetterOutcome });
     } catch (error) {
-      if (entry !== own) return;
+      if (entry !== own) { send("done", own.id, { error: UNAVAILABLE }); return; }
       // No answer after the letter left is not a failure: sending again could send it twice, so the person looks first.
       const { code } = error as { code?: string };
       const unsure = code === "actions.outcome_unknown" || (error as { status?: number }).status === undefined;
@@ -113,7 +115,7 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
         if (!name) return;
         own.draft = { ...own.draft, [name]: (event.target as HTMLInputElement).value };
         // An address the person corrects is not yet a letter of theirs: the draft may still come.
-        if (name !== "to") own.written = Boolean(own.draft.subject || own.draft.text);
+        if (name === "to") own.addressed = true; else own.written = Boolean(own.draft.subject || own.draft.text);
         if (own.note && own.stage !== "failed" && own.stage !== "unsure") say(own, own.stage);
         send("edit", own.id, { draft: own.draft });
       });
@@ -121,7 +123,7 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
       fill(own);
       foot(own);
     } });
-    const own: Entry = entry = { id: message.id, area, heights, draft, stage: "asking", note: "", accounts: [], chosen: 0, services: [], written: false, changedAt: performance.now() };
+    const own: Entry = entry = { id: message.id, area, heights, draft, stage: "asking", note: "", accounts: [], chosen: 0, services: [], written: false, addressed: false, changedAt: performance.now() };
     send("shown", own.id);
     void read(own);
   };
@@ -134,7 +136,7 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
     else if (message.type === "letter-update") {
       const words = letterWords(message.draft, false);
       if (!words || entry.written || entry.stage === "sending" || entry.stage === "sent") return;
-      entry.draft = { ...entry.draft, ...words };
+      entry.draft = { ...entry.draft, ...words, ...(entry.addressed ? { to: entry.draft.to } : {}) };
       entry.changedAt = performance.now();
       fill(entry);
     }
@@ -143,19 +145,30 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
 
 /** The page's half: a place, words to begin with, and what became of the letter. */
 export function childLetter(port: MessagePort, scope: FrameScope): (place: Element, draft: UiLetterDraft, options?: UiLetterOptions) => UiLetterCard {
-  const editing = new Map<number, (draft: UiLetterDraft) => void>();
+  const editing = new Map<number, (draft: UiLetterDraft) => void>(), leaving = new Map<number, { resolve(outcome: UiLetterOutcome): void; reject(error: Error): void } | null>();
   let opened = 0;
-  port.addEventListener("message", (event: MessageEvent<LetterDown>) => { if (event.data.type === "letter-edit") editing.get(event.data.id)?.(event.data.draft); });
+  const plain = ({ letter }: UiLetterOutcome): UiLetterOutcome => ({ status: "sent", letter: { to: String(letter.to), subject: String(letter.subject), text: String(letter.text) } });
+  port.addEventListener("message", ({ data }: MessageEvent<LetterDown>) => {
+    if (data.type === "letter-edit") editing.get(data.id)?.(data.draft);
+    else if (data.type === "letter-sending") leaving.set(data.id, null);
+    else if (data.type === "letter-done") {
+      const waiter = leaving.get(data.id);
+      leaving.delete(data.id);
+      if (data.outcome) waiter?.resolve(plain(data.outcome)); else waiter?.reject(new Error(UNAVAILABLE));
+    }
+  });
   const ask = childFramedAreaRequest<UiLetterDraft, UiLetterOutcome, LetterUp, LetterDown>(port, scope, {
     prefix: "letter-", unavailable: UNAVAILABLE, closedMessage: "Card closed", replaceAll: true, restoreLabel: true,
     makeOpen: (id, draft) => { opened = id; return { type: "letter-open", id, draft: { to: draft.to, subject: draft.subject, text: draft.text } }; },
     makeLayout: (id, box) => ({ type: "letter-layout", id, box }),
     makeClose: id => { editing.delete(id); return { type: "letter-close", id }; },
     onShown: element => { element.setAttribute("role", "note"); element.setAttribute("aria-label", globalThis.t.text("workbench.letter-card.place")); },
-    normalizeOutcome: ({ letter }) => ({ status: "sent", letter: { to: String(letter.to), subject: String(letter.subject), text: String(letter.text) } }),
+    normalizeOutcome: plain,
   });
   return (place, draft, options = {}) => {
-    const sent = ask(place, draft, options.signal ? { signal: options.signal } : {}), id = opened;
+    const asked = ask(place, draft, options.signal ? { signal: options.signal } : {}), id = opened;
+    // Closed while the letter was on its way: the page waits for what became of it all the same.
+    const sent = asked.catch((error: Error) => leaving.has(id) ? new Promise<UiLetterOutcome>((resolve, reject) => leaving.set(id, { resolve, reject })) : Promise.reject(error));
     if (options.onEdit) editing.set(id, options.onEdit);
     return { sent, update: words => { if (scope.alive) port.postMessage({ type: "letter-update", id, draft: words } satisfies LetterUp); } };
   };

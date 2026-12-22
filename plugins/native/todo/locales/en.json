@@ -662,6 +662,7 @@
     "todo.actions.nudge-record.description": "Records that these were just nudged and when to remind you if there is no reply; sends nothing itself.",
     "todo.agent-prompt.todo-nudge-draft.title": "Draft a nudge",
     "todo.agent-prompt.todo-nudge-draft.purpose": "Write one short message about everything you wait on from one person, for you to edit and send",
-    "todo.agent-prompt.todo-nudge-draft.used-by-1": "Todo’s nudge panel"
+    "todo.agent-prompt.todo-nudge-draft.used-by-1": "Todo’s nudge panel",
+    "todo.note.letter-unconfirmed": "That letter was not confirmed as sent. Check Sent in your mailbox; the letter is kept"
   }
 }

@@ -614,6 +614,7 @@
     "todo.actions.nudge-record.description": "これらを催促したことと、返信がなければいつ知らせるかを記録します。何も送信しません。",
     "todo.agent-prompt.todo-nudge-draft.title": "催促の下書き",
     "todo.agent-prompt.todo-nudge-draft.purpose": "同じ相手を待っている用件を 1 通にまとめ、あなたが直して送れるようにします",
-    "todo.agent-prompt.todo-nudge-draft.used-by-1": "ToDo の「催促」"
+    "todo.agent-prompt.todo-nudge-draft.used-by-1": "ToDo の「催促」",
+    "todo.note.letter-unconfirmed": "手紙の送信を確認できませんでした。メールの「送信済み」を確認してください。手紙は残っています"
   }
 }

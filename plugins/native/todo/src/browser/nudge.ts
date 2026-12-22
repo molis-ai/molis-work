@@ -98,6 +98,7 @@ export function installNudge(page: TodoPage): void {
         if (outcome?.status === "ready" && !signal.aborted && !letter.typed) await draft();
       };
       const record = async () => {
+        if (busy) return;
         const ids = asked().map(item => item.id);
         busy = true;
         error.hidden = true;
@@ -135,7 +136,7 @@ export function installNudge(page: TodoPage): void {
       paint();
       if (!letter.typed && !letter.text) void start();
       // Sent from the card: the page only writes down that it was, to whom.
-      card.sent.then(({ letter: { to } }) => { letter.address = to; return record(); }, () => undefined);
+      card.sent.then(({ letter: { to } }) => { letter.address = to; return record(); }, failure => { if (!isAbort(failure)) page.showNote(uiText.text("todo.note.letter-unconfirmed"), { failure: { error: failure } }); });
       return () => drafting?.abort();
     });
   };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
-import { completeApiOAuth, startApiOAuth } from "../apps/local-host/dist/connectors/oauth.js";
+import { completeApiOAuth, startApiOAuth } from "@molis-ai/molis-work-service-connectors";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";

@@ -127,7 +127,10 @@ export interface UiLetterOutcome { readonly status: "sent"; readonly letter: UiL
 export interface UiLetterCard {
   /** Puts words in until the person has written in the card; from then on the letter is theirs and this changes nothing. */
   update(draft: Partial<UiLetterDraft>): void;
-  /** Settles once the letter is sent. Rejects with an `AbortError` when the card goes away first. */
+  /**
+   * Settles once the letter is sent. Rejects with an `AbortError` when the card goes away before the person pressed Send. When it goes away while
+   * the letter is on its way, this still settles: sent, or rejected with an ordinary error when nobody confirmed it.
+   */
   readonly sent: Promise<UiLetterOutcome>;
 }
 export interface UiLetterOptions {

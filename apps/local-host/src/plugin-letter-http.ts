@@ -1,7 +1,6 @@
 import { type ActionView, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { connectorAccountActions } from "./connectors/actions.js";
-import { listConnectorSettingsCards } from "./connectors/directory.js";
+import { connectorAccountActions, listConnectorSettingsCards } from "@molis-ai/molis-work-service-connectors";
 import type { WebRequestContext } from "./web-routing.js";
 import { pageOwnerClient, scopedContextPage } from "./plugin-connection-slots-http.js";
 

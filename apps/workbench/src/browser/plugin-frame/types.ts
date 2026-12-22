@@ -150,7 +150,7 @@ export type ConnectionNeedDown = { type: "connection-need-size"; id: number; hei
  */
 export type LetterUp = { type: "letter-open"; id: number; draft: unknown } | { type: "letter-update"; id: number; draft: unknown }
   | { type: "letter-layout"; id: number; box: FrameBox | null } | { type: "letter-close"; id: number };
-export type LetterDown = { type: "letter-size"; id: number; height: number } | { type: "letter-shown"; id: number } | { type: "letter-reveal"; id: number }
+export type LetterDown = { type: "letter-size"; id: number; height: number } | { type: "letter-shown"; id: number } | { type: "letter-reveal"; id: number } | { type: "letter-sending"; id: number }
   | { type: "letter-edit"; id: number; draft: import("@molis-ai/molis-work-contracts/platform/ui").UiLetterDraft }
   | { type: "letter-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiLetterOutcome; error?: string };
 /**

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
-import { completeApiOAuth, startApiOAuth } from "../apps/local-host/dist/connectors/oauth.js";
+import { completeApiOAuth, startApiOAuth } from "@molis-ai/molis-work-service-connectors";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
@@ -26,8 +26,9 @@ async function mailbox(t: TestContext, homeDirectory: string, origin: string) {
     return start.connection_id;
   };
   const sent: string[] = [];
-  oauthNetwork(t, (_url, init) => { sent.push(Buffer.from((JSON.parse(init.body) as { raw: string }).raw, "base64url").toString()); return Response.json({ id: "m", threadId: "t" }); });
-  return { authorize: async () => connect(await connect()), sent };
+  let held: Promise<void> | undefined;
+  oauthNetwork(t, async (_url, init) => { await held; sent.push(Buffer.from((JSON.parse(init.body) as { raw: string }).raw, "base64url").toString()); return Response.json({ id: "m", threadId: "t" }); });
+  return { authorize: async () => connect(await connect()), sent, hold: () => { let release!: () => void; held = new Promise(resolve => { release = resolve; }); return release; } };
 }
 
 /** S-plugin-letter-card, the shell's half: the letter is drawn, edited and sent outside the page's frame. */
@@ -42,7 +43,7 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   const hours = wait("露台借用时间", "场地方", day(-3), true), power = wait("电源在哪一侧", "场地方", day(-2)), credits = wait("片尾名单", "陈默", day(-1));
   const item = (id: string) => store(value => value.find(id)!);
 
-  const { authorize, sent } = await mailbox(t, homeDirectory, origin);
+  const { authorize, sent, hold } = await mailbox(t, homeDirectory, origin);
   await browser.setViewport(1440, 960);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   browser.observePageClient(TODO, "window.pageHost=host;");
@@ -102,6 +103,20 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   await page.waitFor(`document.querySelector('[data-todo-nudge="mail:${contact.address}"]')`);
   assert.deepEqual([item(hours).waiting!.nudged_at, item(power).remind_at], [null, null]);
   assert.equal(sent.length, 1, "undo takes back the note, never the letter");
+
+  // Closed while the letter is on its way: it still goes out, and the page still writes down that it did.
+  const release = hold();
+  await page.click('[data-todo-nudge="name:陈默"]');
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]')?.value && !document.querySelector('${SEND}')?.disabled`);
+  await browser.evaluate(`(() => { const to = document.querySelector('${CARD} [data-letter="to"]'); to.value = "chen@riverside.example"; to.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await steady();
+  await browser.click(SEND);
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]').textContent === '正在发…'`);
+  await page.click("[data-todo-side-close]");
+  await browser.waitFor(`!document.querySelector('${CARD}')`);
+  release();
+  await until(() => item(credits).waiting!.contact?.address, address => address === "chen@riverside.example", "the nudge is written down");
+  assert.equal(sent.length, 2);
 });
 
 test("125-2 a to-do repeats by the shared editor; done, it says when the next one is, and what is done unfolds under the page", { timeout: 120_000 }, async t => {

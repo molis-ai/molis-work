@@ -38,7 +38,7 @@ test("PPT standard MCP shares exports, concurrent edits and fixed publication ac
     const readerUpdate=(await resident.inspect('runtime:fixture-read',projects.a.project_id)).filter(view=>view.capability_id==='ppt.update');
     assert.equal(readerUpdate.length,1);
     await resident.revoke('runtime:fixture-read',projects.a.project_id,readerUpdate);
-    assert.deepEqual((await writer.listTools()).tools.map(t=>t.name).filter(n=>n.startsWith('molis_work_v1_action_ppt.')).sort(),['list','get','create','update','delete','export','pptx','promote','artifacts.pin','outline','outline_pages','images.sources','images.add','charts.tables','charts.read','charts.set','charts.check','charts.refresh','search.entries','subject.read','content.list','content.read','content.receive','content.create'].map(tool).sort());
+    assert.deepEqual((await writer.listTools()).tools.map(t=>t.name).filter(n=>n.startsWith('molis_work_v1_action_ppt.')).sort(),['list','get','create','update','delete','export','pptx','artifacts.pin','outline','outline_pages','images.sources','images.add','charts.tables','charts.read','charts.set','charts.check','charts.refresh','search.entries','subject.read','content.list','content.read','content.receive','content.create'].map(tool).sort());
     // A project named in the arguments is dropped before the handler (W1-b): the deck is made in A, the connection's own project; B sees none.
     let {presentation}=await call(writer,'create',{title:'MCP 演示',project_id:'b'});const id=presentation.id;
     assert.deepEqual((await call(other,'list')).items,[]);
@@ -52,24 +52,25 @@ test("PPT standard MCP shares exports, concurrent edits and fixed publication ac
     const db=openPartitionLibraryDatabase(home,projects.a.project_id, PPT_PLUGIN_ID);
     try{
       const sentinel = (await call(writer, 'create', { title: 'Constraint fixture' })).presentation;
-      const fixedSentinel = (await call(writer, 'promote', { id: sentinel.id })).presentation;
+      await call(writer, 'artifacts.pin', { subject_id: sentinel.id });
       db.exec("CREATE UNIQUE INDEX fail_ppt_mcp ON molis_fixed_versions ((1))");
-      assert.equal((await writer.callTool({name:tool('promote'),arguments:{id}})).isError,true);
+      assert.equal((await writer.callTool({name:tool('artifacts.pin'),arguments:{subject_id:id}})).isError,true);
       assert.deepEqual((await call(reader,'get',{id})).presentation,presentation);
       const current=(await call(reader,'get',{id})).presentation;
       presentation=(await call(writer,'update',{id,read_version:current.version,title:'Later edit',slides:[{id:'original-slide',title:'保留页',bullets:['真实内容'],notes:'两行\n备注'}]})).presentation;
       db.exec('DROP INDEX fail_ppt_mcp');
-      await call(writer, 'delete', { id: fixedSentinel.id });
+      await call(writer, 'delete', { id: sentinel.id });
     }finally{db.close();}
-    const first = await call(writer, "promote", { id });
-    assert.deepEqual([first.recovered, first.ordinal, first.presentation], [false, 1, presentation]);
+    const first = await call(writer, "artifacts.pin", { subject_id: id });
+    assert.deepEqual([first.recovered, first.ordinal], [false, 1]);
+    const kept=(await call(reader,'get',{id})).presentation;assert.deepEqual(kept,presentation);
     await writer.close();await secondWriter.close();const restarted=await connect('a');
-    const recovered=await call(restarted,'promote',{id});
+    const recovered=await call(restarted,'artifacts.pin',{subject_id:id});
     assert.deepEqual([recovered.recovered, recovered.ordinal, recovered.artifact], [true, 1, first.artifact]);
     const snapshot = JSON.parse(new TextDecoder().decode(openAssetBlobStore(home).bytesSync(first.artifact.version_uuid)));
     assert.deepEqual([snapshot.title, snapshot.slides], ["Later edit", [{ title: "保留页", bullets: ["真实内容"], notes: "两行\n备注" }]]);
-    const store=openPptStore(home, projects.a.project_id);try{assert.deepEqual(store.get(id),recovered.presentation);}finally{store.close();}
-    const exported=await call(reader,'export',{id});assert.deepEqual(JSON.parse(exported.content),{...recovered.presentation,slides:recovered.presentation.slides.map(slideContent)});
+    const store=openPptStore(home, projects.a.project_id);try{assert.deepEqual(store.get(id),kept);}finally{store.close();}
+    const exported=await call(reader,'export',{id});assert.deepEqual(JSON.parse(exported.content),{...kept,slides:kept.slides.map(slideContent)});
     await call(restarted,'delete',{id});assert.deepEqual((await call(reader,'list')).items,[]);
   }finally{await Promise.all(clients.map(client=>client.close()));}
 });

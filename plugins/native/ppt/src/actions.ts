@@ -1,10 +1,9 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
-import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { InvalidateTopic, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionAvailabilityForCaller, actionAvailabilityReason, ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, bindArtifactCompare, bindArtifactContinue, bindArtifactPreview, bindWorkflowContentHandlers, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction, defineFileEntriesAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, isFixedArtifact, objectOrMissing, retainActionAuthority, sameArtifactFields, searchText, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type InferActionInput, type WorkflowPictures } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ARTIFACT_PIN_INPUT_SCHEMA, type ArtifactPinResult, actionAvailabilityForCaller, actionAvailabilityReason, ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, bindArtifactCompare, bindArtifactContinue, bindArtifactPreview, bindWorkflowContentHandlers, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction, defineFileEntriesAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, isFixedArtifact, objectOrMissing, retainActionAuthority, sameArtifactFields, searchText, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type InferActionInput, type WorkflowPictures } from "@molis-ai/molis-work-contracts/platform/actions";
 import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, collectPagesSync, compareTupleKeys, createActionDefinition, finishMappedPage, isActionError, modelAvailabilityOf, objectSchema as object, PAGE_REQUEST_PROPERTIES, pageWindow, subjectContextPage, workflowStartPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
@@ -194,21 +193,25 @@ const documentPage = object({ next_cursor: PAGE_REQUEST_PROPERTIES.cursor, items
 /** Picture bytes are for the page that shows or places them; a model would only be handed long Base64. */
 const forPeople = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, audiences: ["user", "workflow"] } });
 const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "invalidates" | "result_subject">>> = {
-  create: recordChange, outline: recordChange, outline_ai: recordChange, promote: afterWrite,
+  create: recordChange, outline: recordChange, outline_ai: recordChange,
   update: afterWrite, delete: afterWrite, "images.add": afterWrite, "charts.set": afterWrite, "charts.refresh": afterWrite,
 };
 /** They wait for a model, another plugin or the version store, so they do not hold the project's queue. */
-const CONCURRENT = new Set(["outline", "outline_ai", "promote", "charts.set", "charts.refresh"]);
+const CONCURRENT = new Set(["outline", "outline_ai", "charts.set", "charts.refresh"]);
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) =>
   // An action that waits on a model or cross-plugin read discloses cost (when metered) and runs beside the serial queue.
   createActionDefinition<InferActionInput<S>, O>(`ppt.${name}`, operation, { title, description, ...commandRefresh[name], ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: [PPT_SUBJECT_KIND], input_schema: input, output_schema: output, permissions, ...(CONCURRENT.has(name) ? { scheduling: "concurrent" as const } : {}) });
 const artifactPin = defineArtifactPinAction("ppt.artifacts.pin", PPT_SUBJECT_KIND, "演示稿", [...write, "artifact:write"]);
+/** The shared pin, plus the version the person saw: the figures they were shown are the ones kept, or nothing is. */
+const pinInput = { ...ARTIFACT_PIN_INPUT_SCHEMA, properties: { ...ARTIFACT_PIN_INPUT_SCHEMA.properties, read_version: version } } as const;
+type PptPinInput = InferActionInput<typeof pinInput>;
 
 export const pptActions = {
   /** A pinned version as the 成果库 and side panel show it (artifact-positioning A4). */
   artifactPreview: defineArtifactPreviewAction("ppt.artifacts.preview", "演示稿", read),
-  /** Pins the current revision on the spot, for a Goal handing it in (A5); the same publication as `promote`. */
-  artifactPin: { ...artifactPin, action: { ...artifactPin.action, ...afterWrite, scheduling: "concurrent" as const } },
+  /** Pins the current revision on the spot: the page's own save, a Goal handing it in (A5), an agent or an outside client. */
+  artifactPin: { ...artifactPin, action: { ...artifactPin.action, ...afterWrite, scheduling: "concurrent" as const, input_schema: pinInput,
+    description: artifactPin.action.description + " With read_version, pin only if the deck is still at that version." } } as ActionDefinition<PptPinInput, ArtifactPinResult>,
   /** Whether a pinned version still matches the ppt object it came from (A4b, 「原文已改」); compares content, not revisions. */
   artifactCompare: defineArtifactCompareAction("ppt.artifacts.compare", "演示稿", read),
   /** 「从这一版继续」 (A4b): a new 演示稿 with the content of a pinned version; the version itself is unchanged. */
@@ -220,7 +223,6 @@ export const pptActions = {
   update: define<{ presentation: PptRecord }>()("update", "编辑演示稿", "Update specific fields or replace the slides. A slide keeps its picture and chart when image and chart are left out; null removes them. Supply read_version and the IDs of edited slides to keep concurrent changes. When both sides edited a slide, keep both copies. With read_version alone, every difference counts as an edit.", "local_write", updateInput, changed),
   delete: define<{ ok: true }>()("delete", "删除演示稿", "Delete the editable presentation. Its fixed versions remain in Artifacts.", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
   export: define<{ filename: string; mime_type: "application/json"; content: string }>()("export", "导出演示稿 JSON", "Return the saved presentation as JSON with its filename and MIME type. Use ppt.pptx for a PowerPoint file.", "query", object(identity, ["id"]), object({ filename: text, mime_type: { const: "application/json" }, content: text })),
-  promote: define<{ presentation: PptRecord; artifact: ArtifactReference; ordinal: number; recovered: boolean }>()("promote", "演示稿存为成果", "Pin the current slides, pictures, chart figures and color theme without changing the editable presentation. With read_version, pin only if the deck is still at that version. If the content matches the latest unwithdrawn version, reuse it. Return artifact.version_uuid and the display ordinal.", "local_write", object({ ...identity, read_version: version }, ["id"]), object({ presentation: record, artifact: ARTIFACT_REFERENCE_SCHEMA, ordinal: version, recovered: { type: "boolean" } }), [...write, "artifact:write"]),
   pptx: define<{ filename: string; mime_type: typeof PPTX_MIME_TYPE; content_base64: string; slide_count: number }>()("pptx", "导出 PowerPoint 文件",
     "Export the saved presentation as a Base64 PowerPoint file with slide titles, bullets, speaker notes, colors, pictures and charts. Charts carry the figures the deck shows now; refresh them first for newer ones.", "query", object(identity, ["id"]),
     object({ filename: text, mime_type: { const: PPTX_MIME_TYPE }, content_base64: text, slide_count: { type: "integer", minimum: 1 } })),
@@ -351,7 +353,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       { capability_id: definition.capability_id, provider_id: PPT_PLUGIN_ID }, caller.beforeEffect)), availability ? { availability } : undefined);
   const { fixed } = ports;
   const kept = fixed && ((uuid: string) => fixed.readJson(uuid, PPT_ARTIFACT_TYPE_ID));
-  const promote = async (targetId: string, caller: ActionExecutionContext, seen?: number) => {
+  const pin = async ({ subject_id: targetId, read_version: seen }: PptPinInput, caller: ActionExecutionContext): Promise<ArtifactPinResult> => {
     callerProject(caller);
     if (!fixed) throw pptErrors.unavailable("Cannot pin a presentation without the fixed version service", { key: "ppt.error.fixed-unavailable" });
     await caller.beforeEffect();
@@ -361,7 +363,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION,
       title: presentation.title, content: { json: content } });
     if (created) notify(ports, caller, targetId, ["self"]);
-    return { presentation, artifact: { version_uuid: pinned.version_uuid }, ordinal: pinned.ordinal, recovered: !created };
+    return { artifact: { version_uuid: pinned.version_uuid }, ordinal: pinned.ordinal, recovered: !created };
   };
   const changedWrite = notifyingWrite(ports);
   const charts = (): PptCharts => {
@@ -395,11 +397,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       const presentation = exportedDeck(deckContent(store.get(input.id)), store.fixed(input.id));
       return { filename: deckTitle(presentation.title).replace(/[\\/:*?"<>|\x00-\x1f]/g, "_") + ".json", mime_type: "application/json" as const, content: JSON.stringify(presentation, null, 2) };
     })),
-    withAuthority(pptActions.promote, (input, caller) => promote(input.id, caller, input.read_version), publishable),
-    withAuthority(pptActions.artifactPin, async (input, caller) => {
-      const { artifact, recovered } = await promote(input.subject_id, caller);
-      return { artifact, recovered };
-    }, publishable),
+    withAuthority(pptActions.artifactPin, pin, publishable),
     bindArtifactContinue(pptActions.artifactContinue, [PPT_ARTIFACT_TYPE_ID], (artifact, caller, value, requestId) => {
       if (!isFixedArtifact(artifact))
         throw pptErrors.invalid("Continuing a presentation requires a fixed version", { key: "ppt.error.fixed-required" });

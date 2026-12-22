@@ -117,8 +117,8 @@ test("P1-23 promoting an untitled dataset stores empty title '' instead of local
   });
   service.registerProvider({
     provider: { provider_id: DATASET_PLUGIN_ID, title: "Dataset", kind: "plugin", project_id: "project" },
-    definitions: [datasetActions.create, datasetActions.promote, datasetActions.artifactPreview],
-    handlers: handlers.filter(h => [datasetActions.create.capability_id, datasetActions.promote.capability_id, datasetActions.artifactPreview.capability_id].includes(h.capability_id)),
+    definitions: [datasetActions.create, datasetActions.artifactPin, datasetActions.artifactPreview],
+    handlers: handlers.filter(h => [datasetActions.create.capability_id, datasetActions.artifactPin.capability_id, datasetActions.artifactPreview.capability_id].includes(h.capability_id)),
   });
   const caller: ActionCallContext = {
     actor_id: "reader", project_id: "project", audience: "user",
@@ -126,7 +126,7 @@ test("P1-23 promoting an untitled dataset stores empty title '' instead of local
   };
   const created = await service.invoke(caller, datasetActions.create, {}) as { dataset: { id: string; title: string } };
   assert.equal(created.dataset.title, "", "untitled table created with empty title");
-  await service.invoke(caller, datasetActions.promote, { id: created.dataset.id });
+  await service.invoke(caller, datasetActions.artifactPin, { subject_id: created.dataset.id });
   assert.equal(fixedCalls[0]!.title, "", "fixed version stores empty title '' rather than localized placeholder");
   const preview = await service.invoke(caller, datasetActions.artifactPreview, {
     artifact: { version_uuid: versionUuid, artifact_type_id: DATASET_ARTIFACT_TYPE_ID, availability: "available", content_kind: "reference", content_ref: versionUuid, title: "" },

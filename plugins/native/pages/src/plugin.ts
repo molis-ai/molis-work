@@ -17,7 +17,7 @@ import type { PreparedPagesImport } from "./import-content.js";
 import { PagesStore } from "./store.js";
 import type { PagesStores } from "./store.js";
 import { pagesUiContribution } from "./ui.js";
-import { promotePagesDocument, publishedPagesTemplates, readPagesFixedVersion } from "./operations.js";
+import { pinPagesDocument, publishedPagesTemplates, readPagesFixedVersion } from "./operations.js";
 import type { PublishedPagesTemplate } from "./operations.js";
 import { promptBodies } from "./native-markdown.js";
 import { createPagesChanges } from "./store-support.js";
@@ -79,10 +79,10 @@ export function createPagesPlugin(): PluginDefinition {
         set: (key: string | null) => { if (key === null) settings.remove(PAGES_DEFAULT_TEMPLATE); else settings.set(PAGES_DEFAULT_TEMPLATE, key); },
       } } : {}),
       kept: versionUuid => fixed.readJson(versionUuid, PAGES_ARTIFACT_TYPE_ID),
-      async promote(id, goalId, caller) {
-        const result = await promotePagesDocument(stores, fixed, id, caller, goalId);
+      async pin(id, caller) {
+        const result = await pinPagesDocument(stores, fixed, id);
         const changes = createPagesChanges();
-        changes.record("document", result.document.id);
+        changes.record("document", id);
         changes.publish(context.services?.ui, caller);
         return result;
       },
@@ -150,7 +150,7 @@ function pagesRoutes(context: PluginStartContext) {
     route(pagesActions.updateFolder, "pages.folders.update", identified),
     route(pagesActions.deleteFolder, "pages.folders.delete", identified),
     route(pagesActions.ai, "pages.ai", identified),
-    route(pagesActions.promote, "pages.promote", identified),
+    route(pagesActions.artifactPin, "pages.pin", request => ({ subject_id: request.params.id })),
     route(pagesActions.extract, "pages.extract", identified),
     route(pagesActions.versions, "pages.versions.list", request => ({ ...id(request), ...page(request) })),
     route(pagesActions.artifactDiff, "pages.versions.diff", request => ({

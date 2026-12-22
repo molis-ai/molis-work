@@ -101,10 +101,6 @@ export interface Draft {
 
 export interface DocumentAnswer {
   readonly document: PagesRecord;
-  readonly recovered?: boolean;
-  readonly artifact?: unknown;
-  /** The number of the version a pin answered. */
-  readonly ordinal?: number;
 }
 
 /** The bar's and the Assistant's view of what the person has in hand here (`molis:surface-focus` detail). */

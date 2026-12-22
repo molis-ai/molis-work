@@ -2,7 +2,7 @@ export { openShelfReplica } from "./service.js";
 export type { ShelfGarbageCollectionResult } from "./file-gc.js";
 export { SHELF_DOCUMENT_PATH, type ShelfSyncOptions } from "./sync.js";
 export { createShelfSyncContent } from "./sync-data.js";
-export { shelfErrors, isShelfFailure, type ShelfFailure } from "./errors.js";
+export { shelfErrors, shelfFileTooLarge, isShelfFailure, type ShelfFailure } from "./errors.js";
 export { clipFingerprint } from "./copy-tree.js";
 export {
   markdownFromExtract,

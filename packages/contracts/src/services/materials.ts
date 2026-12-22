@@ -35,6 +35,11 @@ export interface MaterialExtraction {
     issues: string[];
   };
 }
+/**
+ * The most bytes of one file the platform takes whole: reading it, keeping it in the Shelf (a folder too, its files together) and reading
+ * an original again. A memory guard (L5-16); a caller may only lower it.
+ */
+export const MATERIAL_FILE_MAX_BYTES = 32 * 1024 * 1024;
 export interface MaterialLimits {
   maxBytes: number;
   maxCharacters: number;

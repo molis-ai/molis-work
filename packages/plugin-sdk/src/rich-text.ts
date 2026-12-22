@@ -76,12 +76,22 @@ function richHtml(sources: Map<Token, string>): HtmlExtension {
   };
 }
 
+/**
+ * A task's box is written as a character. GFM's own `<input>` would be dropped by the sanitizer together with what it says, and a
+ * control in read text takes presses that do nothing.
+ */
+const box = (mark: string): NonNullable<HtmlExtension["exit"]>["codeFenced"] => function () { this.raw(mark); };
+const TASK_BOXES = {
+  enter: { taskListCheck: box("") },
+  exit: { taskListCheck: box(""), taskListCheckValueChecked: box("☑"), taskListCheckValueUnchecked: box("☐") },
+} as HtmlExtension;
+
 /** Intermediate parser output only. Each target applies its own content sanitizer. */
 function markdown(value: string): string {
   const source = value.replace(LEADING_INVISIBLE_PATTERN, "");
   if (!source.trim()) return "";
   const events = postprocess(parse({ extensions: SYNTAX }).document().write(preprocess()(source, undefined, true)));
-  const html = compile({ allowDangerousHtml: true, htmlExtensions: [gfmHtml(), richHtml(fencedSources(events, source))] })(events);
+  const html = compile({ allowDangerousHtml: true, htmlExtensions: [gfmHtml(), TASK_BOXES, richHtml(fencedSources(events, source))] })(events);
   return html;
 }
 
@@ -103,6 +113,7 @@ function sanitizeRichHtml(value: string, citations?: RichTextOptions["citations"
       // A fenced block keeps the language it names, so it can be coloured; nothing else rides on class.
       code: ["class"],
       details: ["open"],
+      ol: ["start"],
       th: ["colspan", "rowspan", "align"],
       td: ["colspan", "rowspan", "align"],
     },

@@ -20,7 +20,7 @@ const NESTING_LIMIT = 30;
 function cleanAttributes(element: Element, tag: string): void {
   for (const attribute of Array.from(element.attributes)) {
     const { name, value } = attribute;
-    if (name === "title" && tag === "a" || name === "open" && tag === "details") continue;
+    if (name === "title" && tag === "a" || name === "open" && tag === "details" || name === "start" && tag === "ol") continue;
     if (tag === "code" && name === "class" && /^language-\S+$/.test(value)) continue;
     if ((tag === "th" || tag === "td") && ["colspan", "rowspan", "align"].includes(name)) continue;
     if (tag === "a" && name === "href") {

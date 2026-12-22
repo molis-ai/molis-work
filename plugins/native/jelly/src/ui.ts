@@ -190,10 +190,13 @@ export const JELLY_STYLES = `
     code { padding: 1px 5px; border-radius: 4px; background: var(--surface-soft); font-size: 12px; }
     pre { padding: 12px; border-radius: 8px; background: var(--surface-soft); overflow: auto; }
     blockquote { margin: 8px 0; padding-left: 12px; border-left: 2px solid var(--line-strong); color: var(--ink-soft); }
-    :is(h3, h4, h5) { margin: 1.4em 0 .4em; font-weight: var(--weight-title, 600); line-height: 1.35; }
-    h3 { font-size: 20px; } h4 { font-size: 17px; } h5 { font-size: 15px; }
+    :is(h1, h2, h3, h4, h5, h6) { margin: 1.4em 0 .4em; font-size: 15px; font-weight: var(--weight-title, 600); line-height: 1.35; }
+    h1 { font-size: 20px; } h2 { font-size: 17px; }
+    /* A line the person ended stays its own line. */
+    p { white-space: pre-line; }
+    table { display: block; overflow: auto; border-collapse: collapse; }
+    :is(th, td) { padding: 4px 10px; border: 1px solid var(--line); text-align: start; }
   }
-  .jelly-md-task { list-style: none; margin-left: -20px; }
   .jelly-note-marks { display: grid; gap: 4px; &:empty { display: none; } }
   .jelly-other-edit > span { white-space: pre-line; overflow-wrap: anywhere; }
 

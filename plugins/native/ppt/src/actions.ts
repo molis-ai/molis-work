@@ -204,14 +204,13 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
 const artifactPin = defineArtifactPinAction("ppt.artifacts.pin", PPT_SUBJECT_KIND, "演示稿", [...write, "artifact:write"]);
 /** The shared pin, plus the version the person saw: the figures they were shown are the ones kept, or nothing is. */
 const pinInput = { ...ARTIFACT_PIN_INPUT_SCHEMA, properties: { ...ARTIFACT_PIN_INPUT_SCHEMA.properties, read_version: version } } as const;
-type PptPinInput = InferActionInput<typeof pinInput>;
 
 export const pptActions = {
   /** A pinned version as the 成果库 and side panel show it (artifact-positioning A4). */
   artifactPreview: defineArtifactPreviewAction("ppt.artifacts.preview", "演示稿", read),
   /** Pins the current revision on the spot: the page's own save, a Goal handing it in (A5), an agent or an outside client. */
   artifactPin: { ...artifactPin, action: { ...artifactPin.action, ...afterWrite, scheduling: "concurrent" as const, input_schema: pinInput,
-    description: artifactPin.action.description + " With read_version, pin only if the deck is still at that version." } } as ActionDefinition<PptPinInput, ArtifactPinResult>,
+    description: artifactPin.action.description + " With read_version, pin only if the deck is still at that version." } } as ActionDefinition<InferActionInput<typeof pinInput>, ArtifactPinResult>,
   /** Whether a pinned version still matches the ppt object it came from (A4b, 「原文已改」); compares content, not revisions. */
   artifactCompare: defineArtifactCompareAction("ppt.artifacts.compare", "演示稿", read),
   /** 「从这一版继续」 (A4b): a new 演示稿 with the content of a pinned version; the version itself is unchanged. */
@@ -353,7 +352,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       { capability_id: definition.capability_id, provider_id: PPT_PLUGIN_ID }, caller.beforeEffect)), availability ? { availability } : undefined);
   const { fixed } = ports;
   const kept = fixed && ((uuid: string) => fixed.readJson(uuid, PPT_ARTIFACT_TYPE_ID));
-  const pin = async ({ subject_id: targetId, read_version: seen }: PptPinInput, caller: ActionExecutionContext): Promise<ArtifactPinResult> => {
+  const pin = async ({ subject_id: targetId, read_version: seen }: InferActionInput<typeof pinInput>, caller: ActionExecutionContext): Promise<ArtifactPinResult> => {
     callerProject(caller);
     if (!fixed) throw pptErrors.unavailable("Cannot pin a presentation without the fixed version service", { key: "ppt.error.fixed-unavailable" });
     await caller.beforeEffect();

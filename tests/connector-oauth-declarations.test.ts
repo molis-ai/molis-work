@@ -490,19 +490,19 @@ test("RAC-1082 the OAuth sender rechecks the call after the name resolves: one t
 test("RAC-1080 RAC-1082 the Host's source has no OAuth table, only the interpreter reads the account origins, and the flow imports no plugin", () => {
   const root = new URL("../apps/local-host/src/", import.meta.url);
   const read = (name: string) => readFileSync(new URL(name, root), "utf8");
-  // Reading materials was split out of the Host (62-4B-2e) and is held to the same rule.
-  const materials = "../../../horizontal/materials/src/";
+  // Reading materials and the service connections were split out of the Host (62-4B-2e, 62-4B-2f) and are held to the same rule.
+  const materials = "../../../horizontal/materials/src/", connectors = "../../../horizontal/connectors/src/";
   const files = [...readdirSync(root, { recursive: true }) as string[],
-    ...(readdirSync(new URL(materials, root), { recursive: true }) as string[]).map(name => materials + name)].filter(name => name.endsWith(".ts"));
-  assert.ok(files.includes("connectors/oauth.ts") && files.includes(`${materials}material-source-reader.ts`));
+    ...[materials, connectors].flatMap(directory => (readdirSync(new URL(directory, root), { recursive: true }) as string[]).map(name => directory + name))].filter(name => name.endsWith(".ts"));
+  assert.ok(files.includes(`${connectors}oauth.ts`) && files.includes(`${materials}material-source-reader.ts`));
   for (const name of files) {
     const text = read(name);
     assert.doesNotMatch(text, /API_OAUTH_PROVIDERS|cloudflare\/providers|CONNECTOR_ACCOUNT_ORIGINS|CONNECTOR_REQUEST_SERVICES/u, name);
-    if (name !== "connectors/oauth.ts" && name !== "integration-registry.ts") {
+    if (name !== `${connectors}oauth.ts` && name !== "integration-registry.ts") {
       assert.doesNotMatch(text, /\bdeclaredAccountOrigins\b/u, name);
     }
   }
-  for (const name of ["connectors/oauth.ts"]) {
+  for (const name of [`${connectors}oauth.ts`]) {
     assert.doesNotMatch(read(name), /catalogWhoami|["']@molis-ai\/molis-work-integration-|["']@molis-ai\/molis-work-plugin-(?!sdk["'/])/u, name);
   }
 });

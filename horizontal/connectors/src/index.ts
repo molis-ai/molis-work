@@ -8,7 +8,9 @@ export {
   rememberCandidateCheck, verifyEnabledConnection, withAccount,
 } from "./access.js";
 export { resolveActionAccount, type SavedFileRequest, type SavedFiles } from "./action-account.js";
-export { connectorPluginSlotActions, connectorPluginSlotSwitch, connectorUsagesAction, connectorUsagesSwitchAction } from "./actions-slots.js";
+export {
+  connectorPluginSlotActions, connectorPluginSlotSwitch, connectorPluginSlotUsages, connectorUsagesAction, connectorUsagesSwitchAction,
+} from "./actions-slots.js";
 export {
   connectorAccountActionProvider, connectorManagementActions, connectorRecordActions, connectorSetupAction, controlConnectorConnection,
   type ManagedConnectorView, managementErrors,
@@ -34,6 +36,7 @@ export {
   acceptsAccounts, assertConnectorText, catalogLabel, connectorWords, hasIntegrationDeclarations, HOST_CORE_CONNECTION_SERVICES,
   IntegrationDeclarations, type IntegrationDeclarationsView, matchesSite, type RegisteredConnectionService, type RegisteredIntegration,
 } from "./integration-declarations.js";
+export { mcpServerEnabled } from "./mcp-enabled.js";
 export { captureMcpOperationSource, mcpSourcePin, type StoredMcpConfiguration } from "./mcp-pool.js";
 export { endLeftoverMcpProcessGroups } from "./mcp-process-groups.js";
 export {
@@ -59,8 +62,8 @@ export {
 export { ConnectorConnectionStore, type ConnectorProtocolConfiguration, normalizeConnectorTokenInput } from "./store-connections.js";
 export {
   closeConnectorResources, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, connectorBindingUseId, connectorChangeMark, CONNECTORS_HOME_TABLES,
-  forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, lastConnectorCheck, registerConnectorNoticeCallbacks,
-  withConnectorConnections, withConnectorObservations, withConnectorProtocols, withConnectorRequest,
+  forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, lastConnectorCheck, withConnectorConnections,
+  withConnectorObservations, withConnectorProtocols, withConnectorRequest,
 } from "./store-lifecycle.js";
 export { connectionSwitchErrors, refreshRefused, refusalCode, rememberConnectorCheck, shownState, switchTarget } from "./store.js";
 export { WEB_SEARCH_HOME_TABLES } from "./web-search-store.js";

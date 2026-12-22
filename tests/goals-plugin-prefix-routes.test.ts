@@ -66,7 +66,8 @@ test("RAC-1510 Goals routes are not served at the old address and the Host no lo
     const answer = await request(served, route.method, `${base}/api${path}`, { body: route.method === "GET" ? undefined : {} });
     assert.equal(answer.status, 404, `${route.route_id} (${route.method} ${path}) must not be served at its old address any more`);
   }
-  const hostSources = await sourceFiles(join(fileURLToPath(new URL("../", import.meta.url)), "apps/local-host/src"));
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const hostSources = [...await sourceFiles(join(root, "apps/local-host/src")), ...await sourceFiles(join(root, "horizontal/connectors/src"))];
   assert.ok(hostSources.length > 0, "the Host sources are readable");
   for (const { path, source } of hostSources) {
     assert.doesNotMatch(source, /dispatchDeclaredPluginRoutes/u, `${path} keeps the declared-route dispatcher`);

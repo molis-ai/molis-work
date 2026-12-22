@@ -368,7 +368,6 @@ export async function pollDeviceOAuth(home: string, input: { origin: string; sta
   finally { if (activeDevicePolls.get(pollKey) === task) activeDevicePolls.delete(pollKey); }
 }
 
-/** Registers periodic RFC 8628 device-authorization polling on the Host's timer registry. */
 /** The Host's timers, as the waiting device sign-ins use them. */
 export interface ConnectorTimers {
   every(task: {
@@ -381,6 +380,7 @@ export interface ConnectorTimers {
   }): () => void;
 }
 
+/** Registers periodic RFC 8628 device-authorization polling on the Host's timer registry. */
 export function registerConnectorDevicePolling(home: string, periodic: ConnectorTimers): void {
   const inFlight = new Map<string, Promise<unknown>>();
   const stopping = new AbortController();

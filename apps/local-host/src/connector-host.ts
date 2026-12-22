@@ -1,5 +1,6 @@
 import { readPluginRuntimeRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { provideConnectorHost } from "@molis-ai/molis-work-service-connectors";
+import { raiseConnectionNotice, settleConnectionNotices } from "./assistant/assistant-connection-notices.js";
 import { activeReleaseProfile } from "./active-release-profile.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { builtinIntegrationDeclarations, homeIntegrationRegistry, integrationRegistryFor, syncIntegrationRegistry } from "./integration-registry.js";
@@ -38,6 +39,7 @@ provideConnectorHost({
   signInReturns: { begin: beginOAuthReturn, assertPending: assertOAuthReturnPending, finish: finishOAuthReturn, expired: expiredOAuthReturn },
   onPermissionRevoked: onHomePermissionRevoked,
   observation: liveObservation,
+  notices: { raise: raiseConnectionNotice, settle: settleConnectionNotices },
   tellPlugins: connectionChanged,
   tellPages: home => platformChanged(home, "connections"),
   setOffByPluginPage,

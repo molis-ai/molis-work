@@ -2,8 +2,9 @@ import { ACCOUNT_READ_AUDIENCES, type ActionCallContext, type ActionClient, type
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { HOST_CONNECTIONS_OBSERVE_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import type { ConnectorCallControl, ConnectorConnectionStatus, ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
-import "../assistant/assistant-connection-notices.js";
+import {
+  CONNECTOR_PROVIDER_ID, type ConnectorCallControl, type ConnectorConnectionStatus, type ConnectorConnectionView,
+} from "@molis-ai/molis-work-contracts/services/connector-host";
 import { listConnectorConnectionViews } from "./access-sources.js";
 import { resolveApiConnection } from "./access-transport.js";
 import { accountProviderGuard, checkConnectorConnection, inspectApiConnection, readPluginIdentity, verifyEnabledConnection } from "./access.js";
@@ -37,7 +38,6 @@ import {
   withConnectorConnections, withConnectorProtocols, withConnectorRequest,
 } from "./store-lifecycle.js";
 import { observeConnectorCall, refreshRefused, rememberConnectorCheck } from "./store.js";
-import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
 
 // ---------------------------------------------------------------------------
 // Management service & actions

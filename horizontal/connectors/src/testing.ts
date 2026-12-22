@@ -3,7 +3,7 @@ export { readConnectorConnectionView, sourceAccountClientFor } from "./access-so
 export { pluginSlotScope, sourceAccountRequests } from "./access-transport.js";
 export { checkConnectorConnection, connectorReadFailure, mayUseInstallationSlot, readPluginIdentity } from "./access.js";
 export { materialOwner } from "./action-account.js";
-export { connectorPluginSlotUsages, connectorUsagesHandler, connectorUsagesSwitchHandler } from "./actions-slots.js";
+export { connectorUsagesHandler, connectorUsagesSwitchHandler } from "./actions-slots.js";
 export { connectorAccountActions, connectorSetupExecuteAction, readConnectorAccount } from "./actions.js";
 export { cliConnectionApi, connectorCliActions, connectorLocalActions } from "./cli.js";
 export { connectLocalMcp, ConnectorMcpClient, McpProcessGroupTransport, trackMcpDispatch } from "./mcp-local.js";

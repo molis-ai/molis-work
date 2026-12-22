@@ -27,7 +27,7 @@ import { formatDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { hostLog, readWorkbenchText, untilAborted } from "@molis-ai/molis-work-host-base";
+import { hostLog, readWorkbenchText, requestDateTimeLocale, untilAborted } from "@molis-ai/molis-work-host-base";
 import {
   createDeclaredSourceAccountClient, type PluginConnectionsPortOptions, privateAddressRefusals, requireAccountGrant, sourceAccountRequests,
   targetScope,
@@ -45,7 +45,6 @@ import {
 } from "./store-lifecycle.js";
 import { rememberConnectorCheck, SEARCH_AUTH_REFUSED, shownState } from "./store.js";
 import { readWebSearchDefault, readWebSearchLastUse, type WebSearchDefault, writeWebSearchDefault, writeWebSearchLastUse } from "./web-search-store.js";
-import { requestDateTimeLocale } from "@molis-ai/molis-work-host-base";
 
 
 // ---------------------------------------------------------------------------

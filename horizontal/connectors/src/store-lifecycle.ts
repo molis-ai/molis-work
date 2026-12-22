@@ -41,19 +41,6 @@ export class ConnectorObservationStore {
 
 export type FailureClass = NonNullable<ConnectorCallObservation["failure_class"]>;
 
-/** Assistant notice observer registered by `assistant/assistant-connection-notices.ts` so `connectors/store.ts` stays a pure acyclic storage leaf. */
-export interface ConnectorNoticeCallbacks {
-  raise(home: string, input: { connection_id: string; revision: string; failure_class: FailureClass; failing_since: string; name: string; settings_path: string }): boolean;
-  settle(home: string, connectionId: string, keepRevision?: string): void;
-}
-let noticeCallbacks: ConnectorNoticeCallbacks | undefined;
-export function registerConnectorNoticeCallbacks(callbacks: ConnectorNoticeCallbacks): void {
-  noticeCallbacks = callbacks;
-}
-export function currentConnectorNoticeCallbacks(): ConnectorNoticeCallbacks | undefined {
-  return noticeCallbacks;
-}
-
 const listeners = homeListeners<(id: string) => void>("connector-changes");
 export const subscribeConnectorChanges = (home: string, listener: (id: string) => void): (() => void) => listeners.add(home, listener);
 
@@ -256,7 +243,7 @@ export function withConnectorConnections<T>(homeDirectory: string, operation: (s
       put: (ref, value) => runWithMolisWorkHome(homeDirectory, () => createFileSecretStore().put(ref, value)),
       delete: (ref) => runWithMolisWorkHome(homeDirectory, () => createFileSecretStore().delete(ref)),
     };
-    const store = new ConnectorConnectionStore(db, secrets, undefined, id => { invalidateConnectorRequests(homeDirectory, id); noticeCallbacks?.settle(homeDirectory, id); },
+    const store = new ConnectorConnectionStore(db, secrets, undefined, id => { invalidateConnectorRequests(homeDirectory, id); connectorHost().notices.settle(homeDirectory, id); },
       binding => invalidateConnectorBindingRequests(homeDirectory, binding));
     observationsOf.set(store, new ConnectorObservationStore(db));
     return operation(store, <Protocol extends ConnectorProtocolConfiguration>(id: string) => new ConnectorProtocolStore(db).get<Protocol>(id));

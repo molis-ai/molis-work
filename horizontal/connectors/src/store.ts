@@ -1,8 +1,9 @@
 import { type ActionCallContext, ActionError, type ActionHandlerBinding, type ActionReference, type ActionView, actionReachesAudience, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type ConnectorCallObservation, type ConnectorCheckObservation, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionStatus, type ConnectorObservations, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { hostLog, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
+import { connectorHost } from "./connector-host.js";
 import {
-  currentConnectorNoticeCallbacks, type FailureClass, lastConnectorCheck, replacedOAuthShape, withConnectorConnections, withConnectorObservations,
+  type FailureClass, lastConnectorCheck, replacedOAuthShape, withConnectorConnections, withConnectorObservations,
 } from "./store-lifecycle.js";
 
 /** Whether `caller` holds audience, permissions, and optional allowlist access for `view`. */
@@ -159,7 +160,7 @@ export function rememberConnectorCheck(home: string, id: string, value: Connecto
     return true;
   });
   if (ended === undefined) return false;
-  if (ended) currentConnectorNoticeCallbacks()?.settle(home, id);
+  if (ended) connectorHost().notices.settle(home, id);
   return true;
 }
 
@@ -219,11 +220,11 @@ export function recordConnectionUse(home: string, id: string, revision: string, 
     if (always || use.kind === "failed" || ending) store.call(id, { at, revision, outcome, ...identity, ...run });
     return { previous, run };
   });
-  const notices = currentConnectorNoticeCallbacks();
+  const { notices } = connectorHost();
   if (use.kind === "failed") {
-    if (remindable(run, at)) notices?.raise(home, { connection_id: id, revision, failure_class: use.failure_class, failing_since: run.failing_since!,
+    if (remindable(run, at)) notices.raise(home, { connection_id: id, revision, failure_class: use.failure_class, failing_since: run.failing_since!,
       name: row.display_name, settings_path: connectionSettingsPath(row.service_id) });
-  } else if (use.kind !== "skipped" && previous?.failures) notices?.settle(home, id);
+  } else if (use.kind !== "skipped" && previous?.failures) notices.settle(home, id);
 }
 
 /** Records only the attempted business operation; discovery and refusal before dispatch do not replace its receipt. */

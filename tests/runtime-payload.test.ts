@@ -80,6 +80,26 @@ test("desktop packaging through a temporary directory link keeps resource URLs v
   assert.equal((await server.load()).asset, "module");
 });
 
+// The bundler drops an import that is only there for what it does, unless the package says it does something (`sideEffects`). The Host hands
+// itself over to the service connections in such an import; without it the app starts, and fails at the first connection.
+test("62-4B-2f the desktop bundle keeps what the Host hands over when it loads", async t => {
+  const runtime = await mkdtemp(join(tmpdir(), "molis-bundle-handover-"));
+  t.after(() => rm(runtime, { recursive: true, force: true }));
+  await mkdir(join(runtime, "dist", "web"), { recursive: true });
+  await symlink(join(process.cwd(), "node_modules"), join(runtime, "node_modules"), "dir");
+  await writeFile(join(runtime, "package.json"), JSON.stringify({ type: "module" }));
+  const entry = join(runtime, "dist", "web", "server.js");
+  await writeFile(entry, `
+    export { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+    export { declaredRequestService } from "@molis-ai/molis-work-service-connectors";
+  `);
+  await bundleDesktopWeb(runtime);
+  const { stdout } = await exec(process.execPath, ["--input-type=module", "-e",
+    `const { declaredRequestService } = await import(${JSON.stringify(pathToFileURL(entry).href)}); process.stdout.write(typeof declaredRequestService("github"));`],
+  { env: { ...process.env, MOLIS_WORK_HOME: join(runtime, "home") } });
+  assert.equal(stdout, "object");
+});
+
 test("real release payload installs offline, preserves vendor sources and ignores developer model credentials", async () => {
   const directory = await mkdtemp(join(tmpdir(), "molis-work-runtime-payload-"));
   try {

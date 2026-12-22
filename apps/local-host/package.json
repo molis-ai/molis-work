@@ -9,6 +9,7 @@
     "node": ">=24"
   },
   "sideEffects": [
+    "./dist/connector-host.js",
     "./dist/ui-text-provider.js"
   ],
   "exports": {

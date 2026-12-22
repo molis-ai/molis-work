@@ -5,6 +5,7 @@ import type {
   PluginMcpMethodDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
+import type { ConnectorCallObservation } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { ManifestTextResolver } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ObservationLayer } from "@molis-ai/molis-work-service-observation";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -123,6 +124,13 @@ export interface ConnectorHost {
   onPermissionRevoked(home: string, listener: () => void): () => void;
   /** The Home's running observation layer, if any. */
   observation(home: string): Pick<ObservationLayer, "sink"> | undefined;
+  /** What the person is told when one of their connections needs them, and when that is over. */
+  readonly notices: {
+    raise(home: string, input: {
+      connection_id: string; revision: string; failure_class: NonNullable<ConnectorCallObservation["failure_class"]>; failing_since: string; name: string; settings_path: string;
+    }): boolean;
+    settle(home: string, connectionId: string, keepRevision?: string): void;
+  };
   /** Tells the running plugins that a connection changed. */
   tellPlugins(home: string, connectionId: string): void;
   /** Tells the open pages that a Home's connections changed. */

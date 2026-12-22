@@ -1,7 +1,7 @@
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
-import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";

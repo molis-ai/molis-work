@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readWorkbenchText, captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { once } from "node:events";
 import { existsSync, promises as fs } from "node:fs";
 import { mkdtemp, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";

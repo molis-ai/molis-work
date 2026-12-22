@@ -17,8 +17,8 @@ import { redactSecrets, subjectContextPage } from "@molis-ai/molis-work-plugin-s
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { SessionsPorts } from "./ports.js";
 import { assertPersonalCaller, isPersonalCaller, type SessionsCaller } from "./runtime-view.js";
-import { buildSearchEntry, precheckHistoryRead } from "./session-queries.js";
-import type { SessionsStore } from "./store.js";
+import { buildSearchEntry, precheckHistoryRead, stillReadable, type ActiveSessionOperations } from "./session-queries.js";
+import type { SessionsStore, StoredExternalSessionRow } from "./store.js";
 
 /** How long one search may spend reading sessions it has not read yet. The rest is counted, and the next search goes on from there. */
 const READ_BUDGET_MS = 4_000;
@@ -39,7 +39,7 @@ interface Line { position: string; role: ExternalSessionEntry["role"]; at: strin
 export class SessionTexts {
   private db: DatabaseSync | null = null;
 
-  constructor(private readonly store: SessionsStore, private readonly ports: SessionsPorts, private readonly list: List) {}
+  constructor(private readonly store: SessionsStore, private readonly ports: SessionsPorts, private readonly list: List, private readonly active: ActiveSessionOperations) {}
 
   /** The mention of a session, its conversation included. A read from the top reads the tool's record again; the pages after it go on from that. */
   async subject(request: SubjectContextRequest, caller: SessionsCaller): Promise<ActionSubjectContext> {
@@ -55,12 +55,22 @@ export class SessionTexts {
     const lines = onlyHead ? [] : request.cursor == null ? await this.read(session.session_key, caller) : this.kept(session.session_key);
     const text = lines.map(line => `[${line.role}${line.at ? ` ${line.at}` : ""}]\n${line.text}`).join("\n\n");
     return subjectContextPage({
-      subject: { kind: EXTERNAL_SESSION_SUBJECT_KIND, id: session.session_key }, revision: entry.revision, title: entry.title,
+      subject: { kind: EXTERNAL_SESSION_SUBJECT_KIND, id: session.session_key }, revision: entry.revision, title: redactSecrets(entry.title),
       content: onlyHead ? `${head}\n\n…` : text ? `${head}\n\n${text}` : head, ...(entry.open ? { open: entry.open } : {}),
     }, request, caller);
   }
 
-  async search(input: ExternalSessionTextSearchInput, caller: SessionsCaller): Promise<ExternalSessionTextSearchOutput> {
+  /** Withdrawing any source, or the project's permission, ends a search under way; what it found by then is asked for again before it is told. */
+  async search(input: ExternalSessionTextSearchInput, asked: SessionsCaller): Promise<ExternalSessionTextSearchOutput> {
+    const person = isPersonalCaller(asked), op = this.active.track({ entry_id: null, location_key: null, project_id: person ? null : asked.project_id }, asked.signal), caller = { ...asked, signal: op.signal };
+    try {
+      const found = await this.searched(input, caller), readable = await stillReadable(found.hits.map(hit => hit.session_key), caller, person, this.store, this.ports);
+      op.signal.throwIfAborted();
+      return { ...found, hits: found.hits.filter(hit => readable.has(hit.session_key)) };
+    } finally { op.release(); }
+  }
+
+  private async searched(input: ExternalSessionTextSearchInput, caller: SessionsCaller): Promise<ExternalSessionTextSearchOutput> {
     const query = input.query.trim(), limit = Math.min(input.limit ?? EXTERNAL_SESSION_LIST_DEFAULT, EXTERNAL_SESSION_LIST_MAX), until = Date.now() + READ_BUDGET_MS;
     const view = input.view ?? (caller.project_id ? "project" : "all"), hits: ExternalSessionTextHit[] = [];
     let unread = 0, cursor: string | null = null;
@@ -87,6 +97,17 @@ export class SessionTexts {
   forget(entryId: string, locationKey: string): void {
     this.db?.prepare("DELETE FROM lines WHERE session_key IN (SELECT session_key FROM texts WHERE source = ?)").run(`${entryId}\0${locationKey}`);
     this.db?.prepare("DELETE FROM texts WHERE source = ?").run(`${entryId}\0${locationKey}`);
+  }
+
+  get any(): boolean { return Boolean(this.db?.prepare("SELECT 1 FROM texts LIMIT 1").get()); }
+
+  /** The read scope changed: the copies it no longer covers go too. */
+  forgetUncovered(covers: (session: StoredExternalSessionRow) => boolean): void {
+    for (const { session_key } of (this.db?.prepare("SELECT session_key FROM texts").all() ?? []) as Array<{ session_key: string }>) {
+      const session = this.store.getSession(session_key);
+      if (session && covers(session)) continue;
+      for (const table of ["lines", "texts"]) this.db!.prepare(`DELETE FROM ${table} WHERE session_key = ?`).run(session_key);
+    }
   }
 
   close(): void { this.db?.close(); this.db = null; }
@@ -141,8 +162,9 @@ export class SessionTexts {
   }
 
   private isFull(): boolean {
-    const { page_count: pages } = this.library().prepare("PRAGMA page_count").get() as { page_count: number }, { page_size: size } = this.library().prepare("PRAGMA page_size").get() as { page_size: number };
-    return pages * size > TEXTS_MAX_BYTES;
+    // Dropped copies leave free pages behind, which the next ones fill.
+    const value = (name: string) => Object.values(this.library().prepare(`PRAGMA ${name}`).get()!)[0] as number;
+    return (value("page_count") - value("freelist_count")) * value("page_size") > TEXTS_MAX_BYTES;
   }
 
   /** The newest line that says it, as written; letters match in either case. */

@@ -3,7 +3,9 @@ import path from "node:path";
 
 /**
  * Stand-ins that speak the two tools' protocols as measured on Claude Code 2.1.295 and Codex 0.177.3 (specs/sessions-rebuild/control-design.md).
- * What a message says decides what they do: "ask" wants a command approved, "slow" runs one, "deaf" also ignores a stop, "crash" dies unread.
+ * What a message says decides what they do: "ask" wants a command approved, "slow" runs one, "deaf" also ignores a stop, "crash" dies unread,
+ * "leaves one" dies with a child still holding its streams. For Codex "folder" wants a whole folder, and "helper" has a thread of its own
+ * finish while it goes on; a file "late" in the home makes a new thread take a moment.
  */
 const COMMON = `
 const fs = require("node:fs"), path = require("node:path"), { spawn } = require("node:child_process");
@@ -27,6 +29,7 @@ lines(m => {
     if (text === "crash") process.exit(3);
     keep({ type: "user", uuid: m.uuid, message: m.message });
     if (text === "crash after") process.exit(3);
+    if (text === "leaves one") { note("commands", String(spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "inherit" }).pid)); process.exit(3); }
     say({ type: "user", uuid: m.uuid, isReplay: true, message: m.message });
     if (text === "signed out") { say({ type: "assistant", error: "authentication_failed", message: { content: [] } }); return end({ is_error: true }); }
     if (text === "ask") return say({ type: "control_request", request_id: "ask-1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "npm test", description: "x" } } });
@@ -41,22 +44,25 @@ ${COMMON}
 const file = path.join(home, "thread.json"), read = () => JSON.parse(fs.readFileSync(file, "utf8"));
 let child = null, turn = null, n = 0;
 const reply = (id, result) => say({ jsonrpc: "2.0", id, result }), tell = (method, params) => say({ jsonrpc: "2.0", method, params });
-const done = status => { const t = turn; turn = null; tell("turn/completed", { threadId: "t", turn: { id: t, status, error: null } }); };
+const done = status => { const t = turn; turn = null; tell("turn/completed", { threadId: read().id, turn: { id: t, status, error: null } }); };
 lines(m => {
   if (m.method === "initialize") return reply(m.id, {});
   if (m.method === "thread/list") return reply(m.id, { data: [{ id: read().id, name: "Signup", cwd: read().cwd, updatedAt: 1797000000, status: { type: "notLoaded" } }], nextCursor: null });
   if (m.method === "thread/read") return reply(m.id, { thread: { id: read().id, status: { type: "notLoaded" }, turns: [{ items: read().items }] } });
-  if (m.method === "thread/start") { fs.writeFileSync(file, JSON.stringify({ id: "01a29bf4-0000-7920-a60f-c403add62498", cwd: m.params.cwd, items: [] })); return reply(m.id, { thread: { id: read().id } }); }
+  if (m.method === "thread/start") { fs.writeFileSync(file, JSON.stringify({ id: "01a29bf4-0000-7920-a60f-c403add62498", cwd: m.params.cwd, items: [] })); const made = () => reply(m.id, { thread: { id: read().id } }); return fs.existsSync(path.join(home, "late")) ? setTimeout(made, 1000) : made(); }
   if (m.method === "thread/resume") return fs.existsSync(path.join(home, "taken")) ? say({ jsonrpc: "2.0", id: m.id, error: { code: -32600, message: "thread t already has an active writer" } }) : reply(m.id, { thread: { id: "t" } });
   if (m.method === "turn/start" || m.method === "turn/steer") {
     if (m.method === "turn/start") { turn = "turn-" + ++n; reply(m.id, { turn: { id: turn, status: "inProgress" } }); } else reply(m.id, { turnId: turn });
     const item = { type: "userMessage", id: "i", clientId: m.params.clientUserMessageId, content: m.params.input }, t = read(), text = m.params.input[0].text;
     t.items.push(item); fs.writeFileSync(file, JSON.stringify(t));
     tell("item/started", { item });
-    if (text === "ask") return say({ jsonrpc: "2.0", id: 900, method: "item/commandExecution/requestApproval", params: { threadId: "t", turnId: turn, itemId: "c", command: "npm test", cwd: read().cwd } });
-    if (text === "slow") { child = work(); return tell("item/started", { item: { type: "commandExecution", id: "c" } }); }
+    if (text === "ask") return say({ jsonrpc: "2.0", id: 900, method: "item/commandExecution/requestApproval", params: { threadId: read().id, turnId: turn, itemId: "c", command: "npm test", cwd: read().cwd } });
+    if (text === "folder") return say({ jsonrpc: "2.0", id: 901, method: "item/fileChange/requestApproval", params: { threadId: read().id, turnId: turn, itemId: "f", grantRoot: "/" } });
+    if (text === "helper") tell("turn/completed", { threadId: "another", turn: { id: "x", status: "completed", error: null } });
+    if (text === "slow" || text === "helper") { child = work(); return tell("item/started", { item: { type: "commandExecution", id: "c" } }); }
     return done("completed");
   }
+  if (m.id === 901) { note("answers", JSON.stringify(m.error ?? m.result)); return done("completed"); }
   if (m.id === 900) { note("answers", JSON.stringify(m.result)); return done("completed"); }
   if (m.method === "turn/interrupt") { reply(m.id, {}); return done("interrupted"); }
   if (m.method === "thread/backgroundTerminals/clean") { child?.kill("SIGKILL"); return reply(m.id, {}); }

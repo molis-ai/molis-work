@@ -82,11 +82,12 @@ function stateLabel(say: CatalogSay, state: TaskLineState): string {
     case "checking": return say("workbench.catalog-board.ws.state-checking");
     case "skipped": return say("workbench.catalog-board.ws.state-skipped");
     case "queued": return say("workbench.catalog-board.ws.state-queued");
+    case "unknown": return say("workbench.catalog-board.ws.state-unknown");
   }
 }
 /** A line of the sample: the word a state needs beside the name is the state's own, so only a running task is given a note. */
 function line(say: CatalogSay, id: string, state: TaskLineState, name: string, more: Partial<TaskLine> = {}): TaskLine {
-  const spoken = state === "waiting" || state === "failed" || state === "held" || state === "checking" || state === "skipped";
+  const spoken = state === "waiting" || state === "failed" || state === "held" || state === "checking" || state === "skipped" || state === "unknown";
   return { id, state, name, stateLabel: stateLabel(say, state), ...(spoken ? { note: stateLabel(say, state) } : {}), opens: state !== "queued" && state !== "skipped", attrs: { "data-ws-open": id }, ...more };
 }
 
@@ -146,11 +147,13 @@ function hostBoard(say: CatalogSay): string {
       holder: { kind: "session", relation: "subtask", session_id: "editor", subagent_id: "editor", title: say("workbench.catalog-board.ws.role-editor") }, attempt: attempt("editor") },
     { id: "page", generation: 1, title: say("workbench.catalog-board.ws.task-page"), title_from: ai, state: "running", started_at_ms: now - 60_000,
       holder: { kind: "session", relation: "conversation", session_id: "coding", plugin_id: "coding" }, attempt: attempt("coding") },
+    // A session of another tool the person follows here (115-6), whose tool cannot say whether it is running.
+    { id: "layout", generation: 1, title: say("workbench.catalog-board.ws.task-external"), title_from: "host", state: "unknown", holder: { kind: "external", entry_id: "codex", session_key: "xs_sample" } },
     { id: "send", generation: 1, title: say("workbench.catalog-board.ws.task-send"), title_from: ai, state: "queued", after: ["reminder", "page"] },
   ] };
-  const worker = (holder: AgentBoardHolder): TaskWorker | undefined => holder.kind !== "session" ? undefined
+  const worker = (holder: AgentBoardHolder): TaskWorker | undefined => holder.kind === "external" ? { icon: "terminal" } : holder.kind !== "session" ? undefined
     : holder.relation === "subtask" ? EDITOR : holder.relation === "conversation" ? DEVELOPER : ASSISTANT;
-  const states: TaskLineState[] = ["done", "running", "waiting", "failed", "held", "checking", "skipped", "queued"];
+  const states: TaskLineState[] = ["done", "running", "waiting", "failed", "held", "checking", "skipped", "queued", "unknown"];
   const words = { states: Object.fromEntries(states.map(state => [state, stateLabel(say, state)])) as Record<TaskLineState, string>,
     elapsed: (ms: number) => say("workbench.catalog-board.ws.minutes", { n: Math.max(1, Math.round(ms / 60_000)) }) };
   return renderTaskBoard({ label: boardLabel(say), lines: folded(say, conversationTaskLines(view, { words, worker, now })) });
@@ -161,7 +164,7 @@ const eveningBoard = (say: CatalogSay, current = "") => renderTaskBoard({ label:
 export function taskBoardSection(say: CatalogSay): string {
   const pane = (body: string, wide = false) => `<div class="mw-ws-pane${wide ? " mw-ws-pane--wide" : ""}">${body}</div>`;
   const long = (opened: Readonly<Record<string, boolean>>, hidden: boolean) => `<div data-ws-long${hidden ? " hidden" : ""}>${renderTaskBoard({ label: boardLabel(say), lines: folded(say, longTasks(say), opened) })}</div>`;
-  const states: TaskLineState[] = ["done", "running", "waiting", "failed", "held", "checking", "skipped", "queued"];
+  const states: TaskLineState[] = ["done", "running", "waiting", "failed", "held", "checking", "skipped", "queued", "unknown"];
   const marks = renderTaskBoard({ label: boardLabel(say), lines: states.map(state => line(say, `mark-${state}`, state, stateLabel(say, state), { note: "", opens: false, ...(state === "running" || state === "held" ? { worker: EDITOR } : {}) })) });
   const failure = { text: say("workbench.catalog-board.ws.unread"), action: renderButton({ label: say("workbench.catalog-board.ws.read-again"), variant: "secondary", size: "sm" }) };
   return section("task-board", say, `<div class="mw-catalog__specimens mw-ws-panes">

@@ -13434,6 +13434,7 @@
     "workbench.sessions.error.control-tool-failed": "ツールが途中で停止し、このターンは完了していません。書き込み済みの内容は残っています。",
     "workbench.sessions.error.control-changed": "セッションの状態が変わりました。最新の状態を確認してから操作してください。",
     "workbench.sessions.error.follow-unavailable": "このプロジェクトには追加先の会話がありません。",
+    "workbench.sessions.error.handoff-original-open": "元のセッションが再び実行中です。停止してから引き継いでください。",
     "workbench.sessions.error.control-away": "このセッションは別の場所で開いています。そちらで続けるか、先に閉じてください。",
     "workbench.sessions.error.control-unsupported": "このツールへの返信や停止は、まだここからはできません。",
     "workbench.sessions.error.tool-unsupported": "{tool} のセッションはまだ読み取れません。",

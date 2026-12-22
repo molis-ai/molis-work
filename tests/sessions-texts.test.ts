@@ -26,10 +26,10 @@ async function setup(t: TestContext) {
   }) } } });
   const service = new SessionsService(path.join(root, "home"), ports);
   t.after(async () => { service.close(); await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
-  const allow = (allowed: boolean) => service.scopeSet({ sources: [{ entry_id: "claude-code", allowed, directories: { mode: "all" } }] }, PERSON);
+  const allow = (allowed: boolean, mode: "all" | "linked_projects" = "all") => service.scopeSet({ sources: [{ entry_id: "claude-code", allowed, directories: { mode } }] }, PERSON);
   await allow(true);
   await service.waitForDiscoveryIdle();
-  const key = async (id: string) => (await service.list({ view: "all" }, PERSON)).sessions.find(row => row.identity?.native_id === id)!.session_key;
+  const key = async (id: string) => (await service.list({ view: "all" }, PERSON)).sessions.find(row => "identity" in row && row.identity.native_id === id)!.session_key;
   return { service, allow, write, linked, alpha: await key("alpha"), beta: await key("beta") };
 }
 
@@ -60,6 +60,21 @@ test("S-sessions-recheck-before-return: what is searched is redacted and follows
   await allow(false);
   assert.deepEqual((await service.texts.search({ query: "Padding" }, PERSON)).hits, []);
   await assert.rejects(service.subjectRead({ subject_id: beta }, PERSON), { code: "sessions.not_found" });
+});
+
+test("S-sessions-recheck-before-return: a search under way tells nothing once its permission is withdrawn, and a narrower scope drops the copies it no longer covers", async t => {
+  const { service, allow, alpha } = await setup(t);
+  await service.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "p1" });
+  assert.equal((await service.texts.search({ query: "Padding" }, AGENT)).hits.length, 1);
+  const searching = service.texts.search({ query: "Padding" }, AGENT);
+  const refused = assert.rejects(searching, (error: { code?: string }) => ["sessions.scope_changed", "sessions.project_ai_read_off"].includes(error.code!));
+  await service.projectAiReadSet({ allowed: false }, { ...PERSON, project_id: "p1" });
+  await refused;
+  assert.equal((await service.texts.search({ query: "Padding" }, PERSON)).hits.length, 2);
+  const meanwhile = service.texts.search({ query: "Padding" }, PERSON);
+  await allow(true, "linked_projects");
+  assert.deepEqual((await meanwhile.catch(() => ({ hits: [] }))).hits.filter(hit => hit.session_key !== alpha), [], "what it found before is asked for again");
+  assert.deepEqual((await service.texts.search({ query: "Padding" }, PERSON)).hits.map(hit => hit.session_key), [alpha]);
 });
 
 test("D-17: mentioning a session brings its conversation, redacted, in pages that go on from the same read; its title alone reads nothing", async t => {

@@ -1,5 +1,4 @@
 import type { ExternalSessionFollowView, ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
-import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { toastFailure } from "../browser-utils.js";
 import { sessionsApi } from "./detail-view.js";
 
@@ -47,7 +46,7 @@ export function createSessionFollow({ detailEl, row, toast, signal }: Options) {
     if (el) el.disabled = true;
     try {
       view = await sessionsApi.followSet({ session_key, follow: !on });
-      toast(view.on ? uiText.text("workbench.sessions.follow.started", { title: view.on.title.slice(0, UI_ITEM_TITLE_LIMIT) }) : uiText.text("workbench.sessions.follow.stopped"));
+      toast(view.on ? uiText.text("workbench.sessions.follow.started", { title: view.on.title }) : uiText.text("workbench.sessions.follow.stopped"));
     } catch (error) { toastFailure(error, uiText.text("workbench.sessions.read-failed")); }
     paint();
   }

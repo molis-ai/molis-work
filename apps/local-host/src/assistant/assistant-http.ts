@@ -653,6 +653,10 @@ async function handedOver(entry: AssistantPageEntry, body: Record<string, unknow
     throw assistantErrors.invalid("Invalid session handoff", { key: "common.error.invalid" });
   }
   const brief = await sessions.service.handoffs.brief({ handoff_id: named.handoff_id, request_id, to: executor ?? { kind: "assistant" } }, caller);
+  // It goes on where the person started it, whichever page finds it waiting.
+  if ((brief.project_id ?? PERSONAL_SPACE_PROJECT_ID) !== (entry.ports.projectRef?.project_id ?? PERSONAL_SPACE_PROJECT_ID)) {
+    throw assistantErrors.scope("The session handoff belongs to another project", { key: "common.error.forbidden" });
+  }
   const source = { surface: SESSIONS_SURFACE_ID, title: brief.title };
   return [
     ...(brief.carried.length ? [{ material_id: `handoff-${named.handoff_id}`, kind: "text" as const, title: named.title, text: brief.carried.map(item => `- ${item}`).join("\n"), explicit: true, source, handed_over: true as const }] : []),

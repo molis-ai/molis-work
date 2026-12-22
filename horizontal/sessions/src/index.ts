@@ -37,7 +37,7 @@ import { SessionHandoffs } from "./handoff.js";
 import { SessionTexts } from "./session-texts.js";
 import { DiscoveryCoordinator } from "./discovery.js";
 import type { SessionsPorts } from "./ports.js";
-import { assertPersonalCaller, type SessionsCaller } from "./runtime-view.js";
+import { assertPersonalCaller, coveredSessions, type SessionsCaller } from "./runtime-view.js";
 import {
   runAttributionSet,
   runConnectorUsages,
@@ -134,6 +134,7 @@ export class SessionsService {
   private readonly stopRevocations: () => void;
   private inOwnScopeWrite = false;
   private closed = false;
+  private ending: Promise<void> = Promise.resolve();
 
   constructor(
     homeDirectory: string,
@@ -144,9 +145,12 @@ export class SessionsService {
     this.discovery = new DiscoveryCoordinator(this.store, ports);
     this.control = new SessionControl(this.store, ports, this.discovery);
     this.handoffs = new SessionHandoffs(this.store, ports, this.control, (input, caller) => this.historyRead(input, caller));
-    this.texts = new SessionTexts(this.store, ports, (input, caller) => this.list(input, caller));
+    this.texts = new SessionTexts(this.store, ports, (input, caller) => this.list(input, caller), this.activeOps);
     this.follows = new SessionFollows(this.store, ports, this.control);
-    this.discovery.onRead(() => { void this.follows.recheck(); });
+    this.discovery.onRead((entryId, locationKey) => {
+      this.control.sourceRead(entryId, locationKey);
+      void this.follows.recheck();
+    });
     this.stopRevocations = ports.permissions.onRevoked(event => {
       if (this.closed) return;
       if (event.capability === capability.sessionsRead) {
@@ -173,21 +177,23 @@ export class SessionsService {
         this.store.inTransaction(() => { this.store.bumpScopeRevision(); });
         this.ports.searchChanged();
       }
-      void this.follows.recheck();
+      this.enforceSoon();
     });
     this.discovery.resumeInterrupted();
   }
 
-  close(): void {
-    if (this.closed) return;
+  /** Everything is let go of at once; what this returns settles when the tools that were still running are gone too. */
+  close(): Promise<void> {
+    if (this.closed) return this.ending;
     this.closed = true;
     this.stopRevocations();
-    this.control.close();
+    this.ending = this.control.close();
     this.follows.close();
     this.activeOps.abortAll(new ActionError("actions.cancelled", "Sessions service closed", { text_key: "common.error.cancelled" }));
     this.discovery.cancelAll();
     this.texts.close();
     this.store.close();
+    return this.ending;
   }
 
   waitForDiscoveryIdle(): Promise<void> {
@@ -200,12 +206,13 @@ export class SessionsService {
   directoriesChanged(): void {
     if (this.closed) return;
     this.discovery.cancelLinkedProjectsJobs();
-    void this.follows.recheck();
+    this.enforceSoon();
     this.ports.searchChanged();
   }
 
   purgeProject(projectId: string): void {
     if (this.closed) return;
+    this.handoffs.discardProject(projectId);
     this.store.purgeProject(projectId);
     this.ports.searchChanged();
   }
@@ -235,7 +242,7 @@ export class SessionsService {
   }
 
   scopeSet(input: ExternalSessionScopeSetInput, caller: SessionsCaller): Promise<ExternalSessionScopeView> {
-    return this.thenFollows(runScopeSet(input, caller, this.store, this.discovery, this.ports, work => {
+    return this.afterScope(runScopeSet(input, caller, this.store, this.discovery, this.ports, work => {
       this.inOwnScopeWrite = true;
       try { work(); } finally { this.inOwnScopeWrite = false; }
     }));
@@ -249,8 +256,11 @@ export class SessionsService {
     return runDiscovery(input, caller, this.store, this.discovery, this.ports);
   }
 
-  attributionSet(input: ExternalSessionAttributionInput, caller: SessionsCaller): Promise<ExternalSessionRow> {
-    return this.thenFollows(runAttributionSet(input, caller, this.store, this.ports));
+  async attributionSet(input: ExternalSessionAttributionInput, caller: SessionsCaller): Promise<ExternalSessionRow> {
+    const row = await runAttributionSet(input, caller, this.store, this.ports);
+    // What is followed has to fit the new filing before the person is told it holds.
+    await this.follows.recheck();
+    return row;
   }
 
   async attributionSuggest(
@@ -261,11 +271,27 @@ export class SessionsService {
     return runAttributionSuggest(input, caller, this.store, this.ports, this.activeOps);
   }
 
-  /** What is followed has to fit the person's new choice before they are told it holds. */
-  private async thenFollows<T>(change: Promise<T>): Promise<T> {
+  /** The person is told their new scope holds once what ran, was kept or was followed on account of the old one is let go of. */
+  private async afterScope<T>(change: Promise<T>): Promise<T> {
     const changed = await change;
-    await this.follows.recheck();
+    await this.enforceScope();
     return changed;
+  }
+
+  /** Narrowing a scope or unlinking a folder withdraws no grant, so what it no longer covers is looked for here (C-09). */
+  private async enforceScope(): Promise<void> {
+    if (this.control.anyLive || this.texts.any || this.handoffs.anyFile) {
+      const covers = await coveredSessions(this.store, this.ports);
+      if (this.closed) return;
+      this.control.endUncovered(covers);
+      this.texts.forgetUncovered(covers);
+      this.handoffs.discardUncovered(covers);
+    }
+    await this.follows.recheck();
+  }
+
+  private enforceSoon(): void {
+    this.enforceScope().catch(() => { /* The projects could not be read; every read still asks for itself, and the next change looks again. */ });
   }
 
   toolSearch(input: ExternalSessionToolSearchInput, caller: SessionsCaller): Promise<ExternalSessionToolSearchOutput> {

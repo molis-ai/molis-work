@@ -261,6 +261,20 @@ export function precheckHistoryRead(input: ExternalSessionHistoryInput, caller: 
   });
 }
 
+/** Which of these sessions the caller may read right now: asked once for all of them, before anything read from them is told. */
+export function stillReadable(sessionKeys: readonly string[], caller: SessionsCaller, isPerson: boolean, store: SessionsStore, ports: SessionsPorts): Promise<ReadonlySet<string>> {
+  return ports.projects.read(snapshot => {
+    if (!isPerson) requireProjectAiRead(caller, store);
+    const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(snapshot, store, ports), scopes = scopeMapOf(store.decisions.readScopes());
+    const decisions = store.decisions.allAttributionDecisions(), suggestions = store.decisions.allSuggestions(), duplicates = store.duplicateLocalNativeKeys();
+    return new Set(sessionKeys.filter(key => {
+      const session = store.getSession(key);
+      return session && isSessionInScopeWithMaps(session, scopes, dirMap, workspaces, ports)
+        && (isPerson || materializeFullRow(session, dirMap, decisions, suggestions, snapshot.bindings, projectMap, duplicates).resolved.effective_project_id === caller.project_id);
+    }));
+  });
+}
+
 export async function runHistoryRead(
   input: ExternalSessionHistoryInput,
   caller: SessionsCaller,

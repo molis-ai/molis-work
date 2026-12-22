@@ -506,7 +506,9 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
     handoff?.accepted(runId);
     assertCurrent();
     if (handover) work = deps.store.update(deps.actorId, work.work_id, null, { pending_handover: undefined }, false);
-    deps.store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: runId, executor: "plugin", text, materials, context, started_at: deps.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title) });
+    // What came from an external session is that session's: the round keeps that it was there, not what it said.
+    const kept = stripExternalSessionPersistence(materials, context);
+    deps.store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: runId, executor: "plugin", text, materials: kept.materials, context: kept.context, started_at: deps.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title) });
   } finally {
     deps.startingRuns.delete(call);
   }

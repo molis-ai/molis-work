@@ -13584,6 +13584,7 @@
     "workbench.sessions.error.control-tool-failed": "工具中途停了，这一轮没做完。已经写入的内容还在。",
     "workbench.sessions.error.control-changed": "会话刚刚有了变化，请看最新状态再操作。",
     "workbench.sessions.error.follow-unavailable": "这个项目里还没有能放它的对话。",
+    "workbench.sessions.error.handoff-original-open": "原来的会话又在跑了，先停下它再交。",
     "workbench.sessions.error.control-away": "这段会话正开在别处。请回到那边继续，或先在那边关掉。",
     "workbench.sessions.error.control-unsupported": "这个工具还不能从这里接着说或停下。",
     "workbench.sessions.error.tool-unsupported": "暂不支持读取 {tool} 的会话。",

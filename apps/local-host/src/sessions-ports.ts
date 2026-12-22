@@ -461,13 +461,20 @@ function createHostSessionHandoffPort(homeDirectory: string, generation: () => H
     } : null,
     // Outside the Home, in a folder only this person can open: the receiving tool is theirs and reads it like any file of theirs.
     async writeConversation(handoffId, pages) {
-      const folder = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), "molis-handoff-")), file = path.join(folder, `${handoffId}.md`);
-      const handle = await fs.open(file, "wx", 0o400);
-      try { for await (const page of pages) await handle.appendFile(`${page}\n`); } finally { await handle.close(); }
+      const folder = await handoffFolder(handoffId), file = path.join(folder, `${handoffId}.md`);
+      // Never a folder that is there already: it could be someone else's.
+      await fs.mkdir(folder, { mode: 0o700 });
+      try {
+        const handle = await fs.open(file, "wx", 0o400);
+        try { for await (const page of pages) await handle.appendFile(`${page}\n`); } finally { await handle.close(); }
+      } catch (error) { await fs.rm(folder, { recursive: true, force: true }); throw error; }
       return file;
     },
+    discardConversation: async handoffId => fs.rm(await handoffFolder(handoffId), { recursive: true, force: true }),
   };
 }
+
+const handoffFolder = async (handoffId: string) => path.join(await fs.realpath(os.tmpdir()), `molis-handoff-${handoffId}`);
 
 /** Whole entries in as few materials as fit, oldest first. */
 function handoffMaterials(rows: readonly { ref: number; text: string }[]): AgentOnDemandTextMaterial[] {

@@ -20,6 +20,11 @@ import { PRODUCT_VERSION } from "./product-version.js";
 const LINE_MAX_BYTES = 64 * 1024 * 1024;
 /** A tool that has no more work and still does not leave (a hung MCP server of its own) is ended, or the session would stay taken. */
 const LEAVE_MS = 10_000;
+/** What a tool wrote last is still read after it left; something it started can hold those streams open for as long as it lives. */
+const STREAMS_MS = 2_000;
+
+/** How often, and how many times, a killed process is looked for before it is left to the system. */
+const GONE_MS = 10, GONE_TRIES = 200;
 
 type Outcome = Extract<SessionControlEvent, { kind: "ended" }>["outcome"];
 type Emit = (event: SessionControlEvent) => void;
@@ -50,12 +55,12 @@ function listProcesses(): Promise<string[]> {
   });
 }
 
+/** Settles once they are gone: a killed process is still there for a moment. */
 async function endProcesses(targets: readonly ProcessRow[]): Promise<void> {
   if (!targets.length) return;
-  const now = new Set((await listProcesses()).map(line => line.trim().replace(/^(\d+)\s+\d+\s+/u, "$1 ")));
-  for (const { pid, started } of targets) {
-    if (now.has(`${pid} ${started}`)) try { process.kill(pid, "SIGKILL"); } catch { /* it left in between */ }
-  }
+  const now = new Set((await listProcesses()).map(line => line.trim().replace(/^(\d+)\s+\d+\s+/u, "$1 "))), signal = (pid: number, name: NodeJS.Signals | 0) => { try { return process.kill(pid, name); } catch { return false; } };
+  const ended = targets.flatMap(({ pid, started }) => now.has(`${pid} ${started}`) && signal(pid, "SIGKILL") ? [pid] : []);
+  for (let tries = 0; tries < GONE_TRIES && ended.some(pid => signal(pid, 0)); tries++) await new Promise(resolve => setTimeout(resolve, GONE_MS));
 }
 
 abstract class ToolRun implements SessionControlRun {
@@ -66,6 +71,8 @@ abstract class ToolRun implements SessionControlRun {
   private queued: Array<{ id: string; text: string }> = [];
   private ready = false;
   private killed = false;
+  private settle!: () => void;
+  readonly over = new Promise<void>(resolve => { this.settle = resolve; });
 
   constructor(protected readonly emit: Emit) {}
 
@@ -76,21 +83,29 @@ abstract class ToolRun implements SessionControlRun {
 
   async launch(command: Promise<{ binary: string; env: NodeJS.ProcessEnv }>, argv: readonly string[], cwd: string, begin: () => void): Promise<void> {
     let resolved: { binary: string; env: NodeJS.ProcessEnv };
-    try { resolved = await command; } catch { this.emit({ kind: "ended", outcome: "tool_missing" }); return; }
-    if (this.killed) { this.emit({ kind: "ended", outcome: "stopped" }); return; }
+    try { resolved = await command; } catch { this.leave("tool_missing"); return; }
+    if (this.killed) { this.leave("stopped"); return; }
     const child = this.child = spawn(resolved.binary, [...argv], { cwd, env: resolved.env, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     let left = false;
     const leave = () => {
       if (left) return;
       left = true;
-      void endProcesses(this.below).then(() => this.emit({ kind: "ended", outcome: this.outcome ?? (this.interrupted || this.killed ? "stopped" : "tool_failed") }));
+      void endProcesses(this.below).then(() => { this.leave(this.outcome ?? (this.interrupted || this.killed ? "stopped" : "tool_failed")); });
     };
     child.on("error", leave);
+    child.on("exit", () => {
+      void endProcesses(this.below);
+      setTimeout(leave, STREAMS_MS).unref();
+    });
     child.on("close", leave);
     child.stdin.on("error", () => { /* the tool left first; "close" tells */ });
     child.stderr.resume();
     this.readLines(child);
     begin();
+  }
+
+  private leave(outcome: Outcome): void {
+    try { this.emit({ kind: "ended", outcome }); } finally { this.settle(); }
   }
 
   private readLines(child: ChildProcessWithoutNullStreams): void {
@@ -292,6 +307,8 @@ class CodexRun extends ToolRun {
   }
 
   private notice(method: string, params: Record<string, unknown>): void {
+    // A thread of its own that Codex gave a part to tells about its turns here too; those are not this run's.
+    if (typeof params.threadId === "string" && params.threadId !== this.threadId) return;
     if (method === "item/started" && isRecord(params.item)) {
       const { item } = params, type = words(item.type);
       if (type === "userMessage") {
@@ -319,14 +336,17 @@ class CodexRun extends ToolRun {
   }
 
   private asks(id: string | number, method: string, params: Record<string, unknown>): void {
-    const ask = (kind: ExternalSessionControlAsk["kind"], tool: string, detail: string) => {
+    const refuse = () => { this.write({ jsonrpc: "2.0", id, error: { code: -32601, message: "Not supported here" } }); };
+    const ask = (kind: ExternalSessionControlAsk["kind"], tool: string, detail: string | null) => {
+      // A yes is only asked for what can be shown whole.
+      if (!detail) { refuse(); return; }
       this.asked.set(String(id), id);
       this.emit({ kind: "asking", ask: { ask_id: String(id), kind, tool, detail, directory: words(params.cwd) } });
     };
-    if (method === "item/commandExecution/requestApproval") ask("command", "commandExecution", words(params.command) ?? words(params.reason) ?? "");
-    else if (method === "item/fileChange/requestApproval") ask("file", "fileChange", this.changes.get(String(params.itemId)) || words(params.grantRoot) || words(params.reason) || "");
-    // The rest asks for more than a yes to one thing (a wider permission, a form, a sign-in): refused here, and still there in the tool itself.
-    else this.write({ jsonrpc: "2.0", id, error: { code: -32601, message: "Not supported here" } });
+    if (method === "item/commandExecution/requestApproval") ask("command", "commandExecution", words(params.command) ?? words(params.reason));
+    else if (method === "item/fileChange/requestApproval" && !words(params.grantRoot)) ask("file", "fileChange", this.changes.get(String(params.itemId)) || words(params.reason));
+    // The rest asks for more than a yes to one thing (a whole folder, a wider permission, a form, a sign-in): refused here, and still there in the tool itself.
+    else refuse();
   }
 }
 

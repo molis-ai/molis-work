@@ -31,7 +31,13 @@ async function setup(t: TestContext) {
   await writeFile(path.join(user, ".claude/projects/p", `${id}.jsonl`), `${JSON.stringify({ type: "user", uuid: randomUUID(), sessionId: id, cwd: folder, timestamp: "2026-12-21T06:00:00Z",
     message: { role: "user", content: `Fix the signup button ${SECRET}` } })}\n`);
   const sent: string[] = [];
-  const endpoint = await loopbackModel(t, async (_url, init) => { sent.push(String(init.body)); return cogniaScriptedResponse(undefined, "Done."); });
+  let reads = 0;
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const body = String(init.body);
+    sent.push(body);
+    const project = reads-- > 0 && /Project board: (\S+)/u.exec(body)?.[1];
+    return cogniaScriptedResponse(project ? { name: "board-read", input: { board: project } } : undefined, "Done.");
+  });
   const runtime = async () => {
     const adapter = await createPrologueNodeAdapter({
       budgets: DEFAULT_ASSISTANT_BUDGETS, permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "60b14a55-d147-43c6-bb07-01a4e6ae4aaf", appVersion: "1.0.0" },
@@ -45,7 +51,7 @@ async function setup(t: TestContext) {
       host.register(adapter);
       return host;
     };
-    return { adapter, hosts: { [CODING]: await hostOf(CODING), [OTHER]: await hostOf(OTHER) } };
+    return { adapter, hosts: new Map([[CODING, await hostOf(CODING)], [OTHER, await hostOf(OTHER)]]) };
   };
   let now = await runtime();
   const service = new SessionsService(path.join(root, "home"), {
@@ -66,7 +72,7 @@ async function setup(t: TestContext) {
   const session_key = (await service.list({ view: "all" }, PERSON)).sessions[0]!.session_key;
   const file = (project_id: string) => service.attributionSet({ session_key, decision: { kind: "project", project_id } }, PERSON);
   const round = async (session: AgentSessionRef, by: ReturnType<typeof owner>, task: string) => {
-    const { ref } = await now.hosts[by.plugin_id]!.start("prologue", { ...by, session, directory: { canonical_path: folder, realpath_verified: true }, role_id: "builder", task },
+    const { ref } = await now.hosts.get(by.plugin_id)!.start("prologue", { ...by, session, directory: { canonical_path: folder, realpath_verified: true }, role_id: "builder", task },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [folder] });
     await wait(async () => (await now.adapter.read(ref)).phase === "completed");
   };
@@ -84,6 +90,14 @@ async function setup(t: TestContext) {
     where: () => service.follows.read({ session_key }, PERSON),
     state: async (session: AgentSessionRef, state: string) => { await wait(async () => (await tasks(session))[0]?.state === state); },
     say: (text: string) => service.control.send({ session_key, message_id: randomUUID(), text }, PERSON),
+    /** What a model finds on the project's board. */
+    async projectBoard(session: AgentSessionRef) {
+      sent.length = 0;
+      reads = 1;
+      await round(session, owner("web"), "Look at the project's board");
+      const answered = sent.map(body => (JSON.parse(body) as { messages?: Array<{ content: unknown }> }).messages?.at(-1)?.content).filter(Array.isArray).flat() as Array<{ type?: string }>;
+      return JSON.stringify(answered.filter(block => block.type === "tool_result"));
+    },
     async restart() { service.follows.disconnect(); await now.adapter.close(); now = await runtime(); await service.follows.connect(); },
   };
 }
@@ -119,6 +133,10 @@ test("a followed session is one task on the project's latest conversation: it sa
   assert.ok(given?.includes("A task held by external"));
   assert.ok(!s.sent.some(body => body.includes(SECRET)));
 
+  // Its own cell on the project's board says it there. Whoever waits for the conversation does not wait for it.
+  assert.match(await s.projectBoard(second), /Fix the signup button/u);
+  await assert.rejects(s.adapter().projectBoard!.queue("web", { session: second, directory: "/", task: "After that one", after: first.session_id }, LOCAL_PERSON_ACTOR_ID), { code: "agent.collaboration_conflict" });
+
   await s.say("ask");
   await s.state(first, "waiting");
   assert.equal((await s.adapter().projectBoard!.read("web")).items.find(item => item.session_id === first.session_id)?.state, "waiting-person");
@@ -134,8 +152,10 @@ test("a followed session is one task on the project's latest conversation: it sa
   assert.equal((await s.tasks(first)).length, 1);
   assert.equal((await s.follow(false)).on, null);
   assert.deepEqual(await s.tasks(first), []);
+  assert.doesNotMatch(await s.projectBoard(second), /Fix the signup button/u);
   await s.say("slow");
   assert.deepEqual(await s.tasks(first), [], "a session not followed is reported nowhere");
+  await s.round(first, owner("web"), "Once more");
   assert.deepEqual((await s.follow()).on, { title: "Signup page" });
   await s.state(first, "running");
 });

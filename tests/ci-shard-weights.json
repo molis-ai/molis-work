@@ -1377,7 +1377,7 @@
   "tests/sessions-adapters.test.ts": 5,
   "tests/sessions-file-lifecycle.test.ts": 5,
   "tests/sessions-offline.test.ts": 9,
-  "tests/sessions-search-assistant.test.ts": 12,
+  "tests/security-invariants-sessions-search-assistant.test.ts": 12,
   "tests/sessions-service.test.ts": 13,
   "tests/sessions-workbench.e2e.test.ts": 89,
   "tests/sessions-workbench.test.ts": 27,

@@ -24,7 +24,7 @@ async function setup(t: TestContext, entry: "claude-code" | "codex") {
   }));
   const s = { service: open(), user, folder, id, key: "" };
   t.after(async () => {
-    s.service.close();
+    await s.service.close();
     for (const pid of await lines("commands")) try { process.kill(Number(pid), "SIGKILL"); } catch { /* already gone, as it should be */ }
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
@@ -44,7 +44,8 @@ async function setup(t: TestContext, entry: "claude-code" | "codex") {
   };
   const at = (state: ExternalSessionControlState) => until(view => view.state === state);
   const alive = async () => (await lines("commands")).filter(pid => { try { process.kill(Number(pid), 0); return true; } catch { return false; } }).length;
-  return { s, row: rows[0]!, control, send, until, at, lines, alive, reopen: () => { s.service.close(); s.service = open(); } };
+  const allow = (directories: "all" | "linked_projects") => s.service.scopeSet({ sources: [{ entry_id: entry, allowed: true, directories: { mode: directories } }] }, PERSON);
+  return { s, row: rows[0]!, allow, control, send, until, at, lines, alive, reopen: () => { void s.service.close(); s.service = open(); } };
 }
 
 for (const [entry, resting] of [["claude-code", "idle"], ["codex", "unknown"]] as const) {
@@ -105,6 +106,23 @@ test("SRB-18: ending a tool that will not stop ends the commands it started, whi
   assert.equal(await alive(), 0);
 });
 
+test("SRB-18: a run ends when its tool has left, even while something it started still holds its streams", async t => {
+  const { send, at } = await setup(t, "claude-code");
+  await send("leaves one");
+  assert.equal((await at("idle")).failure, "tool_failed");
+});
+
+test("SRB-11 codex: a yes is only asked for one thing that can be shown, and a helper's thread does not end the run", async t => {
+  const { s, control, send, until, at, lines, alive } = await setup(t, "codex");
+  await send("folder");
+  await at("unknown");
+  assert.equal(JSON.parse((await lines("answers"))[0]!).code, -32601, "a whole folder is not asked for here");
+  await send("helper");
+  await until(view => view.working_on !== null);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.deepEqual([(await control().read({ session_key: s.key }, PERSON)).state, await alive()], ["running", 1]);
+});
+
 test("SRB-04: a lost receipt is checked against the original record, and only a message that is not there can be sent again", async t => {
   const { s, control, send, at } = await setup(t, "claude-code");
   const arrived = randomUUID(), lost = randomUUID();
@@ -161,6 +179,9 @@ test("SRB-18: a session open somewhere else is never given a second writer", asy
   await codex.send("hello", id);
   const refused = await codex.at("away");
   assert.deepEqual([refused.failure, refused.messages.map(m => [m.message_id, m.state])], [null, [[id, "missing"]]], "Codex refuses before taking it");
+  await codex.s.service.discoveryRun({}, PERSON);
+  await codex.s.service.waitForDiscoveryIdle();
+  assert.equal((await codex.control().read({ session_key: codex.s.key }, PERSON)).state, "unknown", "read again, nobody can tell whether the other writer is still there");
 });
 
 test("a missing tool, a missing folder and a signed-out tool are three different answers", async t => {
@@ -197,3 +218,23 @@ test("S-sessions-control-person: only the person, directly, can run a session, a
   await assert.rejects(send("hello"), { code: "sessions.not_allowed" });
   await assert.doesNotReject(access(s.folder));
 });
+
+for (const entry of ["claude-code", "codex"] as const) {
+  test(`S-sessions-control-person ${entry}: a narrower read scope ends a run it no longer covers, and closing the Host waits until the tool and its commands are gone`, async t => {
+    const { s, control, send, until, alive, allow, lines } = await setup(t, entry);
+    await send("slow");
+    await until(view => view.working_on !== null);
+    // Only the folders of projects are allowed now, and this session's is in none.
+    await allow("linked_projects");
+    for (let i = 0; i < 100 && await alive(); i++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(await alive(), 0);
+    await assert.rejects(control().read({ session_key: s.key }, PERSON), { code: "sessions.not_found" });
+    await allow("all");
+    await s.service.waitForDiscoveryIdle();
+    await send("slow");
+    await until(view => view.working_on !== null);
+    assert.equal(await alive(), 1);
+    await s.service.close();
+    assert.deepEqual([await alive(), (await lines("commands")).length], [0, 2], "nothing is left by the time the Host may leave");
+  });
+}

@@ -220,6 +220,14 @@ export function resolveDerivedSnapshot(
   return { dirDigest, projectMap: prepared.projectMap, workspaces: prepared.workspaces, dirMap: store.allDirectories() };
 }
 
+/** Whether the read scope, as it is now, covers a session. */
+export function coveredSessions(store: SessionsStore, ports: SessionsPorts): Promise<(session: StoredExternalSessionRow) => boolean> {
+  return ports.projects.read(snapshot => {
+    const { dirMap, workspaces } = resolveDerivedSnapshot(snapshot, store, ports), scopes = scopeMapOf(store.decisions.readScopes());
+    return session => isSessionInScopeWithMaps(session, scopes, dirMap, workspaces, ports);
+  });
+}
+
 export function materializeFullRow(
   session: StoredExternalSessionRow,
   dirMap: ReadonlyMap<string, StoredDirectoryRow>,

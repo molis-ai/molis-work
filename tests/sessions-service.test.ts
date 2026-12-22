@@ -96,6 +96,7 @@ for (const source of ["claude-code", "codex"] as const) {
         } } satisfies SessionAttributionSuggester };
       const base = buildTestPorts(homeDir, userHome, state);
       const svc = new SessionsService(homeDir, { ...base, ...(source === "codex" ? { protocols: {
+        codexThreadMessageIds: async () => new Set<string>(),
         codexThreadList: async () => ({ threads: [{ id: nativeId, title: "Opening fixture", cwd: null, updated_at: at, activity: "idle" as const, parent_thread_id: null }], next_cursor: null }),
         codexThreadRead: async () => ({ entries: messages.map((m, i) => ({ ...m, position: `turn:${i}`, at, truncated: false })), activity: "idle" as const }),
       } } : {}) });

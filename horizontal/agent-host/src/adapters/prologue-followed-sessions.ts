@@ -27,6 +27,7 @@ export function followedSessionsPort(runtime: Runtime, boards: ConversationBoard
     void settled.then(() => { if (queues.get(session_key) === settled) queues.delete(session_key); });
     return next;
   };
+  /** The task on the conversation's board, and the one the project's board mirrors it with. */
   const cells = (session: AgentFollowedSession) => runtime.boards.assignedTo(followedRef(session)).flatMap(({ ref, nodes }) => nodes.map(node => ({ ref, id: node.id })));
   const move = async (ref: ExactRef<"task-board">, id: string, to: State, note: string) => {
     for (let tries = 0;;) {
@@ -46,7 +47,7 @@ export function followedSessionsPort(runtime: Runtime, boards: ConversationBoard
     return saved && { project_id: saved.owner.project_id, plugin_id: saved.owner.plugin_id, session_id: session, title: await boards.project.title(saved.owner.project_id, session) ?? saved.title };
   };
   return {
-    list: async () => runtime.boards.refs().flatMap(ref => runtime.boards.get(ref).nodes.flatMap(node => {
+    list: async () => runtime.boards.refs().filter(ref => boards.owner(ref.id)?.kind === "conversation").flatMap(ref => runtime.boards.get(ref).nodes.flatMap(node => {
       const session = ENDED_CELL.includes(node.state) ? undefined : followedOf(node);
       return session ? [session] : [];
     })),
@@ -71,7 +72,8 @@ export function followedSessionsPort(runtime: Runtime, boards: ConversationBoard
           break;
         } catch (error) { if (!RACED.includes((error as { code?: unknown }).code) || ++tries > 3) throw error; }
       }
-      await move(ref, id, CELL[on.state], `Session of another tool, followed by the person: ${on.state}`);
+      await boards.project.sync((await index.read(on.session_id))!.owner.project_id, on.session_id);
+      for (const cell of cells(session)) await move(cell.ref, cell.id, CELL[on.state], `Session of another tool, followed by the person: ${on.state}`);
     }),
     report: (session, state) => inTurn(session, async () => {
       for (const { ref, id } of cells(session)) await move(ref, id, CELL[state], `Session of another tool, followed by the person: ${state}`);

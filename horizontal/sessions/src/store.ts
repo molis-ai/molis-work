@@ -162,12 +162,13 @@ export const EXTERNAL_SESSIONS_HOME_TABLES: HomeTables = {
 };
 
 /**
- * Deletes suggestions pointing at a removed project (contract-design §8.5).
+ * Deletes suggestions pointing at a removed project (contract-design §8.5) and the handoffs made in it, with what they carried.
  * Project AI read grants live in `UnifiedPermissionService` (`permission_grants`, cleared via UPS); `session_attributions` is
  * deliberately preserved so a session the person filed there waits for them to file it again, and no rule does it.
  * Callers must invoke inside an active transaction (`store.inTransaction` or `clearExternalSessionsProjectFile`).
  */
 export function clearExternalSessionsProjectRows(db: DatabaseSync, projectId: string): void {
+  db.prepare("DELETE FROM session_handoffs WHERE json_extract(record, '$.project_id') = ?").run(projectId);
   db.prepare("DELETE FROM session_filing_suggestions WHERE project_id = ?").run(projectId);
   const rows = db.prepare("SELECT session_key, alternatives FROM session_filing_suggestions").all() as Array<{ session_key: string; alternatives: string }>;
   const remove = db.prepare("DELETE FROM session_filing_suggestions WHERE session_key = ?");
@@ -490,9 +491,9 @@ export class SessionsStore {
     return row ? { ...JSON.parse(row.record), stage: row.stage } as ExternalSessionHandoffView : null;
   }
 
-  joiningHandoffs(): ExternalSessionHandoffView[] {
-    const rows = this.db.prepare("SELECT handoff_id FROM session_handoffs WHERE stage = 'joining'").all() as Array<{ handoff_id: string }>;
-    return rows.map(row => this.handoff(row.handoff_id)!);
+  handoffs(): ExternalSessionHandoffView[] {
+    const rows = this.db.prepare("SELECT stage, record FROM session_handoffs").all() as Array<{ stage: string; record: string }>;
+    return rows.map(row => ({ ...JSON.parse(row.record), stage: row.stage }) as ExternalSessionHandoffView);
   }
 
   latestHandoff(sessionKey: string): ExternalSessionHandoffView | null {

@@ -31,7 +31,7 @@
 1. **A session is `manual`, `auto` or `unfiled` (decision 84 `R-18`).**
    - `manual`: the person filed it under a project that still exists. If the session later moved to another project's directory, a read-only hint `later_suggestion` is attached.
    - `auto`: a folder the person linked, or a Git worktree verified in both directions, matches exactly one project. When the tool reports another project, `tool_reported_other` is attached.
-   - `unfiled`: everything else. `candidates` names the projects it could belong to. `left` says why the person's own decision does not file it: they left it unfiled, or the project is gone. `reported` is the project the tool itself names: the page preselects it, and one press files it. A tool's report never files a session by itself.
+   - `unfiled`: everything else. `candidates` names the projects it could belong to. `left` is set when the person left it unfiled themselves. A session filed under a project that was deleted waits here too, for the person to file again. `reported` is the project the tool itself names: the page preselects it, and one press files it. A tool's report never files a session by itself.
 2. **The model's attribution suggestion (`sessions.attribution.suggest`):** it starts as soon as the unfiled page is opened, and paging requests the next batch. Each batch has at most 100 sessions and 20 directory groups. The configured model can read each group's directory, tool, all deduplicated titles, and up to three of the person's messages from the start of the group's newest session in this batch, plus the candidate project names and directories. Titles and messages are redacted first, and long content is provided in full on demand. A suggestion is cached only in `session_filing_suggestions` and is kept while its material stays the same, whatever the prompt says now; asking again (`retry`) uses the prompt in force. It never rewrites `session_attributions` automatically. The card shows the suggestion, the reason and the evidence, and lists the other candidates.
 3. **Attribution grants no read.** An automatic or manual filing decides only where it is organized. Whether the project's AI can read is decided separately by that project's own `sessions:read` switch in the `UnifiedPermissionService` (off by default).
 
@@ -41,7 +41,9 @@
 
 - **One writer, one run at a time.** A run starts with a message and ends when the tool has no work left, so the person can go on in their own terminal afterwards. Claude Code does not refuse a second writer and splits the record, so `claude agents --json` is asked first. Codex refuses by itself.
 - **Every message has an id of its own.** It is stored before it is sent and leaves the store once the tool confirms the id. Without a receipt it is looked up in the tool's record. Only a message that is not there can be sent again.
-- **A stop includes the commands.** Both tools give a command a process group of its own, so the Host records the processes below the tool and ends what is left.
+- **A stop includes the commands.** Both tools give a command a process group of its own, so the Host records the processes below the tool, ends what is left and waits until it is gone.
+- **What allowed a run ends it.** Closing the source, narrowing its folders or unlinking a project folder ends a run the scope no longer covers, and drops the text copies and the written-out conversations that came from it. A closing Host waits for the tools it ends.
+- **A handoff belongs to the project it was started in.** The Assistant and a plugin start only there, whichever page finds the handoff waiting. The work keeps that the session came, not what it said. After a restart the Host does not assume that an original it was stopping has stopped: the person goes on from what the original does now.
 - **Adding a tool:** record the protocol under `send` in the register and write its driver in `apps/local-host/src/sessions-control-port.ts` (drivers are chosen by protocol, never by tool name), give its adapter `hasMessage` and either `openElsewhere` or `refusesSecondWriter`, and record `running` and `stop` too. Measure the real tool first.
 
 ## Following a session on a task board
@@ -50,7 +52,8 @@
 
 - **The task is the only record.** The cell is held by the session itself (`AgentBoardHolder` of kind `external`), so no turn can take it up, report on it or hand it over, and its line leads back to the session page. Nothing else says that a session is followed: a conversation that ends takes the task with it.
 - **It says where the session stands:** under way, waiting for the person, stopped, or `unknown` when its tool cannot tell. A run started here reports at every change; anything else is told after the next discovery.
-- **It ends with what allowed it.** Closing the source, leaving the folder scope or filing the session under another project takes the task down before the person is told the change holds.
+- **It ends with what allowed it.** Closing the source, leaving the folder scope or filing the session under another project takes the task down before the person is told the change holds. A board that cannot be written just then is tried again at the next change.
+- **The project's board has a cell of its own for it.** The conversation's own cell says nothing of it, so another conversation that waits for this one does not wait for the external session.
 - **Which boards.** Those of plugins that publish the whole work-executor protocol, found by its types and never by name (`apps/local-host/src/sessions-board-port.ts`).
 - The model reads the title as fenced data, redacted, and is told that the task is not its own (`board.focus.followed`). A conversation goal neither waits for it nor is met by it.
 

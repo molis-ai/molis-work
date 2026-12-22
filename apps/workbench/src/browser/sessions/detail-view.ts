@@ -94,6 +94,8 @@ export const currentRoutePrefix = (): string => document.body?.dataset.routePref
 export const currentProjectId = (): string => document.body?.dataset.projectId || "";
 const endpoint = (path: string, projectOverride?: string): string =>
   projectOverride ? `/projects/${encodeURIComponent(projectOverride)}${path}` : `${currentRoutePrefix()}${path}`;
+/** An address in the project a handoff was started in, or in the Home for none: the page may be another project's. */
+const within = (project: string | null, path: string): string => project ? endpoint(path, project) : path;
 const query = <T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> =>
   req()(endpoint(path), { method: "POST", body, readOnly: true, signal }) as Promise<T>;
 const post = <T>(path: string, body: unknown, proj?: string): Promise<T> =>
@@ -126,11 +128,11 @@ export const sessionsApi = {
   follow: (input: ExternalSessionFollowReadInput, signal?: AbortSignal) => query<ExternalSessionFollowView>("/api/sessions/follow", input, signal),
   followSet: (input: ExternalSessionFollowSetInput) => post<ExternalSessionFollowView>("/api/sessions/follow/set", input),
   /** Who can carry work in this project besides the Assistant, and the Assistant's own way to start one. */
-  executors: async (signal?: AbortSignal) => (await req()(endpoint("/api/assistant/executors"), { method: "GET", signal }) as { executors: AssistantExecutorOffer[] }).executors,
-  startWork: (input: AssistantSendInput) => post<AssistantSendResult>("/api/assistant/send", input),
-  work: async (workId: string) => (await req()(endpoint(`/api/assistant/works/${encodeURIComponent(workId)}`), { method: "GET" }) as AssistantWorkView).work,
+  executors: async (project: string | null, signal?: AbortSignal) => (await req()(within(project, "/api/assistant/executors"), { method: "GET", signal }) as { executors: AssistantExecutorOffer[] }).executors,
+  startWork: (input: AssistantSendInput, project: string | null) => req()(within(project, "/api/assistant/send"), { method: "POST", body: input }) as Promise<AssistantSendResult>,
+  work: async (workId: string, project: string | null) => (await req()(within(project, `/api/assistant/works/${encodeURIComponent(workId)}`), { method: "GET" }) as AssistantWorkView).work,
   /** What became of a start, by its request id. Only `not-sent` says nothing was started. */
-  startReceipt: (requestId: string) => req()(endpoint(`/api/assistant/requests/${encodeURIComponent(requestId)}`), { method: "GET" }) as Promise<{ state: "unknown" | "not-sent" } | { state: "sent"; result: AssistantSendResult }>,
+  startReceipt: (requestId: string, project: string | null) => req()(within(project, `/api/assistant/requests/${encodeURIComponent(requestId)}`), { method: "GET" }) as Promise<{ state: "unknown" | "not-sent" } | { state: "sent"; result: AssistantSendResult }>,
   toolSearch: (input: ExternalSessionToolSearchInput, signal?: AbortSignal) => query<ExternalSessionToolSearchOutput>("/api/sessions/tool-search", input, signal),
 };
 

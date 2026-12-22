@@ -17,12 +17,14 @@ import {
 import { sessionKeyForIdentity } from "./attribution.js";
 import type { DiscoveryCoordinator } from "./discovery.js";
 import type { AdapterSourceContext, SessionControlEvent, SessionControlPort, SessionControlRun, SessionsPorts } from "./ports.js";
-import { assertPersonalCaller, isSessionInScopeWithMaps, nowIso, resolveDerivedSnapshot, resolveLocalToolRoot, scopeMapOf, type SessionsCaller } from "./runtime-view.js";
+import { assertPersonalCaller, coveredSessions, isSessionInScopeWithMaps, nowIso, resolveDerivedSnapshot, resolveLocalToolRoot, scopeMapOf, type SessionsCaller } from "./runtime-view.js";
 import { precheckHistoryRead } from "./session-queries.js";
 import type { SessionsStore, StoredExternalSessionRow } from "./store.js";
 
 /** How long a tool may take to stop before the page says it has not, and offers to end it. The stop itself keeps waiting. */
 const STOP_NOTICE_MS = 30_000;
+/** L5: how long a closing Host waits for the tools it ends. They are killed, so this only bounds a machine that hardly answers. */
+const CLOSE_MS = 5_000;
 
 const FAILURE_WORDS = {
   tool_missing: "workbench.sessions.error.control-tool-missing",
@@ -62,6 +64,8 @@ type Prechecked = Awaited<ReturnType<typeof precheckHistoryRead>>;
  */
 export class SessionControl {
   private readonly seats = new Map<string, Seat>();
+  /** Sessions being made, which are in no seat yet. */
+  private readonly making = new Set<Promise<unknown>>();
   private closed = false;
   private ended: (sessionKey: string) => void = () => {};
   private moved: (sessionKey: string) => void = () => {};
@@ -85,6 +89,11 @@ export class SessionControl {
 
   isLive(sessionKey: string): boolean { return Boolean(this.seats.get(sessionKey)?.live); }
 
+  /** Whether something still works on a session: a run from here, or a process its tool knows of. A tool that cannot say counts as no. */
+  async isOpen(sessionKey: string, caller: SessionsCaller): Promise<boolean> {
+    return this.isLive(sessionKey) || await this.elsewhere(await this.check(sessionKey, caller), caller) === true;
+  }
+
   checked(sessionKey: string, caller: SessionsCaller): Promise<Prechecked> { return this.check(sessionKey, caller); }
 
   startsNew(entryId: ExternalToolId): boolean { return this.ports.control?.supports(entryId) === true; }
@@ -107,8 +116,14 @@ export class SessionControl {
    * Another tool goes on in a session of its own, in the folder of the one handed over. `made` hears its key before anything is sent, so a
    * Host that stops here can tell afterwards which session has the work. Resolves once the tool has the message, or has ended without it.
    */
-  async create({ from, entry_id, message_id, text, title, made }: { from: string; entry_id: ExternalToolId; message_id: string; text: string; title: string; made(sessionKey: string): void }):
+  async create(input: { from: string; entry_id: ExternalToolId; message_id: string; text: string; title: string; made(sessionKey: string): void }):
     Promise<{ session_key: string } | { failure: ExternalSessionControlFailure | null }> {
+    const making = this.make(input);
+    this.making.add(making);
+    try { return await making; } finally { this.making.delete(making); }
+  }
+
+  private async make({ from, entry_id, message_id, text, title, made }: Parameters<SessionControl["create"]>[0]): ReturnType<SessionControl["create"]> {
     const source = this.store.getSession(from), tool = externalTool(entry_id), port = this.ports.control;
     // Withdrawn while the original was stopping: what the person no longer lets Molis read is not handed on (C-09).
     if (!source || !tool || !port || this.closed || !this.store.decisions.getReadScope(source.entry_id, source.location_key)?.allowed
@@ -119,7 +134,25 @@ export class SessionControl {
     let hear = (event: SessionControlEvent) => { early.push(event); };
     const started = await port.create({ entry: entry_id, directory: source.directory_path!, on: event => { hear(event); } });
     if (typeof started === "string") return { failure: started };
-    const location_key = resolveLocalToolRoot(tool, this.ports).locationKey, { native_id, run } = started;
+    const { native_id, run } = started;
+    try {
+      // Seconds have gone by: what the person withdrew meanwhile is not handed on, and a closing Host starts nothing (C-09).
+      const covers = await coveredSessions(this.store, this.ports);
+      if (this.closed || !covers(source) || !covers({ ...source, entry_id, location_key: resolveLocalToolRoot(tool, this.ports).locationKey })) {
+        run.kill();
+        await run.over;
+        return { failure: null };
+      }
+      return await this.seated({ source, entry_id, native_id, run, message_id, text, title, made, hear: listener => { hear = listener; for (const event of early) listener(event); } });
+    } catch (error) { run.kill(); throw error; }
+  }
+
+  /** The new session gets its seat and its first message, with nothing in between that could let either be missed. */
+  private seated({ source, entry_id, native_id, run, message_id, text, title, made, hear }: {
+    source: StoredExternalSessionRow; entry_id: ExternalToolId; native_id: string; run: SessionControlRun; message_id: string; text: string; title: string;
+    made(sessionKey: string): void; hear(listener: (event: SessionControlEvent) => void): void;
+  }): ReturnType<SessionControl["create"]> {
+    const location_key = resolveLocalToolRoot(externalTool(entry_id)!, this.ports).locationKey;
     const session: StoredExternalSessionRow = {
       session_key: sessionKeyForIdentity({ entry_id, location_key, native_id }), entry_id, location_key, native_id, seen_via: [entry_id], title, directory_key: source.directory_key, directory_path: source.directory_path,
       activity: "running", return_target: null, reported_project_id: null, last_activity_at: nowIso(this.ports), forked_from: null, gone_at: null,
@@ -132,14 +165,13 @@ export class SessionControl {
     const seat = this.seat(session.session_key), live: LiveRun = { entry_id, location_key, stopping: null, asks: [], working_on: null, run };
     seat.live = live;
     const settled = new Promise<{ session_key: string } | { failure: ExternalSessionControlFailure | null }>(resolve => {
-      hear = event => {
+      hear(event => {
         if (seat.live !== live) return;
         this.heard(session, seat, live, event);
         if (event.kind === "delivered") resolve({ session_key: session.session_key });
         else if (event.kind === "ended") resolve({ failure: seat.failure });
-      };
+      });
     });
-    for (const event of early) hear(event);
     run.send(message_id, text);
     this.changed(seat);
     return settled;
@@ -267,12 +299,38 @@ export class SessionControl {
     for (const { live } of this.seats.values()) if (live?.entry_id === entryId && live.location_key === locationKey) live.run.kill();
   }
 
-  close(): void {
-    this.closed = true;
+  /** The read scope changed: a run on a session it no longer covers ends, as its record can no longer be followed here (C-09). */
+  endUncovered(covers: (session: StoredExternalSessionRow) => boolean): void {
+    for (const { session_key, live } of this.seats.values()) {
+      const session = live && this.store.getSession(session_key);
+      if (session && !covers(session)) live.run.kill();
+    }
+  }
+
+  get anyLive(): boolean { return [...this.seats.values()].some(seat => seat.live); }
+
+  /** The tool's sessions were read again: a second writer it refused may be gone by now, so that is no longer known. */
+  sourceRead(entryId: ExternalToolId, locationKey: string): void {
     for (const seat of this.seats.values()) {
-      seat.live?.run.kill();
+      const session = seat.refused && !seat.live && this.store.getSession(seat.session_key);
+      if (!session || session.entry_id !== entryId || session.location_key !== locationKey) continue;
+      seat.refused = false;
+      this.changed(seat);
+    }
+  }
+
+  /** Ends every run. What this returns settles once the tools and what they started are gone, so the Host may leave after it. */
+  async close(): Promise<void> {
+    this.closed = true;
+    const ending: Promise<unknown>[] = [...this.making];
+    for (const seat of this.seats.values()) {
+      if (seat.live) { seat.live.run.kill(); ending.push(seat.live.run.over); }
       for (const wake of [...seat.waiting]) wake();
     }
+    if (!ending.length) return;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([Promise.allSettled(ending), new Promise(resolve => { timer = setTimeout(resolve, CLOSE_MS); })]);
+    clearTimeout(timer);
   }
 
   private start(port: SessionControlPort, checked: Prechecked, seat: Seat): LiveRun {
@@ -302,7 +360,8 @@ export class SessionControl {
         for (const message of this.store.controlMessages(session.session_key)) {
           if (message.state === "sending") this.store.setControlMessage(message.message_id, seat.refused ? "missing" : "unconfirmed");
         }
-        this.discovery.enqueue(session.entry_id, session.location_key);
+        // A refused run wrote nothing; reading the source for it would only forget the refusal.
+        if (!seat.refused) this.discovery.enqueue(session.entry_id, session.location_key);
         this.changed(seat);
         this.ended(session.session_key);
         return;

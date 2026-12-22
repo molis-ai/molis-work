@@ -44,7 +44,7 @@ const line = (tone: "quiet" | "progress" | "attention" | "done", key: Label, val
 
 /** The column at the right that hands a session's work to someone else, and says afterwards how both sides stand. */
 export function createSessionHandoff({ paneEl, detailEl, control, refresh, stop, resume, showEntry, openSession, openItem, mark, changed, signal }: Options) {
-  let row: ExternalSessionRow | null = null, record: ExternalSessionHandoffView | null = null, tools: ExternalSessionHandoffReadOutput["tools"] = [], offers: AssistantExecutorOffer[] = [];
+  let row: ExternalSessionRow | null = null, record: ExternalSessionHandoffView | null = null, tools: ExternalSessionHandoffReadOutput["tools"] = [], offers: AssistantExecutorOffer[] = [], theirs: AssistantExecutorOffer[] = [];
   let draft: Draft = { phase: "own", items: [] }, task = "", chosen = "", whole = true, shown: number | null = null, busy = false, reading = new AbortController(), sending = "", again = 0, uncopied = false, quote = "";
   const dropped = new Set<number>();
   const tool = () => row!.tool.display_name;
@@ -56,7 +56,9 @@ export function createSessionHandoff({ paneEl, detailEl, control, refresh, stop,
     ...tools.map(one => ({ key: `tool:${one.entry_id}`, to: { kind: "tool" as const, entry_id: one.entry_id }, name: one.display_name, starts: one.starts, mark: mark(one.entry_id, one.display_name) })),
   ];
   const picked = () => destinations().find(one => one.key === chosen) ?? null;
-  const nameOf = (to: ExternalSessionHandoffReceiver) => destinations().find(one => one.key === keyOf(to))?.name ?? "";
+  const nameOf = (to: ExternalSessionHandoffReceiver) => destinations().find(one => one.key === keyOf(to))?.name ?? (to.kind === "plugin" ? theirs.find(one => one.plugin_id === to.plugin_id)?.title : "") ?? "";
+  /** Whether a handoff was started in the project this page is in. */
+  const here = (at: ExternalSessionHandoffView) => (at.project_id ?? "") === currentProjectId();
   const kept = () => draft.phase === "ready" ? draft.items.filter((_, index) => !dropped.has(index)).map(item => item.text) : [];
 
   /* ── What the person decides before anything moves ── */
@@ -157,7 +159,9 @@ export function createSessionHandoff({ paneEl, detailEl, control, refresh, stop,
   async function openTarget(at: ExternalSessionHandoffView): Promise<void> {
     if (at.target?.kind === "session") { openSession(at.target.id, at.task); return; }
     if (!at.target) return;
-    const { executor } = at.to.kind === "plugin" ? await sessionsApi.work(at.target.id) : { executor: null };
+    // Its work is in the project it was started in; the same session there leads on to it.
+    if (!here(at)) { location.assign(`${at.project_id ? `/projects/${encodeURIComponent(at.project_id)}` : ""}/?${new URLSearchParams({ openPlugin: "sessions", openItem: at.session_key })}`); return; }
+    const { executor } = at.to.kind === "plugin" ? await sessionsApi.work(at.target.id, at.project_id) : { executor: null };
     if (executor?.kind === "plugin" && executor.session_id) openItem(executor.plugin_id, executor.session_id, at.task);
     else document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: at.target.id } }));
   }
@@ -227,9 +231,9 @@ export function createSessionHandoff({ paneEl, detailEl, control, refresh, stop,
     draw();
     const body: AssistantSendInput = { text: at.task, request_id: at.request_id, executor: at.to, session_handoff: { handoff_id: at.handoff_id, title: uiText.text("workbench.sessions.handoff.material", { tool: tool() }) } };
     let work_id: string | null;
-    try { work_id = (await sessionsApi.startWork(body)).work.work_id; } catch (error) {
+    try { work_id = (await sessionsApi.startWork(body, at.project_id)).work.work_id; } catch (error) {
       // A failure says too little: the receiver may have the work already. Its own receipt decides, and only "not sent" may be tried as a new start.
-      const receipt = await sessionsApi.startReceipt(at.request_id).catch(() => ({ state: "unknown" as const }));
+      const receipt = await sessionsApi.startReceipt(at.request_id, at.project_id).catch(() => ({ state: "unknown" as const }));
       if (receipt.state === "unknown") { sending = "unknown"; draw(); return; }
       work_id = receipt.state === "sent" ? receipt.result.work.work_id : null;
       if (work_id === null) toastFailure(error);
@@ -303,8 +307,10 @@ export function createSessionHandoff({ paneEl, detailEl, control, refresh, stop,
     if (!row) return;
     const mine = reading, project = currentProjectId();
     try {
-      const [at, executors] = await Promise.all([sessionsApi.handoff({ session_key: row.session_key }, mine.signal), project ? sessionsApi.executors(mine.signal).catch(() => []) : []]);
+      const [at, executors] = await Promise.all([sessionsApi.handoff({ session_key: row.session_key }, mine.signal), project ? sessionsApi.executors(project, mine.signal).catch(() => []) : []]);
+      const elsewhere = at.handoff?.to.kind === "plugin" && !here(at.handoff) && at.handoff.project_id ? await sessionsApi.executors(at.handoff.project_id, mine.signal).catch(() => []) : [];
       if (mine !== reading) return;
+      theirs = elsewhere;
       tools = at.tools;
       offers = executors;
       chosen ||= destinations().find(one => !one.problem)?.key ?? "";

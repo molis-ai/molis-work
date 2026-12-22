@@ -1252,6 +1252,7 @@ test("ARCV-14 S-sessions-read-roots 4 F-horiz-runtime-43: switching CODEX_HOME o
       projects: { read: async op => op(EMPTY_SNAPSHOT) },
       directories: { identify: () => null },
       protocols: {
+        codexThreadMessageIds: async () => new Set<string>(),
         codexThreadList: async r => {
           listRoots.push(r);
           return {
@@ -1316,6 +1317,7 @@ test("ARCV-14 S-sessions-read-roots 4 F-horiz-runtime-43: switching CODEX_HOME o
       projects: { read: async op => op(EMPTY_SNAPSHOT) },
       directories: { identify: () => null },
       protocols: {
+        codexThreadMessageIds: async () => new Set<string>(),
         codexThreadList: async r => {
           listRoots.push(r);
           return { threads: [], next_cursor: null };
@@ -1689,6 +1691,7 @@ process.stdin.on("data", chunk => {
       projects: { read: async op => op(filedProjectSnapshot(wsDir)) },
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
       protocols: {
+        codexThreadMessageIds: async () => new Set<string>(),
         codexThreadList: async () => ({
           threads: [{ id: "codex-long-1", title: "Long", cwd: wsDir, updated_at: "2026-11-10T08:00:00Z", activity: "idle", parent_thread_id: null }],
           next_cursor: null,

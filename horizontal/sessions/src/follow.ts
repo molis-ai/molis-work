@@ -50,8 +50,8 @@ export class SessionFollows {
 
   async set(input: ExternalSessionFollowSetInput, caller: SessionsCaller): Promise<ExternalSessionFollowView> {
     const { session, tool } = await this.control.checked(input.session_key, caller), board = await this.reach(), ref = refOf(session);
-    const to = input.follow && !await board.find(ref) ? await this.offered(session, board) : null;
-    if (input.follow && !to && !await board.find(ref)) throw errors.follow_unavailable("No conversation in the session's project can show it", { key: "workbench.sessions.error.follow-unavailable" });
+    const on = await board.find(ref), to = input.follow && !on ? await this.offered(session, board) : null;
+    if (input.follow && !on && !to) throw errors.follow_unavailable("No conversation in the session's project can show it", { key: "workbench.sessions.error.follow-unavailable" });
     await caller.beforeEffect?.();
     // The person may have closed the source, or moved the session, while the board was read (S-sessions-recheck-before-return).
     await this.control.checked(input.session_key, caller);
@@ -74,9 +74,10 @@ export class SessionFollows {
     this.checking = (async () => {
       do {
         this.again = false;
-        for (const ref of await this.board?.list() ?? []) await this.look(ref);
+        // One that cannot be read or taken down keeps the others from neither; it is looked at again at the next change and when the runtime starts.
+        for (const ref of await this.board?.list() ?? []) await this.look(ref).catch(() => undefined);
       } while (this.again && !this.closed);
-    })().catch(() => { /* The board is read again at the next change, and when the runtime starts. */ }).finally(() => { this.checking = null; });
+    })().catch(() => { /* The board itself could not be read; the same holds. */ }).finally(() => { this.checking = null; });
     return this.checking;
   }
 

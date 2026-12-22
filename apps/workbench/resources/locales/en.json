@@ -14477,6 +14477,7 @@
     "workbench.sessions.error.control-tool-failed": "The tool stopped partway and didn’t finish this turn. Anything already written is still there.",
     "workbench.sessions.error.control-changed": "This session just changed. Check where it stands now and try again.",
     "workbench.sessions.error.follow-unavailable": "This project has no conversation to show it in.",
+    "workbench.sessions.error.handoff-original-open": "The original session is running again. Stop it before handing it over.",
     "workbench.sessions.error.control-away": "This session is open somewhere else. Continue there, or close it there first.",
     "workbench.sessions.error.control-unsupported": "You can’t reply to or stop this tool from here yet.",
     "workbench.sessions.error.tool-unsupported": "Sessions from {tool} can’t be read yet.",

@@ -25,7 +25,8 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 export interface HostSessions {
   readonly service: SessionsService;
   readonly provider: ActionProviderRegistration;
-  close(): void;
+  /** Settles once the tools that were running on the person's sessions are gone. */
+  close(): Promise<void>;
 }
 
 const running = homeBinding<HostSessions>("sessions");
@@ -130,11 +131,12 @@ export function createHostSessions(
       handlers,
     },
     close: () => {
-      if (closed) return;
-      closed = true;
-      stepDown();
-      disposeOwner();
-      service.close();
+      if (!closed) {
+        closed = true;
+        stepDown();
+        disposeOwner();
+      }
+      return service.close();
     },
   };
 

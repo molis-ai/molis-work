@@ -201,6 +201,8 @@ export interface SessionControlRun {
   interrupt(): void;
   /** Ends the tool and everything it started, now. */
   kill(): void;
+  /** Settles once the run has ended and nothing it started is left. It never fails. */
+  readonly over: Promise<void>;
 }
 
 /** Starts tools on the person's own sessions. Only the control actions reach it, and those are the person's alone. */
@@ -220,6 +222,8 @@ export interface SessionHandoffPort {
   prepare: ((entries: readonly { who: "person" | "tool"; text: string }[], signal: AbortSignal, beforeDispatch: () => void | Promise<void>) => Promise<SessionHandoffDraft>) | null;
   /** Writes the conversation where the person's own tools can read it, and nobody else, and returns the file's path. */
   writeConversation(handoffId: string, pages: AsyncIterable<string>): Promise<string>;
+  /** Takes that file away again; one that is not there is fine. */
+  discardConversation(handoffId: string): Promise<void>;
 }
 
 /** The task boards of the Agent's conversations. */

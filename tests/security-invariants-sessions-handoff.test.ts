@@ -8,9 +8,14 @@ import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalSessionHandoffBeginInput, ExternalSessionHandoffStage } from "@molis-ai/molis-work-contracts/services/sessions";
 import { SessionsService, type SessionHandoffPort } from "@molis-ai/molis-work-service-sessions";
+import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { codingProductHost } from "./fixtures/coding-product-host.js";
+import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { writeSessionTools } from "./fixtures/session-tools.js";
 
 const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
+const SECRET = ["ghp", "a1B2".repeat(9)].join("_");
 const HEADINGS = { carried: "What to know:", whole: "The whole conversation:" };
 
 /** A Claude Code session to hand over, with Codex allowed beside it; both tools are stand-ins. */
@@ -31,7 +36,7 @@ async function setup(t: TestContext, options: { codex?: boolean; prepare?: Sessi
   const s = { service: open(), folder, key: "" };
   const lines = async (name: string) => (await readFile(path.join(user, name), "utf8").catch(() => "")).split("\n").filter(Boolean);
   t.after(async () => {
-    s.service.close();
+    await s.service.close();
     for (const pid of await lines("commands")) try { process.kill(Number(pid), "SIGKILL"); } catch { /* already gone */ }
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
@@ -40,7 +45,7 @@ async function setup(t: TestContext, options: { codex?: boolean; prepare?: Sessi
     ...(options.codex === false ? [] : [{ entry_id: "codex" as const, allowed: true, directories: { mode: "all" as const } }])] }, PERSON);
   await allow(true);
   await s.service.waitForDiscoveryIdle();
-  s.key = (await s.service.list({ view: "all" }, PERSON)).sessions.find(row => row.identity?.native_id === id)!.session_key;
+  s.key = (await s.service.list({ view: "all" }, PERSON)).sessions.find(row => "identity" in row && row.identity.native_id === id)!.session_key;
   const begin = (input: Partial<ExternalSessionHandoffBeginInput> = {}) => s.service.handoffs.begin({ handoff_id: randomUUID(), session_key: s.key, to: { kind: "tool", entry_id: "codex" }, original: "stopped",
     task: "  Fit it at 320 px too. ", carried: ["Keep the icon"], whole: false, headings: HEADINGS, ...input }, PERSON);
   const latest = async () => (await s.service.handoffs.read({ session_key: s.key }, PERSON)).handoff;
@@ -49,23 +54,25 @@ async function setup(t: TestContext, options: { codex?: boolean; prepare?: Sessi
   };
   const say = (text: string) => s.service.control.send({ session_key: s.key, message_id: randomUUID(), text }, PERSON);
   const starts = async () => (await lines("starts")).map(line => JSON.parse(line) as { argv: string[]; cwd: string }).filter(run => run.argv.includes("app-server") && run.cwd === folder).length;
-  return { s, allow, begin, latest, until, say, starts, user, reopen: () => { s.service.close(); s.service = open(); } };
+  return { s, id, allow, begin, latest, until, say, starts, user, reopen: async () => { await s.service.close(); s.service = open(); } };
 }
 
 test("another tool goes on in a session of its own, told the person's words, what they kept and where the conversation is", async t => {
-  const { s, begin, user, starts } = await setup(t);
+  const { s, allow, begin, user, starts } = await setup(t);
   assert.deepEqual((await s.service.handoffs.read({ session_key: s.key }, PERSON)).tools, [{ entry_id: "codex", display_name: "Codex", starts: true }]);
   const done = await begin({ whole: true });
   assert.deepEqual([done.stage, done.target?.kind, done.failure], ["taken", "session", null]);
   const [words, carried, whole] = done.message!.split("\n\n");
   assert.deepEqual([words, carried], ["  Fit it at 320 px too. ", "What to know:\n- Keep the icon"]);
   const file = whole!.slice(HEADINGS.whole.length + 1), text = await readFile(file, "utf8");
-  t.after(() => rm(path.dirname(file), { recursive: true, force: true }));
   assert.ok(text.indexOf("The signup button wraps") < text.indexOf("Padding is 12 now") && text.includes("Keep the icon"));
   assert.deepEqual([(await stat(file)).mode & 0o777, (await stat(path.dirname(file))).mode & 0o777], [0o400, 0o700], "only the person can open it");
   assert.equal(await starts(), 1);
   assert.equal(JSON.parse(await readFile(path.join(user, "thread.json"), "utf8")).items[0].content[0].text, done.message, "sent as shown");
   assert.equal((await s.service.control.read({ session_key: done.target!.id }, PERSON)).controllable, true, "the new session can be followed from here");
+  await allow(false);
+  for (let i = 0; i < 100 && await stat(file).then(() => true, () => false); i++) await new Promise(resolve => setTimeout(resolve, 20));
+  await assert.rejects(stat(path.dirname(file)), { code: "ENOENT" }, "and the copy goes with the read scope it came from");
 });
 
 test("nothing is handed over before the original has stopped, and a repeat starts nothing twice", async t => {
@@ -81,6 +88,28 @@ test("nothing is handed over before the original has stopped, and a repeat start
   assert.equal(await starts(), 1);
   assert.deepEqual(await begin({ handoff_id, original: "stop" }), taken);
   assert.equal(await starts(), 1);
+  // Two windows at once, and one of them twice: one receiver.
+  const twice = randomUUID(), pressed = await Promise.allSettled([begin({ handoff_id: twice }), begin({ handoff_id: twice }), begin()]);
+  assert.deepEqual(pressed.map(one => one.status === "fulfilled" ? one.value.stage : (one.reason as { code: string }).code), ["taken", "taken", "sessions.control_changed"]);
+  assert.equal(await starts(), 2);
+});
+
+test("a read scope withdrawn while the receiver starts hands nothing on, and nothing is left running", async t => {
+  const { s, allow, begin, user, starts } = await setup(t);
+  await writeFile(path.join(user, "late"), "");
+  const beginning = begin({ whole: true });
+  while (!await starts()) await new Promise(resolve => setTimeout(resolve, 20));
+  await allow(false);
+  const failed = await beginning;
+  assert.deepEqual([failed.stage, failed.target], ["failed", null]);
+  assert.deepEqual(JSON.parse(await readFile(path.join(user, "thread.json"), "utf8")).items, [], "the receiver was told nothing");
+  // Allowed again and tried again, the receiver finds the conversation where the message says it is.
+  await allow(true);
+  await s.service.waitForDiscoveryIdle();
+  const taken = await s.service.handoffs.retry({ handoff_id: failed.handoff_id }, PERSON);
+  assert.equal(taken.stage, "taken");
+  assert.match(await readFile(taken.message!.split("\n").at(-1)!, "utf8"), /The signup button wraps/u);
+  await allow(false);
 });
 
 test("in parallel the original keeps running", async t => {
@@ -112,8 +141,8 @@ test("the Assistant or a plugin is started by the page under one request id, and
   await assert.rejects(s.service.handoffs.brief({ ...start, request_id: again.request_id }, PERSON), { code: "sessions.control_changed" }, "nor once it was taken");
 });
 
-test("a choice outlives the Host: what was waiting for the stop goes on, and withdrawing the read scope hands nothing on", async t => {
-  const { s, allow, begin, say, latest, until, reopen, starts } = await setup(t);
+test("a stop the Host did not see through is the person's to go on from, and withdrawing the read scope hands nothing on", async t => {
+  const { s, allow, begin, say, latest, reopen, starts, user, id } = await setup(t);
   await say("deaf");
   await begin({ original: "stop" });
   await allow(false);
@@ -124,9 +153,38 @@ test("a choice outlives the Host: what was waiting for the stop goes on, and wit
   await s.service.waitForDiscoveryIdle();
   await say("deaf");
   await begin({ original: "stop" });
-  reopen();
-  await until("taken");
+  await reopen();
+  const left = (await latest())!;
+  assert.deepEqual([left.stage, left.original, await starts()], ["failed", "stopped", 0], "a new Host does not take the original for stopped");
+  await writeFile(path.join(user, "open.json"), JSON.stringify([{ sessionId: id, status: "busy" }]));
+  await assert.rejects(s.service.handoffs.retry({ handoff_id: left.handoff_id }, PERSON), { code: "sessions.open_elsewhere" });
+  await rm(path.join(user, "open.json"));
+  assert.equal((await s.service.handoffs.retry({ handoff_id: left.handoff_id }, PERSON)).stage, "taken");
   assert.equal(await starts(), 1);
+});
+
+test("a handoff goes on in the project it was started in, keeps secrets out, and the work keeps that it came, not what was said", { timeout: 120_000 }, async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "molis-handoff-product-"))), user = path.join(root, "user"), id = randomUUID(), said = "ORIGINAL_WORDS_5521";
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  await mkdir(path.join(user, ".claude/projects/p"), { recursive: true });
+  await writeFile(path.join(user, ".claude/projects/p", `${id}.jsonl`), `${JSON.stringify({ type: "user", uuid: randomUUID(), sessionId: id, cwd: root, timestamp: "2026-12-21T06:00:00Z", message: { role: "user", content: `${SECRET} ${said}` } })}\n`);
+  const f = await codingProductHost(t, async () => cogniaModelResponse("Done."), { memoryExtractAside: true, sessions: { homeRoot: user, env: { HOME: user } } }), project = f.project.project_id;
+  const service = f.host.sessions!.service;
+  await service.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+  await service.waitForDiscoveryIdle();
+  const session_key = (await service.list({ view: "all" }, PERSON)).sessions[0]!.session_key, handoff_id = randomUUID(), executor = { kind: "plugin" as const, plugin_id: builtinPluginUuid("coding") };
+  const ready = await service.handoffs.begin({ handoff_id, session_key, project_id: project, to: executor, original: "stopped", task: "Go on", carried: [], whole: true }, PERSON);
+  assert.equal(ready.stage, "ready");
+  const send = (from: string) => f.call<AssistantSendResult>(from, "/api/assistant/send", { text: "Go on", request_id: ready.request_id, executor, session_handoff: { handoff_id, title: "From Claude Code" } });
+  assert.equal((await send(f.other.project_id)).status, 403, "another project's page does not start it there");
+  const sent = await send(project);
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  while (!f.providerRequests.some(body => body.includes(said))) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.ok(!f.providerRequests.some(body => body.includes(SECRET)), "neither the title nor the conversation carries a key");
+  const { rounds } = (await f.call<AssistantWorkView>(project, `/api/assistant/works/${sent.body.work.work_id}`)).body;
+  assert.deepEqual(rounds[0]!.materials.map(({ kind, text }) => [kind, text]), [["text", undefined]]);
+  service.purgeProject(project);
+  assert.equal((await service.handoffs.read({ session_key }, PERSON)).handoff, null, "a deleted project takes its handoffs along");
 });
 
 test("what a model picks keeps only what points at the conversation, and without a model the person still writes the line", async t => {

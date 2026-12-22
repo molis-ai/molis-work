@@ -230,6 +230,7 @@ async function saveModelConfig(host: ModelHost, st: ModelSlideState, action: str
           model_id: index === 0 ? modelId : row.model_id,
           enabled: row.enabled !== false,
           ...("price" in row && row.price && row.model_id === modelId ? { price: row.price } : {}),
+          ...("thinking_off" in row && row.thinking_off && row.model_id === modelId ? { thinking_off: true } : {}),
         })),
         connection_id: "",
         ...(st.typed.key.trim() ? { api_key: st.typed.key.trim() } : {}),

@@ -97,7 +97,8 @@ function parseModelProviderSave(providerId: string, body: Record<string, unknown
       || ("max_output_tokens" in entry && typeof entry.max_output_tokens !== "number")
       || ("compact_at_percent" in entry && typeof entry.compact_at_percent !== "number")
       || ("vision" in entry && typeof entry.vision !== "boolean")
-      || ("reasoning_effort" in entry && typeof entry.reasoning_effort !== "boolean")) {
+      || ("reasoning_effort" in entry && typeof entry.reasoning_effort !== "boolean")
+      || ("thinking_off" in entry && typeof entry.thinking_off !== "boolean")) {
       throw modelSettingsErrors.settings_invalid("Invalid model details", { key: "workbench.model-settings-http.model-details-invalid" });
     }
     const price = "price" in entry ? entry.price : undefined;
@@ -111,6 +112,7 @@ function parseModelProviderSave(providerId: string, body: Record<string, unknown
       ...("compact_at_percent" in entry ? { compact_at_percent: entry.compact_at_percent as number } : {}),
       ...("vision" in entry ? { vision: entry.vision as boolean } : {}),
       ...("reasoning_effort" in entry && entry.reasoning_effort === true ? { reasoning_effort: true } : {}),
+      ...("thinking_off" in entry && entry.thinking_off === true ? { thinking_off: true } : {}),
     };
   });
   return {

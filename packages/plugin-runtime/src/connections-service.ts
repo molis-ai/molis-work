@@ -16,7 +16,6 @@ const errors = defineErrorCodes("plugin", {
 });
 
 const METHODS: readonly PluginConnectionMethod[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
-const MAX_URL = 8 * 1024, MAX_HEADERS = 32, MAX_HEADER_VALUE = 8 * 1024;
 /**
  * An in-process plugin's own signal for one request, as the platform reads a caller leaving (a sandboxed integration's request carries the
  * broker's lifetime of the call instead, a platform reason that is not read here): whatever reason the plugin aborts it for, it is a
@@ -203,18 +202,16 @@ function connectionRequest(request: PluginConnectionRequest): Omit<PluginConnect
   if (!request || typeof request !== "object") throw errors.connections_request_invalid("Connection request must be an object", { key: "common.error.invalid" });
   const method = request.method ?? "GET";
   if (!METHODS.includes(method)) throw errors.connections_request_invalid("Unsupported connection request method", { key: "common.error.invalid" });
-  if (typeof request.url !== "string" || request.url.length > MAX_URL) throw errors.connections_request_invalid("Connection URL must be text of at most 8 KB", { key: "common.error.invalid" });
+  if (typeof request.url !== "string") throw errors.connections_request_invalid("Connection URL must be text", { key: "common.error.invalid" });
   let url: URL;
   try { url = new URL(request.url); } catch { throw errors.connections_request_invalid("Invalid connection URL", { key: "common.error.invalid" }); }
   if (url.protocol !== "https:" || url.username || url.password || url.hash) throw errors.connections_request_invalid("Connection URL must use HTTPS without credentials or a fragment", { key: "common.error.invalid" });
   const headers: Record<string, string> = {};
-  const entries = Object.entries(request.headers ?? {});
-  if (entries.length > MAX_HEADERS) throw errors.connections_request_invalid(`Connection request exceeds ${MAX_HEADERS} headers`, { key: "common.error.invalid" });
-  for (const [name, value] of entries) {
+  for (const [name, value] of Object.entries(request.headers ?? {})) {
     const key = name.toLowerCase();
     if (CREDENTIAL_HEADERS.has(key)) throw errors.connections_request_invalid("Credential headers must come from the bound account", { key: "common.error.invalid" });
     if (TRANSPORT_HEADERS.has(key) || !HEADER_NAME.test(key)) throw errors.connections_request_invalid("Invalid or reserved request header", { key: "common.error.invalid" });
-    if (typeof value !== "string" || value.length > MAX_HEADER_VALUE || HEADER_VALUE_INVALID.test(value)) throw errors.connections_request_invalid("Invalid request header value", { key: "common.error.invalid" });
+    if (typeof value !== "string" || HEADER_VALUE_INVALID.test(value)) throw errors.connections_request_invalid("Invalid request header value", { key: "common.error.invalid" });
     headers[key] = value;
   }
   if (request.body !== undefined) {

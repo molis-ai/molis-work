@@ -237,37 +237,10 @@ test("P1-26 C-09 web-connector-connections and web-onboarding refuse writes when
   assert.equal(delRes.status(), 409);
   assert.equal(withConnectorConnections(home, store => store.get(existing.connection_id)?.disconnected_at), null, "DELETE did not disconnect after account switch");
 
-  // 2. Onboarding POST /api/onboarding/personal refuses mid-flight after await withCatalog resolves
-  let allowAccount = true;
+  // 2. Onboarding POST /api/onboarding/dismiss refuses when account switched
   const handleOnboarding = createLocalOnboardingHttp({
-    cliAvailability: async () => ({}),
-    withCatalog: async (_opts, op) => {
-      // Simulate account switch occurring while catalog query is in flight
-      allowAccount = false;
-      return op({
-        getProject: () => ({ project_id: "personal", display_name: "个人空间", database_path: join(home, "personal.db") }),
-      } as never);
-    },
-    renderOnboarding: () => "",
-    pageCsp: "default-src 'self'",
+    cliAvailability: async () => ({}), withCatalog: async () => assert.fail("putting the first run off reads no catalog"), renderOnboarding: () => "", pageCsp: "default-src 'self'",
   });
-
-  const personalRes = fakeResponse();
-  await handleOnboarding(
-    fakeRequest("POST", {}),
-    personalRes.response,
-    new URL("http://127.0.0.1/api/onboarding/personal"),
-    home,
-    0,
-    host,
-    "token",
-    () => { if (!allowAccount) throw new ActionError("account.switched", "账号已切换", { text_key: "", kind: "conflict" }); },
-  );
-  assert.equal(personalRes.status(), 409);
-  assert.equal(personalRes.json().code, "account.switched");
-  assert.equal(molisWorkOnboardingStatus(home, 0).first_run_required, true, "mid-flight account switch prevented onboarding completion write");
-
-  // 3. Onboarding POST /api/onboarding/dismiss refuses when account switched
   const dismissRes = fakeResponse();
   await handleOnboarding(
     fakeRequest("POST", { kind: "first_run" }),

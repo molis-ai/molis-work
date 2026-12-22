@@ -2901,6 +2901,12 @@
     "workbench.catalog-board.tr.more": "ほかの試し方",
     "workbench.catalog-board.tr.feel": "手ざわり",
     "workbench.catalog.language.went-elsewhere": "ものが別の場所へ移った",
-    "workbench.catalog.language.lifts-arcs-gathers-caught": "そのまま持ち上がり、弧を描いて小さくまとまり、行き先が受け止める"
+    "workbench.catalog.language.lifts-arcs-gathers-caught": "そのまま持ち上がり、弧を描いて小さくまとまり、行き先が受け止める",
+    "workbench.onboarding-specimens.title": "ガイドの部品",
+    "workbench.onboarding-specimens.hint": "ガイド画面だけの部品：アシスタントのひとこと、押して変える語、その場のチェック、小さなワークベンチ。",
+    "workbench.onboarding-specimens.spoken": "アシスタントのひとことと選択肢",
+    "workbench.onboarding-specimens.plan": "文の中で変えられる語",
+    "workbench.onboarding-specimens.ticks": "その場のチェック：完了・進行中・未開始・失敗",
+    "workbench.onboarding-specimens.mini": "小さなワークベンチ。できたものから明るくなる"
   }
 }

@@ -2955,6 +2955,12 @@
     "workbench.catalog-board.tr.more": "More ways",
     "workbench.catalog-board.tr.feel": "Feel",
     "workbench.catalog.language.went-elsewhere": "Something went somewhere else",
-    "workbench.catalog.language.lifts-arcs-gathers-caught": "Lifts as it is, arcs into a token, and the place catches it"
+    "workbench.catalog.language.lifts-arcs-gathers-caught": "Lifts as it is, arcs into a token, and the place catches it",
+    "workbench.onboarding-specimens.title": "Onboarding parts",
+    "workbench.onboarding-specimens.hint": "What only the onboarding page has: the Assistant’s sentence, words to press, ticks in place and the workbench in miniature.",
+    "workbench.onboarding-specimens.spoken": "The Assistant says one thing, and you pick",
+    "workbench.onboarding-specimens.plan": "Words to change inside a sentence",
+    "workbench.onboarding-specimens.ticks": "Ticks in place: done, running, waiting, failed",
+    "workbench.onboarding-specimens.mini": "The workbench in miniature, lighting up part by part"
   }
 }

@@ -26,7 +26,7 @@ import { homeIntegrationRegistry } from "./integration-registry.js";
 import { bindLocalWebAction, bindLocalWebActions, bindLocalWebProjectAiActions } from "./local-web-actions.js";
 import { readNativePluginJsonBody } from "./native-plugin-http.js";
 import { onboardingTakers, type OnboardingMaterialKind } from "./onboarding.js";
-import { assertOnboardingWritable, completeMolisWorkOnboarding, dismissMolisWorkOnboarding, molisWorkOnboardingStatus } from "./onboarding.js";
+import { dismissMolisWorkOnboarding, molisWorkOnboardingStatus } from "./onboarding.js";
 import { partitionUiDirectory, type ProjectPageRoute } from "./shelf-part-http.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
@@ -42,7 +42,7 @@ import { responseAbortSignal } from "./web-entry-actions.js";
 import { readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { projectSettingForms } from "./web-plugin-settings.js";
 import { PROJECT_SETTINGS_SECTIONS, type LocalWebCatalogRunner } from "./web-project-settings.js";
-import { projectNavigation, type MolisWorkWebView, type WebViewOptions } from "./web-routing.js";
+import type { MolisWorkWebView, WebViewOptions } from "./web-routing.js";
 import type { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 
 const noInstalledEntries = (error: unknown): [] => { hostLog.warn("plugins", "installed_stages_unavailable", error); return []; };
@@ -361,15 +361,6 @@ interface OnboardingHttpPorts {
   pageCsp: string;
 }
 
-/**
- * The blank start below reads the personal space already created at Home initialization and writes down that onboarding is done. A record
- * this build may not replace is answered with its refusal first (upgrade-chain-design §2.6), by the same check as the context journey's.
- */
-function refusedBeforeMaking(response: ServerResponse, homeDirectory: string | undefined): boolean {
-  try { assertOnboardingWritable(homeDirectory); return false; }
-  catch (error) { sendLocalWebRefusal(response, error); return true; }
-}
-
 /** The round's conversation, the scene adopted for it and the folders brought to it: each the person's own call, in the space it is about. */
 function arrangingPorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, accountCurrent: (() => void) | undefined) {
   const reference = async (home: string, projectId: string) => {
@@ -458,17 +449,6 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
     if (request.method === "GET" && url.pathname === "/api/onboarding/status") {
       sendJson(response, 200, molisWorkOnboardingStatus(homeDirectory, projectCount));
       return true;
-    }
-    // “空白开始”不必先建项目：进入个人空间，之后随时建项目、把内容移过去。
-    if (request.method === "POST" && url.pathname === "/api/onboarding/personal") {
-      return withOnboardingGuard(request, response, localHost, accountCurrent, async assertCurrent => {
-        if (refusedBeforeMaking(response, homeDirectory)) return;
-        // Every Home has the personal space from the catalog's first open (batch 106): this reads it, never makes it.
-        const space = await ports.withCatalog({ homeDirectory }, catalog => catalog.getProject(PERSONAL_SPACE_PROJECT_ID));
-        assertCurrent();
-        completeMolisWorkOnboarding(homeDirectory, space.project_id);
-        sendJson(response, 200, { project: projectNavigation(space), path: `/projects/${encodeURIComponent(space.project_id)}/` });
-      });
     }
     if (request.method === "POST" && url.pathname === "/api/onboarding/dismiss") {
       return withOnboardingGuard(request, response, localHost, accountCurrent, async assertCurrent => {

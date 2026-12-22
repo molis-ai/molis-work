@@ -197,7 +197,7 @@ test("Pages 切换文档和关联目标时保留未保存的编辑", async t => 
     if (parsed.pathname.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
     if (parsed.pathname === "/api/board") return json({ goals: [] });
     const id = decodeURIComponent(parsed.pathname.split("/").pop() || "");
-    if (parsed.pathname.endsWith("/promote")) return json({ error: "promote should not run" }, 500);
+    if (parsed.pathname.endsWith("/pin")) return json({ error: "a pin should not run" }, 500);
     const current = documents.get(id);
     if (!current) return json({ error: "missing" }, 404);
     if (init?.method === "POST") {
@@ -451,7 +451,7 @@ test("Pages 保存失败时不发布、不关闭、不切走草稿", async () =>
     if (parsed.pathname.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
     if (parsed.pathname === "/api/board") return json({ goals: [] });
     if (init?.method === "POST" && parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/A") return json({ error: "磁盘满了" }, 500);
-    if (parsed.pathname.endsWith("/promote")) return json({ document: { ...documents[0], fixed_ordinal: 1 }, artifact: { version_uuid: crypto.randomUUID() }, ordinal: 1, recovered: false });
+    if (parsed.pathname.endsWith("/pin")) return json({ artifact: { version_uuid: crypto.randomUUID() }, ordinal: 1, recovered: false });
     return json({ document: documents[0] });
   }) as typeof fetch;
   const restoreText = installPageClientText("zh", chinesePagePacks("pages"));
@@ -467,7 +467,7 @@ test("Pages 保存失败时不发布、不关闭、不切走草稿", async () =>
     assert.equal(editorBody, "unsaved");
     assert.equal(titleInput.value, "unsaved title");
     assert.equal(note.textContent, "磁盘满了");
-    assert.equal(calls.some((call) => call.includes("/promote")), false);
+    assert.equal(calls.some((call) => call.includes("/pin")), false);
     await workbench.listeners.click(click("[data-pages-back]", {}));
     await flush();
     assert.equal(parts.get("[data-pages-stage-workspace]")?.hidden, false);

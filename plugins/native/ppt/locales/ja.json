@@ -185,8 +185,6 @@
     "ppt.cap.placement-remove.description": "プレゼンテーションが別の場所へ移ったあと、ここから取り除きます。運んだときの版のままの場合だけ取り除きます。",
     "ppt.cap.pptx.description": "保存済みの版から PowerPoint ファイルを作成します（各スライドのタイトル、箇条書き、発表者ノート、配色、画像、グラフを含む）。PowerPoint、Keynote、WPS で開けます。グラフは今の数値を使い、内容は変更しません。",
     "ppt.cap.pptx.title": "PowerPoint ファイルをエクスポート",
-    "ppt.cap.promote.description": "現在のスライドと配色を成果物ライブラリに固定バージョンとして保存します。元のプレゼンテーションは引き続き編集できます。",
-    "ppt.cap.promote.title": "プレゼンテーションを成果物として保存",
     "ppt.cap.search-entries.description": "検索対象のプレゼンテーションをページ単位で一覧取得し、検索インデックスの作成や更新に使います。データは変更しません。",
     "ppt.cap.search-entries.title": "検索対象のプレゼンテーション一覧",
     "ppt.cap.subject-read.description": "プレゼンテーションの現在の内容・バージョン番号・関連項目を読み取り、参照時の確認に使います。データは変更しません。",

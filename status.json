@@ -1,6 +1,6 @@
 {
   "revision": "ad83503c7e7cc45319790c0bf5bf7bda3ec7347c",
-  "generatedAt": "2026-12-22T02:39:08Z",
+  "generatedAt": "2026-12-22T02:46:29Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10156,6 +10156,10 @@
     {
       "number": 3658,
       "title": "62-4B-2e · 电脑操作搬成独立包（2e 第四步）"
+    },
+    {
+      "number": 3661,
+      "title": "W0-P · 材料提取改收文件句柄"
     }
   ]
 }

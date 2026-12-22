@@ -313,5 +313,12 @@ export function installChildInteractionWallet(
     wallet.clear();
   });
 
-  return { take: () => wallet.take() };
+  return {
+    take: () => {
+      const credential = wallet.take();
+      // Spent: the next press claims for itself, also within the same second and also when focus brought another credential meanwhile.
+      if (credential !== undefined) claimedAt = -Infinity;
+      return credential;
+    },
+  };
 }

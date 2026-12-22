@@ -1248,6 +1248,15 @@ test("BLIND-22 a press shortly before the held credential runs out gets the whol
   assert.equal(claims, 1, "a made-up press claims nothing");
   childWindow.dispatchEvent(trustedEvent("pointerdown"));
   assert.equal(claims, 2);
+  // Pressed again within a second of the last use, with a credential for the returning focus in hand: this press is its own.
+  gate.consume(wallet.take());
+  frame.dispatchEvent(trustedEvent("pointerenter")); parentWindow.dispatchEvent(trustedEvent("blur"));
+  clock += 300; claims = 0;
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  assert.equal(claims, 1);
+  assert.equal(gate.consume(wallet.take(), { requirePress: true }), true, "a second press soon after the first is not taken for it");
+  clock += 2_000;
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
   clock += 3_000;
   const credential = wallet.take();
   assert.equal(gate.consume(credential), true, "what the page asks for after a save still counts as the press");

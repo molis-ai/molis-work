@@ -33,11 +33,8 @@ import { requestResidentHomeSnapshot } from "./home-backup.js";
 import { ensureHomeStorageOwner } from "./home-storage-lifetime.js";
 import { homeHostUrl } from "./host-endpoint.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
-import { installMolisWorkHome } from "./installer/home.js";
-import type { MolisWorkHomeInstallResult } from "./installer/home-contract.js";
-import type { MolisWorkUninstallPlan } from "./installer/uninstall-files.js";
-import { MolisWorkWebServiceManager } from "./installer/web-service.js";
-import type { MolisWorkWebServiceAction, MolisWorkWebServicePlan } from "./installer/web-service-platform.js";
+import type { MolisWorkHomeInstallResult, MolisWorkUninstallPlan, MolisWorkWebServiceAction, MolisWorkWebServicePlan } from "@molis-ai/molis-work-service-installer";
+import { hostInstaller } from "./host-installer.js";
 import {
   bindStandaloneReviewActions,
   catalogManagementProject,
@@ -208,7 +205,7 @@ export async function runLocalInstallCli(args: string[], defaultSourceDirectory:
     printInstallHelp();
     return 0;
   }
-  const result = await installMolisWorkHome({
+  const result = await hostInstaller.installHome({
     homeDirectory: cliFlagValue(args, "--home"),
     sourceDirectory: cliFlagValue(args, "--source") ?? defaultSourceDirectory(),
     version: cliFlagValue(args, "--version"),
@@ -224,7 +221,7 @@ export async function runLocalServiceCli(args: string[]): Promise<number> {
     printServiceHelp();
     return 0;
   }
-  const manager = new MolisWorkWebServiceManager({ homeDirectory: cliFlagValue(args, "--home") });
+  const manager = hostInstaller.webService({ homeDirectory: cliFlagValue(args, "--home") });
   if (args[1] === "status") {
     const detection = await manager.detect();
     if (args.includes("--json")) printCliJson(detection);

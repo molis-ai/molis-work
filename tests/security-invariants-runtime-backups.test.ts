@@ -25,7 +25,7 @@ test("RAC-104: a real Runtime integration retains only a sealed reference and re
   const first = await reader()(f.home, "codex", plan.plan_id);
   assert.deepEqual(first, { contents: f.contents, mode: 0o640 });
   const restarted = spawnSync(process.execPath, ["--input-type=module", "-e",
-    "import {readRuntimeConfigBackup} from '@molis-ai/molis-work-app-local-host';process.stdout.write(JSON.stringify(await readRuntimeConfigBackup(process.argv[1],'codex',process.argv[2])));",
+    "import {readRuntimeConfigBackup} from '@molis-ai/molis-work-service-installer';process.stdout.write(JSON.stringify(await readRuntimeConfigBackup(process.argv[1],'codex',process.argv[2])));",
     f.home, plan.plan_id], { encoding: "utf8", env: process.env });
   assert.equal(restarted.status, 0, restarted.stderr); assert.deepEqual(JSON.parse(restarted.stdout), first);
   assert.equal((await f.service().detect("codex")).connection_state, "connected");
@@ -58,7 +58,7 @@ test("S-12 RAC-104: an existing empty Runtime configuration survives restart wit
   assert.equal(connected.status, "connected", connected.message); assert.ok(connected.backup_path);
   assert.deepEqual(await reader()(f.home, "codex", plan.plan_id), { contents: "", mode: 0o640 });
   const restarted = spawnSync(process.execPath, ["--input-type=module", "-e",
-    "import {readRuntimeConfigBackup} from '@molis-ai/molis-work-app-local-host';process.stdout.write(JSON.stringify(await readRuntimeConfigBackup(process.argv[1],'codex',process.argv[2])));",
+    "import {readRuntimeConfigBackup} from '@molis-ai/molis-work-service-installer';process.stdout.write(JSON.stringify(await readRuntimeConfigBackup(process.argv[1],'codex',process.argv[2])));",
     f.home, plan.plan_id], { encoding: "utf8", env: process.env });
   assert.equal(restarted.status, 0, restarted.stderr);
   const recovered = JSON.parse(restarted.stdout) as { contents: string; mode: number };

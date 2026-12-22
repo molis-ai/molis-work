@@ -1,12 +1,12 @@
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { RUNTIME_DISPLAY_NAMES, SUPPORTED_RUNTIME_IDS } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { RUNTIME_DISPLAY_NAMES, SUPPORTED_RUNTIME_IDS, type SupportedRuntimeId } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, externalToolPath } from "@molis-ai/molis-work-host-base";
 import { digest, installerErrors } from "./errors.js";
-import type { ConfigInspection, DesiredConnection, RuntimeAdapter, SupportedRuntimeId } from "./runtime-integration-contract.js";
+import type { ConfigInspection, DesiredConnection, RuntimeAdapter } from "./runtime-integration-contract.js";
 
 // ── TOML & JSONC comment-preserving text helpers ─────────────────────────────
 

@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TestContext } from "node:test";
-import { changeMcpClientCredential, installMolisWorkHome } from "@molis-ai/molis-work-app-local-host";
+
+import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import { isolatedMcpResident, waitUntil } from "./isolated-mcp-resident.js";
 import { installedAccountAuth } from "./installed-account.js";
 

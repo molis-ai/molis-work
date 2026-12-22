@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { exists } from "@molis-ai/molis-work-host-base";
-import { createMolisWorkRuntimePayload, releaseProfile } from "@molis-ai/molis-work-app-local-host";
+
+import { hostInstaller, releaseProfile } from "@molis-ai/molis-work-app-local-host";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { checkNativePtyPrereqs, checkNodeVersion, runPreflight } from "../scripts/preflight-env.mjs";
 import { workSettings } from "../scripts/account-environments.mjs";
@@ -37,7 +38,7 @@ test("ARCV-03 payload creation preserves a dangling destination link and propaga
   const target = join(root, "target");
   const link = join(root, "destination");
   await symlink(target, link);
-  const prepare = (destinationDirectory: string) => createMolisWorkRuntimePayload({
+  const prepare = (destinationDirectory: string) => hostInstaller.runtimePayload({
     sourceDirectory: root, destinationDirectory, nodeExecutablePath: process.execPath, desktopDistribution: devDistribution,
   });
   assert.equal(await exists(link), false);
@@ -109,7 +110,7 @@ test("real release payload installs offline, preserves vendor sources and ignore
     assert.equal(extractedPackage.version, origin.package.version);
     const marker = await readFile(join(payload, "release.json"));
     await assertLicenseMaterials(payload);
-    await assert.rejects(createMolisWorkRuntimePayload({ sourceDirectory: process.cwd(), destinationDirectory: payload, nodeExecutablePath: process.execPath, desktopDistribution: devDistribution }), { code: "installer.source.invalid", text_key: "workbench.installer.error.output-exists", text_args: { path: payload } });
+    await assert.rejects(hostInstaller.runtimePayload({ sourceDirectory: process.cwd(), destinationDirectory: payload, nodeExecutablePath: process.execPath, desktopDistribution: devDistribution }), { code: "installer.source.invalid", text_key: "workbench.installer.error.output-exists", text_args: { path: payload } });
     assert.deepEqual(await readFile(join(payload, "release.json")), marker);
     const home = join(directory, "home");
     const node = join(payload, "runtime", "node");
@@ -271,7 +272,7 @@ async function fixtureScopedRuntimeSource(root: string, version: string): Promis
 test("the dev desktop requires local sign-in and rejects a different environment before staging", async t => {
   const directory = await mkdtemp(join(tmpdir(), "payload-dev-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const create = (account?: unknown, syncOrigin?: string) => createMolisWorkRuntimePayload({
+  const create = (account?: unknown, syncOrigin?: string) => hostInstaller.runtimePayload({
     sourceDirectory: join(directory, "unread-source"), destinationDirectory: join(directory, "payload"),
     nodeExecutablePath: process.execPath, desktopDistribution: { profile: "dev", account, syncOrigin },
   });
@@ -294,7 +295,7 @@ test("the dev desktop requires local sign-in and rejects a different environment
       "https://[fe80::1]",
       "https://[::ffff:169.254.169.254]",
     ]) {
-      await assert.rejects(createMolisWorkRuntimePayload({
+      await assert.rejects(hostInstaller.runtimePayload({
         sourceDirectory: join(directory, "unread-source"), destinationDirectory: join(directory, "payload"),
         nodeExecutablePath: process.execPath, desktopDistribution: { profile, account, syncOrigin: sync },
       }), /sync origin does not match/u, `${profile} must refuse non-public IP syncOrigin ${sync}`);
@@ -308,7 +309,7 @@ test("runtime payload keeps declared workspace assets and native files, not desk
   try {
     const fixture = await fixtureScopedRuntimeSource(directory, "1.0.0");
     const payload = join(directory, "payload");
-    const created = await createMolisWorkRuntimePayload({
+    const created = await hostInstaller.runtimePayload({
       sourceDirectory: fixture.source,
       destinationDirectory: payload,
       nodeExecutablePath: process.execPath,
@@ -343,7 +344,7 @@ test("R7 a payload without a release profile is refused before anything is writt
     const fixture = await fixtureScopedRuntimeSource(directory, "1.0.0");
     const payload = join(directory, "payload");
     for (const desktopDistribution of [undefined, { profile: "" }]) {
-      await assert.rejects(createMolisWorkRuntimePayload({
+      await assert.rejects(hostInstaller.runtimePayload({
         sourceDirectory: fixture.source, destinationDirectory: payload, nodeExecutablePath: process.execPath,
         desktopDistribution: desktopDistribution as unknown as { profile: string; account: unknown },
       }), { code: "installer.source.invalid", text_key: "common.error.invalid", message: /desktopDistribution\.profile/u });

@@ -17,7 +17,7 @@ import { dispatchCli, readCliJsonPayload, requireMcpRuntimeContextHost, withCliT
 import { withImCache } from "../apps/local-host/dist/cloud-im-client.js";
 import { actionGatewayHomeId } from "../apps/local-host/dist/action-gateway.js";
 import { serveRuntimeContext } from "../apps/local-host/dist/mcp-context-gateway.js";
-import { WebServiceEnvironment } from "../apps/local-host/dist/installer/web-service-platform.js";
+import { hostInstaller } from "../apps/local-host/dist/host-installer.js";
 import { runLocalServiceCli } from "../apps/local-host/dist/cli-host.js";
 import { EventEmitter } from "node:events";
 
@@ -292,8 +292,7 @@ test("P2-27: CLI reports structured ActionError for bad --json/--file and isolat
   const prevHome = process.env.MOLIS_WORK_HOME;
   process.env.MOLIS_WORK_HOME = isolatedHome;
   try {
-    const env = new WebServiceEnvironment();
-    assert.equal(env.userHomeDirectory, path.resolve(isolated));
+    assert.equal(hostInstaller.webService().userHomeDirectory, path.resolve(isolated));
     const exitCode = await runLocalServiceCli(["service", "status", "--json"]);
     assert.equal(exitCode, 1);
   } finally {

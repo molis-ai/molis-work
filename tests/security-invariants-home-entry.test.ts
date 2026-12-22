@@ -11,7 +11,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
 import { createDesktopUninstallService, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkWebServiceManager, RuntimeIntegrationService, installMolisWorkHome, openHomePluginStore } from "@molis-ai/molis-work-app-local-host";
+
+import { hostInstaller, openHomePluginStore } from "@molis-ai/molis-work-app-local-host";
 import { resolveHomeDirectory, resolveMolisWorkHome, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -62,10 +63,10 @@ test("RAC-711 the actual CLI snapshots a Home whose parent directory is a link, 
 
 test("RAC-712 the uninstall purge works for a Home whose parent directory is a link, with the plugin-library ledger present", async t => {
   const f = await linkedHome(t, ".molis-work");
-  const runtimeIntegrationService = new RuntimeIntegrationService({ homeDirectory: f.home, userHomeDirectory: join(f.area, "link"),
+  const runtimeIntegrationService = hostInstaller.runtimeIntegrations({ homeDirectory: f.home, userHomeDirectory: join(f.area, "link"),
     runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null } });
-  const webServiceManager = new MolisWorkWebServiceManager({ homeDirectory: f.home, userHomeDirectory: join(f.area, "link"), platform: "linux" });
-  await installMolisWorkHome({ homeDirectory: f.home, sourceDirectory: ROOT, version: "0.1.0-home-entry-test" });
+  const webServiceManager = hostInstaller.webService({ homeDirectory: f.home, userHomeDirectory: join(f.area, "link"), platform: "linux" });
+  await hostInstaller.installHome({ homeDirectory: f.home, sourceDirectory: ROOT, version: "0.1.0-home-entry-test" });
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: f.home });
   await catalog.createProject({ display_name: "用户项目", actor_id: "user" });
   catalog.close();

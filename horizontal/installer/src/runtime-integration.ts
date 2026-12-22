@@ -3,17 +3,16 @@ import type { Stats } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { validateMolisWorkMcpLauncher } from "@molis-ai/molis-work-app-mcp";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { RuntimeConnectionState, RuntimeIntegrationDetection, SupportedRuntimeId } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { absoluteSearchPath } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { readVersionedFile } from "@molis-ai/molis-work-storage";
-import { hasMcpClientCredential } from "../mcp-client-credentials.js";
-import { resolveConfiguredHome } from "../product-home.js";
 import { readWorkbenchText, readTextOrNull, statOrNull } from "@molis-ai/molis-work-host-base";
 import { anyPathExists, canExecute, digest, installerErrors, isInside, writeAtomic, type InstallerFailure } from "./errors.js";
 import { readInstalledRelease } from "./home-contract.js";
+import type { InstallerHost } from "./installer-host.js";
 import { adapterFor, runtimeAdapters } from "./runtime-config-adapters.js";
 import {
   captureRuntimeConfigBackup,
@@ -26,15 +25,12 @@ import {
   type IntegrationReceipt,
   type PreparedPlan,
   type RuntimeAdapter,
-  type RuntimeConnectionState,
   type RuntimeIntegrationAction,
   type RuntimeIntegrationConfirmation,
-  type RuntimeIntegrationDetection,
   type RuntimeIntegrationPlan,
   type RuntimeIntegrationResult,
   type RuntimeIntegrationServiceOptions,
   type RuntimeSnapshot,
-  type SupportedRuntimeId,
 } from "./runtime-integration-contract.js";
 import { applyRuntimeIntegration, ownsRuntimeEntry, RuntimeIntegrationPlanner, serializeRuntimeConfirmation } from "./runtime-integration-planner.js";
 
@@ -97,14 +93,15 @@ export class RuntimeIntegrationService {
   private readonly options: RuntimeIntegrationServiceOptions;
   private readonly preparedPlans = new Map<string, PreparedPlan>();
 
-  constructor(options: RuntimeIntegrationServiceOptions = {}) {
-    this.homeDirectory = resolveConfiguredHome(options.homeDirectory);
+  constructor(private readonly host: InstallerHost, options: RuntimeIntegrationServiceOptions = {}) {
+    this.homeDirectory = host.resolveHome(options.homeDirectory);
     this.userHomeDirectory = path.resolve(options.userHomeDirectory ?? os.homedir());
     this.options = options;
     const env = options.configEnvironment ?? (options.userHomeDirectory === undefined ? process.env : {});
     this.adapters = runtimeAdapters(this.userHomeDirectory, env);
     this.planner = new RuntimeIntegrationPlanner({
       homeDirectory: this.homeDirectory,
+      credentialStorePath: host.clientCredentials.storePath(this.homeDirectory),
       receiptPath: id => this.receiptPath(id),
       backupPath: (id, plan) => runtimeConfigBackupPath(this.homeDirectory, id, plan),
     });
@@ -188,6 +185,7 @@ export class RuntimeIntegrationService {
     return applyRuntimeIntegration(prepared, {
       assertCurrent,
       homeDirectory: this.homeDirectory,
+      credentials: this.host.clientCredentials,
       receiptPath: this.receiptPath(plan.runtime_id),
       validate: () => this.validateAppliedPlan(prepared, assertCurrent),
       writeBackup: (contents, mode) => captureRuntimeConfigBackup(this.homeDirectory, plan.runtime_id, plan.plan_id, contents, mode, assertCurrent),
@@ -206,7 +204,7 @@ export class RuntimeIntegrationService {
     let configInspection: ConfigInspection;
     try { configInspection = adapter.inspectConfig(configText, desired); }
     catch { configInspection = { state: "conflict", summary: readWorkbenchText("workbench.installer.error.config-invalid"), entryFingerprint: null }; }
-    const credentialPresent = hasMcpClientCredential(this.homeDirectory, `runtime:${adapter.id}`);
+    const credentialPresent = this.host.clientCredentials.held(this.homeDirectory, `runtime:${adapter.id}`);
     if (configInspection.state === "current" && !credentialPresent) {
       configInspection = { ...configInspection, state: "outdated", summary: readWorkbenchText("workbench.installer.runtime.credential-missing") };
     }
@@ -236,7 +234,7 @@ export class RuntimeIntegrationService {
     assertCurrent();
     if (plan.action === "remove") return current.configInspection.state === "absent";
     if (!prepared.artifacts || current.configInspection.state !== "current") return false;
-    const validate = this.options.validateConnection ?? validateMolisWorkMcpLauncher;
+    const validate = this.options.validateConnection ?? (context => this.host.validateLauncher(context));
     let problem: ActionError | undefined;
     const valid = await validate({
       runtime_id: plan.runtime_id,

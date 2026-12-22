@@ -6,7 +6,6 @@ import {
   type MolisWorkLocalHost,
   type MolisWorkMcpAudience,
   type MolisWorkProjectCatalogOptions,
-  type MolisWorkUninstallServiceOptions,
 } from "@molis-ai/molis-work-app-local-host";
 import type { MolisWorkRuntimeConnection, MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
 
@@ -31,6 +30,6 @@ export class MolisWorkServer extends LocalMcpServer {
   }
 }
 
-export function createDesktopUninstallService(options: Omit<MolisWorkUninstallServiceOptions, "projects"> = {}) {
+export function createDesktopUninstallService(options: Parameters<typeof createLocalUninstallService>[0] = {}) {
   return createLocalUninstallService(options, withMolisWorkProjectCatalog);
 }

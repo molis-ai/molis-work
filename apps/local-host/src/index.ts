@@ -3,7 +3,6 @@ export { accountSessionForHost } from "./account-host.js";
 export {syncDocumentFiles} from './sync-owner-connections.js';
 export { onboardingTakers, type OnboardingTaker } from "./onboarding.js";
 export { openRuntimeProjectCopyDirectory, type RuntimeProjectCopyDirectory, type RuntimeProjectCopyInput } from "./runtime-sync-discovery.js";
-export { installMolisWorkHome, prepareDesktopHome } from "./installer/home.js";
 export {openProjectCopyJournal} from './personal-project-copy.js';
 export {
   listCopyableLocalProjects,
@@ -15,13 +14,6 @@ export {
   type LocalProjectsCopyExecuteResult,
 } from './personal-project-copy.js';
 
-export type { MolisWorkHomeInstallOptions, MolisWorkHomeInstallResult, MolisWorkHomeInstallStatus, MolisWorkHomeInstallStep } from "./installer/home-contract.js";
-export { computeBuildSourceDigest, writeMolisWorkBuildManifest, digestPaths } from "./installer/home-source.js";
-export type { MolisWorkBuildManifest } from "./installer/home-source.js";
-export { RuntimeIntegrationService } from "./installer/runtime-integration.js";
-export { readRuntimeConfigBackup, sealRuntimeConfigBackup, RUNTIME_CONFIG_BACKUP_OWNER, type RuntimeConfigBackupReference } from "./installer/runtime-integration-contract.js";
-export { SUPPORTED_RUNTIME_IDS, isSupportedRuntimeId } from "./installer/runtime-integration-contract.js";
-export type { SupportedRuntimeId, RuntimeIntegrationAction, RuntimeConnectionState, RuntimeIntegrationDetection, RuntimeIntegrationChange, RuntimeIntegrationPlan, RuntimeIntegrationConfirmation, RuntimeIntegrationResultStatus, RuntimeIntegrationResult, RuntimeIntegrationValidationContext, RuntimeIntegrationServiceOptions } from "./installer/runtime-integration-contract.js";
 export { RuntimeProjectConnection } from "./runtime-context.js";
 export { createRuntimePanelSessionLinker } from "./runtime-context.js";
 export { runtimeContextHostFromEnvironment, runtimeSessionHostSignalsFromEnvironment } from "./runtime-context.js";
@@ -70,18 +62,13 @@ export {
 } from "./local-host.js";
 export { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 export type { HomeInitializationFailure } from "./home-storage-lifetime.js";
-export { MolisWorkWebServiceManager } from "./installer/web-service.js";
-export { type MolisWorkWebServiceAction, type MolisWorkWebServiceState, type MolisWorkWebServiceDetection, type MolisWorkWebServicePlan, type MolisWorkWebServiceResult, type MolisWorkWebServiceManagerOptions } from "./installer/web-service-platform.js";
-export { MolisWorkUninstallService } from "./installer/uninstall.js";
-export { type MolisWorkUninstallPlan, type MolisWorkUninstallResult, type MolisWorkUninstallServiceOptions, type MolisWorkUninstallChange, type UninstallProjectAccess } from "./installer/uninstall-files.js";
 export { resolveWebControlToken, sendWebHealth, WEB_CONTROL_TOKEN_RELATIVE_PATH, webHealthProof } from "./web-control-token.js";
+export { hostInstaller, runningHost } from "./host-installer.js";
 export { resolveConfiguredHome } from "./product-home.js";
 export { createMcpResidentStarter, type EnsureMcpResidentHost } from "./mcp-resident-start.js";
 export { finishMcpWebStartup, reportMcpWebStartupFailure, watchMcpWebStartup } from "./mcp-resident-start.js";
-export { createMolisWorkRuntimePayload, type MolisWorkRuntimePayloadOptions } from "./installer/runtime-payload.js";
 export { connectorApplicationReferences, defaultProjectPluginUuids, releaseApplication, releaseMacOS, releaseProfile, releaseRuntime } from "./release-profile.js";
 export { configureLocalAccount } from "./active-release-profile.js";
-export { createMolisWorkNpmPackageDirectory } from "./installer/runtime-payload.js";
 
 export { LocalProjectDatabase } from "./project-database-schema.js";
 export { createProjectEvidenceContent } from './project-replication-content.js';

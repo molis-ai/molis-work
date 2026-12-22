@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import type { MolisWorkWebServiceDetection } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, readTextOrNull } from "@molis-ai/molis-work-host-base";
 import { digest, installerErrors, type ConfirmationAuthority } from "./errors.js";
+import type { InstallerHost } from "./installer-host.js";
 import { serializeRuntimeConfirmation } from "./runtime-integration-planner.js";
 import { WebServiceOperations, WebServiceProcess } from "./web-service-operations.js";
 import {
@@ -10,7 +12,6 @@ import {
   SERVICE_LABEL,
   WebServiceEnvironment,
   type MolisWorkWebServiceAction,
-  type MolisWorkWebServiceDetection,
   type MolisWorkWebServiceManagerOptions,
   type MolisWorkWebServicePlan,
   type MolisWorkWebServiceRestartPending,
@@ -100,8 +101,8 @@ export class MolisWorkWebServiceManager {
   private readonly operations: WebServiceOperations;
   private readonly plans = new Map<string, PreparedServicePlan>();
 
-  constructor(options: MolisWorkWebServiceManagerOptions = {}) {
-    this.environment = new WebServiceEnvironment(options);
+  constructor(host: InstallerHost, options: MolisWorkWebServiceManagerOptions = {}) {
+    this.environment = new WebServiceEnvironment(host, options);
     this.homeDirectory = this.environment.homeDirectory;
     this.userHomeDirectory = this.environment.userHomeDirectory;
     this.plistPath = this.environment.plistPath;

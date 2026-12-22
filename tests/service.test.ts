@@ -7,7 +7,8 @@ import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { MolisWorkWebServiceManager, runLocalCli, type MolisWorkWebServiceManagerOptions } from "@molis-ai/molis-work-app-local-host";
+import type { MolisWorkWebServiceManager, MolisWorkWebServiceManagerOptions } from "@molis-ai/molis-work-service-installer";
+import { hostInstaller, runLocalCli } from "@molis-ai/molis-work-app-local-host";
 
 const zh = pageText("zh");
 
@@ -82,7 +83,7 @@ async function fixture() {
       return { code: 1, stdout: "", stderr: "unexpected" };
     },
   } satisfies MolisWorkWebServiceManagerOptions & { portCheck: () => Promise<boolean> };
-  const manager = new MolisWorkWebServiceManager(managerOptions);
+  const manager = hostInstaller.webService(managerOptions);
   return {
     directory,
     userHome,
@@ -692,7 +693,7 @@ test("stale plans and failed launchctl installs leave no owned service files", a
 
   const failed = await fixture();
   try {
-    const manager = new MolisWorkWebServiceManager({
+    const manager = hostInstaller.webService({
       homeDirectory: failed.home,
       userHomeDirectory: failed.userHome,
       platform: "darwin",
@@ -715,7 +716,7 @@ test("stale plans and failed launchctl installs leave no owned service files", a
 test("non-macOS reports unsupported without pretending to install", async () => {
   const item = await fixture();
   try {
-    const manager = new MolisWorkWebServiceManager({
+    const manager = hostInstaller.webService({
       homeDirectory: item.home,
       userHomeDirectory: item.userHome,
       platform: "linux",

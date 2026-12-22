@@ -9,7 +9,8 @@ import test from "node:test";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { workEnvironment, workSettings } from "../scripts/account-environments.mjs";
 import { carrierIssues, connectorApplicationReferences, misplacedValues, missingProfileValues, nodeVersion, tauriSettings } from "../tooling/release/profile.mjs";
-import { createMolisWorkRuntimePayload, installMolisWorkHome, releaseProfile } from "@molis-ai/molis-work-app-local-host";
+
+import { hostInstaller, releaseProfile } from "@molis-ai/molis-work-app-local-host";
 import { packBundledReleasePackages } from "../tooling/release/pack-bundled.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -128,7 +129,7 @@ test("C-04 a release sync origin never names this machine or a network public DN
   const directory = await mkdtemp(join(tmpdir(), "molis-release-sync-origin-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const account = workSettings("prod", pathToFileURL(root), { publicOnly: true, installed: true }).account;
-  const payload = syncOrigin => createMolisWorkRuntimePayload({
+  const payload = syncOrigin => hostInstaller.runtimePayload({
     sourceDirectory: join(directory, "unread-source"), destinationDirectory: join(directory, "payload"), nodeExecutablePath: process.execPath,
     desktopDistribution: { profile: "release", account, syncOrigin },
   });
@@ -150,7 +151,7 @@ test("ENV-13: packaged test runtime isolates MCP, CLI, and Host home resolution 
   // Reject invalid release configuration before walking or fingerprinting the runtime source.
   for (const badSyncOrigin of ["https://work.molis.ai", "https://auth.test.molis.ai", "http://127.0.0.1:8788", "https://work.test.molis.ai/api"]) {
     await assert.rejects(
-      createMolisWorkRuntimePayload({
+      hostInstaller.runtimePayload({
         sourceDirectory: join(directory, "unread-source"),
         destinationDirectory: join(directory, "bad-payload"),
         nodeExecutablePath: process.execPath,
@@ -160,7 +161,7 @@ test("ENV-13: packaged test runtime isolates MCP, CLI, and Host home resolution 
     );
   }
   const payload = join(directory, "payload");
-  await createMolisWorkRuntimePayload({
+  await hostInstaller.runtimePayload({
     sourceDirectory: root,
     destinationDirectory: payload,
     nodeExecutablePath: process.execPath,
@@ -195,7 +196,7 @@ test("ENV-13: packaged test runtime isolates MCP, CLI, and Host home resolution 
   assert.equal(result.accountEnv.clientId, testSettings.account.clientId, "packaged account config ignores poisoned MOLIS_WORK_ACCOUNT_CONFIG");
   assert.equal(result.syncOrigin, testSettings.syncOrigin);
   // Installing the packaged test payload pins MOLIS_WORK_HOME in generated bin/molis-work, bin/molis-work-mcp, and bin/molis-work-web.
-  const installed = await installMolisWorkHome({ homeDirectory: expectedTestHome, sourceDirectory: payload });
+  const installed = await hostInstaller.installHome({ homeDirectory: expectedTestHome, sourceDirectory: payload });
   for (const launcher of [installed.launchers.cli, installed.launchers.mcp, installed.launchers.web]) {
     const text = await readFile(launcher, "utf8");
     assert.ok(text.includes("MOLIS_WORK_HOME="), launcher);

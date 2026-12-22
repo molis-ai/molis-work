@@ -185,5 +185,5 @@ test("118-2 a proposal that only adds a role to a project the person has can be 
 test("118-2 a scene a package carries cannot put a plugin away", () => {
   const away = scene({ pages: { ...plugin(pages), put_away: true } as BlueprintProposal });
   assert.deepEqual(inspectBlueprint(away, { source: "draft" }), []);
-  assert.ok(inspectBlueprint(away, { source: "package", owner: { owner: pages, prefix: "pages." } as never }).some(problem => problem.path.endsWith(".put_away")));
+  assert.ok(inspectBlueprint(away, { source: "package", owner: { owner: pages, prefix: "pages." } as never }).some(problem => problem.path?.endsWith(".put_away")));
 });

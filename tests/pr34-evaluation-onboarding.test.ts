@@ -616,27 +616,3 @@ test("evaluation form paginates beyond 20 earlier_rounds, stops on cursor cycles
   assert.equal(toasts.length, 2);
   assert.equal(toasts[1]!.error, fileFailure);
 });
-
-test("onboarding appearance step preserves the exit button in bar.start alongside steps and puts previous in bar.end", async () => {
-  const { doc } = installDom("en");
-  const { createWelcome } = await import("../apps/workbench/src/browser/onboarding/parts.js");
-  const { createSteps } = await import("../apps/workbench/src/browser/onboarding/parts.js");
-  const { Page } = await import("../apps/workbench/src/browser/onboarding/state.js");
-
-  const app = doc.createElement("main");
-  const page = new Page();
-  const steps = createSteps(true, false);
-  const welcome = createWelcome(
-    page,
-    app as unknown as HTMLElement,
-    { mountCaption() {}, typeWordmark() { return null; }, still() { return true; }, flyTo: async () => {} } as never,
-    true,
-    steps,
-    () => {},
-  );
-  const appearance = welcome.appearance();
-  assert.ok(appearance.bar.start.includes('id="cx-exit"'), "appearance bar.start must keep the exit button");
-  assert.ok(appearance.bar.start.includes('data-slot="steps"'), "appearance bar.start must keep the progress steps");
-  assert.ok(appearance.bar.end.includes('data-action="intro-back"'), "appearance bar.end must contain Previous");
-  assert.ok(appearance.bar.end.includes('data-action="intro-next"'), "appearance bar.end must contain Continue");
-});

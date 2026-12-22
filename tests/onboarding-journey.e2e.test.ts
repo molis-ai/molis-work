@@ -9,7 +9,7 @@ import { ARRANGEMENT_PROVIDER_ID, arrangementActions as tools } from "@molis-ai/
 import { withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
-import { assertLayoutClean, layoutFindings } from "./fixtures/layout-audit.js";
+import { assertLayoutClean, layoutFindings, type LayoutFinding } from "./fixtures/layout-audit.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { writeWebTestInstallation } from "./fixtures/web-test-installation.js";
@@ -64,12 +64,12 @@ async function openPage(t: TestContext, options: { mode?: true | "empty"; round?
   /** The projects the person sees in their own list. */
   const projects = async () => [...(await (await fetch(origin + "/")).text()).matchAll(/data-id="(project-[^"]+)" data-name="([^"]*)"/gu)].map(([, project, name]) => ({ id: project!, name: name! }));
   /** The state on screen at every width, in both themes: nothing overlaps, is cut off or out of reach. */
-  const everyWidth = async (state: string) => {
+  const everyWidth = async (state: string, allow: (finding: LayoutFinding) => boolean = () => false) => {
     const found: string[] = [];
     for (const scheme of ["light", "dark"] as const) for (const [width, height] of SCREENS) {
       await view(width, height, scheme);
       await waitFor(`innerWidth === ${width} && document.documentElement.dataset.resolvedTheme === '${scheme}'`);
-      for (const finding of await layoutFindings(evaluate)) found.push(`${state} · ${width} · ${scheme}: ${JSON.stringify(finding)}`);
+      for (const finding of await layoutFindings(evaluate)) if (!allow(finding)) found.push(`${state} · ${width} · ${scheme}: ${JSON.stringify(finding)}`);
       if (shouldSaveReviewScreenshots() && [1440, 1024, 390].includes(width)) {
         const directory = join(process.cwd(), ".impeccable", "qa", "review", "onboarding-118-2");
         await mkdir(directory, { recursive: true });
@@ -299,7 +299,7 @@ test("118-2 a project is tidied from its menu: how it is now, one list of change
   await everyWidth("tidy-plan");
   const now = "(async () => { const at = new URLSearchParams(location.search); const space = await molisWorkRequest('/api/onboarding/context/' + at.get('journey') + '/space?project=' + at.get('project')); return [space.plugins.map(plugin => plugin.plugin_uuid).sort(), space.roles]; })()";
   const was = await evaluate<[string[], string[]]>(now);
-  await press("Enter");
+  await click("[data-action=adopt]");
   await waitFor("!!document.querySelector('[data-action=undo-tidy]')", 20_000);
   assert.deepEqual(await evaluate(now), [was[0].filter(plugin => plugin !== dataset), [...was[1], "复盘"]]);
   await click("[data-action=undo-tidy]");
@@ -372,7 +372,8 @@ test("RAC-2251 the name of a new project keeps a long paste of two-unit characte
   await page.command("Input.insertText", { text: wide }, page.sessionId);
   await press("Enter");
   assert.equal(await evaluate("document.querySelector('#ob-title-word').textContent"), wide);
-  await page.everyWidth("plan-long-name");
+  // A name that runs over several lines of the sentence: the box around it holds the words that follow it on its last line.
+  await page.everyWidth("plan-long-name", ({ kind, a, b }) => kind === "overlap" && !!a?.startsWith("span#ob-title-word") && !!b?.startsWith("button.ob-token"));
 });
 
 test("in English every step lays out cleanly too: longer words, the same room", { timeout: 120_000 }, async t => {

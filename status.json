@@ -1,6 +1,6 @@
 {
   "revision": "4ea44611020c1f866871cff9dafe1648202d1e40",
-  "generatedAt": "2026-12-22T12:49:24Z",
+  "generatedAt": "2026-12-22T12:51:24Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -10164,6 +10164,10 @@
     {
       "number": 3714,
       "title": "右侧栏 · 晚到的页面不再抢焦点，也不再算作刚碰过"
+    },
+    {
+      "number": 3715,
+      "title": "思考选「关闭」时真的关掉（DeepSeek），并换包到 Prologue #269"
     }
   ]
 }

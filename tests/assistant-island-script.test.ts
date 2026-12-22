@@ -237,7 +237,7 @@ test("a work in front takes the new conversation's starting points out of its de
   const session = { works: [], curId: null, urgentWorks: new Set(), unreadWorks: new Set() };
   const { paintEmpty } = assistantModule("head", { location: { pathname: "/projects/demo/" }, document: { ...listener, createElement: () => new Node() } }).createHead({
     session, thread: listener, WAITING: new Set(), island: { querySelector: (selector: string) => selector === "[data-assistant-empty-list]" ? list : null },
-    readText: String, workLabel: (work: AssistantWork) => "state:" + (work.pending_control ?? work.state), startersFor: () => [],
+    readText: String, workLabel: (work: AssistantWork) => "state:" + (work.pending_control ?? work.state), startersFor: () => [], display: {},
   });
   const island = { paintEmpty, set: (next: object) => Object.assign(session, next) };
   const states = () => list.children.flatMap(node => node.children).filter(node => node.className === "assistant-start-state").map(node => node.textContent);
@@ -782,7 +782,7 @@ test("91-3: render cleans up stale data-withdrawn cards when withdrawn_reviews c
     },
     thread, session,
     heading: { paintEmpty: noop, eventSurface: noop, eventOf: () => null, placedRows: noop, waitingRows: noop, drawHead: noop, paintJump: noop },
-    reading: { show: () => true },
+    reading: { show: () => true }, besideInput: () => false,
   });
 
   renderer.render();

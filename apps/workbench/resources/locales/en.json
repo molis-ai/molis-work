@@ -5216,6 +5216,8 @@
     "workbench.assistant-tabs.new-work": "New work",
     "workbench.assistant-tabs.start-page": "Start from this page",
     "workbench.assistant-tabs.type-bring-project-content-use-capability-method-drop": "Type @ to bring in project content, / to use a capability or skill; drop files and images straight into the input.",
+    "workbench.assistant-talk.greeting": "{greeting}, {name}",
+    "workbench.assistant-talk.show-diagnostics": "Show diagnostic ID",
     "workbench.assistant-view-html.check": "Check it",
     "workbench.assistant-view-html.count-more": "{count} more",
     "workbench.assistant-view-html.next": "Next",

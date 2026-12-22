@@ -4924,6 +4924,8 @@
     "workbench.assistant-tabs.new-work": "新工作",
     "workbench.assistant-tabs.start-page": "从这一页开始",
     "workbench.assistant-tabs.type-bring-project-content-use-capability-method-drop": "输入 @ 引用项目里的内容，/ 用一个能力或技能；文件和图片可以直接拖进输入框。",
+    "workbench.assistant-talk.greeting": "{greeting}，{name}",
+    "workbench.assistant-talk.show-diagnostics": "查看诊断编号",
     "workbench.assistant-view-html.check": "去核对",
     "workbench.assistant-view-html.count-more": "还有 {count} 项",
     "workbench.assistant-view-html.next": "下一步",

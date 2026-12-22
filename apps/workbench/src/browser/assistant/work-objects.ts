@@ -367,6 +367,14 @@ function patchBoard(root: HTMLElement, html: string) {
   for (const old of before.values()) old.remove();
 }
 
+/** Whether the conversation in front has tasks, or an event that is itself one. Undefined while its board is still being read. */
+export function hasTasks({ board, view, curId, curEvent }: Session): boolean | undefined {
+  if (curEvent) return true;
+  if (!curId) return false;
+  if (view?.work.work_id !== curId || board?.kind === "loading" || !board && view.work.session_id) return undefined;
+  return board?.kind === "unreadable" || Boolean(board && boardOf(board)?.tasks.length);
+}
+
 export function taskBoard({ island, panel, thread, side, host, session, layout, records, say, retry, signal }: TaskBoardOptions) {
   const column = el("div", "assistant-board-tabs"), pane = el("section", "assistant-board"), rows = el("div");
   const retryBox = el("div", "assistant-board-retry"), glance = el("div", "assistant-board-glance");

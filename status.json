@@ -1,11 +1,11 @@
 {
   "revision": "f56fe490f223273b9a5c49b525ca789d6cd1034e",
-  "generatedAt": "2026-12-22T13:58:41Z",
+  "generatedAt": "2026-12-22T14:25:54Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 3,
-    "next": 3,
-    "ready": 9,
+    "active": 4,
+    "next": 4,
+    "ready": 8,
     "design": 1,
     "check": 0,
     "paused": 1
@@ -14,12 +14,14 @@
     "active": [
       "115-2",
       "119-3",
-      "125-2"
+      "125-2",
+      "132-3"
     ],
     "next": [
       "115-2A",
       "119-5",
-      "123-5"
+      "123-5",
+      "132-4"
     ],
     "ready": [
       "62-4B-2",
@@ -29,8 +31,7 @@
       "118-2",
       "119-4",
       "120-2",
-      "124-3",
-      "132-3"
+      "124-3"
     ],
     "design": [
       "134-1"
@@ -7518,15 +7519,19 @@
       "batch": "132",
       "title": "IM · 输入、草稿与可靠发送",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "待评审",
+      "progressText": "待评审",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3720"
+      ],
+      "openPrs": [
+        "3720"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3720 lane/132-3-drafts-reliable-send",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8003,7 +8008,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 132-3",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

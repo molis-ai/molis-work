@@ -1,6 +1,7 @@
 //! Carbon global hotkeys for Shelf: toggle, capture front page, admit front files.
 
 use crate::drop_wheel_macos;
+use crate::native_card_macos::{self, Button, Card};
 use crate::native_language::{text, words, ShelfNoticeCode};
 use crate::shelf_hotkeys::{
     self, capture_failure, classify_front, decide_front, files_permission,
@@ -8,10 +9,11 @@ use crate::shelf_hotkeys::{
     FrontFileKind, HotKeyAvailability, HotKeyChord, ToggleAction, FINDER_BUNDLE, HOTKEY_CAPTURE,
     HOTKEY_FILES, HOTKEY_TOGGLE,
 };
-use crate::{desktop_config, shelf_clipboard_macos, shelf_http, shelf_permission_card_macos};
+use crate::{desktop_config, shelf_clipboard_macos, shelf_http};
 use objc2::msg_send;
+use objc2::rc::Retained;
 use objc2_app_kit::NSWorkspace;
-use objc2_foundation::MainThreadMarker;
+use objc2_foundation::{ns_string, MainThreadMarker, NSDictionary, NSNumber, NSString, NSURL};
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::process::Command;
@@ -90,7 +92,9 @@ extern "C" {
 
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" {
+    static kAXTrustedCheckOptionPrompt: *const c_void;
     fn AXIsProcessTrusted() -> u8;
+    fn AXIsProcessTrustedWithOptions(options: *const c_void) -> u8;
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -392,9 +396,42 @@ fn files_allowed(kind: FrontFileKind) -> bool {
         }
     }
     if telling {
-        shelf_permission_card_macos::show();
+        show_permission_card();
     }
     next == FilesPermission::Go
+}
+
+fn show_permission_card() {
+    let word = |word| text(word).to_string();
+    native_card_macos::show(Card {
+        title: word(words::SHELF_PERMISSION_CARD_TITLE),
+        body: word(words::SHELF_PERMISSION_CARD_BODY),
+        buttons: vec![
+            Button {
+                title: word(words::SHELF_PERMISSION_CARD_OPEN_SETTINGS),
+                press: Box::new(ask_for_accessibility),
+            },
+            Button {
+                title: word(words::SHELF_PERMISSION_CARD_DISMISS),
+                press: Box::new(|| {}),
+            },
+        ],
+        passing: false,
+    });
+}
+
+/// The system's own question puts Molis on the Accessibility list, which is what the opened pane then shows.
+fn ask_for_accessibility() {
+    unsafe {
+        let prompt = &*kAXTrustedCheckOptionPrompt.cast::<NSString>();
+        let options = NSDictionary::from_slices(&[prompt], &[&*NSNumber::new_bool(true)]);
+        AXIsProcessTrustedWithOptions(Retained::as_ptr(&options).cast());
+    }
+    if let Some(url) = NSURL::URLWithString(ns_string!(
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+    )) {
+        NSWorkspace::sharedWorkspace().openURL(&url);
+    }
 }
 
 fn on_files() {
@@ -673,10 +710,14 @@ pub fn accessibility_trusted() -> bool {
     ax_trusted()
 }
 
-fn show_shelf(window: &WebviewWindow) {
+pub(crate) fn bring_forward(window: &WebviewWindow) {
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();
+}
+
+pub(crate) fn show_shelf(window: &WebviewWindow) {
+    bring_forward(window);
     if window
         .url()
         .is_ok_and(|url| crate::host_port::is_host_url(&url))

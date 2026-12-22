@@ -22,7 +22,7 @@ export const pageRequestKey = async (id: string) => {
 
 type Incoming = Omit<AssistantPluginMessage, "executor"> & { executor?: string };
 type OpenMaterial = PageMessage["materials"][number] & { ref?: MaterialRef; subject?: Subject };
-type Open = Pick<Incoming, "source" | "object" | "work_id"> & { new?: boolean; open?: boolean; materials?: OpenMaterial[] };
+type Open = Pick<Incoming, "source" | "object" | "work_id"> & { new?: boolean; open?: boolean; materials?: OpenMaterial[]; files?: File[] };
 
 interface Options {
   threadReply: ReturnType<typeof createThreadReply>; display: Display; editorState: Editor;
@@ -123,6 +123,8 @@ export function createPageMessages(options: Options) {
     const source = tidySource(detail.source);
     const count = appendOpenMaterials(tray, detail, source, tidyMessage);
     if (count) tray.sel = null; materials.paintMats();
+    // The message box reads them like any file given to it. Cancelling says it has them; only this window itself can hand one over.
+    if (Array.isArray(detail.files) && detail.files.length && composer.addFiles(detail.files)) event.preventDefault();
     if (count && source?.surface !== "knowledge") requestTransfer({ to: { kind: "assistant-composer" }, count });
     if (detail.open !== false) setPanel(true);
     if (detail.open !== false && (document.activeElement === before || document.activeElement === document.body) && (!info.detailsPane || info.detailsPane.hidden || !info.detailsPane.contains(document.activeElement))) typeableOrCap(input, session.signal);

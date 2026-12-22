@@ -29,7 +29,14 @@ fn tray_words() {
         "stopped",
         "stopped-tip",
     ];
-    let wheel_fields = ["shelf", "summarize", "extract", "translate", "to-markdown"];
+    let wheel_fields = [
+        "shelf",
+        "shelf-hint",
+        "assistant",
+        "assistant-hint",
+        "more",
+        "more-hint",
+    ];
     let dialog_fields = [
         "choose-folder-prompt",
         "choose-folder-message",
@@ -225,6 +232,20 @@ fn tray_words() {
             })
             .collect::<String>()
     };
+    // What the shell draws itself (the edge wheel) wears the default skin too.
+    for (name, mode) in [("LIGHT_TONES", "light"), ("DARK_TONES", "dark")] {
+        let tone = |role: &str| {
+            let hex = skin[mode][role].as_str().expect("native skin role");
+            let digits = hex.strip_prefix('#').filter(|digits| digits.len() == 6);
+            digits.expect("a native skin role is #rrggbb").to_owned()
+        };
+        code.push_str(&format!(
+            "#[cfg(target_os = \"macos\")]\nconst {name}: Tones = Tones {{ paper: 0x{}, ink: 0x{}, ink_soft: 0x{} }};\n",
+            tone("paper"),
+            tone("ink"),
+            tone("ink-soft")
+        ));
+    }
     let light_rule = format!(":root{{--font:{families};{}}}", colors("light"));
     let dark_rule = format!(
         "@media(prefers-color-scheme: dark){{:root{{{}}}}}",

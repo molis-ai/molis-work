@@ -8,11 +8,15 @@ mod context_directory_files;
 mod desktop_config;
 mod drop_wheel;
 #[cfg(target_os = "macos")]
+mod drop_wheel_drawing_macos;
+#[cfg(target_os = "macos")]
 mod drop_wheel_macos;
 mod external_links;
 mod host_log;
 mod host_port;
 mod loopback_http;
+#[cfg(target_os = "macos")]
+mod native_card_macos;
 mod native_language;
 mod page_files;
 mod personal_session;
@@ -28,8 +32,6 @@ mod shelf_hotkeys;
 #[cfg(target_os = "macos")]
 mod shelf_hotkeys_macos;
 mod shelf_http;
-#[cfg(target_os = "macos")]
-mod shelf_permission_card_macos;
 mod single_instance;
 mod traffic_lights;
 mod web_identity;

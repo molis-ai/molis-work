@@ -79,7 +79,41 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     globalThis.molisWorkRequest.toast(toast,null,display,{ms:5000});
     if(partial===true){toast.setAttribute("data-mw-state","partial");toast.classList.remove("is-error");}
   };
-  globalThis.molisWorkShelfRefresh=(detail)=>{relayShelfEvent("molis:shelf-refresh",detail);};
+  globalThis.molisWorkShelfRefresh=(detail)=>{
+    if(detail?.from){
+      // Dropped from another app: it arrives from where it was let go, or from the window's edge nearest to that.
+      const {from,...landed}=detail,width=160,height=34,hold=(value,most)=>Math.max(0,Math.min(value,most));
+      detail=landed;
+      document.dispatchEvent(new CustomEvent("molis-work:transfer-animate",{detail:{to:{kind:"shelf"},count:landed.item_ids.length,
+        from:{layout:"chip",title:from.title.slice(0,80),rect:{x:hold(from.x-width/2,innerWidth-width),y:hold(from.y-height/2,innerHeight-height),width,height}}}}));
+    }
+    relayShelfEvent("molis:shelf-refresh",detail);
+  };
+  // 「说给助理」 on the edge wheel: a drop goes into the message box, and nothing is sent. Words go as they are. A file is read
+  // back from the Shelf, where the shell put it; a copy made only for this leaves the Shelf once the message box has it.
+  globalThis.molisWorkTellAssistant=async({text,item_ids=[],transit=false})=>{
+    const bring=detail=>!document.dispatchEvent(new CustomEvent("molis:assistant-open",{cancelable:true,detail}));
+    if(text){bring({materials:[{title:text.split("\\n",1)[0].slice(0,80),text}]});return;}
+    const request=globalThis.molisWorkRequest,items="/api/platform/shelf/items/";
+    const files=[],read=[];
+    let problem;
+    for(const id of item_ids){
+      try{
+        const response=await request(items+encodeURIComponent(id)+"/file",{as:"response"});
+        if(!response.ok)throw new Error(String(response.status));
+        const name=/filename\\*=UTF-8''([^;]+)/iu.exec(response.headers.get("content-disposition")||"")?.[1];
+        const blob=await response.blob();
+        files.push(new File([blob],name?decodeURIComponent(name):id,{type:blob.type}));
+        read.push(id);
+      }catch(error){problem=error;}
+    }
+    if(bring({files})&&transit){
+      await Promise.allSettled(read.map(id=>request(items+encodeURIComponent(id)+"/delete",{method:"POST",body:{}})));
+      globalThis.molisWorkShelfRefresh?.({item_ids:[]});
+    }
+    // What could not be read stays on the Shelf.
+    if(problem)request.toast(document.querySelector("[data-settings-toast], [data-toast]"),problem);
+  };
   let lastHostReconnect=0;
   globalThis.molisWorkHostReconnected=()=>{
     const now=Date.now();

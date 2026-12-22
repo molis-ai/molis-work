@@ -197,6 +197,72 @@ test("F-host-subsystems-w3-05 desktop shelf bridge relays refresh and notice to 
   ]));
 });
 
+/** The desktop page with an Assistant that takes what it is given, or does not, and a Shelf that answers for `broken` with an error. */
+function wheelPage(options: { takes: boolean; broken?: string }) {
+  const events: Array<{ type: string; detail: Record<string, unknown> }> = [], requests: string[] = [], toasts: unknown[] = [];
+  class PageEvent {
+    defaultPrevented = false;
+    constructor(readonly type: string, readonly init: { detail?: unknown; cancelable?: boolean } = {}) {}
+    get detail() { return this.init.detail as Record<string, unknown>; }
+  }
+  const dispatchEvent = (event: PageEvent) => {
+    events.push({ type: event.type, detail: event.detail });
+    return !(event.type === "molis:assistant-open" && event.init.cancelable && options.takes && event.detail.files);
+  };
+  const context: Record<string, unknown> = {
+    URL, Response, File, CustomEvent: PageEvent, innerWidth: 1000, innerHeight: 700, console: { warn: () => {} },
+    window: { dispatchEvent },
+    document: { documentElement: { dataset: {}, style: { setProperty: () => {} } }, querySelector: () => null, dispatchEvent },
+    location: { href: "http://127.0.0.1:4173/", origin: "http://127.0.0.1:4173" },
+    molisWorkNativeDesktop: true,
+    molisWorkRequest: Object.assign(async (path: string) => {
+      requests.push(path.replace("/api/platform/shelf/items/", ""));
+      if (options.broken && path.includes(options.broken)) return new Response("", { status: 410 });
+      return new Response("bytes", { headers: { "content-type": "image/png", "content-disposition": "inline; filename*=UTF-8''" + encodeURIComponent("平面图 1.png") } });
+    }, { toast: (_target: unknown, problem: unknown) => toasts.push(problem) }),
+    __TAURI__: { core: { invoke: async () => ({}) }, window: { getCurrentWindow: () => ({ isFullscreen: async () => false, onResized: async () => () => {} }) } },
+  };
+  runInNewContext(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, context);
+  return { events, requests, toasts, tell: context.molisWorkTellAssistant as (drop: unknown) => Promise<void>, landed: context.molisWorkShelfRefresh as (detail: unknown) => void };
+}
+
+test("119-3 words dropped on 说给助理 go into the message box as they are, without touching the Shelf", async () => {
+  const page = wheelPage({ takes: true }), text = "  周六 18:00 起供电。\n请自备延长线  ";
+  await page.tell({ text });
+  assert.equal(JSON.stringify(page.events), JSON.stringify([{ type: "molis:assistant-open", detail: { materials: [{ title: "  周六 18:00 起供电。", text }] } }]));
+  assert.deepEqual(page.requests, []);
+});
+
+test("119-3 a file dropped on 说给助理 leaves the Shelf only when the message box has it", async () => {
+  const taken = wheelPage({ takes: true });
+  await taken.tell({ item_ids: ["a"], transit: true });
+  const [file] = taken.events[0]!.detail.files as File[];
+  assert.deepEqual([file!.name, file!.type, await file!.text()], ["平面图 1.png", "image/png", "bytes"]);
+  assert.deepEqual(taken.requests, ["a/file", "a/delete"]);
+
+  const refused = wheelPage({ takes: false });
+  await refused.tell({ item_ids: ["a"], transit: true });
+  assert.deepEqual(refused.requests, ["a/file"], "nothing took it: the copy stays");
+
+  const row = wheelPage({ takes: true });
+  await row.tell({ item_ids: ["a"], transit: false });
+  assert.deepEqual(row.requests, ["a/file"], "a row dragged off the Shelf stays on it");
+
+  const partly = wheelPage({ takes: true, broken: "b/" });
+  await partly.tell({ item_ids: ["a", "b"], transit: true });
+  assert.deepEqual(partly.requests, ["a/file", "b/file", "a/delete"], "what could not be read stays");
+  assert.equal(partly.toasts.length, 1);
+});
+
+test("T-05 a drop from another app arrives on the Shelf from where it was let go, held to the window", () => {
+  const page = wheelPage({ takes: true });
+  page.landed({ item_ids: ["a", "b"], from: { x: 1600, y: 300, title: "平面图.png" } });
+  assert.equal(JSON.stringify(page.events), JSON.stringify([
+    { type: "molis-work:transfer-animate", detail: { to: { kind: "shelf" }, count: 2, from: { layout: "chip", title: "平面图.png", rect: { x: 840, y: 283, width: 160, height: 34 } } } },
+    { type: "molis:shelf-refresh", detail: { item_ids: ["a", "b"] } },
+  ]));
+});
+
 test("decision 63 ① native desktop bootstrap forwards Tauri molis:window-focus and initial isFocused without stale overwrite", async () => {
   let focusListener: ((event: { payload: unknown }) => void) | undefined;
   let resolveInitialFocus!: (focused: boolean) => void;

@@ -459,7 +459,7 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:assistant-open", kind: "request", owner: "assistant", on: "document",
-    detail: "{ work_id?, new?, open?, source?, materials? ({ title, text }, a piece of project knowledge { title, subject: { kind, id } }, or a materials reference { title, ref: MaterialRef }), object? }",
+    detail: "{ work_id?, new?, open?, source?, materials? ({ title, text }, a piece of project knowledge { title, subject: { kind, id } }, or a materials reference { title, ref: MaterialRef }), files? (File[], attached in the message box), object? }", cancelable: true,
     summary: "Open the Assistant panel on a Work, or a new one, with what is in hand (materials and the object they are from) put in its strip; no words are written and nothing is sent. Passing `open: false` (floating toolbar `✦ 助理` / POLISH-49) places what is in hand in the strip and focuses the input without changing whether the dialog is open or closed. A piece of project knowledge goes in by its subject (the knowledge picker sends these), a quote or snapshot of the project's folders by its materials reference (the side panel's reader), and either is read from its owner when the message is sent.",
   },
   {
@@ -560,7 +560,7 @@ export const DOM_EVENTS = [
   {
     name: "molis:shelf-notice", kind: "request", owner: "shelf", on: "window",
     detail: "{ message }",
-    summary: "Show a one-line notice in the Shelf. Sent by the desktop shell and the native drop wheel.",
+    summary: "Show a one-line notice in the Shelf. Sent by the desktop shell.",
   },
   {
     name: "molis:shelf-refresh", kind: "request", owner: "shelf", on: "window",

@@ -53,6 +53,7 @@ export const charactersActions = {
   pluginTemplates: characterRoleActions.pluginTemplates,
   adoptPluginTemplate: characterRoleActions.adoptPluginTemplate,
   fromTemplate: characterRoleActions.fromTemplate,
+  revertTemplate: characterRoleActions.revertTemplate,
   rolesRead: characterRoleActions.read,
   rolesList: characterRoleActions.list,
   resolve: characterRoleActions.resolve,

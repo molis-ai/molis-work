@@ -439,6 +439,25 @@ When a settings page needs extra address parameters, declare `settings_address: 
 
 The Host finds settings pages from the Manifest. Entering from the workbench settings directory uses the current project by default. When a link inside a settings page switches projects, the link's `project` wins; leaving it out returns to the project picker. The workbench's own project stays the same. When you need only generic settings fields, you may declare `settings_entries`. The workbench shows the form in an isolated frame and submits changes by the declared project, installation and settings level. The form loads no plugin script or style and issues no page grant. Switching settings sections keeps the form's unsaved input, and the form takes part in the draft check before the person leaves the workbench. Removing the settings entry releases the form with it. How to organize a settings page: see the [design guide](../design/DESIGN.md#surfaces).
 
+### Scene content
+
+A scene can put starting content in your plugin when the person adopts it. Declare each content type you take in `adopts`:
+
+```ts
+adopts: [{
+  type: "notes.outline.v1", title: { key: "notes.adopts.outline" }, schema: OUTLINE_SCHEMA,
+  adopt: { capability_id: "notes.outline.adopt" }, read: { capability_id: "notes.outline.read" }, revert: { capability_id: "notes.outline.revert" },
+}]
+```
+
+Build the three actions' schemas with `contentAdoptionInputSchema(schema)`, `contentAdoptionReadInputSchema(schema)`, `contentAdoptionReadOutputSchema()` and the `CONTENT_ADOPTION_*` schemas from `@molis-ai/molis-work-contracts/platform/blueprints`; `parsePluginManifest` refuses anything else. They share one scope, and `user` is in their audiences because the person starts every adoption.
+
+- `adopt` writes and stores its receipt in one transaction. The same `request_id` returns the first receipt.
+- `read` answers every query in the order asked. Tell "not there" (`missing`) apart from "could not be read" (`unavailable`).
+- `revert` is optional. Compare `expected_revision` in the same transaction and refuse with a `conflict` when the content has changed since. Without `revert`, undoing the scene leaves the content and says so.
+
+The platform writes no adoption code for any plugin. When a scene also opens your plugin, it opens it first and then calls `adopt`.
+
 ### Stage data
 
 A stage's business data comes from queries the plugin itself declares. When it needs another plugin's content, the actual consumer gets it through a public read contract.

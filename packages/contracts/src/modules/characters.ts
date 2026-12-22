@@ -192,6 +192,14 @@ export type CharacterTemplateAdoptionResult = {
   role: CharacterRole;
 };
 
+/** Takes back what one adoption created. The adoption is named by its own request, never by the role, so nothing else can be removed. */
+export type CharacterTemplateRevertInput = { adopt_request_id: string; layer: "personal" | "project" };
+/**
+ * `removed`: the role that adoption made is gone from this layer, its original too unless another project uses it. `kept`: the person has
+ * changed it since, or the adoption only reused it. `missing`: that request adopted nothing.
+ */
+export type CharacterTemplateRevertResult = { outcome: "removed"; role: CharacterRoleRef } | { outcome: "kept" | "missing"; role: null };
+
 export type CharacterRoleReadQuery =
   | { by: "role"; role: PersonalCharacterRef | ProjectCharacterMemberRef }
   | { by: "request"; layer: "personal" | "project"; request_id: string };
@@ -556,6 +564,7 @@ export const characterRoleActions: {
   pluginTemplates: ActionDefinition<Record<string, never>, { templates: PluginRoleTemplate[] }>;
   adoptPluginTemplate: ActionDefinition<PluginRoleTemplateRef & { request_id: string }, CharacterTemplateAdoptionResult>;
   fromTemplate: ActionDefinition<CharacterTemplateAdoptionInput, CharacterTemplateAdoptionResult>;
+  revertTemplate: ActionDefinition<CharacterTemplateRevertInput, CharacterTemplateRevertResult>;
   read: ActionDefinition<CharacterRoleReadInput, CharacterRoleReadOutput>;
   list: ActionDefinition<CharacterRoleListInput, CharacterRoleCatalog>;
   resolve: ActionDefinition<CharacterRoleResolveInput, CharacterRoleResolution>;
@@ -572,6 +581,11 @@ export const characterRoleActions: {
     input: inputSchemaFor<PluginRoleTemplateRef & { request_id: string }>()(objectSchema({ ...pluginTemplateRef, request_id: observation })), output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
   fromTemplate: roleAction("characters.from_template", "command", "Adopt a role template", "Create or reuse a role from the confirmed selection. Repeating the same request returns the original receipt.",
     ["user"], { input: CHARACTER_TEMPLATE_ADOPTION_INPUT_SCHEMA, output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
+  revertTemplate: roleAction("characters.from_template.revert", "command", "Take back an adopted role template", "Remove the role one adoption created, unless the person has changed it since. Its original stays while another project uses it.",
+    ["user"], {
+      input: inputSchemaFor<CharacterTemplateRevertInput>()(objectSchema({ adopt_request_id: observation, layer: { enum: ["personal", "project"] } })),
+      output: { oneOf: [objectSchema({ outcome: { const: "removed" }, role: CHARACTER_ROLE_REF_SCHEMA }), objectSchema({ outcome: { enum: ["kept", "missing"] }, role: { type: "null" } })] },
+    }, "destructive"),
   read: roleAction("characters.roles.read", "query", "Read roles and adoption receipts", "Read roles and receipts by role reference or adoption request.",
     ["user"], { input: CHARACTER_ROLE_READ_INPUT_SCHEMA, output: CHARACTER_ROLE_READ_OUTPUT_SCHEMA }),
   list: roleAction("characters.roles.list", "query", "List roles",

@@ -7,23 +7,26 @@ import {
   type BoundActionClient, type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { AdoptsDeclaration } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { SettingsDeclaration, SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { blueprintActions as a, blueprintsErrors, type BlueprintAdoptionTarget } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
-import { resolveEffectiveSetting } from "@molis-ai/molis-work-plugin-sdk";
-import { blueprintProvider, type AdoptionProgress, type DiscoveredSetting, type SettingBinding, type SettingsAccess } from "@molis-ai/molis-work-service-blueprints";
+import { blueprintInWords, resolveEffectiveSetting } from "@molis-ai/molis-work-plugin-sdk";
+import { blueprintProvider, type AdoptionAccess, type AdoptionProgress, type ContentOwner, type DiscoveredSetting, type SceneSnapshot, type SettingBinding } from "@molis-ai/molis-work-service-blueprints";
+import { systemSkillPacks } from "./agent-definitions/host-methods.js";
+import { homeCategoryAccounts } from "./agent-definitions/skill-catalog.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { installedProjectPlugins, partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { isAvailableInstallState } from "./installed-release.js";
 import { LOCAL_OWNER_PERMISSIONS, bindLocalWebActions, restrictLocalCallerToHome } from "./local-web-actions.js";
 import { readPartitionReachSync } from "./partition-plugin-scope.js";
-import { PluginPackageStore } from "./plugin-package-store.js";
+import { installedPackage, PluginPackageStore } from "./plugin-package-store.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import { appearanceLocale, captureWebSessionAuthority, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
+import { appearanceLocale, captureWebSessionAuthority, hostLog, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { projectRuntimeSettingOwner, runtimeSettingSnapshot } from "./project-guidance-actions.js";
 import { systemSettingOwners } from "./platform-identities.js";
-import { projectTextPacks } from "./ui-text-provider.js";
+import { manifestWordResolver, pluginDisplayName, projectTextPacks } from "./ui-text-provider.js";
 import type { LocalWebComposition } from "./web-composition.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { readLocalWebBody, refuseLocalWebRequest, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
@@ -53,11 +56,38 @@ function validateCaller(caller: ActionExecutionContext) {
   caller.signal?.throwIfAborted();
 }
 
+/** One declared content type bound to the installation that answers for it: the same one has to be asked when it is read back or undone. */
+function contentOwner(declared: AdoptsDeclaration, provider_id: string, project_scoped: boolean, plugin_id: string | undefined,
+  install: { install_id: string; installation_generation: string } | null | undefined, unavailable: ContentOwner["unavailable"]): ContentOwner {
+  const owner = plugin_id ?? "workbench", exact = ({ capability_id }: { capability_id: string }) => ({ capability_id, provider_id });
+  return { title: "literal" in declared.title ? declared.title : { ...declared.title, owner }, schema: declared.schema, ...(unavailable && { unavailable }),
+    binding: { provider_id, project_scoped, text_owner: owner, adopt: exact(declared.adopt), read: exact(declared.read), ...(declared.revert && { revert: exact(declared.revert) }),
+      ...(install && { install_id: install.install_id, generation: install.installation_generation }) } };
+}
+
+/** The scenes that come with the application and those an installed content package carries, said in the reader's language. */
+function scenePacks(home: string, locale: string): SceneSnapshot[] {
+  const carried = [
+    ...systemSkillPacks().map(({ manifest, blueprint, localePacks }) => ({ manifest, blueprint, localePacks })),
+    ...installedProjectPlugins(home).flatMap(({ record, manifest }) => {
+      if (!record || !manifest?.blueprint || !isAvailableInstallState(record)) return [];
+      try { const { blueprint, localePacks } = installedPackage(record, { home }).packaged; return [{ manifest, blueprint, localePacks }]; }
+      catch (error) { hostLog.warn("blueprints", "scene_package_unreadable", error, { plugin_id: record.plugin_id }); return []; }
+    }),
+  ];
+  return carried.flatMap(({ manifest, blueprint, localePacks }) => {
+    if (!blueprint) return [];
+    const say = manifestWordResolver(localePacks ?? null, locale), translated = blueprint.others.find(item => item.locale === locale);
+    return [{ source: { kind: "package" as const, plugin_id: manifest.plugin_uuid }, locale: translated ? locale : manifest.ui?.locales?.default ?? locale,
+      blueprint: blueprintInWords(translated?.blueprint ?? blueprint.default, ref => "literal" in ref ? ref.literal : say?.({ ...ref, owner: manifest.plugin_uuid }, ref.key) ?? ref.key) }];
+  });
+}
+
 export function hostBlueprints(home: string, host: HostPersonEntry, catalog: () => LocalWebCatalogRunner | undefined,
   clientFor: (caller: ActionCallContext) => ActionClient, runtimes: () => Promise<readonly AgentRuntimeDescriptor[]>) {
   const events = new EventEmitter();
   changes.set(host, events);
-  async function access(caller: ActionExecutionContext, project: string | null, preview?: BlueprintAdoptionTarget): Promise<SettingsAccess> {
+  async function access(caller: ActionExecutionContext, project: string | null, preview?: BlueprintAdoptionTarget): Promise<AdoptionAccess> {
     if (project && project !== caller.project_id) throw new ActionError("actions.scope_mismatch", "Project does not match adoption target", { text_key: "workbench.blueprints.error.target" });
     const origin = retainActionAuthority(caller, caller.current_action!);
     const nested: ActionCallContext = !project && caller.project_id ? await restrictLocalCallerToHome(host, origin)
@@ -131,6 +161,16 @@ export function hostBlueprints(home: string, host: HostPersonEntry, catalog: () 
       }
       if (state) inactive(state.list(), true);
     }
+    // A scene can open a plugin and set it up in one go, so what an installed plugin declares is offered before this space has opened it.
+    const installed = installedProjectPlugins(home).flatMap(({ record, manifest }) => record && manifest && isAvailableInstallState(record) ? [{ record, manifest }] : []);
+    const switchedOff = project ? readPartitionReachSync(home, project)?.disabled ?? new Set<string>() : new Set<string>();
+    const closed = installed.filter(({ manifest }) => !discovered.some(item => item.text_owner === manifest.plugin_uuid)
+      && !directory.some(({ provider }) => provider.plugin_id === manifest.plugin_uuid));
+    for (const { record, manifest } of preview ? closed : []) {
+      const declaration = manifest.settings_entries;
+      const scope = declaration && manifest.actions?.find(action => action.capability_id === declaration.read.capability_id)?.action.scope;
+      if (declaration) add(binding(resolveActionProviderId(record), scope === "project", declaration, record), declaration, manifest.plugin_uuid, "owner_disabled", "owner_disabled");
+    }
     const defaults = preview?.kind === "new_project" ? await runtimes() : null;
     if (defaults) add(binding(projectRuntimeSettingOwner.provider_id, true, projectRuntimeSettingOwner.settings_entries), projectRuntimeSettingOwner.settings_entries, "workbench");
     const invoke = async (candidate: SettingBinding, action: ExactActionReference, input: unknown): Promise<SettingsValues> => {
@@ -142,7 +182,27 @@ export function hostBlueprints(home: string, host: HostPersonEntry, catalog: () 
       assertOwner(candidate);
       return result;
     };
+    const contentOwners = (type: string): ContentOwner[] => {
+      const open = directory.flatMap((view): ContentOwner[] => {
+        const { provider } = view, declared = provider.adopts?.find(entry => entry.type === type);
+        if (!declared || provider.project_id && provider.project_id !== project) return [];
+        const install = provider.plugin_install_id ? provider.project_id ? state?.get(provider.plugin_install_id) : host.shelf?.installation(provider.plugin_install_id) : undefined;
+        return [contentOwner(declared, provider.provider_id, Boolean(provider.project_id), provider.plugin_id, install, view.availability.available ? undefined : "owner_unavailable")];
+      });
+      return [...open, ...closed.flatMap(({ record, manifest }) => (manifest.adopts ?? []).filter(entry => entry.type === type)
+        .map(entry => contentOwner(entry, resolveActionProviderId(record), true, manifest.plugin_uuid, record, "owner_disabled")))];
+    };
     return {
+      installedPlugins: () => new Map(installed.map(({ manifest }) => [manifest.plugin_uuid, { title: { literal: pluginDisplayName(manifest, null) }, switched_off: switchedOff.has(manifest.plugin_uuid) }])),
+      contentOwners,
+      connected: async category => Boolean((await homeCategoryAccounts(home)).get(category)?.length),
+      async invoke<Input, Output>(action: ActionDefinition<Input, Output> & { provider_id: string }, input: Input, at?: "home") {
+        validateCaller(caller);
+        const as = at === "home" && project ? await restrictLocalCallerToHome(host, origin) : nested;
+        const result = await (as === nested ? client : clientFor(as)).invoke(as, action, input);
+        validateCaller(caller);
+        return result as Output;
+      },
       discover: async () => discovered,
       read: async (owner, keys) => defaults && owner.provider_id === projectRuntimeSettingOwner.provider_id
         ? keys.map(key => resolveEffectiveSetting(runtimeSettingSnapshot(key, undefined, defaults))) : (await invoke(owner, owner.read, { keys })).values,
@@ -150,6 +210,7 @@ export function hostBlueprints(home: string, host: HostPersonEntry, catalog: () 
     };
   }
   return blueprintProvider({ home, locale: () => appearanceLocale().tag, access,
+    packs: caller => scenePacks(home, caller.locale ?? appearanceLocale().tag),
     notify: (actor, progress) => {
       events.emit(JSON.stringify([actor, progress.preview_id]), progress);
       events.emit(JSON.stringify([actor, progress.adoption_id]), progress);

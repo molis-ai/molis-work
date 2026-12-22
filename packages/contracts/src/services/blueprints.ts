@@ -23,6 +23,7 @@ export const blueprintsErrors = /* @__PURE__ */ defineErrorCodes("blueprints", {
 });
 
 type DraftSource = Extract<BlueprintSource, { kind: "draft" }>;
+type PackageSource = Extract<BlueprintSource, { kind: "package" }>;
 export type BlueprintDraftSaveInput<Body = Blueprint> = {
   blueprint: Body;
   draft_id?: string;
@@ -75,8 +76,8 @@ export type BlueprintCurrentValue =
 export type BlueprintPreviewCandidate =
   { kind: "owner"; action: ExactActionReference; subject?: ActionSubject; current: BlueprintCurrentValue };
 
-const actionableDecisions = ["create", "reuse", "update", "needs_choice", "needs_install"] as const;
-const previewSkipReasons = ["invalid_proposal", "undeclared", "owner_disabled", "unsupported", "scope_mismatch", "owner_unavailable", "value_unavailable", "dependency_unmet"] as const;
+const actionableDecisions = ["create", "reuse", "update", "needs_choice", "needs_install", "needs_connection"] as const;
+const previewSkipReasons = ["invalid_proposal", "undeclared", "owner_disabled", "not_installed", "scope_mismatch", "owner_unavailable", "value_unavailable", "dependency_unmet"] as const;
 type PreviewDecision =
   | { decision: (typeof actionableDecisions)[number] }
   | { decision: "skip"; reason: (typeof previewSkipReasons)[number] };
@@ -120,14 +121,12 @@ export interface BlueprintOwnerReceipt {
   revision: AdoptionRevision;
 }
 
-const skipReasons = ["invalid_proposal", "undeclared", "owner_disabled", "not_selected", "dependency_unmet", "unsupported", "scope_mismatch", "owner_unavailable", "value_unavailable", "revision_changed", "reused", "shared", "no_revert"] as const;
+const skipReasons = ["invalid_proposal", "undeclared", "owner_disabled", "not_installed", "not_selected", "dependency_unmet", "scope_mismatch", "owner_unavailable", "value_unavailable", "revision_changed", "reused", "shared", "no_revert"] as const;
 const appliedCurrentStates = ["changed", "owner_unavailable"] as const;
 const pendingCurrentStates = ["owner_unavailable", "owner_replaced"] as const;
-type BlueprintApprovalStep = { page_id: string; version: number; approval_request_id: string };
 /** Non-shared plugin keys carry the dictionary owner from the setting's binding. The message is diagnostic only. */
 export type BlueprintStepError = { code: string; message: string; text_key?: string; text_owner?: string; text_args?: TextArgs };
 type InterruptedStep =
-  | ({ state: "needs_approval" } & BlueprintApprovalStep)
   | { state: "failed"; error: BlueprintStepError }
   | { state: "pending_verification"; request_id: string; current?: (typeof pendingCurrentStates)[number] }
   | { state: "skipped"; reason: (typeof skipReasons)[number] };
@@ -135,7 +134,9 @@ type InterruptedStep =
 export type BlueprintApplyStep = { part_id: string } & (
   | { state: "not_started" }
   | { state: "needs_install"; preview_id: string }
-  | { state: "applied"; outcome: AdoptionOutcome; receipt: BlueprintOwnerReceipt; approval?: BlueprintApprovalStep; current?: (typeof appliedCurrentStates)[number] }
+  /** No account of this category is connected. The person connects one where accounts are kept; continuing then links it. */
+  | { state: "needs_connection"; category: string }
+  | { state: "applied"; outcome: AdoptionOutcome; receipt: BlueprintOwnerReceipt; current?: (typeof appliedCurrentStates)[number] }
   | { state: "applied"; outcome: "reused"; current?: (typeof appliedCurrentStates)[number] }
   | InterruptedStep
 );
@@ -160,6 +161,8 @@ export interface BlueprintAdoptionReadResult extends BlueprintAdoptionIdentity {
 export interface BlueprintAdoptionUndoResult<Operation extends UndoOperation = UndoOperation> { adoption_id: string; undo: UndoResult<Operation> }
 
 export interface BlueprintLibraryResult {
+  /** The scenes on this computer that a package carries, in the reader's language. Empty when one record was asked for. */
+  packs: { source: PackageSource; title: TextRef; work: TextRef }[];
   /** Newest first, one page. */
   drafts: { source: DraftSource; title: TextRef }[];
   /** Newest first, one page. */
@@ -277,7 +280,6 @@ const previewResult = objectSchema({
 
 const part = { part_id: token };
 const receipt = objectSchema({ action: exactAction, subject: ACTION_SUBJECT_SCHEMA, revision: ADOPTION_REVISION_SCHEMA });
-const approval = { page_id: token, version, approval_request_id: token };
 const stepError = objectSchema({
   code: token,
   message: token,
@@ -286,7 +288,6 @@ const stepError = objectSchema({
   text_args: { type: "object", additionalProperties: { type: ["string", "number", "object"] } },
 }, ["code", "message"]);
 const interrupted = [
-  objectSchema({ ...part, state: { const: "needs_approval" }, ...approval }),
   objectSchema({ ...part, state: { const: "failed" }, error: stepError }),
   objectSchema({ ...part, state: { const: "pending_verification" }, request_id: token, current: { enum: pendingCurrentStates } }, ["part_id", "state", "request_id"]),
   objectSchema({ ...part, state: { const: "skipped" }, reason: { enum: skipReasons } }),
@@ -295,7 +296,8 @@ const applied = { ...part, state: { const: "applied" }, current: { enum: applied
 const applyStep = { oneOf: [
   objectSchema({ ...part, state: { const: "not_started" } }),
   objectSchema({ ...part, state: { const: "needs_install" }, preview_id: token }),
-  objectSchema({ ...applied, outcome: { enum: ADOPTION_OUTCOMES }, receipt, approval: objectSchema(approval) }, ["part_id", "state", "outcome", "receipt"]),
+  objectSchema({ ...part, state: { const: "needs_connection" }, category: token }),
+  objectSchema({ ...applied, outcome: { enum: ADOPTION_OUTCOMES }, receipt }, ["part_id", "state", "outcome", "receipt"]),
   objectSchema({ ...applied, outcome: { const: "reused" } }, ["part_id", "state", "outcome"]),
   ...interrupted,
 ] };
@@ -320,11 +322,12 @@ const libraryInput = inputSchemaFor<BlueprintLibraryInput>()({ oneOf: [
   objectSchema({ adoption_id: token }), objectSchema({ preview_id: token }),
 ] });
 const libraryOutput = objectSchema({
+  packs: items(objectSchema({ source: BLUEPRINT_SOURCE_SCHEMA, title: TEXT_REF_SCHEMA, work: TEXT_REF_SCHEMA })),
   drafts: items(objectSchema({ source: blueprintDraftSourceSchema, title: TEXT_REF_SCHEMA })),
   adoptions: items(objectSchema({ adoption_id: token, title: TEXT_REF_SCHEMA, target: adoptedTarget, request: applyInput })),
   drafts_next_cursor: NEXT_CURSOR_SCHEMA, adoptions_next_cursor: NEXT_CURSOR_SCHEMA,
   preview: previewResult, target_created: boolean,
-}, ["drafts", "adoptions", "drafts_next_cursor", "adoptions_next_cursor"]);
+}, ["packs", "drafts", "adoptions", "drafts_next_cursor", "adoptions_next_cursor"]);
 
 /** Public declarations; the scene owner will bind them under system.blueprints. */
 export const blueprintActions: {
@@ -338,7 +341,7 @@ export const blueprintActions: {
   remove: ActionDefinition<BlueprintAdoptionUndoInput, BlueprintAdoptionUndoResult<"remove">>;
   packSave: ActionDefinition<BlueprintPackSaveInput, BlueprintPackSaveResult>;
 } = {
-  library: blueprintAction("blueprints.library.read", "View scenario drafts and adoption history", "List drafts and previous adoptions in the current scope so the person can resume one.", "query", person, libraryInput, libraryOutput, false),
+  library: blueprintAction("blueprints.library.read", "View scenario drafts and adoption history", "List the scenes available on this computer, and the drafts and previous adoptions in the current scope so the person can resume one.", "query", person, libraryInput, libraryOutput, false),
   draftSave: blueprintAction("blueprints.drafts.save", "Save scenario draft", "Save a new scenario draft or update an existing one. The last write wins. The response includes the previous version for undo.", "command", drafting, saveDraftInput, draftResult, false),
   draftRead: blueprintAction("blueprints.drafts.read", "Read scenario draft", "Read the scenario draft and its pinned current revision.", "query", drafting, draftReadInput, draftResult, false),
   preview: blueprintAction("blueprints.adoption.preview", "Preview scenario adoption", "Check selected parts and their owners. Return a short-lived preview and its impact.", "command", person, previewInput, previewResult),

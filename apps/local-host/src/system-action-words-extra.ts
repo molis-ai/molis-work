@@ -16,6 +16,8 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
     description: { key: "workbench.capability-library.system-blueprints--blueprints-library-read.description" } },
   "system.characters/characters.from_template": { title: { key: "workbench.capability-library.system-characters--characters-from-template.title" },
     description: { key: "workbench.capability-library.system-characters--characters-from-template.description" } },
+  "system.characters/characters.from_template.revert": { title: { key: "workbench.capability-library.system-characters--characters-from-template-revert.title" },
+    description: { key: "workbench.capability-library.system-characters--characters-from-template-revert.description" } },
   "system.characters/characters.roles.read": { title: { key: "workbench.capability-library.system-characters--characters-roles-read.title" },
     description: { key: "workbench.capability-library.system-characters--characters-roles-read.description" } },
   "system.characters/characters.roles.templates.adopt": { title: { key: "workbench.capability-library.system-characters--characters-roles-templates-adopt.title" },

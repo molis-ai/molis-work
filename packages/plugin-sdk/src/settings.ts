@@ -2,6 +2,9 @@ import { type ActionDefinition, type ActionMetadata, type EffectClass, ActionErr
 import { pluginErrors, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, SETTINGS_READ_INPUT_SCHEMA, SETTINGS_READ_INPUT_TYPE, SETTINGS_READ_OUTPUT_SCHEMA, SETTINGS_READ_OUTPUT_TYPE, SETTINGS_WRITE_INPUT_SCHEMA, SETTINGS_WRITE_INPUT_TYPE, type SettingsReadInput, type SettingsValues, type SettingsWriteInput, SETTINGS_SOURCES, type SettingLayerChange, type SettingLayerRevisions, type EffectiveSetting, type SettingEntryDeclaration, type SettingLayers, type SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import { isId, isText } from "./action-declarations.js";
+import { isBlueprintContentType } from "./blueprints.js";
+import { CONTENT_ADOPTION_RESULT_SCHEMA, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, contentAdoptionInputSchema, contentAdoptionReadInputSchema,
+  contentAdoptionReadOutputSchema } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { quoted } from "./declaration-problems.js";
 import { canonicalJsonText } from "./json-value.js";
 import { assertJson, assertJsonSchema, isJsonObject, type JsonSchemaFailure, assertJsonMatches } from "./json-schema.js";
@@ -110,6 +113,46 @@ function inspectEndpoint(ref: unknown, definitions: readonly unknown[], name: Se
   }
   if (action.scope === "home" || action.scope === "project") return action.scope;
   problems.push({ path, reason: "设置动作 scope 必须是 home 或 project" });
+}
+
+/**
+ * The scene content a plugin takes. Its actions are its own, reach the person, stay in one scope and carry the platform's fixed envelope around the
+ * declared body, so a scene is adopted, read back and undone the same way whoever the owner is.
+ */
+export function validateAdoptsDeclaration(manifest: { readonly adopts?: unknown; readonly actions?: unknown; readonly plugin_uuid?: unknown; readonly ui?: unknown }): readonly PluginDeclarationProblem[] {
+  if (manifest.adopts === undefined) return [];
+  if (!Array.isArray(manifest.adopts)) return [{ path: "adopts", reason: "adopts 必须是数组" }];
+  const definitions: readonly unknown[] = Array.isArray(manifest.actions) ? manifest.actions : [], owner = draftTextOwner(manifest);
+  const problems: PluginDeclarationProblem[] = [], types = new Set<string>();
+  for (const [index, entry] of (manifest.adopts as unknown[]).entries()) {
+    const at = `adopts[${index}]`;
+    if (!isJsonObject(entry)) { problems.push({ path: at, reason: "内容采用声明必须是对象" }); continue; }
+    problems.push(...extraFields(entry, ["type", "title", "schema", "adopt", "read", "revert"], at), ...wordProblems(entry.title, owner, `${at}.title`));
+    if (!isBlueprintContentType(entry.type)) problems.push({ path: `${at}.type`, reason: "内容类型必须是 <主人>.<名字>.v<正整数>" });
+    else if (types.has(entry.type)) problems.push({ path: `${at}.type`, reason: "同一种内容只能声明一次" });
+    else types.add(entry.type);
+    try { assertJsonSchema(entry.schema, schemaFailure); }
+    catch (error) { problems.push({ path: `${at}.schema`, reason: error instanceof Error ? error.message : "内容 schema 无效" }); continue; }
+    const body = entry.schema as Parameters<typeof contentAdoptionInputSchema>[0], scopes = new Set<unknown>();
+    const endpoint = (name: "adopt" | "read" | "revert", input: unknown, output: unknown) => {
+      const ref = entry[name], path = `${at}.${name}`;
+      if (name === "revert" && ref === undefined) return;
+      const found = isJsonObject(ref) && isId(ref.capability_id) ? definitions.filter(isJsonObject).filter(row => row.capability_id === ref.capability_id) : [];
+      const action = found.length === 1 ? found[0]!.action : undefined;
+      if (!isJsonObject(ref) || !isJsonObject(action)) { problems.push({ path, reason: "必须引用本插件唯一声明的动作" }); return; }
+      problems.push(...extraFields(ref, ["capability_id"], path));
+      scopes.add(action.scope);
+      const reads = name === "read", audiences: readonly unknown[] = Array.isArray(action.audiences) ? action.audiences : [];
+      if (found[0]!.operation !== (reads ? "query" : "command") || !(reads ? ["read"] : WRITE_EFFECTS).includes(action.effect)) problems.push({ path, reason: reads ? "读回动作必须是只读查询" : "采用与撤销动作只能写本机数据" });
+      if (!audiences.includes("user")) problems.push({ path, reason: "采用由本人发起，动作受众必须有 user" });
+      if (!sameSchema(action.input_schema, input) || !sameSchema(action.output_schema, output)) problems.push({ path, reason: "输入输出必须是平台固定的采用 schema，只有 body 用声明的 schema" });
+    };
+    endpoint("adopt", contentAdoptionInputSchema(body), CONTENT_ADOPTION_RESULT_SCHEMA);
+    endpoint("read", contentAdoptionReadInputSchema(body), contentAdoptionReadOutputSchema());
+    endpoint("revert", CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA);
+    if (scopes.size > 1) problems.push({ path: at, reason: "采用、读回与撤销动作必须使用同一个 scope" });
+  }
+  return problems;
 }
 
 function sameSchema(value: unknown, expected: unknown): boolean {

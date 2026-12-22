@@ -885,3 +885,39 @@ test("PR-35 P1-41 S3-2-P1-12 kit prompt-editor preserves undo across remount and
   assert.ok(requests.some(u => u.endsWith("/remove")), "confirming skill-delete removes the skill");
   assert.equal(notices.at(-1)?.next?.attrs["data-kit-act"], "au-undelete", "emits au-undelete restore action");
 });
+
+test("118-2 saving a switched-off guidance entry can be undone in full, and saving it unchanged offers no undo", async t => {
+  for (const { name, changed, receipt, steps } of [
+    { name: "changed", changed: true, receipt: "workbench.settings.new-project-guidance-revision-active", steps: [{ action: "edit", kind: "context", content: "旧的" }, { action: "deactivate" }] },
+    { name: "unchanged", changed: false, receipt: "workbench.project-guidance.unchanged", steps: null },
+  ]) await t.test(name, async st => {
+    const { doc, setGlobal } = installFakeDom(st);
+    const scope = doc.createElement("div"), editor = doc.createElement("div"), form = doc.createElement("form");
+    scope.dataset.routePrefix = "/projects/p1";
+    editor.setAttribute("data-guidance-editor", ""); editor.hidden = true;
+    form.setAttribute("data-guidance-form", "");
+    const marked = (tag: string, attribute: string) => { const el = doc.createElement(tag); el.setAttribute(attribute, ""); return el; };
+    const submit = doc.createElement("button"); submit.type = "submit"; submit.setAttribute("type", "submit");
+    const fields = Object.fromEntries(["action", "guidance_id", "kind", "content", "reason"].map(field => { const input = doc.createElement("input"); input.setAttribute("name", field); return [field, input]; }));
+    form.append(marked("div", "data-guidance-editor-error"), submit, ...Object.values(fields));
+    editor.append(marked("h2", "data-guidance-editor-title"), marked("p", "data-guidance-editor-description"), form);
+    const data = marked("script", "data-project-guidance-json");
+    data.textContent = JSON.stringify({ entries: [], inactive_entries: [{ guidance_id: "g1", kind: "context", content: "旧的", active: false }], proposals: [] });
+    const edit = doc.createElement("button"); edit.setAttribute("data-guidance-edit", "g1"); edit.dataset.guidanceEdit = "g1";
+    scope.append(editor, data, edit);
+    doc.body.append(scope);
+    const saved: string[] = [];
+    setGlobal("sessionStorage", { getItem: () => null, setItem: (_key: string, value: string) => saved.push(value), removeItem() {} });
+    setGlobal("molisWorkRereadSettings", async () => {});
+    setGlobal("molisWorkRequest", Object.assign(async () => ({ entry: { guidance_id: "g1", kind: "context", content: "新的", active: true }, changed }), { show() {}, text: (e: unknown) => String(e) }));
+    mountGuidance(scope as unknown as Parameters<typeof mountGuidance>[0]);
+    edit.click();
+    assert.equal(doc.querySelector("[data-guidance-editor-description]")!.textContent, "workbench.project-guidance.edit-restores", "the person is told that saving puts it back in force");
+    fields.content!.value = "新的";
+    form.dispatchEvent(new FakeEvent("submit", {}));
+    await new Promise(resolve => setImmediate(resolve));
+    const { text, undo } = JSON.parse(saved[0]!) as { text: string; undo: { path: string; steps: unknown } | null };
+    assert.equal(text, receipt);
+    assert.deepEqual(undo && undo.steps, steps);
+  });
+});

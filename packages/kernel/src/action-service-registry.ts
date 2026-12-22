@@ -125,8 +125,8 @@ function registerActionDefinition(
   if (typeof handler.handle !== "function") throw new ActionError("actions.unredeemed", `Action ${actionKey(definition)} lacks a handler`, { text_key: "common.error.unavailable" });
   const validateInput = compile(original.action.input_schema, definition.action.input_schema);
   const validateOutput = definition.action.output_schema ? compile(original.action.output_schema!, definition.action.output_schema) : undefined;
-  const accepts = provider.kind === "system" && adopts?.filter(({ adopt }) => adopt.capability_id === definition.capability_id);
-  const owner = accepts && accepts.length ? { ...provider, adopts: accepts } : provider;
+  const accepts = adopts?.filter(({ adopt }) => adopt.capability_id === definition.capability_id);
+  const owner = accepts?.length ? { ...provider, adopts: accepts } : provider;
   const registeredDefinition = definitionForRegistration(definition, owner, handler.observation_source);
   // A refused registration owns its name and its refusal, never an executable action.
   const refusal = provider.call_refusal;

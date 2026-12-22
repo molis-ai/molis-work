@@ -554,7 +554,7 @@ export interface ActionDefinition<Input = unknown, Output = unknown> extends Omi
 export interface ActionProvider {
   /** A Host registration kept only to refuse calls by reference. It contributes no offers to the directory. */
   readonly call_refusal?: Extract<ActionAvailability, { available: false }>;
-  /** On the accepting action's directory entry, the content types this system provider accepts there. */
+  /** On the accepting action's directory entry, the content types this provider accepts there: a system provider's own, or a plugin's from its Manifest. */
   readonly adopts?: readonly import("./blueprints.js").AdoptsDeclaration[];
   readonly provider_id: string;
   readonly title: string;

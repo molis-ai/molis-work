@@ -249,6 +249,29 @@ test("F-pm3-12: Pages sync carries a document title of any length whole, and cou
   assert.equal(b.get(page.id).title, longTitle);
 });
 
+test("Pages sync carries a template as one, leaves other documents' records as they were, and a record without the mark takes none away", async t => {
+  const root = await mkdtemp(join(tmpdir(), "pages-sync-templates-"));
+  t.after(async () => { await rm(root, { recursive: true, force: true }); });
+  const { a, b, source, target } = openPagesSyncPair(t, root);
+  const page = a.create({ title: "Draft", body: body("Text") }), template = a.create(a.templateDraft(page.id, "Guide"));
+  const sent = new Map<string, { event: NonNullable<ReturnType<typeof source.next>>; revision: number; record: Record<string, unknown> }>();
+  let revision = 1;
+  for (let event = source.next(); event; event = source.next()) {
+    target.receive({ ...event, revision });
+    source.acknowledge(event.key, event.operationId, revision);
+    const { record } = event.value as { record: Record<string, unknown> };
+    sent.set(String(record.id), { event, revision: revision++, record });
+  }
+  assert.deepEqual(target.conflicts(), []);
+  assert.equal(b.get(template.id).template_key, template.template_key);
+  assert.equal(b.get(page.id).template_key, undefined);
+  assert.equal("template_key" in sent.get(page.id)!.record, false);
+  const last = sent.get(template.id)!, { template_key: _mark, ...without } = last.record;
+  target.receive({ ...last.event, base: last.revision, operationId: "without-mark", revision, value: { ...last.event.value as object, record: { ...without, title: "Renamed" } } });
+  assert.deepEqual(target.conflicts(), []);
+  assert.deepEqual([b.get(template.id).title, b.get(template.id).template_key], ["Renamed", template.template_key]);
+});
+
 test("F-pm3-13: Pages sync allows same-project portable object links and refuses cross-project or unsafe links", async t => {
   const root = await mkdtemp(join(tmpdir(), "pages-sync-links-"));
   t.after(async () => { await rm(root, { recursive: true, force: true }); });

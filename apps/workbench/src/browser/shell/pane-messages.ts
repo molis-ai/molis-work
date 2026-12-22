@@ -31,7 +31,8 @@ export const sideForward = /* @__PURE__ */ (() => {
   const make: Record<string, (detail: unknown) => CustomEvent> = {
     "molis:surface-interaction": () => new CustomEvent("molis:surface-interaction"),
     "molis:placement-convert": (detail) => new CustomEvent("molis:placement-convert", { detail }),
-    "molis:placement-request": (detail) => new CustomEvent("molis:placement-request", { detail }),
+    // `plugin_id` is what a frame's own port vouches for; a side view's word for it is dropped, so its request keeps the dialog.
+    "molis:placement-request": (detail) => new CustomEvent("molis:placement-request", { detail: { ...(detail as object), plugin_id: undefined } }),
     "molis:placement-result": (detail) => new CustomEvent("molis:placement-result", { detail }),
     "molis:assistant-message": (detail) => new CustomEvent("molis:assistant-message", { detail }),
   };

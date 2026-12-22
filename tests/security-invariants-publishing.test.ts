@@ -6,6 +6,9 @@ import { PERSONAL_SPACE_PROJECT_ID as PERSONAL, type ActionCallContext, type Act
 import { defineArtifactPinAction } from "@molis-ai/molis-work-plugin-sdk";
 import { capability, permissionSubjectOf, type CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
+import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
+import { offeredTemplates, pagesSpaces } from "./fixtures/pages-spaces.js";
 import { PUBLISHING_SCHEMA_SQL, PublishingService, publishingReferences, publishingRows, publishingTargets, type PublishingPorts } from "@molis-ai/molis-work-service-placement";
 
 const OWNER = "11111111-1111-4111-8111-111111111111", SPACE_A = "project-a", SPACE_B = "project-b";
@@ -270,4 +273,28 @@ test("one project that cannot be made ready, or that is gone, is its own result"
   assert.deepEqual([state.told, state.unfinished], [[[]], [SPACE_A]], "the person is not told it is done where it is not");
   libraries.delete(SPACE_A);
   assert.deepEqual([service.unsettled(), await service.settle()], [[], 0], "a project this device does not have is waited for, not tried again and again");
+});
+
+test("S-publishing PUB-12 a project lists the templates published to it at the version it uses, and no other space's", async t => {
+  const f = await pagesSpaces(t);
+  const source = (await f.personal.invoke(pagesActions.create, { title: "Draft", markdown: "Version one" })).document;
+  const template = (await f.personal.invoke(pagesActions.saveTemplate, { id: source.id, title: "Guide" })).document;
+  const { publish } = f;
+  await publish(source.id);
+  assert.deepEqual(await offeredTemplates(f.a), [], "a published document that is no template is not offered as one");
+  const first = await publish(template.id);
+  await f.personal.invoke(pagesActions.update, { id: template.id, markdown: "Version two" });
+  const [listed, ...more] = await offeredTemplates(f.a);
+  assert.deepEqual([listed!.title, listed!.summary, listed!.source, listed!.ordinal, more.length], ["Guide", "Version one", "published", 1, 0], "later edits stay private");
+  assert.ok(!JSON.stringify(listed).includes(template.id), "the project never learns which original it came from");
+  assert.deepEqual(await offeredTemplates(f.b), [], "a project it was not published to is told nothing");
+  const { document } = await f.a.invoke(pagesActions.create, { template_id: listed!.id });
+  assert.deepEqual([document.title, document.template_key], ["Guide", undefined]);
+  assert.match(JSON.stringify(document.body), /Version one/u);
+  await assert.rejects(f.b.invoke(pagesActions.create, { template_id: listed!.id }), { code: "pages.invalid" });
+
+  await f.placement.invoke(publishingActions.withdraw, { version_uuid: first.publication.version.asset_uuid });
+  assert.deepEqual(await offeredTemplates(f.a), [], "a withdrawn one is gone at once");
+  await assert.rejects(f.a.invoke(pagesActions.create, { template_id: listed!.id }), { code: "pages.invalid" });
+  assert.match(JSON.stringify((await f.a.invoke(pagesActions.get, { id: document.id })).document.body), /Version one/u, "what was made from it stays");
 });

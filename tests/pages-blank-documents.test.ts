@@ -43,7 +43,7 @@ function element(): FakeNode {
 }
 const click = (targetSelector: string, dataset: Record<string, string> = {}) => {
   const target = {
-    nodeType: 1, dataset, getAttribute: () => null, setAttribute() {},
+    nodeType: 1, dataset, getAttribute: () => null, setAttribute() {}, removeAttribute() {},
     getBoundingClientRect: () => ({ left: 0, right: 120, top: 0, bottom: 30, width: 120, height: 30 }),
     classList: { toggle() {}, add() {}, remove() {} },
     closest(selector: string) { return selector === targetSelector ? target : null; },
@@ -65,7 +65,7 @@ type EditorConfig = {
 };
 async function mounted(t: TestContext, initial: Doc[]) {
   const store = new Map<string, Doc>(initial.map(doc => [doc.id, doc]));
-  const calls: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
+  const calls: Array<{ method: string; path: string; body: Record<string, unknown> }> = [], templates: Record<string, unknown>[] = [];
   let editorBody: unknown = EMPTY, editor: EditorConfig | undefined, created = 0;
   // The page registers nothing to run when it goes away: unload() has nothing to send.
   const lifetime = fakeLifetime({ close() { assert.fail("the page registered a closing action"); } });
@@ -127,6 +127,7 @@ async function mounted(t: TestContext, initial: Doc[]) {
       return json({ documents: [doc] });
     }
     if (method === "GET" && parsed.pathname.endsWith("/pages/folders")) return json({ items: [], next_cursor: null });
+    if (method === "GET" && parsed.pathname.endsWith("/pages/templates")) return json({ items: templates, next_cursor: null, unreadable: 0, default_missing: false });
     if (parsed.pathname.includes("/folders/") && parsed.pathname.endsWith("/delete")) return json({ ok: true });
     const [, id, action] = /^\/api\/plugins\/94020ba8-1177-4976-a21a-f2ee58b702e2\/pages\/([^/]+)(?:\/(.+))?$/.exec(parsed.pathname) ?? [];
     const current = store.get(decodeURIComponent(id ?? ""));
@@ -151,7 +152,7 @@ async function mounted(t: TestContext, initial: Doc[]) {
   await flush();
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
   return {
-    store, calls, titleInput, note, fire, parts, lifetime,
+    store, calls, templates, titleInput, note, fire, parts, lifetime,
     refresh: (target?: RefreshEvent["target"], signal = new AbortController().signal) => onRefresh({ trigger: target ? "invalidated" : "manual", target, signal }),
     editor: () => editorBody,
     createFromDraft: (input: Parameters<EditorConfig["onCreateFromAi"]>[0]) => editor!.onCreateFromAi(input, () => true),
@@ -301,6 +302,41 @@ test("BP pages blank documents stay: a 「新建文档」 left with nothing writ
     assert.deepEqual(page.discards(), [], "no leaving takes a document back");
     assert.deepEqual([...page.store.keys()].sort(), ["A", "I6", "N1", "N2", "N3", "N4", "N5", "N7"], "every blank document is still there");
     assert.equal(page.note.textContent, "");
+  } finally { page.restore(); }
+});
+
+test("a second press of 「新建文档」 before the first is answered makes no second document", async t => {
+  const page = await mounted(t, [existing("A", "周报", text("本周"))]);
+  try {
+    await Promise.all([page.fire(click("[data-pages-new]")), page.fire(click("[data-pages-new]"))]);
+    assert.deepEqual([...page.store.keys()].sort(), ["A", "N1"]);
+    await page.fire(click("[data-pages-new]"));
+    assert.deepEqual([...page.store.keys()].sort(), ["A", "N1", "N2"], "a later press makes another");
+  } finally { page.restore(); }
+});
+
+test("「设为默认」 pressed twice goes out once, and a refusal is said in the window, or on the page when the window was closed meanwhile", async t => {
+  const page = await mounted(t, [existing("A", "周报", text("本周"))]);
+  try {
+    page.templates.push({ id: "meeting-notes", template_key: "meeting-notes", source: "builtin", title: "会议纪要", summary: "", ordinal: null, is_default: false });
+    const part = (selector: string) => page.parts.get(selector)!, dialog = Object.assign(part("[data-pages-template-dialog]"), { open: false });
+    const status = element();
+    dialog.querySelector = selector => selector === "[data-pages-template-status]" ? status : element();
+    dialog.showModal = () => { dialog.open = true; };
+    await page.fire(click("[data-pages-templates]"));
+    assert.equal(status.hidden, true, "nothing is wrong before a pin is pressed");
+    // The fake server knows no such route: every one of these is refused.
+    const sent = () => page.calls.filter(call => call.path.endsWith("/templates/default")).map(call => call.body);
+    const press = () => page.fire(click("[data-template-default]", { templateDefault: "meeting-notes" })), listNote = part("[data-pages-list-note]");
+    await Promise.all([press(), press()]);
+    assert.deepEqual(sent(), [{ template_key: "meeting-notes" }]);
+    assert.ok(!status.hidden && status.textContent, "the window says why");
+    assert.equal(listNote.hidden, true, "not the page it covers");
+    const refused = press();
+    dialog.open = false;
+    await refused;
+    assert.equal(sent().length, 2, "a later press goes out again");
+    assert.ok(!listNote.hidden && listNote.textContent, "with the window gone the page says it");
   } finally { page.restore(); }
 });
 

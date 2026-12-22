@@ -29,6 +29,7 @@ export type {
   AgentRuntimeHealth,
   AgentSessionRef,
   AgentRunRef,
+  AgentParentAnswer,
   AgentRunPhase,
   AgentStopCategory,
   AgentRuntimeDiagnostics,

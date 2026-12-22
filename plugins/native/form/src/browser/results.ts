@@ -254,7 +254,8 @@ export const loadResults = (page: FormPage, more = false, signal = page.host.sco
     page.summaryEl.textContent = count ? uiText.text("form.result.count", { count }) : uiText.text("form.result.none");
     page.one("[data-form-result-empty]")!.hidden = count > 0;
     page.one("[data-form-result-each]")!.hidden = count === 0;
-    page.bench.querySelectorAll<HTMLElement>("[data-form-export-csv], [data-form-to-dataset]").forEach(button => { button.hidden = count === 0; });
+    page.bench.querySelectorAll<HTMLElement>("[data-form-export-csv]").forEach(button => { button.hidden = count === 0; });
+    if (!more) void page.tables?.load(count, signal).catch(error => { if (!stale()) showFailure(page, error); });
     const cards = document.createDocumentFragment();
     page.submissions.forEach((row, index) => cards.append(submissionCard(row, index)));
     page.resultListEl.replaceChildren(cards);

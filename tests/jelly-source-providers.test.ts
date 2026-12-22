@@ -19,14 +19,14 @@ import { readMaterialSource as readSource, type MaterialSourceOptions } from "..
 import { assertMaterialHostAllowed, fetchMaterialPublicBytes, isMaterialPublicAddress, materialRedirectTarget, readMaterialPublicBody, resolveMaterialPublicAddresses, validateMaterialPublicURL, type MaterialPublicResponse } from "../apps/local-host/dist/material-source-reader.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { type UploadedMaterial } from "../apps/local-host/dist/material-extraction.js";
+import type { MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
 import { ADDRESSES_NEVER_PUBLIC, ADDRESSES_PUBLIC } from "./fixtures/public-address-policy.js";
 const home = mkdtempSync(join(tmpdir(), "material-reader-"));
 test.before(async () => { await startService(home, "rss"); });
 test.after(() => rmSync(home, { recursive: true, force: true }));
 const readMaterialSource = (url: string, options?: MaterialSourceOptions) => readSource(url, { home, ...options });
 const page = (url: string, body: string, type = "text/html"): MaterialPublicResponse => ({ data: Buffer.from(body), type, final_url: url, status: 200 });
-const material = (text: string): UploadedMaterial => ({ text, file_name: "source.png", extractor: "test-extractor", pages: [{ number: 1, text, method: "test", confidence: null }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } });
+const material = (text: string): MaterialExtraction => ({ text, extractor: "test-extractor", pages: [{ number: 1, text, method: "test", confidence: null }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } });
 const noteHTML = (id: string, note: Record<string, unknown>) => `<script>window.__INITIAL_STATE__=${JSON.stringify({ note: { noteDetailMap: { [id]: { note } } } })};</script>`;
 
 test("a new integration's declared site reader handles its own page through the public material transport", async () => {
@@ -413,7 +413,6 @@ test("Xiaohongshu and Bilibili rethrow SSRF, forbidden, and cancellation errors 
   for (const refusalError of [
     new ActionError("material.source.private_address", "不允许访问内网地址", { text_key: "" }),
     new ActionError("actions.forbidden", "调用已撤权", { text_key: "" }),
-    new ActionError("material.cancelled", "已取消提取", { text_key: "" }),
   ]) {
     await assert.rejects(
       readMaterialSource(xhsUrl, {

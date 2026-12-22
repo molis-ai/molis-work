@@ -15,7 +15,7 @@ import { installHostUiText, AssistantService, AssistantStore, LocalHost, assista
 import { reply } from "./fixture-replies.js";
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { testPermissionService, withTestPermissions } from "./test-permissions.js";
+import { persistedTestPermissions, withTestPermissions } from "./test-permissions.js";
 
 const [home, database] = process.argv.slice(2);
 if (!home || !database || !process.send) throw new Error("Expected a Home, a database and IPC");
@@ -41,11 +41,12 @@ const modelEndpoint = await loopbackModel({ after() {} }, async (_url: unknown, 
 });
 
 const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+const db = new DatabaseSync(database);
+const queue = new AgentReviewQueue({ permissions: persistedTestPermissions(db) }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
 const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "08cc60c4-83a1-4a7e-86f1-3f8418845fc1", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
   modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
 host.register(adapter);
-const store = new AssistantStore(new DatabaseSync(database));
+const store = new AssistantStore(db);
 const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
   authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
 const sent = await service.send({ text: "把开头分给子任务起草，做完汇总", request_id: "req-handback-restart" }, { project_ref: { project_id: "board", storage_key: "memory:project" } });

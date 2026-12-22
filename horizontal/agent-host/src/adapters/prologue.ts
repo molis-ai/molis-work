@@ -405,7 +405,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     return updated.step_board;
   }
 
-  async control(run: AgentRunRef, control: AgentRunControl): Promise<void> {
+  async control(run: AgentRunRef, control: AgentRunControl, fromParent?: Parameters<AgentRuntimeAdapter["control"]>[2]): Promise<void> {
     let dispatched = false;
     try {
       await this.read(run);
@@ -413,7 +413,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       dispatched = true;
       switch (control.kind) {
         case "stop":
-          await record.control.stop("stopped");
+          await record.control.stop("stopped", control.reply_only);
           break;
         case "cancel":
           await record.control.stop("cancelled");
@@ -437,7 +437,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
           }
           // The Run owns whether the question is closed; drop it from the view only after the execution owner accepted the
           // answer. A parked Run ended with it: the session is read again, its next round no longer waits for checking.
-          if (await answer(run, control) === "queued") await this.#store.reloadSession(run.session_id);
+          if (await answer(run, control, fromParent) === "queued") await this.#store.reloadSession(run.session_id);
           else settleProloguePending(record.state, control.pending_id);
           break;
         }

@@ -269,7 +269,7 @@ export async function roundBinding(deps: RunDeps, index: SessionIndex, session: 
 export async function roundFocus(deps: RunDeps, input: PrologueStartInput, session: Session, binding: { readonly board: string; readonly node?: string },
   tools: readonly string[]): Promise<string | undefined> {
   const own = await deps.conversationBoards.open(session.ref.id);
-  const view = await conversationBoardPort(deps.runtime, deps.conversationBoards, deps.index).read(session.ref.id);
+  const view = await conversationBoardPort(deps.runtime, deps.conversationBoards, deps.index, deps.state).read(session.ref.id);
   const focus = boardFocus(view, binding.board === own.id ? binding.node : undefined);
   if (!focus) return undefined;
   // The very name the note gives: a round holding the tool under another name is not pointed to it.

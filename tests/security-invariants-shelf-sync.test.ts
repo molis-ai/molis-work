@@ -3,7 +3,7 @@ import { openTestShelfFiles, saveShelfSettings, testShelfRoot } from './shelf-di
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, utimesSync, mkdirSync, symlinkSync, renameSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync, utimesSync, mkdirSync, symlinkSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -192,7 +192,22 @@ test('sync file capability enforces declared paths, link refusal, separate grant
  assert.equal(readFileSync(join(f.root,'files/kept.txt'),'utf8'),'kept');
 });
 
-test('S-shelf-true-delete C-08 deleting an edited material removes all versions and frozen job inputs; sync and local GC reclaim orphaned jobs without following links or bypassing revocation',async t=>{
+test('S-shelf-true-delete a synced shelf keeps the version a run is reading, however old, and reclaims it once the run is over',async t=>{
+ const f=fixture(t),started=Promise.withResolvers<void>(),release=Promise.withResolvers<void>();
+ const ai=shelfTestAi(async()=>{started.resolve();await release.promise;return {text:'summary',execution:shelfTestReceipt};});
+ const s=openShelfService(testShelfRoot(f.home),openTestShelfFiles(f.home),{},ai,f.options);
+ const item=await s.admit({filename:'old.md',bytes:Buffer.from('as it was')}),first=join(s.root,item.relative_path);
+ const aged=new Date(Date.now()-172800000);utimesSync(first,aged,aged);
+ const running=s.runJob({recipe:'summarize',item_id:item.item_id});await started.promise;
+ await s.writeCopy(item.item_id,'edited meanwhile');
+ f.open().replica().maintain!();
+ assert.equal(existsSync(first),true,'another opening of the same shelf sees the run too');
+ release.resolve();assert.equal((await running).job.status,'succeeded');
+ f.open().replica().maintain!();
+ assert.equal(existsSync(first),false);
+});
+
+test('S-shelf-true-delete C-08 deleting an edited material removes all versions and leaves no copy a run made; sync GC reclaims orphaned files without following links or bypassing revocation',async t=>{
  const f=fixture(t);
  const ai=shelfTestAi();
  const s=openShelfService(testShelfRoot(f.home),openTestShelfFiles(f.home),{},ai,f.options);
@@ -203,29 +218,29 @@ test('S-shelf-true-delete C-08 deleting an edited material removes all versions 
  const v3=await s.writeCopy(item.item_id,'v3 body',hashBytes(s.readFile(item.item_id).bytes));
  const v3Path=join(s.root,v3.relative_path);
  const outcome=await s.runJob({recipe:'summarize',item_id:item.item_id});
- const jobDir=join(s.root,'jobs',outcome.job.job_id);
+ const holding=(text:string)=>readdirSync(s.root,{recursive:true,withFileTypes:true}).filter(entry=>entry.isFile()).map(entry=>join(entry.parentPath,entry.name)).filter(file=>readFileSync(file,'utf8')===text);
  assert.equal(existsSync(origPath),true);assert.equal(existsSync(v2Path),true);assert.equal(existsSync(v3Path),true);
- assert.equal(existsSync(join(jobDir,'input',item.name)),true);
+ assert.deepEqual(holding('v3 body'),[v3Path],'the run read the shelf\'s own copy and made none');
 
  await s.deleteCopy(item.item_id);
  assert.equal(existsSync(join(s.root,'files',item.item_id)),false,'entire files/<item_id> directory must be removed');
- assert.equal(existsSync(jobDir),false,'associated frozen job input directory must be removed when deleting a material');
+ for(const text of ['v1 body','v2 body','v3 body'])assert.deepEqual(holding(text),[],'no copy of a deleted material is left anywhere');
  assert.ok(s.readFile(outcome.result!.item_id).bytes.byteLength>0,'result copy survives material deletion');
 
- // Aged orphaned job files are reclaimed by sync maintain(), while unknown directories and symlinks stay untouched.
+ // Aged orphaned files are reclaimed by sync maintain(), while unknown directories and symlinks stay untouched.
  const aged=new Date(Date.now()-172800000);
- const orphanJobInput=join(s.root,'jobs','job_orphan99_abcdef01','input');
- mkdirSync(orphanJobInput,{recursive:true});
- const orphanJobFile=join(orphanJobInput,'stale.md');
- writeFileSync(orphanJobFile,'orphaned frozen copy');utimesSync(orphanJobFile,aged,aged);
- const unknownJobDir=join(s.root,'jobs','unknown-owner');mkdirSync(unknownJobDir,{recursive:true});
- const unknownJobFile=join(unknownJobDir,'keep.txt');writeFileSync(unknownJobFile,'unknown-job');utimesSync(unknownJobFile,aged,aged);
+ const orphanDir=join(s.root,'files','item_orphan99_abcdef01');
+ mkdirSync(orphanDir,{recursive:true});
+ const orphanFile=join(orphanDir,'stale.md');
+ writeFileSync(orphanFile,'orphaned copy');utimesSync(orphanFile,aged,aged);
+ const unknownDir=join(s.root,'files','unknown-owner');mkdirSync(unknownDir,{recursive:true});
+ const unknownFile=join(unknownDir,'keep.txt');writeFileSync(unknownFile,'unknown-job');utimesSync(unknownFile,aged,aged);
  const external=join(f.home,'external-job.txt');writeFileSync(external,'outside');
- symlinkSync(external,join(s.root,'jobs','external-link'));
+ symlinkSync(external,join(s.root,'files','external-link'));
 
  s.replica().maintain!();
- assert.equal(existsSync(orphanJobFile),false,'sync maintain must reclaim aged orphaned job files');
- assert.equal(readFileSync(unknownJobFile,'utf8'),'unknown-job');
+ assert.equal(existsSync(orphanFile),false,'sync maintain must reclaim aged orphaned files');
+ assert.equal(readFileSync(unknownFile,'utf8'),'unknown-job');
  assert.equal(readFileSync(external,'utf8'),'outside');
 
  f.revoke();

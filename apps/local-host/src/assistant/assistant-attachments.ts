@@ -123,6 +123,8 @@ export class AssistantMaterialAccess {
       const code = (error as { code?: string })?.code;
       if (code === "material.locked_pdf") throw assistantErrors.invalid("Encrypted PDF", { key: "workbench.material-native.error.locked-pdf" });
       if (code === "material.invalid_pdf" || code === "material.extraction_failed" && materialTypeOf(name) === "pdf") throw assistantErrors.invalid("Invalid PDF", { key: "workbench.material-native.error.invalid-pdf" });
+      if (code === "material.locked_office") throw assistantErrors.invalid("Office document is locked", { key: "workbench.material.error.office-locked" });
+      if (code === "material.office_too_old") throw assistantErrors.invalid("Office document predates Office 97", { key: "workbench.material.error.office-too-old" });
       if (code === "material.attachment.unsupported") throw assistantErrors.unsupported("Unsupported attachment format", { key: "workbench.assistant.error.file-unsupported" });
       if (code === "material.attachment.too_large") throw assistantErrors.invalid("Attachment exceeds size limits", { key: "workbench.assistant.error.file-large", args: { title: name } });
       throw assistantErrors.invalid("Attachment upload failed", { key: "workbench.assistant.error.file-unreadable", args: { title: name } });

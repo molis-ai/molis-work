@@ -1,7 +1,7 @@
 import { ActionError, defineErrorCodes, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SiteReader, SiteReadPorts, SiteResponse } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { materialSourceErrors, type MaterialSourceContent } from "@molis-ai/molis-work-contracts/services/materials";
-import { decodeMaterialHTMLEntities } from "@molis-ai/molis-work-plugin-sdk";
+import { blobFromBytes, decodeMaterialHTMLEntities } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { rssLocales } from "./locale-files.js";
 import { serviceWords } from "./provider-words.js";
@@ -206,7 +206,7 @@ async function remoteImage(url: string, referer: string, ports: SiteReadPorts, m
   const response = await ports.fetch(url, { maxBytes, headers: { ...desktopHeaders, accept: "image/*,application/octet-stream", referer: safeReferer(referer) } });
   const extraction = await ports.extract({
     file_name: rssMaterialText(ports.locale, "rss.material.image-file", { ext: extensionFor(response.type) }),
-    bytes: response.data,
+    blob: blobFromBytes(response.data),
   });
   return { extraction, bytes: response.data.length };
 }

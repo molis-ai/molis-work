@@ -106,6 +106,7 @@ test("RAC-327 there is no host start hook for initial files: Shelf puts its samp
       rootPath: () => base.rootPath(),
       stat: (relative) => base.stat(relative),
       read: (relative) => base.read(relative),
+      open: (relative) => base.open(relative),
       list: (relative) => base.list(relative),
       write: <Result>(run: (writer: PluginOwnerFilesWriter) => Result | PromiseLike<Result>) => {
         writeCalls += 1;

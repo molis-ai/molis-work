@@ -9,7 +9,7 @@ import { shippedPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
-import { chmod, mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -84,12 +84,7 @@ async function fixture(run: (f: {
   finally {
     await host.close(); await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
     resetSecretStoreCache(); if (old === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = old;
-    // Revoked work cannot mutate its frozen input. Only this fixture restores temporary directory access for deletion.
-    const unlock = async (folder: string): Promise<void> => {
-      await chmod(folder, 0o700);
-      for (const entry of await readdir(folder, { withFileTypes: true })) if (entry.isDirectory()) await unlock(join(folder, entry.name));
-    };
-    await unlock(home); await rm(home, { recursive: true, force: true });
+    await rm(home, { recursive: true, force: true });
   }
 }
 
@@ -367,7 +362,7 @@ test("the schema value drives the extracted file, partial coverage stays visible
 }));
 
 // The content is checked once when the run starts; before each file only the cheap withdrawal checks run. Reads grow with the number of
-// files by a fixed handful each (the shelf copy, the input copy, the model's read, the job row), never with its square.
+// files by a fixed handful each (the shelf copy, the model's read, the job row), never with its square.
 test("a folder run reads each file a fixed number of times, however many files it holds", async () => {
   const materials = { extract: extractMaterial };
   const readsFor = async (count: number) => {
@@ -375,7 +370,8 @@ test("a folder run reads each file a fixed number of times, however many files i
     try {
       const files = openTestShelfFiles(home);
       let reads = 0;
-      const counted = Object.freeze({ ...files, read: (relative: string) => { reads += 1; return files.read(relative); } });
+      const counted = Object.freeze({ ...files, read: (relative: string) => { reads += 1; return files.read(relative); },
+        open: (relative: string) => { reads += 1; return files.open(relative); } });
       const store = openShelfService(counted.rootPath(), counted, materials, shelfAiPorts(fixtureModel({ requests: [] }, () => ({ text: "# 摘要\n\nfacts." })), materials));
       const folder = await store.admitFolder({ name: "many", entries: Array.from({ length: count }, (_, index) => ({ relative: `note-${index}.md`, bytes: Buffer.from(`fact ${index}`) })) });
       reads = 0;

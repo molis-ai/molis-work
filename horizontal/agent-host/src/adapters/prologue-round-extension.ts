@@ -22,7 +22,7 @@ export interface RoundExtensionPrepareContext {
 }
 
 /** A single scoped dynamic tool augmentation contributed by a round extension. */
-interface RoundExtensionToolAugmentation {
+export interface RoundExtensionToolAugmentation {
   readonly hostTool?: string;
   readonly name: string;
   apply(target: { readonly tools: readonly RoundTool[]; readonly executors: Readonly<Record<string, ToolRunner>> }): {

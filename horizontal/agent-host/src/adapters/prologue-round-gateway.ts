@@ -5,7 +5,7 @@ import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/
 import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
-import { gatewayProblem, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
+import { childAnswerTool, gatewayProblem, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
 import { accountPostQuery } from "./prologue-action-invocation.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
@@ -22,7 +22,7 @@ import type { PrologueStartInput } from "./prologue.js";
  */
 export function roundGateway(
   deps: Pick<RunDeps, "state" | "runtime" | "options" | "index">,
-  input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "text_materials"> & Partial<Pick<PrologueStartInput, "provenance">>,
+  input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "beforeDispatch" | "text_materials" | "informChild"> & Partial<Pick<PrologueStartInput, "provenance">>,
   bare: boolean,
   stopping: () => boolean,
   work: PrologueWorkDelegation | undefined,
@@ -69,7 +69,13 @@ export function roundGateway(
   const reviews = new PrologueActionReviews(input.session_id, () => {
     if (stopping()) throw new Error("The original round is stopping.");
     actionController.signal.throwIfAborted(); requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
-  }, refusedInTool, work);
+  }, refusedInTool, work, !input.provenance ? async () => {
+    const fence = await state.childSlots.get(input.session_id)?.enter();
+    fence?.();
+  } : (input.action_gateway?.client ?? input.actions?.client)?.reader === "work" ? async () => {
+    const fence = await input.beforeDispatch?.();
+    requireSynchronous(fence?.(), "Final dispatch check must be synchronous");
+  } : undefined);
   state.actionReviews.set(input.session_id, reviews);
   const client = input.action_gateway?.client;
   const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback,
@@ -149,11 +155,14 @@ export function roundGateway(
     let augmentedTools = actionTools;
     const toolOverrides = new Map<string, string>();
     const excludedHostTools = new Set<string>(preparedExtensions.excludedHostTools ?? []);
-    if (augmentedTools && preparedExtensions.tools.length > 0) {
+    const additions = [...preparedExtensions.tools];
+    if (!bare && input.informChild && !input.action_gateway) additions.push(childAnswerTool(input.informChild, input.session_id,
+      runtime.tools.limits.maxTimeoutMs, feedback, actionController.signal, reviews, refusedInTool));
+    if (augmentedTools && additions.length > 0) {
       let tools = augmentedTools.tools;
       let executors = augmentedTools.executors;
       const names = [...augmentedTools.names];
-      for (const tool of preparedExtensions.tools) {
+      for (const tool of additions) {
         const applied = tool.apply({ tools, executors });
         tools = applied.tools;
         executors = applied.executors;
@@ -171,7 +180,7 @@ export function roundGateway(
       extensions: preparedExtensions,
       toolOverrides,
       excludedHostTools,
-      hasExtensionTools: preparedExtensions.tools.length > 0,
+      hasExtensionTools: additions.length > 0,
     };
   } catch (error) {
     actionController.abort();

@@ -424,6 +424,8 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
   & .main.v .pn+.dv+.pn .strip{box-shadow:none}
   & .main.v .pn:not(.foc):last-child .strip .tab.cur{background:none}
   & .strip .tab.cur{box-shadow:none}
+  /* 每组页签从自己那块的左边开始；正文左边还有目录时，也对着正文 */
+  & .app:not(.phone) .main.h .pn+.dv+.pn>.strip{padding-left:0}
   & .ring{box-shadow:none}
   & .app.phone.sd .main .pn .paper>.ct>.sc{mask-image:linear-gradient(#000 calc(100% - 22px),transparent);padding-bottom:40px}
 }

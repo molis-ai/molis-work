@@ -142,7 +142,7 @@ test("CUI-25: in Coding, an edit declined with a reason reaches the model, write
   let at = await open();
   t.after(async () => { await at.adapter.close(); at.queue.close(); await rm(root, { recursive: true, force: true }); await rm(home, { recursive: true, force: true }); });
   const session = await at.adapter.createSession({ ...owner, title: "加常量" });
-  const { ref } = await at.host.start("prologue", { ...owner, session, directory: { canonical_path: root, realpath_verified: true }, role_id: "builder", task: "把 label 改成 2", session_title: "加常量" } as never,
+  const { ref } = await at.host.start("prologue", { ...owner, session, directory: { canonical_path: root, realpath_verified: true }, role_id: "builder", task: "新建 label.ts", session_title: "加常量" } as never,
     { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
   const review = await until(() => at.queue.list(owner.project_id, "pending")[0]);
   await at.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "reject", actor_id: owner.actor_id, note: reason });

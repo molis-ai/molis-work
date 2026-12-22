@@ -256,7 +256,7 @@ test("RCPT-374: every line of the note has its English, and what is new is writt
   const missing = [...new Set(asked)].filter(key => !Object.hasOwn(words, key));
   assert.deepEqual(missing, [], "each Chinese line has an English one");
   const written = ["workbench.assistant-delivery.latest-turn-has-ended", "workbench.assistant-delivery.latest-turn-failed", "workbench.assistant-delivery.latest-turn-was-stopped", "workbench.assistant-delivery.what-was-done", "workbench.assistant-delivery.what-work-made", "workbench.assistant-delivery.what-still-missing", "workbench.assistant-delivery.question-about", "workbench.assistant-delivery.step-ai-reports", "workbench.assistant-delivery.change", "workbench.assistant-delivery.sub-task", "workbench.assistant-delivery.result-that-can-t-be-read", "workbench.assistant-delivery.waiting-queue",
-    "workbench.assistant-delivery.nothing-waiting-queue", "workbench.assistant-delivery.written-molis", "workbench.assistant-delivery.written-another-session", "workbench.assistant-delivery.see-delivery-note", "workbench.assistant-delivery.what-was-added-work-what-came"];
+    "workbench.assistant-delivery.nothing-waiting-queue", "workbench.assistant-delivery.written-molis", "common.input-receipts.another-session", "workbench.assistant-delivery.see-delivery-note", "workbench.assistant-delivery.what-was-added-work-what-came"];
   for (const key of written) {
     assert.ok(asked.includes(key), `the note uses ${key}`);
     assert.match(String(words[key]), /^[A-Z]/, `${key}: starts a sentence`);

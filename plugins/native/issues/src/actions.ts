@@ -7,7 +7,7 @@ import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/servic
 import { bindDirectoryListHandler, collectPagesSync, createActionDefinition, createInFlightCoalescer, objectSchema as object, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  ENTERED_VIA, ISSUE_IMAGE_LIMIT, ISSUE_TYPES, ISSUES_PLUGIN_ID, captureInput, createInput, creationToken, cursor, deleteInput, description,
+  ENTERED_VIA, ISSUE_TYPES, ISSUES_PLUGIN_ID, captureInput, createInput, creationToken, cursor, deleteInput, description,
   discardInput, draftInput, id, images, listInput, namingInput, text, title, type, updateInput, validateIssueImages, version,
   type CreatedIssue, type Issue, type IssueCapture, type IssueDraft, type IssueImage, type IssueListResult, type IssueNamingInput, type IssuePage, type IssueStore, type IssueType,
 } from "./store.js";
@@ -349,7 +349,7 @@ export class IssueCaptures {
 }
 
 const properties = {
-  id, title, type, description, image_count: { type: "integer", minimum: 0, maximum: ISSUE_IMAGE_LIMIT }, submitter_id: text, entered_via: { enum: ENTERED_VIA },
+  id, title, type, description, image_count: { type: "integer", minimum: 0 }, submitter_id: text, entered_via: { enum: ENTERED_VIA },
   created_at: text, updated_at: text, version,
   context: object({
     recorded_at: text,

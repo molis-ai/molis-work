@@ -33,11 +33,13 @@ async function fixture(run: (f: { client: ReturnType<MolisWorkLocalHost["actionC
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 }
 
-test("Pages declares three attaches on its own documents, each taken back by pages.revert", async () => {
+test("Pages declares four attaches on its own documents, each taken back by pages.revert", async () => {
   await fixture(async ({ client, caller }) => {
     const pages = (await client.discover(caller)).filter(row => row.capability_id.startsWith("pages."));
     const attaches = pages.filter(row => row.action.attach).map(row => [row.capability_id, row.action.attach!.attach_id, row.action.attach!.positions, row.action.attach!.item_kind, row.action.undo?.capability_id]);
     assert.deepEqual(attaches.sort(), [
+      // On the document itself, found by its name (119-2): there is no position in it.
+      ["pages.landing.append", "append", undefined, "pages_document", "pages.revert"],
       ["pages.landing.insert", "insert", ["cursor", "end"], "pages_document", "pages.revert"],
       ["pages.landing.quote", "quote", ["cursor", "end"], "pages_document", "pages.revert"],
       ["pages.landing.replace", "replace", ["selection"], "pages_document", "pages.revert"],

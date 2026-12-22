@@ -588,20 +588,18 @@ export function createDeclaredSourceAccountClient(
       if (!request || typeof request !== "object") throw new ActionError("plugin.connections_request_invalid", "Source request must be an object", { text_key: "common.error.invalid" });
       const method = (request.method ?? "GET") as PluginConnectionMethod;
       if (!allowed.has(method)) throw new ActionError("plugin.connections_read_only", "Source request method is not allowed", { text_key: "common.error.forbidden" });
-      if (typeof request.url !== "string" || request.url.length > 8 * 1024) throw new ActionError("plugin.connections_request_invalid", "Expected a source URL of at most 8 KB", { text_key: "common.error.invalid" });
+      if (typeof request.url !== "string") throw new ActionError("plugin.connections_request_invalid", "Expected a source URL", { text_key: "common.error.invalid" });
       let url: URL;
       try { url = new URL(request.url); } catch { throw new ActionError("plugin.connections_request_invalid", "Invalid source request URL", { text_key: "common.error.invalid" }); }
       if (url.protocol !== "https:" || url.username || url.password || url.hash) {
         throw new ActionError("plugin.connections_request_invalid", "Source request requires HTTPS without credentials or fragment", { text_key: "common.error.invalid" });
       }
       const headers: Record<string, string> = {};
-      const entries = Object.entries(request.headers ?? {});
-      if (entries.length > 32) throw new ActionError("plugin.connections_request_invalid", "Too many source request headers", { text_key: "common.error.invalid" });
-      for (const [name, value] of entries) {
+      for (const [name, value] of Object.entries(request.headers ?? {})) {
         const key = name.toLowerCase();
         if (CREDENTIAL_HEADERS.has(key)) throw new ActionError("plugin.connections_request_invalid", "Source supplied a credential header", { text_key: "common.error.invalid" });
         if (TRANSPORT_HEADERS.has(key) || !HEADER_NAME.test(key)) throw new ActionError("plugin.connections_request_invalid", "Disallowed source request header", { text_key: "common.error.invalid" });
-        if (typeof value !== "string" || value.length > 8 * 1024 || HEADER_VALUE_INVALID.test(value)) {
+        if (typeof value !== "string" || HEADER_VALUE_INVALID.test(value)) {
           throw new ActionError("plugin.connections_request_invalid", "Invalid source request header value", { text_key: "common.error.invalid" });
         }
         headers[key] = value;

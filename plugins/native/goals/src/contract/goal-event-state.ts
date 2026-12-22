@@ -13,7 +13,6 @@ export type GoalEventConcernStatus = (typeof goalEventConcernStatuses)[number];
 
 /** An object a concern cites: its owner's kind and id. Goals reads nothing of it; the page draws it by the platform's presentation. */
 export interface GoalCitedSubject { kind: string; id: string }
-export const GOAL_CONCERN_CITED_SUBJECT_LIMIT = 8;
 
 export const goalEventConcernActions = ["open", "resolve", "accept", "overturn"] as const;
 export type GoalEventConcernAction = (typeof goalEventConcernActions)[number];

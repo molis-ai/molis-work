@@ -1,6 +1,6 @@
 /** Tests check single declarations, records, sign-in steps and MCP sessions through this entry. */
 export { readConnectorConnectionView, sourceAccountClientFor } from "./access-sources.js";
-export { pluginSlotScope, sourceAccountRequests } from "./access-transport.js";
+export { createDeclaredSourceAccountClient, pluginSlotScope, sourceAccountRequests } from "./access-transport.js";
 export { checkConnectorConnection, connectorReadFailure, mayUseInstallationSlot, readPluginIdentity } from "./access.js";
 export { materialOwner } from "./action-account.js";
 export { connectorUsagesHandler, connectorUsagesSwitchHandler } from "./actions-slots.js";

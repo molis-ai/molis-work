@@ -352,14 +352,16 @@ test("C-09 local MCP process groups a crashed Host left running end once the Hom
   // A Host whose program starts a helper of its own, as `npx` does, is killed before it closes the program.
   const helperFile = join(home, "helper-pid");
   const programArgs = ["-e", `const {spawn}=require("node:child_process");const h=spawn(process.execPath,["-e",${JSON.stringify(idle)}],{stdio:"ignore"});require("node:fs").writeFileSync(${JSON.stringify(helperFile)},String(h.pid));${idle}`];
-  const crashedHostScript = `const [entry, home, args] = process.argv.slice(1);
-const { McpProcessGroupTransport } = await import(entry);
+  const crashedHostScript = `const [host, connections, home, args] = process.argv.slice(1);
+await import(host);
+const { McpProcessGroupTransport } = await import(connections);
 const transport = new McpProcessGroupTransport({ command: process.execPath, args: JSON.parse(args), env: {}, cwd: home }, home);
 transport.onerror = () => {};
 await transport.start();
 process.stdout.write(transport.pid + "\\n");
 ${idle};`;
-  const crashedHost = spawn(process.execPath, ["--input-type=module", "-e", crashedHostScript, import.meta.resolve("@molis-ai/molis-work-app-local-host"), home, JSON.stringify(programArgs)],
+  const crashedHost = spawn(process.execPath, ["--input-type=module", "-e", crashedHostScript, import.meta.resolve("@molis-ai/molis-work-app-local-host"),
+    import.meta.resolve("@molis-ai/molis-work-service-connectors/testing"), home, JSON.stringify(programArgs)],
     { stdio: ["ignore", "pipe", "inherit"] });
   strays.push(crashedHost.pid as number);
   const leader = await new Promise<number>((resolve, reject) => {

@@ -36,6 +36,7 @@ const listPaneHtml = () => `
         <input class="mw-input todo-quick-input" data-todo-quick-input aria-label="${uiText("todo.quick.label")}" placeholder="${uiText("todo.quick.placeholder")}">
         <div class="todo-quick-meta">
           <div class="todo-quick-parts" data-todo-quick-parts aria-live="polite"></div>
+          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-context-new="todo" data-todo-quick-draft data-craft-tip aria-haspopup="dialog" aria-label="${uiText("todo.quick.draft")}">${icon("sparkles")}</button>
           <button class="mw-btn mw-btn--primary" type="submit" data-todo-quick-submit disabled>${icon("plus")}<span>${uiText("todo.quick.add")}</span></button>
         </div>
       </form>

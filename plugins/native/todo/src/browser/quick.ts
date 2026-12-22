@@ -101,6 +101,13 @@ export function installQuick(page: TodoPage): void {
     finally { page.setBusy(false); el.quickInput.focus(); }
   };
   const signal = page.host?.scope?.signal, listenerOptions = signal ? { signal } : undefined;
+  // The platform's panel drafts from what is written here; once it made something from it, the line is empty again.
+  const draft = page.$("[data-todo-quick-draft]");
+  draft.addEventListener("click", () => { draft.dataset.contextText = el.quickInput.value; }, { capture: true, ...listenerOptions });
+  draft.addEventListener("molis:context-made", () => {
+    if (el.quickInput.value !== draft.dataset.contextText) return;
+    edit++; el.quickInput.value = ""; state.dropped = new Set(); state.quickRead = null; stopReading(); page.renderQuick();
+  }, listenerOptions);
   el.quickInput.addEventListener("input", () => {
     edit++; state.dropped = new Set(); stopReading(); page.renderQuick();
     if (showsText(el.quickInput.value)) pause = window.setTimeout(() => void readDates(), READ_PAUSE_MS);

@@ -17,9 +17,9 @@ import {
   codePackageDefinition, createConnectorSourcePort, type ExtensionHost, homeIntegrationRegistry, IntegrationRegistry, PluginInstallService,
   PluginPackageStore,
 } from "@molis-ai/molis-work-app-local-host";
-import { pluginBindingScope, sourceAccountClientFor, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
+import { createDeclaredSourceAccountClient, pluginBindingScope, sourceAccountClientFor, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
-import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { createSourceAccountClient, MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { definePlugin, parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
@@ -632,4 +632,18 @@ test("S-95 C7: an upgrade's preview marks the origins the installed version lack
   assert.equal(confirmed.error, undefined, String(confirmed.error));
   assert.deepEqual(f.seen.slice(-1).map(({ host, authorization }) => ({ host, authorization })), [{ host: "other.example-feed.com", authorization: `Bearer ${BEARER}` }],
     "confirmed, the added origin receives the person's credential");
+});
+
+test("S-95 size is no reason to refuse a source request: a long address with many long headers leaves by either client", async () => {
+  const sent: Array<{ url: string; headers: number }> = [];
+  const port = { async request(request: { url: URL; headers: Readonly<Record<string, string>> }) {
+    sent.push({ url: request.url.href, headers: Object.keys(request.headers).length });
+    return { status: 200, headers: {}, body: "{}", authenticated: true };
+  }, describe: () => ({}) } as never;
+  const call = { signal: new AbortController().signal, current() {}, async beforeEffect() {} } as never;
+  const url = `https://api.example-feed.com/${"a".repeat(9_000)}`;
+  const headers = Object.fromEntries(Array.from({ length: 33 }, (_, at) => [`x-part-${at}`, "v".repeat(9_000)]));
+  await createSourceAccountClient(port, call).request({ url, headers });
+  await createDeclaredSourceAccountClient(port, call, ["GET", "POST"], false).request({ url, headers });
+  assert.deepEqual(sent, [{ url, headers: 33 }, { url, headers: 33 }]);
 });

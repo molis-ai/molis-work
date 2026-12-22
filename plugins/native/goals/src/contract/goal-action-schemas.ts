@@ -2,7 +2,7 @@ export { GOAL_INPUT_REVIEW_CHANGE, GOAL_PLUGIN_OBJECT_SOURCE, GOAL_MATERIAL_SNAP
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { nullableSchema as nullable, arraySchema as array, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import { goalAgreementMissingParts, goalEventAcknowledgementCategories, goalEventAcknowledgementTreatments, goalEventClosureKinds, goalEventConcernStatuses, GOAL_CONCERN_CITED_SUBJECT_LIMIT, goalEventDecisionEffectKinds, goalEventDecisionPurposes, goalEventDecisionRequestStatuses, goalEventFieldFormats, goalEventHeadingCodes, goalEventReopenCauses, goalEventSemanticFamilies, goalEventTrustedAuthoritySources, goalEventTypeSourceKinds, goalEventWorkStatuses, goalIntentSourceKinds, goalDecisionMethods, goalDecompositionReviewStatuses, goalRelationTypes } from "./goals.js";
+import { goalAgreementMissingParts, goalEventAcknowledgementCategories, goalEventAcknowledgementTreatments, goalEventClosureKinds, goalEventConcernStatuses, goalEventDecisionEffectKinds, goalEventDecisionPurposes, goalEventDecisionRequestStatuses, goalEventFieldFormats, goalEventHeadingCodes, goalEventReopenCauses, goalEventSemanticFamilies, goalEventTrustedAuthoritySources, goalEventTypeSourceKinds, goalEventWorkStatuses, goalIntentSourceKinds, goalDecisionMethods, goalDecompositionReviewStatuses, goalRelationTypes } from "./goals.js";
 
 export const text = { type: "string" } as const;
 export const identifier = { type: "string", minLength: 1 } as const;
@@ -30,8 +30,8 @@ export const artifactSource = object({ ...ARTIFACT_REFERENCE_SCHEMA.properties, 
 const progressFields = { summary: text, based_on_cursor: count, next_step: maybeText, next_actor: maybeText };
 export const progress: ActionSchema = object({ ...progressFields, summary_id: text, event_id: text, recorded_at: text, actor_id: text, stale: boolean, stale_because_cursor: maybeCount,
   source: artifactSource }, [...Object.keys(progressFields), "summary_id", "event_id", "recorded_at", "actor_id", "stale", "stale_because_cursor"]);
-/** An object a concern cites (`GoalCitedSubject`); at most `GOAL_CONCERN_CITED_SUBJECT_LIMIT`. */
-export const citedSubjects = { ...array(object({ kind: text, id: text })), maxItems: GOAL_CONCERN_CITED_SUBJECT_LIMIT } as const;
+/** An object a concern cites (`GoalCitedSubject`). */
+export const citedSubjects = array(object({ kind: text, id: text }));
 export const concern: ActionSchema = object({ concern_id: text, event_id: text, title: text, statement: text, scope, blocks_closure: boolean, status: concernStatus,
   resolution_reason: maybeText, resolution_event_id: maybeText, cited_decision_id: maybeText, cited_subjects: citedSubjects, previous_status: nullable(concernStatus), created_at: text, updated_at: text });
 export const option = object({ option_id: text, label: text, impact: text });

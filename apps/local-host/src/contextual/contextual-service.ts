@@ -13,7 +13,7 @@ import {
   type SurfaceLandingPosition, type SurfacePlace,
 } from "@molis-ai/molis-work-contracts/services/contextual";
 import { assertActionInput, subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
-import { contextualCandidates } from "@molis-ai/molis-work-kernel/contextual";
+import { contextualCandidates } from "./ranking.js";
 import { createActionDefinition, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
@@ -21,8 +21,8 @@ import { readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis
 /**
  * The one place that prepares what can be done with an object (specs/archive/contextual-interaction §6.4.3): the context row,
  * the Assistant's starting points, the Home / Dock and `home.actions.*` all ask here. Candidates themselves are derived
- * in the kernel (`contextualCandidates`); this module turns a chosen one into a complete, checked input. Judgment is not
- * here: the row asks Jev, the Dock, Feed and Inbox run the rule the person bound.
+ * in `ranking.ts` (`contextualCandidates`); this module turns a chosen one into a complete, checked input. Judgment is not
+ * here: the row asks a model, the Dock, Feed and Inbox run the rule the person bound.
  */
 
 /** The directory under one caller's authority. */

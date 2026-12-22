@@ -117,6 +117,16 @@ test("62-4B-1a the Host reads the first 30 picks inline and lists the rest pinne
   ] }, "each listed pick names the read that gets the revision it was checked at");
 });
 
+test("a round takes every pick the person made, however many", async () => {
+  const { started, start } = probeHost();
+  const ids = Array.from({ length: 201 }, (_, index) => `p${index}`);
+  const { readers } = readersOf(Object.fromEntries(ids.map(id => [id, { text: id }])));
+  await start({ materials: ids.map(id => page(id)) }, readers);
+  const list = started[0]!.text_materials!.at(-1)!;
+  const { total, inline, items } = requestData(list.text, "selected_materials") as { total: number; inline: number; items: unknown[] };
+  assert.deepEqual([total, inline, items.length], [201, 30, 171]);
+});
+
 test("62-4B-1a an unreadable pick refuses the round before the runtime is asked, naming every such pick and why", async () => {
   const { started, start } = probeHost();
   const version = { version_uuid: "422cdc12-098e-5d53-b96f-e0261eb1f1cd" };

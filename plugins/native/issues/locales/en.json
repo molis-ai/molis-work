@@ -52,7 +52,6 @@
     "issues.error.image-content": "Couldn’t read this picture. Choose another one no larger than {limit} MiB.",
     "issues.error.image-name-size": "Check the file name and size. Each picture can be up to {limit} MiB.",
     "issues.error.image-type": "Choose a PNG, JPEG or WebP image.",
-    "issues.error.images-limit": "You can add up to {limit} pictures per issue.",
     "issues.error.images-total": "Pictures can total up to {limit} MiB. Remove some or use smaller files.",
     "issues.error.issue-missing": "This issue couldn’t be found. It may have been deleted.",
     "issues.error.lost-read": "Connection interrupted. Try again in a moment.",
@@ -98,11 +97,16 @@
     "issues.resume.dismiss": "Not now",
     "issues.shots.actual-size": "Original size",
     "issues.shots.close": "Close",
-    "issues.shots.counted": "{count} / 6 screenshots",
+    "issues.shots.counted": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} screenshot",
+        "other": "{count} screenshots"
+      }
+    },
     "issues.shots.draft-unsaved": "Couldn’t save the screenshot draft locally. Try again before leaving this page.",
     "issues.shots.fit": "Fit to window",
     "issues.shots.max-bytes": "Screenshots can’t exceed 8 MiB in total",
-    "issues.shots.max-count": "Up to 6 screenshots per issue",
     "issues.shots.preview": "Screenshot",
     "issues.shots.reading": "Reading screenshots…",
     "issues.shots.remove": "Remove screenshot",

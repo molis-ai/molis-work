@@ -609,7 +609,7 @@ export function trackWindowActive(): () => void {
 
 /** What the page keeps beside the directory before the list stands over it instead (docs/design/whole-product: the list floats, the page blurs). */
 const PAGE_MIN = 560;
-/** Pages side by side beside the open right column: under this each is too narrow to read, and the directory gives way (decision 110 ⑤). */
+/** Pages side by side beside the open right column: under this each is too narrow to read, and the directory gives way (decision 110 ⑥). */
 const COLUMN_MIN = 400;
 
 /** The same control opens and closes the list, including on the chooser, which has no project shell. */

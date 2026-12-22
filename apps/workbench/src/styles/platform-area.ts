@@ -371,7 +371,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-custom-block__slot { min-inline-size: 0; }
   .home-custom-block__frame { display: block; inline-size: 100%; min-block-size: 120px; border: 0; background: transparent; }
   [data-personal-tasks-body] > section > h3 { margin: .6rem 0 .2rem; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); font-weight: 600; }
-  /* One question and its ways on (decision 110 ⑥): no frame, one full button, and the other two as words beside it, for this is the only
+  /* One question and its ways on (decision 110 ⑦): no frame, one full button, and the other two as words beside it, for this is the only
      thing on the page to answer. Narrow, the ways take a line each. */
   .home-first-run { margin-block-start: 26px; }
   .home-first-run h2 { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; text-wrap: balance; }

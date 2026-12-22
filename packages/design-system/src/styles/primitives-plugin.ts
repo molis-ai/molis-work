@@ -188,7 +188,7 @@ ${BUTTON_STYLES}
     &:hover:not(:focus-within) { border-color: var(--control-input); }
     svg { width: 14px; height: 14px; color: var(--muted); flex: none; }
   }
-  /* Finding is quiet (decision 110 ⑥): a search field is a soft well and its edge comes with the focus. A field to fill in keeps its border. */
+  /* Finding is quiet (decision 110 ⑦): a search field is a soft well and its edge comes with the focus. A field to fill in keeps its border. */
   :is(.mw-input[type="search"]:not(.mw-input-group > *), .mw-input-group:has(> .mw-input[type="search"])):not(:focus, :focus-within) {
     border-color: transparent; background-color: var(--control-fill); box-shadow: none;
     &:hover { background-color: var(--control-fill-hover); }

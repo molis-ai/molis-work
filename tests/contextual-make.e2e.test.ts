@@ -11,8 +11,6 @@ import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js"
 // 119-2: words in hand become a to-do (or several, or part of a document) from where they are: shown first, made on one press, taken back whole.
 const PAGES = builtinPluginUuid("pages"), TODO = builtinPluginUuid("todo");
 const LINES = ["17:30 在露台集合，领工作牌和手电筒", "18:00 两位同事去东门"];
-/** The workbench's own tab key is 17px on purpose where there is a mouse (DESIGN.md, the desktop window's chrome). */
-const TAB_KEY = { allow: (finding: { a?: string }) => finding.a?.startsWith("button.tab-item-close") === true };
 const PANEL = "document.querySelector('.mw-make')", CARD = "document.querySelector('.placement-toast')";
 
 test("selected words open what will be made, with what it needs; made on one press, moved, split, added to a document and taken back", { timeout: 180_000 }, async t => {
@@ -35,6 +33,8 @@ test("selected words open what will be made, with what it needs; made on one pre
     await command("Input.dispatchKeyEvent", key === "Enter" ? { type: "keyDown", ...base, text: "\r" } : { type: "rawKeyDown", ...base }, sessionId);
     await command("Input.dispatchKeyEvent", { type: "keyUp", ...base }, sessionId);
   };
+  /** In a low window the panel lies over the bar, as any open dialog does: what is inside it is looked at. */
+  const clean = async (where: string) => { await evaluate(`${PANEL}.setAttribute("data-audit-scope", "")`); await assertLayoutClean(evaluate, where); };
   const act = (name: string) => evaluate(`${PANEL}.querySelector('[data-make=${name}]').click()`);
   const lead = `${PANEL}?.querySelector('.mw-make__lead')`;
   const open = async (locale: "zh" | "en" | "ja" = "zh", all = true) => {
@@ -68,7 +68,7 @@ test("selected words open what will be made, with what it needs; made on one pre
   assert.deepEqual(await evaluate(`[...${PANEL}.querySelectorAll('.mw-make__need')].map(row => [row.querySelector('label').textContent, row.dataset.state, row.querySelector('small')?.textContent])`), [["截止日期", "blank", "空着就是没有期限"]]);
   await waitFor(`${PANEL}.textContent.includes('还没选模型')`);
   assert.equal(todos().length, 0);
-  await assertLayoutClean(evaluate, "the creation panel", TAB_KEY);
+  await clean("the creation panel");
   await shot("one-zh");
   // Another entry shows its own name for the same words, and what the person gave the first is there when they come back to it.
   const to = (title: string) => evaluate(`[...${PANEL}.querySelectorAll('[data-make=to]')].find(item => item.title === ${JSON.stringify(title)}).click()`);
@@ -118,9 +118,7 @@ test("selected words open what will be made, with what it needs; made on one pre
   const dates = `[...${PANEL}.querySelectorAll('.mw-make__item [data-field=due_date]')]`;
   await waitFor(`${dates}.length === 2 && ${PANEL}.querySelectorAll('.mw-make__item').length === 2`);
   assert.deepEqual(await evaluate(`${dates}.map(field => [field.value, field.closest('.mw-make__need').querySelector('small').textContent])`), [["", "下周五"], ["", "下周五"]]);
-  // In a window this low it lies over the bar, as any open dialog does: what is inside it is looked at.
-  await evaluate(`${PANEL}.setAttribute("data-audit-scope", "")`);
-  await assertLayoutClean(evaluate, "several to be made", TAB_KEY);
+  await clean("several to be made");
   // The words have the whole line: what is under them starts no further left and ends no further right.
   assert.ok(await evaluate(`[...${PANEL}.querySelectorAll('.mw-make__item')].every(item => { const [words, need] = ['input[data-field=title]', '.mw-make__need'].map(at => item.querySelector(at).getBoundingClientRect()); return Math.abs(words.left - need.left) < 1 && Math.abs(words.right - need.right) < 1; })`));
   await shot("many-zh");
@@ -148,7 +146,7 @@ test("selected words open what will be made, with what it needs; made on one pre
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
     await setViewport(width, 844, width < 760);
     await open(locale, false);
-    await assertLayoutClean(evaluate, `the creation panel in ${locale} at ${width}px`, TAB_KEY);
+    await clean(`the creation panel in ${locale} at ${width}px`);
     assert.ok(await evaluate(`(() => { const at = ${PANEL}.getBoundingClientRect(); return at.left >= 0 && at.right <= innerWidth && at.top >= 0 && at.bottom <= innerHeight; })()`));
     await shot(`one-${locale}-${width}-${theme}`);
   }

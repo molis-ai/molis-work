@@ -92,7 +92,8 @@ function roomProject(db: ImDatabase, roomId: string, memberId: string): string {
 function readPositions(db: ImDatabase, roomId: string, memberId: string): ImReadState {
   const rows = db.prepare("SELECT target,sequence FROM im_read_positions WHERE member_id=? AND room_id=?").all(memberId, roomId) as { target: string; sequence: number }[];
   const positions = Object.fromEntries(rows.map(row => [row.target, row.sequence]));
-  const latest = db.prepare("SELECT COALESCE(thread_id,'') AS target,MAX(sequence) AS sequence FROM im_messages WHERE room_id=? GROUP BY thread_id").all(roomId) as { target: string; sequence: number }[];
+  // A member's own words are never news to them, whatever they had scrolled to when they wrote them.
+  const latest = db.prepare("SELECT COALESCE(thread_id,'') AS target,MAX(CASE WHEN author_id<>? THEN sequence ELSE 0 END) AS sequence FROM im_messages WHERE room_id=? GROUP BY thread_id").all(memberId, roomId) as { target: string; sequence: number }[];
   return { positions, unread: Object.fromEntries(latest.map(row => [row.target, row.sequence > (positions[row.target] ?? 0)])) };
 }
 

@@ -22,24 +22,8 @@ pub const HOTKEY_TOGGLE: u32 = 1;
 pub const HOTKEY_CAPTURE: u32 = 2;
 pub const HOTKEY_FILES: u32 = 3;
 
-pub(crate) fn no_browser_message() -> &'static str {
-    text(words::SHELF_COULDNT_READ_CURRENT_PAGE_BRING)
-}
-
-pub(crate) fn need_accessibility_message() -> &'static str {
-    text(words::SHELF_FIRST_TIME_PAGE_CAPTURE_NEEDS)
-}
-
-pub(crate) fn need_accessibility_retry_message() -> &'static str {
-    text(words::SHELF_ACCESSIBILITY_PERMISSION_NEEDED_READ_CURRENT)
-}
-
 pub(crate) fn files_self_message() -> &'static str {
     text(words::SHELF_SELECT_FILE_IN_FINDER_OR)
-}
-
-pub(crate) fn files_need_ax_message() -> &'static str {
-    text(words::SHELF_ACCESSIBILITY_PERMISSION_NEEDED_ADD_SELECTED)
 }
 
 pub(crate) fn files_need_finder_message() -> &'static str {
@@ -236,7 +220,6 @@ pub enum FrontFileKind {
 pub enum FrontFileFailure {
     SelfApp,
     Browser,
-    NeedAccessibility,
     NeedFinderAutomation,
     EmptyFinder,
     Empty,
@@ -250,7 +233,6 @@ impl FrontFileFailure {
                 words::SHELF_WEB_PAGE_NOT_FILE,
                 &[("shortcut", capture_label)],
             ),
-            Self::NeedAccessibility => files_need_ax_message().to_string(),
             Self::NeedFinderAutomation => files_need_finder_message().to_string(),
             Self::EmptyFinder => files_empty_finder_message().to_string(),
             Self::Empty => files_empty_message().to_string(),
@@ -264,7 +246,6 @@ impl FrontFileFailure {
                 "files-browser",
                 serde_json::json!({ "shortcut": capture_label }),
             ),
-            Self::NeedAccessibility => ShelfNoticeCode::key("files-need-accessibility"),
             Self::NeedFinderAutomation => ShelfNoticeCode::key("files-need-finder"),
             Self::EmptyFinder => ShelfNoticeCode::key("files-empty-finder"),
             Self::Empty => ShelfNoticeCode::key("files-empty"),
@@ -286,28 +267,33 @@ pub fn classify_front(bundle_id: Option<&str>, self_bundle: &str) -> FrontFileKi
     FrontFileKind::Other
 }
 
-pub fn decide_front(
-    kind: FrontFileKind,
-    ax_trusted: bool,
-    finder_allowed: bool,
-) -> Result<(), FrontFileFailure> {
+pub fn decide_front(kind: FrontFileKind, finder_allowed: bool) -> Result<(), FrontFileFailure> {
     match kind {
         FrontFileKind::Itself => Err(FrontFileFailure::SelfApp),
         FrontFileKind::Browser => Err(FrontFileFailure::Browser),
-        FrontFileKind::Finder => {
-            if finder_allowed {
-                Ok(())
-            } else {
-                Err(FrontFileFailure::NeedFinderAutomation)
-            }
-        }
-        FrontFileKind::Other => {
-            if ax_trusted {
-                Ok(())
-            } else {
-                Err(FrontFileFailure::NeedAccessibility)
-            }
-        }
+        FrontFileKind::Finder if !finder_allowed => Err(FrontFileFailure::NeedFinderAutomation),
+        FrontFileKind::Finder | FrontFileKind::Other => Ok(()),
+    }
+}
+
+/// What the files shortcut does about Accessibility, the one permission a global shortcut of Shelf uses: outside Finder it
+/// copies the front app's selection, and macOS lets only an allowed app do that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FilesPermission {
+    /// Not needed here, or allowed.
+    Go,
+    /// Not allowed, and the person has not been told: show the card.
+    Tell,
+    /// Not allowed, and they have been told: this shortcut stays quiet.
+    Quiet,
+}
+
+/// `told` is whether the card has been shown since the permission was last there.
+pub fn files_permission(kind: FrontFileKind, trusted: bool, told: bool) -> FilesPermission {
+    match (kind, trusted, told) {
+        (FrontFileKind::Other, false, false) => FilesPermission::Tell,
+        (FrontFileKind::Other, false, true) => FilesPermission::Quiet,
+        _ => FilesPermission::Go,
     }
 }
 
@@ -388,38 +374,6 @@ pub fn installed_browsers(app_dirs: &[std::path::PathBuf]) -> Vec<String> {
         .collect()
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum CaptureDecision {
-    Proceed,
-    Stop {
-        message: String,
-        code: ShelfNoticeCode,
-        offer_privacy: bool,
-    },
-}
-
-pub(crate) fn capture_decision(
-    target: Option<BrowserKind>,
-    ax_trusted: bool,
-    automation_allowed: bool,
-) -> CaptureDecision {
-    if target.is_none() {
-        return CaptureDecision::Stop {
-            message: no_browser_message().to_string(),
-            code: ShelfNoticeCode::key("no-browser"),
-            offer_privacy: false,
-        };
-    }
-    if !ax_trusted && !automation_allowed {
-        return CaptureDecision::Stop {
-            message: need_accessibility_message().to_string(),
-            code: ShelfNoticeCode::key("need-accessibility"),
-            offer_privacy: true,
-        };
-    }
-    CaptureDecision::Proceed
-}
-
 pub fn no_browser_hotkey(label: &str) -> String {
     text_with(
         words::SHELF_NO_BROWSER_PRESS_SHORTCUT,
@@ -437,73 +391,27 @@ pub(crate) fn no_browser_hotkey_notice(label: &str) -> (String, ShelfNoticeCode)
     )
 }
 
-pub(crate) fn capture_hotkey_notice(
-    message: &str,
-    code: ShelfNoticeCode,
-) -> (String, ShelfNoticeCode) {
-    if code.code == Some("no-browser") {
-        no_browser_hotkey_notice(&current_capture().label())
-    } else {
-        (message.to_string(), code)
-    }
-}
-
+/// Why the front browser's page could not be read. Reading it takes the browser's own scripting and the permission to
+/// control that browser, never Accessibility. A browser without usable scripting cannot be read at all.
 pub(crate) fn capture_failure(
-    target: Option<BrowserKind>,
-    ax_trusted: bool,
+    kind: BrowserKind,
     automation_allowed: bool,
-) -> (String, bool, ShelfNoticeCode) {
-    let Some(kind) = target else {
-        return (
-            no_browser_message().to_string(),
-            false,
-            ShelfNoticeCode::key("no-browser"),
-        );
+) -> (String, ShelfNoticeCode) {
+    let (word, code) = if !kind.uses_apple_script() {
+        (words::SHELF_BROWSER_NOT_READABLE, "browser-not-readable")
+    } else if !automation_allowed {
+        (
+            words::SHELF_NEED_BROWSER_AUTOMATION,
+            "need-browser-automation",
+        )
+    } else {
+        (words::SHELF_BROWSER_NO_URL, "browser-no-url")
     };
-    if !ax_trusted {
-        return (
-            need_accessibility_retry_message().to_string(),
-            true,
-            ShelfNoticeCode::key("need-accessibility-retry"),
-        );
-    }
     let name = kind.apple_script_name();
-    match kind {
-        BrowserKind::Safari | BrowserKind::Chrome | BrowserKind::Edge | BrowserKind::Brave => {
-            if !automation_allowed {
-                let message = text_with(words::SHELF_NEED_BROWSER_AUTOMATION, &[("browser", name)]);
-                (
-                    message,
-                    true,
-                    ShelfNoticeCode::key_with_args(
-                        "need-browser-automation",
-                        serde_json::json!({ "browser": name }),
-                    ),
-                )
-            } else {
-                let message = text_with(words::SHELF_BROWSER_NO_URL, &[("browser", name)]);
-                (
-                    message,
-                    false,
-                    ShelfNoticeCode::key_with_args(
-                        "browser-no-url",
-                        serde_json::json!({ "browser": name }),
-                    ),
-                )
-            }
-        }
-        BrowserKind::Arc | BrowserKind::Firefox => {
-            let message = text_with(words::SHELF_BROWSER_SHOW_ADDRESS_BAR, &[("browser", name)]);
-            (
-                message,
-                false,
-                ShelfNoticeCode::key_with_args(
-                    "browser-show-address-bar",
-                    serde_json::json!({ "browser": name }),
-                ),
-            )
-        }
-    }
+    (
+        text_with(word, &[("browser", name)]),
+        ShelfNoticeCode::key_with_args(code, serde_json::json!({ "browser": name })),
+    )
 }
 
 pub fn paths_from_text(text: &str) -> Vec<PathBuf> {
@@ -689,50 +597,40 @@ mod tests {
             FrontFileKind::Other
         );
         assert_eq!(
-            decide_front(FrontFileKind::Itself, true, true),
+            decide_front(FrontFileKind::Itself, true),
             Err(FrontFileFailure::SelfApp)
         );
         assert_eq!(
-            decide_front(FrontFileKind::Browser, true, true),
+            decide_front(FrontFileKind::Browser, true),
             Err(FrontFileFailure::Browser)
         );
         assert_eq!(
-            decide_front(FrontFileKind::Finder, true, false),
+            decide_front(FrontFileKind::Finder, false),
             Err(FrontFileFailure::NeedFinderAutomation)
         );
-        assert_eq!(decide_front(FrontFileKind::Finder, true, true), Ok(()));
-        assert_eq!(
-            decide_front(FrontFileKind::Other, false, true),
-            Err(FrontFileFailure::NeedAccessibility)
-        );
-        assert_eq!(decide_front(FrontFileKind::Other, true, true), Ok(()));
+        assert_eq!(decide_front(FrontFileKind::Finder, true), Ok(()));
+        assert_eq!(decide_front(FrontFileKind::Other, true), Ok(()));
         assert!(FrontFileFailure::Browser.message("⌃⌥W").contains("⌃⌥W"));
     }
 
     #[test]
-    fn capture_recovery_names_safari_chrome_edge_and_hotkey() {
-        assert_eq!(
-            capture_decision(None, false, false),
-            CaptureDecision::Stop {
-                message: no_browser_message().to_string(),
-                code: ShelfNoticeCode::key("no-browser"),
-                offer_privacy: false
-            }
-        );
-        assert_eq!(
-            capture_decision(Some(BrowserKind::Safari), false, false),
-            CaptureDecision::Stop {
-                message: need_accessibility_message().to_string(),
-                code: ShelfNoticeCode::key("need-accessibility"),
-                offer_privacy: true
-            }
-        );
-        assert_eq!(
-            capture_decision(Some(BrowserKind::Safari), false, true),
-            CaptureDecision::Proceed
-        );
-        let (hotkey_msg, hotkey_code) =
-            capture_hotkey_notice(no_browser_message(), ShelfNoticeCode::key("no-browser"));
+    fn only_files_outside_finder_need_accessibility_and_it_is_said_once() {
+        use FilesPermission::{Go, Quiet, Tell};
+        assert_eq!(files_permission(FrontFileKind::Other, false, false), Tell);
+        assert_eq!(files_permission(FrontFileKind::Other, false, true), Quiet);
+        assert_eq!(files_permission(FrontFileKind::Other, true, true), Go);
+        for kind in [
+            FrontFileKind::Finder,
+            FrontFileKind::Browser,
+            FrontFileKind::Itself,
+        ] {
+            assert_eq!(files_permission(kind, false, false), Go, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_page_that_cannot_be_read_names_the_browser_and_never_accessibility() {
+        let (hotkey_msg, hotkey_code) = no_browser_hotkey_notice("⌃⌥W");
         assert!(hotkey_msg.contains("⌃⌥W"));
         assert!(hotkey_msg.contains("Edge"));
         assert_eq!(
@@ -742,14 +640,21 @@ mod tests {
                 serde_json::json!({ "shortcut": "⌃⌥W" })
             )
         );
-        assert!(no_browser_hotkey("⌃⌥E").contains("⌃⌥E"));
-        let (message, privacy, code) = capture_failure(Some(BrowserKind::Chrome), true, false);
-        assert!(message.contains("Google Chrome"));
-        assert!(privacy);
-        assert_eq!(code.code, Some("need-browser-automation"));
-        let (arc, _, arc_code) = capture_failure(Some(BrowserKind::Arc), true, true);
-        assert!(arc.contains("地址栏"));
-        assert_eq!(arc_code.code, Some("browser-show-address-bar"));
+        for &kind in BrowserKind::ALL {
+            for allowed in [true, false] {
+                let (message, code) = capture_failure(kind, allowed);
+                assert!(message.contains(kind.apple_script_name()), "{message}");
+                assert_eq!(
+                    code.code,
+                    Some(match (kind, allowed) {
+                        (BrowserKind::Arc | BrowserKind::Firefox, _) => "browser-not-readable",
+                        (_, true) => "browser-no-url",
+                        (_, false) => "need-browser-automation",
+                    })
+                );
+                assert!(!message.contains("辅助功能"), "{message}");
+            }
+        }
     }
 
     #[test]

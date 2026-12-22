@@ -44,16 +44,12 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     "folder-read-failed":"workbench.desktop-shelf.folder-read-failed",
     "invalid-filename":"workbench.desktop-shelf.invalid-filename",
     "busy":"workbench.desktop-shelf.busy",
-    "no-browser":"workbench.desktop-shelf.no-browser",
     "no-browser-hotkey":"workbench.desktop-shelf.no-browser-hotkey",
-    "need-accessibility":"workbench.desktop-shelf.need-accessibility",
-    "need-accessibility-retry":"workbench.desktop-shelf.need-accessibility-retry",
     "need-browser-automation":"workbench.desktop-shelf.need-browser-automation",
     "browser-no-url":"workbench.desktop-shelf.browser-no-url",
-    "browser-show-address-bar":"workbench.desktop-shelf.browser-show-address-bar",
+    "browser-not-readable":"workbench.desktop-shelf.browser-not-readable",
     "files-self":"workbench.desktop-shelf.files-self",
     "files-browser":"workbench.desktop-shelf.files-browser",
-    "files-need-accessibility":"workbench.desktop-shelf.files-need-accessibility",
     "files-need-finder":"workbench.desktop-shelf.files-need-finder",
     "files-empty-finder":"workbench.desktop-shelf.files-empty-finder",
     "files-empty":"workbench.desktop-shelf.files-empty",
@@ -83,7 +79,55 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     globalThis.molisWorkRequest.toast(toast,null,display,{ms:5000});
     if(partial===true){toast.setAttribute("data-mw-state","partial");toast.classList.remove("is-error");}
   };
-  globalThis.molisWorkShelfRefresh=(detail)=>{relayShelfEvent("molis:shelf-refresh",detail);};
+  globalThis.molisWorkShelfRefresh=(detail)=>{
+    if(detail?.from){
+      // Dropped from another app: it arrives from where it was let go, or from the window's edge nearest to that.
+      const {from,...landed}=detail,width=160,height=34,hold=(value,most)=>Math.max(0,Math.min(value,most));
+      detail=landed;
+      document.dispatchEvent(new CustomEvent("molis-work:transfer-animate",{detail:{to:{kind:"shelf"},count:landed.item_ids.length,
+        from:{layout:"chip",title:from.title.slice(0,80),rect:{x:hold(from.x-width/2,innerWidth-width),y:hold(from.y-height/2,innerHeight-height),width,height}}}}));
+    }
+    relayShelfEvent("molis:shelf-refresh",detail);
+  };
+  // 「说给助理」 on the edge wheel: a drop goes into the message box, and nothing is sent. Words go as they are. A file is read
+  // back from the Shelf, where the shell put it; a copy made only for this leaves the Shelf once the message box has it.
+  // Whatever does not get there stays on the Shelf, and the person is told why.
+  globalThis.molisWorkTellAssistant=async({text,item_ids=[],transit=false})=>{
+    const request=globalThis.molisWorkRequest,shelf="/api/platform/shelf",item=id=>shelf+"/items/"+encodeURIComponent(id);
+    const word=(key,args)=>globalThis.t.text(key,args);
+    // The Assistant cancels the event when it has taken what came with it; a page without one takes nothing.
+    const given=detail=>!document.dispatchEvent(new CustomEvent("molis:assistant-open",{cancelable:true,detail}));
+    let reason;
+    try{
+      if(text){
+        if(given({materials:[{title:text.split("\\n",1)[0].slice(0,80),text}]}))return;
+        await request(shelf+"/items",{method:"POST",body:{text}});
+        reason=word("workbench.desktop-shelf.no-message-box");
+      }else{
+        const {materials,results}=await request(shelf+"/"),files=[],read=[];
+        for(const id of item_ids){
+          const entry=[...materials,...results].find(one=>one.item_id===id);
+          // C-03: what the Shelf keeps from AI does not reach it by way of the message box either.
+          if(!entry||entry.sensitive){reason=word(entry?"workbench.shelf.error.sensitive-processing":"workbench.desktop-shelf.action-failed");continue;}
+          const response=await request(item(id)+"/file",{as:"response"});
+          if(!response.ok){
+            const refused=await response.json().catch(()=>null);
+            reason=typeof refused?.error==="string"&&refused.error||word("workbench.desktop-shelf.file-read-failed");
+            continue;
+          }
+          const name=/filename\\*=UTF-8''([^;]+)/iu.exec(response.headers.get("content-disposition")||"")?.[1];
+          const blob=await response.blob();
+          // The Host sends what it does not show in a page as plain bytes; without a type the message box goes by the name.
+          files.push(new File([blob],name?decodeURIComponent(name):entry.name,{type:blob.type==="application/octet-stream"?"":blob.type}));
+          read.push(id);
+        }
+        if(files.length&&!given({files}))reason=word("workbench.desktop-shelf.no-message-box");
+        else if(transit)await Promise.allSettled(read.map(id=>request(item(id)+"/delete",{method:"POST",body:{}})));
+      }
+    }catch(error){reason=request.text(error);}
+    globalThis.molisWorkShelfRefresh?.({item_ids:[]});
+    if(reason)request.toast(document.querySelector("[data-settings-toast], [data-toast]"),null,word("workbench.desktop-shelf.left-on-shelf",{reason}),{ms:8000});
+  };
   let lastHostReconnect=0;
   globalThis.molisWorkHostReconnected=()=>{
     const now=Date.now();

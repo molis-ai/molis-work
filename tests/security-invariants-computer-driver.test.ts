@@ -22,7 +22,8 @@ import {
   type HostTextGeneration,
   type HostTextRequestOptions,
 } from "@molis-ai/molis-work-app-local-host";
-import { ComputerDesk, ComputerDriver, ComputerRecords, isRefused, type DeskContext, type DesktopActionRiskAssessor } from "@molis-ai/molis-work-service-computer";
+import { ComputerDesk, ComputerRecords, type DesktopActionRiskAssessor } from "@molis-ai/molis-work-service-computer";
+import { ComputerDriver, isRefused, type DeskContext } from "@molis-ai/molis-work-service-computer/testing";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";

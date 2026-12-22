@@ -1,5 +1,6 @@
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { presentComputerRecord } from "@molis-ai/molis-work-service-computer";
+import { presentComputerRecord, ComputerDesk, ComputerRecords, reviewProjectFor } from "@molis-ai/molis-work-service-computer";
+import { ComputerDriver, helperFailure, isRefused, refuseCapture, refuseDespiteWindowText, refuseLanding, refuseSelfApproval, type DeskContext } from "@molis-ai/molis-work-service-computer/testing";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
@@ -34,7 +35,6 @@ import {
   installHostUiText,
   type ComputerShelf,
 } from "@molis-ai/molis-work-app-local-host";
-import { ComputerDesk, ComputerDriver, ComputerRecords, helperFailure, isRefused, refuseCapture, refuseDespiteWindowText, refuseLanding, refuseSelfApproval, reviewProjectFor, type DeskContext } from "@molis-ai/molis-work-service-computer";
 
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import { SIDE_COMPUTER_SCRIPT } from "../apps/workbench/dist/side-panel.js";

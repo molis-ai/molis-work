@@ -14,7 +14,8 @@ import {
   type ReviewDecisionControl,
 } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { HostSurfaceContext, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { ComputerDriver, type DeskContext, type DesktopActionRiskAssessor } from "@molis-ai/molis-work-service-computer";
+import type { DesktopActionRiskAssessor } from "@molis-ai/molis-work-service-computer";
+import { ComputerDriver, type DeskContext } from "@molis-ai/molis-work-service-computer/testing";
 import { desktopState } from "./fixtures/surface-target.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";

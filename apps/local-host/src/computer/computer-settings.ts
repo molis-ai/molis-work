@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { capability, subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { homePermissionServiceFor } from "../permission-host.js";
-import { computerErrors, tierOf } from "@molis-ai/molis-work-service-computer";
+import { computerErrors, tierOf, type ComputerSettingsView } from "@molis-ai/molis-work-service-computer";
 
 /**
  * The person's settings for the Assistant's use of this Mac (specs/computer-use + Decision 70),
@@ -16,7 +16,7 @@ const ASSISTANT_SUBJECT = subjectKeyOf({ kind: "assistant" });
 const DESKTOP_SUBJECT_PREFIX = "desktop_app:";
 const BUNDLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9.-]{0,199}$/u;
 
-export class ComputerSettings {
+export class ComputerSettings implements ComputerSettingsView {
   private readonly homeDirectory: string;
 
   constructor(homeDirectory: string) {

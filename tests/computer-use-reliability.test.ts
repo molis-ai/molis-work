@@ -3,7 +3,7 @@ import { desktopState, observeSurface, performSurface, surfaceContext } from "./
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { HostSurfaceActReceipt, HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { ComputerDriver, type DeskContext } from "@molis-ai/molis-work-service-computer";
+import { ComputerDriver, type DeskContext } from "@molis-ai/molis-work-service-computer/testing";
 
 const TEST_CONTEXT = surfaceContext("s");
 

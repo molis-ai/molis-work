@@ -300,7 +300,9 @@ export async function placeOf(
       return origin ? inFrame(origin, anchor.id) : null;
     case "plugin": {
       if (anchor.anchor_id) {
-        for (const frame of [...frames].filter((one) => one.pluginId === anchor.plugin_id && one.visible())) {
+        for (const frame of [...frames].filter(
+          (one) => one.frame.isConnected && one.pluginId === anchor.plugin_id && one.visible(),
+        )) {
           const precise = await inFrame(frame, anchor.anchor_id);
           if (precise) return precise;
         }
@@ -433,6 +435,15 @@ export function installSpatialTransfer(): void {
     document.addEventListener(type, handler, { capture: true, passive: true }),
   );
   let touched: { at: number; frame: TransferFrame } | null = null;
+  const pruneFrames = () => {
+    for (const entry of [...frames]) {
+      if (!entry.frame.isConnected) {
+        frames.delete(entry);
+        if (touched?.frame === entry) touched = null;
+      }
+    }
+    if (touched && !touched.frame.frame.isConnected) touched = null;
+  };
   const budgets = new WeakMap<TransferFrame, { tokens: number; at: number }>();
   const allowed = (frame: TransferFrame) => {
     const now = performance.now(),
@@ -445,6 +456,7 @@ export function installSpatialTransfer(): void {
     return true;
   };
   const pressedSource = async (): Promise<Element | Box | null> => {
+    pruneFrames();
     const now = performance.now(),
       press = pressed();
     const page = press && now - press.at < PRESS_MS ? press : null;
@@ -453,11 +465,15 @@ export function installSpatialTransfer(): void {
     if (framed || !page) return framed;
     return shown(page.element) ? page.element : pressLook(page);
   };
-  const start = (request: SpatialRequest, origin?: TransferFrame) =>
+  const start = (request: SpatialRequest, origin?: TransferFrame) => {
+    pruneFrames();
     void runSpatialTransfer(request, frames, pressed, pressedSource, origin).catch(() => undefined);
+  };
 
   globalThis.molisSpatialTransfer = {
     frame(frame) {
+      pruneFrames();
+      if (!frame.frame.isConnected) return () => {};
       frames.add(frame);
       return () => {
         frames.delete(frame);
@@ -465,10 +481,12 @@ export function installSpatialTransfer(): void {
       };
     },
     touched: (frame) => {
-      touched = { at: performance.now(), frame };
+      pruneFrames();
+      if (frame.frame.isConnected) touched = { at: performance.now(), frame };
     },
     received(message, origin) {
-      if (!origin.visible() || occludedByDialog(origin.frame) || !allowed(origin))
+      pruneFrames();
+      if (!origin.frame.isConnected || !origin.visible() || occludedByDialog(origin.frame) || !allowed(origin))
         return release(message.type === "transfer-send" ? message.snapshot : message);
       if (message.type === "transfer-send") {
         const from = checkSource(message.snapshot, origin.frame),

@@ -225,6 +225,18 @@ test("installStack passes a stable callback to afterPress so queued updates coal
     env.flushTimers();
     assert.equal(drawnCards.length, drawsAfterClick + 1, "multiple queued updates coalesce into one flush");
     assert.equal(stack.innerHTML, '<div data-card="card-3" data-more="2"></div>', "coalesced flush applies latest prefer");
+
+    // Deferred no-arg paint() while pointer is held must not wipe a previously queued prefer target.
+    const drawsBeforeNoArg = drawnCards.length;
+    env.win.dispatch("pointerdown", { target: nextBtn });
+    cardStack.paint("card-1");
+    cardStack.paint();
+    cardStack.paint();
+    assert.equal(drawnCards.length, drawsBeforeNoArg, "no-arg paint waits while pointer is held");
+    env.win.dispatch("pointercancel", { target: nextBtn });
+    env.flushTimers();
+    assert.equal(drawnCards.length, drawsBeforeNoArg + 1, "coalesces into one flush");
+    assert.equal(stack.innerHTML, '<div data-card="card-1" data-more="2"></div>', "deferred no-arg paint preserves queued prefer");
   } finally {
     life.abort();
   }
@@ -321,6 +333,18 @@ test("installLists passes a stable callback to afterPress so queued list updates
     env.flushTimers();
     assert.equal(bodyDraws, 3, "queued updates coalesce into one flush draw");
     assert.deepEqual(freshLog.at(-1), ["ev-0", "ev-1"], "coalesced draw preserves both newly arrived events");
+
+    // Deferred no-arg draw() while pointer is held must not overwrite queued fresh predicates with undefined.
+    env.win.dispatch("pointerdown", { target: earlierBtn });
+    list.draw(event => event.id === "ev-2");
+    list.draw();
+    list.draw();
+    assert.equal(bodyDraws, 3, "no-arg draw waits while pointer is held");
+    freshLog.push([]);
+    env.win.dispatch("pointercancel", { target: earlierBtn });
+    env.flushTimers();
+    assert.equal(bodyDraws, 4, "coalesces into one flush draw");
+    assert.deepEqual(freshLog.at(-1), ["ev-2"], "deferred no-arg draw preserves queued fresh predicate");
   } finally {
     life.abort();
   }

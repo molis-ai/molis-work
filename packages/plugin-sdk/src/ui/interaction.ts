@@ -490,8 +490,3 @@ export function renderInteractionNextSteps(
     step.primary === false ? " data-secondary" : ""}${step.waiting ? " data-waiting" : ""}${step.busy ? ' data-busy aria-busy="true"' : ""}${step.disabled || step.busy ? " disabled" : ""}><span class="mw-ix-step__glyph" aria-hidden="true">${icon("arrow")}</span><span class="mw-spinner mw-ix-step__spin" aria-hidden="true"></span>${
     step.waiting && step.waitingLabel ? `<span class="mw-sr-only">${esc(step.waitingLabel)}</span>` : ""}<span data-ix-step-label>${esc(step.label)}</span></button>`).join("")}${more}</div>`;
 }
-
-/** The mark inside a composer saying where its words go while a question waits. */
-export function renderInteractionComposerTarget(label: string): string {
-  return `<span class="mw-ix-into" data-ix-into>${icon("note")}${esc(label)}</span>`;
-}

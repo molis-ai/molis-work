@@ -494,6 +494,7 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
     else if (was.outerHTML !== line.outerHTML) was.replaceWith(line);
   } else was?.remove();
   // Page destinations share one row with the blocking action, outside the editor's focus ring.
+  const requirementFocus = c.requirement?.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
   const to = next.querySelector(".mw-composer__to");
   let context = shell.querySelector<HTMLElement>(":scope > .mw-composer__context");
   if (to && shell.closest('.mw-capsule[data-receiver="page"]')) {
@@ -530,7 +531,7 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
     window.molisFit?.(c.field);
   }
   notice(c);
-  requirement(c);
+  requirement(c, requirementFocus);
   strip(c);
   chip(c);
   c.box.querySelector(".mw-composer__restore")?.remove();
@@ -538,7 +539,7 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
 }
 
 /** Keep a blocking action outside the entire input, including its focus outline. Preserve focus across draft edits. */
-function requirement(c: Composer) {
+function requirement(c: Composer, prevFocused: HTMLElement | null = null) {
   // A check can finish during a send. Do not offer a trip away with a temporary, empty next draft.
   const now = c.held || busy(c) ? null : c.options.required?.();
   if (!now || typeof now === "string") {
@@ -557,7 +558,9 @@ function requirement(c: Composer) {
     c.field.setAttribute("aria-describedby", [c.field.getAttribute("aria-describedby"), row.id].filter(Boolean).join(" "));
   }
   const row = c.requirement;
-  const focused = row.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+  const focused = prevFocused && row.contains(prevFocused)
+    ? prevFocused
+    : row.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
   const context = c.shell.querySelector<HTMLElement>(":scope > .mw-composer__context");
   const host = c.shell.closest(".mw-capsule") ?? c.shell;
   if (context) {
@@ -565,7 +568,7 @@ function requirement(c: Composer) {
   } else if (host.parentElement && (row.parentElement !== host.parentElement || row.nextElementSibling !== host)) {
     host.before(row);
   }
-  if (focused && document.activeElement !== focused) focused.focus({ preventScroll: true });
+  if (focused && focused.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
   const reason = row.querySelector<HTMLElement>("[role=status]")!, label = row.querySelector("[data-slot=button-label]")!;
   if (reason.textContent !== now.text) {
     reason.textContent = reason.title = now.text;

@@ -331,18 +331,25 @@ export async function draftIntake(input: DraftInput, ports: DraftPorts, signal: 
  * wants their words as they are, each `part` (a selected block, a line) becomes one, prepared by the provider where it can be.
  */
 export async function draftSeveral(input: DraftInput, parts: readonly Pick<DraftInput, "material" | "prepared">[], ports: DraftPorts, signal: AbortSignal): Promise<DraftOutcome[]> {
-  const { target } = input, fields = fillableFields(target.input_schema);
+  const { target } = input, every = fillableFields(target.input_schema);
+  // The model fills only what the page shows of each one: what the entry requires (or, when that is no words, where its words go) and
+  // what it declares it needs. Nothing is written unseen.
+  const mustGive = requiredFields(target.input_schema).filter(name => every.names.includes(name));
+  const lead = mustGive.some(name => !isDate(every.shapes[name]!)) ? mustGive : [...mustGive, target.material_field && every.names.includes(target.material_field) ? target.material_field : every.names[0] ?? ""];
+  const fields = only(every, [...lead, ...(target.needs ?? []).map(need => need.field)]);
   const named = (index: number) => ({ ...input, request_id: `${input.request_id}:${index + 1}`, prepared: unnamed(input.prepared) });
   const required = requiredFields(target.input_schema).filter(name => fields.names.includes(name));
   const request = { type: "object", required: ["items"], properties: { items: { type: "array",
     description: "One entry per separate thing in the material, in its order. Do not merge or repeat them.", items: { ...fields.request, ...(required.length ? { required } : {}) } } } };
   const asked = input.as_written ? undefined : await askModel(input, request, ports, signal);
-  const items = asked && "returned" in asked && isRecord(asked.returned.structured) && Array.isArray(asked.returned.structured.items) ? asked.returned.structured.items.filter(isRecord) : [];
+  const listed = asked && "returned" in asked && isRecord(asked.returned.structured) && Array.isArray(asked.returned.structured.items) ? asked.returned.structured.items.filter(isRecord) : [];
+  // One the model left blank is no thing at all; with nothing else listed, the person's own words stand.
+  const items = listed.map(item => returnedFields(item, fields)).filter(filled => Object.keys(filled.values).length);
   if (asked && items.length) {
     const model = "model" in asked ? asked.model : undefined;
-    return items.flatMap(item => { const filled = returnedFields(item, fields); return Object.keys(filled.values).length ? [filled] : []; }).map((filled, index) => {
+    return items.map((filled, index) => {
       // What belongs to the whole passage (its source) stays on each; the words are the model's own for that one thing.
-      const base = Object.fromEntries(Object.entries(baseInput(named(index))).filter(([name]) => !fields.names.includes(name)));
+      const base = Object.fromEntries(Object.entries(baseInput(named(index))).filter(([name]) => !every.names.includes(name)));
       return finish({ ...named(index), prepared: undefined }, fields, base, { ...filled, notes: asked.notes, ...(model ? { model } : {}) });
     });
   }
@@ -385,8 +392,9 @@ function draftForm(target: DraftTarget, input: Readonly<Record<string, unknown>>
   const needs = new Map((target.needs ?? []).map(need => [need.field, need]));
   const plain = Object.keys(properties).filter(name => textual(properties[name]) && !CONTROL.has(name) && !REFERENCE.test(name));
   // What a provider prepared holds the words where it put them (a title and a body): the field it fills comes before the one a plain passage goes to.
-  const first = requiredFields(target.input_schema).find(name => plain.includes(name)) ?? editable.find(name => plain.includes(name) && present(input[name]))
-    ?? (target.material_field && plain.includes(target.material_field) ? target.material_field : plain[0]);
+  const worded = plain.filter(name => !isDate(properties[name] as Record<string, unknown>));
+  const first = requiredFields(target.input_schema).find(name => worded.includes(name)) ?? editable.find(name => worded.includes(name) && present(input[name]))
+    ?? (target.material_field && worded.includes(target.material_field) ? target.material_field : worded[0] ?? plain[0]);
   const required = new Set(requiredFields(target.input_schema));
   return [...new Set([...(first ? [first] : []), ...needs.keys(), ...missing])].filter(name => !CONTROL.has(name)).map((field): ContextualDraftField => {
     const need = needs.get(field), shape = isRecord(properties[field]) ? properties[field] : {}, value = input[field];

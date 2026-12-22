@@ -47,6 +47,18 @@ function openListing<E extends { name: string }>(
   return listing;
 }
 
+/**
+ * Until batch 119-3 each run left copies of its materials under `jobs/<job_id>/`. Nothing reads or deletes them with their material any
+ * more, so a start empties that folder (user decision, 2026-12-21). A folder holding a link is left as it is: the start goes on without it.
+ */
+export function clearFormerJobFolders(writer: PluginOwnerFilesWriter): void {
+  try {
+    for (const { name } of writer.list("jobs")) removeShelfTree(writer, `jobs/${name}`);
+  } catch (error) {
+    if (!isUnsafeOwnerFileError(error)) throw error;
+  }
+}
+
 /** Checked CAS must verify reused old staging files after taking the same mutex as collection. */
 export function verifyShelfFileCommit(files: NonNullable<SyncDocumentStorage["files"]>, next: CatalogFile, previous: CatalogFile | null): void {
   const old = new Map(previous?.items.map((item) => [item.item_id, item]) ?? []);

@@ -6,7 +6,7 @@ Package name: `@molis-ai/molis-work-module-shelf`. Internal workspace package, u
 
 ## A typical call
 
-The Host hands the person's `shelf/` folder under the Home to `openShelfService` as a file client (contract `PluginOwnerFilesClient`). The declared entries are `catalog.json` and `files/`, listed by the [file declaration](src/surface/owner-files.ts) of this module's surface export `@molis-ai/molis-work-module-shelf/surface`. `admit` writes material copies through it, and `runJob("extract_text")` extracts text from those copies and files the result beside them. Reading the catalog is synchronous. Every method that changes the catalog is asynchronous, so callers must `await`. Since batch 44B, Shelf is a pure platform module (`system.shelf`, routes `/api/platform/shelf/…`), hosted by the runtime as a platform part and no longer a dual-instance plugin.
+The Host hands the person's `shelf/` folder under the Home to `openShelfService` as a file client (contract `PluginOwnerFilesClient`). The declared entries are `catalog.json`, `files/` and the former `jobs/`, which a start only empties, listed by the [file declaration](src/surface/owner-files.ts) of this module's surface export `@molis-ai/molis-work-module-shelf/surface`. `admit` writes material copies through it, and `runJob("extract_text")` extracts text from those copies and files the result beside them. Reading the catalog is synchronous. Every method that changes the catalog is asynchronous, so callers must `await`. Since batch 44B, Shelf is a pure platform module (`system.shelf`, routes `/api/platform/shelf/…`), hosted by the runtime as a platform part and no longer a dual-instance plugin.
 
 ## Where to read the code
 

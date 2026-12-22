@@ -28,9 +28,9 @@ async function withHome<T>(run: (home: string, root: string) => Promise<T>): Pro
   finally { rmSync(home, { recursive: true, force: true }); }
 }
 
-test("PG-026-S1-1 Shelf declares its catalog and its copies, and nothing else", () => {
+test("PG-026-S1-1 Shelf declares its catalog, its copies and the former job folder it empties, and nothing else", () => {
   assert.deepEqual(SHELF_OWNER_FILES.entries, [
-    { name: "catalog.json", kind: "file" }, { name: "files", kind: "directory" },
+    { name: "catalog.json", kind: "file" }, { name: "files", kind: "directory" }, { name: "jobs", kind: "directory" },
   ]);
 });
 

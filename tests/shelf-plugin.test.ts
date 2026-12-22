@@ -1,8 +1,9 @@
 import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { extractMaterial } from "../apps/local-host/dist/material-extraction.js";
+import { openPluginOwnerFiles } from "../apps/local-host/dist/plugin-owner-files.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { setImmediate } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,6 +41,7 @@ import {
   shelfUiContribution,
   type ShelfListModel,
   type ShelfUiModel,
+  SHELF_OWNER_FILES,
 } from "@molis-ai/molis-work-module-shelf/surface";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -761,6 +763,15 @@ test("C-08 deleting an edited copy removes the entire files/<item_id> directory 
   });
 });
 
+/** Shelf's files through the Host's own port, which refuses links; the plain test files do not. */
+function realShelfFiles(home: string) {
+  const root = join(home, "plugin-files", "system.shelf");
+  mkdirSync(root, { recursive: true });
+  const port = openPluginOwnerFiles(root, SHELF_OWNER_FILES);
+  const client: PluginOwnerFilesClient = { rootPath: () => root, stat: port.stat, read: port.read, open: port.open, list: port.list, write: async run => run(port) };
+  return { root, client };
+}
+
 /** Every file under the shelf whose bytes are exactly these. */
 function filesHolding(shelfRoot: string, bytes: Uint8Array): string[] {
   return readdirSync(shelfRoot, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile())
@@ -955,6 +966,35 @@ test("C-08 local-mode bounded garbage collector reclaims orphaned files and obso
     await reopened.initialize();
     assert.equal(existsSync(bootOrphanFile), false);
     assert.equal(reopened.readFile(sample.item_id).bytes.toString("utf8"), "keep me");
+  });
+});
+
+test("C-08 a start empties the job folders an earlier version left, read-only copies included, and never through a link", async () => {
+  const leftover = async (home: string) => {
+    const shelfRoot = join(home, "plugin-files", "system.shelf"), store = openTestShelfStore(home);
+    const kept = await store.admit({ filename: "alive.md", bytes: Buffer.from("keep me"), mime: "text/markdown" });
+    const input = join(shelfRoot, "jobs", "job_former01_aaaaaaaa", "input");
+    await mkdir(input, { recursive: true });
+    await writeFile(join(input, "secret.md"), "deleted long ago", { mode: 0o400 });
+    return { shelfRoot, store, kept };
+  };
+  await withHome(async (home) => {
+    const { shelfRoot, store, kept } = await leftover(home);
+    await store.initialize();
+    assert.deepEqual(readdirSync(join(shelfRoot, "jobs")), []);
+    assert.deepEqual(filesHolding(shelfRoot, Buffer.from("deleted long ago")), []);
+    assert.equal(store.readFile(kept.item_id).bytes.toString("utf8"), "keep me");
+    await store.initialize();
+  });
+  await withHome(async (home) => {
+    const { root, client } = realShelfFiles(home), outside = join(home, "outside.txt");
+    await mkdir(join(root, "jobs", "job_former01_aaaaaaaa"), { recursive: true });
+    await writeFile(outside, "must-not-touch");
+    await symlink(outside, join(root, "jobs", "escape"));
+    const store = openShelfService(root, client);
+    await store.initialize();
+    assert.equal(readFileSync(outside, "utf8"), "must-not-touch");
+    assert.equal(store.snapshot().materials.length, 1, "the shelf still starts");
   });
 });
 

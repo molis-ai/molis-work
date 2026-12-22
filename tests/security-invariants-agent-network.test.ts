@@ -10,7 +10,8 @@ import { ActionError, actionReachesNetwork, LOCAL_PERSON_ACTOR_ID, type ActionVi
 import type { AgentNetworkState } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { createRoundNetwork, createRoundState, followNetworkCommands } from "@molis-ai/molis-work-service-agent-host/testing";
 import { get as httpGet } from "node:http";
-import { agentNetworkActions, connectorCliActions, connectorLocalActions, connectorSetupExecuteAction, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { agentNetworkActions, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { connectorCliActions, connectorLocalActions, connectorSetupExecuteAction } from "@molis-ai/molis-work-service-connectors/testing";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";

@@ -48,12 +48,7 @@ export async function openConversation(t: TestContext, respond: (request: Coding
   };
   /** The right column's own page, once the board is in it. */
   const column = () => pluginFrameBrowser(t, host, CODING_PLUGIN_ID, TASK_COLUMN + " iframe");
-  /** Loads the page again and answers once the new document has loaded: a wait begun before that can be cut off with the old one. */
-  const reload = async () => {
-    await page.command("Page.enable");
-    await Promise.all([browser.event("Page.loadEventFired", (_, sessionId) => sessionId === page.sessionId, 60_000), page.command("Page.reload")]);
-  };
-  return { home, page, frame, id, start, column, reload,
+  return { home, page, frame, id, start, column,
     /** Coding's page in another place of the workbench: the right column, a second pane. */
     at: (place: string) => pluginFrameBrowser(t, host, CODING_PLUGIN_ID, undefined, place + " iframe[data-plugin-frame]"),
     /** Posts to the conversation's own address, as the page does. */

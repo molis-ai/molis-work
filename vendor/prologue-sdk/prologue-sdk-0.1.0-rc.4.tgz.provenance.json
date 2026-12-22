@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "b7d53fbfdc09716abb213a105295490bc2cc2b3c",
+    "commit": "2578a0a4bd83d54295f8bafaa6c174ddc1939a76",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit b7d53fbfdc (Prologue PR #271, tree b6f818520177247c9510513ee8f440da6c127512), after #270. Isolated commands may change their own workspace's node_modules; an App can open this Mac's own ports to a command (network.commandLocalPorts) and name its own files that neither commands nor workspace tools reach (privatePaths); each command's CONNECT relay takes only that command's credential. No local SDK patches."
+    "note": "Official main commit 2578a0a4bd (Prologue PR #272, tree 616cf3d436c7ae73b593c195c99ed64de2224083), after #270 and #271. A refusal tells the model who refused: the person, a policy, or an approval nobody answered; Effect.deniedBy carries it and is stored. Isolated commands may change their own workspace's node_modules; network.commandLocalPorts and privatePaths are available and off unless the App supplies them; each command's CONNECT relay takes only that command's credential. No local SDK patches."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 2010438,
-    "sha256": "aa0d1759c57660a55d03c071a7057c081d032514ef5894b19cf9978c2551f5f1",
-    "integrity": "sha512-XDrsR9NNqDiWItqurmF1w78lsGkJx2kvXGW5kqLQHE+/9BvbTcV8nAMJ2JQstCOjBCVsH9K1chVuA5U3vmILxg=="
+    "bytes": 2011091,
+    "sha256": "49cc78a05452c54aea59fda5eafac6d190398cf683cfbd651d9104312bcb2e2c",
+    "integrity": "sha512-zPgY9rWDsanlAvwzLCQC1Ct+TN08lT/VBChIEZoJ/s01a5SYGjspOxc2LxrjMeX0d4BuMnsWwRuwwUS7SZuq8w=="
   },
   "build": {
     "node": "24.15.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive b7d53fbfdc09716abb213a105295490bc2cc2b3c into two clean source directories (scratch pack/a and pack/b).",
+      "Extract git archive 2578a0a4bd83d54295f8bafaa6c174ddc1939a76 into two clean source directories (scratch pack/a and pack/b).",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk with Node 24.15.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
     "packedOn": "2026-12-22",
-    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2010438 bytes)."
+    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2011091 bytes)."
   }
 }

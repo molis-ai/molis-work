@@ -5,10 +5,10 @@ import type { DraftStore, FormDraft } from "@molis-ai/molis-work-plugin-sdk/page
 import { addLocalDays, escapeHtml as esc, icon, listArg, localDate, renderAlert, renderBadge, renderButton, renderCalendar,
   renderCollapsible, renderEmpty, renderFrame, renderInput, renderMenu, renderMenuItem, renderPopover, renderSeverityGrid,
   renderStatusMark, renderTextarea, renderToggle, renderField, tryUiText, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { RISK_LEVELS, RISK_STATUSES, riskSeverity, type RiskEvent, type RiskLevel, type RiskLink, type RiskRecord, type RiskRow, type RiskStatus } from "../model.js";
+import { RISK_LEVELS, RISK_STATUSES, riskSeverity, type RiskEvent, type RiskLevel, type RiskLink, type RiskRecord, type RiskRow, type RiskStatus, type RiskStatusSet } from "../model.js";
 import type { RiskReview } from "../actions.js";
 
-export type { RiskEvent, RiskLevel, RiskLink, RiskRecord, RiskReview, RiskRow, RiskStatus };
+export type { RiskEvent, RiskLevel, RiskLink, RiskRecord, RiskReview, RiskRow, RiskStatus, RiskStatusSet };
 
 // --- Page contracts & state types ---------------------------------------------------------------------------------------------
 
@@ -425,8 +425,10 @@ function reviewOutcome(review: RiskReview): string {
 }
 
 function reviewControls(page: RiskPage, review: RiskReview | null, risk: RiskRecord): string {
-  if (risk.status === "closed") return "";
   const open = page.state.pop === "review", busy = { disabled: page.state.busy };
+  const cancel = review && review.state !== "done" ? act(globalThis.t.text("risk.review.cancel"), "review-cancel", { variant: "ghost", icon: "x", ...busy }) : "";
+  // A closed risk's review stays paused; all that is left to decide is whether to keep it.
+  if (risk.status === "closed") return cancel;
   const schedule = anchor(
     act(globalThis.t.text(review ? (review.state === "done" ? "risk.review.again" : "risk.review.reschedule") : "risk.review.add"), "pop",
       { value: "review", variant: review ? "ghost" : "secondary", icon: "calendar", ...busy, attrs: { "aria-expanded": String(open), "aria-haspopup": "dialog" } }),
@@ -436,7 +438,7 @@ function reviewControls(page: RiskPage, review: RiskReview | null, risk: RiskRec
   const future = review.at !== null && Date.parse(review.at) > Date.now();
   const toggle = review.state === "scheduled" ? act(globalThis.t.text("risk.review.pause"), "review-enabled", { value: "false", variant: "ghost", icon: "pause", ...busy })
     : review.state === "paused" && future ? act(globalThis.t.text("risk.review.resume"), "review-enabled", { value: "true", variant: "ghost", icon: "play", ...busy }) : "";
-  return `${schedule}${toggle}${review.state === "done" ? "" : act(globalThis.t.text("risk.review.cancel"), "review-cancel", { variant: "ghost", icon: "x", ...busy })}`;
+  return `${schedule}${toggle}${cancel}`;
 }
 
 export function renderReview(page: RiskPage, risk: RiskRecord): string {

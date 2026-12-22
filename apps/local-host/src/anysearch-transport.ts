@@ -1,5 +1,6 @@
-import { request } from "node:https";
+import { Agent, request } from "node:https";
 import { BlockList, isIP } from "node:net";
+import type { Duplex } from "node:stream";
 import { checkServerIdentity, type TLSSocket } from "node:tls";
 import { SearchError, type SearchProviderExecutionResponse } from "@adeptify/search-evidence-layer";
 import type { SearchHostTransportCall, SearchHostTransportPort } from "@adeptify/search-evidence-layer/host/node";
@@ -83,12 +84,22 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
     if (error instanceof ActionError) control?.onProxyError?.(error);
     throw error;
   }
+  // Until a proxy tunnel is ready, destroying the request leaves the connection to the proxy open. Keep that connection so a cancelled search ends it.
+  let tunnel: Duplex | null | undefined;
+  if (route.agent instanceof Agent) {
+    const agent = route.agent, connect = agent.createConnection;
+    agent.createConnection = (options, callback) => {
+      tunnel = connect.call(agent, options, callback);
+      tunnel?.on("error", () => undefined); // Reported through the request; Node drops its own listener once the proxy has answered.
+      return tunnel;
+    };
+  }
   return new Promise((resolve, reject) => {
     let settled = false;
     const finish = (error?: unknown, response?: SearchProviderExecutionResponse) => {
       if (settled) return;
       settled = true; signal.removeEventListener("abort", abort);
-      if (error) { req.destroy(); reject(error); } else resolve(response!);
+      if (error) { req.destroy(); tunnel?.destroy(unavailable()); reject(error); } else resolve(response!);
     };
     const abort = () => finish(signal.reason ?? unavailable());
     const req = request({
@@ -108,6 +119,7 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
     sockets.add(closed);
     req.once("error", error => finish(error instanceof SearchError ? error : unavailable()));
     req.once("socket", socket => {
+      tunnel = undefined; // The request owns the connection from here.
       const tls = socket as TLSSocket;
       const send = () => {
         if (settled) return;

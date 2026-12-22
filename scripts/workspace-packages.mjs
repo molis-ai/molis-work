@@ -464,7 +464,7 @@ export const WORKSPACE_PACKAGES = [
     extraDependencies: {
       "pdfjs-dist": "6.3.289",
       fflate: "0.8.3",
-      mammoth: "1.11.0",
+      mammoth: "1.12.3",
       officeparser: "8.1.1"
     }
   }),

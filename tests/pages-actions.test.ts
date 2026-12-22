@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { undoInput } from "./fixtures/declared-undo.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { pagesActions as actions, pagesContentActions as content, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
@@ -67,6 +68,17 @@ test("Pages auto-registers all business contracts; HTTP and workflow use the sam
     assert.deepEqual([indexed.content_ref, indexed.payload], [pinned.artifact.version_uuid, null]);
     assert.match((await bound.invoke(actions.artifactPreview, { artifact: indexed })).data, /Edited/);
     await bound.invoke(actions.updateFolder, { id: folder.id, title: "Moved" });
+    const { document: elsewhere } = await bound.invoke(actions.create, { title: "Filed elsewhere later", folder_id: folder.id });
+    const gone = await bound.invoke(actions.deleteFolder, { id: folder.id });
+    assert.equal((await bound.invoke(actions.get, { id: document.id })).document.folder_id, "");
+    // Its undo puts back the folder and the documents nobody filed elsewhere meanwhile.
+    const { folder: other } = await bound.invoke(actions.createFolder, { title: "Other" });
+    await bound.invoke(actions.update, { id: elsewhere.id, folder_id: other.id });
+    const restored = await bound.invoke(actions.restoreFolder, undoInput(actions.deleteFolder, actions.restoreFolder, gone));
+    assert.deepEqual([restored.folder.id, restored.folder.title], [folder.id, "Moved"]);
+    assert.deepEqual([(await bound.invoke(actions.get, { id: document.id })).document.folder_id, (await bound.invoke(actions.get, { id: elsewhere.id })).document.folder_id], [folder.id, other.id]);
+    await assert.rejects(bound.invoke(actions.restoreFolder, { folder: gone.removed }), { code: "pages.conflict" });
+    await bound.invoke(actions.delete, { id: elsewhere.id });
     await bound.invoke(actions.deleteFolder, { id: folder.id });
     assert.equal((await bound.invoke(actions.get, { id: document.id })).document.folder_id, "");
     assert.equal((await bound.invoke(actions.get, { id: document.id })).document.body.content?.length, merged.body.content?.length);

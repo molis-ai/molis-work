@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { pressReadLost } from "@molis-ai/molis-work-test-kit/browser";
 import { CODING_BOX, CODING_COMPOSER, CODING_OPEN, CODING_READONLY_READY, CODING_SEND, codingControl } from "./fixtures/coding-composer.js";
 import { openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -110,7 +111,7 @@ test("a message on its way, or whose answer was lost, when the person turns to a
 });
 
 test("words displaced by newer ones survive a reload: refused ones come back exactly, ones whose answer never came are not offered again", { timeout: 300_000 }, async t => {
-  const { home, page, frame, id, reload: reloadPage } = await openConversation(t, () => cogniaModelResponse("好的。"));
+  const { home, page, frame, id } = await openConversation(t, () => cogniaModelResponse("好的。"));
   const box = `document.querySelector('${CODING_BOX}').value`, restore = `${CODING_COMPOSER} [data-composer-status-action="restore"]`, refused = "先改登录\n\n  有效期七天 ", later = "再看一眼导出";
   const held = async () => (await home.call<{ held_drafts: { text: string; input?: string }[] }>(home.project.project_id, "/api/plugins/" + CODING_PLUGIN_ID + "/sessions/" + id)).body.held_drafts;
   const texts = async (...expected: string[]) => until(async () => JSON.stringify((await held()).map(one => one.text)) === JSON.stringify(expected) || undefined);
@@ -121,7 +122,12 @@ test("words displaced by newer ones survive a reload: refused ones come back exa
     return new Response(JSON.stringify({error:'这份材料读不出来',code:'coding.material_unreadable'}),{status:409,headers:{'content-type':'application/json'}});};})()`);
   const send = async () => { await page.wait(`!document.querySelector('${CODING_SEND}').disabled`, { timeoutMs: 30_000 }); await page.evaluate(`document.querySelector('${CODING_SEND}').click()`); await until(async () => await frame.evaluate<number>("asked") === 1 || undefined); };
   const reload = async () => {
-    await reloadPage();
+    await page.evaluate("window.beforeReload=true");
+    await page.command("Page.reload");
+    // A wait begun in the page that is leaving ends with it: begin it again in the one that came.
+    const arrived = (): Promise<void> => page.wait(`!window.beforeReload && document.readyState==='complete'`, { timeoutMs: 60_000 })
+      .catch(error => { if (pressReadLost(error)) return arrived(); throw error; });
+    await arrived();
     await frame.waitFor(`document.querySelector('[data-coding-session="${id}"]')?.checkVisibility()`, 60_000);
     if (!await page.evaluate(CODING_OPEN)) await frame.click(`[data-coding-session="${id}"]`);
     await page.wait(CODING_OPEN, { timeoutMs: 60_000 });

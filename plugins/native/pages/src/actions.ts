@@ -15,7 +15,7 @@ import { nodesToMarkdown } from "./markdown.js";
 import { blocksFromMarkdown } from "./written-markdown.js";
 import { cutHead, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, PAGES_PLUGIN_ID } from "./contract.js";
-import type { PagesBody, PagesFolder, PagesGenerationRecord, PagesRecord } from "./contract.js";
+import type { PagesBody, PagesFolder, PagesGenerationRecord, PagesRecord, PagesRemovedFolder } from "./contract.js";
 import { readPagesText } from "./schema-attrs.js";
 import type { PagesAiResult } from "./schema-attrs.js";
 import { aiInput, body, createFolderInput, createInput, createPagesDocument, files, generateInput, id, importDocumentsInput, importInput, markdownInput, pagesDelegations, requestIdentity, snapshot, text, updateFolderInput, updateInput, version } from "./action-schema.js";
@@ -41,6 +41,7 @@ const pageProperties = { id, project_id: id, title: text, body, folder_id: text,
   fixed_ordinal: { type: "integer", minimum: 0 }, created_at: text, updated_at: text, version: { type: "integer", minimum: 1 } };
 const page = object({ ...pageProperties, template_key: { ...text, description: "Only on a document kept as a template." } }, Object.keys(pageProperties));
 const folder = object({ id, project_id: id, title: text, created_at: text, updated_at: text });
+const removedFolder = object({ id, title: text, document_ids: array(id) });
 const pagesLandingActions = definePagesLandingActions(page);
 /** L5-16: the Markdown converter buffers the source and parsed document together. */
 const MAX_MARKDOWN_CHARS = 1_000_000;
@@ -166,7 +167,10 @@ export const pagesActions = {
   delete: withAction(define<{ ok: true }>()("delete", "删除文档", "Permanently delete a document from this project. This cannot be undone. Keep existing fixed artifact versions.", "destructive", object({ id }), object({ ok: { const: true } }), write), { delegation: pagesDelegations.delete }),
   createFolder: withAction(define<{ folder: PagesFolder }>()("folders.create", "新建文件夹", "Create and return a folder in this project with an optional name. No document content changes.", "local_write", createFolderInput, object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND], invalidates: ["view:directory"], result_subject: { id: "folder.id" } }),
   updateFolder: withAction(define<{ folder: PagesFolder }>()("folders.update", "修改文件夹", "Rename a folder in this project without moving or changing its documents.", "local_write", updateFolderInput, object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND] }),
-  deleteFolder: withAction(define<{ ok: true }>()("folders.delete", "删除文件夹", "Delete a folder and move its documents to the root. Keep all documents.", "destructive", object({ id }), object({ ok: { const: true } }), write), { subject_kinds: [PAGES_FOLDER_KIND] }),
+  deleteFolder: withAction(define<{ ok: true; removed: PagesRemovedFolder }>()("folders.delete", "删除文件夹", "Delete a folder and move its documents to the root. Keep all documents. It can be put back with pages.folders.restore.", "local_write", object({ id }), object({ ok: { const: true }, removed: removedFolder }), write),
+    { subject_kinds: [PAGES_FOLDER_KIND], undo: { capability_id: "pages.folders.restore", input: { folder: "removed" } } }),
+  restoreFolder: withAction(define<{ folder: PagesFolder }>()("folders.restore", "恢复文件夹", "Put back a deleted folder, using exactly what pages.folders.delete returned as removed. Documents that are still at the root move back into it; ones filed elsewhere or deleted since stay as they are.", "local_write", object({ folder: removedFolder }), object({ folder }), write),
+    { subject_kinds: [PAGES_FOLDER_KIND], result_subject: { id: "folder.id" } }),
   previewImport: define<PreparedPagesImport>()("import.preview", "预览导入", "Parse an uploaded document for preview without writing to the library.", "query", object({ files }), prepared, [...read, MATERIALS_READ], undefined, "concurrent"),
   import: define<{ documents: PagesRecord[]; warnings: string[] }>()("import", "导入文档", "Import the documents selected in the preview. Retry with the same request ID to preserve edits after import.", "local_write",
     importInput, object({ documents: array(page), warnings: array(text) }), [...write, MATERIALS_READ], undefined, "concurrent"),
@@ -429,10 +433,8 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     })),
     bind(pagesActions.createFolder, (input) => ports.write(store => ({ folder: store.createFolder(input) }))),
     bind(pagesActions.updateFolder, (input) => ports.write(store => ({ folder: store.updateFolder(input.id, input) }))),
-    bind(pagesActions.deleteFolder, (input) => ports.write(store => {
-      store.deleteFolder(input.id);
-      return { ok: true };
-    })),
+    bind(pagesActions.deleteFolder, (input) => ports.write(store => ({ ok: true as const, removed: store.deleteFolder(input.id) }))),
+    bind(pagesActions.restoreFolder, (input) => ports.write(store => ({ folder: store.restoreFolder(input.folder) }))),
     bind(pagesActions.previewImport, (input, caller) => ports.prepareImport(input.files, caller)),
     bind(pagesActions.import, async (input, caller) => {
       const prepared = await ports.prepareImport(input.files, caller);

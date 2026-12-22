@@ -26,7 +26,7 @@ import { normalizeShelfSettings } from "./settings.js";
 import { createShelfCatalog, shelfHomeReplica, type ShelfSyncOptions } from "./sync.js";
 import { shelfSyncKey } from "./sync-data.js";
 
-export { SHELF_FOLDER_MAX_BYTES, CLIPBOARD_LIMIT, initializeShelfFiles } from "./admissions.js";
+export { CLIPBOARD_LIMIT, initializeShelfFiles } from "./admissions.js";
 export { isEditableShelfItem } from "./item-names.js";
 
 function recipeTable(ai: ShelfAiStatus): readonly ShelfRecipeAvailability[] {

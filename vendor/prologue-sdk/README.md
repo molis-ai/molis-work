@@ -1,13 +1,14 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `b7d53fbfdc`（2026-12-22，命令能在沙箱里装依赖、起本机服务）
+## 当前包 · 官方 main `2578a0a4bd`（2026-12-22，本人拒绝的就说是本人拒绝的）
 
-`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,010,438 字节**，SHA-256 为 `aa0d1759c57660a55d03c071a7057c081d032514ef5894b19cf9978c2551f5f1`。官方提交为 `b7d53fbfdc09716abb213a105295490bc2cc2b3c`，树为 `b6f818520177247c9510513ee8f440da6c127512`。用户于 2026-12-22 弹窗同意换包（[115-2](../../specs/post-anticorruption-roadmap/reference/batches/115.md#decisions-115-2)）。相对 `f4d2926423` 多两个首父提交：
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,011,091 字节**，SHA-256 为 `49cc78a05452c54aea59fda5eafac6d190398cf683cfbd651d9104312bcb2e2c`。官方提交为 `2578a0a4bd83d54295f8bafaa6c174ddc1939a76`，树为 `616cf3d436c7ae73b593c195c99ed64de2224083`。用户于 2026-12-22 同意合并 #272 并换包（[134-2](../../specs/conversation-execution-ui/spec.md#conversation-134-2-record)）；#270、#271 用户同日为 115-2 同意换包，随这一次带进来。相对 `f4d2926423` 多三个首父提交：
 
+- [#272](https://github.com/molis-ai/molis-prologue/pull/272)：一笔操作被拒时，模型读到的话说清是本人拒绝、规则拦下，还是审批没人答就关了，不再带 `rule-ask` 这类内部代号。写文件、路径改动和回退的拒绝现在也带 `deniedBy`，`Effect.deniedBy` 随这一笔落盘。
 - [#271](https://github.com/molis-ai/molis-prologue/pull/271)：`privatePaths` 里就在原处的路径只解析一次，工作区接口逐个读文件不再变慢。
-- [#270](https://github.com/molis-ai/molis-prologue/pull/270)：隔离命令能改工作区自己的 `node_modules`。`network.commandLocalPorts` 按授权根逐条放开本机端口（macOS）。`privatePaths` 点名的 App 私有文件，命令和工作区文件接口都进不去。每条命令的联网中转只认它自己的凭证。示例包源加 `registry.yarnpkg.com`。
+- [#270](https://github.com/molis-ai/molis-prologue/pull/270)：隔离命令能改工作区自己的 `node_modules`。每条命令的联网中转只认它自己的凭证。示例包源加 `registry.yarnpkg.com`。`network.commandLocalPorts` 与 `privatePaths` 不给就不生效，Work 的接线归 115-2。
 
-两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 203 个 Prologue 提交。上一份 `f4d2926423` 包（2,005,624 字节）可按 Git blob `fc732f2e9655f745eccdf189908fb62366754c96` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 204 个 Prologue 提交。上一份 `f4d2926423` 包（2,005,624 字节）可按 Git blob `fc732f2e9655f745eccdf189908fb62366754c96` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
 
 ## 上一份 · 官方 main `f4d2926423`（2026-12-22，OpenAI 兼容协议可以明说关闭思考）
 
@@ -17,7 +18,7 @@
 
 两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 201 个 Prologue 提交。上一份 `f7d3651244` 包（2,005,120 字节）可按 Git blob `8af343e1568565239538d62e8fe2657f997b2e3b` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
 
-## 上一份：官方 main `f7d3651244`（2026-12-22，长查询可压缩，放不下的历史先压缩再发送）
+## 上一份 · 官方 main `f7d3651244`（2026-12-22，长查询可压缩，放不下的历史先压缩再发送）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **2,005,120 字节**，SHA-256 为 `93732b3b78be7206622193faed21f1e62de3223d247d319bc513b96cd6fc51fd`。官方提交为 `f7d36512441283cc32fcb84278d260c9ae8f9974`，树为 `19dc0c6e7ad82a85d7dd6ba1f368d52210f34eec`。用户于 2026-12-22 同意合并 #268 并换包。相对 `400809db58` 多四个首父提交：
 

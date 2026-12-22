@@ -1,6 +1,6 @@
 {
   "revision": "7606ed2b6e895bb27174bfee73a4b4ee8516d56a",
-  "generatedAt": "2026-12-22T04:50:18Z",
+  "generatedAt": "2026-12-22T04:54:35Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -6926,8 +6926,8 @@
       "batch": "124",
       "title": "离线读取旧版 Office 文件",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -10222,6 +10222,10 @@
     {
       "number": 3679,
       "title": "fix(model-settings): enforce expected_connection_updated_at CAS on Fetch models and invalidate modelCheckRevision on enabled model changes"
+    },
+    {
+      "number": 3680,
+      "title": "fix(workbench): preserve active multi-tab section when moveBefore is unavailable"
     }
   ]
 }

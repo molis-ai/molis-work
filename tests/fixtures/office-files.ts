@@ -3,7 +3,7 @@ import { deflateSync } from "node:zlib";
 
 // The smallest Office, OpenDocument, EPUB and RTF files the import's reader accepts (specs/project-knowledge PMAT-47), built here
 // so a test needs no office suite; and a blank PNG, which has no text to recognize.
-const { zipSync } = createRequire(new URL("../../apps/local-host/package.json", import.meta.url))("fflate") as { zipSync(entries: Record<string, Uint8Array>): Uint8Array };
+const { zipSync } = createRequire(new URL("../../horizontal/materials/package.json", import.meta.url))("fflate") as { zipSync(entries: Record<string, Uint8Array>): Uint8Array };
 const b = (text: string) => Buffer.from(text);
 const OOXML_TYPES = (parts: Record<string, string>) => b(`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/>${
   Object.entries(parts).map(([part, type]) => `<Override PartName="${part}" ContentType="application/vnd.openxmlformats-officedocument.${type}"/>`).join("")}</Types>`);

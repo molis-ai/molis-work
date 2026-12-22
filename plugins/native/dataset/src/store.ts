@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, collectPagesSync, finishMappedPage, isRecord, mergeUnseenItems, pageWindow, sha256Json, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sameCarriedRecord, type ActionExecutionContext, type WorkflowAppendColumn, type WorkflowAppendInput, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   DatasetColumn,
   DatasetColumnInput,
@@ -202,6 +202,34 @@ export class DatasetStore {
         ...(row.key === undefined ? {} : { source_item_key: row.key }) }));
       const { dataset, row_ids } = this.add(table, table.columns, rows, new Set());
       return { dataset, row_ids, skipped: rows.length - row_ids.length };
+    });
+  }
+
+  /** Rows another plugin hands over for this table (`content.append`), each named by the thing it is. */
+  receiveRows(id: string, columns: readonly WorkflowAppendColumn[], rows: WorkflowAppendInput["rows"]): { dataset: DatasetTable; row_ids: string[] } {
+    return this.atomically(() => {
+      if (rows.some(row => row.cells.length !== columns.length)) throw invalidInput("A handed-over row does not match its columns");
+      const table = this.table(id), taken = new Set<string>(), added: DatasetColumn[] = [];
+      const targets = columns.map((): string | null => null);
+      const claim = (wanted: (column: WorkflowAppendColumn) => boolean, held: (column: WorkflowAppendColumn, own: DatasetColumn) => boolean) => columns.forEach((column, index) => {
+        if (targets[index] !== null || !wanted(column)) return;
+        const match = table.columns.find(own => !taken.has(own.id) && held(column, own));
+        if (match) taken.add(targets[index] = match.id);
+      });
+      const sameName = ({ title }: WorkflowAppendColumn, own: DatasetColumn) => own.name.trim() === title.trim();
+      // The column that came with this key before; then one called the same, an answer before a fact the table may or may not keep.
+      claim(() => true, (column, own) => own.id === keyedColumnId(column.key));
+      claim(column => !column.optional, sameName);
+      claim(column => Boolean(column.optional), sameName);
+      columns.forEach(({ key, title, optional }, index) => {
+        if (targets[index] !== null || optional) return;
+        const own = keyedColumnId(key), order = table.columns.length + added.length + 1;
+        if (taken.has(own)) throw invalidInput("Two handed-over columns have one key");
+        taken.add(targets[index] = own);
+        added.push({ id: own, name: title.trim() || defaultColumnName(order), type: inferColumnType(rows.map(row => row.cells[index]!)), order });
+      });
+      return this.add(table, added.length ? [...table.columns, ...added] : table.columns, rows.map(row => ({ id: crypto.randomUUID(), source_item_key: row.key,
+        cells: Object.fromEntries(targets.flatMap((target, index) => target === null ? [] : [[target, row.cells[index]!]])) })), new Set());
     });
   }
 
@@ -419,6 +447,9 @@ export class DatasetStore {
 }
 
 
+/** A handed-over column keeps this id whatever it is called later. */
+const keyedColumnId = (key: string) => "key-" + createHash("sha256").update(key).digest("hex");
+
 /** Keyed table conversion preserves column identity independently of display labels, including duplicate headings. */
 function parseKeyedTable(body: string) {
   let table: { format?: unknown; keys?: unknown; header?: unknown; rows?: unknown };
@@ -428,7 +459,7 @@ function parseKeyedTable(body: string) {
   if (format !== "molis.keyed-table.v1" || !strings(keys) || keys[0] !== "request_id" || new Set(keys).size !== keys.length
     || !strings(header) || keys.length !== header.length || !Array.isArray(rows)
     || !rows.every(row => strings(row) && row.length === keys.length)) throw invalidInput("Invalid keyed response table structure");
-  return rowsFromTable(header, rows, keys.map(key => "key-" + createHash("sha256").update(key).digest("hex")));
+  return rowsFromTable(header, rows, keys.map(keyedColumnId));
 }
 
 const noColumn = (name: string) => datasetErrors.invalid("The table has no such column", { key: "dataset.error.no-column", args: { name } });

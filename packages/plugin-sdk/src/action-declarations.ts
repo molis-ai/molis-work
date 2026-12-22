@@ -402,7 +402,7 @@ function workflowContentProblems(key: string, operation: unknown, a: ActionBody)
   if (a.workflow_content === undefined) return [];
   const w = a.workflow_content;
   if (!isRecord(w) || !/^[a-z][a-z0-9-]{1,40}$/.test(String(w.id)) || !isText(w.title) || !isText(w.icon)
-    || w.protocol !== 1 || !["list", "read", "receive", "create"].includes(String(w.role)) || (w.receives !== undefined && (w.receives !== false || w.role === "receive"))) {
+    || w.protocol !== 1 || !Object.hasOwn(WORKFLOW_CONTENT_VERSIONS, String(w.role)) || (w.receives !== undefined && (w.receives !== false || w.role === "receive"))) {
     return [`Action ${key} workflow_content declaration is invalid`];
   }
   const role = w.role as WorkflowContentStation["role"];

@@ -15,6 +15,7 @@ import {
   type FormSubmissionSource,
 } from "./contract.js";
 import { FORM_ANSWER_FORMAT } from "./fillpage.js";
+import type { FormTable, FormTableLink } from "./tables.js";
 
 /**
  * Form's own error codes, every one `form.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status
@@ -32,6 +33,8 @@ export const formErrors = defineErrorCodes("form", {
   answer_invalid: "invalid",
   /** A request id was already used for different answers or another version. */
   request_conflict: "conflict",
+  /** The table the answers go to cannot take them now; the answers stay in the form. */
+  table_unavailable: "conflict",
 });
 
 /**
@@ -65,6 +68,8 @@ export const FORM_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { l
   );
   CREATE INDEX submissions_page ON submissions (form_id, submitted_at DESC, id DESC);
   CREATE UNIQUE INDEX submissions_request ON submissions (form_id, request_id) WHERE request_id IS NOT NULL;
+  CREATE TABLE form_tables (form_id TEXT PRIMARY KEY, provider_id TEXT NOT NULL, item_id TEXT NOT NULL, title TEXT NOT NULL, automatic INTEGER NOT NULL);
+  CREATE TABLE form_table_answers (form_id TEXT NOT NULL, submission_id TEXT NOT NULL, PRIMARY KEY (form_id, submission_id));
   CREATE TABLE form_copies (request_id TEXT PRIMARY KEY, version_uuid TEXT, target_id TEXT NOT NULL, created_at TEXT NOT NULL, truncated INTEGER NOT NULL DEFAULT 0);
 ` };
 
@@ -258,7 +263,7 @@ export class FormStore {
       const row = h.db.get("SELECT version FROM forms WHERE id = ?", [id]);
       if (!row) return false;
       if (this.exportRecord(id).revision !== revision) throw formErrors.conflict("Form changed during the move", { key: "form.error.changed" });
-      h.db.run("DELETE FROM submissions WHERE form_id = ?", [id]);
+      clearAnswers(h.db, id);
       const removed = h.db.run("DELETE FROM forms WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
       if (removed) h.changed?.(id);
       return removed;
@@ -269,9 +274,46 @@ export class FormStore {
     const h = handleOf(this);
     h.atomically(() => {
       this.get(id);
-      h.db.run("DELETE FROM submissions WHERE form_id = ?", [id]);
+      clearAnswers(h.db, id);
       h.db.run("DELETE FROM forms WHERE id = ?", [id]);
       h.changed?.(id);
+    });
+  }
+
+  /** Where this form's answers go. Kept on this device: the table's plugin, and whether it is in use, are this device's too. */
+  tableLink(id: string): FormTableLink | null {
+    const row = handleOf(this).db.get("SELECT provider_id, item_id, title, automatic FROM form_tables WHERE form_id = ?", [id]);
+    return row ? { provider_id: String(row.provider_id), item_id: String(row.item_id), title: String(row.title), automatic: row.automatic === 1 } : null;
+  }
+
+  /** Another table starts with none of the answers; the same one keeps count of what it has. */
+  linkTable(id: string, link: FormTableLink | null): void {
+    const h = handleOf(this);
+    h.atomically(() => {
+      this.get(id);
+      const current = this.tableLink(id);
+      if (current?.provider_id !== link?.provider_id || current?.item_id !== link?.item_id) h.db.run("DELETE FROM form_table_answers WHERE form_id = ?", [id]);
+      if (!link) h.db.run("DELETE FROM form_tables WHERE form_id = ?", [id]);
+      else h.db.run(`INSERT INTO form_tables (form_id, provider_id, item_id, title, automatic) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(form_id) DO UPDATE SET provider_id = excluded.provider_id, item_id = excluded.item_id, title = excluded.title, automatic = excluded.automatic`,
+      [id, link.provider_id, link.item_id, link.title, link.automatic ? 1 : 0]);
+    });
+  }
+
+  /** The answers the form's table does not have yet. */
+  waitingAnswers(id: string): { form: FormRecord; link: FormTableLink | null; submissions: FormSubmissionRecord[] } {
+    const submissions = queryRows<SubmissionRow>(handleOf(this).db, `SELECT * FROM submissions WHERE form_id = ?
+      AND id NOT IN (SELECT submission_id FROM form_table_answers WHERE form_id = ?) ORDER BY submitted_at, id`, [id, id]).map(submissionFromRow);
+    return { form: this.get(id), link: this.tableLink(id), submissions };
+  }
+
+  /** Counted only while the answers still go to the table that took them. */
+  answersInTable(id: string, table: FormTable, submissionIds: readonly string[]): void {
+    const h = handleOf(this);
+    h.atomically(() => {
+      const link = this.tableLink(id);
+      if (link?.provider_id !== table.provider_id || link.item_id !== table.item_id) return;
+      h.db.run("INSERT OR IGNORE INTO form_table_answers (form_id, submission_id) SELECT ?, value FROM json_each(?)", [id, JSON.stringify(submissionIds)]);
     });
   }
 
@@ -289,6 +331,10 @@ export class FormStore {
     this.get(id);
     return countSubmissionsFor(handleOf(this).db, id);
   }
+}
+
+function clearAnswers(db: FormSql, id: string): void {
+  for (const table of ["submissions", "form_tables", "form_table_answers"]) db.run(`DELETE FROM ${table} WHERE form_id = ?`, [id]);
 }
 
 export function createFormOnce(store: FormStore, title: string, requestId?: string): FormRecord {

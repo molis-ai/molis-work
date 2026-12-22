@@ -10,7 +10,7 @@ import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-
 import { WEB_SEARCH_BUILTIN_SOURCE } from "@molis-ai/molis-work-contracts/services/web-search";
 import { resolveModelHostname } from "@molis-ai/molis-work-service-agent-host";
 import type { RegisteredWebSearch } from "./integration-registry.js";
-import { pinnedHttpOptions } from "./pinned-http.js";
+import { pinnedHttpOptions } from "@molis-ai/molis-work-host-base/pinned-http";
 
 /** The binding id the search runtime gives AnySearch's provider; the transport accepts only calls bound to it. */
 export const ANYSEARCH_TRANSPORT_PROFILE_ID = "anysearch-mcp-v1";

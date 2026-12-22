@@ -110,18 +110,10 @@ function answersAt(address: string, port: number, pid: number): Promise<boolean>
     request.on("error", () => resolve(false));
   });
 }
-async function freePort(): Promise<number> {
-  const probe = net.createServer();
-  await new Promise<void>(resolve => probe.listen(0, "127.0.0.1", resolve));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise<void>(resolve => probe.close(() => resolve()));
-  return port;
-}
 
 test("S-01 the launcher listens on 127.0.0.1 only: it announces that address and no other address of this machine reaches it", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(os.tmpdir(), "security-invariants-launcher-"));
-  const port = await freePort();
-  const child = spawn(process.execPath, ["--import", "tsx", LAUNCHER, "--port", String(port), "--home", home], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, MOLIS_WORK_HOME: home } });
+  const child = spawn(process.execPath, ["--import", "tsx", LAUNCHER, "--port", "0", "--home", home], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, MOLIS_WORK_HOME: home } });
   let output = "", errors = "";
   child.stdout.on("data", chunk => { output += String(chunk); });
   child.stderr.on("data", chunk => { errors += String(chunk); });
@@ -132,7 +124,9 @@ test("S-01 the launcher listens on 127.0.0.1 only: it announces that address and
   });
   const deadline = Date.now() + 40_000;
   while (!output.includes("Molis Work Web:") && child.exitCode === null && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
-  assert.match(output, new RegExp(`Molis Work Web: http://127\\.0\\.0\\.1:${port}\\b`), `the launcher announces the address its socket really got (stderr: ${errors})`);
+  const announced = /Molis Work Web: http:\/\/127\.0\.0\.1:([1-9]\d*)\b/.exec(output);
+  assert.ok(announced, `the launcher announces the address its socket really got (stdout: ${output}, stderr: ${errors})`);
+  const port = Number(announced[1]);
   assert.equal(await answersAt("127.0.0.1", port, child.pid!), true, "the loopback address itself is served");
   const others = foreignAddresses();
   t.diagnostic(`other addresses of this machine: ${others.join(", ") || "none"}`);
@@ -151,8 +145,7 @@ test("S-01 the launcher listens on 127.0.0.1 only: it announces that address and
 // on every machine, which is what keeps the launcher's call to the notice from being deleted unseen.
 async function launcherStartLines(t: TestContext, preload: string[] = []): Promise<{ output: string; errors: string }> {
   const home = await mkdtemp(join(os.tmpdir(), "sqlite-version-launcher-"));
-  const port = await freePort();
-  const child = spawn(process.execPath, [...preload, "--import", "tsx", LAUNCHER, "--port", String(port), "--home", home], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, MOLIS_WORK_HOME: home } });
+  const child = spawn(process.execPath, [...preload, "--import", "tsx", LAUNCHER, "--port", "0", "--home", home], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, MOLIS_WORK_HOME: home } });
   let output = "", errors = "";
   child.stdout.on("data", chunk => { output += String(chunk); });
   child.stderr.on("data", chunk => { errors += String(chunk); });

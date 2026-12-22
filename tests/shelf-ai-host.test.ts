@@ -219,6 +219,10 @@ test("Shelf keeps custom shortcuts in user messages and retains brief model repl
   const messages = f.requests.at(-1)!.messages;
   assert.ok(messages.some(message => message.role === "user" && JSON.stringify(message.content).includes("CUSTOM_USER_TASK")));
   assert.ok(!messages.some(message => message.role === "system" && JSON.stringify(message.content).includes("CUSTOM_USER_TASK")));
+  const shipped = (id: string) => shippedPrompts(createShelfPart()).find(row => row.prompt_id === id)!.body;
+  const sent = systemText(f.requests.at(-1)!);
+  assert.ok(sent.startsWith([shipped("shelf.preamble"), shipped("shelf.shortcut")].join("\n\n")), "a quick action is told how to treat the materials like every other button");
+  assert.equal(sent.split(shipped("shelf.preamble")).length, 2);
   f.answer(() => "已写入 summary.md");
   await f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id });
   const note = JSON.parse(readFileSync(join(f.home, "plugin-files", "system.shelf", "catalog.json"), "utf8"));

@@ -47,32 +47,32 @@ async function prepareSources(
   control: ShelfExecutionControl,
   check: () => Promise<void>,
 ): Promise<{ text: SourceText[]; images: PluginModelImage[]; coverage: SourceCoverage[] }> {
-  const { files, root } = input, text: SourceText[] = [], images: PluginModelImage[] = [], coverage: SourceCoverage[] = [];
+  const { files } = input, text: SourceText[] = [], images: PluginModelImage[] = [], coverage: SourceCoverage[] = [];
   let totalBytes = 0, characters = 0;
-  const staged = <Content>(content: Content | null): Content => {
-    if (!content) throw shelfErrors.path_invalid("Staged material could not be read", { key: "common.error.invalid" });
+  const found = <Content>(content: Content | null): Content => {
+    if (!content) throw shelfErrors.path_invalid("Shelf copy could not be read", { key: "common.error.invalid" });
     return content;
   };
   const visit = async (relative: string, display: string, kind?: string, mime?: string): Promise<void> => {
     await check();
-    const stat = files.stat(`${root}/${relative}`);
-    if (!stat) throw shelfErrors.path_invalid("Staged material is missing", { key: "common.error.invalid" });
+    const stat = files.stat(relative);
+    if (!stat) throw shelfErrors.path_invalid("Shelf copy is missing", { key: "common.error.invalid" });
     if (stat.kind === "directory") {
-      const entries = files.list(`${root}/${relative}`).map(entry => entry.name).sort();
+      const entries = files.list(relative).map(entry => entry.name).sort();
       if (!entries.length) text.push({ source: display, empty_directory: true });
       for (const entry of entries) await visit(`${relative}/${entry}`, `${display}/${entry}`);
       return;
     }
     totalBytes += stat.byte_length;
-    if (stat.byte_length > 32 * 1024 * 1024 || totalBytes > 128 * 1024 * 1024) throw shelfErrors.too_large("Staged materials exceed the file or batch size limit", { key: "workbench.shelf.error.file-too-large", args: { limit: 32 } });
+    if (stat.byte_length > 32 * 1024 * 1024 || totalBytes > 128 * 1024 * 1024) throw shelfErrors.too_large("Shelf copies exceed the file or batch size limit", { key: "workbench.shelf.error.file-too-large", args: { limit: 32 } });
     const format = materialFormatOf(relative);
     if (kind === "image" || format?.extractor === "image" || mime?.startsWith("image/")) {
       if (!originalImageTypes.includes(format?.mime ?? "") && !originalImageTypes.includes(mime ?? "")) throw shelfErrors.image_unsupported("Unsupported input image format", { key: "common.error.invalid" });
       if (images.length >= MAX_IMAGES) throw shelfErrors.too_large(`Model request exceeds the ${MAX_IMAGES} image limit`, { key: "common.error.invalid" });
-      images.push({ bytes: staged(files.read(`${root}/${relative}`)), label: display });
+      images.push({ bytes: found(files.read(relative)), label: display });
       return;
     }
-    const blob = staged(files.open(`${root}/${relative}`));
+    const blob = found(files.open(relative));
     if (!materials.extract) throw shelfErrors.extraction_unavailable("Material extractor unavailable", { key: "workbench.shelf.error.extract-unavailable" });
     let content: string;
     if (kind === "pdf" || format?.extractor === "pdf" || format?.extractor === "html" || format?.office) {
@@ -80,7 +80,7 @@ async function prepareSources(
         { signal: control.signal, pdfMode: "text", textFormat: "markdown", limits: { maxBytes: 32 * 1024 * 1024 } });
       if (extracted.coverage.status !== "sufficient" || extracted.coverage.truncated) coverage.push({ ...extracted.coverage, source: display });
       content = extracted.text;
-      if (!content.trim()) throw shelfErrors.no_text("No text extracted from staged material", { key: "workbench.shelf.error.material-unreadable" });
+      if (!content.trim()) throw shelfErrors.no_text("No text extracted from material", { key: "workbench.shelf.error.material-unreadable" });
     } else {
       const extracted = await materials.extract({ file_name: "source.txt", blob }, { signal: control.signal, textFormat: "text", limits: { maxBytes: 32 * 1024 * 1024, maxCharacters: 175_000 } });
       if (extracted.coverage.truncated) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "workbench.shelf.error.text-too-long", args: { limit: 175_000 } });
@@ -94,7 +94,7 @@ async function prepareSources(
   return { text, images, coverage };
 }
 
-/** Recipes run on the Host's model service; the frozen copies are read through Shelf's own files, never a real path. */
+/** Recipes run on the Host's model service; the copies are read through Shelf's own files, never a real path. */
 export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialPorts): ShelfAiPorts {
   const status = (selection?: ShelfModelSelection | null): ShelfAiStatus => {
     const choices = model.choices().map(({ provider_id, model_id, label, vision }) => ({ provider_id, model_id, label, vision }));

@@ -120,7 +120,7 @@ export function shelfHomeReplica(replica: SyncReplicaAdapter, collect?: () => nu
 }
 
 /** Business data and replication metadata are committed by the same atomic document CAS. */
-export function createShelfCatalog(sync: ShelfSyncOptions, assertIdle?: (catalog: CatalogFile, key: string) => void, root?: string) {
+export function createShelfCatalog(sync: ShelfSyncOptions, root: string, assertIdle?: (catalog: CatalogFile, key: string) => void) {
   const files = sync.storage.files;
   if (!files) throw shelfErrors.sync_unavailable("Shelf sync file service unavailable", { key: "common.error.unavailable" });
   const document = createSyncDocument({

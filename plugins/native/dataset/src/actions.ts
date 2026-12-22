@@ -176,9 +176,9 @@ export const datasetActions = {
   placementRemove: tableChange(defineObjectRemoveAction("dataset.placement.remove", ["dataset"], "数据表", write)),
 };
 /** A table is a workflow content station: it hands its CSV on, and makes a new table from CSV it receives (a form's responses). */
-const contentActions = defineWorkflowContentActions({ id: "dataset", title: "数据表", icon: "database", create: { title: "数据表", title_text: { key: "dataset.create.kind-title" } }, subject_kind: "dataset",
+const contentActions = defineWorkflowContentActions({ id: "dataset", title: "数据表", icon: "database", create: { title: "数据表", title_text: { key: "dataset.create.kind-title" } }, subject_kind: "dataset", append: true,
   read_permissions: ["dataset:read"], write_permissions: ["dataset:read", "dataset:write"] });
-export const datasetContentActions = { ...contentActions, create: tableChange(contentActions.create!, "subject.id"), receive: tableChange(contentActions.receive, "subject.id") };
+export const datasetContentActions = { ...contentActions, create: tableChange(contentActions.create!, "subject.id"), receive: tableChange(contentActions.receive, "subject.id"), append: tableChange(contentActions.append!, "subject.id") };
 export const DATASET_ACTION_PERMISSIONS = [...new Set(Object.values(datasetActions).flatMap(d => d.action.permissions))];
 export interface DatasetActionPorts extends DatasetStores {
   modelAvailability(): ActionAvailability;
@@ -306,6 +306,10 @@ export function createDatasetContentHandlers(stores: DatasetStores): ActionHandl
       const sourceKey = url?.trim();
       const dataset = store.receiveCsv(request_id, title, body, isMolisSourceUri(sourceKey) ? sourceKey : undefined);
       return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title };
+    }),
+    append: ({ item_id, columns, rows }, caller) => write(caller, store => {
+      const { dataset, row_ids } = store.receiveRows(item_id, columns, rows);
+      return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title, added: row_ids.length, skipped: rows.length - row_ids.length };
     }),
     create: ({ title, request_id }, caller) => write(caller, store => { const dataset = store.createOnce(title, request_id); return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title }; }),
   });

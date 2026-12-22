@@ -15,6 +15,7 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { extractHomeMaterial, readWholeMaterial, runMaterialWorker } from "./material-extraction.js";
 import { activationPartition } from "./directory-access.js";
+import { isCompoundFile } from "./office-binary/compound-file.js";
 import { extractOoxmlText, OoxmlExtractionError } from "./ooxml-extract.js";
 
 /**
@@ -79,38 +80,23 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
   const office = materialFormatOf(name)?.office;
   // [L5] OOM guard matching OFFICE_ARCHIVE_LIMITS.maxExpandedBytes instead of prematurely truncating at 200K chars before chunked expansion.
   const max = OFFICE_ARCHIVE_LIMITS.maxExpandedBytes;
-  if (office === "docx") {
-    const { text: body } = await runMaterialWorker<{ text: string }>(
-      "material-office-worker.js",
-      { bytes: new Uint8Array(bytes), type: office },
-      { signal },
-      "Document",
-    );
-    const text = cutHead(body, max);
-    const truncated = text.length < body.length;
-    return {
-      text,
-      meta: {
-        chars: text.length,
-        truncated,
-        pages: null,
-        coverage: text.trim() ? (truncated ? "partial" : "sufficient") : "insufficient",
-        issues: [],
-      },
-    };
-  }
-  if (office === "xlsx" || office === "pptx") {
+  if (office) {
     let body: string;
-    try {
-      body = extractOoxmlText(bytes, office, { ...(signal ? { signal } : {}) });
-    } catch (error) {
-      if (error instanceof OoxmlExtractionError) {
-        if (error.reason === "compression_bomb" || error.reason === "expanded_too_large" || error.reason === "too_many_entries") {
-          throw attachmentErrors.too_large("Office attachment exceeds archive limits", { key: "workbench.material.error.split" });
+    // A newer file with a password is a compound file, not an archive; the worker says so.
+    if ((office === "xlsx" || office === "pptx") && !isCompoundFile(bytes)) {
+      try {
+        body = extractOoxmlText(bytes, office, { ...(signal ? { signal } : {}) });
+      } catch (error) {
+        if (error instanceof OoxmlExtractionError) {
+          if (error.reason === "compression_bomb" || error.reason === "expanded_too_large" || error.reason === "too_many_entries") {
+            throw attachmentErrors.too_large("Office attachment exceeds archive limits", { key: "workbench.material.error.split" });
+          }
+          throw attachmentErrors.invalid_data("Invalid Office attachment", { key: "workbench.material.error.bad-document" });
         }
-        throw attachmentErrors.invalid_data("Invalid Office attachment", { key: "workbench.material.error.bad-document" });
+        throw error;
       }
-      throw error;
+    } else {
+      ({ text: body } = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(bytes), type: office }, { signal }, "Document"));
     }
     const text = cutHead(body, max);
     const truncated = text.length < body.length;

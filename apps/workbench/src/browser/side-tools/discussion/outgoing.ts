@@ -71,6 +71,7 @@ export function createOutgoing(state: DiscussionState) {
       const { id, path, draft, state } = entry;
       store.write(key, JSON.stringify({ id, path, draft, state }));
     },
+    onlyHere: store.onlyHere,
     drop(key: string, entry: Outgoing) {
       if (here.get(key) === entry) here.delete(key);
       if (parse(store.read(key))?.id === entry.id) store.write(key, "");
@@ -92,7 +93,16 @@ export function createSender(
 ) {
   const failed = (message: string): SendResult => ({ state: "failed", message });
   const underway = new Map<string, Promise<SendResult>>(),
-    confirmed = new Map<string, Outgoing>();
+    confirmed = new Map<string, Outgoing>(),
+    /** Why a message came back to the box, by the receipt its draft still carries. */
+    reasons = new Map<string, unknown>();
+  /** The bottom's messages can be folded away while its box is in use: what became of a message brings them back. */
+  const bringBack = () => {
+    if (!state.dockedRight && !state.bottomActive && drafts.atBottom())
+      document.dispatchEvent(
+        new CustomEvent("molis:discussion-return-bottom", { detail: { threadId: state.target.threadId } }),
+      );
+  };
 
   /** Asks the service to take the message under its receipt; one it has already taken is not written again. */
   const deliver = async (key: string, draftKey: string, entry: Outgoing): Promise<SendResult> => {
@@ -122,12 +132,13 @@ export function createSender(
       entry.state = isRefusal(error) && !open ? "refused" : "unsure";
       if (entry.state === "refused" && drafts.giveBack(draftKey, { ...entry.draft, range: null, sent: entry.id })) {
         outgoing.drop(key, entry);
+        reasons.set(entry.id, error);
         if (shown()) {
-          view.setError({ cause: error });
           view.paintAll();
           view.checkAttached();
         }
       } else outgoing.put(key, entry);
+      if (shown()) bringBack();
       // The refusal may be about this message alone. Reading the room says whether access itself has ended.
       if (shown() && accessEnded(error)) void room.reread();
       return failed(errorText(error));
@@ -141,7 +152,7 @@ export function createSender(
       entry.state = "confirmed";
       confirmed.set(key, entry);
       setTimeout(() => {
-        confirmed.delete(key);
+        if (confirmed.get(key) === entry) confirmed.delete(key);
         view.paintNotices();
       }, CONFIRMED_MS);
     }
@@ -172,25 +183,37 @@ export function createSender(
     const text = String(messageText || ""),
       { target } = state,
       project = projectId();
-    if (!text.trim() && !state.subjects.length) return failed(globalThis.t.text("workbench.discussion.write-placeholder"));
-    if (!(await room.ensureReady()) || !state.room)
+    // Opening the room takes up what was saved with the draft; from there on this message is what it is now.
+    const opening = room.ensureReady(),
+      { quote } = state,
+      subjects = state.subjects.slice();
+    if (!text.trim() && !subjects.length) return failed(globalThis.t.text("workbench.discussion.write-placeholder"));
+    if (!(await opening) || !state.room)
       return failed(
-        typeof state.error === "object" ? errorText(state.error.cause) : state.error || globalThis.t.text("workbench.discussion.request-failed"),
+        typeof state.error === "object"
+          ? errorText(state.error.cause)
+          : state.error || globalThis.t.text("workbench.discussion.request-failed"),
       );
+    if (project !== projectId() || target.threadId !== state.target.threadId)
+      return failed(globalThis.t.text("workbench.discussion.request-failed"));
     const draftKey = drafts.draftKey(),
-      key = outgoing.keyOf(draftKey);
-    await underway.get(key);
-    if (project !== projectId() || target.threadId !== state.target.threadId) return failed(globalThis.t.text("workbench.discussion.request-failed"));
-    if (outgoing.get(key)) {
+      key = outgoing.keyOf(draftKey),
+      last = outgoing.get(key);
+    if (last) {
+      last.slow = true;
       view.paintNotices();
-      return failed(globalThis.t.text("workbench.discussion.check-first"));
+      bringBack();
+      return failed(
+        last.asking
+          ? globalThis.t.text("workbench.discussion.wait-last")
+          : globalThis.t.text("workbench.discussion.check-first"),
+      );
     }
-    const { quote, subjects } = state,
-      before = drafts.readDraft(draftKey);
+    const before = drafts.readDraft(draftKey);
     const entry: Outgoing = {
       id: (before.text === text && before.sent) || crypto.randomUUID(),
       path: room.roomPath() + "/messages",
-      draft: { text, quote: quote && { id: quote.id, sequence: quote.sequence }, subjects: subjects.slice() },
+      draft: { text, quote: quote && { id: quote.id, sequence: quote.sequence }, subjects },
       state: "sending",
     };
     outgoing.put(key, entry);
@@ -212,7 +235,27 @@ export function createSender(
         key = outgoing.keyOf(draftKey);
       if (!(await room.ensureReady())) return;
       const entry = outgoing.get(key);
-      if (entry && draftKey === drafts.draftKey()) await run(key, draftKey, entry);
+      if (!entry || entry.asking || draftKey !== drafts.draftKey()) return;
+      if (entry.state === "refused") {
+        // On its way again: closing the window now leaves it open whether this attempt arrived.
+        entry.state = "sending";
+        outgoing.put(key, entry);
+      }
+      entry.slow = true;
+      await run(key, draftKey, entry);
+    },
+    /** The open draft is a message that was refused and has not been changed since. */
+    returned: (): { cause?: unknown } | null => {
+      const { sent } = drafts.readDraft();
+      return sent ? { cause: reasons.get(sent) } : null;
+    },
+    /** Neither the message nor its receipt will outlive this window. */
+    onlyHere: () => outgoing.onlyHere(outgoing.keyOf(drafts.draftKey())),
+    saveAgain: () => {
+      const key = outgoing.keyOf(drafts.draftKey()),
+        entry = outgoing.get(key);
+      if (entry) outgoing.put(key, entry);
+      drafts.saveAgain();
     },
     /** The person lets go of the message here. It says nothing about whether an unsure one arrived. */
     dismiss: () => {

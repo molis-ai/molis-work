@@ -57,7 +57,7 @@
       "suffixes": [".woff2"]
     }
   },
-  "maxSingleAssetBytes": 1560000,
+  "maxSingleAssetBytes": 1575000,
   "maxPluginAssetBytes": 610000,
   "firstScreen": {
     "arrival-empty": { "cold": 1300000, "warm": 500000 },

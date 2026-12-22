@@ -80,9 +80,13 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     "molis.discussion.draft:" + (projectId() || "home") + ":" + (threadId || "main");
   const readDraft = (key = draftKey()): Draft => parse(store.read(key));
 
-  /** The box the person writes this conversation in now. */
+  /**
+   * The box the person writes this conversation in now. The bottom's stays in use while its messages are folded away, so it goes
+   * by which box is bound to the discussion, not by what is on screen.
+   */
   const fieldFor = (key: string) => {
-    if (state.bottomActive) return key === draftKey() ? bottomField() : null;
+    const bottom = state.dockedRight ? null : bottomField();
+    if (bottom) return key === draftKey() ? bottom : null;
     const dock = dockField();
     return dock?.dataset.draftFor === key ? dock : null;
   };
@@ -90,7 +94,7 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     const kept = !store.onlyHere(key),
       dock = dockField();
     if (dock?.dataset.draftFor === key) dock.toggleAttribute("data-draft-kept", kept);
-    if (state.bottomActive && key === draftKey()) bottomField()?.toggleAttribute("data-draft-kept", kept);
+    if (key === draftKey()) bottomField()?.toggleAttribute("data-draft-kept", kept);
   };
   const save = (key: string, change: Partial<Draft>) => {
     const before = readDraft(key),
@@ -100,11 +104,14 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     const was = store.onlyHere(key);
     store.write(key, next.text || next.quote || next.subjects.length ? JSON.stringify(next) : "");
     showKept(key);
-    if (was !== store.onlyHere(key)) changed();
+    if (was !== store.onlyHere(key) || before.sent !== next.sent) changed();
   };
+  // The bottom writes its words a little later, when the person may already be in another conversation.
+  let caret: { key: string; text: string; range: Range } | null = null;
   const rangeOf = (key: string, text: string): Range | null => {
     const field = fieldFor(key);
-    return field?.value === text ? [field.selectionStart, field.selectionEnd, field.selectionDirection] : null;
+    if (field?.value === text) return [field.selectionStart, field.selectionEnd, field.selectionDirection];
+    return caret?.key === key && caret.text === text ? caret.range : null;
   };
   const writeText = (text: string, key = draftKey()) => save(key, { text, range: rangeOf(key, text) });
 
@@ -179,7 +186,10 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
   const keepCaret = () => {
     const key = draftKey(),
       draft = readDraft(key),
-      range = draft.text ? rangeOf(key, draft.text) : null;
+      text = fieldFor(key)?.value ?? "",
+      range = text ? rangeOf(key, text) : null;
+    caret = range && { key, text, range };
+    if (text !== draft.text) return;
     if (range && JSON.stringify(range) !== JSON.stringify(draft.range)) save(key, { range });
   };
   document.addEventListener("selectionchange", () => {
@@ -189,7 +199,7 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     "molis-work:composer-draft-restored",
     (event) => {
       const { text, range } = readDraft(),
-        field = state.bottomActive ? bottomField() : null;
+        field = bottomField();
       if (range && field && event.target === field && field.value === text) field.setSelectionRange(...range);
     },
     true,
@@ -216,6 +226,8 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
       save(draftKey(), {});
       changed();
     },
+    /** The bottom's box is the one in use. */
+    atBottom: () => Boolean(bottomField()),
     text: () => fieldFor(draftKey())?.value || readDraft().text,
   };
 }
@@ -259,8 +271,10 @@ export function createAttachedCheck(state: DiscussionState, roomPath: () => stri
       const key = subject.kind + ":" + subject.id;
       if (!state.checked.get(key))
         void once(subject, async () => {
-          const answer = await search(subject.label);
-          if (answer) state.checked.set(key, answer.items.find((s) => s.kind + ":" + s.id === key)?.label ?? "");
+          const { checked } = state,
+            answer = await search(subject.label);
+          // Access that ended meanwhile took the names with it.
+          if (answer && checked === state.checked) state.checked.set(key, answer.items.find((s) => s.kind + ":" + s.id === key)?.label ?? "");
         });
     }
   };

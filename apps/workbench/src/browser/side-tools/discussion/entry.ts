@@ -37,7 +37,7 @@ function bindDockComposer(
   // The same rule as the bottom's box: the Enter that picks a word in an input method sends nothing.
   const ime = createImeGuard();
   ime.bind(dockInput);
-  let taking = false;
+  const taking = new Set<string>();
   dockInput.addEventListener("input", () => writeText(dockInput.value));
   dockInput.addEventListener("keydown", (event) => {
     if (ime.isActive(event)) return;
@@ -52,15 +52,15 @@ function bindDockComposer(
       target = state.target,
       key = draftKey();
     // Pressed again before the room has opened: still the same message.
-    if (taking || (!text.trim() && !state.subjects.length)) return;
-    taking = true;
+    if (taking.has(key) || (!text.trim() && !state.subjects.length)) return;
+    taking.add(key);
     let taken = false;
     const out = await sendMessage(text, () => {
       taken = true;
-      taking = false;
+      taking.delete(key);
     });
     if (taken) return;
-    taking = false;
+    taking.delete(key);
     if (out.state === "failed" && !state.error && state.target === target && draftKey() === key) setError(out.message);
   });
 }

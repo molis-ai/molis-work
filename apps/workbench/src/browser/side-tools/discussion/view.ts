@@ -334,7 +334,16 @@ const copyAction = (text: () => string): [string, (button: HTMLButtonElement) =>
 
 function outgoingRow(settle: Sender["settle"]): HTMLElement | null {
   const entry = settle.current();
-  if (!entry) return null;
+  if (!entry) {
+    const returned = settle.returned();
+    return returned
+      ? noticeRow(
+          globalThis.t.text("workbench.discussion.not-sent") + (returned.cause ? " " + errorText(returned.cause) : ""),
+          "",
+          [],
+        )
+      : null;
+  }
   const { text } = entry.draft,
     reason = entry.cause ? " " + errorText(entry.cause) : "";
   if (entry.state === "confirmed") return noticeRow(globalThis.t.text("workbench.discussion.checked-sent"), "", []);
@@ -469,10 +478,10 @@ export function createView(
     for (const place of document.querySelectorAll<HTMLElement>("[data-discussion-notices]")) {
       const rows = [
         outgoingRow(settle()),
-        drafts.onlyHere()
+        drafts.onlyHere() || settle().onlyHere()
           ? noticeRow(globalThis.t.text("workbench.discussion.draft-only-here"), "", [
-              [globalThis.t.text("common.control.retry"), drafts.saveAgain],
-              copyAction(drafts.text),
+              [globalThis.t.text("common.control.retry"), settle().saveAgain],
+              copyAction(() => (drafts.onlyHere() ? drafts.text() : settle().current()?.draft.text) || ""),
             ])
           : null,
       ].filter((row) => row !== null);

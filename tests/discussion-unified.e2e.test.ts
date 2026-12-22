@@ -262,7 +262,7 @@ test("IM-06 a refused message comes back to the box with what it answers, or wai
   }, imRequest)`);
   await page.fill(railInput, "my answer");
   await page.click("[data-discussion-dock-send]");
-  await page.wait("document.querySelector('[data-discussion-dock-status]').textContent.includes('refused')");
+  await page.wait(`${railNotice}.textContent.includes('refused')`);
   assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "my answer");
   assert.ok(await page.evaluate("document.querySelector('[data-discussion-dock-quote]').textContent.includes('the question')"));
 
@@ -279,6 +279,88 @@ test("IM-06 a refused message comes back to the box with what it answers, or wai
   assert.deepEqual(await page.evaluate("readMessages()"), ["the question", "my answer"]);
   assert.equal(await page.evaluate("imRequest(roomPath + '/messages?limit=50').then(r => r.messages.at(-1).quoted_message.body)"), "the question");
   assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "already on to this");
+});
+
+test("IM-06 why a message was refused stays through a refresh until it is changed, and a second Enter does not hold up another topic", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  const topic = await page.evaluate<string>("imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Topic',body:'opener'}}).then(r => r.thread.id)");
+  await reload(page);
+  await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    if (path === roomPath + '/messages' && options?.body) {
+      if (globalThis.gate) await gate.promise;
+      else throw Object.assign(Error('object withheld'), { status: 403 });
+    }
+    if (path === roomPath) globalThis.reread = (globalThis.reread ?? 0) + 1;
+    return imRequest(path, options);
+  }, imRequest)`);
+  await page.fill(railInput, "with an object");
+  await page.click("[data-discussion-dock-send]");
+  await page.wait("globalThis.reread >= 1");
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  assert.ok(await page.evaluate(`${railNotice}.textContent.includes('object withheld')`));
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "with an object");
+  await page.fill(railInput, "changed");
+  await page.wait(`${railNotice}.hidden`);
+
+  await page.evaluate("globalThis.gate = Promise.withResolvers()");
+  const enter = () => page.evaluate(`document.querySelector('${railInput}').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+  await enter();
+  await page.wait(`document.querySelector('${railInput}').value === ''`);
+  await page.fill(railInput, "second");
+  await enter();
+  await page.wait("document.querySelector('[data-discussion-dock-status]').textContent === t.text('workbench.discussion.wait-last')");
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "second");
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.click(`[data-discussion-dock-topics] [data-discussion-topic="${topic}"]`);
+  await page.wait(`document.querySelector('${side}').textContent.includes('opener')`);
+  await page.fill(railInput, "elsewhere meanwhile");
+  await enter();
+  await page.wait(`document.querySelector('${side}').lastElementChild.textContent.includes('elsewhere meanwhile')`);
+  await page.evaluate("gate.resolve()");
+  await page.wait("readMessages().then(rows => rows.join() === 'changed')");
+});
+
+test("IM-05 closing the window while a refused message is tried again leaves it open whether it arrived", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  await page.evaluate(`globalThis.gate = Promise.withResolvers(); globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    if (path !== roomPath + '/messages' || !options?.body) return imRequest(path, options);
+    if (!globalThis.retried) { await gate.promise; throw Object.assign(Error('refused'), { status: 400 }); }
+    await imRequest(path, options);
+    globalThis.landed = true;
+    return new Promise(() => {});
+  }, imRequest)`);
+  await page.fill(railInput, "try me twice");
+  await page.click("[data-discussion-dock-send]");
+  await page.wait(`document.querySelector('${railInput}').value === ''`);
+  await page.fill(railInput, "other words");
+  await page.evaluate("gate.resolve()");
+  await page.wait(`${railNotice}.querySelectorAll('button').length === 3`);
+  await page.evaluate("globalThis.retried = true");
+  await page.click("[data-discussion-dock] [data-discussion-notices] button");
+  await page.wait("globalThis.landed");
+  await reload(page);
+  await page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.unconfirmed'))`);
+  await page.click("[data-discussion-dock] [data-discussion-notices] button");
+  await page.wait(`${railNotice}.textContent === t.text('workbench.discussion.checked-sent')`);
+  assert.deepEqual(await page.evaluate("readMessages()"), ["try me twice"]);
+});
+
+test("IM-06 a message refused while the bottom conversation is folded away comes back to the box in use and is shown", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  await returnToBottom(page);
+  await page.evaluate(`globalThis.gate = Promise.withResolvers(); globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    if (path === roomPath + '/messages' && options?.body) { await gate.promise; throw Object.assign(Error('refused'), { status: 400 }); }
+    return imRequest(path, options);
+  }, imRequest)`);
+  await page.fill(bottomInput, "folded away");
+  await page.click("[data-assistant-composer] [data-composer-send]");
+  await page.wait(`document.querySelector('${bottomInput}').value === ''`);
+  await page.click("[data-assistant-panel-close]");
+  await page.wait(`!document.querySelector('${bottom}').checkVisibility()`);
+  await page.evaluate("gate.resolve()");
+  await page.wait(`document.querySelector('${bottomInput}').value === 'folded away' && ${bottomNotice}.checkVisibility() && ${bottomNotice}.textContent.includes('refused')`);
+  await new Promise(resolve => setTimeout(resolve, 700));
+  assert.equal(await page.evaluate("discussionDraft()"), "folded away");
 });
 
 test("IM-04 each conversation keeps its words, caret and quoted message through a restart, and reads the quote again with today's access", { timeout: 120_000 }, async t => {

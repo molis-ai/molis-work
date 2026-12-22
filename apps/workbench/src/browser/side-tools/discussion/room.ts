@@ -135,7 +135,7 @@ function forgetRoom(state: DiscussionState): void {
   state.sourceMessage = null;
   // The draft still answers that message. Its words are read again if access returns.
   if (state.quote) state.quote = { id: state.quote.id, sequence: state.quote.sequence };
-  state.checked.clear();
+  state.checked = new Map();
   for (const input of document.querySelectorAll<HTMLInputElement>(
     "[data-discussion-search], [data-discussion-dock-search]",
   )) {

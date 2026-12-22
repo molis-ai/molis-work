@@ -59,6 +59,8 @@ export interface RunDeps {
   readonly index: SessionIndexStore;
   readonly dispatchGuards: DispatchGuards;
   readonly surfaces: () => PrologueSurfaces | undefined;
+  /** Whether a conversation's work may reach the network, and the conversation's own switch for it. */
+  readonly network: import("./prologue-network.js").RoundNetwork;
   readonly mcpLibrary: ReturnType<typeof createPrologueMcpLibrary>;
   readonly platformMemory: ReturnType<typeof createPrologueMemory>;
   readonly credentials: PrologueCredentialBridge;

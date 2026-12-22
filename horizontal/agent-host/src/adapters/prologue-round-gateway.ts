@@ -1,14 +1,16 @@
 import type { ToolFailureRecords } from "./prologue-stream-helpers.js";
 import { feedbackFor } from "../gateway-prompts.js";
 import { modelActionFailure, roundReadResults } from "./prologue-action-invocation.js";
-import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ActionError, actionReachesNetwork, exactBoundActionView, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import type { AgentActionClient, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
-import { gatewayProblem, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
+import { gatewayProblem, isGatewayChange, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
 import { accountPostQuery } from "./prologue-action-invocation.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
-import { pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
+import { agentActionToolName, pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
+import { actionRefOf } from "./prologue-common.js";
 import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension, type RoundExtensionPrepareContext } from "./prologue-round-extension.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import type { RoundMcp } from "./prologue-mcp-dispatch.js";
@@ -21,7 +23,7 @@ import type { PrologueStartInput } from "./prologue.js";
  * Scenario-specific per-round tools and hooks plug in through `extensions` with uniform lifecycle cleanup.
  */
 export function roundGateway(
-  deps: Pick<RunDeps, "state" | "runtime" | "options" | "index">,
+  deps: Pick<RunDeps, "state" | "runtime" | "options" | "index" | "network">,
   input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "text_materials"> & Partial<Pick<PrologueStartInput, "provenance">>,
   bare: boolean,
   stopping: () => boolean,
@@ -71,7 +73,21 @@ export function roundGateway(
     actionController.signal.throwIfAborted(); requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
   }, refusedInTool, work);
   state.actionReviews.set(input.session_id, reviews);
-  const client = input.action_gateway?.client;
+  // While the person has the network off, an action that would reach it is refused before anyone is asked to approve it, and again where it is sent.
+  const networkOff = (view: ActionView | undefined) => !deps.network.open(input.session_id) && (!view || actionReachesNetwork(view));
+  const networked = <Client extends AgentActionClient>(client: Client): Client => ({ ...client, invoke: async (...call: Parameters<AgentActionClient["invoke"]>) => {
+    if (!deps.network.open(input.session_id) && networkOff(await exactBoundActionView(client, call[0]))) deps.network.assertOpen(input.session_id);
+    return client.invoke(...call);
+  } });
+  /** The catalog action a tool call names: one tool per frozen action, or the gateway's tools with the identity in their input. */
+  const calledAction = async (toolName: string, args: unknown): Promise<ActionView | undefined> => {
+    const fixed = input.actions?.tools.find(view => agentActionToolName(actionRefOf(view)) === toolName);
+    if (fixed || !client || toolName !== GATEWAY_TOOLS.read && !isGatewayChange(toolName) || !isRecord(args)) return fixed;
+    const { capability_id, provider_id } = args;
+    return typeof capability_id === "string" && typeof provider_id === "string" ? exactBoundActionView(client, { capability_id, provider_id }) : undefined;
+  };
+  const client = input.action_gateway && networked(input.action_gateway.client);
+  const actions = input.actions && { ...input.actions, client: networked(input.actions.client) };
   const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback,
     client: work && work.permission.mode !== "original" ? { ...client, direct: undefined } : client } : input.action_gateway;
   const pinnedRevisions = bare ? undefined : pinnedMaterialRevisions(input.text_materials);
@@ -96,10 +112,10 @@ export function roundGateway(
   // Fixed tools can retry only this round's own queries. No directory or other changes are offered.
   const execution = input.provenance?.frozen.execution;
   const queries = input.actions?.tools.filter(accountPostQuery);
-  const queryGateway = input.actions && queries?.length && execution === "operate"
-    ? { operate: true, feedback, client: { ...input.actions.client, discover: async () => queries } } : undefined;
+  const queryGateway = actions && queries?.length && execution === "operate"
+    ? { operate: true, feedback, client: { ...actions.client, discover: async () => queries } } : undefined;
   const actionTools = bare ? undefined : gatewayTools ? { ...gatewayTools, scope: "gateway" }
-    : prologueActionTools(input.actions, runtime.tools.limits.maxTimeoutMs, actionController.signal, input.character.tools.includes(SUGGEST_HOST_TOOL),
+    : prologueActionTools(actions, runtime.tools.limits.maxTimeoutMs, actionController.signal, input.character.tools.includes(SUGGEST_HOST_TOOL),
       // Extension tools are part of this pack's identity (the catalog allows one registration per name and `prepare` compares content).
       hasExtensionTools, reviews, pinnedRevisions, results, feedback, queryGateway);
   const gateway = gatewayForRun && { ...gatewayForRun, declare: gatewayTools?.declare };
@@ -126,6 +142,11 @@ export function roundGateway(
           else {
             if (stopping()) throw new Error("The original round is stopping.");
             requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
+          }
+          const called = deps.network.open(sessionId) ? undefined : await calledAction(context.toolName, context.input);
+          if (called && networkOff(called)) {
+            await recordRefusal(context.origin, { reason: "not-authorized", code: "actions.forbidden" });
+            return { kind: "deny" as const, why: feedback("networkOff") };
           }
           const trustedRead = await mcp?.prepare(context.origin, context.toolName, context.input);
           const verdict = actionTools && "writes" in actionTools && actionTools.writes?.has(context.toolName)

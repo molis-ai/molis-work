@@ -135,6 +135,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   readonly childRoles: Map<string, ChildRole>; readonly childMaterials: ChildMaterials; readonly childDispatches: ChildDispatches;
   readonly childRoots: PrologueSubagentRoot[]; readonly runTools: string[];
   readonly isRevoked: () => boolean;
+  readonly usePolicy: (id: string, assertCurrent: () => void) => void;
   readonly character: { ref: ExactRef<"character"> }; readonly textResources: Array<{ ref: ExactRef<"resource">; as: "original" }>;
   readonly tools: DynamicTool[];
   readonly pinnedMemory: Awaited<ReturnType<typeof roundCharacter>>["pinnedMemory"];
@@ -166,7 +167,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       // The user's decision: a parent that split work across directories may read (never write) exactly those.
       ...(childRoots.length ? { workspaces: childRoots.map(({ id, rootRef }) => ({ id, rootRef })), requireWorkspace: true, parentReads: true } : {}),
       onStarted: watchChild(deps, input, index, parts.attemptIndex, {
-        roles: childRoles, materials: parts.childMaterials, dispatches: parts.childDispatches, roots: childRoots, root, work: parts.work, isRevoked: parts.isRevoked,
+        roles: childRoles, materials: parts.childMaterials, dispatches: parts.childDispatches, roots: childRoots, root, work: parts.work, isRevoked: parts.isRevoked, usePolicy: parts.usePolicy,
       }),
     } } : {}),
     // Packed against the model's own window when it states a smaller one than the runtime default.
@@ -520,7 +521,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const start = () => {
       const config = sdkStart(deps, input, index, {
         compactionConnection,
-        attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, childRoots, isRevoked: () => revoked, ...prepared, work, reader, readOpening, submitResult, textResources: materials.textResources, binding, referenceKinds,
+        attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, childRoots, isRevoked: () => revoked, usePolicy: (id, assert) => { appliedPolicies.set(id, assert); }, ...prepared, work, reader, readOpening, submitResult, textResources: materials.textResources, binding, referenceKinds,
         ...(resolveCheck ? { resolveCheck } : {}),
         ...(modelIdleMs === undefined ? {} : { modelIdleMs }),
         repeatNotice: switches.repeat_notice,

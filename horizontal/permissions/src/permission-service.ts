@@ -561,13 +561,9 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     ensureLoaded(state);
     return evaluatePermission(request, options.host, lookup);
   };
-  const setSpaceGrant = (partitionId: string, capability: string, effect: "allow" | "deny" | undefined, pending?: Promise<void>[]) => {
+  const setSpaceGrant = (partitionId: string, capability: string, effect: "allow" | "deny", pending?: Promise<void>[]) => {
     const scope: PermissionScope = { kind: "partition", partitionId }, subjectKey = spaceSubjectKey(partitionId);
-    writeGrants(state, db => {
-      if (effect) { storeRow(state, db, { scope, subjectKey, capability, origin: "action_as_grant", source: "ui_toggle" }, effect); return; }
-      const slot = state.index.get(keyOf(permissionScopeKey(scope), subjectKey, capability));
-      if (slot?.allow) removeRow(state, db, slot.allow);
-    }, pending);
+    writeGrants(state, db => { storeRow(state, db, { scope, subjectKey, capability, origin: "action_as_grant", source: "ui_toggle" }, effect); }, pending);
   };
   const patchToggleSync = (caller: PermissionCaller, input: Parameters<UnifiedPermissionService["patchToggle"]>[1], pending?: Promise<void>[]) => {
     requirePerson(caller);
@@ -612,7 +608,15 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     },
     setProjectTrustTier: async (caller, partitionId, tier) => {
       requirePerson(caller);
-      await confirmWithdrawal(pending => setSpaceGrant(partitionId, capabilities.workspaceAuto, tier === "workspace-auto" ? "allow" : undefined, pending));
+      await confirmWithdrawal(pending => setSpaceGrant(partitionId, capabilities.workspaceAuto, tier === "workspace-auto" ? "allow" : "deny", pending));
+    },
+    setAgentNetwork: async (caller, partitionId, open) => {
+      requirePerson(caller);
+      await confirmWithdrawal(pending => setSpaceGrant(partitionId, capabilities.agentNetwork, open ? "allow" : "deny", pending));
+    },
+    agentNetworkOpen: (partitionId) => {
+      ensureLoaded(state);
+      return !lookup.find(permissionScopeKey({ kind: "partition", partitionId }), spaceSubjectKey(partitionId), capabilities.agentNetwork).deny;
     },
     patchToggleSync,
     revokeSync,

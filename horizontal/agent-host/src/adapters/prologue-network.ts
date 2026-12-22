@@ -1,0 +1,129 @@
+import type { ExactRef, HookContext, HookVerdict } from "@prologue/sdk";
+import { DEVELOPMENT_PACKAGE_HOSTS } from "@prologue/sdk/node";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { agentErrors } from "../errors.js";
+import { toolReply, GATEWAY_FEEDBACK } from "../gateway-prompts.js";
+import type { NodeHost, RoundState } from "./prologue-node-kit.js";
+import type { SessionIndexStore } from "./prologue-session-index.js";
+
+/**
+ * Whether a round's work may reach the network: the person's two switches, the project's (`setAgentNetwork`, kept by the permission service) and
+ * the conversation's (`network_off` in its session record). Either one off is off, for the conversation, its sub-tasks and what they start, in
+ * this round and every later one. Only on and off: which sites are allowed is the package sources' list for commands and each owner's own rule
+ * elsewhere (SRV-9). The model's own calls are not the round's work and go on.
+ *
+ * Asked at each place that could reach out, before the person is asked to approve anything and again where it is sent: commands (the Host's
+ * relay reads `commandHosts` for every command and connection), MCP servers (`toolVerdict`), actions (`actionReachesNetwork`, in the round's
+ * gateway) and the side panel's browser (its binding, `prologue-surfaces.ts`).
+ */
+export interface RoundNetwork {
+  open(sessionId: string): boolean;
+  /** Throws once the network is off for the conversation; the last check before something is sent. */
+  assertOpen(sessionId: string): void;
+  /** The conversation's own switch. Turning it off stops the commands that are using the network before it answers. */
+  setConversation(sessionId: string, open: boolean): Promise<void>;
+  /** The hosts a networked command started from this folder may reach now. */
+  commandHosts(root: ExactRef<"authorized-root">): readonly string[];
+  /** Refuses a command or MCP call that needs the network while it is off, with what the model should do instead. */
+  toolVerdict(context: HookContext): HookVerdict;
+  close(): void;
+}
+
+interface Running { readonly root: string; stop(): Promise<unknown> }
+
+export interface NetworkCommands {
+  /** The Host with its commands followed, so those using the network can be stopped. */
+  readonly host: Pick<NodeHost, "runCommand" | "startBackgroundCommand">;
+  running(): readonly Running[];
+}
+
+/** Follow the commands that can reach the network: those granted it, and every one on a computer whose sandbox cannot keep them off it. */
+export function followNetworkCommands(node: NodeHost, sandboxed: () => boolean): NetworkCommands {
+  const held = new Set<Running>();
+  const reaches = (grants: { readonly network?: boolean } | undefined) => grants?.network === true || !sandboxed();
+  return {
+    host: {
+      async runCommand(request, onProgress) {
+        const { commandId } = request;
+        if (!commandId || !reaches(request.grants)) return node.runCommand(request, onProgress);
+        const entry: Running = { root: request.rootRef.id, stop: () => node.cancelCommand(commandId) };
+        held.add(entry);
+        try { return await node.runCommand(request, onProgress); } finally { held.delete(entry); }
+      },
+      async startBackgroundCommand(request) {
+        const started = await node.startBackgroundCommand(request);
+        if (reaches(request.grants)) {
+          const entry: Running = { root: request.rootRef.id, stop: () => node.cancelCommand(started.commandId) };
+          held.add(entry);
+          void node.waitBackgroundCommand(started.commandId).catch(() => undefined).finally(() => { held.delete(entry); });
+        }
+        return started;
+      },
+    },
+    running: () => [...held],
+  };
+}
+
+const COMMAND_TOOLS: ReadonlySet<string> = new Set(["run-command", "start-command"]);
+const MCP_RESOURCE_TOOLS: ReadonlySet<string> = new Set(["list-mcp-resources", "read-mcp-resource"]);
+
+export function createRoundNetwork(deps: {
+  readonly permissions: UnifiedPermissionService;
+  readonly index: Pick<SessionIndexStore, "peek" | "update">;
+  readonly state: Pick<RoundState, "runRoots" | "runSessions" | "activeRuns">;
+  readonly commands: Pick<NetworkCommands, "running">;
+  readonly sandboxed: () => boolean;
+}): RoundNetwork {
+  const { permissions, index, state } = deps;
+  /** The session the person sees: a sub-task answers to the conversation that opened it. */
+  const conversationOf = (sessionId: string) => {
+    let at = index.peek(sessionId);
+    while (at?.parent_run) at = index.peek(at.parent_run.session_id);
+    return at;
+  };
+  // A session the Host has no record of is no conversation a person could have opened the network for.
+  const open = (sessionId: string) => {
+    const conversation = conversationOf(sessionId);
+    return conversation !== undefined && !conversation.network_off && permissions.agentNetworkOpen(conversation.owner.project_id);
+  };
+  const sessionAt = (rootId: string) => {
+    for (const [run, root] of state.runRoots) if (root.id === rootId) return state.runSessions.get(run);
+    return undefined;
+  };
+  const openAt = (rootId: string) => { const session = sessionAt(rootId); return session !== undefined && open(session); };
+  /** Stop what is using the network where it is now off. A command that already ended has nothing to stop. */
+  const stopClosed = async () => {
+    await Promise.all(deps.commands.running().filter(command => !openAt(command.root)).map(command => command.stop()));
+  };
+  const offRevoked = permissions.onRevoked((event, waitUntil) => {
+    if (event.capability !== "trust:agent-network") return;
+    const stopped = stopClosed();
+    if (waitUntil) waitUntil(stopped); else void stopped.catch(() => undefined);
+  });
+  const needsNetwork = (name: string, input: unknown): boolean => {
+    if (!COMMAND_TOOLS.has(name)) return name.startsWith("mcp:") || MCP_RESOURCE_TOOLS.has(name);
+    const grants = typeof input === "object" && input !== null && "grants" in input ? input.grants : undefined;
+    return typeof grants === "object" && grants !== null && "network" in grants && grants.network === true;
+  };
+  return {
+    open,
+    assertOpen(sessionId) {
+      if (!open(sessionId)) throw agentErrors.review_not_permitted("Network is off for this conversation", { key: "workbench.agent-network.error.off" });
+    },
+    async setConversation(sessionId, isOpen) {
+      await index.update(sessionId, saved => { if (isOpen) delete saved.network_off; else saved.network_off = true; });
+      if (!isOpen) await stopClosed();
+    },
+    commandHosts: root => openAt(root.id) ? DEVELOPMENT_PACKAGE_HOSTS : [],
+    toolVerdict(context) {
+      const session = context.origin?.session, name = context.toolName;
+      if (!session || !name || open(session)) return { kind: "allow" };
+      const select = context.origin?.run ? state.activeRuns.get(context.origin.run)?.selectPrompt : undefined;
+      if (needsNetwork(name, context.input)) return { kind: "deny", why: toolReply(GATEWAY_FEEDBACK.networkOff, select) };
+      // Without a sandbox nothing keeps a command off the network, so none runs while the person wants it off.
+      if (COMMAND_TOOLS.has(name) && !deps.sandboxed()) return { kind: "deny", why: toolReply(GATEWAY_FEEDBACK.commandsNeedNetworkOff, select) };
+      return { kind: "allow" };
+    },
+    close: offRevoked,
+  };
+}

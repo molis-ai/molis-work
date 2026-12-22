@@ -116,7 +116,7 @@ export interface CommandTierState {
   readonly partition_id: string;
   readonly exists: boolean;
   readonly tier: CommandTier;
-  /** When the person chose 高效工作区; null while the space is cautious. */
+  /** When the person chose 高效工作区; null while the space is cautious, and while it is efficient only by default. */
   readonly set_at: string | null;
   /** The Host's own report that commands run inside a working system sandbox; without it the tier lets no command run by itself. */
   readonly sandbox: boolean;
@@ -146,8 +146,8 @@ export interface CommandTierEntry {
 const commandTierDoor = webEntryDoor<CommandTierEntry>("settings:command-tier");
 
 /**
- * The tier is the space's own `trust:workspace-auto` allow in the permission service (`setProjectTrustTier`), read from its in-memory index
- * as `check` reads it: an allow with no deny beside it. Nothing else keeps it.
+ * The tier is the space's own `trust:workspace-auto` row in the permission service (`setProjectTrustTier`), read from its in-memory index as
+ * `check` reads it: efficient unless the person stored `cautious` (a deny; user 2026-12-21). Nothing else keeps it.
  */
 export function storedCommandTier(permissions: LocalPermissionService, partitionId: string): { tier: CommandTier; set_at: string | null } {
   const rows = permissions.listGrantsSync({
@@ -156,7 +156,7 @@ export function storedCommandTier(permissions: LocalPermissionService, partition
     capabilityPrefix: capability.workspaceAuto,
   }).filter(row => row.capability === capability.workspaceAuto);
   const allow = rows.find(row => row.effect === "allow");
-  return allow && !rows.some(row => row.effect === "deny") ? { tier: "workspace-auto", set_at: allow.createdAt } : { tier: "cautious", set_at: null };
+  return rows.some(row => row.effect === "deny") ? { tier: "cautious", set_at: null } : { tier: "workspace-auto", set_at: allow?.createdAt ?? null };
 }
 
 const CONSENT_SUBJECT = subjectKeyOf({ kind: "human" });

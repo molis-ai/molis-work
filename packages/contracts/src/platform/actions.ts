@@ -10,6 +10,7 @@ import type { FragmentOfferChoice } from "./action-presentation.js";
 import type { ActionAttach, ActionIntake, FileSourceDeclaration } from "./intake-file-types.js";
 import type { ComposerSourceDeclaration } from "./composer.js";
 
+export { actionReachesNetwork } from "./action-network.js";
 export { EFFECT_CLASSES, READ_ONLY_EFFECTS, isReadOnlyEffects, narrowAllowedEffects, type EffectClass } from "./shared-helpers.js";
 export { ACTION_SCENE_TARGETS_SCHEMA, sceneConfigurationActions, type SceneConfigurationInput } from "./action-types-meta.js";
 export { ACTION_RESULT_SUMMARY_KEYS, type ActionResultPresentation, type ActionResultSummaryKey, type ActionResultSummaryRef, type ActionResultView, presentActionResult, validActionResultSummaryRef, validActionResultView } from "./action-types-meta.js";

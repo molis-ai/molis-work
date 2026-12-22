@@ -23,10 +23,14 @@ export interface AgentGoal extends AgentGoalInput { state: "open" | "met" | "sta
 export type AgentStepPauseMode = "auto" | "ask_before_next_step";
 export const AGENT_STEP_PAUSE_MODES: readonly AgentStepPauseMode[] = ["auto", "ask_before_next_step"];
 
+/** The conversation's own network switch (115-2). `on` still follows the project's: either one off keeps its work off the network. */
+export type AgentConversationNetwork = "on" | "off";
+
 export interface AgentConversationState {
   session: AgentSessionRef;
   goal?: AgentGoal;
   step_pause_mode: AgentStepPauseMode;
+  network: AgentConversationNetwork;
   /** The session this one took the conversation over from; its rounds are the conversation's earlier ones. */
   continues?: AgentSessionRef;
   /** The session that took the conversation over; new rounds start there. */
@@ -63,14 +67,16 @@ export interface AgentConversationCapability {
   setGoal(session: AgentSessionRef, goal: AgentGoalInput): Promise<void>;
   closeGoal(session: AgentSessionRef): Promise<void>;
   setStepPause(session: AgentSessionRef, mode: AgentStepPauseMode): Promise<void>;
+  /** The person's switch, reached only through the Host's own entry for it (no plugin action). Off stops the commands using the network first. */
+  setNetwork(session: AgentSessionRef, network: AgentConversationNetwork): Promise<void>;
   /**
-   * The same conversation goes on in a fresh session: its board, open goal, step pause and waiting inputs move there, and the session it
+   * The same conversation goes on in a fresh session: its board, open goal, step pause, network switch and waiting inputs move there, and the session it
    * leaves is archived. Asked again, it answers the same session.
    */
   continue(session: AgentSessionRef, writes?: readonly AgentHandoffWrite[]): Promise<AgentSessionRef>;
   /**
    * A new conversation branches off this one, seeing its finished rounds up to `run_id` (all of them without it). It starts with a board,
-   * goal and step pause of its own; this one goes on unchanged.
+   * goal and step pause of its own, and offline when this one is; this one goes on unchanged.
    */
   fork(session: AgentSessionRef, run_id?: string): Promise<AgentSessionRef>;
 }
@@ -80,8 +86,8 @@ const id = { type: "string", minLength: 1 } as const;
 const session = { type: "object", required: ["runtime_id", "session_id"], properties: { runtime_id: id, session_id: id } } as const;
 const goal = { type: "object", required: ["description"], properties: { description: text, task_id: id } } as const;
 const forkOrigin = { type: "object", required: ["session"], properties: { session, run: { type: "object", required: ["session_id", "run_id"], properties: { session_id: id, run_id: id } } } } as const;
-const state = { type: "object", required: ["session", "step_pause_mode"], properties: { session, continues: session, continued_by: session, forked_from: forkOrigin,
-  step_pause_mode: { enum: [...AGENT_STEP_PAUSE_MODES] },
+const state = { type: "object", required: ["session", "step_pause_mode", "network"], properties: { session, continues: session, continued_by: session, forked_from: forkOrigin,
+  step_pause_mode: { enum: [...AGENT_STEP_PAUSE_MODES] }, network: { enum: ["on", "off"] },
   goal: { type: "object", required: ["description", "state"], properties: { description: { type: "string" }, task_id: id, state: { enum: ["open", "met", "stalled"] } } } } } as const;
 const own = { scope: "project", audiences: ["plugin"], permissions: [], subject_kinds: [] } as const;
 const write = { kind: "operation", effect: "local_write", ...own } as const;

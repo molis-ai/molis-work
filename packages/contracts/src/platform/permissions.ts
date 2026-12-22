@@ -238,7 +238,8 @@ export interface UnifiedPermissionService {
    *    after that, the person acting directly (`isDirectHuman(request.caller)`) → allow, except C-08 effects they have not confirmed;
    * 2. a lasting grant or an action that was itself the grant for (scope, subjectKey, capability) → allow;
    * 3. a call between enabled plugins, tools, skills or connected MCP servers of the same scope, for `read` / `local_write` → allow (`scope_default`);
-   * 4. a command inside a project folder follows the project's trust tier (`tier_default`): `trust:workspace-auto` → allow, cautious → prompt;
+   * 4. a command inside a project folder follows the project's trust tier (`tier_default`): efficient → allow, cautious → prompt. A project whose
+   *    person never chose is efficient (user 2026-12-21); the caller asks this only for a command inside a working system sandbox (D-28);
    *    a file write inside a folder does not look at the tier: the folder has the person's read-write (`dir:write:<dir_id>`) → allow, otherwise
    *    → deny as read-only (spec §5.9 item 38). That is the only road to a file write: the Host resolves the path to the folder it lies in and
    *    asks for `dir:write:<dir_id>`; a `local_write` with a `resourcePath` it did not resolve, a grant the subject holds itself, a one-time
@@ -285,7 +286,15 @@ export interface UnifiedPermissionService {
    * directory owner then gives the folder its default access (batch 113 D-10). Synchronous, from the index; it decides nothing by itself.
    */
   directoryAccess(partitionId: string, dirId: string): "read-only" | "read-write" | undefined;
+  /** Both choices are stored: `cautious` is the person's deny of `trust:workspace-auto`, so the default never brings it back. */
   setProjectTrustTier(caller: PermissionCaller, partitionId: string, tier: "cautious" | "workspace-auto"): Promise<void>;
+  /**
+   * The person's switch for whether AI work in this partition may reach the network (115-2, decision 106): on until they turn it off, kept as
+   * a deny of `trust:agent-network`. Only on or off: which sites it may reach is not this switch's (SRV-9). Turning it off notifies `onRevoked`.
+   */
+  setAgentNetwork(caller: PermissionCaller, partitionId: string, open: boolean): Promise<void>;
+  /** The stored switch, synchronous from the index like `directoryAccess`; it decides nothing else. */
+  agentNetworkOpen(partitionId: string): boolean;
   patchToggle(
     caller: PermissionCaller,
     input: { readonly scope: PermissionScope; readonly subjectKey: string; readonly capability: string; readonly enabled: boolean },
@@ -353,6 +362,8 @@ export const capability = {
   dirRead: (dirId: string) => `dir:read:${dirId}` as const,
   dirWrite: (dirId: string) => `dir:write:${dirId}` as const,
   workspaceAuto: "trust:workspace-auto",
+  /** Whether AI work in a partition may reach the network (`setAgentNetwork`): on unless the person's deny is stored. */
+  agentNetwork: "trust:agent-network",
   /**
    * The person's informed consent to let commands run while this computer has no working system sandbox (D-28, 65-0): a lasting allow
    * in the `home` scope under `human`, set and withdrawn only by the person in 「命令执行」. It changes nothing where the sandbox works.

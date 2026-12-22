@@ -1,6 +1,6 @@
 {
   "revision": "11890eddc9e78a5f740d5ffb5c8b12d3dc00ea7d",
-  "generatedAt": "2026-12-22T20:01:20Z",
+  "generatedAt": "2026-12-22T20:08:39Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 8,
@@ -6976,8 +6976,8 @@
       "batch": "124",
       "title": "逐项验证真实服务是否连得上、用得了",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

@@ -43,7 +43,7 @@ export const codingWriteDraft = createActionDefinition<InferActionInput<typeof D
   description: "Draft a commit message, a digest of earlier rounds or a session title from the supplied material. No conversation or round is created.",
   description_text: { key: "coding.action.drafts-write.description" },
   // Asked for as the person whose page or call wants the draft, and as Coding itself from its background jobs.
-  audiences: ["user", "plugin"], permissions: ["model:invoke"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" },
+  audiences: ["user", "plugin"], permissions: ["model:invoke"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" }, invalidates: [],
   input_schema: DRAFT_INPUT,
   output_schema: { type: "object", required: ["text", "truncated", "usage"], properties: { text: { type: "string" }, truncated: { type: "boolean" }, value: {}, json_invalid: { const: true },
     usage: { anyOf: [{ type: "null" }, closed({ input: { type: "integer", minimum: 0 }, output: { type: "integer", minimum: 0 } })] } } },

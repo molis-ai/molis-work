@@ -737,6 +737,18 @@ test("113 P3 C-09 S-15 a plugin the person turned model use off for reaches no o
     (error: { code?: string }) => { assert.equal(error.code, "actions.plugin_permission", String(error.code)); return true; });
 });
 
+test("C-09 S-15 model use turned off for Coding stops its drafts and nothing else of it", async t => {
+  const { host, space, client } = await homeSetup(t, [consumer("codingmodeloff", "required")], ["coding"]);
+  const asPerson = person(["artifact:read", "storage:private", "model:invoke", "vcs:run"], space.project_id), directory = await client.discover(asPerson);
+  const named = (id: string) => { const row = directory.find(item => item.capability_id === id); assert.ok(row, id); return { capability_id: id, provider_id: row.provider.provider_id }; };
+  const draft = named("coding.drafts.write"), state = named("coding.state"), input = { prompt: "coding.session-title", material: "m" };
+  await assert.rejects(client.invoke(asPerson, draft, input), { code: "actions.model_required" }, "allowed, it reaches the model service, and this Home has no model");
+  await host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
+    { scope: { kind: "partition", partitionId: space.project_id }, subjectKey: pluginSubjectKey(builtinPluginUuid("coding")), capability: capability.service("model:invoke"), enabled: false });
+  await assert.rejects(client.invoke(asPerson, draft, input), { code: "actions.plugin_permission" });
+  assert.ok(await client.invoke(asPerson, state, {}), "the rest of Coding still answers");
+});
+
 /**
  * A plugin of the project with one action, `relay`, offered to people and plugins: its handler is `act`, given the plugin's start context and
  * the call. `extra` are the permissions it declares and holds besides its own storage and the probe read; `manifest` adds to its Manifest.

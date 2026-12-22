@@ -16,8 +16,8 @@ const OUTPUTS: Partial<Record<CodingDraftRequest["prompt"], { name: string; sche
 
 /**
  * One of Coding's drafts, asked for the same way from a page route, an action and a background job: `services.model` answers inside an
- * action, so Coding has one of its own for them. It alone declares `model:invoke`, so a person who refuses it stops only the drafts
- * (`actions.plugin_permission`) and never the round that wanted one.
+ * action, so Coding has one of its own for them. It alone declares `model:invoke`, so a person who refuses it stops only the drafts and
+ * never the round that wanted one.
  */
 export function codingDraft(context: PluginStartContext, input: CodingDraftRequest, beforeWrite: CodingBeforeWrite): Promise<CodingDraftResult> {
   if (!context.services?.actions) throw new ActionError("actions.unredeemed", "Action service is missing", { text_key: "common.error.unavailable" });

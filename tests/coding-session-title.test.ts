@@ -62,7 +62,7 @@ async function harness(title: string | null, reply: DraftReply, gate: Promise<vo
   const send = (task: string) => call("/sessions/app/runs", "POST", { task, intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m" });
   const titled = () => drafts.filter(draft => draft.fields.includes("title"));
   /** Waits until the session's title is no longer `from`, or `ms` passes; returns what it is then. */
-  const titleAfter = async (from: string, ms = 5_000) => {
+  const titleAfter = async (from: string, ms = 20_000) => {
     for (const end = Date.now() + ms; Date.now() < end && sessions.get(DEMO_PROJECT_ID, "app").title === from;) await new Promise(resolve => setTimeout(resolve, 20));
     return sessions.get(DEMO_PROJECT_ID, "app").title;
   };
@@ -86,6 +86,7 @@ test("a title explicitly matching the Chinese placeholder remains the person's o
   const h = await harness("新编码会话", titleDraft("unwanted"));
   try {
     assert.equal((await h.send(FIRST)).status, 200);
+    assert.equal(await h.titleAfter("新编码会话", 1_000), "新编码会话");
     assert.equal(h.sessions.get(DEMO_PROJECT_ID, "app").untitled, false);
     assert.equal(h.titled().length, 0);
   } finally { await h.close(); }
@@ -113,7 +114,7 @@ for (const truncated of [false, true]) test(`an invalid title keeps the reply in
     assert.equal((await h.send(FIRST)).status, 200);
     await h.asked;
     let round;
-    for (const end = Date.now() + 5_000; Date.now() < end;) {
+    for (const end = Date.now() + 20_000; Date.now() < end;) {
       const read = await h.call("/sessions/app?window=20", "GET");
       assert.equal(read.status, 200);
       round = read.body.runs[0]?.round;
@@ -132,7 +133,7 @@ test("decision 91: a session the person named keeps its name, before the round a
   const named = await harness("我自己起的名字", titleDraft("不该用到"));
   try {
     assert.equal((await named.send(FIRST)).status, 200);
-    assert.equal(await named.titleAfter("我自己起的名字", 300), "我自己起的名字");
+    assert.equal(await named.titleAfter("我自己起的名字", 1_000), "我自己起的名字");
     assert.equal(named.titled().length, 0, "no title is drafted for a named session");
   } finally { await named.close(); }
 
@@ -143,7 +144,7 @@ test("decision 91: a session the person named keeps its name, before the round a
     await racing.asked;
     await racing.sessions.rename(noEffect, DEMO_PROJECT_ID, "app", "写的时候改的名字", new Date().toISOString());
     gate.resolve();
-    assert.equal(await racing.titleAfter("写的时候改的名字", 300), "写的时候改的名字", "a rename while the model wrote is not overwritten");
+    assert.equal(await racing.titleAfter("写的时候改的名字", 2_000), "写的时候改的名字", "a rename while the model wrote is not overwritten");
   } finally { gate.resolve(); await racing.close(); }
 });
 

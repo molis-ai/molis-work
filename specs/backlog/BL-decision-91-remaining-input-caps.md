@@ -16,7 +16,6 @@
 | ⑧ | 来源搜索词在 `COMPOSER_PICK_INPUT_SCHEMA` 限 200 字，`composer-source-picker.ts:107` 把框架页面的初始搜索词截到 200 字。 | 同次盘点，A2#39 | 整改 | [S-composer-source-call](../../docs/system/security-invariants/S-composer-source-call.md) 固定了调用合同，要求超长查询显式拒绝。保留上限时，框架是否也要明确提示？ | 待用户裁定；改动安全不变量须经用户批准 | 中 | 决定 91 后续 |
 | ⑨ | 模型可给交互控件的文本回答声明 `max_length`，发送时超过上限会明确拒绝（`question-rules.ts:66`）。 | 同次盘点，A2#40 | 整改 | 是否保留由模型设置这项回答约束的能力？ | 待用户裁定 | 中 | 决定 91 后续 |
 | ⑩ | 本地协作在 `modules/local-collab/src/identity.ts`、`im/writes.ts` 限制姓名 40 字、群名 80 字、话题 120 字、分享说明 12,000 字。 | 同次盘点，A2#41 | 整改 | 四个字段用途不同，哪些上限有保留依据，哪些可去掉？ | 待用户逐项裁定 | 中 | 决定 91 后续 |
-| ⑪ | Host 的 `agent.draft-text` 拒收超过 60,000 字的材料：第一句超长的会话起不了 AI 标题，材料也不能按需读取，要在 contracts 和 Host 侧支持按需材料。 | 2026-12-10 #2832 编码插件补改 | 整改 | 改的是 contracts 与 Host 合同，不在编码插件 PR 的范围 | 无 | 中 | 决定 91 后续 |
 | ⑫ | 任务板内联字段在 Host 合同（`agent-collaboration.ts`）里有 300/500 字上限，页面去掉 `maxlength` 后改为明确拒收，还要核实依据。 | 2026-12-10 #2832 编码插件补改 | 整改 | 改的是 contracts 与 Host 合同，不在编码插件 PR 的范围 | 无 | 中 | 决定 91 后续 |
 
 ### 2026-12-10 输入裁定

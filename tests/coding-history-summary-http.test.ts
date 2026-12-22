@@ -75,6 +75,7 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     assert.deepEqual(first.body.digest, { source: "model", truncated: true, usage: { input: 5000, output: 400 } });
     assert.equal(drafts.length, 1);
     assert.match(drafts[0]!.system, /Write a continuation summary for a coding session/, "Coding's registered instruction is the system text");
+    assert.doesNotMatch(drafts[0]!.system, /Reply language/, "a digest keeps the language of the conversation it sums up");
     assert.equal(drafts[0]!.model, "m", "the summary is written by the model the person chose for this round");
     assert.match(drafts[0]!.material, /Round 1 \(completed\)\n- Request: 给习惯加归档/);
     assert.ok(!drafts[0]!.material.includes("工具原文不带入"), "tool output is never material for the summary");

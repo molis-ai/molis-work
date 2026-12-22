@@ -881,7 +881,7 @@ Section 10 in this repository:
 - Concurrency: `tests/action-model-scheduling.test.ts`; `tests/lingguang-actions.test.ts` shows that reads and writes in the same project still complete while a model is pending.
 - Real SDK: `tests/agent-budget-prologue.test.ts`, `tests/agent-action-tools-prologue.test.ts` drive the real Prologue with a local double model server.
 - Real models: the user's configured MiniMax (anthropic-messages) and `scripts/verify-model.mjs`. Images and TypeSafe cannot be tested with MiniMax and need their own services.
-- Single calls on the real SDK path (section 3): `tests/coding-commit-draft.test.ts`, `tests/cognia-prologue.test.ts`, `tests/prologue-inference-native.test.ts`. A local model server is not a quality acceptance of a commercial provider.
+- Single calls on the real SDK path (section 3): `tests/coding-history-summary-http.test.ts`, `tests/cognia-prologue.test.ts`, `tests/prologue-inference-native.test.ts`. A local model server is not a quality acceptance of a commercial provider.
 - Whole-system isolated-Home evaluation (section 16.6) runs with `pnpm eval:run` (see [CLI and development](../cli-and-development.md) and the [evaluation service](../horizontal/evaluation.md)).
 
 Checks that hold the whole repository to rules in this handbook:

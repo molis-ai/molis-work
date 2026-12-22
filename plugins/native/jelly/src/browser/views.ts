@@ -7,8 +7,7 @@ import {
   renderAlert,
   renderButton,
   renderEmpty,
-  recurrenceEndText,
-  recurrenceText,
+  recurrenceTimingText,
   renderNote,
   renderSelectionBar,
   renderSwitch,
@@ -373,7 +372,7 @@ export function renderNoteEditor(state: JellyState): string {
 
 /** The entry's repeat in a line: "Every other Friday, until June 30, 2027". */
 const ruleText = (draft: Draft): string => draft.rule
-  ? [recurrenceText(draft.rule), recurrenceEndText(draft.rule)].filter(Boolean).join(uiText.text("common.punctuation.clause-separator")) : uiText.text("jelly.field.no-repeat");
+  ? recurrenceTimingText({ rule: draft.rule }) : uiText.text("jelly.field.no-repeat");
 
 /** The repeat editor in the form's place, in the same sheet: the platform's shared editor fills the box. */
 const renderRepeat = (draft: Draft): string => `<div class="jelly-panel">

@@ -37,7 +37,7 @@ Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-
 - Owns: what is to be done and when (`schedule_tasks`, `schedule_operations`), one row for each time that came (`schedule_runs`), and the notices still to be handed over (`schedule_pending_notifications`).
 - Does not own: the clock, repeat arithmetic, the conversation a time opened, the execution of another plugin's action, people's reminders.
 - Public entry: `@molis-ai/molis-work-plugin-schedule` (`src/index.ts`, exported through `dist`; do not import deeply into `src/`); contract `@molis-ai/molis-work-contracts/platform/plugin`.
-- Direction: this package uses Runtime services through contracts and does not import another plugin's implementation ([package boundary rules](../../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`. This package uses Runtime services through contracts and does not import another plugin's implementation ([package boundary rules](../../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
 - Invariants:
   - A task's round is unattended, so it only reads (`assistant.scheduled.run`, decision D-23). What the person says in that conversation afterwards starts rounds like any other. Deleting a task keeps the conversations it opened, and turning Schedule off does not stop one already open: they are the Assistant's.
   - One time is carried out once. The run row is written before anything is asked for, and the conversation is opened under a request id made of the task and the time.

@@ -96,7 +96,7 @@ test("125-4b a time that could not open its conversation says why, once, and the
 
 test("125-4b C-09 a time whose authority went away writes nothing and is tried again", async t => {
   const bench = await scheduleBench(t), task = await bench.create({ at: "2026-12-14T20:00:00+08:00" });
-  bench.world.authority = () => { throw new ActionError("actions.forbidden", "Disabled"); };
+  bench.world.authority = () => { throw new ActionError("actions.forbidden", "Disabled", { text_key: "common.error.forbidden" }); };
   await bench.at("2026-12-14T12:00:00.000Z");
   assert.deepEqual([bench.works.size, bench.failures.length, bench.kept()], [0, 1, 0]);
   bench.world.authority = () => {};
@@ -122,7 +122,7 @@ test("125-4b another plugin's own action runs at its time with the input it gave
 test("125-4b an operation whose outcome is unknown stops until the person decides; it is never replayed on its own", async t => {
   const bench = await scheduleBench(t), { scheduleId } = await bench.schedule({ repeat: daily("23:00") });
   let calls = 0;
-  bench.world.operation = async () => { calls += 1; throw new ActionError("actions.outcome_unknown", "Lost the answer"); };
+  bench.world.operation = async () => { calls += 1; throw new ActionError("actions.outcome_unknown", "Lost the answer", { text_key: "" }); };
   await bench.at("2026-12-14T15:00:00.000Z");
   await bench.at("2026-12-15T15:00:00.000Z");
   const held = await bench.item(scheduleId), due_at = "2026-12-14T15:00:00.000Z";

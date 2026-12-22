@@ -254,7 +254,7 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
         // is the `read` answering 'scheduled' below, and nothing is waited for after it.
         assert.deepEqual(dueEntries().map(entry => [entry.plugin_id === FEED_PLUGIN_ID, entry.entry_key.replace(/:.*/u, ''), entry.due_at]), [[false, 'operation', new Date(at).toISOString()]]);
         assert.deepEqual(await fireScheduleDue(home, DEMO_PROJECT_ID, new Date(at + 1000)), { invoked: 1, failed: 0, skipped: 0 });
-        assert.deepEqual([dueEntries(), scheduleStorage.db.prepare('SELECT state FROM schedule_runs').all().map(row => row.state)], [[], ['succeeded']]);
+        assert.deepEqual([dueEntries(), scheduleStorage.db.prepare('SELECT state FROM schedule_runs').all().map(row => (row as { state: string }).state)], [[], ['succeeded']]);
         assert.equal(withInstalls(home, rows => rows.get(fixture.install.install_id)?.manifest_digest), fixture.install.manifest_digest, 'no same-version manifest rewrite');
       } finally { scheduleStorage.close(); }
     });

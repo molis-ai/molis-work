@@ -3117,6 +3117,8 @@
     "common.recurrence.on-weekday": "{months}{nth}{weekday}",
     "common.recurrence.skip-months": "{rule}，没有这天的月份跳过",
     "common.recurrence.skip-years": "{rule}，没有这天的年份跳过",
+    "common.recurrence.with-time": "{rule}，{time}",
+    "common.recurrence.with-end": "{rule}，{end}",
     "common.recurrence.until": "到 {date}",
     "common.recurrence.count": "一共 {count} 次",
     "common.recurrence.ordinal-one": "{value}",

@@ -97,7 +97,7 @@ test("SYS-15-S7: settings stop Schedule here, keep what is set, and give it back
   assert.equal(await offered(), false, "reopening reads the persisted disabled membership");
   await f.web.post(path, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(f.web, project.project_id) });
   assert.equal((await installs()).installation_generation, before.installation_generation);
-  const { items } = await client.invoke(person, scheduleActions.list, {}) as { items: ScheduleItem[] };
+  const { items } = await client.invoke(person, scheduleActions.list, {}) as { items: readonly ScheduleItem[] };
   assert.deepEqual(items.map(entry => [entry.id, entry.state, entry.next_at]), [[item.id, "on", item.next_at]]);
   await until(async () => entries().length === 1, "its time is waited for again");
 });

@@ -3112,6 +3112,8 @@
     "common.recurrence.on-weekday": "{months}{nth}{weekday}",
     "common.recurrence.skip-months": "{rule}（ない月は飛ばす）",
     "common.recurrence.skip-years": "{rule}（ない年は飛ばす）",
+    "common.recurrence.with-time": "{rule}、{time}",
+    "common.recurrence.with-end": "{rule}、{end}",
     "common.recurrence.until": "{date}まで",
     "common.recurrence.count": "全部で {count} 回",
     "common.recurrence.ordinal-one": "{value}",

@@ -94,7 +94,7 @@ test("FSS-38 FSS-39 nonempty follow-ups and notices retain stable keys, zoned in
   } finally { await restarted.close(); }
 });
 
-const EVERY_DAY = { unit: "day", every: 1 } as const, EVERY_THURSDAY = { unit: "week", every: 1, weekdays: [4] } as const;
+const EVERY_DAY = { unit: "day", every: 1 } as const, EVERY_THURSDAY = { unit: "week" as const, every: 1, weekdays: [4] };
 
 test("W4-05-01 a daily follow-up waits in the platform's registry, runs once at its time and goes on to the next day, on the collaborator's ports alone", async t => {
   const h = harness();

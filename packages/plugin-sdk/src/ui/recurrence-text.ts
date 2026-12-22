@@ -32,7 +32,7 @@ function monthsText(rule: RecurrenceRule): string {
   return named ? t.text("common.recurrence.month-of-quarter", { quarters, month: recurrenceNth(month) }) : quarters;
 }
 
-/** A repeat rule in one line in the interface language, its end left to `recurrenceEndText`: "The last day of every month". */
+/** A repeat rule in one line in the interface language, its end left out: "The last day of every month". */
 export function recurrenceText(rule: RecurrenceRule): string {
   if (rule.unit === "day") return rule.every === 1 ? t.text("common.recurrence.days-1") : t.text("common.recurrence.days-n", { count: rule.every });
   if (rule.unit === "week") {
@@ -48,14 +48,16 @@ export function recurrenceText(rule: RecurrenceRule): string {
 }
 
 /** When it stops, or an empty string when it does not. */
-export function recurrenceEndText(rule: RecurrenceRule): string {
+function recurrenceEndText(rule: RecurrenceRule): string {
   if (rule.until !== undefined) return t.text("common.recurrence.until", { date: dateArg(rule.until, "date") });
   return rule.count === undefined ? "" : t.text("common.recurrence.count", { count: rule.count });
 }
 
-/** A rule with its clock time, in one line: "Every Monday, 09:00, until June 30, 2027". */
-export const recurrenceTimingText = ({ rule, time }: Pick<RecurrenceTiming, "rule" | "time">): string =>
-  [recurrenceText(rule), time, recurrenceEndText(rule)].filter(Boolean).join(t.text("common.punctuation.clause-separator"));
+/** A rule with its clock time, if it has one, and its end, in one line: "Every Monday, 09:00, until June 30, 2027". */
+export function recurrenceTimingText({ rule, time }: { readonly rule: RecurrenceRule; readonly time?: string | null }): string {
+  const end = recurrenceEndText(rule), timed = time ? t.text("common.recurrence.with-time", { rule: recurrenceText(rule), time }) : recurrenceText(rule);
+  return end ? t.text("common.recurrence.with-end", { rule: timed, end }) : timed;
+}
 
 /** An action's input as a confirmation shows it, when its schema says it is a repeat rule: in words. Null for any other value, and for a rule that cannot be used. */
 export function recurrenceValueText(declared: unknown, value: unknown): string | null {
@@ -69,7 +71,7 @@ export function recurrenceValueText(declared: unknown, value: unknown): string |
     const rule = timing ? (value as RecurrenceTiming).rule : value as RecurrenceRule;
     // From its own start when it has one; otherwise any day will do to tell whether the rule reads.
     if (recurrenceProblem(rule, timing ? (value as RecurrenceTiming).start : "2024-01-01")) return null;
-    return timing ? recurrenceTimingText(value as RecurrenceTiming) : [recurrenceText(rule), recurrenceEndText(rule)].filter(Boolean).join(t.text("common.punctuation.clause-separator"));
+    return recurrenceTimingText(timing ? value as RecurrenceTiming : { rule });
   } catch { return null; }
 }
 

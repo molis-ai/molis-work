@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
 import { ActionError, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginInstanceContribution, PluginNotificationInput, PluginSqlValue, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginContribution, PluginNotificationInput, PluginSqlValue, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { assistantScheduledActions, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { createSchedulePlugin, SCHEDULE_DATABASE, SCHEDULE_PLUGIN_ID, scheduleActions, scheduledOperationActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
@@ -51,7 +51,7 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
       return { work_id };
     }
     if (definition.capability_id === "schedule.times.wake") return call(definition, input, { audience: "plugin", principal: { kind: "plugin", plugin_uuid: SCHEDULE_PLUGIN_ID } });
-    throw new ActionError("actions.missing", `No stand-in for ${definition.capability_id}`);
+    throw new ActionError("actions.missing", `No stand-in for ${definition.capability_id}`, { text_key: "common.error.unavailable" });
   };
   const installations = () => [{ install_id: "owner-install", plugin_id: OWNER, name: "定时笔记", state: world.owner }];
   const services = {
@@ -72,10 +72,10 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
     ui: { invalidate: (event: unknown) => { invalidated.push(event); } }, model: { availability: () => ({ available: world.modelReady }) },
     background: { keep: (_job: string, run: (control: object) => Promise<void>) => { reconciled = run({ signal: new AbortController().signal, beforeEffect: async () => {}, assert_authority_current() {} }); } },
   };
-  let reconciled = Promise.resolve(), instance!: PluginInstanceContribution, plugin = createSchedulePlugin();
+  let reconciled = Promise.resolve(), instance!: PluginContribution, plugin = createSchedulePlugin();
   const start = async () => {
     plugin = createSchedulePlugin();
-    instance = await plugin.start({ project_id: PROJECT, services } as unknown as PluginStartContext) as PluginInstanceContribution;
+    instance = await plugin.start({ project_id: PROJECT, services } as unknown as PluginStartContext) as PluginContribution;
     await reconciled;
   };
   const failures: unknown[] = [];

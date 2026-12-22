@@ -13,7 +13,7 @@ import { escapeHtml } from "./ui/html.js";
 import { icon } from "./ui/state-ring.js";
 import { activeUiIntlLocale, t } from "./ui/text.js";
 import { dateArg, listArg } from "./ui/text-lookup.js";
-import { recurrenceEndText, recurrenceMonth, recurrenceNth, recurrenceText, recurrenceWeekday } from "./ui/recurrence-text.js";
+import { recurrenceMonth, recurrenceNth, recurrenceTimingText, recurrenceWeekday } from "./ui/recurrence-text.js";
 
 /** What the editor holds. `time` null: the thing has no clock time of its own (an all-day entry). `time_zone` null follows this computer. */
 export interface RecurrenceDraft { readonly rule: RecurrenceRule; readonly start: string; readonly time: string | null; readonly time_zone: string | null }
@@ -173,7 +173,7 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
 
   const paint = (): void => {
     const rule = ruleOf(fields), ok = usable(), rows = part("rows"), held = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
-    const words = rule.unit === "week" && !rule.weekdays!.length ? "" : [recurrenceText(rule), fields.time, recurrenceEndText(rule)].filter(Boolean).join(t.text("common.punctuation.clause-separator"));
+    const words = rule.unit === "week" && !rule.weekdays!.length ? "" : recurrenceTimingText({ rule, time: fields.time });
     part("title").textContent = words;
     if (read) part("said").innerHTML = saidHtml(said);
     rows.innerHTML = controlsHtml(fields, timeElsewhere);

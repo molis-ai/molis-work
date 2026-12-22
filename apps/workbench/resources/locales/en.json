@@ -3172,7 +3172,9 @@
     "common.recurrence.on-weekday": "The {nth} {weekday} of {months}",
     "common.recurrence.skip-months": "{rule}, skipping months without it",
     "common.recurrence.skip-years": "{rule}, skipping years without it",
-    "common.recurrence.until": "Until {date}",
+    "common.recurrence.with-time": "{rule}, {time}",
+    "common.recurrence.with-end": "{rule}, {end}",
+    "common.recurrence.until": "until {date}",
     "common.recurrence.count": {
       "plural_arg": "count",
       "forms": {

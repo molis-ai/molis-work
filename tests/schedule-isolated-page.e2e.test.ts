@@ -22,7 +22,7 @@ async function schedulePage(t: TestContext) {
   const child = await pluginFrameBrowser(t, browser, SCHEDULE), projectId = browser.projectId!;
   const client = typedActionClient(browser.localHost!.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId })));
   const caller: ActionCallContext = { actor_id: "browser-test", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["schedule:read", "schedule:write"] };
-  const list = async () => (await client.invoke(caller, scheduleActions.list, {}) as { items: ScheduleItem[] }).items;
+  const list = async () => (await client.invoke(caller, scheduleActions.list, {}) as { items: readonly ScheduleItem[] }).items;
   return { browser, child, projectId, client, caller, list,
     create: async (title: string, input: object) => (await client.invoke(caller, scheduleActions.create, { title, instructions: "Read the project", ...input }) as { item: ScheduleItem }).item,
     text: (selector: string) => child.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.textContent.replace(/\\s+/gu, " ").trim() ?? ""`),

@@ -115,7 +115,7 @@ for (const disposition of ["service", "project", "delete"] as const) test(`W2-18
       await host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, project.reference);
       await waitAutomatic(async () => {
         const storage = openScheduleDatabase(home, project.project_id);
-        try { return storage.db.prepare("SELECT state FROM schedule_runs WHERE timer_id = ?").get(created.scheduleId)?.state === "unknown"; }
+        try { return (storage.db.prepare("SELECT state FROM schedule_runs WHERE timer_id = ?").get((created as { scheduleId: string }).scheduleId) as { state: string } | undefined)?.state === "unknown"; }
         finally { storage.close(); }
       });
       await host.withProject(project.reference, runtime => {

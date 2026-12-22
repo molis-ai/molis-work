@@ -178,20 +178,22 @@ return out;
 };
 const menuButton = (label, items, props) => { const n = btn(label + " ▾", () => open(n, items()), { "aria-haspopup": "menu", "aria-expanded": "false", ...props }); return n; };
 // cut: the steps given up to fit the room (§6; QA-014). Each below base moves one more recommended action into 更多, one always
-// staying; base takes ✦ away (更多 has the assistant too); one past it lets the action left shorten its label and badge.
+// staying (the emphasised one, if any); base takes ✦ away (更多 has the assistant too); one past it lets the action left shorten its label and badge.
 // mark: the key the focus was on, carried through the redraws that replaced it.
 const draw = (fold, cut = 0, mark) => {
 const focused = doc.activeElement, keep = opener ? (opener.hasAttribute("data-fold") ? "[data-fold]" : "[data-more]") : "";
 if (root.contains(focused)) mark = focused.getAttribute("data-id") || focused.getAttribute("data-key");
 const base = room() <= 480 ? 2 : 3, slots = Math.max(1, base - cut), mine = tools && tools.context_id === view.context_id ? tools.groups : [], kids = [], actions = view.actions || [];
+// The recommended one is on the bar whatever its place: past the last slot, it takes that slot.
+const top = actions.findIndex((a) => a.emphasis), shown = top < slots ? actions.slice(0, slots) : [...actions.slice(0, slots - 1), actions[top]];
 if (mine.length) {
 const wrap = h("div", { class: "mw-ctx__tools", role: "group", "aria-label": readText("workbench.context-toolbar.tools") }), folded = [];
 for (const g of mine) { if (fold && g.collapse === "overflow") folded.push(...g.items.map((i) => { const n = tool(g, i, true); n.setAttribute("role", "menuitem"); return n; })); else wrap.append(...g.items.map((i) => tool(g, i))); }
 if (folded.length) wrap.append(menuButton(readText("workbench.context-toolbar.format"), () => folded, { "data-fold": "" }));
 kids.push(wrap);
 }
-for (const a of actions.slice(0, slots)) { const n = btn(a.label, () => host.choose(a.key), { "data-key": a.key, "data-emphasis": String(!!a.emphasis), title: a.hint || "" }); if (a.badge) n.append(h("small", { class: "mw-ctx__badge", text: a.badge })); kids.push(n); }
-const extra = actions.slice(slots);
+for (const a of shown) { const n = btn(a.label, () => host.choose(a.key), { "data-key": a.key, "data-emphasis": String(!!a.emphasis), title: a.hint || "" }); if (a.badge) n.append(h("small", { class: "mw-ctx__badge", text: a.badge })); kids.push(n); }
+const extra = actions.filter((a) => !shown.includes(a));
 if (extra.length || view.more?.length || view.assistant) kids.push(menuButton(readText("workbench.context-toolbar.more"), () => more(extra), { "data-more": "" }));
 if (view.assistant && cut < base) {
 const label = readText("workbench.context-toolbar.assistant");

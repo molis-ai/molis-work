@@ -14,9 +14,9 @@
     "revision": 1
   },
   "light": {
-    "page": "#f4f4f5",
-    "desk": "#f4f4f5",
-    "nav-bg": "#f4f4f5",
+    "page": "#ffffff",
+    "desk": "#ffffff",
+    "nav-bg": "#ffffff",
     "canvas": "#ffffff",
     "paper": "#ffffff",
     "panel": "#ffffff",

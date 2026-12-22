@@ -13,7 +13,7 @@ html body.immersive-workbench[data-assistant-max] {
   & :is([data-assistant-chrome],.assistant-directory) .assistant-glyph-icon { display:grid; place-items:center; flex:none }
   & :is([data-assistant-chrome],.assistant-directory) svg { width:15px; height:15px }
   & .immersive-titlebar [data-assistant-info-toggle] { margin-inline-start:auto }
-  & .assistant-workspace-tab { width:auto; padding:0 9px; gap:8px; margin-inline:4px; font:inherit; font-size:13px; font-weight:600; color:var(--ink); background:var(--paper) }
+  & .assistant-workspace-tab { width:auto; padding:0 9px; gap:8px; margin-inline:4px; font:inherit; font-size:13px; font-weight:600; color:var(--ink); background:var(--nav-active) }
   & .assistant-workspace-tab .assistant-glyph-icon:last-child svg { width:12px; height:12px; color:var(--muted) }
   & .workbench-header.immersive-titlebar>.tab-strip[data-titlebar-tabs] { flex:0 1 auto }
   & .workbench-header.immersive-titlebar:has(>.tab-strip)>.desktop-titlebar-drag { flex:1 1 0 }

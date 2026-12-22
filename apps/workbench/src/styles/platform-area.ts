@@ -322,7 +322,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
 .assistant-attention-objects:empty,.assistant-conversation-objects:empty{display:none}
   .immersive-plugin-stage > .immersive-home, .tab-pane-body > .immersive-home { padding: 0; min-block-size: 0; block-size: 100%; overflow: hidden; display: flex; flex-direction: column; position: relative; }
   /* The first page: one column to read and a margin of sources (the parts and their styles are the SDK's, FIRST_PAGE_STYLES). */
-  .immersive-home .home-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 34px clamp(16px, 4vw, 40px) 48px; }
+  .immersive-home .home-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 34px 24px 48px; }
   /* Keep the reading column over the input even before sources arrive. Use the sheet's
      right edge so an open directory or side panel only moves it when it would be clipped. */
   :is(.tab-pane[data-at-start][data-at-end], .tab-workspace-panes[data-focused-only]) .immersive-home .home-scroll {

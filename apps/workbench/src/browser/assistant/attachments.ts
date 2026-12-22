@@ -28,7 +28,7 @@ export const createAttachments = ({ readText, api }: { readText: ReadText; api: 
   };
   const isImage = (file: File) => /^image\//.test(typeOf(file)) || formats.image_extensions.includes(extOf(file));
   const isDocument = (file: File) => formats.document_mimes.includes(typeOf(file)) || formats.document_extensions.includes(extOf(file));
-  // Non-OOXML office files without a direct reader guide export: a spreadsheet keeps its table as CSV, slides and documents keep their words as PDF or plain text.
+  // Office files without a reader (macro-enabled ones, Pages, Numbers, Keynote) guide export: a spreadsheet keeps its table as CSV, slides and documents keep their words as PDF or plain text.
   const isSheet = (file: File) => formats.unparsed_sheet_extensions.includes(extOf(file));
   const isOffice = (file: File) => formats.unparsed_office_extensions.includes(extOf(file));
   const isText = (file: File) => /^text\//.test(file.type) || formats.text_extensions.includes(extOf(file));

@@ -56,6 +56,11 @@ test("123-2 answers reach the chosen table under its own columns, each once; not
   await actions.invoke(formActions.linkTable, { id: form.id, target: null });
   await actions.invoke(formActions.linkTable, { id: form.id, target });
   assert.deepEqual([(await status()).waiting, await actions.invoke(formActions.fillTable, { id: form.id }), (await table()).rows.length], [4, { added: 0 }, 5]);
+  // Turning it on takes in what was waiting, too.
+  await answer("高远", "3", "a-5");
+  assert.equal((await status()).waiting, 1);
+  assert.equal((await actions.invoke(formActions.linkTable, { id: form.id, target, automatic: true })).waiting, 0);
+  assert.equal((await table()).rows.length, 6);
 });
 
 test("123-2 while the table's plugin is off the form keeps collecting, and afterwards only the missing answers go in", async t => {

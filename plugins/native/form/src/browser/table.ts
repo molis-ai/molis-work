@@ -12,7 +12,7 @@ const newValue = (station: { readonly provider_id: string; readonly station: str
 export function createTableLink(page: FormPage) {
   const box = page.one("[data-form-table]")!, choice = page.one<HTMLSelectElement>("[data-form-table-target]")!, make = page.one<HTMLButtonElement>("[data-form-table-new]")!;
   const automatic = page.one<HTMLInputElement>("[data-form-table-automatic]")!, line = page.one("[data-form-table-state]")!, fill = page.one<HTMLButtonElement>("[data-form-table-fill]")!;
-  let status: FormTableStatus | null = null, shownFor = "", asked = 0;
+  let status: FormTableStatus | null = null, shownFor = "", asked = 0, sending = 0;
   const path = (tail = "") => formPath(page.sel!.id, "/table" + tail);
   const station = () => status?.stations.find(item => newValue(item) === choice.value);
 
@@ -44,16 +44,21 @@ export function createTableLink(page: FormPage) {
     if (!id) return;
     answers = count;
     const next = await page.request<FormTableStatus>("GET", path(), undefined, signal);
-    if (seq !== asked || page.sel?.id !== id || signal?.aborted) return;
+    // While a choice is on its way its own answer says how things stand; one read meanwhile may be from before it.
+    if (seq !== asked || sending || page.sel?.id !== id || signal?.aborted) return;
     status = next;
     paint(answers);
   };
   const send = async (target: { provider_id: string; item_id: string } | null, on: boolean) => {
-    const id = page.sel?.id, seq = ++asked;
-    const next = await page.request<FormTableStatus>("POST", path(), { target, automatic: on });
-    if (seq !== asked || page.sel?.id !== id) return;
-    status = next;
-    paint(answers);
+    const id = page.sel?.id;
+    sending += 1;
+    try {
+      const next = await page.request<FormTableStatus>("POST", path(), { target, automatic: on });
+      if (page.sel?.id !== id) return;
+      asked += 1;
+      status = next;
+      paint(answers);
+    } finally { sending -= 1; }
   };
   /** A refused change leaves the choice as it was. */
   const change = (run: () => Promise<void>) => page.work.inTurn(run).catch((error: unknown) => { paint(answers); showFailure(page, error); });

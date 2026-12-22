@@ -590,7 +590,7 @@ test("PR-35 P1-41 S3-2-P1-13 guidance awaits done() and pages past page 1 for dr
       }
       return { items: [{ memory_id: "mem-page-2", scope: "project", version: 3, text: "  Page two rule  " }], exhausted: true };
     }
-    return { entry: { guidance_id: "g1", kind: "convention", content: "x" } };
+    return { entry: { guidance_id: "g1", kind: "convention", content: "x" }, changed: true };
   }, { show: (_el: unknown, err: unknown) => shownErrors.push(err), text: (e: unknown) => String(e) }));
 
   mountGuidance(scope as unknown as Parameters<typeof mountGuidance>[0], { search: "?draft_ref=ref-1" });

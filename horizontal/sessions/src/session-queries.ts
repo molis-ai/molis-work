@@ -1,10 +1,8 @@
 import { createHash } from "node:crypto";
 import {
   ActionError,
-  type ActionSubjectContext,
   type SearchEntriesInput,
   type SearchEntriesPage,
-  type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -13,7 +11,6 @@ import {
   EXTERNAL_SESSION_HISTORY_MAX,
   EXTERNAL_SESSION_LIST_DEFAULT,
   EXTERNAL_SESSION_LIST_MAX,
-  EXTERNAL_SESSION_SUBJECT_KIND,
   externalSessionSearchEntry,
   sessionsErrors as errors,
   type ExternalSessionHistoryAuthorization,
@@ -27,7 +24,7 @@ import {
   type ExternalSessionToolSearchInput,
   type ExternalSessionToolSearchOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { pageCaller, pageCursor, searchEntriesPage, subjectContextPage, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCaller, pageCursor, searchEntriesPage, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { getSessionAdapter, hasSessionAdapter } from "./adapters/index.js";
 import { isDirectoryInLinkedProjectsScope, sessionKeyForIdentity, toRowSummary } from "./attribution.js";
 import type { DiscoveryCoordinator } from "./discovery.js";
@@ -98,7 +95,7 @@ export class ActiveSessionOperations {
 const clampLimit = (value: number | undefined, fallback: number, max: number) => Math.min(Math.max(1, value ?? fallback), max);
 const outsideScope = () => errors.not_found("External session is missing or outside the read scope", { key: "workbench.sessions.error.outside-scope" });
 const projectRequired = () => errors.project_required("Reading project sessions requires a current project", { key: "workbench.sessions.error.project-required" });
-const buildSearchEntry = (session: StoredExternalSessionRow, tool: RegisteredToolEntry) => externalSessionSearchEntry({
+export const buildSearchEntry = (session: StoredExternalSessionRow, tool: RegisteredToolEntry) => externalSessionSearchEntry({
   session_key: session.session_key,
   tool: { entry_id: session.entry_id, display_name: tool.display_name, surface: tool.surface, region: tool.region },
   title: session.title, directory: session.directory_path, last_activity_at: session.last_activity_at,
@@ -434,24 +431,5 @@ export async function runSearchEntries(input: SearchEntriesInput, caller: Sessio
     });
     const paged = searchEntriesPage(entries, input, pageCaller(caller));
     return { ...paged, collection_revision: `${paged.collection_revision}-${store.scopeRevision()}-${dirDigest.slice(0, 12)}` };
-  });
-}
-
-export async function runSubjectRead(request: SubjectContextRequest, caller: SessionsCaller, store: SessionsStore, ports: SessionsPorts): Promise<ActionSubjectContext> {
-  assertPersonalCaller(caller);
-  return ports.projects.read(snapshot => {
-    const session = store.getSession(request.subject_id);
-    if (!session) throw outsideScope();
-    const { dirMap, workspaces } = resolveDerivedSnapshot(snapshot, store, ports);
-    if (!isSessionInScopeWithMaps(session, scopeMapOf(store.decisions.readScopes()), dirMap, workspaces, ports)) throw outsideScope();
-    const tool = findTopLevelTool(session.entry_id);
-    if (!tool) throw outsideScope();
-    const searchRow = buildSearchEntry(session, tool);
-    const contentLines = [`Tool: ${tool.display_name}`, ...(session.directory_path ? [`Directory: ${session.directory_path}`] : []), `Last activity: ${session.last_activity_at}`];
-    return subjectContextPage({
-      subject: { kind: EXTERNAL_SESSION_SUBJECT_KIND, id: session.session_key },
-      revision: searchRow.revision, title: searchRow.title, content: contentLines.join("\n"),
-      ...(searchRow.open ? { open: searchRow.open } : {}),
-    }, request, caller);
   });
 }

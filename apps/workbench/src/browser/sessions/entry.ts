@@ -374,7 +374,7 @@ async function applySurfaceAttribution(
   organizer.invalidate();
   void organizer.refresh();
   undo.replaceChildren();
-  if (decision.kind === "project" && updated.attribution.state === "confirmed") {
+  if (decision.kind === "project" && updated.attribution.state === "manual") {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = uiText.text("workbench.sessions.undo-attribution");

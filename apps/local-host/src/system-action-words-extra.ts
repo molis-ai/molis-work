@@ -218,6 +218,8 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
     description: { key: "workbench.capability-library.system-sessions--sessions-scope-set.description" } },
   "system.sessions/sessions.subject.read": { title: { key: "workbench.capability-library.system-sessions--sessions-subject-read.title" },
     description: { key: "workbench.capability-library.system-sessions--sessions-subject-read.description" } },
+  "system.sessions/sessions.text.search": { title: { key: "workbench.capability-library.system-sessions--sessions-text-search.title" },
+    description: { key: "workbench.capability-library.system-sessions--sessions-text-search.description" } },
   "system.sessions/sessions.tool.search": { title: { key: "workbench.capability-library.system-sessions--sessions-tool-search.title" },
     description: { key: "workbench.capability-library.system-sessions--sessions-tool-search.description" } },
   "system.skills/skills.authored.read": { title: { key: "workbench.capability-library.system-skills--skills-authored-read.title" },

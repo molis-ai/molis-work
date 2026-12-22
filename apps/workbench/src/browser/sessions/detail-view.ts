@@ -272,11 +272,13 @@ export function bindSourcesEvents(container: HTMLElement, handlers: { onRetry: (
 
 /* ───────── Unfiled view ───────── */
 
-const UNFILED_REASONS = {
-  no_relation: "workbench.sessions.unfiled-no-relation", tool_linked: "workbench.sessions.unfiled-tool-linked",
-  ambiguous: "workbench.sessions.unfiled-ambiguous", relation_gone: "workbench.sessions.unfiled-relation-gone",
-  project_gone: "workbench.sessions.unfiled-project-gone", left_unfiled: "workbench.sessions.unfiled-left-unfiled",
-} as const;
+/** Why a session waits here, when that helps the person decide. */
+function unfiledNote(attr: Extract<ExternalSessionRow["attribution"], { state: "unfiled" }>): string {
+  const uiText = globalThis.t;
+  if (attr.left) return uiText("workbench.sessions.unfiled-left-unfiled");
+  if (attr.reported) return uiText("workbench.sessions.reported-banner", { project: attr.reported.project.display_name });
+  return uiText(attr.candidates.length ? "workbench.sessions.unfiled-ambiguous" : "workbench.sessions.unfiled-no-relation");
+}
 
 const SUGGEST_FAILURE_REASONS = {
   material_too_large: "workbench.sessions.ai-suggest-material-too-large",
@@ -299,7 +301,10 @@ function chosenProjectId(row: ExternalSessionRow, projects: readonly ProjectSele
   const manual = dirty.get(row.session_key);
   if (manual !== undefined) return manual;
   if (suggestion?.status === "ready" && suggestion.project) return suggestion.project.project_id;
-  if (row.attribution.state === "unfiled" && row.attribution.candidates[0]) return row.attribution.candidates[0].project_id;
+  if (row.attribution.state === "unfiled") {
+    const named = row.attribution.candidates[0] ?? row.attribution.reported?.project;
+    if (named) return named.project_id;
+  }
   return projects[0]?.project_id ?? "";
 }
 
@@ -307,7 +312,6 @@ function renderUnfiledCard(row: ExternalSessionRow, input: UnfiledRenderInput): 
   const uiText = globalThis.t;
   const suggestion = suggestionFor(row, input.liveSuggestions);
   const selectedProject = chosenProjectId(row, input.projects, input.dirtyChoices, suggestion);
-  const suggestedId = suggestion?.status === "ready" ? suggestion.project?.project_id ?? "" : "";
   const title = row.title?.trim() || row.tool.display_name;
   const evidence = suggestion?.status === "ready" && suggestion.evidence.length > 0
     ? `<div class="sessions-unfiled-evidence"><span>${uiText("workbench.sessions.ai-suggestion-evidence")}</span><ul>${suggestion.evidence.map(item => `<li>${escapeHtml(item.text)}</li>`).join("")}</ul></div>`
@@ -319,10 +323,10 @@ function renderUnfiledCard(row: ExternalSessionRow, input: UnfiledRenderInput): 
     ? `<p class="sessions-unfiled-suggest">${uiText("workbench.sessions.ai-suggested-project", { project: suggestion.project.display_name })} · ${escapeHtml(suggestion.reason)}</p>${evidence}${alternatives}`
     : suggestion?.status === "failed"
       ? `<p class="sessions-unfiled-suggest">${uiText(suggestion.reason_code ? SUGGEST_FAILURE_REASONS[suggestion.reason_code] : "workbench.sessions.ai-suggest-unavailable")}</p>`
-      : `<p class="sessions-unfiled-suggest">${row.attribution.state === "unfiled" ? uiText(UNFILED_REASONS[row.attribution.reason]) : uiText("workbench.sessions.unfiled-no-relation")}</p>`;
+      : `<p class="sessions-unfiled-suggest">${row.attribution.state === "unfiled" ? unfiledNote(row.attribution) : ""}</p>`;
   const options = input.projects.map((proj) => `<option value="${escapeHtml(proj.project_id)}"${proj.project_id === selectedProject ? " selected" : ""}>${escapeHtml(proj.display_name)}</option>`).join("");
   const active = input.selectedKey === row.session_key ? " is-selected" : "";
-  return `<article class="sessions-unfiled-card" data-unfiled-card="${escapeHtml(row.session_key)}" data-suggested-project="${escapeHtml(suggestedId)}"><button class="sessions-row${active}" type="button" data-session-key="${escapeHtml(row.session_key)}" data-frame-asset-title="${escapeHtml(title)}"><span class="sessions-row-head"><strong class="sessions-row-title">${escapeHtml(title)}</strong>${row.directory ? `<small>${escapeHtml(row.directory)}</small>` : ""}</span>
+  return `<article class="sessions-unfiled-card" data-unfiled-card="${escapeHtml(row.session_key)}"><button class="sessions-row${active}" type="button" data-session-key="${escapeHtml(row.session_key)}" data-frame-asset-title="${escapeHtml(title)}"><span class="sessions-row-head"><strong class="sessions-row-title">${escapeHtml(title)}</strong>${row.directory ? `<small>${escapeHtml(row.directory)}</small>` : ""}</span>
     <span class="sessions-tool">${sessionMark(row.tool)}<span>${escapeHtml(row.tool.display_name)}</span></span><time title="${escapeHtml(formatActivityTime(row.last_activity_at))}">${escapeHtml(globalThis.format.date(row.last_activity_at, "date"))}</time></button>
     <details><summary>${uiText("workbench.sessions.why")}</summary>${suggestLine}</details>
     <div class="sessions-unfiled-controls"><select class="mw-select" data-unfiled-select="${escapeHtml(row.session_key)}" aria-label="${uiText("workbench.sessions.target-project")}"${input.projects.length === 0 ? " disabled" : ""}>${options}</select><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-unfiled-keep="${escapeHtml(row.session_key)}">${uiText("workbench.sessions.keep-unfiled")}</button><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-unfiled-file="${escapeHtml(row.session_key)}"${!selectedProject ? " disabled" : ""}>${uiText("workbench.sessions.file-to-project")}</button></div></article>`;
@@ -394,13 +398,13 @@ function renderReturnAction(row: ExternalSessionRow): { button: string; quietLin
 
 function renderAttributionBanner(row: ExternalSessionRow): string {
   const uiText = globalThis.t, attr = row.attribution;
-  if (attr.state === "reported") {
-    return `<div class="sessions-attr-banner"><span>${uiText("workbench.sessions.reported-banner", { project: attr.project.display_name })}</span><div class="sessions-detail-actions"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-detail-confirm-project="${escapeHtml(attr.project.project_id)}">${uiText("workbench.sessions.confirm-attribution")}</button><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-detail-change-attr>${uiText("workbench.sessions.change-attribution")}</button></div></div>`;
+  if (attr.state === "unfiled" && attr.reported) {
+    return `<div class="sessions-attr-banner"><span>${uiText("workbench.sessions.reported-banner", { project: attr.reported.project.display_name })}</span><div class="sessions-detail-actions"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-detail-confirm-project="${escapeHtml(attr.reported.project.project_id)}">${uiText("workbench.sessions.confirm-attribution")}</button><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-detail-change-attr>${uiText("workbench.sessions.change-attribution")}</button></div></div>`;
   }
-  if (attr.state === "automatic" && attr.tool_reported_other) {
+  if (attr.state === "auto" && attr.tool_reported_other) {
     return `<div class="sessions-attr-banner"><span>${uiText("workbench.sessions.tool-reported-other", { current: attr.project.display_name, other: attr.tool_reported_other.project.display_name })}</span><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-detail-change-attr>${uiText("workbench.sessions.change-attribution")}</button></div>`;
   }
-  if (attr.state === "confirmed" && attr.later_suggestion?.project) {
+  if (attr.state === "manual" && attr.later_suggestion?.project) {
     return `<div class="sessions-attr-banner is-later"><span>${uiText("workbench.sessions.later-suggestion", { project: attr.later_suggestion.project.display_name })}</span><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-detail-change-attr>${uiText("workbench.sessions.change-attribution")}</button></div>`;
   }
   return "";
@@ -408,7 +412,7 @@ function renderAttributionBanner(row: ExternalSessionRow): string {
 
 function attributionLabel(row: ExternalSessionRow): string {
   const attr = row.attribution;
-  if (attr.state === "confirmed" || attr.state === "automatic" || attr.state === "reported") return attr.project.display_name;
+  if (attr.state !== "unfiled") return attr.project.display_name;
   return globalThis.t.text("workbench.sessions.view-unfiled");
 }
 
@@ -499,7 +503,7 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
         : undefined,
     });
   const attr = row.attribution;
-  const canOrganize = (attr.state === "confirmed" || attr.state === "automatic") && attr.project.project_id === currentProjectId();
+  const canOrganize = attr.state !== "unfiled" && attr.project.project_id === currentProjectId();
   const iconButton = (action: string, glyph: Parameters<typeof icon>[0], name: string, disabled = false) =>
     `<button type="button" data-detail-${action} aria-label="${name}" title="${name}"${disabled ? " disabled" : ""}>${icon(glyph)}</button>`;
   const previous = uiText("workbench.sessions.prev-session"), next = uiText("workbench.sessions.next-session");

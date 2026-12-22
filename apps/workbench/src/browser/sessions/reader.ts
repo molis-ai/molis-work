@@ -250,9 +250,8 @@ function handleSurfaceClick(ctx: SessionsSurfaceMutable, act: SessionsClientActi
   if (fileBtn?.dataset.unfiledFile) {
     const key = fileBtn.dataset.unfiledFile;
     const row = ctx.rows.find((r) => r.session_key === key);
-    const card = ctx.root.querySelector<HTMLElement>(`[data-unfiled-card="${CSS.escape(key)}"]`);
     const chosen = ctx.root.querySelector<HTMLSelectElement>(`[data-unfiled-select="${CSS.escape(key)}"]`)?.value;
-    if (row && chosen) runAttributionAction(act, guards, row, { kind: "project", project_id: chosen, suggestion_accepted: card?.dataset.suggestedProject === chosen }, fileBtn);
+    if (row && chosen) runAttributionAction(act, guards, row, { kind: "project", project_id: chosen }, fileBtn);
     return;
   }
   const keepBtn = target.closest<HTMLElement>("[data-unfiled-keep]");

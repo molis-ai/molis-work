@@ -501,7 +501,6 @@ test("S-sessions-untrusted-text 1: prompt-injection, HTML, script and tool paylo
       projects: { read: async op => op(snapshot) },
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
       suggester: {
-        promptFingerprint: () => "1",
         suggest: async input => {
           capturedSuggestTitle = input.groups[0]?.titles[0] ?? "";
           capturedSuggestOpening = input.groups[0]?.opening[0] ?? "";
@@ -689,7 +688,6 @@ test("S-sessions-person-decides 2: model attribution suggestions never write ses
       projects: { read: async op => op(snapshot) },
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
       suggester: {
-        promptFingerprint: () => "1",
         suggest: async () => ({
           items: [{ group: 0, project: 0, alternatives: [], reason: "Matches Roadmap", evidence: [{ kind: "title", text: "Build roadmap" }] }],
         }),
@@ -716,11 +714,10 @@ test("S-sessions-person-decides 2: model attribution suggestions never write ses
 
       // Only after person calls `attributionSet` does it enter `proj-1`!
       const filed = await svc.attributionSet(
-        { session_key: key, decision: { kind: "project", project_id: "proj-1", suggestion_accepted: true } },
+        { session_key: key, decision: { kind: "project", project_id: "proj-1" } },
         PERSON,
       );
-      assert.equal(filed.attribution.state, "confirmed");
-      assert.equal(filed.attribution.state === "confirmed" ? filed.attribution.basis : undefined, "suggestion_accepted");
+      assert.equal(filed.attribution.state, "manual");
       assert.equal((await svc.list({ view: "project" }, agentCaller)).sessions.length, 1);
     } finally {
       svc.close();
@@ -946,7 +943,7 @@ test("S-sessions-recheck-before-return 3: unlinking a root-exact workspace direc
       // Steady-state calls after discovery hit the in-memory workspace cache + `dir_*` rows with zero disk `identify()` calls.
       identifyCalls = 0;
       const beforeList = await svc.list({ view: "all" }, PERSON);
-      assert.equal(beforeList.sessions[0]?.attribution.state, "automatic");
+      assert.equal(beforeList.sessions[0]?.attribution.state, "auto");
       const exactKey = beforeList.sessions[0]!.session_key;
       const agentHist = await svc.historyRead({ session_key: exactKey }, agentCaller);
       assert.equal(agentHist.entries.length, 1);
@@ -960,12 +957,9 @@ test("S-sessions-recheck-before-return 3: unlinking a root-exact workspace direc
       );
       assert.equal(identifyCalls, 0, "tail check detects unlinked root-exact workspace with zero disk identify calls");
 
-      // Subsequent person `list` re-evaluates `dir_*` row to `unfiled` (`relation_gone`) and AI `list` sees 0 sessions.
+      // Subsequent person `list` re-evaluates `dir_*` row to `unfiled` and AI `list` sees 0 sessions.
       const afterUnlink = await svc.list({ view: "all" }, PERSON);
       assert.equal(afterUnlink.sessions[0]?.attribution.state, "unfiled");
-      if (afterUnlink.sessions[0]?.attribution.state === "unfiled") {
-        assert.equal(afterUnlink.sessions[0].attribution.reason, "relation_gone");
-      }
       assert.equal((await svc.list({ view: "project" }, agentCaller)).sessions.length, 0);
     } finally {
       svc.close();
@@ -1470,7 +1464,6 @@ test("S-sessions-untrusted-text 3: attribution suggest redacts secrets in the wh
       projects: { read: async op => op(snapshot) },
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
       suggester: {
-        promptFingerprint: () => "1",
         suggest: async input => {
           capturedOpening = input.groups[0]?.opening[0] ?? "";
           capturedProject = input.projects[0]?.name ?? "";
@@ -1890,7 +1883,6 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
         },
       },
       suggester: {
-        promptFingerprint: () => "p1-25-test",
         suggest: async (input, _signal, beforeDispatch) => {
           await beforeDispatch?.();
           return { items: input.groups.map(group => ({ group: group.ref, project: 0, alternatives: [], reason: "match", evidence: [] })) };

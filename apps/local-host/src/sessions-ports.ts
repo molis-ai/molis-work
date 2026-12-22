@@ -36,7 +36,7 @@ import {
   type SessionsPorts,
 } from "@molis-ai/molis-work-service-sessions";
 import { SESSIONS_HANDOFF, SESSIONS_SUGGEST } from "./agent-definitions/system-prompts.js";
-import { materialPrompt, promptFingerprint, promptRequest } from "./agent-definitions/instructions.js";
+import { materialPrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { integrationRegistryFor } from "./integration-registry.js";
 import { cliCall, connectorCli, ConnectorCliError, readCliIdentity } from "./connectors/cli.js";
 import { withConnectorConnections } from "./connectors/store.js";
@@ -410,7 +410,6 @@ export function createHostSessionsSuggester(
     const generate = generation();
     if (!generate) return null;
     return {
-      promptFingerprint: () => promptFingerprint(homeDirectory, SESSIONS_SUGGEST),
       async suggest(input: SessionSuggestInput, signal: AbortSignal, beforeDispatch?: () => void | Promise<void>): Promise<SessionSuggestDraft> {
         const projectCount = input.project_catalog?.count ?? input.projects.length;
         if (input.groups.length === 0 || projectCount === 0) return { items: [] };

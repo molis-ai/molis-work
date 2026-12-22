@@ -147,7 +147,6 @@ export interface SessionSuggestDraft {
 }
 
 export interface SessionAttributionSuggester {
-  promptFingerprint(): string;
   suggest(
     input: SessionSuggestInput,
     signal: AbortSignal,

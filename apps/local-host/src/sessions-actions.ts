@@ -52,6 +52,7 @@ export function createHostSessions(
   const definitions: ActionDefinition<unknown, unknown>[] = [
     sessionsActions.list as ActionDefinition<unknown, unknown>,
     sessionsActions.historyRead as ActionDefinition<unknown, unknown>,
+    sessionsActions.textSearch as ActionDefinition<unknown, unknown>,
     sessionsActions.historyAuthorize as ActionDefinition<unknown, unknown>,
     sessionsActions.scopeRead as ActionDefinition<unknown, unknown>,
     sessionsActions.scopeSet as ActionDefinition<unknown, unknown>,
@@ -81,6 +82,7 @@ export function createHostSessions(
   const handlers: ActionHandlerBinding[] = [
     bindActionHandler(sessionsActions.list, (input, caller) => service.list(input, caller)),
     bindActionHandler(sessionsActions.historyRead, (input, caller) => service.historyRead(input, caller)),
+    bindActionHandler(sessionsActions.textSearch, (input, caller) => service.texts.search(input, caller)),
     bindActionHandler(sessionsActions.historyAuthorize, (input, caller) => service.historyAuthorize(input, caller)),
     bindActionHandler(sessionsActions.scopeRead, (input, caller) => service.scopeRead(input, caller)),
     bindActionHandler(sessionsActions.scopeSet, (input, caller) => service.scopeSet(input, caller)),

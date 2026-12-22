@@ -33,6 +33,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { SessionControl } from "./control.js";
 import { SessionHandoffs } from "./handoff.js";
+import { SessionTexts } from "./session-texts.js";
 import { DiscoveryCoordinator } from "./discovery.js";
 import type { SessionsPorts } from "./ports.js";
 import { assertPersonalCaller, type SessionsCaller } from "./runtime-view.js";
@@ -50,7 +51,6 @@ import {
   runHistoryRead,
   runSearchEntries,
   runSessionList,
-  runSubjectRead,
   runToolSearch,
 } from "./session-queries.js";
 import { parseSessionScopeCapability, SessionsStore } from "./store.js";
@@ -127,6 +127,7 @@ export class SessionsService {
   /** The person's control of a session, apart from reading it (SRB-11). */
   readonly control: SessionControl;
   readonly handoffs: SessionHandoffs;
+  readonly texts: SessionTexts;
   private readonly stopRevocations: () => void;
   private inOwnScopeWrite = false;
   private closed = false;
@@ -140,6 +141,7 @@ export class SessionsService {
     this.discovery = new DiscoveryCoordinator(this.store, ports);
     this.control = new SessionControl(this.store, ports, this.discovery);
     this.handoffs = new SessionHandoffs(this.store, ports, this.control, (input, caller) => this.historyRead(input, caller));
+    this.texts = new SessionTexts(this.store, ports, (input, caller) => this.list(input, caller));
     this.stopRevocations = ports.permissions.onRevoked(event => {
       if (this.closed) return;
       if (event.capability === capability.sessionsRead) {
@@ -159,6 +161,7 @@ export class SessionsService {
       if (!parsed) return;
       this.store.decisions.noteRevocation(event.scopeKey, event.capability);
       this.control.endSource(parsed.entry_id, parsed.location_key);
+      this.texts.forget(parsed.entry_id, parsed.location_key);
       this.activeOps.abortSource(parsed.entry_id, parsed.location_key, errors.scope_changed("Read scope changed during the session read", { key: "workbench.sessions.error.scope-changed" }));
       if (!this.inOwnScopeWrite) {
         this.discovery.cancelSource(parsed.entry_id, parsed.location_key);
@@ -176,6 +179,7 @@ export class SessionsService {
     this.control.close();
     this.activeOps.abortAll(new ActionError("actions.cancelled", "Sessions service closed", { text_key: "common.error.cancelled" }));
     this.discovery.cancelAll();
+    this.texts.close();
     this.store.close();
   }
 
@@ -258,7 +262,7 @@ export class SessionsService {
   }
 
   subjectRead(request: SubjectContextRequest, caller: SessionsCaller): Promise<ActionSubjectContext> {
-    return runSubjectRead(request, caller, this.store, this.ports);
+    return this.texts.subject(request, caller);
   }
 
   connectorUsages(input: ConnectorUsagesInput, caller: SessionsCaller): Promise<{ usages: ConnectorUsage[] }> {

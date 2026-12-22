@@ -156,11 +156,8 @@ function commitDiscoveredBatch(params: {
         if (!isSessionDirectoryAllowedByScope(currentScope.directories, identity, workspaces)) continue;
         const canonicalPath = identity?.real_path ?? candidate.directory;
         const dirKey = canonicalPath ? directoryKeyForPath(canonicalPath) : null;
-        let derived = evaluateDerivedDirectory(identity, workspaces, null);
-        if (dirKey && canonicalPath) {
-          derived = evaluateDerivedDirectory(identity, workspaces, store.getDirectory(dirKey)?.derived_state ?? null);
-          store.upsertDirectory({ directory_key: dirKey, path: canonicalPath, kind: "session", identity, derived, directory_digest: dirDigest });
-        }
+        const derived = evaluateDerivedDirectory(identity, workspaces);
+        if (dirKey && canonicalPath) store.upsertDirectory({ directory_key: dirKey, path: canonicalPath, kind: "session", identity, derived, directory_digest: dirDigest });
         const sessionKey = sessionKeyForIdentity({ entry_id: entryId, location_key: locationKey, native_id: candidate.native_id });
         const forkedFromKey = candidate.forked_from_native_id
           ? sessionKeyForIdentity({ entry_id: entryId, location_key: locationKey, native_id: candidate.forked_from_native_id })

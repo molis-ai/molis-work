@@ -65,7 +65,7 @@ export function directoryIdentityFromRow(dirRow: StoredDirectoryRow | undefined)
 export function collectProjectDirectories(workspaces: readonly PreparedLinkedWorkspace[]): Map<string, string[]> {
   const dirsByProject = new Map<string, string[]>();
   for (const ws of workspaces) {
-    for (const pid of ws.person_project_ids) {
+    for (const pid of ws.project_ids) {
       const list = dirsByProject.get(pid) ?? [];
       list.push(ws.canonical_path);
       dirsByProject.set(pid, list);
@@ -178,7 +178,7 @@ export function resolveDerivedSnapshot(
     const recomputed = new Map<string, StoredDirectoryRow>();
     for (const [key, dirRow] of initialDirs.entries()) {
       if (dirRow.kind !== "session") { recomputed.set(key, dirRow); continue; }
-      const derived = evaluateDerivedDirectory(directoryIdentityFromRow(dirRow), workspaces, dirRow.derived_state);
+      const derived = evaluateDerivedDirectory(directoryIdentityFromRow(dirRow), workspaces);
       recomputed.set(key, { ...dirRow, ...derived, directory_digest: dirDigest });
     }
     return { dirDigest, projectMap, workspaces, dirMap: recomputed };
@@ -210,7 +210,7 @@ export function resolveDerivedSnapshot(
     for (const dirRow of initialDirs.values()) {
       if (dirRow.kind !== "session") continue;
       const identity = ports.directories.identify(dirRow.path);
-      const derived = evaluateDerivedDirectory(identity, prepared.workspaces, dirRow.derived_state);
+      const derived = evaluateDerivedDirectory(identity, prepared.workspaces);
       store.upsertDirectory({ directory_key: dirRow.directory_key, path: identity?.real_path ?? dirRow.path, kind: "session", identity, derived, directory_digest: dirDigest });
     }
     store.setMeta("directory_snapshot_digest", dirDigest);
@@ -232,8 +232,8 @@ export function materializeFullRow(
   const tool = findTopLevelTool(session.entry_id)!;
   const dirRow = session.directory_key ? dirMap.get(session.directory_key) : undefined;
   const derived = dirRow
-    ? { derived_state: dirRow.derived_state, derived_project_id: dirRow.derived_project_id, evidence_kind: dirRow.evidence_kind, evidence_path: dirRow.evidence_path, candidates: dirRow.candidates }
-    : { derived_state: "no_relation" as const, derived_project_id: null, evidence_kind: null, evidence_path: null, candidates: [] };
+    ? { derived_project_id: dirRow.derived_project_id, evidence_kind: dirRow.evidence_kind, evidence_path: dirRow.evidence_path, candidates: dirRow.candidates }
+    : { derived_project_id: null, evidence_kind: null, evidence_path: null, candidates: [] };
   const decision = decisionMap.get(session.session_key) ?? null;
   const suggestion = materializeSuggestion(suggestionMap.get(session.session_key), projectMap);
   const binding = matchRuntimeBindingForSession(session, bindings, projectMap, duplicateLocal);

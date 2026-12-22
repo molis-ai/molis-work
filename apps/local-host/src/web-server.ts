@@ -52,7 +52,6 @@ function listeningOrigin(address: ReturnType<http.Server["address"]>): string {
   return loopbackOrigin(address && typeof address === "object" ? address.port : DEFAULT_HOST_PORT);
 }
 
-/** The native terminal, attached once the server exists; a Character launch made before that is refused. */
 /** The language switch. Only top-level document navigations may reach /locale (S-47, S-ui-locale-memory). */
 function switchLocale(request: http.IncomingMessage, response: http.ServerResponse, url: URL, remember: (locale: unknown) => void): void {
   const fetchDest = requestHeader(request, "sec-fetch-dest")?.toLowerCase();

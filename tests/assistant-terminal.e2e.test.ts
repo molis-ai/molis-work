@@ -29,6 +29,10 @@ test("117-10 · call it up, run something, say so, and the reply names what it r
   await browser.waitFor(`${screen}.split('page-line').length > 2`);
   await browser.waitFor("[...document.querySelectorAll('[data-terminal-hint]')].map(hint => hint.innerText).join('|') === '好了，接着办|这个报错怎么回事？'");
 
+  // Words the person has begun are theirs: nothing is offered over them, and they stay.
+  await putInput(browser, "我自己写了一半"); await browser.waitFor("document.querySelector('[data-terminal-hint]') === null");
+  await putInput(browser, ""); await browser.waitFor("document.querySelectorAll('[data-terminal-hint]').length === 2");
+
   await browser.click(KEY);
   await browser.waitFor(`!${visible(".assistant-terminal")}`);
   assert.equal(await browser.evaluate(`document.querySelector('${KEY}').getAttribute('aria-pressed')`), "false", "put away, still running");

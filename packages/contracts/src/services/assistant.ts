@@ -279,7 +279,8 @@ export interface AssistantMaterial {
   /** From unsaved edits: the saved object says something else. */
   draft?: boolean;
   /** What the Host read of the person's own terminal in this conversation when they sent: how many lines, and how many secrets it took out first. Never from a page. */
-  terminal?: { lines: number; secrets?: number; /** The person keeps it from the Assistant: nothing was read. */ hidden?: true };
+  terminal?: { lines: number; secrets?: number; /** The person keeps it from the Assistant: nothing was read. */ hidden?: true;
+    /** The message that brought it into a round already running, as its turn names it (`steer.key`). */ input?: string };
 }
 /**
  * Who carries a work. The Assistant itself, or a plugin's own Agent: then the work is that plugin's session, driven through the

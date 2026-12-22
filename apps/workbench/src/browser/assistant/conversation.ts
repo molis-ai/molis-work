@@ -480,14 +480,14 @@ export function createConversation(options: Options) {
     let { carried, sourcesChanged } = renderRoundHeader(node, work, round, session.view, options, pending, attachmentChip, update, opening, put);
     const run = entries.flatMap(entry => entry.turn ? [] : [entry.item]);
     let process: ReturnType<typeof kit.proc.place> | undefined, skillsPut = false, terminalPut = false;
-    const putTerminal = () => {
-      if (terminalPut) return; terminalPut = true;
-      if (!round.materials.some(material => material.terminal)) { node.querySelector(':scope > [data-entry="terminal"]')?.remove(); return; }
-      const box = keyed(node, "data-entry", "terminal", () => el("div", "assistant-terminal-notes")); options.terminal.notes(box, round, round.run_id === session.view?.rounds.at(-1)?.run_id); put(box);
+    // Over the reply to the words it came with: those that opened the round, or a message it was given while it ran.
+    const putTerminal = (input?: string) => {
+      if (!round.materials.some(material => material.terminal && material.terminal.input === input)) return;
+      const box = keyed(node, "data-entry", "terminal" + (input ? ":" + input : ""), () => el("div", "assistant-terminal-notes")); options.terminal.notes(box, round, round.run_id === session.view?.rounds.at(-1)?.run_id, input); put(box);
     };
     if (run.length || !round.skills_html) node.querySelector(':scope > [data-entry="skills"]')?.remove();
     for (const entry of entries) {
-      if (!entry.turn || entry.turn.kind !== "user") putTerminal();
+      if (!terminalPut && (!entry.turn || entry.turn.kind !== "user")) { terminalPut = true; putTerminal(); }
       if (!entry.turn) {
         if (!process) {
           process = kit.proc.place(node, run, put, "work", round.phase, round.skills_html, reports);
@@ -515,6 +515,7 @@ export function createConversation(options: Options) {
         if (more) put(more);
       }
       receipts.line(thread, node, put, turn, round, work.executor.kind);
+      if (kind === "user" && turn.steer) putTerminal(turn.steer.key);
       if (kind === "assistant") {
         const keys = keyed(node, "data-entry", "copy:" + turn.turn_id, () => {
           const row = el("span", "assistant-reply-keys"), btnEl = el("button", "assistant-copy mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only");
@@ -531,7 +532,7 @@ export function createConversation(options: Options) {
       }
       if ((kind === "user" || kind === "host") && carried) { put(carried); carried = null; }
     }
-    kit.proc.sweep(node); if (carried) put(carried); putTerminal(); kit.proc.memory(node, round.memories_used, put); updateRoundStatus(node, round, run, entries, process, kit, put);
+    kit.proc.sweep(node); if (carried) put(carried); if (!terminalPut) putTerminal(); kit.proc.memory(node, round.memories_used, put); updateRoundStatus(node, round, run, entries, process, kit, put);
     const pendingQuestions = round.awaiting_input || [];
     [...node.children as HTMLCollectionOf<HTMLElement>].forEach((card) => { if (card.dataset.question && !pendingQuestions.some((q) => q.pending_id === card.dataset.question)) { releaseQuestions(card); card.remove(); } });
     pendingQuestions.forEach((question) => { const card = keyed(node, "data-question", question.pending_id, () => el("div")); renderQuestion(card, work, round, question); put(card); });

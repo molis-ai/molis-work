@@ -123,7 +123,7 @@ test("server-dispatched native PTY reads the saved bundle, shows its output, rea
   const pty=attachMolisWorkPtySocket(listenerAttachments(server),'fixture-control-token-123456789');
   t.after(async()=>{pty.killAll();await new Promise<void>(resolve=>server.close(()=>resolve()));rmSync(home,{recursive:true,force:true});});
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const ports=characterRuns({home,actorId:'user',projectId:'b',workspaces:async()=>[{workspace_id:'w',canonical_path:home,display_name:'fixture',realpath_verified:true}],terminal:terminal(({request_id,title,executable,args,cwd})=>pty.spawn({panelId:`character-${request_id}`,title,command:executable,args:[...args],cwd})),executable:()=>command,
+  const ports=characterRuns({home,actorId:'user',projectId:'b',workspaces:async()=>[{workspace_id:'w',canonical_path:home,display_name:'fixture',realpath_verified:true}],terminal:terminal(({request_id,executable,args,cwd})=>pty.spawn({panelId:`character-${request_id}`,command:executable,args:[...args],cwd})),executable:()=>command,
     writable: async () => true });
   const content:CharacterContent={character_id:'c',title:'test',instructions:'',host_tools:null,import_snapshot:{runtime_id:'codex',config_root:home,captured_at:'2026-09-23T00:00:00Z',rules:[{path:join(home,'AGENTS.md'),scope:'global',content:'EXACT_FROZEN_RULE'}],skills:[]}};
   const input={workspace_id:'w',task:'fixture',request_id:'5e74e4c2-b296-476d-b52e-613ce3e1af76'};

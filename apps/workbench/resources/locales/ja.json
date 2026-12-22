@@ -7566,7 +7566,7 @@
     "workbench.project-brief.working-directory": "プロジェクトフォルダ",
     "workbench.project-brief.yesterday": "昨日",
     "workbench.project-brief.yesterday-time": "昨日{time}",
-    "workbench.project-deletion-service.close-running-terminals-project-before-deleting": "プロジェクトを削除する前に、このプロジェクトで実行中のターミナルを閉じてください。",
+    "workbench.project-deletion-service.close-running-terminals-project-before-deleting": "このプロジェクトでターミナルが実行中です：{terminals}。終了してからプロジェクトを削除してください。",
     "workbench.project-deletion.assistant": "このプロジェクトでのアシスタントのワーク",
     "workbench.project-deletion.character-runs": "このプロジェクトのロール、既定ロール、およびロールの実行履歴",
     "workbench.project-deletion.confirm-project-deletion-provide-valid-deletion-request-key": "プロジェクトの削除を確認し、有効な削除リクエストキーを指定してください。",

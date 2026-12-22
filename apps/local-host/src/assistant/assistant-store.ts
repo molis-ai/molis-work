@@ -536,6 +536,13 @@ export class AssistantStore extends AssistantStoreEntries {
     this.emitChange(workId, "round");
   }
 
+  /** One more material a running round was given with the person's words: shown and read again like those it started with. */
+  joinRound(workId: string, runId: string, material: AssistantMaterial): void {
+    const round = this.round(workId, runId); if (!round) return;
+    this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, materials: [...round.materials, material] }), workId, runId);
+    this.emitChange(workId, "round");
+  }
+
   round(workId: string, runId: string): StoredRound | undefined {
     const row = this.db.prepare("SELECT body FROM assistant_rounds WHERE work_id=? AND run_id=?").get(workId, runId);
     return row && JSON.parse(String(row.body)) as StoredRound;

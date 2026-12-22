@@ -53,7 +53,7 @@ export const createSideContext = ({ readText, el, tile, glyph, group, sideAct, p
     // Each material once, at the latest round that used it.
     const used = new Map<string, { material: Preview; run: string; round: number; now: boolean }>();
     // A round's selection is what it saw of the page, the same as what was handed over; its page object is a material object.
-    const seen = (round: Round): Preview[] => [...(round.materials || []).filter((material) => !material.object),
+    const seen = (round: Round): Preview[] => [...(round.materials || []).filter((material) => !material.object && !material.terminal),
       ...(round.context && round.context.selection ? [{ kind: "selection" as const, title: round.context.selection.text.replace(/\s+/g, " ").slice(0, 28) }] : [])];
     rounds.forEach((round, index) => seen(round).forEach((material) => {
       const key = material.material_id ? JSON.stringify([material.material_id, material.citation?.anchor]) : "selection:" + round.run_id;

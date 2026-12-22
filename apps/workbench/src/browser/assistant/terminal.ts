@@ -39,6 +39,8 @@ interface Options {
   kit: Pick<ReturnType<typeof createSideKit>, "glyph">; showError: (error: unknown) => void; reload: () => Promise<unknown>;
   /** Lay the conversation out again: which tab is in front, or whether there is one, has changed. */
   draw: () => void; render: () => void; input: HTMLTextAreaElement;
+  /** The person has begun a message of their own: nothing is said for them, and it is not touched. */
+  writing: () => boolean;
   /** Fold the conversation away: it would lie over the split the terminal goes to. */
   fold: () => void;
   /** Open the column beside the conversation if the person had closed it. */
@@ -50,7 +52,7 @@ interface Options {
  * beside the conversation, in its place where there is no room, or in a split; those are one terminal, moved. The Assistant reads it
  * when the person says something here and never types in it.
  */
-export function createTerminalPane({ island, session, host, api, say, signal, getWork, adoptView, discussing, kit, showError, reload, draw, render, input, fold, reveal }: Options) {
+export function createTerminalPane({ island, session, host, api, say, signal, getWork, adoptView, discussing, kit, showError, reload, draw, render, input, writing, fold, reveal }: Options) {
   const pane = el("section", "assistant-terminal"); pane.id = "assistant-terminal"; pane.setAttribute("role", "tabpanel"); pane.setAttribute("aria-label", say("workbench.assistant-terminal.title")); pane.hidden = true;
   const ask = el("div", "assistant-terminal-ask"), askEnd = el("button", "mw-btn mw-btn--secondary mw-btn--sm", say("workbench.assistant-terminal.stop"));
   ask.setAttribute("role", "alertdialog"); ask.setAttribute("aria-label", say("workbench.assistant-terminal.end")); ask.hidden = true; askEnd.type = "button";
@@ -155,6 +157,8 @@ export function createTerminalPane({ island, session, host, api, say, signal, ge
     fold(); focus(work.work_id);
   };
   splitNode?.addEventListener("click", toSplit);
+  let written = false;
+  input.addEventListener("input", () => { if (written !== (written = writing()) && session.curId && screens.get(session.curId)?.news) draw(); }, { signal });
 
   // A split is a page of the workspace, kept with its layout: the terminal goes into it, and out again when its tab closes.
   const marker = document.querySelector<HTMLElement>(`[data-system-view-owner="${TERMINAL_VIEW_OWNER}"]`) ?? document.body.appendChild(Object.assign(document.createElement("span"), { hidden: true }));
@@ -212,7 +216,7 @@ export function createTerminalPane({ island, session, host, api, say, signal, ge
     /** What the person can say of it with one press; which of the two is meant is theirs to know. */
     hints(): string[] {
       const screen = session.curId ? screens.get(session.curId) : undefined;
-      return screen?.news && offered() && !getWork()?.terminal_hidden ? [say("workbench.assistant-terminal.hint-done"), say("workbench.assistant-terminal.hint-error")] : [];
+      return screen?.news && !writing() && offered() && !getWork()?.terminal_hidden ? [say("workbench.assistant-terminal.hint-done"), say("workbench.assistant-terminal.hint-error")] : [];
     },
     /** Put a command at the prompt, as if the person had typed it, and stop there: Enter stays theirs. */
     async place(command: string) {
@@ -225,8 +229,8 @@ export function createTerminalPane({ island, session, host, api, say, signal, ge
     },
     see,
     /** What a reply says of the terminal it read, over its words: how many lines, and on a press the lines exactly as it got them. */
-    notes(box: HTMLElement, round: Round, last: boolean): void {
-      const read = round.materials.flatMap(material => material.terminal && (!material.terminal.hidden || last && getWork()?.terminal_hidden) ? [{ id: material.material_id, ...material.terminal }] : []);
+    notes(box: HTMLElement, round: Round, last: boolean, input?: string): void {
+      const read = round.materials.flatMap(material => material.terminal && material.terminal.input === input && (!material.terminal.hidden || last && getWork()?.terminal_hidden) ? [{ id: material.material_id, ...material.terminal }] : []);
       const signature = JSON.stringify(read); if (box.dataset.signature === signature) return;
       box.dataset.signature = signature; box.hidden = !read.length;
       box.replaceChildren(...read.map(one => one.hidden ? keptNote() : readNote(round.run_id, one)));

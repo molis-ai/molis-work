@@ -20,9 +20,10 @@ async function until<T>(read: () => T | Promise<T>, what: string): Promise<NonNu
 
 async function open(t: TestContext, plugins: readonly string[] = []) {
   await plainShell(t);
+  let answer = (): string | Promise<string> => "好的。";
   const sockets: WebSocket[] = []; t.after(() => { for (const socket of sockets) socket.terminate(); });
   const f = await serveHomeRuntime(t), project = await f.project("终端", plugins);
-  const model = await connectorAssistantModel(t, f.home, () => "好的。", f.host.configurePersonalPlanning(f.home, f.host.ensureWebCatalog(f.home, openMolisWorkProjectCatalog).withCatalog));
+  const model = await connectorAssistantModel(t, f.home, () => answer(), f.host.configurePersonalPlanning(f.home, f.host.ensureWebCatalog(f.home, openMolisWorkProjectCatalog).withCatalog));
   const base = `/projects/${project.project_id}/api/assistant`;
   const post = (path: string, body: unknown, headers?: Record<string, string>) => f.request(base + path, { method: "POST", body, headers });
   const ok = async <T>(reply: Promise<Response>): Promise<T> => { const response = await reply, text = await response.text(); assert.equal(response.status, 200, text); return JSON.parse(text) as T; };
@@ -50,7 +51,7 @@ async function open(t: TestContext, plugins: readonly string[] = []) {
     /** One command, until the shell says it is done with it. */
     return async (line: string) => { const mark = `done-${++count}`; socket.send(JSON.stringify({ type: "write", panelId, data: `${line}; echo d''one-${count}\r` })); await until(() => printed.includes(mark), `${mark} in ${JSON.stringify(printed)}`); };
   };
-  return { ...f, project, model, base, post, ok, read, say, command, typing };
+  return { ...f, project, model, base, post, ok, read, say, command, typing, answerWith(next: typeof answer) { answer = next; } };
 }
 
 test("S-assistant-terminal ① ② · a message brings only what is new in its own conversation's terminal, with secrets out", { timeout: 60_000 }, async t => {
@@ -79,6 +80,25 @@ test("S-assistant-terminal ① ② · a message brings only what is new in its o
   await type("echo second-line");
   const later = await f.say("再看看", one.id), text = await f.ok<{ material: { text: string } }>(f.request(`${f.base}/works/${one.id}/materials/${later.round.materials.find(item => item.terminal)!.material_id}?run=${later.round.run_id}`));
   assert.ok(text.material.text.includes("second-line") && !text.material.text.includes("first-line"), text.material.text);
+});
+
+test("S-assistant-terminal ② · what a message brings into a running round is kept with it and can be opened", { timeout: 60_000 }, async t => {
+  const f = await open(t), { id } = await f.say("你好"), type = await f.typing((await f.command(id, { kind: "open" })).terminal!.panel_id);
+  const held = Promise.withResolvers<string>(); t.after(() => held.resolve("")); f.answerWith(() => held.promise);
+  await f.ok(f.post("/send", { text: "开始吧", request_id: randomUUID(), work_id: id }));
+  await until(async () => (await f.read(id)).work.state === "running", "the running round");
+  await type(`echo while-running; echo TOKEN=${SECRET}`);
+  const request_id = randomUUID(), sent = await f.ok<AssistantSendResult>(f.post("/send", { text: "好了，接着办", request_id, work_id: id }));
+  assert.notEqual(sent.outcome, "started");
+  f.answerWith(() => "好的。"); held.resolve("好的。");
+  const view = await until(async () => { const now = await f.read(id); return now.work.state === "completed" ? now : undefined; }, "the round at its end");
+  const round = view.rounds.find(one => one.run_id === sent.run_id)!, given = round.materials.find(item => item.terminal)!;
+  assert.equal(given.terminal!.input, `send.${request_id}`, "named by the message that brought it");
+  const kept = await f.ok<{ material: { text: string } }>(f.request(`${f.base}/works/${id}/materials/${given.material_id}?run=${round.run_id}`));
+  assert.ok(kept.material.text.includes("while-running") && !kept.material.text.includes(SECRET));
+  const told = JSON.stringify(f.model.requests);
+  assert.ok(told.includes("while-running") && !told.includes(SECRET));
+  assert.deepEqual((await f.say("还有吗", id)).round.materials.filter(item => item.terminal), [], "and it is not brought again");
 });
 
 test("S-assistant-terminal ③ · kept from the Assistant, nothing the terminal printed reaches the model or the record", { timeout: 60_000 }, async t => {

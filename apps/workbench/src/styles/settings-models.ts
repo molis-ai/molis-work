@@ -146,7 +146,7 @@ const MODEL_SETTINGS_BODY = `
 [data-model-released]:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 [data-model-released] p { flex-basis:100%; margin:0 0 4px; }
 @container model-page (max-width:670px) {
-  .model-templates { --inset:12px; --gap:8px; --mark:21px; }
+  .model-templates { --inset:8px; --gap:8px; --mark:21px; }
   .model-choices { gap:20px 16px; }
   .model-templates .model-option .mw-choice { font-size:13px; }
   .model-option [data-short-label] .mw-choice__label { display:none; }
@@ -166,7 +166,7 @@ const MODEL_SETTINGS_BODY = `
 @container model-page (max-width:405px) {
   .model-choices .model-templates--custom { --columns:1; }
   .model-templates--custom .model-option:nth-child(2)::before { display:block; }
-  .model-templates { --inset:10px; --gap:7px; --mark:19px; }
+  .model-templates { --inset:8px; --gap:7px; --mark:19px; }
   .model-settings-head .settings-heading-title { flex-basis:max-content; }
   .model-settings-head .model-settings-actions { margin-left:auto; }
   .model-save-buttons { gap:4px; }

@@ -169,7 +169,8 @@ ${PAGE} [data-directory="over"]>.workbench-directory{display:flex}
   html body[data-side-open=true].immersive-workbench:not(.arrival-page,[data-assistant-max]) .workbench-header.immersive-titlebar{margin-right:calc(var(--stage-end) - var(--frame-gap))}
   ${PAGE} .mw-side-column>.mw-side-block>.mw-side-block__body:not(:has(textarea,[contenteditable],iframe)){mask-image:linear-gradient(#000 calc(100% - 20px),transparent)}
 }
-${PAGE} .mw-side-column>.mw-side-block{--paper:var(--popover)}
+/* The soft fills go up with the card, or they would be lost on it in the dark. */
+${PAGE} .mw-side-column>.mw-side-block{--paper:var(--popover);--rail:color-mix(in srgb,var(--ink) 5%,var(--popover));--wash:var(--rail)}
 /* The bottom bar stands on the same ground as the sheet's foot; only its parts take a press. */
 ${BAR}{position:fixed;z-index:40;inset:auto 0 0;display:block;width:auto;height:auto;min-height:0;margin:0;padding:0;border:0;background:none;box-shadow:none;pointer-events:none}
 ${BAR} :is(.mw-bar-circles,.mw-bar-tools,.work-line-slot,.bar-panel){pointer-events:auto}

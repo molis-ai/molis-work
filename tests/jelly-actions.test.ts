@@ -1549,3 +1549,32 @@ test("P2-10 Jelly concurrent toggleDone guards per-entry inFlight and defers ref
   assert.equal(dayStates.some(s => s.t2), false, "t2 must never flicker back to checked during refresh");
   assert.deepEqual(currentDay(), { t1: true, t2: false });
 });
+
+test("125-4 several entries are changed together or not at all, a repeating one by its date, and undone together", async t => {
+  const f = fixture(t), day = (n: number) => `2026-09-${String(n).padStart(2, "0")}`;
+  const add = async (title: string, date: string) => (await f.bound.invoke(a.createItem, { item: { title, start_date: date, start_time: 600, end_time: 660 } })).item;
+  const one = await add("One", day(8)), two = await add("Two", day(9));
+  const { series } = await f.bound.invoke(a.createSeries, { series: { title: "Weekly", start_date: day(7), rule: { unit: "week", every: 1, weekdays: [1] } } });
+  const listed = async () => (await f.bound.invoke(a.calendar, { start: day(1), end: day(30) })).items.map(item => [item.title, item.start_date, item.completed_at !== null] as const)
+    .sort((x, y) => x[1].localeCompare(y[1]));
+  const before = await listed();
+  // An entry that is no longer there stops the whole change.
+  await assert.rejects(f.bound.invoke(a.changeEntries, { entries: [one.id, "gone"], change: "delete" }), { code: "jelly.not_found" });
+  assert.deepEqual(await listed(), before);
+  const done = await f.bound.invoke(a.changeEntries, { entries: [one.id, `${series!.id}@${day(14)}`], change: "complete" });
+  assert.equal(done.changed, 2);
+  assert.deepEqual((await listed()).filter(row => row[2]).map(row => row.slice(0, 2)), [["One", day(8)], ["Weekly", day(14)]]);
+  await f.bound.invoke(a.restore, { rows: done.restore });
+  assert.deepEqual(await listed(), before);
+  // Deleting names which of the repeating one's times go: this one, or this one and those after it.
+  const only = await f.bound.invoke(a.changeEntries, { entries: [two.id, `${series!.id}@${day(14)}`], change: "delete" });
+  assert.deepEqual((await listed()).map(row => row.slice(0, 2)), [["Weekly", day(7)], ["One", day(8)], ["Weekly", day(21)], ["Weekly", day(28)]]);
+  await f.bound.invoke(a.restore, { rows: only.restore });
+  const rest = await f.bound.invoke(a.changeEntries, { entries: [`${series!.id}@${day(14)}`], change: "delete", scope: "thisAndFuture" });
+  assert.deepEqual((await listed()).map(row => row.slice(0, 2)), [["Weekly", day(7)], ["One", day(8)], ["Two", day(9)]]);
+  await f.bound.invoke(a.restore, { rows: rest.restore });
+  assert.deepEqual(await listed(), before);
+  await assert.rejects(f.bound.invoke(a.changeEntries, { entries: [one.id], change: "move" }), { code: "jelly.invalid" });
+  await f.bound.invoke(a.changeEntries, { entries: [one.id, two.id], change: "move", start_date: day(25) });
+  assert.deepEqual((await listed()).filter(row => row[1] === day(25)).map(row => row[0]).sort(), ["One", "Two"]);
+});

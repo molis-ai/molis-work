@@ -21,7 +21,7 @@ type HoldFolder = (project: string) => SendIntent["folder"];
 
 /** What a conversation's state says of its one unattended round. One the Host cannot read now is not called over. */
 const STATE: Readonly<Record<AssistantWorkState, AssistantScheduledWork["state"]>> = {
-  idle: "failed", running: "running", "waiting-input": "waiting", "waiting-review": "waiting", paused: "waiting", completed: "succeeded",
+  idle: "failed", queued: "running", running: "running", "waiting-input": "waiting", "waiting-review": "waiting", paused: "waiting", completed: "succeeded",
   failed: "failed", stopped: "failed", "needs-check": "failed", unreadable: "running",
 };
 

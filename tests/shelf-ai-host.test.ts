@@ -25,7 +25,7 @@ import { createExtractablePdf, openShelfService } from "@molis-ai/molis-work-mod
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { agentDefinitionsFor } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
-import { extractMaterial } from "../apps/local-host/dist/material-extraction.js";
+import { extractMaterial } from "@molis-ai/molis-work-service-materials";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.js";
 

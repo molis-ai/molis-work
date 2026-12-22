@@ -1,5 +1,13 @@
-import { OFFICE_ARCHIVE_LIMITS, type OfficeArchiveLimits } from "./directory-access.js";
 import { crc32, inflateRawSync } from "node:zlib";
+
+/** R8 / L5-01/02: untrusted Office ZIP expansion and XML resource limits. */
+export const OFFICE_ARCHIVE_LIMITS = {
+  maxEntries: 5_000,
+  maxExpandedBytes: 64 * 1024 * 1024,
+  maxCompressionRatio: 200,
+  maxXmlDepth: 128,
+};
+export type OfficeArchiveLimits = typeof OFFICE_ARCHIVE_LIMITS;
 
 /**
  * Pure JavaScript OOXML ZIP/XML reader using only Node's built-in `node:zlib` and a non-recursive XML scanner

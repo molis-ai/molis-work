@@ -3,17 +3,15 @@ import { request as httpRequest, type IncomingMessage } from "node:http";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { MaterialSourceContent } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { SiteReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import {
   isMaterialProxyConfigurationError, isMaterialSourceFailure, materialSourceErrors,
   type MaterialExtraction, type MaterialUpload,
 } from "@molis-ai/molis-work-contracts/services/materials";
-import { activeLocale, isHostEndpointPort, pageLocale, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { activeLocale, defaultPlatformLocale, isHostEndpointPort, pageLocale, platformLanguage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
-import { homeIntegrationRegistry } from "./integration-registry.js";
 import { extractHomeMaterial, extractMaterial, extractUploadedMaterial, materialErrors, type MaterialUploadOptions, type UploadedMaterial } from "./material-extraction.js";
 import { DEFAULT_SOURCE_BYTES, fetchMaterialPublicBytes, materialHTMLArticle, readMaterialPublicBody, validateMaterialPublicURL, type MaterialPublicFetchOptions, type MaterialPublicResponse } from "./material-source-reader.js";
-import { onHomePermissionRevoked } from "./permission-host.js";
-import { DEFAULT_WEB_LOCALE, webLanguage } from "./web-locale.js";
 
 const MAX_PAGE_BYTES = 4 * 1024 * 1024, MAX_PAGE_REDIRECTS = 5;
 
@@ -147,22 +145,31 @@ export async function readMaterialLocalPage(input: string, options: MaterialLoca
   }
 }
 
+/** A plugin's reader of one site: whether it may still read, and when a permission is withdrawn, stay the Host's to say. */
+export interface MaterialSiteReader {
+  readonly reader: SiteReader;
+  /** Throws once the reader's activation has ended or the permission (`materials:fetch` unless named) was withdrawn. */
+  current(permission?: "materials:fetch" | "materials:read"): void;
+  /** Calls back after any permission of the Home is withdrawn; the returned function stops it. */
+  onPermissionRevoked(changed: () => void): () => void;
+}
+
 export interface MaterialSourceOptions extends MaterialUploadOptions {
   /** Exact host names the whole read may contact (the page, its redirects, the API and images it follows to); unset, every public host. */
   allowed_hosts?: readonly string[];
   /** URL supplied by the Host after checking the direct caller and gesture. */
   pastedLink?: string;
-  home?: string;
-  partitionId?: string;
+  /** The installed reader of a public page's site, lent by the Host for the partition the read runs in; unset, every page is read as an article. */
+  siteReader?(hostname: string): Promise<MaterialSiteReader | undefined>;
   /** Dependency seams for offline parser/adapter regressions; HTTP routes never bind these fields. */
   fetch?: (url: string, options?: MaterialPublicFetchOptions) => Promise<MaterialPublicResponse>;
   extractMaterial?: (upload: MaterialUpload, options?: MaterialUploadOptions) => Promise<UploadedMaterial>;
 }
 
-const sourceLocale = () => activeLocale() ?? pageLocale() ?? DEFAULT_WEB_LOCALE;
+const sourceLocale = () => activeLocale() ?? pageLocale() ?? defaultPlatformLocale();
 // R8: HTTP content negotiation for public documents and the active workbench locale.
 function acceptLanguageHeader(tag: string): string {
-  const intl = webLanguage(tag)?.intl ?? tag;
+  const intl = platformLanguage(tag)?.intl ?? tag;
   const base = new Intl.Locale(intl).language;
   if (base === "en") return `${intl},en;q=0.9`;
   return `${intl},${base};q=0.9,en;q=0.5`;
@@ -209,8 +216,7 @@ export async function readMaterialSource(source: string, options: MaterialSource
     allowedHosts: options.allowed_hosts, beforeDispatch: options.beforeEffect, pastedLink: options.pastedLink,
   });
   checkAborted(options);
-  const registry = options.home && !response.privateAddress ? await homeIntegrationRegistry(options.home) : undefined;
-  const site = registry?.siteReader(url.hostname, options.partitionId);
+  const site = response.privateAddress ? undefined : await options.siteReader?.(url.hostname);
   if (site) {
     // The first Host refusal ends this read, even if the worker catches it or keeps a port.
     const stop = new AbortController();
@@ -218,7 +224,7 @@ export async function readMaterialSource(source: string, options: MaterialSource
     const granted = () => { site.current(); if (extracting) site.current("materials:read"); };
     const lifetime = createExecutionLifetime({
       signal: options.signal ? AbortSignal.any([options.signal, stop.signal]) : stop.signal,
-      watch: { check: granted, subscribe: changed => onHomePermissionRevoked(options.home!, changed) },
+      watch: { check: granted, subscribe: changed => site.onPermissionRevoked(changed) },
     });
     const { signal } = lifetime;
     const current = () => { checkAborted(options); lifetime.assertActive(); granted(); };
@@ -239,7 +245,7 @@ export async function readMaterialSource(source: string, options: MaterialSource
     try {
       await beforeEffect();
       const material = await lifetime.wait(site.reader.read(source, response, {
-        locale: webLanguage(locale)?.intl ?? locale, signal,
+        locale: platformLanguage(locale)?.intl ?? locale, signal,
         fetch: async (target, request) => effect(() => fetch(target, {
           maxBytes: request?.maxBytes ?? DEFAULT_SOURCE_BYTES, headers: { ...headers, ...request?.headers },
           allowedHosts: options.allowed_hosts, signal, beforeDispatch: beforeEffect,

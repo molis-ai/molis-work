@@ -10,10 +10,11 @@ import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materia
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createPagesActionHandlers, createPagesContentHandlers, pagesActions, pagesManifest, PAGES_ACTION_PERMISSIONS, preparePagesImport } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
-import { readMaterialDocuments, readMaterialUploads } from "../apps/local-host/dist/material-extraction.js";
+import { readMaterialUploads } from "@molis-ai/molis-work-service-materials";
+import { readMaterialDocuments } from "@molis-ai/molis-work-service-materials/testing";
 import { actionHttpStatus, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 
-const { zipSync } = createRequire(new URL("../apps/local-host/package.json", import.meta.url))("fflate") as { zipSync(entries: Record<string, Uint8Array>, options?: { level: number }): Uint8Array };
+const { zipSync } = createRequire(new URL("../horizontal/materials/package.json", import.meta.url))("fflate") as { zipSync(entries: Record<string, Uint8Array>, options?: { level: number }): Uint8Array };
 const docx = () => zipSync({
   "[Content_Types].xml": Buffer.from('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>'),
   "word/document.xml": Buffer.from('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>保留事实</w:t></w:r></w:p></w:body></w:document>'),

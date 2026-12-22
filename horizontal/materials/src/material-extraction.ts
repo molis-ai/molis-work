@@ -3,7 +3,6 @@ import { accessSync, constants } from "node:fs";
 import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -16,7 +15,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { decodeMaterialUpload } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiIntlLocale, listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { activeLocale, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { activeLocale, hostLog, hostProcess, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { DocumentWorkerWarning, RawMaterialDocumentBatch } from "./material-documents-parser.js";
 import type { PdfWorkerIssue, RawPdfExtraction } from "./material-pdf-worker.js";
 import {
@@ -46,13 +45,13 @@ export function extractMaterialText(bytes: Uint8Array, format: MaterialFormat["d
 
 type MaterialWorker = "material-pdf-worker.js" | "material-documents-worker.js" | "material-html-worker.js" | "material-office-worker.js";
 
-/** Production parsers use their packaged worker, including when a test imports Host source. */
+/** Production parsers use their packaged worker, including when a test imports this package's source. */
 export async function runMaterialWorker<T>(module: MaterialWorker, data: unknown,
   options: { signal?: AbortSignal; timeoutMs?: number }, _subject: string): Promise<T> {
   options.signal?.throwIfAborted();
   const timeoutMs = options.timeoutMs;
   if (timeoutMs !== undefined && (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0)) throw materialErrors.invalid_limits("Invalid extraction timeout", { key: "common.error.invalid" });
-  const worker = new Worker(new URL(`./${module}`, import.meta.resolve("@molis-ai/molis-work-app-local-host")),
+  const worker = new Worker(new URL(`./${module}`, import.meta.resolve("@molis-ai/molis-work-service-materials")),
     { workerData: data, resourceLimits: { maxOldGenerationSizeMb: 256 } });
   let timer: ReturnType<typeof setTimeout> | undefined, abort: (() => void) | undefined;
   try {
@@ -180,15 +179,13 @@ function validateNativeResult(raw: unknown, locale?: string): MaterialExtraction
   };
 }
 
-function packageHelper(name: string): string {
-  return path.resolve(path.dirname(fileURLToPath(import.meta.resolve("@molis-ai/molis-work-app-local-host"))), `../native/materials/bin/${name}`);
-}
-const HELPER = "molis-material";
+/** The helper ships with the Host's application (`apps/local-host/native/materials`); the Host says where that is. */
+const packageHelper = () => path.join(hostProcess().nativeDirectory(), "materials/bin/molis-material");
 
 /** Passive discovery for UI; never starts the helper. */
 export function materialImageTextAvailable(native: NativeMaterialOptions = {}): boolean {
   if ((native.platform ?? process.platform) !== "darwin") return false;
-  try { accessSync(native.helperPath ?? packageHelper(HELPER), constants.X_OK); return true; }
+  try { accessSync(native.helperPath ?? packageHelper(), constants.X_OK); return true; }
   catch { return false; }
 }
 
@@ -196,7 +193,7 @@ export function materialImageTextAvailable(native: NativeMaterialOptions = {}): 
 let languageCatalog: Promise<readonly string[]> | undefined;
 export function materialOcrLanguages(): Promise<readonly string[]> {
   if (!materialImageTextAvailable()) return Promise.resolve([]);
-  return languageCatalog ??= execFileAsync(packageHelper(HELPER), ["languages"], { env: hostChildEnvironment(process.env) })
+  return languageCatalog ??= execFileAsync(packageHelper(), ["languages"], { env: hostChildEnvironment(process.env) })
     .then(({ stdout }) => {
       const tags: unknown = JSON.parse(stdout);
       if (!Array.isArray(tags) || tags.some(tag => typeof tag !== "string")) throw materialErrors.invalid_result("Invalid OCR language list", { key: "common.error.upstream" });
@@ -213,7 +210,7 @@ export async function extractNativeMaterial(source: MaterialSource, options: Mat
   options.signal?.throwIfAborted();
   if ((native.platform ?? process.platform) !== "darwin") throw materialErrors.native_unavailable("Native extraction requires macOS", { key: "workbench.material-native.error.macos-required" });
   const extension = path.extname(source.file_name).toLowerCase();
-  const helper = native.helperPath ?? packageHelper(HELPER);
+  const helper = native.helperPath ?? packageHelper();
   try { await access(helper, constants.X_OK); }
   catch { throw materialErrors.native_unavailable("Native extractor is not executable", { key: "workbench.material-native.error.helper-not-built" }); }
   options.signal?.throwIfAborted();

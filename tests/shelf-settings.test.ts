@@ -7,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { readMaterialLocalPage } from "@molis-ai/molis-work-app-local-host";
+import { readMaterialLocalPage } from "@molis-ai/molis-work-service-materials";
 import {
   isShelfFailure,
   defaultPanelKeys,

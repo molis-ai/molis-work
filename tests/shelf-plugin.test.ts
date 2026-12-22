@@ -1,5 +1,5 @@
 import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
-import { extractMaterial } from "../apps/local-host/dist/material-extraction.js";
+import { extractMaterial } from "@molis-ai/molis-work-service-materials";
 import assert from "node:assert/strict";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";

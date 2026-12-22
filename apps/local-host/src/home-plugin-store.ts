@@ -1,5 +1,4 @@
-import { lstatSync, readdirSync, rmSync } from "node:fs";
-import path from "node:path";
+import { lstatSync, readdirSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledger";
 import { SERVER_DATABASE_BASELINE } from "@molis-ai/molis-work-module-local-collab";
@@ -108,37 +107,6 @@ export const ASSISTANT_HOME_TABLES: HomeTables = {
 
 /** Full standalone baseline (including `CONTEXT_LEDGER_SCHEMA`) for `:memory:` / direct-DB AssistantStore construction. */
 export const ASSISTANT_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `${ASSISTANT_TABLES_SCHEMA}${CONTEXT_LEDGER_SCHEMA}` };
-
-/** Plain folder for content-addressed attachment blobs (`conversation-attachments/blobs/`); metadata rows live in `home/home.db` (`SLIM-05`). */
-export const CONVERSATION_ATTACHMENTS_HOME_STORE: HomeStoreDeclaration = { path: "conversation-attachments" };
-
-const ATTACHMENTS_SCHEMA = `
-  CREATE TABLE IF NOT EXISTS attachments (
-    plugin_id TEXT NOT NULL, install_id TEXT NOT NULL, project_id TEXT NOT NULL, sha256 TEXT NOT NULL,
-    title TEXT NOT NULL, kind TEXT NOT NULL, media_type TEXT NOT NULL, byte_length INTEGER NOT NULL,
-    text TEXT, text_meta TEXT, attached_at TEXT NOT NULL,
-    PRIMARY KEY (plugin_id, install_id, project_id, sha256));
-  CREATE INDEX IF NOT EXISTS attachments_by_content ON attachments (sha256);
-`;
-
-export const CONVERSATION_ATTACHMENTS_HOME_TABLES: HomeTables = {
-  block: "home",
-  owner: "apps/local-host",
-  schema: ATTACHMENTS_SCHEMA,
-  forgetProject: {
-    id: "conversation-attachments",
-    label: null,
-    forget(db, projectId, home) {
-      if (!projectId) return;
-      const shas = (db.prepare("SELECT DISTINCT sha256 FROM attachments WHERE project_id = ?").all(projectId) as Array<{ sha256: string }>).map(row => row.sha256);
-      db.prepare("DELETE FROM attachments WHERE project_id = ?").run(projectId);
-      if (!home) return;
-      const blobs = path.join(home, CONVERSATION_ATTACHMENTS_HOME_STORE.path, "blobs");
-      const named = db.prepare("SELECT 1 FROM attachments WHERE sha256 = ? LIMIT 1");
-      for (const sha of shas) if (!named.get(sha)) rmSync(path.join(blobs, sha), { force: true });
-    },
-  },
-};
 
 const PLACEMENT_SCHEMA = `
   CREATE TABLE IF NOT EXISTS placement_titles (kind TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (kind, id));

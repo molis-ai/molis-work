@@ -21,7 +21,7 @@ import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-
 import { ProjectDeletedDeferred } from "../project-deleted-hooks.js";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { forgetOwnedAttachments } from "../material-attachments.js";
+import { forgetOwnedAttachments } from "@molis-ai/molis-work-service-materials";
 import { ASSISTANT_ATTACHMENT_OWNER } from "./assistant-attachments.js";
 import { assistantReceiptPrefix } from "./assistant-setting-records.js";
 import { AssistantRelations, identity } from "./assistant-relations.js";

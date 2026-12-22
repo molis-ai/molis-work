@@ -1,6 +1,6 @@
 import { materialWorkerRefusal } from "./material-text-core.js";
 import { checkOfficeArchive } from "./ooxml-extract.js";
-import { OFFICE_ARCHIVE_LIMITS } from "./directory-access.js";
+import { OFFICE_ARCHIVE_LIMITS } from "./ooxml-archive.js";
 import { parentPort, workerData } from "node:worker_threads";
 import { parseOffice } from "officeparser";
 

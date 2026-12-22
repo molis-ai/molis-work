@@ -8,7 +8,8 @@ import type { WebSearchQueryResponse, WebSearchSettingsView } from "@molis-ai/mo
 import { evidenceContentRef, type EvidenceContentStore } from "@molis-ai/molis-work-storage";
 import { runWebSearch, setWebSearchDefault, webSearchSettings } from "./connectors/access.js";
 import { WEB_SEARCH_MANAGE, WEB_SEARCH_QUERY } from "./local-provider-permissions.js";
-import { readMaterialSource } from "./material-source-providers.js";
+import { readMaterialSource } from "@molis-ai/molis-work-service-materials";
+import { homeSiteReaders } from "./material-site-readers.js";
 
 export { WEB_SEARCH_MANAGE, WEB_SEARCH_QUERY };
 
@@ -114,7 +115,7 @@ export async function pullWebQuery(home: string, request: WebQueryRequest, run: 
   for (const result of found.results.slice(0, request.read_pages)) {
     let page: MaterialSourceContent;
     try {
-      page = await readMaterialSource(result.url, { home, partitionId: ports.partitionId, signal: run.signal, beforeEffect: () => run.beforeEffect() });
+      page = await readMaterialSource(result.url, { siteReader: homeSiteReaders(home, ports.partitionId), signal: run.signal, beforeEffect: () => run.beforeEffect() });
     } catch (error) {
       run.current(); run.signal.throwIfAborted();
       if (!pageRefusal(error)) throw error;

@@ -19,7 +19,7 @@ import { pluginChanged, type PluginManifestView } from "./effective-plugin-manif
 import { pluginHomeFor, type PluginPlatformHome } from "./home-side.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { awaitPluginStopHook, type HostPluginDefinition, type PluginStopExecution } from "./installed-code-definition.js";
-import { forgetInstallationAttachments } from "./material-attachments.js";
+import { forgetInstallationAttachments } from "@molis-ai/molis-work-service-materials";
 import { observationPluginDataCleared } from "./observation-host.js";
 import { forgetAttentionHandlingEverywhere, forgetInstallationPlatformRecords, forgetPartitionAttentionHandling, forgetRetainedPlatformRecords } from "./partition-platform-services.js";
 import { partitionPluginScope } from "./partition-plugin-scope.js";

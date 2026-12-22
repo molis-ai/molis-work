@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test, { type TestContext } from "node:test";
-import { readMaterialLocalPage } from "@molis-ai/molis-work-app-local-host";
+import { readMaterialLocalPage } from "@molis-ai/molis-work-service-materials";
 import { isHostEndpointPort, trackHostChildEndpoint, trackHostPort } from "@molis-ai/molis-work-host-base";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";

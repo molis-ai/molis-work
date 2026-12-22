@@ -1,66 +1,23 @@
 import { createHash } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import { lstat, open, realpath, stat, type FileHandle } from "node:fs/promises";
-import type { IncomingMessage } from "node:http";
 import path from "node:path";
 import { ARTIFACT_SUBJECT_KIND, parseArtifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { parseWorkspaceFileSubjectId, resolveWorkspaceFileSubject, workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import {
   ActionError, defineErrorCodes, findSubjectReader, platformErrorKind, retainActionAuthority,
-  type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionReference,
-  type ActionSubject, type ActionSubjectContext, type ActionUserAction, type ActionView, type HostOfferedOriginalFile,
+  type ActionCallContext, type ActionClient, type ActionReference,
+  type ActionSubject, type ActionSubjectContext, type ActionView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman, permissionSubjectOf, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { MATERIAL_ORIGIN_NOTES, MATERIAL_ORIGINS_COMPARE, type MaterialOrigin, type MaterialOriginAnswer, type MaterialOriginQuery, type MaterialPin, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
 import type { PluginOriginalFileKey } from "@molis-ai/molis-work-plugin-runtime";
 import { createInFlightCoalescer, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { openHomeBlockDatabase, type HomeTables, type SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { activationPartition } from "./directory-access.js";
-import type { WorkspaceFileCheck } from "./workspace-files.js";
-
-/** Only a live Host route registers its frozen user action. The queue preserves that object and plugin callbacks receive a copy. */
-export const routedMaterialLinks = new WeakMap<ActionUserAction, { readonly installId: string; readonly url: string }>();
-
-export function isRoutedMaterialLink(caller: ActionExecutionContext, installId: string, url: string): boolean {
-  const link = caller.user_action && routedMaterialLinks.get(caller.user_action);
-  return !!link && link.installId === installId && link.url === url && caller.audience === "user" && !caller.parent_action && isDirectHuman(caller);
-}
-
-/**
- * The request header the Host's own clients (the desktop shell, a local client holding the control token) put on the import request
- * for the file the person chose: the absolute path, percent-encoded. The `Sec-` prefix is why page script cannot send it: a browser
- * refuses to let `fetch` or `XMLHttpRequest` set a header whose name starts with `Sec-`. A page the Host serves to a plugin holds the
- * control token, so the token alone proves nothing about who chose the file; this header is what says the Host's entry did.
- */
-const ORIGINAL_PATH_HEADER = "sec-molis-work-original-path";
-const MAX_PATH_LENGTH = 4096;
-
-/**
- * The file this request offers, or nothing. Nothing unless: a POST (an import is a person's act, not a read), exactly one such header,
- * no `Sec-Fetch-*` header (a browser sends those on its own requests and page script cannot remove them, so a request that has any
- * came from a page, whatever else it carries), and a plain absolute path. Not read from the body, the query or any plugin input.
- * The path is only noted here; whether the plugin may keep or read it is the `materials:original` service's.
- */
-export function offeredOriginalFile(request: IncomingMessage, installId: string): HostOfferedOriginalFile | undefined {
-  if (request.method !== "POST") return undefined;
-  const raw = request.headers[ORIGINAL_PATH_HEADER];
-  if (typeof raw !== "string" || !raw) return undefined;
-  let copies = 0;
-  for (let index = 0; index < request.rawHeaders.length; index += 2) {
-    const name = request.rawHeaders[index]!.toLowerCase();
-    if (name === ORIGINAL_PATH_HEADER) copies += 1;
-    else if (name.startsWith("sec-fetch-")) return undefined;
-  }
-  if (copies !== 1) return undefined;
-  let decoded: string;
-  try { decoded = decodeURIComponent(raw); } catch { return undefined; }
-  if (!decoded || decoded.length > MAX_PATH_LENGTH || decoded.includes("\0") || !path.isAbsolute(decoded)) return undefined;
-  return { path: decoded, install_id: installId };
-}
+import { activationPartition } from "./activation-partition.js";
 
 /**
  * The original files plugins may read again: for each plugin installation, the project its activation runs in and its own record key,
@@ -81,7 +38,7 @@ const ORIGINAL_FILES_SCHEMA = `
 `;
 export const ORIGINAL_FILES_HOME_TABLES: HomeTables = {
   block: "home",
-  owner: "apps/local-host",
+  owner: "horizontal/materials",
   schema: ORIGINAL_FILES_SCHEMA,
   forgetProject: {
     id: "plugin-originals",
@@ -299,6 +256,12 @@ const directoryOwner = (): MaterialOrigin["owner"] => ({ kind: "system", id: PRO
 
 export interface ProjectFolders { directories: ProjectDirectories; default_output_id: string }
 
+/** What the folder's owner found at a path, under its own checks. */
+export type WorkspaceFileCheck =
+  | { outcome: "file"; size: number; fingerprint: string | null }
+  | { outcome: "changed" }
+  | { outcome: "missing" } | { outcome: "denied" } | { outcome: "unsupported" };
+
 export interface MaterialOriginPorts {
   /** The action catalog, as the caller reaches it: the owner of each kind of object is found there, never in a list of its own. */
   client: ActionClient;
@@ -307,6 +270,8 @@ export interface MaterialOriginPorts {
   projectId: string;
   /** The project's folders now, from their owner, and the id its own default location has whether or not it is the default now. */
   folders(): Promise<ProjectFolders>;
+  /** Whether an id names some project's own default location. */
+  isDefaultOutput(workspaceId: string): boolean;
   /** A file's presence, size and (with `hash`) fingerprint, under the folder checks; only after the caller may read the folder. */
   check(query: { workspace_id: string; path: readonly string[] }, workspaces: readonly ProjectDirectory[], hash: boolean, signal?: AbortSignal): Promise<WorkspaceFileCheck>;
   /** Whether a pinned version is still kept: a fixed version in the 成果库, a snapshot among the process items. */
@@ -389,7 +354,7 @@ async function fileOrigin(reading: OriginReading, subject: ActionSubject, pin: M
   const resolved = resolveWorkspaceFileSubject(subject, directories);
   if (!resolved) {
     const note = named.workspace_id === folders.default_output_id ? MATERIAL_ORIGIN_NOTES.former_default_output
-      : isProjectOutputWorkspaceId(named.workspace_id) ? MATERIAL_ORIGIN_NOTES.other_default_output : undefined;
+      : reading.ports.isDefaultOutput(named.workspace_id) ? MATERIAL_ORIGIN_NOTES.other_default_output : undefined;
     return { ...base, state: "unmapped", ...(note ? { note } : {}) };
   }
   const folder = directories.directories.find(item => item.workspace_id === resolved.workspace_id)!;

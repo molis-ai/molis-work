@@ -23,7 +23,8 @@ interface Letter {
 type Drafting = "drafting" | "ready" | "no-model" | "unread" | "failed";
 
 const inDays = (days: number) => { const at = new Date(); at.setHours(12, 0, 0, 0); at.setDate(at.getDate() + days); return isoDay(at); };
-const FOLLOWS = [[1, "todo.nudge.follow-tomorrow"], [2, "todo.nudge.follow-two-days"], [7, "todo.nudge.follow-week"], [null, "todo.nudge.follow-never"]] as const;
+const FOLLOWS = [1, 2, 7, null] as const;
+const FOLLOW_NAMES: Record<string, string> = { "1": "todo.nudge.follow-tomorrow", "2": "todo.nudge.follow-two-days", "7": "todo.nudge.follow-week" };
 
 /** One letter to one person about everything they are waited on for. It is drafted for the person, who may start typing at once. */
 export function installNudge(page: TodoPage): void {
@@ -38,8 +39,8 @@ export function installNudge(page: TodoPage): void {
     // What joined since the person wrote is not in their words, so it is theirs to tick.
     for (const { id } of items) { if (letter.typed && !letter.seen.has(id)) letter.left.add(id); letter.seen.add(id); }
     page.openSide("nudge", { title: uiText.text("todo.nudge.title"), back: `[data-todo-nudge="${CSS.escape(person.key)}"]` }, (body, signal) => {
-      const follow = renderSelect({ size: "sm", attrs: { "data-nudge-follow": true }, optionsHtml: FOLLOWS.map(([days, key]) =>
-        `<option value="${days ?? ""}"${days === letter.follow ? " selected" : ""}>${escapeHtml(days === null ? uiText.text(key) : uiText.text(key, { date: dateArg(inDays(days), "month-day") }))}</option>`).join("") });
+      const follow = renderSelect({ size: "sm", attrs: { "data-nudge-follow": true }, optionsHtml: FOLLOWS.map(days =>
+        `<option value="${days ?? ""}"${days === letter.follow ? " selected" : ""}>${escapeHtml(days === null ? uiText.text("todo.nudge.follow-never") : uiText.text(FOLLOW_NAMES[days]!, { date: dateArg(inDays(days), "month-day") }))}</option>`).join("") });
       body.innerHTML = `${items.length > 1 ? `<div class="todo-nudge-items" role="group" aria-label="${escapeHtml(uiText.text("todo.nudge.items-label"))}">${items.map(item =>
           `<button type="button" class="todo-nudge-item" data-nudge-item="${escapeHtml(item.id)}">${icon("check")}<span>${escapeHtml(item.title)}</span></button>`).join("")}</div>` : ""}
         <div data-nudge-note aria-live="polite"></div>

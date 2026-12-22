@@ -197,7 +197,10 @@ export async function openChartPicker(page: PptPage): Promise<void> {
   const draw = () => {
     preview.replaceChildren();
     const chart = reading?.chart;
-    if (chart?.points.length) preview.append(chartNode({ title: name.value, ...chart }, page.liveRecord(), box));
+    const deck = page.liveRecord();
+    // On the deck's own ground: its colors are chosen for each other, not for the window.
+    preview.style.background = deck.color_background;
+    if (chart?.points.length) preview.append(chartNode({ title: name.value, ...chart }, deck, box));
     picker.settle();
   };
   const columnChoices = (columns: readonly WorkflowSummaryColumn[], wanted: { group?: string; value?: string }) => {
@@ -274,6 +277,7 @@ export function openFinal(page: PptPage, pin: () => Promise<void>): void {
   note.textContent = old ? uiText.text("ppt.final.old", { count: old }) : "";
   picker.part("[data-ppt-final-charts]").replaceChildren(...charts.map(({ chart }) => {
     const frame = createElement("div", "ppt-chart-preview");
+    frame.style.background = deck.color_background;
     frame.append(chartNode(chart, deck, slideBoxes({ chart }, false).chart!));
     return frame;
   }));

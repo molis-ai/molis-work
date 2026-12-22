@@ -70,40 +70,43 @@ function fitted(text: string, size: number, width: number): string {
   return characters.join("").trimEnd() + "…";
 }
 
-const SIZE = { title: 18, measure: 13, label: 13 } as const;
+const SIZE = { title: 22, measure: 16, label: 16 } as const;
 
 /** A chart as rectangles and lines of text in a box that starts at 0, 0. A few short names stand under columns; more or longer ones beside rows. */
 export function chartMarks(chart: PptChart, box: { readonly width: number; readonly height: number }, words: ChartWords): ChartMark[] {
-  const { width, height } = box, head = 52, area = height - head;
+  const { width, height } = box, head = 62, area = height - head;
   const text = (value: string, at: Box, more: { tone?: Tone; size?: number; bold?: boolean; align?: "start" | "middle" | "end" } = {}): ChartMark => {
     const size = more.size ?? SIZE.label;
     return { kind: "text", ...at, tone: more.tone ?? "text", text: fitted(value, size, at.width), size, bold: more.bold, align: more.align ?? "start" };
   };
-  const marks = [text(chart.title, { x: 0, y: 0, width, height: 26 }, { size: SIZE.title, bold: true }),
-    text(chartMeasure(chart, words), { x: 0, y: 26, width, height: 18 }, { size: SIZE.measure, tone: "quiet" })];
-  const bars = chart.points.map(point => ({ label: chartLabel(point, words), figure: chartFigure(point.value, words), value: Number(point.value ?? 0) }));
+  const marks = [text(chart.title, { x: 0, y: 0, width, height: 30 }, { size: SIZE.title, bold: true }),
+    text(chartMeasure(chart, words), { x: 0, y: 30, width, height: 22 }, { size: SIZE.measure, tone: "quiet" })];
+  const bars = chart.points.map(point => ({ label: chartLabel(point, words), figure: chartFigure(point.value, words), value: Number(point.value ?? 0), single: !point.rest }));
   if (!bars.length) return marks;
   const low = Math.min(0, ...bars.map(bar => bar.value)), high = Math.max(0, ...bars.map(bar => bar.value)), span = high - low || 1;
-  const most = Math.max(...bars.map(bar => bar.value));
-  const tone = (value: number): Tone => value === most ? "strong" : "soft";
+  // The largest single value stands out; several values together are no value of their own.
+  const most = Math.max(...bars.flatMap(bar => bar.single ? [bar.value] : []));
+  const tone = (bar: { readonly value: number; readonly single: boolean }): Tone => bar.single && bar.value === most ? "strong" : "soft";
   const slot = width / bars.length;
   if (bars.length <= 6 && bars.every(bar => Math.max(widthOf(bar.label, SIZE.label), widthOf(bar.figure, SIZE.label)) <= slot - 8)) {
-    const line = 22, room = area - line * (low < 0 ? 3 : 2), zero = head + line + room * (high / span), bar = Math.min(slot * .62, 84);
-    for (const [index, { label, figure, value }] of bars.entries()) {
+    const line = 26, room = area - line * (low < 0 ? 3 : 2), zero = head + line + room * (high / span), bar = Math.min(slot * .62, 84);
+    for (const [index, item] of bars.entries()) {
+      const { label, figure, value } = item;
       const tall = room * Math.abs(value) / span, top = value < 0 ? zero : zero - tall, x = slot * index;
-      marks.push({ kind: "bar", x: x + (slot - bar) / 2, y: top, width: bar, height: Math.max(tall, 1), tone: tone(value) },
+      marks.push({ kind: "bar", x: x + (slot - bar) / 2, y: top, width: bar, height: Math.max(tall, 1), tone: tone(item) },
         text(figure, { x, y: value < 0 ? top + tall : top - line, width: slot, height: line }, { align: "middle", bold: true }),
         text(label, { x, y: height - line, width: slot, height: line }, { align: "middle", tone: "quiet" }));
     }
     return marks;
   }
-  const row = Math.min(area / bars.length, 40), thick = Math.min(row * .62, 20);
+  const row = Math.min(area / bars.length, 44), thick = Math.min(row * .62, 24);
   const names = Math.min(width * .42, Math.max(...bars.map(bar => widthOf(bar.label, SIZE.label))) + 2), figures = Math.max(...bars.map(bar => widthOf(bar.figure, SIZE.label))) + 2;
   const from = names + 12, room = Math.max(width - from - figures - 12, 8), zero = from + room * (-low / span);
-  for (const [index, { label, figure, value }] of bars.entries()) {
+  for (const [index, item] of bars.entries()) {
+    const { label, figure, value } = item;
     const y = head + row * index, long = room * Math.abs(value) / span;
     marks.push(text(label, { x: 0, y, width: names, height: row }, { align: "end", tone: "quiet" }),
-      { kind: "bar", x: value < 0 ? zero - long : zero, y: y + (row - thick) / 2, width: Math.max(long, 1), height: thick, tone: tone(value) },
+      { kind: "bar", x: value < 0 ? zero - long : zero, y: y + (row - thick) / 2, width: Math.max(long, 1), height: thick, tone: tone(item) },
       text(figure, { x: width - figures, y, width: figures, height: row }, { align: "end", bold: true }));
   }
   return marks;
@@ -131,5 +134,5 @@ export function chartSvg(chart: PptChart, deck: DeckColors, box: { readonly widt
     const x = mark.align === "start" ? mark.x : mark.align === "end" ? mark.x + mark.width : mark.x + mark.width / 2;
     return `<text x="${n(x)}" y="${n(mark.y + mark.height / 2 + mark.size * .36)}" font-size="${mark.size}"${mark.bold ? ' font-weight="600"' : ""} text-anchor="${mark.align}" fill="${colors[mark.tone]}">${escapeHtml(mark.text)}</text>`;
   }).join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(box.width)} ${n(box.height)}" role="img" aria-label="${escapeHtml(chartSentence(chart, words))}">${body}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(box.width)} ${n(box.height)}" style="stroke:none" role="img" aria-label="${escapeHtml(chartSentence(chart, words))}">${body}</svg>`;
 }

@@ -81,6 +81,8 @@ export const PPT_STYLES = `
   .ppt-slide-index { flex: none; min-inline-size: 1.25em; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: end; }
   .ppt-slide-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ppt-slide-copy { flex: none; margin-inline-start: auto; }
+  /* The slide being written says it in full under its chart, and its title needs the room. */
+  .ppt-slide-row.is-selected .ppt-slide-fresh { display: none; }
   .ppt-slide-editor { display: grid; gap: 16px; }
   /* What is seen on the slide: one line for the picture, one block for the chart and whether its figures are still the table's. */
   .ppt-visuals { display: grid; gap: 12px; min-width: 0; }
@@ -126,7 +128,8 @@ export const PPT_STYLES = `
   .ppt-present {
     --ppt-overlay: light-dark(var(--ink), var(--popover));
     position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; outline: none; cursor: pointer; }
-  .ppt-present-frame { display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; }
+  /* The track is the screen, not the slide, so a slide wider than the screen is still in its middle before it is scaled. */
+  .ppt-present-frame { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; width: 100%; height: 100%; overflow: hidden; }
   /* A slide is drawn on a fixed 16:9 canvas with the type scale and scaled whole to the screen, like a picture. */
   .ppt-present-slide { box-sizing: border-box; flex: none; width: 960px; height: 540px; padding: 48px 64px; border-left: 10px solid var(--ppt-accent, var(--accent));
     transform: scale(var(--present-scale, 1)); font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", sans-serif; overflow: hidden; }
@@ -153,7 +156,7 @@ export const PPT_STYLES = `
   .ppt-outline-sources { margin: 0 0 12px; }
 
   :is(.ppt-picture-dialog, .ppt-chart-dialog, .ppt-final-dialog) { .form-error { color: var(--red); font-size: 12px; margin: 8px 0 0; } .ppt-note { margin: 8px 0; } }
-  .ppt-picture-computer { margin-block-end: 16px; }
+  .ppt-picture-computer { justify-self: start; margin-block-end: 8px; }
   .ppt-picture-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; max-height: 280px; overflow: auto; padding: 4px; }
   .ppt-picture-choice {
     display: grid; place-items: center; box-sizing: border-box; aspect-ratio: 4 / 3; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--paper); cursor: pointer;
@@ -162,7 +165,7 @@ export const PPT_STYLES = `
     &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
     &[aria-checked="true"] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--ink); }
   }
-  .ppt-chart-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 0 12px; }
+  .ppt-chart-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 16px 12px; }
   .ppt-chart-preview:not(:empty) { padding: 16px; border: 1px solid var(--line); border-radius: var(--r-card); }
   .ppt-final-charts { display: grid; gap: 12px; }
   .ppt-outline-dialog [data-ppt-outline-page-note] { margin: 4px 0 8px; }

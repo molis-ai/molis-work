@@ -119,7 +119,7 @@ export function installSlides(page: PptPage): void {
       button.append(createElement("span", "ppt-slide-index", String(index + 1)), createElement("span", "ppt-slide-title", slide.title || uiText.text("ppt.slide.untitled")));
       // Kept because this slide was changed here and elsewhere at once: the other version, until the person edits or removes it.
       if (slide.copy_of) button.append(createElement("span", "mw-badge mw-badge--warning ppt-slide-copy", uiText.text("ppt.slide.copy-of")));
-      if (s.chartStates.get(slide.id) === "changed") button.append(createElement("span", "mw-badge ppt-slide-copy", uiText.text("ppt.slide.chart-changed")));
+      if (s.chartStates.get(slide.id) === "changed") button.append(createElement("span", "mw-badge ppt-slide-copy ppt-slide-fresh", uiText.text("ppt.slide.chart-changed")));
       row.append(
         button,
         iconButton(uiText.text("ppt.slide.up"), "chevron-up", { slideMove: "-1" }),

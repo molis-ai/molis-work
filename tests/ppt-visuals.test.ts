@@ -135,6 +135,12 @@ test("everything drawn on a slide stays inside its place, whatever the names, th
   }
 });
 
+test("the largest value stands out; the bar for all the others never does", () => {
+  const words = { locale: "zh-CN", blank: "", rows: "", rest: () => "其他" };
+  const strong = (points: PptChart["points"]) => chartMarks({ ...CHART, points }, { width: 800, height: 300 }, words).flatMap(mark => mark.kind === "bar" ? [mark.tone === "strong"] : []);
+  assert.deepEqual(strong([{ label: "a", value: "9" }, { label: "b", value: "12" }, { label: "", value: "500", rest: 40 }]), [false, true, false]);
+});
+
 /** Slides, tables and documents in one project, each as the person uses it. */
 async function project(t: TestContext) {
   const { host, createProject } = await openTestHome(t);

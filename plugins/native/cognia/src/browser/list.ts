@@ -1,7 +1,7 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bindListboxSelection, escapeHtml as esc, icon, renderButton, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { MAX_SELECTED, OWN_SOURCES, ROLE, UNFILED, domainName, draftFacts, filterValue, notice, noticeFailure, option, originOf, ownSource, part, q, whenOf, type CogniaPage, type DraftSummary, type Summary, type Workspace } from "./page.js";
+import { OWN_SOURCES, ROLE, UNFILED, domainName, draftFacts, filterValue, notice, noticeFailure, option, originOf, ownSource, part, q, whenOf, type CogniaPage, type DraftSummary, type Summary, type Workspace } from "./page.js";
 
 const uiText = globalThis.t;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -104,7 +104,7 @@ function paintBar(page: CogniaPage, rows: readonly HTMLElement[]): void {
   q(page, "[data-cognia=directory]").toggleAttribute("data-picking", count > 0);
   if (!count) { part(bar, "[data-selection-count]").textContent = ""; return; }
   const attached = rows.some(row => page.state.materials.find(material => material.id === row.dataset.cogniaId)?.role === "attachment");
-  const why = count > MAX_SELECTED ? uiText.text("cognia.ai.max", { limit: MAX_SELECTED }) : attached ? uiText.text("cognia.ai.no-attachments") : "";
+  const why = attached ? uiText.text("cognia.ai.no-attachments") : "";
   part(bar, "[data-selection-count]").innerHTML = `${esc(uiText.text("cognia.selection.count", { count }))}${why ? `<small>${esc(why)}</small>` : ""}`;
   const button = part<HTMLButtonElement>(bar, "[data-cognia-action=synthesize]");
   button.disabled = Boolean(why);

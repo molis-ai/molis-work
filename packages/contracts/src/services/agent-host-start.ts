@@ -177,8 +177,6 @@ export interface AgentPickedMaterial {
   changed?: AgentPickChangedPolicy;
 }
 
-/** The most pieces one round takes from the person's picks. */
-export const AGENT_PICKED_MATERIALS_MAX = 200;
 /** How many picks travel with their text; the rest go as one on-demand list, each pinned to the revision checked at the start. */
 export const AGENT_INLINE_PICKS_MAX = 30;
 /** One inline pick's text, so its envelope stays under the runtime's 20,000 for a text resource; the rest is read on demand. */
@@ -805,7 +803,7 @@ interface AgentStartInputFields extends MaterialNotices {
   reasoning_effort?: AgentReasoningEffort;
   text_materials?: AgentTextMaterial[];
   /**
-   * The pieces the person picked for this round, by exact reference, at most `AGENT_PICKED_MATERIALS_MAX`. The Host reads each as the
+   * The pieces the person picked for this round, by exact reference. The Host reads each as the
    * round starts, under the caller's own authority and never wider (`AgentStartAuthority.materialReaders`), and adds them to
    * `text_materials`; one it cannot read refuses the round with `agent.material_unreadable` before anything is sent.
    */

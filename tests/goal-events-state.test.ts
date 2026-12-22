@@ -2241,7 +2241,7 @@ test("D0193 decision JOIN and owner state remain isolated by project and Goal", 
   } finally { close(data); }
 });
 
-test("RISK-03 a concern cites other plugins' objects (at most eight, each once) and keeps them when read back", () => {
+test("RISK-03 a concern cites every object given, each once, and keeps them when read back", () => {
   const data = fixture();
   try {
     const created = data.app.goalEvents.createIntent({
@@ -2261,9 +2261,9 @@ test("RISK-03 a concern cites other plugins' objects (at most eight, each once) 
     const read = data.app.goalEvents.readState(BOARD, goalId).concerns;
     assert.deepEqual(read.map((concern) => concern.cited_subjects).sort((a, b) => b.length - a.length), [[{ kind: "risk", id: "r-1" }, { kind: "risk", id: "r-2" }], []]);
     const nine = Array.from({ length: 9 }, (_, at) => ({ kind: "risk", id: `r-${at}` }));
-    assert.equal((open("con-nine", nine) as { code?: string }).code, "goals.event_concern.cited_subject_invalid");
+    assert.deepEqual((open("con-nine", nine) as { result?: { concern: { cited_subjects: unknown } } }).result?.concern.cited_subjects, nine, "no count refuses a citation");
     assert.equal((open("con-blank", [{ kind: "risk", id: " " }]) as { code?: string }).code, "goals.event_concern.cited_subject_invalid");
-    assert.equal(data.app.goalEvents.readState(BOARD, goalId).concerns.length, 2, "a refused concern writes nothing");
+    assert.equal(data.app.goalEvents.readState(BOARD, goalId).concerns.length, 3, "a refused concern writes nothing");
   } finally {
     close(data);
   }

@@ -10,7 +10,7 @@ The Home-level horizontal service for external AI development tool sessions. It 
 ## Development requirements
 
 - Owns: the read scope of external sessions and the per-project AI read permission (persisted in `UnifiedPermissionService` `permission_grants`), the index and source progress (`external_sessions` / `session_sources`), the nine-level attribution rules and single manual decisions (`session_directories` / `session_attributions`), the cache of AI attribution suggestions for directory groups (`session_suggestions`), the live redacted body reads of `@session` on demand, and the read-only adapters for each external tool (`src/adapters/`).
-- Does not own: writing native tool records or resume/send control, account credential storage (owned by `apps/local-host/src/connectors` and `UnifiedPermissionService`), project directory facts (owned by `modules/projects`), direct model calls (the Host injects `SessionAttributionSuggester` through `horizontal/agent-host`).
+- Does not own: writing native tool records or resume/send control, account credential storage (owned by `horizontal/connectors` and `UnifiedPermissionService`), project directory facts (owned by `modules/projects`), direct model calls (the Host injects `SessionAttributionSuggester` through `horizontal/agent-host`).
 - Public entry: `@molis-ai/molis-work-service-sessions` (`SessionsService`, `EXTERNAL_SESSIONS_HOME_TABLES`, `sessionsProjectData`, `identifySessionDirectory` and the port types; `SessionsStore` is not exported).
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-storage`.
 - Invariants:

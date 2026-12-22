@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions.js";
 import { readErrorWord } from "@molis-ai/molis-work-host-base";
 import { extractFencedMaterials } from './fixtures/fenced-materials.js';
 import { allowedEditor } from './fixtures/agent-prompts.js';

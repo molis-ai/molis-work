@@ -18,7 +18,7 @@ const WEB_SEARCH_SCHEMA = `
 
 export const WEB_SEARCH_HOME_TABLES: HomeTables = {
   block: "home",
-  owner: "apps/local-host",
+  owner: "horizontal/connectors",
   schema: WEB_SEARCH_SCHEMA,
 };
 

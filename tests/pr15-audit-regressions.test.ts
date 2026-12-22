@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, defineBackgroundTasksAction, LOCAL_PERSON_ACTOR_ID, type ActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";

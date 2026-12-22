@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions-source.js";
 import { builtinIntegrationDeclarations } from "../apps/local-host/src/integration-registry.ts";
 import { oauthHost } from "./fixtures/connector-oauth-home.js";
 import { connectorControl } from "./fixtures/connector-control.js";

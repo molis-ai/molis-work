@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions.js";
 import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
 import assert from "node:assert/strict";

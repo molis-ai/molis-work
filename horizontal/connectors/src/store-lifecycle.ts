@@ -186,7 +186,7 @@ export const CONNECTORS_BASELINE: SqliteBaseline = { version: 1, schema: CONNECT
 
 export const CONNECTORS_HOME_TABLES: HomeTables = {
   block: "home",
-  owner: "apps/local-host",
+  owner: "horizontal/connectors",
   schema: CONNECTORS_SCHEMA,
 };
 

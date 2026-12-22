@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions-source.js";
 import { oauthHost } from "./fixtures/connector-oauth-home.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";

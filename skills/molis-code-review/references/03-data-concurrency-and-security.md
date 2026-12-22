@@ -71,7 +71,7 @@
      - `system.search` 全文检索与 `horizontal/knowledge` 召回过滤；
      - 分页列表拿着不透明 `cursor` 请求下一页时的调用方绑定与实时撤权复核；
      - 在途请求去重（in-flight dedupe）第二个调用方复用 Promise 前的同步 `UPS.check`；
-     - `apps/local-host/src/connectors/` 外部连接读写与 `outbound-mcp` / `external-mcp` 工具发现及调用；
+     - `horizontal/connectors/src/` 外部连接读写与 `outbound-mcp` / `external-mcp` 工具发现及调用；
      - 宿主 HTTP 路由直读本地文件、材料快照、成果 `BlobHandle`、插件静态资产与自定义路由；
      - 后台唤醒（Schedule `onDue`、助理跟进、Workflow 恢复、宿主重启续跑）真正执行前的当场复核。
 6. **严查写授权与撤权语义变形**：

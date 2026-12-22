@@ -61,24 +61,23 @@ async function directoryHtml({ service }: Awaited<ReturnType<typeof codingSdkRun
 }
 const until = async (done: () => boolean, ms = 5_000) => { for (const end = Date.now() + ms; !done() && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50)); assert.ok(done(), "the awaited step happened"); };
 
-test("W5-01-CODING-23 PG035-07 Coding declares model:read, model:invoke only as optional for its two explicit drafts", () => {
+test("W5-01-CODING-23 PG035-07 Coding declares model:read, model:invoke only as optional for its three explicit drafts", () => {
   const modelPermissions = codingManifest.permissions.filter(declared => declared.permission.startsWith("model:"));
   assert.deepEqual(modelPermissions.map(({ permission }) => ({ permission })), [{ permission: "model:read" }, { permission: "model:invoke" }]);
-  // model:invoke is for the platform's draft action alone (the commit message, the digest of earlier rounds); no action of Coding's
-  // asks the model for text itself: a call to complete() needs an own action that declares model:invoke.
-  assert.ok(codingManifest.actions);
-  for (const action of codingManifest.actions) assert.equal(action.action.permissions.includes("model:invoke"), false, `${action.capability_id} does not declare model:invoke`);
+  // One action of Coding's own asks the model for text (the commit message, the digest of earlier rounds, a session's title): a person who
+  // refuses model:invoke stops those and nothing else.
+  assert.deepEqual(codingManifest.actions?.filter(action => action.action.permissions.includes("model:invoke")).map(action => action.capability_id), ["coding.drafts.write"]);
   assert.ok(characterRoleActions.list.action.audiences.includes("plugin") && characterRoleActions.resolve.action.audiences.includes("plugin"), "a plugin reads the roles and the role a new task gets");
   assert.deepEqual(charactersActions.execution.action.audiences, ["user"], "the local program and folders stay the person's");
 });
 
-test("W5-01-CODING-24 Coding reads the model list and each model's availability from services.model with model:read only; complete() is not available to it", { timeout: 60_000 }, async t => {
+test("W5-01-CODING-24 Coding reads the model list and each model's availability from services.model with model:read only; complete() is refused outside its draft action", { timeout: 60_000 }, async t => {
   let model: PluginModelClient | undefined;
   const s = await codingSdkRuntime(t, { wrapCoding: definition => ({ ...definition, async start(context: PluginStartContext) { model = context.services?.model; return definition.start(context); } }) });
   const installed = s.platform.runtime.list().find(record => record.plugin_id === CODING_PLUGIN_ID) ?? assert.fail("Coding is installed");
   assert.equal(installed.grants.includes("model:read"), true);
-  // The preinstalled package holds every permission its Manifest declares (install means grant), model:invoke too, which Coding declares for the platform's
-  // draft action alone (W5-01-CODING-23); what keeps complete() out of its reach is the action gate below, not the missing grant.
+  // The preinstalled package holds every permission its Manifest declares (install means grant), model:invoke too, which Coding declares for its
+  // draft action alone (W5-01-CODING-23); what keeps complete() from the rest of it is the action gate below, not the missing grant.
   assert.equal(installed.grants.includes("model:invoke"), true, "the Host build holds its declared optional model:invoke");
   const client = model ?? assert.fail("Coding was given services.model");
   assert.deepEqual(client.choices().map(({ provider_id, model_id }) => ({ provider_id, model_id })), [{ provider_id: "fixture", model_id: "fixture" }]);

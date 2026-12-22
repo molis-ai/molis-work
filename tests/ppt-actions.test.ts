@@ -45,7 +45,9 @@ test("PowerPoint marks slide and speaker-note text with the selected UI language
   const { presentation } = await f.bound.invoke(actions.update, { id: created.presentation.id, slides });
   const { unzipSync } = createRequire(new URL("../plugins/native/ppt/package.json", import.meta.url))("fflate");
   installHostUiText();
-  const files = unzipSync(runWithLocale("ja", () => buildPptx(presentation)));
+  // These slides have no picture; one that has carries its bytes in the file's input.
+  const deck = { ...presentation, slides: presentation.slides.map(({ image: _image, ...slide }) => slide) };
+  const files = unzipSync(runWithLocale("ja", () => buildPptx(deck)));
   for (const path of ["ppt/slides/slide1.xml", "ppt/notesSlides/notesSlide1.xml"]) {
     const xml = new TextDecoder().decode(files[path]);
     const languages = [...xml.matchAll(/\b(?:lang|altLang)="([^"]+)"/gu)].map(match => new Intl.Locale(match[1]!).language);

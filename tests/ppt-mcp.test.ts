@@ -38,7 +38,7 @@ test("PPT standard MCP shares exports, concurrent edits and fixed publication ac
     const readerUpdate=(await resident.inspect('runtime:fixture-read',projects.a.project_id)).filter(view=>view.capability_id==='ppt.update');
     assert.equal(readerUpdate.length,1);
     await resident.revoke('runtime:fixture-read',projects.a.project_id,readerUpdate);
-    assert.deepEqual((await writer.listTools()).tools.map(t=>t.name).filter(n=>n.startsWith('molis_work_v1_action_ppt.')).sort(),['list','get','create','update','delete','export','pptx','promote','artifacts.pin','outline','outline_pages','search.entries','subject.read','content.list','content.read','content.receive','content.create'].map(tool).sort());
+    assert.deepEqual((await writer.listTools()).tools.map(t=>t.name).filter(n=>n.startsWith('molis_work_v1_action_ppt.')).sort(),['list','get','create','update','delete','export','pptx','promote','artifacts.pin','outline','outline_pages','images.sources','images.add','charts.tables','charts.read','charts.set','charts.check','charts.refresh','search.entries','subject.read','content.list','content.read','content.receive','content.create'].map(tool).sort());
     // A project named in the arguments is dropped before the handler (W1-b): the deck is made in A, the connection's own project; B sees none.
     let {presentation}=await call(writer,'create',{title:'MCP 演示',project_id:'b'});const id=presentation.id;
     assert.deepEqual((await call(other,'list')).items,[]);

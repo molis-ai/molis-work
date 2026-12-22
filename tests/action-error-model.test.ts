@@ -1372,7 +1372,7 @@ test("Decision 97: actions.invoke and directory.invoke vouch Host refusals with 
     operation: "command",
     action: {
       title: "Host draft probe",
-      description: "Simulates model-draft Host refusals",
+      description: "Simulates Host refusals of a draft",
       kind: "operation",
       scope: "project",
       effect: "local_write",
@@ -1391,7 +1391,7 @@ test("Decision 97: actions.invoke and directory.invoke vouch Host refusals with 
       handle: (caller, input) => {
         caller.signal?.throwIfAborted();
         if ((input as { kind: string }).kind === "material") {
-          throw new ActionError("actions.input_invalid", "Empty drafting material", { text_key: "workbench.model-draft.error.material-required" });
+          throw new ActionError("actions.input_invalid", "Empty drafting material", { text_key: "common.error.incomplete-request" });
         }
         throw new ActionError("actions.model_required", "No usable text model for drafting", { text_key: "common.error.model-required" });
       },
@@ -1553,7 +1553,7 @@ test("Decision 97: actions.invoke and directory.invoke vouch Host refusals with 
     let caught: unknown;
     await assert.rejects(actions.invoke(userCaller, callerAction, { mode }), (error: unknown) => { caught = error; return error instanceof ActionError; });
     assert.equal(isPluginRaised(caught), false, `${mode}: Host refusal stays vouched`);
-    assert.equal((caught as ActionError).text_key, "workbench.model-draft.error.material-required", `${mode}: Host workbench key survives pluginRefusalDoor`);
+    assert.equal((caught as ActionError).text_key, "common.error.incomplete-request", `${mode}: Host workbench key survives pluginRefusalDoor`);
   }
   let modelErr: unknown;
   await assert.rejects(actions.invoke(userCaller, callerAction, { mode: "invoke-host-model" }), (error: unknown) => { modelErr = error; return error instanceof ActionError; });
@@ -1590,7 +1590,7 @@ test("Decision 97: actions.invoke and directory.invoke vouch Host refusals with 
   await assert.rejects(actions.invoke(userCaller, callerAction, { mode: "invoke-monkey-patched-signal" }), (error: unknown) => { monkeyErr = error; return error instanceof ActionError; });
   assert.equal(isPluginRaised(monkeyErr), false, "monkey-patched signal: Host refusal still runs and stays vouched");
   assert.equal((monkeyErr as ActionError).code, "actions.input_invalid");
-  assert.equal((monkeyErr as ActionError).text_key, "workbench.model-draft.error.material-required");
+  assert.equal((monkeyErr as ActionError).text_key, "common.error.incomplete-request");
 
   let fakeSignalErr: unknown;
   await assert.rejects(actions.invoke(userCaller, callerAction, { mode: "invoke-fake-signal" }), (error: unknown) => { fakeSignalErr = error; return error instanceof Error; });

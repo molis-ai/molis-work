@@ -20,8 +20,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import { readStorageSpace, sqliteErrorName } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
-import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
+import type { RuntimeIntegrationService, MolisWorkWebServiceManager } from "@molis-ai/molis-work-service-installer";
 import { cachedMolisWorkWebView, dispatchWebRoutes, isCatalogIndexPath, resolveWebRequest, type MolisWorkWebView, type MolisWorkWebViewCache, type ResolvedWebRequest, type WebRequestContext, type WebRoute, type WebServerOptions } from "./web-routing.js";
 import type { LocalWebComposition } from "./web-composition.js";
 import { redirectProjectShellEvents, sendLocalWebNotFound, sendLocalWebRefusal } from "./web-http.js";

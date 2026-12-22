@@ -405,7 +405,7 @@ test("S-68 ATTN-OWNER-08 Feed's Inbox read chain and Goals' reconcile stay with 
     briefs: async () => unavailable(),
     readSubject: async subject => { relatedReads++; return subjectContext({ subject, revision: "goal-test-revision", title: goal.title,
       content: goal.outcome, truncated: false, attached_to: [{ kind: "goal", id: goal.goal_id }] }); },
-    readFeed: async () => unavailable(), receiveFeed: async () => unavailable(), admit: async () => unavailable(),
+    readFeed: async () => unavailable(), receiveFeed: async () => unavailable(), receiveAvailability: unavailable, admit: async () => unavailable(),
   });
   const subjectAction = handlers.find(handler => handler.capability_id === "inbox.subject.read")!;
   const subjectDefinition = inboxManifest.actions!.find(definition => definition.capability_id === subjectAction.capability_id)!;

@@ -3,7 +3,6 @@ export { accountSessionForHost } from "./account-host.js";
 export {syncDocumentFiles} from './sync-owner-connections.js';
 export { onboardingTakers, type OnboardingTaker } from "./onboarding.js";
 export { openRuntimeProjectCopyDirectory, type RuntimeProjectCopyDirectory, type RuntimeProjectCopyInput } from "./runtime-sync-discovery.js";
-export { installMolisWorkHome, prepareDesktopHome } from "./installer/home.js";
 export {openProjectCopyJournal} from './personal-project-copy.js';
 export {
   listCopyableLocalProjects,
@@ -15,13 +14,6 @@ export {
   type LocalProjectsCopyExecuteResult,
 } from './personal-project-copy.js';
 
-export type { MolisWorkHomeInstallOptions, MolisWorkHomeInstallResult, MolisWorkHomeInstallStatus, MolisWorkHomeInstallStep } from "./installer/home-contract.js";
-export { computeBuildSourceDigest, writeMolisWorkBuildManifest, digestPaths } from "./installer/home-source.js";
-export type { MolisWorkBuildManifest } from "./installer/home-source.js";
-export { RuntimeIntegrationService } from "./installer/runtime-integration.js";
-export { readRuntimeConfigBackup, sealRuntimeConfigBackup, RUNTIME_CONFIG_BACKUP_OWNER, type RuntimeConfigBackupReference } from "./installer/runtime-integration-contract.js";
-export { SUPPORTED_RUNTIME_IDS, isSupportedRuntimeId } from "./installer/runtime-integration-contract.js";
-export type { SupportedRuntimeId, RuntimeIntegrationAction, RuntimeConnectionState, RuntimeIntegrationDetection, RuntimeIntegrationChange, RuntimeIntegrationPlan, RuntimeIntegrationConfirmation, RuntimeIntegrationResultStatus, RuntimeIntegrationResult, RuntimeIntegrationValidationContext, RuntimeIntegrationServiceOptions } from "./installer/runtime-integration-contract.js";
 export { RuntimeProjectConnection } from "./runtime-context.js";
 export { createRuntimePanelSessionLinker } from "./runtime-context.js";
 export { runtimeContextHostFromEnvironment, runtimeSessionHostSignalsFromEnvironment } from "./runtime-context.js";
@@ -70,18 +62,13 @@ export {
 } from "./local-host.js";
 export { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 export type { HomeInitializationFailure } from "./home-storage-lifetime.js";
-export { MolisWorkWebServiceManager } from "./installer/web-service.js";
-export { type MolisWorkWebServiceAction, type MolisWorkWebServiceState, type MolisWorkWebServiceDetection, type MolisWorkWebServicePlan, type MolisWorkWebServiceResult, type MolisWorkWebServiceManagerOptions } from "./installer/web-service-platform.js";
-export { MolisWorkUninstallService } from "./installer/uninstall.js";
-export { type MolisWorkUninstallPlan, type MolisWorkUninstallResult, type MolisWorkUninstallServiceOptions, type MolisWorkUninstallChange, type UninstallProjectAccess } from "./installer/uninstall-files.js";
 export { resolveWebControlToken, sendWebHealth, WEB_CONTROL_TOKEN_RELATIVE_PATH, webHealthProof } from "./web-control-token.js";
+export { hostInstaller, runningHost } from "./host-installer.js";
 export { resolveConfiguredHome } from "./product-home.js";
 export { createMcpResidentStarter, type EnsureMcpResidentHost } from "./mcp-resident-start.js";
 export { finishMcpWebStartup, reportMcpWebStartupFailure, watchMcpWebStartup } from "./mcp-resident-start.js";
-export { createMolisWorkRuntimePayload, type MolisWorkRuntimePayloadOptions } from "./installer/runtime-payload.js";
 export { connectorApplicationReferences, defaultProjectPluginUuids, releaseApplication, releaseMacOS, releaseProfile, releaseRuntime } from "./release-profile.js";
 export { configureLocalAccount } from "./active-release-profile.js";
-export { createMolisWorkNpmPackageDirectory } from "./installer/runtime-payload.js";
 
 export { LocalProjectDatabase } from "./project-database-schema.js";
 export { createProjectEvidenceContent } from './project-replication-content.js';
@@ -133,7 +120,6 @@ export {
 export { isPreinstalledDefinition, isPreinstalledRecord, PREINSTALLED_LIST, PREINSTALLED_PACKAGES, preinstalledIcons } from "./preinstalled-packages.js";
 export { ensurePreinstalled, preinstallPlan } from "./preinstall-reconcile.js";
 export { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
-export { exists } from "./directory-access.js";
 export type { CreateMolisWorkProjectInput } from "./catalog-lookup.js";
 
 export { CATALOG_BASELINE, initializeCatalog, assertOwnedCatalog, assertCurrentCatalog } from "./catalog-schema.js";
@@ -259,9 +245,9 @@ export { createContextualJudgmentService, type ContextualJudgmentPorts, type Con
 export { readJudgeRequest, readLanding } from "./contextual/contextual-service.js";
 export { handleContextualHttp } from "./contextual/contextual-http.js";
 export { draftRequest } from "./contextual/contextual-http.js";
-export { createChosen, undoCreated, type ContextualCreated, type UndoOwner } from "./contextual/contextual-http.js";
+export { createChosen, findTargets, makeConfirmed, putInto, undoCreated, type ContextualCreated, type UndoOwner } from "./contextual/contextual-http.js";
 export { intakeKey } from "./contextual/contextual-service.js";
-export { draftIntake, type DraftInput, type DraftModel, type DraftPorts } from "./drafting/draft-service.js";
+export { draftIntake, draftSeveral, type DraftInput, type DraftModel, type DraftPorts } from "./drafting/draft-service.js";
 export type { DraftTarget } from "./drafting/draft-service.js";
 /** For the Host's own call reports and its tests only: how a scheduled wakeup defers telling its pages until its receipt is checked. */
 
@@ -348,7 +334,6 @@ export { observeReviewSettlements, reviewSettlementForwarder, type AgentWritePla
 export { agentContinuationStarts, continuationForwarder, type AgentContinuationStarts, type ContinuationStartHost, type ObserveContinuations } from "./agent-continuation-starts.js";
 export { pluginReviewsFor, pluginSourceRunResolver, type PluginReviewVcsExecution, type PluginReviewsHostPorts, type PluginReviewsServiceOptions } from "./plugin-reviews-service.js";
 export { folderBusyNotice, holdFolders, FOLDER_BUSY_TEXT } from "./directory-access.js";
-export { draftText } from "./model-draft.js";
 
 export { ensureSystemAgentService } from "./system-agent-service.js";
 export { ACTION_GATEWAY_PATH, LocalActionGatewayClient } from "./action-gateway.js";

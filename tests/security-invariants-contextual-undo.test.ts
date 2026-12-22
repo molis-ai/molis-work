@@ -6,7 +6,7 @@ import { createChosen, handleContextualHttp, undoCreated, type DraftPorts, type 
 import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
-import { contextualCandidates } from "@molis-ai/molis-work-kernel/contextual";
+import { contextualCandidates } from "../apps/local-host/dist/contextual/ranking.js";
 /** Drafting sets no clock of its own (SUP-06): every draft is given the signal that ends it; nothing here cancels it. */
 const live = new AbortController().signal;
 

@@ -106,7 +106,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("modules/projects", ...at("outputs")),
     ...owned("apps/local-host", RUN_HOME_STORE),
     ...owned("apps/local-host", ...at("spaces", "storage-space.json", "plugin-packages", NATIVE_SESSION_FILE)),
-    ...owned("apps/local-host/src/installer", ...at("backups")),
+    ...owned("horizontal/installer", ...at("backups")),
     ...owned("apps/local-host", CONTEXT_ONBOARDING_HOME_STORE),
     ...owned("horizontal/materials", CONVERSATION_ATTACHMENTS_HOME_STORE),
     // The 4 unified Home SQLite blocks: `home/home.db`, `observation/observation.db`, `search/search.db`, `sync/sync.db` (SLIM-05).
@@ -116,7 +116,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("modules/local-collab", DISCUSSION_HOME_STORE),
     ...owned("horizontal/appearance", ...at(UI_LOCALE_RELATIVE_PATH)),
     ...owned("horizontal/agent-host", ...at("agent-runtime")),
-    ...owned("apps/local-host/src/installer", ...at("runtime-config-backups", "runtime-integrations", "runtime-integration-attempts")),
+    ...owned("horizontal/installer", ...at("runtime-config-backups", "runtime-integrations", "runtime-integration-attempts")),
     ...owned("apps/local-host", ...at("browser", "cache", "computer", OWNER_FILES_DIRECTORY, "config/onboarding.json",
       "config/project-arrival.json", AUTOMATION_PREFERENCES_PATH, AUTOMATION_OFFERS_PATH)),
     ...owned("apps/desktop", ...at("directory-access", "config/desktop.json")),

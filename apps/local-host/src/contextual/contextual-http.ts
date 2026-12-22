@@ -9,9 +9,10 @@ import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-
 import type {
   ContextualCandidate, ContextualDraft, ContextualJudgeRequest, ContextualJudgeResponse, SurfaceFocus, SurfaceLanding,
 } from "@molis-ai/molis-work-contracts/services/contextual";
-import { activeLocale, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { searchActions, type SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
+import { activeLocale, readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
-import { contextualCandidates, judgmentFraming, type JudgmentWording } from "@molis-ai/molis-work-kernel/contextual";
+import { contextualCandidates, judgmentFraming, UNSURE_KEY, UNSURE_OPTION, type JudgmentWording } from "./ranking.js";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -21,9 +22,11 @@ import { resolveActionLibraryWords } from "../action-words.js";
 import { platformPrompt, promptRevision } from "../agent-definitions/instructions.js";
 import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system-prompts.js";
 import { directEligible } from "../assistant/assistant-round-actions.js";
+import { draftIntake, draftPorts, draftSeveral, type DraftInput, type DraftMaterial, type DraftPorts, type DraftTarget } from "../drafting/draft-service.js";
 import { typeSafeSource } from "../configured-models.js";
-import { draftIntake, draftPorts, type DraftInput, type DraftMaterial, type DraftPorts, type DraftTarget } from "../drafting/draft-service.js";
 import { homeSlot, homeTable } from "../home-tables.js";
+import { hostTextGeneration } from "../host-complete-text.js";
+import { hostJudgment } from "../model-draft.js";
 import { modelRoundLocale } from "../product-home.js";
 import { resolvePrologueInference } from "../prologue-inference-host.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "../web-http.js";
@@ -32,7 +35,7 @@ import {
   prepareAttach, prepareSubjectOffer, readEntry, readJudgeRequest, readString, runAttach, sameReference, unavailableChoice,
   type ConfirmReferences, type ContextualDirectory,
 } from "./contextual-service.js";
-import { createContextualJudgmentService, type ContextualJudgmentService } from "./judgment-service.js";
+import { createContextualJudgmentService, type ContextualEvaluate, type ContextualJudgmentService } from "./judgment-service.js";
 
 // --- Drafting for creation entries ---
 
@@ -58,7 +61,7 @@ function entryView(views: readonly ActionView[], reference: { capability_id: str
 function targetOf(view: ActionView & { action: { intake: PersonIntake } }): DraftTarget {
   const { intake } = view.action;
   return { intake_id: intake.intake_id, item_kind: intake.item_kind, title: intake.title, verb: intake.verb, describe: intake.describe, examples: intake.examples,
-    ...(intake.material_field ? { material_field: intake.material_field } : {}), input_schema: view.action.input_schema };
+    ...(intake.material_field ? { material_field: intake.material_field } : {}), ...(intake.needs ? { needs: intake.needs } : {}), input_schema: view.action.input_schema };
 }
 
 /** The words in hand: every selected part, in order, as the page reported them. */
@@ -85,49 +88,101 @@ async function preparedBy(view: ActionView & { action: { intake: PersonIntake } 
   return offer && isRecord(offer.input) ? { input: offer.input, ...(offer.summary ? { summary: offer.summary } : {}), ...(offer.editable?.length ? { editable: offer.editable } : {}) } : undefined;
 }
 
+/** How the person asked for it: their own words as they are, or one thing per separate matter in them. */
+interface DraftAsk { readonly said?: string; readonly as_written?: boolean; readonly several?: boolean; readonly complete?: boolean }
+
+/** The words in hand one part at a time, each as if it alone had been selected: the selected blocks, or the lines of one. */
+function partsOf(focus: SurfaceFocus): SurfaceFocus[] {
+  const targets = focus.targets.length > 1 ? focus.targets : passage(focus).split("\n").map(text => ({ ...focus.targets[0]!, text }));
+  return targets.filter(target => target.text.trim()).map(target => ({ ...focus, granularity: "block" as const, selection_text: undefined, targets: [target] }));
+}
+
+/** A sentence written on a plugin's own page, as something in hand: its provider's `prepare` reads it like a selection. */
+const sentenceFocus = (pluginId: string, text: string): SurfaceFocus => ({ context_id: "sentence", plugin_id: pluginId, activity: "editing", granularity: "block",
+  object: { kind: "project", id: "sentence" }, targets: [{ kind: "block", role: "paragraph", text }] });
+
 /** The draft of one chosen creation entry for what is in hand, with the sentence the person added, if they did. */
-async function draftForCandidate(candidate: ContextualCandidate, focus: SurfaceFocus, said: string | undefined, requestId: string, views: readonly ActionView[], context: DraftRequestContext): Promise<ContextualDraft> {
+async function draftForCandidate(candidate: ContextualCandidate, focus: SurfaceFocus, ask: DraftAsk, requestId: string, views: readonly ActionView[], context: DraftRequestContext): Promise<ContextualDraft & { items?: ContextualDraft[] }> {
   const view = entryView(views, candidate.action, candidate.offer_id);
   if (!view) throw contextualErrors.stale("Destination no longer offered", { key: "workbench.contextual.error.destination-changed" });
   const text = passage(focus);
   if (!text.trim()) throw contextualErrors.empty("Nothing to insert", { key: "workbench.context-bus.there-nothing-put" });
-  const prepared = await preparedBy(view, views, context.actions, focus, requestId);
-  const outcome = await draftIntake({ target: targetOf(view), material: { text, source: sourceOf(focus), ...(said ? { said } : {}) }, request_id: requestId, ...(prepared ? { prepared } : {}) },
-    context.ports, context.signal);
-  return { key: candidate.key, intake_id: view.action.intake.intake_id, title: view.action.intake.verb, action: candidate.action, provider_title: candidate.provider_title, ...outcome };
+  return draftFor(view, focus, { text, source: sourceOf(focus), ...(ask.said ? { said: ask.said } : {}) }, ask, requestId, views, context, candidate.key);
+}
+
+async function draftFor(view: ActionView & { action: { intake: PersonIntake } }, focus: SurfaceFocus, material: DraftMaterial, ask: DraftAsk, requestId: string,
+  views: readonly ActionView[], context: DraftRequestContext, key?: string): Promise<ContextualDraft & { items?: ContextualDraft[] }> {
+  const { intake } = view.action, prepare = (at: SurfaceFocus) => preparedBy(view, views, context.actions, at, requestId);
+  const named = { ...(key ? { key } : {}), intake_id: intake.intake_id, title: intake.verb, provider_title: view.provider.title,
+    action: { capability_id: view.capability_id, provider_id: view.provider.provider_id } };
+  // A sentence with no page around it is drafted by the model from the words alone; the provider's own reading serves when no model is asked.
+  const prepared = material.source || ask.as_written ? await prepare(focus) : undefined;
+  const input: DraftInput = { target: targetOf(view), material, request_id: requestId, ...(prepared ? { prepared } : {}), ...(ask.as_written ? { as_written: true } : {}), ...(ask.complete ? { complete: true } : {}) };
+  if (!ask.several) return { ...named, ...await draftIntake(input, context.ports, context.signal) };
+  if (!intake.multiple) throw invalid("several");
+  const parts = await Promise.all(partsOf(focus).map(async at => { const each = await prepare(at); return { material: { ...material, text: passage(at) }, ...(each ? { prepared: each } : {}) }; }));
+  const items = (await draftSeveral(input, parts, context.ports, context.signal)).map(outcome => ({ ...named, ...outcome }));
+  return { ...items[0]!, items };
 }
 
 /** The draft of a creation entry for a sentence the person wrote on the plugin's own page. */
-async function draftForSentence(entry: ReturnType<typeof readEntry>, said: string, requestId: string, views: readonly ActionView[], context: DraftRequestContext): Promise<ContextualDraft> {
+async function draftForSentence(entry: ReturnType<typeof readEntry>, said: string, ask: DraftAsk, requestId: string, views: readonly ActionView[], context: DraftRequestContext): Promise<ContextualDraft> {
   const view = entryView(views, entry, entry.intake_id);
   if (!view) throw contextualErrors.stale("Creation entry no longer exists", { key: "workbench.contextual.error.entry-missing" });
   if (!view.availability.available) throw unavailableChoice(view.availability);
-  const outcome = await draftIntake({ target: targetOf(view), material: { text: said }, request_id: requestId }, context.ports, context.signal);
-  return { intake_id: view.action.intake.intake_id, title: view.action.intake.verb, provider_title: view.provider.title, ...outcome,
-    action: { capability_id: view.capability_id, provider_id: view.provider.provider_id } };
+  return draftFor(view, sentenceFocus(view.provider.plugin_id ?? view.provider.provider_id, said), { text: said }, ask, requestId, views, context);
 }
 
 /**
  * `POST /api/contextual/draft`. With a `key`: the creation entry the person chose for what they have in hand, optionally with a sentence
  * of their own added (`said`). Without one: the entry a plugin's page names (`action`, `intake_id`) and the sentence written there.
+ * `as_written` keeps the words as they are, with no model; `several` (an entry that takes `multiple`) answers one draft per thing in `items`.
  */
 export async function draftRequest(body: Record<string, unknown>, views: readonly ActionView[], context: DraftRequestContext,
-  ownerOf?: (kind: string) => string | undefined): Promise<ContextualDraft> {
+  ownerOf?: (kind: string) => string | undefined): Promise<ContextualDraft & { items?: ContextualDraft[]; destinations?: ContextualDestination[] }> {
   const requestId = readString(body.request_id, "request_id");
   const said = body.said === undefined ? undefined : readString(body.said, "said");
-  if (body.key === undefined) {
+  const ask: DraftAsk = { ...(body.as_written === true ? { as_written: true } : {}), ...(body.several === true ? { several: true } : {}), ...(body.complete === true ? { complete: true } : {}) };
+  // A plugin's page names its own entry, with the sentence written there and nothing in hand.
+  if (body.focus === undefined) {
     if (said === undefined) throw invalid("said");
-    return draftForSentence(readEntry(body), said, requestId, views, context);
+    return draftForSentence(body.action === undefined ? pageEntry(body, views) : readEntry(body), said, ask, requestId, views, context);
   }
   const { focus, landing } = readJudgeRequest(body, ownerOf);
-  return draftChosen(views, focus, landing, readString(body.key, "key"), said, requestId, context);
+  const key = body.key === undefined ? namedKey(body, views, focus, landing) : readString(body.key, "key");
+  const draft = await draftChosen(views, focus, landing, key, { ...ask, ...(said ? { said } : {}) }, requestId, context);
+  return { ...draft, destinations: destinationsFor(views, focus, landing) };
+}
+
+/** The entry a page names by the id its owner declared and the plugin it belongs to. */
+const namedKey = (body: Record<string, unknown>, views: readonly ActionView[], focus: SurfaceFocus, landing: SurfaceLanding | undefined): string =>
+  intakeKey(views, focus, landing, readString(body.intake_id, "intake_id"), body.plugin_id === undefined ? undefined : readString(body.plugin_id, "plugin_id"));
+
+function pageEntry(body: Record<string, unknown>, views: readonly ActionView[]): ReturnType<typeof readEntry> {
+  const intake_id = readString(body.intake_id, "intake_id"), plugin = readString(body.plugin_id, "plugin_id");
+  const named = views.filter(view => view.provider.plugin_id === plugin && view.action.intake?.intake_id === intake_id);
+  if (named.length !== 1) throw contextualErrors.stale("Creation entry no longer exists", { key: "workbench.contextual.error.entry-missing" });
+  return { capability_id: named[0]!.capability_id, provider_id: named[0]!.provider.provider_id, intake_id };
+}
+
+/** A creation entry the same words could go to instead. */
+export interface ContextualDestination { readonly key: string; readonly title: string; readonly plugin_title: string; readonly plugin_id?: string; readonly multiple?: true }
+
+/** Every entry that makes something from what is in hand, in directory order; one that only files a proposal goes through the Assistant's card. */
+function destinationsFor(views: readonly ActionView[], focus: SurfaceFocus, landing: SurfaceLanding | undefined): ContextualDestination[] {
+  return contextualCandidates(views, focus, landing).filter(item => item.origin === "intake" && item.available && !item.always_card).map(item => {
+    const view = views.find(entry => entry.capability_id === item.action.capability_id && entry.provider.provider_id === item.action.provider_id);
+    const intake = view?.action.intake;
+    return { key: item.key, title: item.title, plugin_title: item.provider_title, ...(view?.provider.plugin_id ? { plugin_id: view.provider.plugin_id } : {}),
+      ...(intake && "multiple" in intake && intake.multiple ? { multiple: true as const } : {}) };
+  });
 }
 
 /** A destination the person chose in the bar. Only creation entries are drafted here; adding to an object is prepared elsewhere. */
-export async function draftChosen(views: readonly ActionView[], focus: SurfaceFocus, landing: SurfaceLanding | undefined, key: string, said: string | undefined, requestId: string, context: DraftRequestContext): Promise<ContextualDraft> {
+export async function draftChosen(views: readonly ActionView[], focus: SurfaceFocus, landing: SurfaceLanding | undefined, key: string, ask: DraftAsk, requestId: string, context: DraftRequestContext): Promise<ContextualDraft & { items?: ContextualDraft[] }> {
   const candidate = chosenCandidate(views, focus, landing, key);
   if (candidate.origin !== "intake") throw contextualErrors.not_drafted("Destination does not support drafting", { key: "workbench.contextual.error.draft-unavailable" });
-  return draftForCandidate(candidate, focus, said, requestId, views, context);
+  return draftForCandidate(candidate, focus, ask, requestId, views, context);
 }
 
 // --- Direct creation and single-use undo tokens (S-40) ---
@@ -158,7 +213,7 @@ const installOf = (views: readonly ActionView[], reference: ActionReference & { 
  */
 function directCreationAllowed(view: ActionView, views: readonly ActionView[], draft: ContextualDraft): boolean {
   const intake = view.action.intake;
-  return !!intake && !isDeliveredIntake(intake) && intake.effect !== "proposes" && !intake.multiple && draft.missing.length === 0 && directEligible(view, views, new Set());
+  return !!intake && !isDeliveredIntake(intake) && intake.effect !== "proposes" && draft.missing.length === 0 && directEligible(view, views, new Set());
 }
 
 function keepUndo(owner: UndoOwner, views: readonly ActionView[], install: string,
@@ -190,14 +245,82 @@ function takeUndo(owner: UndoOwner, token: string) {
 
 export async function createChosen(owner: UndoOwner, views: readonly ActionView[], focus: SurfaceFocus, landing: SurfaceLanding | undefined, key: string, requestId: string,
   context: DraftRequestContext, lifetime: AbortSignal = context.signal): Promise<ContextualCreated> {
-  const draft = await draftChosen(views, focus, landing, key, undefined, requestId, context);
+  const draft = await draftChosen(views, focus, landing, key, {}, requestId, context);
   const view = views.find(item => item.capability_id === draft.action.capability_id && item.provider.provider_id === draft.action.provider_id);
   if (!view || !directCreationAllowed(view, views, draft)) return { created: false, draft };
-  const output = await context.actions.invoke(draft.action, draft.input);
-  const subject = actionResultSubject(view.action, draft.input, output)?.subject;
+  return { created: true, draft, ...await runMade(owner, view, views, draft.input, context.actions, context.signal, lifetime) };
+}
+
+/** Runs the owner's action with the person's authority, and keeps how to take back what it made when the owner declared that. */
+async function runMade(owner: UndoOwner, view: ActionView, views: readonly ActionView[], input: unknown, actions: DraftRequestContext["actions"], signal: AbortSignal, lifetime: AbortSignal):
+  Promise<Pick<ContextualCreated, "subject" | "undo_token">> {
+  const output = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, input);
+  const subject = actionResultSubject(view.action, input, output)?.subject;
   const undo = declaredUndo(view, output), install = undo && installOf(views, undo.reference);
-  return { created: true, draft, ...(subject ? { subject } : {}),
-    ...(undo && install && !context.signal.aborted && !lifetime.aborted ? { undo_token: keepUndo(owner, views, install, undo, lifetime) } : {}) };
+  return { ...(subject ? { subject } : {}), ...(undo && install && !signal.aborted && !lifetime.aborted ? { undo_token: keepUndo(owner, views, install, undo, lifetime) } : {}) };
+}
+
+/** What became of one confirmed draft: made, or why not, so the page keeps that one with its words. */
+export type ContextualMade = Pick<ContextualCreated, "subject" | "undo_token"> | { readonly error: string };
+
+/**
+ * `POST /api/contextual/make`: the drafts the person read, changed and confirmed on the page. The entry is looked up again in their own
+ * directory and must take selected text; the action checks each input itself. One alone that fails is refused as the action refused it.
+ */
+export async function makeConfirmed(owner: UndoOwner, body: Record<string, unknown>, views: readonly ActionView[], context: Pick<DraftRequestContext, "actions" | "signal">, lifetime: AbortSignal = context.signal): Promise<{ made: ContextualMade[] }> {
+  const entry = readEntry(body), view = entryView(views, entry, entry.intake_id);
+  if (!view) throw contextualErrors.stale("Creation entry no longer exists", { key: "workbench.contextual.error.entry-missing" });
+  if (!view.availability.available) throw unavailableChoice(view.availability);
+  // A proposal is confirmed on the Assistant's card, which also says where it has to be approved.
+  if (view.action.intake.effect === "proposes") throw contextualErrors.not_drafted("A proposal goes through a card", { key: "workbench.contextual.error.draft-unavailable" });
+  const inputs = body.inputs;
+  if (!Array.isArray(inputs) || !inputs.length || !inputs.every(isRecord) || (inputs.length > 1 && !view.action.intake.multiple)) throw invalid("inputs");
+  const run = (input: unknown) => runMade(owner, view, views, input, context.actions, context.signal, lifetime);
+  if (inputs.length === 1) return { made: [await run(inputs[0])] };
+  const made: ContextualMade[] = [];
+  for (const input of inputs) {
+    context.signal.throwIfAborted();
+    try { made.push(await run(input)); }
+    catch (error) { made.push({ error: resolveActionErrorText(error) ?? readErrorWord("common.error.unavailable") }); }
+  }
+  return { made };
+}
+
+// --- Into something that already exists (`attach.find`) ---
+
+export interface ContextualTarget { readonly subject: ActionSubject; readonly title: string; readonly plugin_title: string; readonly verb: string; readonly action: ActionReference & { provider_id: string } }
+
+const findable = (views: readonly ActionView[], focus: SurfaceFocus) => views.filter(({ action, availability }) => action.attach?.find && availability.available
+  && (!action.attach.places || action.attach.places.includes(focus.place ?? "main")));
+
+/** `POST /api/contextual/find`: the objects by that name the words in hand can be added to, from the system search the person already uses. */
+export async function findTargets(body: Record<string, unknown>, views: readonly ActionView[], actions: ContextualDirectory): Promise<{ targets: ContextualTarget[]; indexing?: true }> {
+  const { focus } = readJudgeRequest(body, kindOwners(views)), takers = findable(views, focus);
+  const search = views.find(view => view.capability_id === searchActions.references.capability_id && view.availability.available);
+  if (!takers.length || !search) return { targets: [] };
+  const kinds = [...new Set(takers.map(view => view.action.attach!.item_kind))];
+  const { candidates, status } = await actions.invoke({ capability_id: search.capability_id, provider_id: search.provider.provider_id },
+    { kinds, query: readString(body.query, "query") }) as SearchReferencesResponse;
+  // Not found and not looked through yet are different answers.
+  return { ...(status === "indexing" ? { indexing: true as const } : {}), targets: candidates.flatMap(item => takers.filter(view => view.action.attach!.item_kind === item.kind && item.id !== focus.object.id).map(view => ({
+    subject: { kind: item.kind, id: item.id }, title: item.label, plugin_title: item.plugin_title, verb: view.action.attach!.verb,
+    action: { capability_id: view.capability_id, provider_id: view.provider.provider_id } }))) };
+}
+
+/** `POST /api/contextual/put`: adds the words in hand to the object the person picked, read again from its owner right before (H3). */
+export async function putInto(owner: UndoOwner, body: Record<string, unknown>, views: readonly ActionView[], confirm: ConfirmReferences | undefined, context: Pick<DraftRequestContext, "actions" | "signal">,
+  lifetime: AbortSignal = context.signal): Promise<Pick<ContextualCreated, "subject" | "undo_token">> {
+  const { focus } = readJudgeRequest(body, kindOwners(views)), target = isRecord(body.target) ? body.target : {}, reference = isRecord(body.action) ? body.action : {};
+  const at = { kind: readString(target.kind, "target.kind"), id: readString(target.id, "target.id") };
+  const view = findable(views, focus).find(item => item.capability_id === reference.capability_id && item.provider.provider_id === reference.provider_id && item.action.attach!.item_kind === at.kind);
+  if (!view) throw contextualErrors.not_offered("Target is not an attachment destination", { key: "common.error.conflict" });
+  const text = passage(focus);
+  if (!text.trim()) throw contextualErrors.empty("No text to attach", { key: "workbench.context-bus.there-nothing-put" });
+  const [usable] = confirm ? await confirm([at], [at.kind]) : [false];
+  if (!usable) throw contextualErrors.reference_unavailable("Attachment reference is unavailable", { key: "workbench.contextual.error.reference-unavailable" });
+  const fields = isRecord(view.action.input_schema.properties) ? view.action.input_schema.properties : {};
+  return runMade(owner, view, views, { id: at.id, [view.action.attach!.material_field!]: text, ...("source" in fields ? { source: { title: focus.object.title || focus.object.kind } } : {}) },
+    context.actions, context.signal, lifetime);
 }
 
 export function dismissCreatedUndo(owner: UndoOwner, token: string): void {
@@ -224,7 +347,7 @@ interface ContextualActions {
 }
 
 export interface ContextualHttpPorts {
-  /** Home whose TypeSafe connection and Prologue inference the judgment uses; absent means rules only. */
+  /** Home whose text model (or connected judgment service) answers the judgment; absent means rules only. */
   readonly homeDirectory?: string;
   /** Separates panes of different projects served by one process. */
   readonly scope: string;
@@ -309,7 +432,7 @@ function wordedActions(ports: ContextualHttpPorts): ContextualActions & { catalo
       const { intake, attach } = view.action;
       return { ...view, ...(provider === undefined ? {} : { provider: { ...view.provider, title: provider } }),
         ...(verb === undefined ? {} : { action: { ...view.action,
-          ...(verb.intake !== undefined && intake ? { intake: { ...intake, verb: verb.intake } } : {}),
+          ...((verb.intake !== undefined || verb.needs) && intake ? { intake: { ...intake, ...(verb.intake === undefined ? {} : { verb: verb.intake }), ...(verb.needs ? { needs: verb.needs } : {}) } } : {}),
           ...(verb.attach !== undefined && attach ? { attach: { ...attach, verb: verb.attach } } : {}) } }) };
     }) };
   };
@@ -399,7 +522,7 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
 function createJudgmentService(home: string | undefined): ContextualJudgmentService<Caller> {
   return createContextualJudgmentService<Caller>({
     directory,
-    ...(home ? { evaluate: jevEvaluator(home), configured: () => typeSafeSource(home).source !== "none",
+    ...(home ? { evaluate: contextualEvaluator(home), configured: () => contextualModelReady(home),
       wording: { revision: () => judgmentWordingRevision(home), text: focus => prepareQuestions(home, focus) },
       locale: () => modelRoundLocale(home) } : {}),
     recall: async (focus, caller, signal) => recallForJudgment(focus, await directory(caller), caller.actions.invoke, signal),
@@ -407,26 +530,50 @@ function createJudgmentService(home: string | undefined): ContextualJudgmentServ
   });
 }
 
-/** Multi-question Jev through the Home's Prologue inference; the key never leaves this process's memory. */
-function jevEvaluator(home: string): NonNullable<Parameters<typeof createContextualJudgmentService>[0]["evaluate"]> {
-  return async ({ state, questions, signal, recordUse }) => {
-    const selected = typeSafeSource(home);
-    if (selected.source === "none") throw new ActionError("actions.connection_required", "No TypeSafe service connection configured", { text_key: "workbench.contextual.error.judgment-connection" });
-    const configuration = JSON.stringify(selected.configuration);
-    const inference = await resolvePrologueInference(home);
-    const credential_ref = "typesafe:contextual";
-    const body = await inference.evaluateTypeSafe({ endpoint: selected.endpoint, model: FUNCTIONS_DEFAULT_MODEL, state, questions,
-      credential_ref, signal, beforeDispatch: modelDispatch(() => signal.throwIfAborted(), recordUse),
-      // The connection may be changed while the question waits; an answer is only used from the one it was asked on.
-      resolveCredential: ref => {
-        if (ref !== credential_ref) return null;
-        const current = typeSafeSource(home);
-        return JSON.stringify(current.configuration) === configuration ? current.resolveCredential() : null;
-      } });
-    const model = typeof (body as { model?: unknown }).model === "string" ? (body as { model: string }).model : FUNCTIONS_DEFAULT_MODEL;
-    return { body, basis: "jev", model: `Jev · ${model}` };
-  };
+/**
+ * Who answers the selection bar's two questions: the person's default text model, or the judgment service they connected
+ * (TypeSafe), which weighs every option instead of picking one. Both get the same wording and the same fenced material.
+ */
+
+/** Whether anything can answer now. Unreadable model settings count as yes: asking then fails, and the bar says it failed. */
+function contextualModelReady(home: string): boolean {
+  if (typeSafeSource(home).source !== "none") return true;
+  try { return Boolean(hostTextGeneration({ homeDirectory: home })); } catch { return true; }
 }
+
+const contextualEvaluator = (home: string): ContextualEvaluate =>
+  input => typeSafeSource(home).source === "none" ? askDefaultModel(home, input) : askTypeSafe(home, input);
+
+type Ask = (home: string, input: Parameters<ContextualEvaluate>[0]) => ReturnType<ContextualEvaluate>;
+
+/** One structured pick per question on the default text model, which may also say that nothing stands out. */
+const askDefaultModel: Ask = async (home, { state, questions, signal, recordUse }) => {
+  let model: string | undefined;
+  const asked = Object.fromEntries(Object.entries(questions).map(([name, { instructions, criteria }]) =>
+    [name, { instructions, options: name === "next" ? { ...criteria, [UNSURE_KEY]: UNSURE_OPTION.body } : criteria }]));
+  const result = await hostJudgment(home)({ questions: asked, material: state, signal,
+    beforeDispatch: modelDispatch(() => signal.throwIfAborted(), recordUse), onReceipt: receipt => { model = receipt.configuredModel; } });
+  if (!result.answers) throw new ActionError("actions.output_invalid", `Judgment answer not usable: ${result.kept}`, { text_key: "common.error.unavailable" });
+  return { body: { answers: Object.fromEntries(Object.entries(result.answers).map(([name, choice]) => [name, { choice }])) }, ...(model ? { model } : {}) };
+};
+
+/** The connected judgment service, through the Home's Prologue inference; the key never leaves this process's memory. */
+const askTypeSafe: Ask = async (home, { state, questions, signal, recordUse }) => {
+  const selected = typeSafeSource(home);
+  const configuration = JSON.stringify(selected.configuration);
+  const inference = await resolvePrologueInference(home);
+  const credential_ref = "typesafe:contextual";
+  const body = await inference.evaluateTypeSafe({ endpoint: selected.endpoint, model: FUNCTIONS_DEFAULT_MODEL, state, questions,
+    credential_ref, signal, beforeDispatch: modelDispatch(() => signal.throwIfAborted(), recordUse),
+    // The connection may be changed while the question waits; an answer is only used from the one it was asked on.
+    resolveCredential: ref => {
+      if (ref !== credential_ref) return null;
+      const current = typeSafeSource(home);
+      return JSON.stringify(current.configuration) === configuration ? current.resolveCredential() : null;
+    } });
+  const model = (body as { model?: unknown }).model;
+  return { body, model: typeof model === "string" ? model : FUNCTIONS_DEFAULT_MODEL };
+};
 
 /** Runs `work` with a signal that fires when the page stopped waiting for the answer (the person moved on). */
 async function whileWaited<T>(response: ServerResponse, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -454,7 +601,7 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     } catch (error) { sendLocalWebRefusal(response, error); }
     return true;
   }
-  const match = /^\/api\/contextual\/(candidates|judge|cancel|prepare|signal|draft|attach|create|undo)$/u.exec(url.pathname);
+  const match = /^\/api\/contextual\/(candidates|judge|cancel|prepare|signal|draft|attach|create|make|find|put|undo)$/u.exec(url.pathname);
   if (!match) return false;
   const route = match[1]!;
   const dismissUndo = route === "undo" && request.method === "DELETE";
@@ -471,6 +618,16 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
       }));
       return true;
     }
+    // What the person confirmed on the page, or picked to add their words to: neither is about a pane.
+    if (route === "make" || route === "find" || route === "put") {
+      const actions = wordedActions(ports), owner = { project: ports.scope, actor: ports.actor_id };
+      sendJson(response, 200, await whileWaited<object>(response, async signal => {
+        const views = await actions.discover();
+        return route === "find" ? findTargets(body, views, actions) : route === "put" ? putInto(owner, body, views, ports.confirmReferences, { actions, signal }, ports.undoLifetime)
+          : makeConfirmed(owner, body, views, { actions, signal }, ports.undoLifetime);
+      }));
+      return true;
+    }
     // A creation entry chosen on the bar: created at once when its owner declared how it is undone, else drafted for a card.
     if (route === "create") {
       const actions = wordedActions(ports);
@@ -479,8 +636,7 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
       // A page that names the entry by the id its owner declared (`intake_id`) instead of a key it never saw listed.
       sendJson(response, 200, await whileWaited(response, async signal => {
         const views = await actions.discover();
-        const key = body.intake_id === undefined ? readString(body.key, "key") : intakeKey(views, focus, landing, readString(body.intake_id, "intake_id"),
-          body.plugin_id === undefined ? undefined : readString(body.plugin_id, "plugin_id"));
+        const key = body.intake_id === undefined ? readString(body.key, "key") : namedKey(body, views, focus, landing);
         return createChosen({ project: ports.scope, actor: ports.actor_id }, views, focus, landing, key, readString(body.request_id, "request_id"),
           { actions, ports: draftPorts(ports.homeDirectory), signal }, ports.undoLifetime);
       }));

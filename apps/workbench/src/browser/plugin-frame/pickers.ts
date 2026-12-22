@@ -418,6 +418,40 @@ export function pageIntake(scope: FrameScope, frame: HTMLIFrameElement, root: HT
   };
 }
 
+type NewRequest = Extract<FrameUp, { type: "context-new" }>;
+
+/** A page's 「说一句就建」 control (`data-context-new`): the panel opens over the page, where this control is, and says when something was made. */
+export function childNew(port: MessagePort, scope: FrameScope, takeCredential?: TakeInteractionCredential): void {
+  const asked = new Map<number, HTMLElement>();
+  let last = 0;
+  scope.listen(document, "click", event => {
+    const control = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-context-new]") : null;
+    if (!control || control.disabled || event.defaultPrevented) return;
+    event.preventDefault();
+    const { left, top, bottom } = control.getBoundingClientRect(), credential = takeCredential?.();
+    asked.set(++last, control);
+    port.postMessage({ type: "context-new", id: last, intake_id: control.dataset.contextNew ?? "", text: control.dataset.contextText ?? "", rect: { left, top, bottom },
+      ...(credential ? { credential } : {}) } satisfies NewRequest);
+  });
+  port.addEventListener("message", ({ data: message }: MessageEvent<FrameDown>) => {
+    if (message.type !== "context-made") return;
+    asked.get(message.id)?.dispatchEvent(new CustomEvent("molis:context-made", { bubbles: true }));
+    asked.delete(message.id);
+  });
+}
+
+export function pageNew(port: MessagePort, scope: FrameScope, frame: HTMLIFrameElement, root: HTMLElement, plugin_id: string, consumeGesture: FrameGestureCheck = fallbackGestureCheck): (message: NewRequest) => void {
+  return message => {
+    if (!scope.visible || document.activeElement !== frame || !consumeGesture(message.credential, { requireFocus: true })) return;
+    const { id, intake_id, rect } = message;
+    if (typeof intake_id !== "string" || !intake_id || typeof id !== "number" || ![rect?.left, rect?.top, rect?.bottom].every(Number.isFinite)) return;
+    const at = frame.getBoundingClientRect();
+    root.dispatchEvent(new CustomEvent("molis:context-new", { bubbles: true, detail: { plugin_id, intake_id: intake_id.slice(0, 50), text: String(message.text ?? ""),
+      rect: { left: at.left + rect.left, top: at.top + rect.top, bottom: at.top + rect.bottom },
+      made: () => { if (scope.alive) port.postMessage({ type: "context-made", id } satisfies FrameDown); } } }));
+  };
+}
+
 /* ─── Project materials picker ─── */
 
 type MaterialPickUp = Extract<FrameUp, { type: "knowledge-pick" }>;

@@ -28,15 +28,14 @@ export function failedBasis(text: Text) {
   return { state: "failed", text: text("workbench.context-bar.judgment-failed-rules"), title: "" };
 }
 
-function basisOf({ judgment, receipt: { fallback } }: ContextualJudgeResponse, stage: RankStage, text: Text) {
+function basisOf({ plan, judgment, receipt: { fallback } }: ContextualJudgeResponse, stage: RankStage, text: Text) {
   if (stage === "failed") return failedBasis(text);
   return {
-    state: stage === "candidates" ? "running" : fallback === "unconfigured" ? "unavailable" : fallback === "timeout" ? "interrupted"
+    state: stage === "candidates" ? "running" : fallback === "unconfigured" ? "unavailable"
       : fallback === "failed" ? "failed" : "ready",
     text: stage === "candidates" ? text("workbench.context-bar.rules-judging")
-      : fallback === "timeout" ? text("workbench.context-bar.judgment-timed-out-rules")
       : fallback === "failed" ? text("workbench.context-bar.judgment-failed-rules")
-      : judgment?.basis === "jev" ? text("workbench.context-bar.model-basis") : text("workbench.context-bar.rule"),
+      : plan.basis === "judgment" ? text("workbench.context-bar.model-basis") : text("workbench.context-bar.rule"),
     title: judgment
       ? text("workbench.context-bar.basis-timing", {
           model: judgment.model || text("workbench.context-bar.model-basis"),

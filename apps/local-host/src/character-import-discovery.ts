@@ -10,8 +10,7 @@ import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/creden
 import { EXTERNAL_TOOLS, externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { SKILL_RESOURCE_FOLDERS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { externalToolPath } from "./directory-access.js";
-import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
+import { readWorkbenchText, resolveActionErrorText, externalToolPath } from "@molis-ai/molis-work-host-base";
 
 // ---- Skill portability check ----
 

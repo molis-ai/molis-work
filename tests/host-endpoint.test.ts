@@ -6,7 +6,7 @@ import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { homeHostUrl, MolisWorkWebServiceManager, readHostEndpoint, removeHostEndpoint, residentHostAddress, runtimeContextHostFromEnvironment, selectAvailableHostPort, writeHostEndpoint } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller, homeHostUrl, readHostEndpoint, removeHostEndpoint, residentHostAddress, runtimeContextHostFromEnvironment, selectAvailableHostPort, writeHostEndpoint } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
 
 /** RES-07: the Home's address file — written once the Host listens, removed when it stops, no token in it, read before the default. */
@@ -93,7 +93,7 @@ test("102-2: port negotiation skips occupied loopback ports and LaunchAgent heal
   assert.ok(impostorAddr && typeof impostorAddr === "object");
   writeHostEndpoint(directory, impostorAddr.port);
 
-  const manager = new MolisWorkWebServiceManager({ homeDirectory: directory, platform: "darwin" });
+  const manager = hostInstaller.webService({ homeDirectory: directory, platform: "darwin" });
   const env = Reflect.get(manager, "environment") as { healthCheck(expectedPid?: number): Promise<boolean> };
   assert.equal(await env.healthCheck(process.pid), false, "impostor without HMAC proof must fail healthCheck");
 
@@ -102,7 +102,7 @@ test("102-2: port negotiation skips occupied loopback ports and LaunchAgent heal
   const realServer: Server = createDesktopWebHost({ ptyClientFilePath: () => "/unused-for-http-test" })({ homeDirectory: realHome });
   await new Promise<void>(resolve => realServer.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise<void>(resolve => { realServer.closeAllConnections(); realServer.close(() => resolve()); }));
-  const realManager = new MolisWorkWebServiceManager({ homeDirectory: realHome, platform: "darwin" });
+  const realManager = hostInstaller.webService({ homeDirectory: realHome, platform: "darwin" });
   const realEnv = Reflect.get(realManager, "environment") as { healthCheck(expectedPid?: number): Promise<boolean> };
   assert.equal(await realEnv.healthCheck(process.pid), true, "real Host with HMAC proof on endpoint.json port passes healthCheck");
 

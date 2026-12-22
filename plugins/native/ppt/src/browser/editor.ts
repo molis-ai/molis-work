@@ -242,12 +242,25 @@ function adopt(page: PptPage, read: Ppt, sent: Ppt, saved: Ppt): void {
   const listed = (deck: Ppt) => JSON.stringify(deck.slides.map(slide => [slide.id, slide.title, slide.copy_of ?? null]));
   if (listed(next) !== listed(before)) page.renderSlideList(next);
   if (s.saveNote) page.showNote("", false);
+  // Taken off elsewhere while the person was writing on that slide: the words stay, and what is gone is said.
+  const lost = sent.slides.find(slide => {
+    const was = read.slides.find(({ id }) => id === slide.id), theirs = saved.slides.find(({ id }) => id === slide.id);
+    return was && theirs && !sameSlide(was, slide) && (slide.image && !theirs.image || slide.chart && !theirs.chart);
+  });
+  if (lost) page.showNote(uiText.text("ppt.slide.visual-gone", { title: lost.title || uiText.text("ppt.slide.untitled") }));
 }
 
-/** A picture or chart taken off is said so: one only left out of a save stays on the slide. A slide sent by its id alone is unchanged. */
+/**
+ * What a save says of a slide's picture and chart: nothing when the person left them alone, so one that changed elsewhere meanwhile stays;
+ * null when they took it off. A slide sent by its id alone is unchanged.
+ */
 function sentVisuals(read: readonly Slide[], slides: readonly (Slide | { id: string })[] | undefined) {
   const was = new Map(read.map(slide => [slide.id, slide]));
-  return slides?.map(slide => !("title" in slide) ? slide : ({ ...slide, ...(!slide.image && was.get(slide.id)?.image ? { image: null } : {}), ...(!slide.chart && was.get(slide.id)?.chart ? { chart: null } : {}) }));
+  return slides?.map(slide => {
+    if (!("title" in slide)) return slide;
+    const { image, chart, ...words } = slide, before = was.get(slide.id);
+    return { ...words, ...(same(image, before?.image) ? {} : { image: image ?? null }), ...(same(chart, before?.chart) ? {} : { chart: chart ?? null }) };
+  });
 }
 
 // Preserve edits made while the previous request was in flight.

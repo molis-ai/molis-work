@@ -38,7 +38,9 @@ function openStore(t: TestContext) {
 }
 
 const CHART: PptChart = { title: "各场人数", points: [{ label: "黄昏", value: "165" }, { label: "夜场", value: "41.5" }], total: "206.5", taken_at: "2026-12-22T06:00:00.000Z",
-  source: { provider_id: "table-plugin", item_id: "table-1", title: "报名表", group: { key: "show", title: "场次" }, value: { key: "people", title: "人数" } } };
+  source: { table: { provider_id: "table-plugin", item_id: "table-1", title: "报名表" }, group: { key: "show", title: "场次" }, value: { key: "people", title: "人数" } } };
+/** The same chart where it no longer knows its table. */
+const DETACHED: PptChart = { ...CHART, source: { group: CHART.source.group, value: CHART.source.value } };
 
 test("a picture is kept with its deck once, stays through edits that do not name it, and goes when no slide shows it", t => {
   const { store, pictures } = openStore(t);
@@ -53,6 +55,7 @@ test("a picture is kept with its deck once, stays through edits that do not name
   assert.deepEqual(words.slides[0]!.image, image, "a save of the words says nothing about the picture");
   const renamed = store.update(deck.id, { slides: [{ id: slide, title: "封面", bullets: ["东门"], notes: "", image: { id: image.id, alt: "河岸" } }] });
   assert.equal(renamed.slides[0]!.image!.alt, "河岸");
+  assert.equal(store.update(deck.id, { slides: [{ id: slide, title: "封面", bullets: ["东门"], notes: "", image: { id: image.id, alt: "river " } }] }).slides[0]!.image!.alt, "river ", "what is being typed is not trimmed");
   const replaced = store.addPicture(deck.id, slide, PNG, "新图");
   assert.deepEqual(pictures().map(row => row.id), [replaced.slides[0]!.image!.id], "the replaced picture's bytes are gone");
   store.update(deck.id, { slides: [{ id: slide, title: "封面", bullets: [], notes: "", image: null }] });
@@ -72,6 +75,7 @@ test("a save never writes figures: it can rename a chart or take it off", t => {
   assert.deepEqual(kept, { ...CHART, title: "周六各场人数" });
   // Read from the table while someone else put another chart there: that one stays.
   assert.deepEqual(store.setCharts(deck.id, new Map([[slide, { chart: { ...CHART, total: "1" }, expected: CHART }]])).slides[0]!.chart, kept);
+  assert.equal(store.update(deck.id, { slides: [{ id: slide, title: "人数", chart: { title: "" } }] }).slides[0]!.chart!.title, "", "a title can be emptied");
   assert.equal(store.update(deck.id, { slides: [{ id: slide, title: "人数", chart: null }] }).slides[0]!.chart, undefined);
 });
 
@@ -82,7 +86,7 @@ test("a copy and a move carry pictures and charts; a copy's picture is its own",
   const full = store.setCharts(deck.id, new Map([[slide, { chart: CHART }]])), { record } = store.exportRecord(deck.id);
   const copy = other.store.putRecord(record, "copy-1");
   assert.notEqual(copy.slides[0]!.image!.id, full.slides[0]!.image!.id);
-  assert.deepEqual([copy.slides[0]!.chart, other.store.fixed(copy.id).slides], [CHART, store.fixed(deck.id).slides]);
+  assert.deepEqual([copy.slides[0]!.chart, other.store.fixed(copy.id).slides], [DETACHED, store.fixed(deck.id).slides], "a copy, like a fixed version, does not say which table the figures are from");
   const moved = other.store.putRecord(record, "move-1", deck.id);
   assert.deepEqual(moved.slides, full.slides);
   assert.deepEqual(other.store.putRecord(record, "move-1", deck.id), moved, "the same move sent again finds itself");
@@ -90,6 +94,17 @@ test("a copy and a move carry pictures and charts; a copy's picture is its own",
   assert.deepEqual(other.pictures().map(row => row.presentation_id), [copy.id]);
   assert.equal(pictures().length, 1);
   assert.throws(() => other.store.putRecord({ ...record, pictures_json: "[]" }, "copy-2"), { code: "ppt.invalid" }, "a slide without its picture's bytes is refused whole");
+});
+
+test("a slide two writers changed keeps one picture for both of its copies, and the deck can still be moved", t => {
+  const { store, pictures } = openStore(t), other = openStore(t);
+  const deck = store.create({ title: "放映介绍" }), slide = deck.slides[0]!.id, read = store.addPicture(deck.id, slide, PNG, "月色");
+  store.update(deck.id, { read_version: read.version, edited: [slide], slides: [{ id: slide, title: "助理写的", bullets: [], notes: "" }] });
+  const both = store.update(deck.id, { read_version: read.version, edited: [slide], slides: [{ id: slide, title: "本人写的", bullets: [], notes: "" }] });
+  assert.deepEqual(both.slides.map(({ title, image }) => [title, image?.id]), [["本人写的", read.slides[0]!.image!.id], ["助理写的", read.slides[0]!.image!.id]]);
+  assert.equal(pictures().length, 1);
+  assert.deepEqual(other.store.putRecord(store.exportRecord(deck.id).record, "move-1", deck.id).slides, both.slides);
+  assert.equal(other.store.putRecord(store.exportRecord(deck.id).record, "copy-1").slides.length, 2);
 });
 
 test("another device gets the pictures and charts; a picture's bytes travel once, whatever the words around it", async t => {
@@ -180,7 +195,12 @@ test("a chart adds up its table in code, keeps its figures while the table chang
   assert.deepEqual((await client.invoke(pptActions.refreshCharts, { id: deck.id })).presentation.version, refreshed.version, "the same figures read again change nothing");
   const frozen = await client.invoke(pptActions.artifactContinue, { request_id: "continue-1", artifact: { version_uuid: artifact.version_uuid, content_kind: "reference", content_ref: artifact.version_uuid,
     artifact_type_id: PPT_ARTIFACT_TYPE_ID, availability: "available" } } as never) as { open: { id: string } };
-  assert.equal((await client.invoke(pptActions.get, { id: frozen.open.id })).presentation.slides[0]!.chart!.total, "42.3", "the fixed version keeps the figures it was fixed with");
+  const continued = (await client.invoke(pptActions.get, { id: frozen.open.id })).presentation;
+  assert.equal(continued.slides[0]!.chart!.total, "42.3", "the fixed version keeps the figures it was fixed with");
+  assert.deepEqual([continued.slides[0]!.chart!.source.table, await states(client, continued.id)], [undefined, ["detached"]]);
+  assert.equal((await client.invoke(pptActions.refreshCharts, { id: continued.id })).presentation.version, continued.version, "there is nothing to read it from again");
+  await assert.rejects(client.invoke(pptActions.refreshCharts, { id: continued.id, slide_id: continued.slides[0]!.id }), { code: "ppt.chart_source_missing", text_key: "ppt.chart.detached-refresh" });
+  await assert.rejects(client.invoke(pptActions.promote, { id: deck.id, read_version: presentation.version }), { code: "ppt.seen_changed", text_key: "ppt.final.changed" }, "a version of figures the person did not see is not fixed");
 
   // The column, then the table, go: the figures stay, and the reason is one a person can act on.
   await client.invoke(datasetActions.edit, { id, read_version: dataset.version + 1, columns: dataset.columns.filter(column => column.id !== key("场次")) });

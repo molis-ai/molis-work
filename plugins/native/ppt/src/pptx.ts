@@ -78,7 +78,7 @@ function chartXml(deck: Deck, chart: NonNullable<PptFixedSlide["chart"]>, box: B
     + chartMarks(chart, box, words).map((mark, index) => markXml(mark, box, 10 + index, colors)).join("") + "</p:grpSp>";
 }
 
-function slideXml(deck: Deck, index: number, named: ChartWords): string {
+function slideXml(deck: Deck, index: number, named: () => ChartWords): string {
   const slide = deck.slides[index]!;
   const { primary, background, text } = palette(deck), words = slide.bullets.length > 0 || index === 0 && Boolean(deck.description);
   const boxes = slideBoxes(slide, words), seen = Boolean(boxes.image || boxes.chart);
@@ -93,7 +93,7 @@ function slideXml(deck: Deck, index: number, named: ChartWords): string {
     + `<p:txBody><a:bodyPr anchor="b"><a:normAutofit/></a:bodyPr><a:lstStyle/><a:p>${title ? run(title, 4000, text, true) : `<a:endParaRPr${lang()} sz="4000"/>`}</a:p></p:txBody></p:sp>`
     + (seen && !words ? "" : `<p:sp><p:nvSpPr><p:cNvPr id="4" name="Content ${index + 1}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr>`
       + `<p:spPr>${seen ? frame(boxes.words) : '<a:xfrm><a:off x="838200" y="1828800"/><a:ext cx="10515600" cy="4351338"/></a:xfrm>'}</p:spPr><p:txBody><a:bodyPr><a:normAutofit/></a:bodyPr><a:lstStyle/>${bullets}</p:txBody></p:sp>`)
-    + (slide.image && boxes.image ? pictureXml(slide.image, boxes.image) : "") + (slide.chart && boxes.chart ? chartXml(deck, slide.chart, boxes.chart, named) : "")
+    + (slide.image && boxes.image ? pictureXml(slide.image, boxes.image) : "") + (slide.chart && boxes.chart ? chartXml(deck, slide.chart, boxes.chart, named()) : "")
     + `</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
 }
 
@@ -145,7 +145,7 @@ function notesMaster(): string {
 }
 
 /** The complete .pptx package bytes. Deterministic for the same saved deck in the same language. */
-export function buildPptx(deck: Deck, words: ChartWords = chartWords()): Uint8Array {
+export function buildPptx(deck: Deck, words?: ChartWords): Uint8Array {
   const count = deck.slides.length;
   const { primary, background, text } = palette(deck);
   const slides = Array.from({ length: count }, (_, index) => index + 1);
@@ -202,7 +202,7 @@ export function buildPptx(deck: Deck, words: ChartWords = chartWords()): Uint8Ar
   for (const n of slides) {
     const { image } = deck.slides[n - 1]!, picture = image && `image${n}.${EXTENSIONS[image.media_type]}`;
     if (image) media[`ppt/media/${picture}`] = Buffer.from(image.data, "base64");
-    files[`ppt/slides/slide${n}.xml`] = slideXml(deck, n - 1, words);
+    files[`ppt/slides/slide${n}.xml`] = slideXml(deck, n - 1, () => words ?? chartWords());
     files[`ppt/slides/_rels/slide${n}.xml.rels`] = rels([{ id: "rId1", type: "slideLayout", target: "../slideLayouts/slideLayout1.xml" }, { id: "rId2", type: "notesSlide", target: `../notesSlides/notesSlide${n}.xml` },
       ...(picture ? [{ id: "rId3", type: "image", target: `../media/${picture}` }] : [])]);
     files[`ppt/notesSlides/notesSlide${n}.xml`] = notesXml(deck, n - 1);

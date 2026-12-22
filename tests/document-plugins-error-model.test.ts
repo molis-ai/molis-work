@@ -56,7 +56,7 @@ const SPECS: Readonly<Record<Owner, OwnerSpec>> = {
   pages: { pkg: "@molis-ai/molis-work-plugin-pages", declarations: "pagesErrors", removed: ["PagesError", "pagesRouteErrorResponse"],
     status: { invalid: 400, body_too_large: 400, not_found: 404, conflict: 409, unavailable: 409, unsupported: 400 } },
   ppt: { pkg: "@molis-ai/molis-work-plugin-ppt", declarations: "pptErrors", removed: ["PptError", "pptRouteErrorResponse"],
-    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, chart_source_missing: 409, chart_source_stopped: 409 } },
+    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, seen_changed: 409, chart_source_missing: 409, chart_source_stopped: 409 } },
   dataset: { pkg: "@molis-ai/molis-work-plugin-dataset", declarations: "datasetErrors", removed: ["DatasetError", "datasetRouteErrorResponse"],
     status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409 } },
   form: { pkg: "@molis-ai/molis-work-plugin-form", declarations: "formErrors", removed: ["FormError", "formRouteErrorResponse"],

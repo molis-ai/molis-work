@@ -77,7 +77,7 @@ async function backToList(page: PptPage): Promise<void> {
 async function finalize(page: PptPage): Promise<void> {
   if (!page.open().slides.some(({ chart }) => chart)) return pinFixed(page);
   await page.save();
-  if (page.s.selected) openFinal(page, () => pinFixed(page));
+  if (page.s.selected) openFinal(page, seen => pinFixed(page, seen));
 }
 
 /** Takes the picture or the chart off the slide being written, as an edit like any other. */
@@ -102,11 +102,11 @@ async function refreshChart(page: PptPage): Promise<void> {
 }
 
 /** A pin leaves the editor’s read version and any changes made while it ran untouched. */
-async function pinFixed(page: PptPage): Promise<void> {
+async function pinFixed(page: PptPage, seen?: number): Promise<void> {
   const { id } = page.open();
   await page.save();
   if (page.host.scope.signal.aborted) return;
-  const payload = await page.request<Reply & { artifact: ArtifactReference; ordinal: number }>("POST", deckUrl(page, id, "/promote"), {});
+  const payload = await page.request<Reply & { artifact: ArtifactReference; ordinal: number }>("POST", deckUrl(page, id, "/promote"), seen === undefined ? {} : { read_version: seen });
   if (page.host.scope.signal.aborted) return;
   page.placed({ verb: "versioned", title: deckTitle(payload.presentation.title), object: { kind: "presentation", id }, artifact: payload.artifact,
     note: uiText.text("ppt.fixed.done-note", { version: payload.ordinal }) });

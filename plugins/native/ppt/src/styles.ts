@@ -112,7 +112,8 @@ export const PPT_STYLES = `
     container-type: inline-size; min-height: 0; padding: 0; overflow: hidden;
     > small { position: absolute; left: 6.9%; top: 4%; font-size: max(8px, 1.8cqi); line-height: 1; }
     > h2 { position: absolute; left: 6.9%; top: 9%; width: 86%; max-height: 16%; overflow: hidden; font-size: 3.2cqi; line-height: 1.2; }
-    > ul { padding-inline-start: 2.6cqi; font-size: 2.1cqi; line-height: 1.6; }
+    > :is(ul, p) { font-size: 2.1cqi; line-height: 1.6; }
+    > ul { padding-inline-start: 2.6cqi; }
   }
   .ppt-placed { position: absolute; margin: 0; overflow: hidden; }
   .ppt-picture { object-fit: contain; }

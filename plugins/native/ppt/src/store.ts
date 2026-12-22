@@ -19,6 +19,8 @@ export const pptErrors = defineErrorCodes("ppt", {
   /** The record changed since the caller read it. */
   conflict: "conflict",
   unavailable: "conflict",
+  /** What the caller was shown is not what the deck says any more. */
+  seen_changed: "conflict",
   /** A chart's table, or one of the two columns it is drawn from, is gone. */
   chart_source_missing: "conflict",
   /** The plugin that keeps a chart's table is off or cannot be asked by this caller. */
@@ -444,8 +446,9 @@ const visuals = (image: PptImage | null | undefined, chart: PptChart | null | un
  */
 function keptVisuals(slide: PptSlideInput, prior: PptSlide | undefined, images: ReadonlyMap<string, PptImage>): Visuals {
   const known = slide.image && images.get(slide.image.id);
-  return visuals(slide.image === undefined ? prior?.image : known && { ...known, alt: slide.image?.alt?.trim() ?? known.alt },
-    slide.chart === undefined ? prior?.chart : slide.chart && prior?.chart && { ...prior.chart, title: slide.chart.title?.trim() || prior.chart.title });
+  // Kept exactly as written, a space at the end included: the page is still being typed in when it saves.
+  return visuals(slide.image === undefined ? prior?.image : known && { ...known, alt: slide.image?.alt ?? known.alt },
+    slide.chart === undefined ? prior?.chart : slide.chart && prior?.chart && { ...prior.chart, title: slide.chart.title ?? prior.chart.title });
 }
 
 /** A stored picture reference, or null when it is none. */
@@ -460,12 +463,13 @@ function chartOf(value: unknown): PptChart | null {
   if (!isRecord(value) || !isRecord(value.source) || !Array.isArray(value.points) || typeof value.title !== "string" || !isIsoTimestamp(value.taken_at)) return null;
   const figure = (of: unknown): of is string | null => of === null || typeof of === "string" && isDecimal(of);
   const column = (of: unknown) => isRecord(of) && typeof of.key === "string" && typeof of.title === "string" ? { key: of.key, title: of.title } : null;
-  const { provider_id, item_id, title } = value.source, group = column(value.source.group), added = value.source.value === null ? null : column(value.source.value);
-  if (![provider_id, item_id, title].every(part => typeof part === "string") || !group || value.source.value !== null && !added || !figure(value.total)) return null;
+  const { table: kept } = value.source, group = column(value.source.group), added = value.source.value === null ? null : column(value.source.value);
+  const table = isRecord(kept) && [kept.provider_id, kept.item_id, kept.title].every(part => typeof part === "string") ? { provider_id: kept.provider_id as string, item_id: kept.item_id as string, title: kept.title as string } : null;
+  if (kept !== undefined && !table || !group || value.source.value !== null && !added || !figure(value.total)) return null;
   const points = value.points.flatMap((point): PptChart["points"] => isRecord(point) && typeof point.label === "string" && figure(point.value) && (point.rest === undefined || Number.isSafeInteger(point.rest) && (point.rest as number) > 0)
     ? [{ label: point.label, value: point.value, ...(point.rest === undefined ? {} : { rest: point.rest as number }) }] : []);
   return points.length !== value.points.length ? null : { title: value.title, points, total: value.total as string | null,
-    source: { provider_id: provider_id as string, item_id: item_id as string, title: title as string, group, value: added }, taken_at: value.taken_at as string };
+    source: { ...(table ? { table } : {}), group, value: added }, taken_at: value.taken_at as string };
 }
 
 /** A deck with the bytes of its pictures put where its slides name them. */
@@ -482,7 +486,7 @@ function colorFields(deck: Record<string, unknown>) {
   };
 }
 
-/** The same projection in both directions. Only slide order and authored content cross the partition boundary, with each picture's bytes in place. */
+/** The same projection in both directions. Only slide order and authored content cross the partition boundary, with each picture's bytes in place; which table a chart was read from does not. */
 export function fixedDeckContent(deck: unknown): PptFixedDeck {
   const invalid = () => pptErrors.invalid("Invalid fixed presentation content", { key: "common.error.invalid" });
   if (!isRecord(deck) || typeof deck.title !== "string" || typeof deck.description !== "string" ||
@@ -492,7 +496,7 @@ export function fixedDeckContent(deck: unknown): PptFixedDeck {
       !Array.isArray(slide.bullets) || !slide.bullets.every(b => typeof b === "string")) throw invalid();
     const chart = slide.chart === undefined ? undefined : chartOf(slide.chart), picture = isRecord(slide.image) ? readPicture(slide.image.data) : undefined;
     if (chart === null || slide.image !== undefined && !(picture && isRecord(slide.image) && typeof slide.image.alt === "string")) throw invalid();
-    return { title: slide.title, bullets: slide.bullets, notes: slide.notes, ...(picture ? { image: { alt: (slide.image as { alt: string }).alt, ...picture } } : {}), ...(chart ? { chart } : {}) };
+    return { title: slide.title, bullets: slide.bullets, notes: slide.notes, ...(picture ? { image: { alt: (slide.image as { alt: string }).alt, ...picture } } : {}), ...(chart ? { chart: { ...chart, source: { group: chart.source.group, value: chart.source.value } } } : {}) };
   });
   return { title: deck.title, description: deck.description, slides, ...colorFields(deck) };
 }
@@ -560,10 +564,10 @@ function carriedPictures({ pictures_json }: PlacementRecord, slides: readonly Pp
   let sent: unknown;
   try { sent = JSON.parse(String(pictures_json)); } catch { /* Refused below like any other wrong value. */ }
   const held = new Map((Array.isArray(sent) ? sent : []).map((picture: { id?: unknown; data?: unknown }) => [picture?.id, picture?.data]));
-  return slides.flatMap(({ image }) => {
-    if (!image) return [];
-    const picture = readPicture(held.get(image.id));
+  // A slide and the copy a save kept of it show one picture between them.
+  return [...new Set(slides.flatMap(({ image }) => image ? [image.id] : []))].map(id => {
+    const picture = readPicture(held.get(id));
     if (!picture) throw pptErrors.invalid("A carried slide is missing its picture", { key: "common.error.invalid" });
-    return [{ id: image.id, media_type: picture.media_type, data: picture.data }];
+    return { id, media_type: picture.media_type, data: picture.data };
   });
 }

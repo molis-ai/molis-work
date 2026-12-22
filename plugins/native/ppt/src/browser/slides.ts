@@ -87,7 +87,8 @@ export function installSlides(page: PptPage): void {
       kicker.style.color = record.color_primary;
       const heading = document.createElement("h2");
       heading.textContent = slide.title || uiText.text("ppt.slide.untitled");
-      const words = slide.bullets.length ? bulletList(slide.bullets) : null;
+      // With something to see, the first slide's description stands beside it here as it does on stage.
+      const words = slide.bullets.length ? bulletList(slide.bullets) : index === 0 && record.description && (slide.image || slide.chart) ? createElement("p", "", record.description) : null;
       card.append(kicker, heading, ...(words ? [words] : slide.image || slide.chart ? [] : [createElement("p", "ppt-card-empty", uiText.text("ppt.slide.no-bullets"))]));
       drawVisuals(page, record, slide, card, words);
       const item = document.createElement("div");
@@ -119,7 +120,7 @@ export function installSlides(page: PptPage): void {
       button.append(createElement("span", "ppt-slide-index", String(index + 1)), createElement("span", "ppt-slide-title", slide.title || uiText.text("ppt.slide.untitled")));
       // Kept because this slide was changed here and elsewhere at once: the other version, until the person edits or removes it.
       if (slide.copy_of) button.append(createElement("span", "mw-badge mw-badge--warning ppt-slide-copy", uiText.text("ppt.slide.copy-of")));
-      if (s.chartStates.get(slide.id) === "changed") button.append(createElement("span", "mw-badge ppt-slide-copy ppt-slide-fresh", uiText.text("ppt.slide.chart-changed")));
+      if (slide.chart && s.chartStates.get(slide.id) === "changed") button.append(createElement("span", "mw-badge ppt-slide-copy ppt-slide-fresh", uiText.text("ppt.slide.chart-changed")));
       row.append(
         button,
         iconButton(uiText.text("ppt.slide.up"), "chevron-up", { slideMove: "-1" }),

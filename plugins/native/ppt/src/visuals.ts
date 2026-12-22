@@ -57,7 +57,7 @@ export const chartLabel = (point: PptChartPoint, words: ChartWords): string => p
 export const chartMeasure = (chart: PptChart, words: ChartWords): string => [chart.source.value?.title ?? words.rows, chartFigure(chart.total, words)].filter(Boolean).join(" · ");
 /** The whole chart in words, for a reader who does not see it. */
 export const chartSentence = (chart: PptChart, words: ChartWords): string =>
-  `${chart.title}: ${chart.points.map(point => `${chartLabel(point, words)} ${chartFigure(point.value, words)}`).join(", ")}`;
+  `${chart.title.trim() ? `${chart.title}: ` : ""}${chart.points.map(point => `${chartLabel(point, words)} ${chartFigure(point.value, words)}`).join(", ")}`;
 
 /** About how wide a text is: a full-width character takes one em, any other a little over half. */
 const widthOf = (text: string, size: number): number => [...text].reduce((sum, character) => sum + (character.codePointAt(0)! >= 0x2e80 ? 1 : .58), 0) * size;
@@ -79,7 +79,7 @@ export function chartMarks(chart: PptChart, box: { readonly width: number; reado
     const size = more.size ?? SIZE.label;
     return { kind: "text", ...at, tone: more.tone ?? "text", text: fitted(value, size, at.width), size, bold: more.bold, align: more.align ?? "start" };
   };
-  const marks = [text(chart.title, { x: 0, y: 0, width, height: 30 }, { size: SIZE.title, bold: true }),
+  const marks = [...(chart.title.trim() ? [text(chart.title, { x: 0, y: 0, width, height: 30 }, { size: SIZE.title, bold: true })] : []),
     text(chartMeasure(chart, words), { x: 0, y: 30, width, height: 22 }, { size: SIZE.measure, tone: "quiet" })];
   const bars = chart.points.map(point => ({ label: chartLabel(point, words), figure: chartFigure(point.value, words), value: Number(point.value ?? 0), single: !point.rest }));
   if (!bars.length) return marks;

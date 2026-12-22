@@ -4,7 +4,7 @@ import { createElement, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser"
 import type { OutlineDocument, PptChart } from "../contract.js";
 import { DEFAULT_PAGE_SIZE, outlineDocumentKey } from "../outline-helpers.js";
 import { slideBoxes } from "../visuals.js";
-import { pagePath, required, type Ppt, type PptPage } from "./page.js";
+import { pagePath, required, type Failure, type Ppt, type PptPage } from "./page.js";
 import { chartNode } from "./visuals.js";
 
 const uiText = globalThis.t;
@@ -24,6 +24,8 @@ interface Picker {
   /** Runs what the button does, once at a time; a refusal is said in the window, and the window stays with what was chosen. */
   send(work: () => Promise<void>): Promise<void>;
   fail(error: unknown, words?: string): void;
+  /** Takes back what was said to have gone wrong, when something else is tried. */
+  clear(): void;
   settle(): void;
 }
 
@@ -42,6 +44,7 @@ function openPicker(page: PptPage, name: string, ready: () => boolean): Picker |
       error.hidden = false;
       molisWorkRequest.show(error, reason, words);
     },
+    clear() { error.hidden = true; },
     async send(work) {
       if (sending || !ready()) return;
       sending = true; error.hidden = true; settle();
@@ -83,9 +86,27 @@ const base64Of = (blob: Blob): Promise<string> => new Promise((resolve, reject) 
   reader.readAsDataURL(blob);
 });
 
-/** The picture as it goes into the deck: untouched when every app opens it and it is not too heavy, else drawn again to fit a slide. */
+/**
+ * Whether a JPEG is upright only because its EXIF data says to turn it (orientation 2 to 8), as a phone writes one held upright. A browser
+ * turns it, a presentation app may not. The EXIF data comes before the picture itself.
+ */
+async function turned(blob: Blob): Promise<boolean> {
+  if (blob.type !== "image/jpeg") return false;
+  const view = new DataView(await blob.slice(0, 131_072).arrayBuffer());
+  for (let at = 2; at + 4 <= view.byteLength && view.getUint8(at) === 0xff && view.getUint8(at + 1) !== 0xda; at += 2 + view.getUint16(at + 2)) {
+    if (view.getUint8(at + 1) !== 0xe1 || at + 18 > view.byteLength || view.getUint32(at + 4) !== 0x45786966) continue;
+    const start = at + 10, little = view.getUint16(start) === 0x4949, list = start + view.getUint32(start + 4, little);
+    if (list + 2 > view.byteLength) return false;
+    for (let entry = list + 2, left = view.getUint16(list, little); left > 0 && entry + 12 <= view.byteLength; entry += 12, left -= 1)
+      if (view.getUint16(entry, little) === 0x0112) return view.getUint16(entry + 8, little) > 1;
+    return false;
+  }
+  return false;
+}
+
+/** The picture as it goes into the deck: untouched when every app shows it alike and it is not too heavy, else drawn again to fit a slide. */
 async function prepared(blob: Blob): Promise<string> {
-  if (KEPT_TYPES.has(blob.type) && blob.size <= PICTURE_BYTES) return base64Of(blob);
+  if (KEPT_TYPES.has(blob.type) && blob.size <= PICTURE_BYTES && !await turned(blob)) return base64Of(blob);
   const bitmap = await createImageBitmap(blob), scale = Math.min(1, PICTURE_SIDE / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale));
@@ -94,6 +115,7 @@ async function prepared(blob: Blob): Promise<string> {
   pen.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   const drawn = (type: string) => new Promise<Blob>((resolve, reject) => canvas.toBlob(result => result ? resolve(result) : reject(new Error("The picture could not be drawn")), type, .9));
+  if (blob.type === "image/jpeg") return base64Of(await drawn("image/jpeg"));
   const clear = await drawn("image/png");
   return base64Of(clear.size <= PICTURE_BYTES ? clear : await drawn("image/jpeg"));
 }
@@ -139,6 +161,7 @@ export async function openPicturePicker(page: PptPage): Promise<void> {
   };
   const readDocument = async () => {
     const document = documents.get(select.value), read = ++reads;
+    picker.clear();
     show([], 0);
     if (!document) { say(""); return; }
     say(uiText.text("ppt.outline.loading"));
@@ -213,6 +236,7 @@ export async function openChartPicker(page: PptPage): Promise<void> {
   /** `wanted` when the table is new to the window: its columns are read before one of them is chosen. */
   const read = async (wanted?: { group?: string; value?: string }) => {
     const item = tables.get(table.value), turn = ++reads;
+    picker.clear();
     reading = null; draw(); say("");
     if (!item) { columnChoices([], {}); return; }
     const of = { provider_id: item.page_source.provider_id, item_id: item.id }, ask = (more: Record<string, string>) => page.request<Reading>("GET", page.api + "/chart-figures" + query({ ...of, ...more }), undefined, signal);
@@ -242,9 +266,10 @@ export async function openChartPicker(page: PptPage): Promise<void> {
     event.preventDefault();
     const chart = reading?.chart;
     if (!chart) return;
-    const { source } = chart;
+    const { source: { table: from, group: by, value: added } } = chart;
+    if (!from) return;
     void picker.send(async () => {
-      await page.change(url => page.request<Reply>("POST", url + "/charts", { slide_id, provider_id: source.provider_id, item_id: source.item_id, group_by: source.group.key, value: source.value?.key ?? null, title: name.value }));
+      await page.change(url => page.request<Reply>("POST", url + "/charts", { slide_id, provider_id: from.provider_id, item_id: from.item_id, group_by: by.key, value: added?.key ?? null, title: name.value }));
       page.land(page.el.previewEl.querySelector(".is-current .ppt-chart"));
       void page.checkCharts();
     });
@@ -256,30 +281,49 @@ export async function openChartPicker(page: PptPage): Promise<void> {
   try {
     const { items, reason } = await offered(page, "/chart-tables", signal), keyOf = (provider: string, item: string) => JSON.stringify([provider, item]);
     for (const item of items) tables.set(keyOf(item.page_source.provider_id, item.id), item);
-    const before = current && keyOf(current.source.provider_id, current.source.item_id);
+    const from = current?.source.table, before = from && keyOf(from.provider_id, from.item_id);
     table.append(option("", uiText.text("ppt.chart.choose-table")), ...[...tables].map(([key, item]) => option(key, sourceName(item))));
     table.disabled = !items.length;
     say(reason ?? (items.length ? "" : uiText.text("ppt.chart.no-table")));
-    if (before && tables.has(before)) { table.value = before; await read({ group: current.source.group.key, value: current.source.value?.key ?? "" }); }
+    if (current && before && tables.has(before)) { table.value = before; await read({ group: current.source.group.key, value: current.source.value?.key ?? "" }); }
     else if (items.length === 1) { table.selectedIndex = 1; await read({}); }
   } catch (error) { say(""); picker.fail(error, uiText.text("ppt.chart.tables-unreadable")); }
 }
 
 // ── The final version ──
 
-/** Shows the figures a fixed version is about to keep, and says when a table has newer ones. */
-export function openFinal(page: PptPage, pin: () => Promise<void>): void {
+/**
+ * Shows the figures a fixed version is about to keep, and says when a table has newer ones. `pin` keeps the deck only at the version shown:
+ * when it changed elsewhere while the window was open, the window shows it as it is now and asks again.
+ */
+export function openFinal(page: PptPage, pin: (seen: number) => Promise<void>): void {
   const picker = openPicker(page, "final", () => true);
   if (!picker) return;
-  const deck = page.open(), charts = deck.slides.flatMap(({ id, chart }) => chart ? [{ id, chart }] : []);
-  const old = charts.filter(({ id }) => page.s.chartStates.get(id) === "changed").length, note = picker.part("[data-ppt-final-note]");
-  note.hidden = !old;
-  note.textContent = old ? uiText.text("ppt.final.old", { count: old }) : "";
-  picker.part("[data-ppt-final-charts]").replaceChildren(...charts.map(({ chart }) => {
-    const frame = createElement("div", "ppt-chart-preview");
-    frame.style.background = deck.color_background;
-    frame.append(chartNode(chart, deck, slideBoxes({ chart }, false).chart!));
-    return frame;
-  }));
-  picker.part<HTMLFormElement>("form").onsubmit = event => { event.preventDefault(); void picker.send(pin); };
+  const { part } = picker, note = part("[data-ppt-final-note]");
+  let seen = 0;
+  const show = (first: string) => {
+    const deck = page.open(), charts = deck.slides.flatMap(({ id, chart }) => chart ? [{ id, chart }] : []), old = charts.filter(({ id }) => page.s.chartStates.get(id) === "changed").length;
+    seen = page.s.read?.version ?? deck.version;
+    note.textContent = [first, old ? uiText.text("ppt.final.old", { count: old }) : ""].filter(Boolean).join(" ");
+    note.hidden = !note.textContent;
+    part("[data-ppt-final-charts]").replaceChildren(...charts.map(({ chart }) => {
+      const frame = createElement("div", "ppt-chart-preview");
+      frame.style.background = deck.color_background;
+      frame.append(chartNode(chart, deck, slideBoxes({ chart }, false).chart!));
+      return frame;
+    }));
+  };
+  show("");
+  part<HTMLFormElement>("form").onsubmit = event => {
+    event.preventDefault();
+    void picker.send(async () => {
+      try { await pin(seen); }
+      catch (error) {
+        if ((error as Failure).code !== "ppt.seen_changed") throw error;
+        await page.refresh({ trigger: "manual", signal: picker.signal });
+        show("");
+        throw error;
+      }
+    });
+  };
 }

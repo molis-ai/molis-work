@@ -30,11 +30,12 @@ export interface PptChartPoint {
   readonly rest?: number;
 }
 
-/** Where a chart's figures come from: a table, the column it is grouped by, and the column added up (null counts the rows). */
+/**
+ * What a chart's figures are of: the column the table is grouped by, and the column added up (null counts the rows). `table` is where they
+ * are read again; it stays with the deck and does not go into a fixed version or a copy, which may be opened where the table may not.
+ */
 export interface PptChartSource {
-  readonly provider_id: string;
-  readonly item_id: string;
-  readonly title: string;
+  readonly table?: { readonly provider_id: string; readonly item_id: string; readonly title: string };
   readonly group: { readonly key: string; readonly title: string };
   readonly value: { readonly key: string; readonly title: string } | null;
 }
@@ -51,9 +52,9 @@ export interface PptChart {
 
 /**
  * Whether a chart still says what its table says. `missing`: the table or one of the two columns is gone. `stopped`: the table's plugin
- * cannot be asked now. `unread`: it was asked and failed.
+ * cannot be asked now. `unread`: it was asked and failed. `detached`: it came without its table, from a fixed version or a copy.
  */
-export type PptChartState = "current" | "changed" | "missing" | "stopped" | "unread";
+export type PptChartState = "current" | "changed" | "missing" | "stopped" | "unread" | "detached";
 
 export interface PptSlide {
   readonly id: string;

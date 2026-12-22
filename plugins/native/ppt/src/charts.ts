@@ -22,6 +22,9 @@ export interface PptCharts {
 /** How many bars a slide still reads at a glance (a layout choice of this plugin). Further values are gathered in one last bar that says how many. */
 const BARS = 12;
 
+/** Each page of groups is one pass over the table, so many are asked for at a time. */
+const GROUPS_AT_ONCE = 1_000;
+
 const gone = () => pptErrors.chart_source_missing("The chart's table is no longer there", { key: "ppt.chart.table-missing" });
 const stopped = () => pptErrors.chart_source_stopped("The plugin that keeps the chart's table cannot be asked now", { key: "ppt.chart.table-stopped" });
 const noColumn = () => pptErrors.chart_source_missing("The chart's table no longer has this column", { key: "ppt.chart.column-missing" });
@@ -35,7 +38,7 @@ export function createPptCharts(directory: PluginActionDirectory): PptCharts {
   };
   const read = async (choice: ChartChoice, signal?: AbortSignal): Promise<ChartReading> => {
     const station = await stationFor(choice.provider_id), taken_at = new Date().toISOString();
-    const ask = async (more: { by?: string; cursor?: string }) => {
+    const ask = async (more: { by?: string; cursor?: string; page_size?: number }) => {
       signal?.throwIfAborted();
       try { return await directory.invoke<WorkflowSummary>(actionReferenceOf(station.asked), { item_id: choice.item_id, ...more }); }
       catch (error) { throw actionErrorKind(error) === "not_found" ? gone() : error; }
@@ -48,18 +51,20 @@ export function createPptCharts(directory: PluginActionDirectory): PptCharts {
     const points: PptChartPoint[] = [];
     let cursor: string | null | undefined;
     do {
-      const { groups } = await ask({ by: group.key, ...(cursor ? { cursor } : {}) });
+      const { groups } = await ask({ by: group.key, page_size: GROUPS_AT_ONCE, ...(cursor ? { cursor } : {}) });
       points.push(...(groups?.items ?? []).map(item => ({ label: item.value, value: figure(item) })));
       cursor = groups?.next_cursor;
     } while (cursor);
     return { title, columns, chart: { points: drawn(points), total: figure(whole), taken_at,
-      source: { provider_id: choice.provider_id, item_id: choice.item_id, title, group: { key: group.key, title: group.title }, value: value && { key: value.key, title: value.title } } } };
+      source: { table: { provider_id: choice.provider_id, item_id: choice.item_id, title }, group: { key: group.key, title: group.title }, value: value && { key: value.key, title: value.title } } } };
   };
   return {
     read,
     async compare(chart, signal) {
+      const choice = choiceOf(chart);
+      if (!choice) return "detached";
       try {
-        const now = (await read(choiceOf(chart), signal)).chart!;
+        const now = (await read(choice, signal)).chart!;
         return sameFigures(now, chart) ? "current" : "changed";
       } catch (error) {
         signal?.throwIfAborted();
@@ -69,7 +74,8 @@ export function createPptCharts(directory: PluginActionDirectory): PptCharts {
   };
 }
 
-export const choiceOf = ({ source }: PptChart): ChartChoice => ({ provider_id: source.provider_id, item_id: source.item_id, group_by: source.group.key, value: source.value?.key ?? null });
+/** What a chart was read from, to read it again; null when it came without its table. */
+export const choiceOf = ({ source: { table, group, value } }: PptChart): ChartChoice | null => table ? { provider_id: table.provider_id, item_id: table.item_id, group_by: group.key, value: value?.key ?? null } : null;
 
 /** Whether two readings say the same: the time they were read, and a table or column called something else, change no figure. */
 export const sameFigures = (a: Pick<PptChart, "points" | "total">, b: Pick<PptChart, "points" | "total">): boolean => JSON.stringify([a.points, a.total]) === JSON.stringify([b.points, b.total]);

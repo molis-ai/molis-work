@@ -16,7 +16,7 @@ An edit carries the version it read. A save keeps slides that others added in th
 
 `src/visuals.ts` is the one place that says where a slide's words, picture and chart stand and what a chart is made of. The preview, the presenting stage, the printed page and the `.pptx` file all draw from it, so a file shows what the person saw. In the file a chart is a group of plain shapes: every presentation app shows it alike, and it holds no link to a table.
 
-A picture is a row of `presentation_pictures` beside its deck, and the slide names it by id (`image`). A save sends the id only. `ppt.images.add` reads the format and the size from the bytes and takes PNG, JPEG and GIF; the page draws WebP and pictures over 4 MB again before it sends them. A picture no slide shows is removed with the save that took it off. Pictures come from this computer, or from another plugin whose content station serves the `pictures` role. A picture a document only links to is counted and never fetched.
+A picture is a row of `presentation_pictures` beside its deck, and the slide names it by id (`image`). A save sends the id only. `ppt.images.add` reads the format and the size from the bytes and takes PNG, JPEG and GIF; the page draws WebP, pictures over 4 MB and photos that only their EXIF data turns upright again before it sends them. A picture no slide shows is removed with the save that took it off. Pictures come from this computer, or from another plugin whose content station serves the `pictures` role. A picture a document only links to is counted and never fetched.
 
 A chart (`chart`) holds its own figures: up to 12 bars, the total, the names of the table and its two columns, and when they were read. `src/charts.ts` finds tables by the `summary` role of a content station, never by a plugin's name, and asks with the caller's own authority. With more than 12 values the largest are drawn and the others are one bar that says how many they are.
 
@@ -24,8 +24,10 @@ A chart (`chart`) holds its own figures: up to 12 bars, the total, the names of 
 - `ppt.charts.check` compares without writing. The page asks when a deck opens, when the pointer or the focus comes back to it, and after a refresh of the list.
 - A refresh that reads the same figures writes nothing. A chart someone else replaced while the table was read keeps the later one.
 - When the table, a column or its plugin is gone, the slide keeps its figures and says why they cannot be refreshed.
+- Which table a chart was read from (`source.table`) stays with the deck, also when it moves. A fixed version, a copy and an export do not have it, because they may be opened where the table may not. A chart without it says so (`detached`) and keeps its figures until its data is chosen again.
+- A picture's bytes are read once and given to the places that show it; the slides are not drawn again for it.
 
-"Finalize" saves a fixed version. With charts on the deck the person first sees the figures it will keep, and is told when a table has newer ones. The draft stays editable.
+"Finalize" saves a fixed version. With charts on the deck the person first sees the figures it will keep, and is told when a table has newer ones. `ppt.promote` takes the version the person saw (`read_version`) and refuses with `ppt.seen_changed` when the deck has changed since; the window then shows it as it is now. The draft stays editable.
 
 ## Fixed versions and publishing
 

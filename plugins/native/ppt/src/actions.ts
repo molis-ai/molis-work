@@ -71,7 +71,7 @@ export function pptMarkdown(record: PptOutline & { description: string; slides: 
 
 function chartTable(chart: PptChart): string[] {
   const words = chartWords(), cell = (value: string) => value.replace(/\|/gu, "\\|").replace(/\s*[\r\n]+\s*/gu, " ");
-  return [`**${chart.title}** · ${chartMeasure(chart, words)}`, "", `| ${cell(chart.source.group.title)} | ${cell(chart.source.value?.title ?? words.rows)} |`, "| --- | ---: |",
+  return [`${chart.title.trim() ? `**${chart.title}** · ` : ""}${chartMeasure(chart, words)}`, "", `| ${cell(chart.source.group.title)} | ${cell(chart.source.value?.title ?? words.rows)} |`, "| --- | ---: |",
     ...chart.points.map(point => `| ${cell(chartLabel(point, words))} | ${chartFigure(point.value, words)} |`)];
 }
 
@@ -170,7 +170,7 @@ const { image: _image, chart: _chart, ...slideWords } = slideFields;
 const storedSlide = { ...slideWords, order: { type: "integer" } } as const;
 const nullableFigure = { type: ["string", "null"] } as const, chartColumn = object({ key: text, title: text });
 const chartFields = { points: array(object({ label: text, value: nullableFigure, rest: { type: "integer", minimum: 1 } }, ["label", "value"])), total: nullableFigure,
-  source: object({ provider_id: id, item_id: id, title: text, group: chartColumn, value: { anyOf: [{ type: "null" }, chartColumn] } }), taken_at: text } as const;
+  source: object({ table: object({ provider_id: id, item_id: id, title: text }), group: chartColumn, value: { anyOf: [{ type: "null" }, chartColumn] } }, ["group", "value"]), taken_at: text } as const;
 const pixels = { type: "integer", minimum: 1 } as const;
 const slide = object({ ...storedSlide, image: object({ id, alt: text, width: pixels, height: pixels }), chart: object({ title: text, ...chartFields }), added_at_version: { type: "integer", minimum: 0 }, changed_at_version: { type: "integer", minimum: 0 }, copy_of: text }, Object.keys(storedSlide));
 const recordFields = { id, project_id: id, title: text, description: text, color_primary: color, color_background: color, color_text: color,
@@ -220,7 +220,7 @@ export const pptActions = {
   update: define<{ presentation: PptRecord }>()("update", "编辑演示稿", "Update specific fields or replace the slides. A slide keeps its picture and chart when image and chart are left out; null removes them. Supply read_version and the IDs of edited slides to keep concurrent changes. When both sides edited a slide, keep both copies. With read_version alone, every difference counts as an edit.", "local_write", updateInput, changed),
   delete: define<{ ok: true }>()("delete", "删除演示稿", "Delete the editable presentation. Its fixed versions remain in Artifacts.", "destructive", object(identity, ["id"]), object({ ok: { const: true } })),
   export: define<{ filename: string; mime_type: "application/json"; content: string }>()("export", "导出演示稿 JSON", "Return the saved presentation as JSON with its filename and MIME type. Use ppt.pptx for a PowerPoint file.", "query", object(identity, ["id"]), object({ filename: text, mime_type: { const: "application/json" }, content: text })),
-  promote: define<{ presentation: PptRecord; artifact: ArtifactReference; ordinal: number; recovered: boolean }>()("promote", "演示稿存为成果", "Pin the current slides and color theme without changing the editable presentation. If the content matches the latest unwithdrawn version, reuse it. Return artifact.version_uuid and the display ordinal.", "local_write", object(identity, ["id"]), object({ presentation: record, artifact: ARTIFACT_REFERENCE_SCHEMA, ordinal: version, recovered: { type: "boolean" } }), [...write, "artifact:write"]),
+  promote: define<{ presentation: PptRecord; artifact: ArtifactReference; ordinal: number; recovered: boolean }>()("promote", "演示稿存为成果", "Pin the current slides, pictures, chart figures and color theme without changing the editable presentation. With read_version, pin only if the deck is still at that version. If the content matches the latest unwithdrawn version, reuse it. Return artifact.version_uuid and the display ordinal.", "local_write", object({ ...identity, read_version: version }, ["id"]), object({ presentation: record, artifact: ARTIFACT_REFERENCE_SCHEMA, ordinal: version, recovered: { type: "boolean" } }), [...write, "artifact:write"]),
   pptx: define<{ filename: string; mime_type: typeof PPTX_MIME_TYPE; content_base64: string; slide_count: number }>()("pptx", "导出 PowerPoint 文件",
     "Export the saved presentation as a Base64 PowerPoint file with slide titles, bullets, speaker notes, colors, pictures and charts. Charts carry the figures the deck shows now; refresh them first for newer ones.", "query", object(identity, ["id"]),
     object({ filename: text, mime_type: { const: PPTX_MIME_TYPE }, content_base64: text, slide_count: { type: "integer", minimum: 1 } })),
@@ -236,7 +236,7 @@ export const pptActions = {
   imageSources: define<DocumentPage>()("images.sources", "可取图片的文档", "Page through documents whose embedded pictures can be put on a slide, under the caller’s permissions. If there are none, return an empty list and the reason.", "query", pageRequest, documentPage, read),
   imagesIn: forPeople(define<WorkflowPictures>()("images.document", "读取文档里的图片", "Read the pictures embedded in one document from ppt.images.sources, as Base64 with their captions. linked counts the ones shown from a web address, which are not fetched.", "query",
     object({ page_id: { ...id, maxLength: 200 }, page_source: pageSource }, ["page_id"]), object({ title: text, pictures: array(object({ alt: text, media_type: text, data: text })), linked: { type: "integer", minimum: 0 } }), read)),
-  addImage: define<{ presentation: PptRecord }>()("images.add", "给幻灯片放图片", "Put a PNG, JPEG or GIF picture on one slide, replacing its picture. Send the bytes as Base64 and say in alt what it shows. The bytes are kept with the deck.", "local_write",
+  addImage: define<{ presentation: PptRecord }>()("images.add", "给幻灯片放图片", "Put a PNG, JPEG or GIF picture on one slide, replacing its picture. Send the bytes as Base64 and say in alt what it shows. Turn a JPEG that is upright only by its EXIF data before sending it. The bytes are kept with the deck.", "local_write",
     object({ ...identity, slide_id: id, data_base64: id, alt: text }, ["id", "slide_id", "data_base64"]), changed),
   readImage: forPeople(define<{ media_type: string; data_base64: string }>()("images.read", "读取幻灯片图片", "Read one picture of a deck as Base64 with its media type. image_id is the id in the slide's image.", "query",
     object({ id, image_id: id }), object({ media_type: text, data_base64: text }), read)),
@@ -246,8 +246,8 @@ export const pptActions = {
     object(tableChoice, ["provider_id", "item_id"]), object({ title: text, columns: array(object({ key: text, title: text, numeric: { type: "boolean" } })), chart: { anyOf: [{ type: "null" }, object(chartFields)] } }), read),
   setChart: define<{ presentation: PptRecord }>()("charts.set", "给幻灯片放图表", "Draw a chart on one slide from a table, replacing its chart. group_by is the column whose values become the bars; value is the numeric column to add up, or null to count rows. The figures are read once and stay until ppt.charts.refresh.", "local_write",
     object({ ...identity, slide_id: id, ...tableChoice, title: text }, ["id", "slide_id", "provider_id", "item_id", "group_by"]), changed),
-  checkCharts: define<{ charts: { slide_id: string; state: PptChartState }[] }>()("charts.check", "核对图表数据", "Compare every chart of a deck with its table without changing the deck. current: they agree. changed: the table has newer figures. missing: the table or a column is gone. stopped: its plugin cannot be asked. unread: reading failed.", "query",
-    object({ id }), object({ charts: array(object({ slide_id: text, state: { enum: ["current", "changed", "missing", "stopped", "unread"] } })) }), read),
+  checkCharts: define<{ charts: { slide_id: string; state: PptChartState }[] }>()("charts.check", "核对图表数据", "Compare every chart of a deck with its table without changing the deck. current: they agree. changed: the table has newer figures. missing: the table or a column is gone. stopped: its plugin cannot be asked. unread: reading failed. detached: the chart came from a fixed version or a copy without its table.", "query",
+    object({ id }), object({ charts: array(object({ slide_id: text, state: { enum: ["current", "changed", "missing", "stopped", "unread", "detached"] } })) }), read),
   refreshCharts: define<{ presentation: PptRecord }>()("charts.refresh", "刷新图表数据", "Read the latest figures for one slide's chart, or for every chart of the deck without slide_id. Titles, words and layout stay. Fixed versions keep the figures they were fixed with.", "local_write",
     object({ ...identity, slide_id: id }, ["id"]), changed),
   /**
@@ -324,12 +324,11 @@ const titled = ({ points, total, source, taken_at }: Omit<PptChart, "title">, ti
 /** What a chart is called until the person names it: what it adds up, by what. */
 const defaultChartTitle = ({ source }: Omit<PptChart, "title">): string => t.text("ppt.chart.default-title", { value: source.value?.title ?? t.text("ppt.chart.rows"), group: source.group.title });
 
-/** The data file: the deck with each picture's bytes in place, and of a chart its figures and what they were called, without where they are kept. */
+/** The data file: the deck with each picture's bytes in place, and of a chart its figures and columns, without which table they are from. */
 function exportedDeck(deck: PptRecord, fixed: PptFixedDeck) {
   return { ...deck, slides: deck.slides.map(({ image: _image, chart, ...slide }, index) => {
     const image = fixed.slides[index]!.image;
-    return { ...slide, ...(image ? { image } : {}), ...(chart ? { chart: { title: chart.title, points: chart.points, total: chart.total, taken_at: chart.taken_at,
-      table: chart.source.title, group: chart.source.group.title, value: chart.source.value?.title ?? null } } : {}) };
+    return { ...slide, ...(image ? { image } : {}), ...(chart ? { chart: { title: chart.title, points: chart.points, total: chart.total, taken_at: chart.taken_at, group: chart.source.group.title, value: chart.source.value?.title ?? null } } : {}) };
   }) };
 }
 
@@ -352,11 +351,12 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       { capability_id: definition.capability_id, provider_id: PPT_PLUGIN_ID }, caller.beforeEffect)), availability ? { availability } : undefined);
   const { fixed } = ports;
   const kept = fixed && ((uuid: string) => fixed.readJson(uuid, PPT_ARTIFACT_TYPE_ID));
-  const promote = async (targetId: string, caller: ActionExecutionContext) => {
+  const promote = async (targetId: string, caller: ActionExecutionContext, seen?: number) => {
     callerProject(caller);
     if (!fixed) throw pptErrors.unavailable("Cannot pin a presentation without the fixed version service", { key: "ppt.error.fixed-unavailable" });
     await caller.beforeEffect();
     const { presentation, content } = ports.read(store => ({ presentation: store.get(targetId), content: store.fixed(targetId) }));
+    if (seen !== undefined && presentation.version !== seen) throw pptErrors.seen_changed("The deck changed after the caller read it", { key: "ppt.final.changed" });
     const { version: pinned, created } = await fixed.fix({ object_kind: PPT_SUBJECT_KIND, object_id: targetId, source_revision: String(presentation.version),
       artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION,
       title: presentation.title, content: { json: content } });
@@ -395,7 +395,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       const presentation = exportedDeck(deckContent(store.get(input.id)), store.fixed(input.id));
       return { filename: deckTitle(presentation.title).replace(/[\\/:*?"<>|\x00-\x1f]/g, "_") + ".json", mime_type: "application/json" as const, content: JSON.stringify(presentation, null, 2) };
     })),
-    withAuthority(pptActions.promote, (input, caller) => promote(input.id, caller), publishable),
+    withAuthority(pptActions.promote, (input, caller) => promote(input.id, caller, input.read_version), publishable),
     withAuthority(pptActions.artifactPin, async (input, caller) => {
       const { artifact, recovered } = await promote(input.subject_id, caller);
       return { artifact, recovered };
@@ -441,7 +441,10 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       if (slide_id && !slides.length) throw pptErrors.not_found("The slide has no chart", { key: "ppt.error.slide-gone" });
       const fresh = new Map<string, { chart: PptChart; expected: PptChart }>();
       for (const { id, chart } of slides) {
-        const now = (await charts().read(choiceOf(chart), caller.signal)).chart!;
+        const choice = choiceOf(chart);
+        if (!choice && !slide_id) continue;
+        if (!choice) throw pptErrors.chart_source_missing("The chart came without its table", { key: "ppt.chart.detached-refresh" });
+        const now = (await charts().read(choice, caller.signal)).chart!;
         // The same figures read again leave the slide, and what is fixed from it, as they are.
         if (!sameFigures(now, chart)) fresh.set(id, { chart: titled(now, chart.title), expected: chart });
       }

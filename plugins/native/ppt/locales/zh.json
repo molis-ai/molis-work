@@ -262,6 +262,10 @@
     "ppt.cap.charts-check.title": "核对图表数据",
     "ppt.cap.charts-check.description": "把演示稿里的图表和数据表逐一比较，说明数字是否还一致；不修改内容。",
     "ppt.cap.charts-refresh.title": "刷新图表数据",
-    "ppt.cap.charts-refresh.description": "重新读取一页或全部图表的最新数字；标题、文字和排版不变，已定稿的版本不受影响。"
+    "ppt.cap.charts-refresh.description": "重新读取一页或全部图表的最新数字；标题、文字和排版不变，已定稿的版本不受影响。",
+    "ppt.chart.detached": "这张图表没有连着数据表，数字不会再变。想要更新，可以重新选数据。",
+    "ppt.chart.detached-refresh": "这张图表没有连着数据表，不能刷新。请重新选数据。",
+    "ppt.final.changed": "演示稿刚在别处改过。下面已经是最新的样子，请再看一眼后确认。",
+    "ppt.slide.visual-gone": "《{title}》的图片或图表在别处被移除了，你写的文字都在。"
   }
 }

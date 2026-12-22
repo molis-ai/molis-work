@@ -8,6 +8,9 @@ import type { AgentNetworkState } from "@molis-ai/molis-work-contracts/services/
 import { createRoundNetwork, createRoundState, followNetworkCommands } from "@molis-ai/molis-work-service-agent-host/testing";
 import { get as httpGet } from "node:http";
 import { agentNetworkActions, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { codingProductHost } from "./fixtures/coding-product-host.js";
+import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { commandRounds } from "./fixtures/command-round.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -189,4 +192,22 @@ test("the network menu's route serves only a conversation of the page's own plug
       { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" }, `${audience} ${definition.capability_id}`);
   }
   assert.equal(permissions.agentNetworkOpen(project.project_id), false);
+});
+
+test("a plugin page's network menu reaches only that plugin's conversations, and the page's own request reaches none", { timeout: 60_000 }, async t => {
+  const f = await codingProductHost(t, () => cogniaModelResponse("Done.")), project = f.project.project_id, prefix = "/projects/" + project;
+  const agents = ensureSystemAgentService(f.host, f.home); await agents.ready;
+  const adapter = agents.agentHost.adapter("prologue");
+  const talkOf = async (plugin_id: string) => (await adapter.createSession({ project_id: project, plugin_id, install_id: "install", actor_id: LOCAL_PERSON_ACTOR_ID, title: "Talk" })).session_id;
+  const own = await talkOf(CODING_PLUGIN_ID), foreign = await talkOf(randomUUID());
+  const { page_id } = await f.web.post<{ page_id: string }>(prefix + "/api/host/plugin-pages", { plugin_id: CODING_PLUGIN_ID });
+  // As the shell sends the menu's change for a page (`x-molis-context-page`), and as the framed page's own fetch would arrive (`x-molis-plugin-page`).
+  const change = (session: string, header: string) => fetch(f.origin + prefix + "/api/agent/network?session=" + session, { method: "POST", body: JSON.stringify({ conversation_open: false }),
+    headers: { origin: f.origin, "content-type": "application/json", [header]: page_id, "x-molis-work-control-token": f.controlToken, "x-molis-work-idempotency-key": randomUUID() } });
+  const networkOf = async (session_id: string) => (await adapter.conversation!.read({ runtime_id: "prologue", session_id })).network;
+  assert.equal((await change(foreign, "x-molis-context-page")).status, 404);
+  assert.equal((await change(own, "x-molis-plugin-page")).status, 403);
+  assert.deepEqual([await networkOf(own), await networkOf(foreign)], ["on", "on"]);
+  assert.equal((await change(own, "x-molis-context-page")).status, 200);
+  assert.deepEqual([await networkOf(own), await networkOf(foreign)], ["off", "on"]);
 });

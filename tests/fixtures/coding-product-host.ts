@@ -119,7 +119,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
     off = adapter.observe(ref, view => { if (!["completed", "failed", "cancelled"].includes(view.phase)) return;
       clearTimeout(timer); queueMicrotask(() => off()); resolve(view); });
   });
-  return { home, get origin() { return current.origin; }, get host() { return current.host; }, directory, project, other, workspaceId, call, ended, requests, providerRequests, providerEndpoint: endpoint, close,
+  return { home, get origin() { return current.origin; }, get host() { return current.host; }, get controlToken() { return current.controlToken; }, directory, project, other, workspaceId, call, ended, requests, providerRequests, providerEndpoint: endpoint, close,
     get web() { return new LocalHostHttpClient(current); },
     async restart() { await close(); current = await open(); release = current.release; closing = undefined; },
   };

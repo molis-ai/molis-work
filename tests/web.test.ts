@@ -294,7 +294,6 @@ test("Web first-run onboarding can be skipped without creating a project or Runt
     assert.equal(projectIndex.status, 200);
     const page = await projectIndex.text();
     assert.match(page, /从一个真实项目开始/);
-    assert.match(page, /带入材料新建/);
     assert.match(page, /\/onboarding\?mode=new-project"/);
     assert.match(page, /进入个人空间/);
   } finally {

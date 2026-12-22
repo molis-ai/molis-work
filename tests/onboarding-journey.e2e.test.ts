@@ -355,6 +355,41 @@ test("files whose originals are gone are asked for again, and nothing else is lo
   assert.deepEqual(await page.evaluate("[document.querySelector('#ob-wish').value, document.querySelectorAll('.ob-chip').length]"), [WISH, 0]);
 });
 
+test("118-2 a reload while a space is being set up goes on with it: one project, with what the person changed", { timeout: 120_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, waitFor, evaluate, click, press, navigate, command, sessionId } = page;
+  await go(NEW); await waitFor(on("ask"));
+  await click("[data-pack]");
+  await waitFor(on("plan"));
+  for (const [selector, words] of [["#ob-title-word", "刷新也不丢"], ["#ob-first-word", "先写入场指引"]] as const) {
+    await evaluate(`(() => { const node = document.querySelector('${selector}'); node.focus(); getSelection().selectAllChildren(node); })()`);
+    await command("Input.insertText", { text: words }, sessionId);
+    await press("Enter");
+  }
+  // The project is made; the answer about what goes in it never arrives.
+  await evaluate("(() => { const send = window.fetch; window.fetch = (at, ...rest) => /projects\\/.*blueprints\\/apply/.test(String(at?.url ?? at)) ? (window.held = true, new Promise(() => {})) : send(at, ...rest); })()");
+  await waitFor("document.querySelector('.ob-mini-name').textContent === '刷新也不丢'");
+  await press("Enter");
+  await waitFor("window.held === true", 20_000);
+  await navigate(() => command("Page.reload", {}, sessionId));
+  await enter(page);
+  await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value === '先写入场指引')", 20_000);
+  assert.equal((await page.projects()).filter(project => project.name === "刷新也不丢").length, 1);
+});
+
+test("a round that stopped while its materials went in says so on the way back, and goes on from there", { timeout: 60_000 }, async t => {
+  const page = await openPage(t);
+  if (!page) return;
+  const id = page.seed(journey => { journey.phase = "failed"; journey.adoption = { title: "接着放", body: "", blank: true, keep: [] }; journey.failure = { code: "onboarding.context.disk_full", text_key: "common.error.unavailable" }; });
+  await page.go(`${NEW}&journey=${id}`);
+  await page.waitFor(on("adopting"));
+  assert.equal(await page.evaluate(text("#ob-title")), "空间摆好了，资料没放完。");
+  await page.everyWidth("stopped");
+  await page.navigate(() => page.press("Enter"));
+  assert.ok((await page.projects()).some(project => project.name === "接着放"));
+});
+
 test("the page says it cannot open and tries again in place", { timeout: 60_000 }, async t => {
   const page = await openPage(t);
   if (!page) return;

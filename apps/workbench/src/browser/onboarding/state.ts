@@ -86,7 +86,7 @@ export interface Journey {
   takers?: Taker[];
   existing?: boolean;
   failure_kind?: string | null;
-  adoption?: { title: string; body: string; blank: boolean; take?: { surface: string } };
+  adoption?: { title: string; body: string; blank: boolean; take?: { plugin_id: string; surface: string } };
   take_result?: { open: { item_id: string; title: string } | null; materials: number; of: number; not_taken?: NotTaken };
   drafts?: {
     plugin_id: string | null;

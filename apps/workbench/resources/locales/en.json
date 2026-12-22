@@ -6622,6 +6622,7 @@
     "workbench.arrange.adopt.stopped": "The space is ready, but the material didn’t all go in.",
     "workbench.arrange.adopt.needs-account": "{name} isn’t connected. Connect it from inside.",
     "workbench.arrange.adopt.part-failed": "{name} didn’t work. You can turn it on from inside.",
+    "workbench.arrange.adopt.not-taken": "{name} didn’t take the folder. You can open it there from inside.",
     "workbench.arrange.adopt.enter": "Go in",
     "workbench.arrange.adopt.enter-anyway": "Go in anyway",
     "workbench.arrange.adopt.tidied": "Done. What was put away is still under Plugins at the bottom left.",

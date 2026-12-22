@@ -103,11 +103,18 @@ function shortfalls(host: PlanHost, preview: BlueprintAdoptionPreviewResult): st
     if (step?.state === "needs_connection") return [say("workbench.arrange.adopt.needs-account", { name })];
     if (step?.state === "failed" || step?.state === "pending_verification" || step?.state === "needs_install") return [say("workbench.arrange.adopt.part-failed", { name })];
     return [];
-  });
+  }).concat(notTaken(host));
+}
+/** The plugin that was to take the folder did not: the folder is the project's all the same, so it can be handed over from inside. */
+function notTaken({ selection }: PlanHost): string[] {
+  const { take_result, takers, adoption } = selection.journey!, taker = takers?.find(one => one.plugin_id === adoption?.take?.plugin_id);
+  return take_result?.not_taken ? [say("workbench.arrange.adopt.not-taken", { name: taker?.name ?? say("workbench.arrange.adopt.plugins") })] : [];
 }
 
 export function planView(host: PlanHost): Step {
   const { page, selection } = host, journey = selection.journey!, preview = host.preview(), { state } = host.adopting(), before = state === "idle" ? historyOf(host) : "", failure = errorLine(page.error ? failureText(page.error) : "");
+  if (!preview && state !== "idle") return { id: "plan", view: "adopting", left: spoken(esc(say(state === "failed" ? "workbench.arrange.adopt.stopped" : "workbench.arrange.adopt.setting")), state === "failed" ? journey.error ?? "" : say("workbench.arrange.adopt.leave"), failure),
+    actions: state === "failed" ? primary(say("workbench.arrange.talk.again"), "adopt") : "" };
   if (!preview) return { id: "plan", view: "plan-loading", back: !!page.error, left: before + spoken(esc(say(page.error ? "workbench.arrange.plan.failed" : "workbench.arrange.plan.preparing")), "", failure), actions: page.error ? primary(say("workbench.arrange.talk.again"), "plan-again") : "" };
   if (state === "undone") return { id: "plan", view: "undone", left: spoken(esc(say("workbench.arrange.adopt.undone")), "", failure), actions: primary(say("workbench.arrange.adopt.back"), "land") };
   const tidy = page.tidy, short = state === "done" ? shortfalls(host, preview) : [], busy = state === "scene" || state === "materials";

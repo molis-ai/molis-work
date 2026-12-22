@@ -6208,6 +6208,7 @@
     "workbench.arrange.adopt.stopped": "スペースは準備できましたが、資料が入りきりませんでした。",
     "workbench.arrange.adopt.needs-account": "{name} は未接続です。入ってから接続できます。",
     "workbench.arrange.adopt.part-failed": "{name} は用意できませんでした。入ってから使えます。",
+    "workbench.arrange.adopt.not-taken": "{name} はフォルダを受け取れませんでした。入ってからそこで開けます。",
     "workbench.arrange.adopt.enter": "入る",
     "workbench.arrange.adopt.enter-anyway": "このまま入る",
     "workbench.arrange.adopt.tidied": "できました。しまったものは左下の「プラグイン」から戻せます。",

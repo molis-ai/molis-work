@@ -13,6 +13,8 @@ import { api, contextPath, keepFailure, native, type Journey, type Requests, typ
 import { answersOf, canGoOn, lastRound, questionOf, type TalkHost } from "./talk.js";
 import { stageFiles, type Directories, type UploadStore } from "./uploads.js";
 
+const UNDERWAY = "molis-work:onboarding-adopting:";
+
 interface FlowHost extends Pick<AskHost, "selection" | "page" | "progress" | "sources"> {
   choices: PlanHost["choices"];
   render: Render;
@@ -77,6 +79,8 @@ export function createFlow(host: FlowHost) {
   async function settle(before: Journey["phase"]) {
     const journey = journeyOf();
     if (before === "reading" && journey.phase === "arranging") return afterReading();
+    // Adopted before this page was opened: the Host went on by itself, and there is no plan here to show it on.
+    if (before === "adopting" && !preview) { if (journey.phase === "complete") return land(); if (journey.phase === "failed") adopting = { ...adopting, state: "failed" }; }
     if (page.at !== "talk") return;
     const question = questionOf(talk);
     if (question && page.decide && canGoOn(question.questions!, new Map())) { replies.clear(); return answer(); }
@@ -210,21 +214,39 @@ export function createFlow(host: FlowHost) {
     const at = made?.target.kind === "project" ? inProject(made.target.project_id) + "/api/blueprints/" : scenes(), stop = progressOf(at, body.preview_id);
     try { return await api<BlueprintAdoptionApplyResult>(at + "apply", body); } finally { stop(); }
   }
+  /** A reload in the middle goes on with the same request and what the person changed, so nothing is made twice or put back in. */
+  function keepUnderway() {
+    const { left, drafts, ...rest } = choices;
+    try { sessionStorage.setItem(UNDERWAY + journeyOf().id, JSON.stringify({ preview, request: applyRequest, choices: { ...rest, left: [...left], drafts: drafts && [...drafts] } })); } catch { /* Without it a reload shows the plan again. */ }
+  }
+  const dropUnderway = () => { try { sessionStorage.removeItem(UNDERWAY + journeyOf().id); } catch { /* Nothing was kept. */ } };
+  function takeUnderway(): boolean {
+    try {
+      const kept = JSON.parse(sessionStorage.getItem(UNDERWAY + journeyOf().id) ?? "null");
+      if (!kept) return false;
+      preview = kept.preview; applyRequest = kept.request; planned = proposalAt();
+      Object.assign(choices, kept.choices, { left: new Set(kept.choices.left), drafts: kept.choices.drafts && new Set(kept.choices.drafts) });
+      return true;
+    } catch { return false; }
+  }
   async function adopt() {
     page.error = "";
     if (!adopted) {
       const target = targetOf();
       if (!made && target.kind === "new_project" && preview!.target.kind === "new_project" && preview!.target.display_name !== target.display_name) await readPreview();
-      adopting = { state: "scene", steps: new Map() }; render();
-      try { adopted = await applyScene(); } catch (error) { adopting = { state: "idle", steps: new Map() }; throw error; }
+      adopting = { state: "scene", steps: new Map() }; keepUnderway(); render();
+      try { adopted = await applyScene(); } catch (error) { adopting = { state: "idle", steps: new Map() }; dropUnderway(); throw error; }
     }
     adopting = { state: "materials", steps: new Map(adopted.steps.map(step => [step.part_id, step])) }; render();
-    const planHost = { ...host, choices, preview: () => preview, packs: () => packs, space: () => space, words: wordsOf, adopting: () => adopting, firstTask, title } satisfies PlanHost, take = folderTaker(planHost);
+    const planHost = { ...host, choices, preview: () => preview, packs: () => packs, space: () => space, words: wordsOf, adopting: () => adopting, firstTask, title } satisfies PlanHost, take = preview ? folderTaker(planHost) : "";
     const done = await api<Journey>(requests.endpoint("adopt"), { adoption_id: adopted.adoption_id, keep: keptDrafts(planHost), ...(choices.personal ? { space: PERSONAL_SPACE_PROJECT_ID } : {}),
       ...(choices.documents ? { documents_taker: choices.documents } : {}), ...(take ? { take } : {}) }).catch(error => { page.error = keepFailure(error); return null; });
     if (done) selection.journey = { ...done, project_title: journeyOf().project_title };
     adopting = { ...adopting, state: done?.phase === "complete" ? "done" : "failed" };
-    if (done?.phase === "complete") await host.store.clearJourneyUploads(done.id);
+    if (done?.phase !== "complete") return;
+    dropUnderway();
+    await host.store.clearJourneyUploads(done.id);
+    if (!preview) land();
   }
   async function undoTidy() {
     await api(scenes() + "revert", { adoption_id: adopted!.adoption_id, request_id: adopted!.adoption_id + ":revert" });
@@ -292,6 +314,7 @@ export function createFlow(host: FlowHost) {
     const journey = journeyOf();
     if (oauth === "failed" || oauth === "cancelled" || journey.oauth_status === "failed") page.error = journey.error || say("workbench.context-onboarding.mail-not-connected-yet", { provider: sources.mailAccountTitle(selection.source("mail")) });
     if (oauth === "connected") { const mail = selection.source("mail"); if (mail) mail.selected = true; await saves.save(); }
+    if (takeUnderway()) { page.at = "plan"; void adopt().catch(error => { page.error = keepFailure(error); }).finally(() => render()); return; }
     if (journey.phase === "selecting") { page.at = journey.previewed && selection.picked().length && !page.error ? "materials" : "ask"; return; }
     if (journey.adoption) { page.at = "plan"; adopting = { state: journey.phase === "adopting" ? "materials" : "failed", steps: new Map() }; adopted = { adoption_id: "", steps: [] } as unknown as BlueprintAdoptionApplyResult; return; }
     if (journey.arrangement?.work_id) talk = await api<Talk>(works());

@@ -6258,6 +6258,7 @@
     "workbench.arrange.adopt.stopped": "空间摆好了，资料没放完。",
     "workbench.arrange.adopt.needs-account": "{name}还没连上，进去后在连接里接上。",
     "workbench.arrange.adopt.part-failed": "{name}没弄好，进去后可以再打开。",
+    "workbench.arrange.adopt.not-taken": "{name}没接手这个文件夹，进去后可以在它那里打开。",
     "workbench.arrange.adopt.enter": "进去",
     "workbench.arrange.adopt.enter-anyway": "先进去",
     "workbench.arrange.adopt.tidied": "改好了。收起来的在左下角「插件」里还能找回。",

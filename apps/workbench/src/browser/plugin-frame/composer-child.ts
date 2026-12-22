@@ -71,7 +71,7 @@ function childSnapshot(ai: Extract<ComposerOptions, { kind: "ai" }>, field: HTML
     sources: ai.sources ?? true, near: ai.near?.() ?? null, ...(ai.voice ? { voice: ai.voice } : {}),
     required: required && typeof required !== "string" ? { text: required.text, label: required.label } : required,
     notice: bridgedNotice(ai.notice?.() ?? null), submitKeys: ai.submitKeys !== false,
-    draft: ai.draft && "adapter" in ai.draft && ai.draft.adapter.serializesWrites ? "owner" : Boolean(ai.draft), running, hold,
+    draft: ai.draft && "adapter" in ai.draft && ai.draft.adapter.serializesWrites ? "owner" : Boolean(ai.draft), ...(ai.draft && "adapter" in ai.draft && ai.draft.adapter.held ? { held: true as const } : {}), running, hold,
   };
 }
 
@@ -175,7 +175,7 @@ export function childComposerSourcePicker(port: MessagePort, scope: FrameScope, 
 }
 
 const MAX_PARKED_CLEAN = 24;
-const PARKED_OPS: ReadonlySet<ComposerOp> = new Set(["submit", "check", "draft-write", "draft-sent"]);
+const PARKED_OPS: ReadonlySet<ComposerOp> = new Set(["submit", "check", "draft-write", "draft-sent", "held-keep", "held-drop"]);
 
 interface Slot {
   readonly id: number;
@@ -278,6 +278,9 @@ async function runSlotOp<Op extends keyof ComposerCalls>(
       if (slot.active && state.live === slot.id) slot.stand?.mirror("");
       await (adapter?.sent ? adapter.sent() : adapter?.write(""));
       return undefined as ComposerCalls[Op][1];
+    case "held-read": return await adapter!.held!.read() as ComposerCalls[Op][1];
+    case "held-keep": await adapter!.held!.keep(arg as ComposerCalls["held-keep"][0]); return undefined as ComposerCalls[Op][1];
+    case "held-drop": await adapter!.held!.drop(arg as string); return undefined as ComposerCalls[Op][1];
     case "stop": await ai.stop?.(signal); return undefined as ComposerCalls[Op][1];
     case "pause": await ai.pause?.()?.run(signal); return undefined as ComposerCalls[Op][1];
     case "mentions": {

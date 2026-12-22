@@ -1,5 +1,6 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { itemsForSave, withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { Reflow } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { icon as stageIcon, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -8,7 +9,7 @@ import type { FormQuestionType, FormRecord } from "../contract.js";
 import { formDraft } from "./draft.js";
 import {
   addOptionRow, bringIn, clearCopyMark, closeEditor, fillEditor, fillOptions, listFailed,
-  loadList, paintModel, queueSave, refreshForm, renderQuestion, rereadForm, save, showSaveFailure,
+  loadList, paintModel, questionsFromDom, queueSave, refreshForm, renderQuestion, rereadForm, save, showSaveFailure,
 } from "./editor.js";
 import { openFillPage } from "./fill-page.js";
 import { createTableLink } from "./table.js";
@@ -114,6 +115,31 @@ const exportFile = async (page: FormPage, tail: string, type: string, format: (f
   placed({ verb: "exported", title: formTitle(sel), file: { name: file.filename, format: format(file) } });
 };
 
+/** Removes a question at once; the undo puts the same one back at its place, also when the person has gone to another form since. */
+const removeQuestion = (page: FormPage, row: HTMLElement) => {
+  const { questionsEl } = page, id = row.dataset.questionId!, formId = open(page).id;
+  const rowsNow = () => [...questionsEl.querySelectorAll<HTMLElement>("[data-form-question]")].map(node => ({ id: node.dataset.questionId, node }));
+  const all = questionsFromDom(page), at = all.findIndex(question => question.id === id), question = all[at]!, before = all.slice(0, at).map(({ id: earlier }) => earlier!);
+  reflow(questionsEl, () => row.remove());
+  queueSave(page);
+  const putBack = async () => {
+    if (page.sel?.id === formId) {
+      const next = withItemBack(rowsNow(), { id, node: row }, before), place = next.findIndex(entry => entry.node === row);
+      if (place < 0) return;
+      reflow(questionsEl, () => questionsEl.insertBefore(row, next[place + 1]?.node ?? null));
+      land(row);
+      queueSave(page);
+      return;
+    }
+    const { form } = await page.request<FormAnswer>("GET", formPath(formId)), edited = [id];
+    await page.request<FormAnswer>("POST", formPath(formId), { questions: itemsForSave(form.questions, withItemBack<{ id?: string }>(form.questions, question, before), new Set(edited)), read_version: form.version, edited });
+    await loadList(page);
+  };
+  page.host.showToast(uiText.text("form.question.removed", { title: question.title || uiText.text("form.result.untitled-question") }), {
+    undo: () => void putBack().catch((error: unknown) => showFailure(page, error)),
+  });
+};
+
 const COMMANDS: readonly Command[] = [
   { find: (page, _target, button) => page.sel ? button.closest<HTMLElement>("[data-form-reload]") : null, run: page => rereadForm(page).then(() => {}) },
   {
@@ -195,7 +221,7 @@ const COMMANDS: readonly Command[] = [
       queueSave(page);
     },
   },
-  { when: "here", find: on("[data-question-remove]", false), run(page, _found, target) { const row = target.closest("[data-form-question]")!; reflow(page.questionsEl, () => row.remove()); queueSave(page); } },
+  { when: "here", find: on("[data-question-remove]", false), run(page, _found, target) { removeQuestion(page, target.closest<HTMLElement>("[data-form-question]")!); } },
   { when: "beside", find: on("[data-form-generate-ai]"), async run(page) { await save(page); await page.draft!.start(); } },
   {
     find: on("[data-form-generate]"),

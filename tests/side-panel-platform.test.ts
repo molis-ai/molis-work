@@ -918,6 +918,7 @@ test("M10: side browser problems store structured code/details without hardcoded
     const fakeCdp = {
       closed: false,
       on: () => () => undefined,
+      onClose: () => () => undefined,
       async send(method: string, _params?: Record<string, unknown>, _sessionId?: string, _timeoutMs?: number, beforeSend?: () => void) {
         if (method === "Target.createTarget") return { targetId: "target-1" };
         if (method === "Target.attachToTarget") return { sessionId: "session-1" };
@@ -1009,6 +1010,7 @@ test("M10: side browser problems store structured code/details without hardcoded
       WebSocket: FakeWebSocket,
       ResizeObserver: class { observe() {} },
       CustomEvent: class { constructor(public type: string, public detail?: unknown) {} },
+      TextEncoder,
       setTimeout: () => 0,
       clearTimeout() {},
       molisWorkRequest: async () => ({ reviews: [] }),

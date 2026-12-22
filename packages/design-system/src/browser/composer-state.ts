@@ -4,7 +4,7 @@ import type { ComposerMaterial, ComposerPickItem } from "@molis-ai/molis-work-co
 import type { SearchHit } from "@molis-ai/molis-work-contracts/services/search";
 import type { ImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import type { ComposerChoiceMention, ComposerDraftAdapter, ComposerFileFact, ComposerHandle, ComposerMention, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { ComposerChoiceMention, ComposerDraftAdapter, ComposerFileFact, ComposerHandle, ComposerHeldMessage, ComposerMention, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { formatMessage, type MwComposerLabels, type MwComposerStatus } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ComposerMenuSource, Fill } from "../composer-parts.js";
 import { composerDeliveries, composerDraft, composerDraftKey, composerGenerations, pickComposerDelivery, staleComposerDrafts } from "../composer-rules.js";
@@ -62,6 +62,8 @@ export interface EditorSnapshot {
   delivery: AgentSteerMode;
   requestId: string;
   failure?: string;
+  /** The id its words have in the draft owner's `held` list. */
+  kept?: string;
 }
 export interface Composer {
   readonly root: HTMLElement; readonly shell: HTMLElement; readonly box: HTMLElement; readonly field: HTMLTextAreaElement; readonly id: string;
@@ -158,6 +160,7 @@ function composerEdits(document: Document, key: ReturnType<typeof owner>, state:
   return {
     local, adapter, flush, discard,
     get edited() { return edited; },
+    get unsaved() { return unsaved; },
     observe(signal: AbortSignal, update: (failed: boolean) => void) {
       status = update;
       window.addEventListener("pagehide", flush, { signal });
@@ -176,7 +179,7 @@ export type Submitted = EditorSnapshot & { revision: number };
 export type Kept = Pick<Composer, "heldDrafts" | "recovery" | "delivery" | "items" | "phase" | "failure" | "check" | "requestId"> & {
   revision: number; submitted?: Submitted; selection?: { text: string; range: EditorSnapshot["selection"] };
   recoveredText?: string; save?: () => void;
-  current?: Composer; waitingFiles?: File[]; writing?: Promise<void>;
+  current?: Composer; waitingFiles?: File[]; writing?: Promise<void>; heldRead?: true;
 };
 const roots = new WeakMap<HTMLElement, { local: Map<string, Kept>; owned: WeakMap<ComposerDraftAdapter, Kept> }>();
 
@@ -277,6 +280,17 @@ export function retainComposer(c: Composer, state: Kept) {
     recovered,
     current: () => state.current,
     submitted: () => state.submitted,
+    /** The owner's held messages join this document's own once, on the draft's first mount. */
+    readHeld(read: () => Promise<readonly ComposerHeldMessage[]>, failed: () => void) {
+      if (state.heldRead) return;
+      state.heldRead = true;
+      void read().then((messages) => {
+        const found = messages.filter(({ id }) => ![state.submitted, ...state.heldDrafts].some((one) => one?.kept === id));
+        // Files went with the page they were in. What is left is a new message, not a retry of that send.
+        state.heldDrafts.unshift(...found.map(({ id, text }): EditorSnapshot => ({ text, items: [], selection: [text.length, text.length, "none"], delivery: "next-boundary", requestId: "", kept: id })));
+        if (found.length) state.current?.paint();
+      }, () => { delete state.heldRead; failed(); });
+    },
     restore(text: string) {
       if (state.selection?.text === text) c.field.setSelectionRange(...state.selection.range);
       state.selection = undefined;
@@ -325,7 +339,13 @@ export type ComposerRetained = ReturnType<typeof retainComposer>;
  * empty box, with a line saying when it was written; storage that refuses is said in the status line and the text stays.
  */
 
-export interface ComposerDrafts { load(): void; save(): void; clear(): void; stop(): void; sent(revision: number): boolean }
+export interface ComposerDrafts {
+  load(): void; save(): void; clear(): void; stop(): void; sent(revision: number): boolean;
+  /** Keeps a message the box no longer holds with its draft's owner, and lets it go once it was sent. */
+  keep(message: EditorSnapshot): void; drop(message: EditorSnapshot): void;
+  /** A held message is in the box again: it is saved as the draft before the held list lets it go. */
+  takenBack(message: EditorSnapshot): void;
+}
 
 export function composerDrafts(c: Composer, retained: ComposerRetained, edits: ReturnType<typeof composerMemory>["edits"]): ComposerDrafts {
   const { options, signal, field } = c;
@@ -341,22 +361,44 @@ export function composerDrafts(c: Composer, retained: ComposerRetained, edits: R
     field.dispatchEvent(new CustomEvent("molis-work:composer-draft-restored"));
   };
   // A box whose draft is kept is not text a page reload would lose (language switch, `unsaved-inputs.ts`), until its storage refuses.
-  const kept = (yes: boolean) => { field.toggleAttribute("data-draft-kept", yes); };
-  const refused = (now: boolean) => { if (!signal.aborted && c.unsaved !== now) { c.unsaved = now; kept(!!options.draft && !now); c.paint(); } };
+  // Held messages count with it: one its owner cannot keep would be lost too.
+  const mark = () => { if (!signal.aborted) field.toggleAttribute("data-draft-kept", !!options.draft && !c.unsaved && c.heldDrafts.every((one) => one.kept || !one.text.trim())); };
+  const refused = (now: boolean) => { if (!signal.aborted && c.unsaved !== now) { c.unsaved = now; mark(); c.paint(); } };
   const { local, adapter } = edits;
-  kept(!!options.draft);
+  const held = options.newDraftOnSend ? adapter?.held : undefined;
+  mark();
   edits.observe(signal, refused);
   const clear = (sent = false) => {
     c.restored = ""; retained.edit(); edits.clear(sent);
   };
+  const keep = (message: EditorSnapshot) => {
+    if (held && !message.kept && message.text.trim()) {
+      const id = message.kept = message.requestId || crypto.randomUUID();
+      held.keep({ id, text: message.text }).catch(() => { message.kept = undefined; refused(true); mark(); });
+    }
+    mark();
+  };
+  const drop = (message: EditorSnapshot) => {
+    if (held && message.kept) { held.drop(message.kept).catch(() => refused(true)); message.kept = undefined; }
+    mark();
+  };
+  const save = () => {
+    // These words take the draft's place: a message still on its way moves to the held list until its answer.
+    const sending = options.newDraftOnSend && retained.submitted();
+    if (sending) keep(sending);
+    retained.edit(); edits.save(field.value);
+  };
   return {
+    save, keep, drop,
+    takenBack(message) {
+      save();
+      void Promise.resolve(edits.flush()).then(() => { if (!edits.unsaved) drop(message); });
+    },
     load() {
+      if (held) retained.readHeld(held.read, () => refused(true));
       if (edits.edited) { retained.edit(); window.molisFit?.(field); return; }
       if (local) { const draft = local.read(); if (draft === false) refused(true); else if (draft) restore(draft.text, draft.at); }
       else adapter?.read(signal).then((text) => restore(text), () => refused(true));
-    },
-    save() {
-      retained.edit(); edits.save(field.value);
     },
     /** The text was sent or thrown away: the draft goes too. */
     clear: () => clear(),
@@ -408,6 +450,7 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
       letGo(options.newDraftOnSend ? submitted.items : c.items.filter((item) => submitted.items.includes(item)));
       c.items = c.items.filter((item) => !submitted.items.includes(item));
       if (retained.revision() === submitted.revision) { c.requestId = ""; c.delivery = "next-boundary"; }
+      drafts.drop(submitted);
       const cleared = drafts.sent(submitted.revision);
       if (cleared && current?.field.value === submitted.text) { current.field.value = ""; window.molisFit?.(current.field); }
       const receipt = outcome.receipt, ai = c.ai;
@@ -421,7 +464,10 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
       }
       if (options.newDraftOnSend) {
         if (retained.revision() === submitted.revision && !c.items.length) { retained.recover(submitted); retained.save(); }
-        else { c.heldDrafts.push({ ...submitted, failure: outcome.feedback === "page" ? labels.notSent : outcome.message || labels.notSent }); c.phase = ""; }
+        else {
+          submitted.failure = outcome.feedback === "page" ? labels.notSent : outcome.message || labels.notSent;
+          c.heldDrafts.push(submitted); drafts.keep(submitted); c.phase = "";
+        }
       }
       if (outcome.feedback === "page" || outcome.unreadable?.length) c.phase = "";
     } else { c.phase = "unknown"; c.check = outcome.check; }
@@ -431,10 +477,13 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
     restore() {
       if (busy(c) || !c.heldDrafts.length || signal.aborted) return;
       const previous = c.heldDrafts.pop()!;
-      if (field.value || c.items.length) c.heldDrafts.unshift(snapshot());
+      if (field.value || c.items.length) {
+        const now = snapshot();
+        c.heldDrafts.unshift(now); drafts.keep(now);
+      }
       retained.recover(previous);
       c.phase = ""; c.note = undefined;
-      drafts.save(); c.paint(); field.focus({ preventScroll: true });
+      drafts.takenBack(previous); c.paint(); field.focus({ preventScroll: true });
     },
     async send(mode) {
       if (signal.aborted || busy(c) || mode && !c.ai) return;

@@ -864,7 +864,7 @@ test("coding: composer-mount includes recovery: stepOf(error) when submit fails 
     },
     refs: {
       composerModels: { value: () => "m", current: () => null, sighted: () => "", summary: () => "", controls() {} },
-      draft: { flush: async () => {}, adapter: () => ({}), owns: () => false },
+      draft: { flush: async () => {}, adapter: () => ({}), owns: () => false, sending: () => {} },
       inputReceipts: {
         steer: async () => {
           // Simulate switching to session-b while send is in flight, then failing.

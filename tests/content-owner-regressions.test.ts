@@ -296,8 +296,8 @@ test("form conversion keeps duplicate headings, translated metadata and numeric 
   const first = await send("one", false);
   assert.equal(first.columns[3]!.type, "number");
   assert.equal(first.rows[0]!.cells[first.columns[3]!.id], "-18");
-  assert.match((await f.bound.invoke(formActions.csv, { id: form.id })).content, /'-18/u);
-  assert.match((await f.bound.invoke(datasetActions.export, { id: first.id })).csv, /'-18/u);
+  assert.match((await f.bound.invoke(formActions.csv, { id: form.id })).content, /,-18,/u);
+  assert.match((await f.bound.invoke(datasetActions.export, { id: first.id })).csv, /,-18,/u);
   await f.bound.invoke(formActions.update, { id: form.id, questions: [...form.questions].reverse().map(({ id, type, title, required, options }) => ({ id, type, title, required, ...(options ? { options: [...options] } : {}) })) });
   f.forms.submit(form.id, { first: "-20", second: "11" }, { source: "preview", requestId: "b" });
   const again = await send("two", true);

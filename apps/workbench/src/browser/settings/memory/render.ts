@@ -1,5 +1,5 @@
-import type { MemoryConsumer, MemoryManagementItem, MemoryPair, MemoryPrefsChange } from "@molis-ai/molis-work-contracts/services/memory";
-import { dispatch, historyPanel, itemEditor, mutation, renewalEditor, run, textEditor, type Change } from "./editors.js";
+import type { MemoryChangeRequest, MemoryConsumer, MemoryManagementItem, MemoryPair, MemoryPrefsChange } from "@molis-ai/molis-work-contracts/services/memory";
+import { dispatch, historyPanel, itemEditor, mutation, openEditor, placeRows, renewalEditor, run, textEditor } from "./editors.js";
 import {
   actorText,
   button,
@@ -116,23 +116,22 @@ function moveIntoProject(page: MemoryPage, item: MemoryManagementItem, trigger: 
   list.querySelector("button")?.focus();
 }
 
-export function paintItems(page: MemoryPage) {
+function paintItems(page: MemoryPage) {
   const { state, part, api, fail } = page;
   const { data, selected, scope, session, project } = state;
   if (!data) return;
   const { classificationText, appliesText } = memoryLabels(state);
   const list = part("list");
-  list.replaceChildren();
   paintSelection(page);
   const items = (data.items || []).filter((item) => item.scope === scope || (scope === "project" && item.scope === "character"));
   if (!items.length) {
-    list.append(el("li", "memory-empty settings-muted", readText(data.exhausted ? "workbench.settings-memory.no-memories-match" : "workbench.settings-memory.search-not-finished-continue-check-more-memories")));
+    placeRows(list, [el("li", "memory-empty settings-muted", readText(data.exhausted ? "workbench.settings-memory.no-memories-match" : "workbench.settings-memory.search-not-finished-continue-check-more-memories"))]);
     return;
   }
-  items.forEach((item) => {
+  placeRows(list, items.map((item) => {
     const row = el("li", "memory-row" + (item.state !== "active" ? " is-off" : ""));
     const submit = mutation(page);
-    const change: Change = (values) => submit("/change", { ...values, memory_id: item.memory_id, expected_version: item.version });
+    const change = (values: Omit<MemoryChangeRequest, "memory_id" | "expected_version">) => submit("/change", { ...values, memory_id: item.memory_id, expected_version: item.version });
     row.dataset.memoryId = item.memory_id;
     const choice = el("input", "", null, { type: "checkbox", hidden: Boolean(session), checked: selected.has(item.memory_id) });
     choice.dataset.memorySelect = "";
@@ -178,15 +177,10 @@ export function paintItems(page: MemoryPage) {
       elsewhere.dataset.memoryManageElsewhere = "";
       actions.append(elsewhere);
       row.append(copy, actions);
-      list.append(row);
-      return;
+      return row;
     }
     const edit = button(readText("workbench.settings-memory.edit"), "mw-btn--ghost", readText("workbench.settings-memory.edit-named", { text: item.text }));
-    edit.addEventListener("click", () => {
-      const editor = itemEditor(page, item, submit);
-      row.replaceChildren(editor);
-      editor.querySelector("textarea")!.focus();
-    });
+    edit.addEventListener("click", () => openEditor(page, row, (editor) => itemEditor(page, editor, item)));
     const toggleLabel = readText(item.state === "disabled" ? "workbench.settings-memory.switch" : "workbench.settings-memory.switch-off");
     const toggle = button(toggleLabel, "mw-btn--ghost", readText("workbench.settings-memory.toggle-named", { label: toggleLabel, text: item.text }));
     toggle.addEventListener("click", () => run(page, () => change({ action: item.state === "active" ? "disable" : "enable" }), item.state === "active" ? "workbench.settings-memory.switched-off-will-not-be-used" : "workbench.settings-memory.switched"));
@@ -205,11 +199,7 @@ export function paintItems(page: MemoryPage) {
         run(page, () => change({ action: "move", to: item.scope === "project" ? "personal" : "project" }), "workbench.settings-memory.moved-2");
       });
     if (item.expired && item.expires_at && item.classification?.lifecycle !== "session")
-      menuItem(readText("workbench.settings-memory.renew-expiry"), () => {
-        const editor = renewalEditor(page, item, change);
-        copy.replaceChildren(editor);
-        editor.querySelector("input")!.focus();
-      });
+      menuItem(readText("workbench.settings-memory.renew-expiry"), () => openEditor(page, row, (editor) => renewalEditor(page, editor, item)));
     menuItem(readText("workbench.settings-memory.history"), () => historyPanel(page, item, copy));
     if (item.scope === "project" && project)
       menuItem(readText("workbench.settings-memory.promote-project-guidance"), async () => {
@@ -222,8 +212,8 @@ export function paintItems(page: MemoryPage) {
     more.append(summary, menu);
     actions.append(edit, toggle, more);
     row.append(copy, actions);
-    list.append(row);
-  });
+    return row;
+  }));
 }
 
 function fillScenes({ root }: MemoryPage, data: MemoryData) {
@@ -303,13 +293,12 @@ function paintChanges(page: MemoryPage, data: MemoryData) {
 function paintCandidates(page: MemoryPage, data: MemoryData) {
   const list = page.part("candidates");
   const candidates = data.candidates || [];
-  page.part("candidates-section").hidden = !candidates.length;
-  list.replaceChildren();
-  candidates.forEach((candidate) => {
+  placeRows(list, candidates.map((candidate) => {
     const row = el("li", "memory-row memory-row--candidate");
+    row.dataset.memoryCandidateId = candidate.candidate_id;
     const submit = mutation(page);
-    const decide = (action: "accept" | "discard", values: { text?: string } = {}) =>
-      submit(`/candidates/${encodeURIComponent(candidate.candidate_id)}/${action}`, { ...values, expected_version: candidate.version });
+    const decide = (action: "accept" | "discard") =>
+      submit(`/candidates/${encodeURIComponent(candidate.candidate_id)}/${action}`, { expected_version: candidate.version });
     const copy = el("div", "memory-row-copy");
     const meta = el("div", "memory-meta");
     meta.append(el("span", "memory-tag", readText(KIND[candidate.kind] ? KIND[candidate.kind] : "common.text.unavailable")));
@@ -321,17 +310,17 @@ function paintCandidates(page: MemoryPage, data: MemoryData) {
     const keep = button(readText("workbench.settings-memory.keep"), "mw-btn--primary", readText("workbench.settings-memory.keep-named", { text: candidate.text }));
     keep.addEventListener("click", () => run(page, () => decide("accept"), "workbench.settings-memory.kept"));
     const reword = button(readText("workbench.settings-memory.edit-then-keep"), "mw-btn--ghost");
-    reword.addEventListener("click", () => {
-      const editor = textEditor(page, candidate.text, async (text) => { await decide("accept", { text }); }, "workbench.settings-memory.kept");
-      row.replaceChildren(editor);
-      editor.querySelector("textarea")!.focus();
-    });
+    reword.addEventListener("click", () => openEditor(page, row, (editor) => {
+      const accept = mutation(page, editor);
+      return textEditor(page, editor, candidate.text, async (text) => { await accept(`/candidates/${encodeURIComponent(candidate.candidate_id)}/accept`, { text, expected_version: candidate.version }); }, "workbench.settings-memory.kept");
+    }));
     const drop = button(readText("workbench.settings-memory.no"), "mw-btn--ghost", readText("workbench.settings-memory.no-named", { text: candidate.text }));
     drop.addEventListener("click", () => run(page, () => decide("discard"), "workbench.settings-memory.will-not-be-suggested-again"));
     actions.append(keep, reword, drop);
     row.append(copy, actions);
-    list.append(row);
-  });
+    return row;
+  }));
+  page.part("candidates-section").hidden = !list.childElementCount;
 }
 
 export function paintPairs(page: MemoryPage, pairs: MemoryPair[]) {
@@ -389,5 +378,4 @@ export function paint(page: MemoryPage) {
   paintCandidates(page, data);
   paintItems(page);
   paintNavigation(page);
-  page.part("new").hidden = true;
 }

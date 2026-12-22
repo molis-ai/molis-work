@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { DATASET_DATABASE, DatasetStore } from "@molis-ai/molis-work-plugin-dataset";
+import { DATASET_DATABASE, DatasetStore, toCsv } from "@molis-ai/molis-work-plugin-dataset";
 import type { AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-replication";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -81,6 +81,45 @@ test("a save writes only the rows it names and keeps what another writer put in 
   store.edit(id, { read_version: narrow.dataset.version, columns: again.dataset.columns });
   assert.ok(store.get(id).rows.every(row => row.cells[people] === ""));
   assert.throws(() => store.edit(id, { read_version: 1, rows: [{ id: "x", cells: {} }, { id: "x", cells: {} }] }), { code: "dataset.invalid" });
+});
+
+test("what an edit takes out goes back whole: a column with every row's value, a row at its place and with its item", t => {
+  const { store, id, show } = openStore(t);
+  store.append(id, { rows: [{ cells: { 姓名: "佐藤" }, key: "answer-1" }] });
+  const table = store.get(id), seen = ({ columns, rows }: Pick<ReturnType<DatasetStore["get"]>, "columns" | "rows">) => ({
+    columns: columns.map(({ id: column, name, type, order }) => ({ column, name, type, order })), rows: rows.map(({ id: row, cells, source_item_key }) => ({ row, cells, source_item_key })) });
+  const without = table.columns.filter(column => column.id !== show);
+  const column = store.edit(id, { read_version: table.version, columns: without, keep_removed: true });
+  assert.deepEqual(store.get(id).columns.map(({ name }) => name), ["姓名", "人数"]);
+  // Another writer goes on meanwhile: that stays, and the column comes back beside it.
+  const [first, second] = table.rows;
+  store.edit(id, { read_version: column.dataset.version, removed_rows: [first!.id], title: "改过名" });
+  store.edit(id, { read_version: column.dataset.version, restore: column.removed! });
+  assert.deepEqual(seen(store.get(id)), { ...seen(table), rows: seen(table).rows.slice(1) });
+  assert.equal(store.get(id).title, "改过名");
+
+  const last = table.rows.at(-1)!;
+  const rows = store.edit(id, { read_version: 1, removed_rows: [second!.id, last.id], keep_removed: true });
+  store.append(id, { rows: [{ cells: { 姓名: "后来" } }] });
+  store.edit(id, { read_version: rows.dataset.version, restore: rows.removed! });
+  assert.deepEqual(store.get(id).rows.map(row => row.id).slice(0, -1), table.rows.slice(1).map(row => row.id), "each at its place, before what was added after");
+  assert.deepEqual(seen(store.get(id)).rows.slice(0, -1), seen(table).rows.slice(1));
+  assert.equal(store.append(id, { rows: [{ cells: {}, key: "answer-1" }] }).skipped, 1, "its item is still there once");
+  const again = store.get(id);
+  store.edit(id, { read_version: again.version, restore: rows.removed! });
+  assert.deepEqual(seen(store.get(id)), seen(again), "what is back is not put back twice");
+  assert.equal(store.edit(id, { read_version: again.version, removed_rows: [last.id] }).removed, undefined, "an edit that does not ask is not told");
+});
+
+test("a downloaded table keeps its numbers, and a cell a spreadsheet would run stays guarded", t => {
+  const { store } = openStore(t);
+  const numbers = ["-5", "-12.3", "0", "7"];
+  const table = store.importCsv(store.create({}).id, "n\n" + numbers.join("\n"));
+  const again = store.importCsv(store.create({}).id, toCsv(table, true));
+  assert.deepEqual([again.columns[0]!.type, again.rows.map(row => Object.values(row.cells)[0])], ["number", numbers]);
+  const text = store.importCsv(store.create({}).id, "t\n=1+1\n+cmd\n@x\n-1+cmd\n-5 kg");
+  assert.equal(toCsv(text, true), "t\n'=1+1\n'+cmd\n'@x\n'-1+cmd\n'-5 kg");
+  assert.equal(toCsv(text), "t\n=1+1\n+cmd\n@x\n-1+cmd\n-5 kg", "only the file is guarded");
 });
 
 test("rows are appended by column name, each keyed item once, also after a rollback and a move", t => {

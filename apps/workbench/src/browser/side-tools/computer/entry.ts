@@ -363,12 +363,7 @@ function mountComputer() {
 
   const control = async (action: Control) => {
     if (action === "stop") {
-      const work = state?.control?.work_id;
-      ws.sendRaw({ type: "stop" });
-      if (work)
-        await molisWorkRequest(routePrefix + "/api/assistant/works/" + encodeURIComponent(work) + "/control", {
-          body: { kind: "stop" },
-        }).catch(sayError);
+      await molisWorkRequest(routePrefix + "/api/computer/control", { body: { action: "stop" } }).catch(sayError);
       return;
     }
     if (action === "shelf") {

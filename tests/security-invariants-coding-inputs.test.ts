@@ -52,6 +52,18 @@ test('Coding local draft saves use last-write-wins with undo and preserve indepe
  const empty=data<Saved>(await fixture.call(url));assert.equal(empty.draft,'');assert.deepEqual(empty.question_drafts,questions);
 });
 
+test('held messages are kept beside the draft by id and leave its text, clock and settings alone',async t=>{
+ const fixture=await codingSdkRuntime(t);await fixture.create('A');const url='/sessions/A',text='  first\n\nkept ';
+ type Held=Saved&{held_drafts:{id:string;text:string;input?:string}[]};
+ data(await fixture.call(url,{draft:'next words'},'PATCH'));
+ for(const keep of [{id:'one',text},{id:'two',text},{id:'one',text,input:'send.1'}])data(await fixture.call(url,{held:{keep}},'PATCH'));
+ const kept=data<Held>(await fixture.call(url));
+ assert.deepEqual(kept.held_drafts,[{id:'one',text,input:'send.1'},{id:'two',text}]);assert.equal(kept.draft,'next words');assert.equal(kept.input_revision,1);
+ for(const held of [null,{},{keep:{id:'three'}},{keep:{id:'',text}},{drop:''},{drop:'one',keep:{id:'one',text}}])assert.equal((await fixture.call(url,{held,draft:'must not write'},'PATCH'))?.status,400);
+ data(await fixture.call(url,{held:{drop:'one'}},'PATCH'));
+ const left=data<Held>(await fixture.call(url));assert.deepEqual(left.held_drafts,[{id:'two',text}]);assert.equal(left.draft,'next words');assert.equal(left.input_revision,1);
+});
+
 // S-117, PCS-S6: use a real Runtime/SDK and local HTTP model. Only the accepted handle receipt is held back.
 for(const concurrentEdit of [false,true])test(`an accepted Coding Run clears only its original saved input (later typing: ${concurrentEdit})`,{timeout:30000},async t=>{
  let requests=0;const modelRequest=Promise.withResolvers<void>();

@@ -163,12 +163,17 @@ test("WORK-02/UAS-09/26: one cancelled refresh waiter does not cancel another ca
   await rejected; assert.equal((await second).state, "AUTHENTICATED"); assert.equal(refreshes(h.calls).length, 1); await h.manager.close();
 });
 
-test("WORK-02/UAS-09/26: when all refresh callers cancel the late tokens cannot be adopted", async () => {
+// User decision, 2026-12-21 (D-04): closing or reloading a page does not affect the renewal of the sign-in.
+test("WORK-02/UAS-09/26: when all refresh callers leave the rotation finishes and the next caller is still signed in", async () => {
   const h = harness(); await h.login(); h.advance(901_000); const entered = deferred<void>(), release = deferred<void>(), cancelled = new AbortController();
   h.setHook(async call => { if (call.path.endsWith("/token")) { entered.resolve(); await release.promise; } return undefined; });
   const first = h.manager.readSession(control(cancelled.signal)); const rejected = assert.rejects(first, { code: "account.cancelled" });
-  await entered.promise; cancelled.abort(); await rejected; release.resolve(); await h.manager.close();
-  assert.equal(stateOf(h.store.record), "REFRESHING"); const restored = h.create(); assert.equal((await restored.readSession(control())).state, "OFFLINE_CACHED"); await restored.close();
+  await entered.promise; cancelled.abort(); await rejected; release.resolve();
+  await new Promise(resolve => setTimeout(resolve, 20)); // nobody waits for it any more
+  assert.equal(stateOf(h.store.record), "ACTIVE");
+  assert.equal((await h.manager.readSession(control())).state, "AUTHENTICATED"); await h.manager.close();
+  const restored = h.create(); assert.equal((await restored.readSession(control())).state, "AUTHENTICATED");
+  assert.equal(refreshes(h.calls).length, 1, "the single-use refresh token is spent once"); await restored.close();
 });
 
 test("WORK-02/UAS-09/38: only explicit activity extends idle expiry and the original absolute bound remains fixed", async () => {

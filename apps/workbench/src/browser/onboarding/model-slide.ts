@@ -256,7 +256,8 @@ async function saveModelConfig(host: ModelHost, st: ModelSlideState, action: str
 }
 
 async function pickModelTemplate(st: ModelSlideState, id: string, paint: Render) {
-  if (!st.active || st.saving || st.opening) return;
+  // Pressing the service that is already chosen is not a change: what was typed for it stays.
+  if (!st.active || st.saving || st.opening || (st.draft && id === st.templateId)) return;
   rememberTyped(st);
   const mine = ++st.turn;
   st.opening = true;

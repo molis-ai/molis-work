@@ -123,7 +123,8 @@ function openVersionsPopover(
   menu.showPopover();
   const box = anchor.getBoundingClientRect();
   menu.style.left = Math.max(10, Math.min(box.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 10)) + "px";
-  menu.style.top = box.bottom + 5 + "px";
+  menu.style.top = Math.min(box.bottom + 5, innerHeight - 120) + "px";
+  menu.style.maxHeight = innerHeight - parseFloat(menu.style.top) - 12 + "px";
   anchor.ariaExpanded = "true";
   menu.querySelector("button")?.focus();
   let outside = false;

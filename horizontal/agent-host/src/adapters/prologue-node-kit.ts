@@ -138,7 +138,7 @@ export interface RoundState {
   readonly actionReviews: Map<string, PrologueActionReviews>;
   /** What the check before review found for a proposed write, by session, path and the exact text (prologue-write-checks.ts). */
   readonly writeChecks: Map<string, AgentWriteChecks>;
-  /** Per session, whose words its round replies in; per run, the identifiers its results handed the model (prologue-reply-ids.ts). */
+  /** Per session, whose words its round replies in; per run, the identifiers the Host issued to the model in it (prologue-reply-ids.ts). */
   readonly replyScopes: Map<string, ReplyScope>;
   readonly replyIds: Map<string, Set<string>>;
   /** Rounds whose next step the person did not let start: they take up no other, and their conversation's goal waits. */
@@ -546,6 +546,8 @@ export interface PrologueRestoredSession {
     parked?: true;
     timing?: PrologueRunTiming;
     original_questions?: Array<{ pending_id: string; pending_revision: number; kind: string; why: string }>;
+    /** The Host's own refusals of this run's calls, by call id. */
+    tool_refusals?: import("./prologue-stream-helpers.js").ToolFailureRecords;
     /** May be a durable incomplete prefix. Only an actual terminal event proves an ended Run. */
     events?: readonly PrologueEvent[];
   } & RoundDesk>;

@@ -28,7 +28,7 @@ import {
   type PromotedRelease,
   type TextMutation,
 } from "./home-contract.js";
-import { beginRefresh, createRelease, inspectRelease, promoteRelease, recoverRefresh, rollbackPromotedRelease } from "./home-release.js";
+import { beginRefresh, createRelease, inspectRelease, promoteRelease, recoverRefresh, removeInstallLeftovers, rollbackPromotedRelease } from "./home-release.js";
 import { inspectSource, safeReleaseName } from "./home-source.js";
 import type { InstallerHost } from "./installer-host.js";
 
@@ -145,8 +145,9 @@ async function installProgram(
       throw installerErrors["installer.release.conflict"]("Installed program changed since selection", { key: "workbench.cli.install-changed" });
     }
   }
+  const removedPaths = await removeInstallLeftovers(homeDirectory);
   const existingRelease = await inspectRelease(releaseDirectory, source.version, source.contentDigest, source.bundledNodePath != null, source.runtimeDependencies);
-  const writtenPaths: string[] = [], preservedPaths: string[] = [], removedPaths: string[] = [], mutations: TextMutation[] = [];
+  const writtenPaths: string[] = [], preservedPaths: string[] = [], mutations: TextMutation[] = [];
   let promoted: PromotedRelease | null = null;
   let refreshing = false;
 

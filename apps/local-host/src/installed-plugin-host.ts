@@ -7,10 +7,12 @@ import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { requiredCapabilities } from "@molis-ai/molis-work-plugin-runtime";
 import { homeKey } from "@molis-ai/molis-work-storage";
 import { hostLog, inLanguagePreview, languagePreviewUnavailable } from "@molis-ai/molis-work-host-base";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { reconcileSkillSettings } from "./agent-definitions/instructions.js";
+import { capabilityOffered } from "./effective-plugin-manifests.js";
 import { homeExtensionHost } from "./extension-host/extension-host.js";
 import { pluginHomeFor } from "./home-side.js";
 import { installedDefinitions, installedLocalAccess } from "./installed-code-definition.js";
@@ -312,6 +314,12 @@ async function closeInstalledHost(state: InstalledHostState): Promise<void> {
   }
 }
 
+function requirementsMet(state: InstalledHostState, row: PluginInstanceRecord): boolean {
+  const manifest = state.packages.installedManifest(row);
+  return manifest !== undefined && requiredCapabilities(manifest).every(({ capability_id }) => capabilityOffered(state.projectId, state.homeDirectory, capability_id, row.plugin_id,
+    reference => state.options.dependencyCheck?.(reference).available === true));
+}
+
 async function startNewlyHerePlugins(state: InstalledHostState): Promise<void> {
   // The installations `records()` lists, walked from their Home rows: one already here is passed by before its instance's record is read.
   for (const row of state.platform.runtime.list()) {
@@ -324,14 +332,16 @@ async function startNewlyHerePlugins(state: InstalledHostState): Promise<void> {
       continue;
     }
     const known = platformNowOf(state, pluginId).supervisor.state(pluginId);
-    if (!known && partitionHostOf(state)?.failure(pluginId, state.projectId)) continue;
-    if (known != null && !state.takenOut.has(pluginId) && state.recoveryErrors.code(pluginId) !== "plugin.executor_failed") continue;
+    // Held back at its last start by a capability that is offered here now: it starts like one that is new here.
+    const unblocked = state.recoveryErrors.code(pluginId) === "plugin.capability_missing" && requirementsMet(state, row);
+    if (!unblocked && !known && partitionHostOf(state)?.failure(pluginId, state.projectId)) continue;
+    if (!unblocked && known != null && !state.takenOut.has(pluginId) && state.recoveryErrors.code(pluginId) !== "plugin.executor_failed") continue;
     const record = currentRecordOf(state, row);
     if (!visibleHere(state, record)) continue;
     const back = state.takenOut.has(pluginId) && (known == null || known.code === "plugin.revoked") && record.state !== "uninstalled";
     const recovered = known?.status === "running" && record.state === "running"
       && (state.takenOut.has(pluginId) || state.recoveryErrors.code(pluginId) === "plugin.executor_failed");
-    if (!recovered && (state.recoveryErrors.has(pluginId) || known != null && !back)) continue;
+    if (!recovered && !unblocked && (state.recoveryErrors.has(pluginId) || known != null && !back)) continue;
     const release = releaseForHere(state, pluginId);
     if (!release) continue;
     const stoppedByTakeOut = state.takenOut.get(pluginId) === true;

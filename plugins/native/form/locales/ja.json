@@ -162,6 +162,7 @@
     "form.question.copy-of": "別の場所での変更",
     "form.question.down": "下へ移動",
     "form.question.remove": "質問を削除",
+    "form.question.removed": "「{title}」を削除しました",
     "form.question.required": "必須",
     "form.question.title-placeholder": "質問",
     "form.question.title-required": "{title}（必須）",

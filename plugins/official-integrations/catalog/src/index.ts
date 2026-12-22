@@ -16,10 +16,6 @@ import { officialMethodsFor } from "./methods.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
 import { CATALOG_SERVICE_REQUEST_PROFILES, CATALOG_SOURCE_READ_METHODS } from "./request-profiles.js";
 
-/** The version of the two types every catalog connector provides. */
-const CONNECTOR_DRIVER_VERSION = 1;
-const SIGNAL_ADAPTER_VERSION = 1;
-
 /**
  * The document sources the 成果库 can import through a connected service, the service each reads with, and the ways of connecting its
  * reading works with: an API token or an OAuth grant everywhere, and Feishu's own CLI login as well.
@@ -187,9 +183,6 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
         reason_text: reasons.connections,
       }] : []),
     ],
-    capabilities: {
-      provides: [`connector.driver.${connectorId}.v${CONNECTOR_DRIVER_VERSION}`, `signal.adapter.${connectorId}.v${SIGNAL_ADAPTER_VERSION}`],
-    },
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [`settings.integration.${connectorId}`], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: connectorId } },
     connection_services: [catalogConnectionService(connectorId)],

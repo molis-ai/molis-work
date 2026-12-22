@@ -155,11 +155,6 @@ export function createPluginOutputsClient(input: PluginWiringServicesInput, asse
       graph.invalidate(pluginId, port, safeReason);
       graph.evaluateAll();
     },
-    retain(reference: ArtifactReference) {
-      assertPluginActionCurrent(input);
-      assertActive();
-      graph.retain(pluginId, reference);
-    },
     read(reference: ArtifactReference) {
       return artifacts.read(reference);
     },

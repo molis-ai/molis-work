@@ -1,7 +1,7 @@
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { fixedVersionCell, isAbort, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsForSave, sameItemOrder } from "@molis-ai/molis-work-plugin-sdk/merge";
-import { createSaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
+import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_PAGE_SIZE, usesOptions } from "../pagination.js";
 import type { FormOption, FormQuestion, FormQuestionInput, FormRecord } from "../contract.js";
@@ -37,7 +37,8 @@ export const questionsFromDom = (page: FormPage) => [...page.questionsEl.querySe
 
 type Draft = ReturnType<typeof questionsFromDom>[number];
 type Comparable = { readonly type?: string; readonly title?: string; readonly required?: boolean; readonly copy_of?: string; readonly options?: readonly Partial<FormOption>[] };
-const content = (question: Comparable) => JSON.stringify([question.type, question.title, Boolean(question.required), question.copy_of ?? null,
+/** The Host keeps a title without its outer spaces, so the one kept while the next word is on its way is no change. */
+const content = (question: Comparable) => JSON.stringify([question.type, question.title?.trim(), Boolean(question.required), question.copy_of ?? null,
   (question.options ?? []).map(option => [option.id, option.label])]);
 
 /** The questions on the page that differ from the ones the page last read: the person's edits since then (new ones included). */
@@ -381,7 +382,7 @@ const unchangedLines = (before: string, value: string) => before.replace(/\r\n?/
  */
 export const bringIn = (page: FormPage, read: FormRecord, form: FormRecord, sent: Parameters<typeof applySavedQuestions>[1] = read.questions) => {
   applySavedQuestions(page, sent, read.version, form);
-  if (unchangedLines(read.title, page.titleInput.value) === read.title) page.titleInput.value = form.title;
+  page.titleInput.value = fieldAfterSave(page.titleInput.value, read.title, form.title);
   if (unchangedLines(read.description, page.descriptionInput.value) === read.description) { page.descriptionInput.value = form.description; window.molisFit?.(page.descriptionInput); }
   // An answer that comes after a later write's (starting collection while a save is out) holds nothing that later one does not.
   if (form.version >= page.sel!.version) remember(page, form, false);
@@ -427,7 +428,7 @@ const drain = async (page: FormPage) => {
     try {
       const edited = editedQuestions(read.questions, edits.questions);
       const payload = await page.request<FormAnswer>("POST", formPath(read.id), {
-        ...(edits.title !== read.title ? { title: edits.title } : {}),
+        ...(edits.title.trim() !== read.title ? { title: edits.title } : {}),
         ...(edits.description !== read.description ? { description: edits.description } : {}),
         questions: itemsForSave(read.questions, edits.questions, new Set(edited)), read_version: read.version, edited,
       });

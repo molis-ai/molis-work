@@ -144,8 +144,8 @@ Molis Work 不往 Runtime 里装推进 Goal 的 Skill（第 44 批删除了 `goa
 
 安装后的 Runtime 接入由同一领域服务完成。当前 adapter 会只读探测 Codex、Claude Code、OpenCode、Pi Agent 和 Grok Build，并先生成包含配置路径、Molis Work MCP entry、备份位置和重启说明的预览；只有用户对当前 Runtime 和当前 plan 明确确认后才会写入。写入作为一个事务验证，失败会恢复原配置字节。移除时只撤销 Molis Work ownership receipt 记录且仍未被用户改写的内容。未知同名配置会显示冲突，不会被覆盖。
 
-确认接入后，**新开 Codex 或 Claude Code 会话**以读取更新后的 MCP 清单。可在新会话发送「继续用 Molis Work」。首次解析优先使用已有会话绑定或有效的目录默认项目。没有这两项且未主动解绑时，当前目录及其祖先目录只关联一个项目会自动接续，关联多个则请你选择。若没有关联，可能只给历史建议或项目列表。详见 [MCP 工作入口绑定](mcp.md#runtime-工作入口绑定推荐)。
+确认接入后，**新开 Codex 或 Claude Code 会话**以读取更新后的 MCP 清单。可在新会话发送「继续用 Molis Work」。首次解析优先使用已有会话绑定或有效的目录默认项目。没有这两项且未主动解绑时，当前目录及其祖先目录只关联一个项目会自动接续，关联多个则请你选择。若没有关联，可能只给历史建议或项目列表。要让它读取和操作内容，还要在「能力 › 对外接入」打开允许它使用的空间。详见 [MCP 工作入口绑定](mcp.md#runtime-工作入口绑定推荐)。
 
-项目创建和当前 Session 关联是独立操作：Runtime 经 MCP 的 `molis_work_v1_context_list_projects`、`molis_work_v1_context_bind` 或 `molis_work_v1_context_create_and_bind` 操作，并且只在用户明确选择后写入 Molis Work 自己的数据目录。Web 可创建、改名和打开项目，也可管理已经确认过的 Session 与 workspace 关联；网页中的项目选择本身不会改变 Runtime 连接，新 Session 仍要先确认项目。
+项目创建和当前 Session 关联是独立操作：Runtime 经 MCP 的 `molis_work_v1_context_list_projects`、`molis_work_v1_context_bind` 或 `molis_work_v1_context_create_and_bind` 操作，并且只在用户明确选择后写入 Molis Work 自己的数据目录。Web 可创建、改名和打开项目，也可管理已经确认过的 Session 与 workspace 关联；网页中的项目选择本身不会改变 Runtime 连接。
 
 Web 只监听 loopback 地址。控制令牌保存在 Molis Work home 的 `config/web-control-token`，仅供本机 CLI／服务调用，**永不写入页面**；浏览器页面改用 HttpOnly 会话 Cookie 与 `x-molis-work-page-session` 请求头（见 [S-web-sessions](system/security-invariants/S-web-sessions.md)）。所有 Web API 写请求还必须通过同源 Origin、会话校验（或本机调用的控制令牌）和一次性操作键校验。非本机 Host、第三方页面盲发、缺少凭据或重复请求都会在进入项目 catalog、Runtime 配置服务或各插件动作前被拒绝。这个浏览器门禁不替代各领域流程原有的用户确认和幂等规则。

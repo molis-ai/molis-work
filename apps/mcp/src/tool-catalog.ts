@@ -19,6 +19,8 @@ const MANAGEMENT_REVIEW_TOOL_NAMES = {
   decide: "molis_work_v1_review_decide",
 } as const satisfies Record<keyof typeof trustedReviewActions, string>;
 
+const LIST_PROJECTS_TOOL = "molis_work_v1_context_list_projects";
+
 const CONTEXT_TOOLS: McpToolDefinition[] = [
   {
     name: "molis_work_v1_context_resolve",
@@ -31,7 +33,7 @@ const CONTEXT_TOOLS: McpToolDefinition[] = [
     },
   },
   {
-    name: "molis_work_v1_context_list_projects",
+    name: LIST_PROJECTS_TOOL,
     description:
       "Lists the projects Molis Work manages itself, the status of the current Runtime work entry and the host's suggestions; does not expose database paths and does not create or change bindings. When showing them to the user, show only project names, never project_id or database paths.",
     inputSchema: {
@@ -168,6 +170,11 @@ export function isPlatformMcpTool(name: string): boolean {
 /** The platform tools a Runtime may call: the connection tools, which run before a project has been resolved. */
 export function isRuntimeContextMcpTool(name: string): boolean {
   return RUNTIME_CONTEXT_TOOL_NAMES.has(name);
+}
+
+/** The connection tools that set, replace or remove the project a session is connected to. Listing the projects only reads. */
+export function changesRuntimeConnection(name: string): boolean {
+  return isRuntimeContextMcpTool(name) && name !== LIST_PROJECTS_TOOL;
 }
 
 type McpActionReference = { readonly capability_id: string };

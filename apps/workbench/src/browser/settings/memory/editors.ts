@@ -1,7 +1,6 @@
 import type {
   MemoryApplies,
   MemoryBatchResult,
-  MemoryChangeRequest,
   MemoryChangeResult,
   MemoryClearResult,
   MemoryFormalKind,
@@ -52,8 +51,58 @@ function pageInput({ filters, scope }: MemoryState, cursor?: string): MemoryPage
   return { scope, filter, ...(filters.query.trim() ? { query: filters.query.trim() } : {}), ...(cursor ? { cursor } : {}) };
 }
 
+/**
+ * The rows of one list. A row whose editor is open is what the person is writing: it stays in the document as it is, with its focus,
+ * and first when what was read no longer holds it. Everything else is replaced.
+ */
+export function placeRows(list: HTMLElement, rows: HTMLElement[]) {
+  const id = (row: HTMLElement) => row.dataset.memoryId ?? row.dataset.memoryCandidateId;
+  const open = [...list.querySelectorAll<HTMLElement>(":scope > [data-memory-editing]")];
+  const placed = rows.map((row) => open.find((kept) => id(kept) === id(row)) ?? row);
+  const next = [...open.filter((kept) => !placed.includes(kept)), ...placed];
+  for (const child of [...list.children]) if (!next.includes(child as HTMLElement)) child.remove();
+  let at = list.firstElementChild;
+  for (const row of next) {
+    if (row === at) at = at.nextElementSibling;
+    else list.insertBefore(row, at);
+  }
+}
+
+export interface OpenEditor {
+  /** Lets the words go: the person cancelled. */
+  cancel(): void;
+  /** A Save of what the editor holds now; its answer closes the editor unless the words changed after it. */
+  sending(): (saved: boolean) => void;
+}
+/** Opens an editor in its row, or in the slot for a new memory. Only its own cancel or save closes it (`placeRows`). */
+export function openEditor(page: MemoryPage, host: HTMLElement, build: (editor: OpenEditor) => HTMLElement) {
+  let edits = 0;
+  const close = () => {
+    delete host.dataset.memoryEditing;
+    if (host !== page.part("new")) return;
+    host.hidden = true;
+    host.replaceChildren();
+  };
+  const form = build({
+    cancel: () => { close(); page.paint(); },
+    sending: () => {
+      const sent = edits, fields = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea, input:not([readonly])")];
+      const hold = (on: boolean) => { for (const field of fields) field.readOnly = on; };
+      hold(true);
+      return (saved) => { hold(false); if (saved && sent === edits && host.contains(form)) close(); };
+    },
+  });
+  form.addEventListener("input", () => { edits += 1; });
+  host.dataset.memoryEditing = "";
+  host.hidden = false;
+  host.replaceChildren(form);
+  form.querySelector<HTMLElement>("textarea, input")!.focus();
+}
+
+const paintUnread = (page: MemoryPage) => placeRows(page.part("list"), [el("li", "memory-empty settings-muted", unread())]);
+
 export function invalidateRead(page: MemoryPage) {
-  const { state, part, paintRetries, paint } = page;
+  const { state, paintRetries, paint } = page;
   state.reader?.abort();
   state.reader = undefined;
   state.reading = false;
@@ -66,7 +115,7 @@ export function invalidateRead(page: MemoryPage) {
     state.data = { ...state.data, items: [], candidates: [], changes: [], pairs: [], cursor: undefined, exhausted: false, total: { kind: "unknown" } };
     paint();
   }
-  part("list").replaceChildren(el("li", "memory-empty settings-muted", unread()));
+  paintUnread(page);
   paintNavigation(page);
 }
 
@@ -94,12 +143,13 @@ export async function readPage(page: MemoryPage, cursor?: string, trail: Cursor[
     if (state.reader === active && root.isConnected) {
       state.readFailed = true;
       fail(failure);
-      part("list").replaceChildren(el("li", "memory-empty settings-muted", unread()));
+      paintUnread(page);
     }
   } finally {
     if (state.reader === active) {
       state.reading = false;
       paintNavigation(page);
+      page.settled?.();
     }
   }
 }
@@ -241,7 +291,7 @@ async function deliver(page: MemoryPage, command: Command): Promise<{ complete: 
 
 export async function dispatch(page: MemoryPage, original: Command) {
   const { state, paintRetries } = page;
-  const command = state.pendingCommands.get(original.id) || original;
+  const command = { ...(state.pendingCommands.get(original.id) || original), settled: original.settled };
   if (command.removal) {
     state.removing = true;
     state.pendingCommands.set(command.id, command);
@@ -255,10 +305,12 @@ export async function dispatch(page: MemoryPage, original: Command) {
     } else {
       state.pendingCommands.delete(command.id);
       state.discovered.delete(command.id);
+      command.settled?.(true);
     }
     paintRetries();
     return result.undo;
   } catch (failure) {
+    command.settled?.(false);
     state.pendingCommands.set(command.id, command);
     paintRetries();
     if (command.path === "/clear") showClear(page, unfinished());
@@ -271,13 +323,13 @@ export async function dispatch(page: MemoryPage, original: Command) {
   }
 }
 
-export function mutation(page: MemoryPage) {
+export function mutation(page: MemoryPage, editor?: OpenEditor) {
   let previous: { input: string; command: Command } | undefined;
   return (...decision: Decision) => {
     const input = JSON.stringify(decision);
     if (!previous || previous.input !== input || !page.state.pendingCommands.has(previous.command.id))
       previous = { input, command: newCommand(page.state.data, decision) };
-    return dispatch(page, previous.command);
+    return dispatch(page, { ...previous.command, settled: editor?.sending() });
   };
 }
 
@@ -302,10 +354,11 @@ export async function run(page: MemoryPage, work: () => Promise<string[] | void>
   } finally {
     state.busy = false;
     paintSelection(page);
+    page.settled?.();
   }
 }
 
-export function textEditor(page: MemoryPage, text: string, save: (value: string) => Promise<void>, done: string) {
+export function textEditor(page: MemoryPage, editor: OpenEditor, text: string, save: (value: string) => Promise<void>, done: string) {
   const form = el("form", "memory-editor");
   const area = el("textarea", "mw-input memory-editor-text", null, { value: text, rows: 2 });
   area.setAttribute("aria-label", readText("workbench.settings-memory.memory-2"));
@@ -313,7 +366,7 @@ export function textEditor(page: MemoryPage, text: string, save: (value: string)
   const ok = button(readText("workbench.settings-memory.save"), "mw-btn--primary");
   ok.type = "submit";
   const cancel = button(readText("workbench.settings-memory.cancel"), "mw-btn--ghost");
-  cancel.addEventListener("click", () => page.paint());
+  cancel.addEventListener("click", editor.cancel);
   row.append(cancel, ok);
   form.append(area, row);
   form.addEventListener("submit", (event) => {
@@ -406,9 +459,9 @@ function classificationFields(page: MemoryPage, item: ClassificationInput) {
   };
 }
 
-export type Change = (values: Omit<MemoryChangeRequest, "memory_id" | "expected_version">) => Promise<string[] | undefined>;
-export function renewalEditor(page: MemoryPage, item: MemoryManagementItem, onSave: Change) {
-  const { paint, state, fail } = page;
+export function renewalEditor(page: MemoryPage, editor: OpenEditor, item: MemoryManagementItem) {
+  const { state, fail } = page;
+  const submit = mutation(page, editor);
   const form = el("form", "memory-editor");
   const date = el("input", "mw-input", null, { type: "datetime-local", step: "1", required: true });
   date.dataset.mwDate = "";
@@ -418,7 +471,7 @@ export function renewalEditor(page: MemoryPage, item: MemoryManagementItem, onSa
   const ok = button(readText("workbench.settings-memory.confirm-renewal"), "mw-btn--primary");
   ok.type = "submit";
   const cancel = button(readText("workbench.settings-memory.cancel"), "mw-btn--ghost");
-  cancel.addEventListener("click", () => paint());
+  cancel.addEventListener("click", editor.cancel);
   row.append(cancel, ok);
   form.append(
     el("p", "settings-muted", readText("workbench.settings-memory.original-expiry") + readText("common.punctuation.label-separator") + expiryText(item.expires_at)),
@@ -435,7 +488,7 @@ export function renewalEditor(page: MemoryPage, item: MemoryManagementItem, onSa
       const millis = date.value && date.validity.valid ? new Date(date.value).getTime() : NaN;
       if (!Number.isFinite(millis)) throw new Error(readText("workbench.settings-memory.choose-valid-expiry-time"));
       if (millis <= Date.now()) throw new Error(readText("workbench.settings-memory.expiry-must-future"));
-      await run(page, () => onSave({ action: "renew", expires_at: new Date(millis).toISOString() }), "workbench.settings-memory.expiry-updated");
+      await run(page, () => submit("/change", { action: "renew", expires_at: new Date(millis).toISOString(), memory_id: item.memory_id, expected_version: item.version }), "workbench.settings-memory.expiry-updated");
     } catch (failure) {
       fail(failure);
     } finally {
@@ -445,8 +498,9 @@ export function renewalEditor(page: MemoryPage, item: MemoryManagementItem, onSa
   return form;
 }
 
-export function itemEditor(page: MemoryPage, item: MemoryManagementItem | null, submit = mutation(page)) {
-  const { paint, state, fail } = page;
+export function itemEditor(page: MemoryPage, editor: OpenEditor, item: MemoryManagementItem | null) {
+  const { state, fail } = page;
+  const submit = mutation(page, editor);
   const form = el("form", "memory-editor");
   const area = el("textarea", "mw-input memory-editor-text", null, {
     value: item ? item.text : "",
@@ -470,7 +524,7 @@ export function itemEditor(page: MemoryPage, item: MemoryManagementItem | null, 
   const ok = button(readText("workbench.settings-memory.save"), "mw-btn--primary");
   ok.type = "submit";
   const cancel = button(readText("workbench.settings-memory.cancel"), "mw-btn--ghost");
-  cancel.addEventListener("click", () => paint());
+  cancel.addEventListener("click", editor.cancel);
   row.append(cancel, ok);
   const correction = item
     ? classificationFields(page, item)

@@ -118,6 +118,7 @@ export function inspectDeclarationsOnly(manifest: Readonly<Record<string, unknow
   for (const [key, fields] of EMPTY_LISTS) {
     const value = manifest[key];
     if (!fields.length) { if (!Array.isArray(value) || value.length) problems.push({ reason: `没有代码入口的插件的 ${key} 必须是空列表` }); continue; }
+    if (key === "capabilities" && value === undefined) continue;
     if (!isRecord(value)) { problems.push({ reason: `没有代码入口的插件的 ${key} 必须写成空列表的 ${fields.join("、")}` }); continue; }
     for (const field of Object.keys(value)) if (!fields.includes(field) && key !== "ui") problems.push({ reason: `没有代码入口的插件不能写 ${key} 下的 ${quoted(field)}` });
     for (const field of fields) if (!Array.isArray(value[field]) || (value[field] as unknown[]).length) problems.push({ reason: `没有代码入口的插件的 ${key}.${field} 必须是空列表` });

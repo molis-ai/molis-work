@@ -32,6 +32,7 @@ import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
 import { liveObservation } from "./observation-live.js";
 import { ATTENTION_OVERVIEW_SOURCE, personSettingsChanged } from "./partition-platform-services.js";
 import { partitionChanged } from "./partition-plugin-host.js";
+import { homeLayoutChanged } from "./plugin-page-authority.js";
 import { PERSON_SETTINGS_HOME_TABLES, personSettingsConfigReplica, type PersonSettingsInstallation } from "./person-settings/index.js";
 import { PERSONAL_SPACE_PROJECT_ID, personalDocumentOptions } from "./personal-space.js";
 import type { SyncCatalogReader } from "./personal-sync.js";
@@ -262,6 +263,7 @@ export function personalConfigRegistrations(context: {
     // The person's home layout: only the person's own row, only to the person's own devices (batch 113 home cut 1).
     projectPlatformSyncRegistration({
       owner: "home-layouts", journal: HOME_LAYOUT_JOURNAL, locate: projectLink,
+      onMutated: projectId => homeLayoutChanged(home, projectId),
       replica: (db, id, scope, authorize) => personalConfigReplica(db, HOME_LAYOUT_JOURNAL, { spaceId: scope, authorize }, homeLayoutOwner(db, id, actor)),
     }, home, spaceId, check, catalog, readCatalog, selected),
     projectPlatformSyncRegistration({

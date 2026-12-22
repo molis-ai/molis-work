@@ -21,6 +21,7 @@ export const syncResponseKeys = {
   'sync.purge_disabled': 'common.error.sync-purge-disabled',
   'sync.quota_full': 'workbench.sync-error.quota-full',
   'sync.rate_limited': 'common.error.sync-rate-limited',
+  'sync.recovery_choice_invalid': 'workbench.sync-error.recovery-choice-invalid',
   'sync.schema_mismatch': 'workbench.sync-error.schema-mismatch',
   'sync.service_config_invalid': 'workbench.sync-error.service-config-invalid',
   'sync.unavailable': 'common.error.sync-unavailable',

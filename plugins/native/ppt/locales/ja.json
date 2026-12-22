@@ -130,6 +130,7 @@
     "ppt.slide.notes": "ノート",
     "ppt.slide.notes-placeholder": "発表者ノート",
     "ppt.slide.remove": "スライドを削除",
+    "ppt.slide.removed": "「{title}」を削除しました",
     "ppt.slide.title": "スライドのタイトル",
     "ppt.deck.untitled": "無題のプレゼンテーション",
     "ppt.slide.untitled": "無題のスライド",

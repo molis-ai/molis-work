@@ -25,7 +25,7 @@ export interface Intent {
 }
 export interface SendError extends Problem { feedback?: "page"; checkSend?(): Promise<"sent" | "not-sent" | "unknown"> }
 type Receipt = { state: "unknown" | "not-sent" } | { state: "sent"; result: AssistantSendResult };
-type Result = { consumed: false } | (AssistantSendResult & { consumed: boolean; elsewhere?: boolean });
+type Result = { consumed: false } | (AssistantSendResult & { consumed: boolean });
 
 interface Options {
   inPartition(id: string, path: string): string; drafts: ReturnType<typeof createDrafts>; paintList: () => void;
@@ -119,7 +119,7 @@ function createReceiptStore(
     });
     return state;
   };
-  const previousReceipt = (recoveredWork: (work: AssistantWork) => void) => (repaint: () => void, received: (edit: string, work: string) => void) => {
+  const previousReceipt = (recoveredWork: (work: AssistantWork) => void) => (repaint: () => void, received: (edit: string, work: string) => void, delivered: (submission: string) => void) => {
     let checking = false;
     return () => {
       const key = unsentSlot(), stored = unsent(key);
@@ -135,6 +135,7 @@ function createReceiptStore(
           if (state === "not-sent") { if (stored.page) retryable.set(stored.id!, { work: stored.work ?? null }); store.set(key, stored.page ? JSON.stringify({ ...stored, page }) : null); }
           if (here()) {
             const sent = state === "sent";
+            if (sent) delivered(stored.submission_id!);
             host.showToast?.(sent ? readText("workbench.assistant-send.received") : readText("workbench.composer.checked-it-did-not-arrive-your-text-is"));
             if (sent && stored.work) await reload().catch(showError);
             if (sent && !stored.work && stored.edit && landed && landed.place === stored.target) received(stored.edit, landed.work_id);
@@ -189,7 +190,7 @@ export function createSend(options: Options) {
     if (!visible && !intent.work && !intent.projectOnce && intent.current) store.set(intent.current, res.work.work_id);
     const carrier = res.work.executor?.kind === "plugin" ? choices.executorOffer(res.work.executor.plugin_id) : null;
     if (carrier) window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: res.work.work_id, capability_id: carrier.capability_ids["run.start"], session_id: res.work.executor.kind === "plugin" ? res.work.executor.session_id : undefined } }));
-    return visible ? res : { ...res, elsewhere: true };
+    return res;
   };
   const checkSent = async (intent: Intent, consumed: boolean) => {
     const result = await receipts.readReceipt(intent.partition, intent.body.request_id, intent.body.submission_id);

@@ -176,7 +176,7 @@ function bounded(snapshot: ComposerSnapshot): ComposerSnapshot | null {
       entry: text(raw.entry), labels: words(record(raw.labels)), placeholder: text(raw.placeholder),
       receiver: receiverOf(raw.receiver), delivery: deliveryOf(raw.delivery),
       pause: pause ? { label: text(pause.label), title: text(pause.title), ...(flag(pause.busy) ? { busy: true } : {}) } : null,
-      stop: raw.stop as boolean, mentions: raw.mentions as boolean, sources: raw.sources as boolean, submitKeys: raw.submitKeys as boolean, draft: raw.draft as ComposerSnapshot["draft"],
+      stop: raw.stop as boolean, mentions: raw.mentions as boolean, sources: raw.sources as boolean, submitKeys: raw.submitKeys as boolean, draft: raw.draft as ComposerSnapshot["draft"], ...(flag(raw.held) ? { held: true } : {}),
       controls: list(raw.controls).map(controlOf), commands: list(raw.commands).map(commandOf), commandMenu: commandMenuOf(raw.commandMenu), chip: chipOf(raw.chip),
       ...(next ? { newDraftOnSend: { restore: text(next.restore), returnToDraft: text(next.returnToDraft), checking: text(next.checking) } } : {}),
       attachments: attachments ? { ...(flag(attachments.release) ? { release: true } : {}), ...optional("accept", maybe(attachments.accept)), ...picturesOf(attachments.pictures) } : null,
@@ -219,7 +219,7 @@ const uploadOf = (raw: unknown): ComposerCalls["upload"][1] => {
 };
 
 const shape = (snapshot: ComposerSnapshot) => JSON.stringify([snapshot.entry, snapshot.stop, snapshot.mentions,
-  snapshot.newDraftOnSend, snapshot.attachments && { accept: snapshot.attachments.accept, release: snapshot.attachments.release, pictures: Boolean(snapshot.attachments.pictures) }, snapshot.sources, snapshot.voice, snapshot.submitKeys, snapshot.draft]);
+  snapshot.newDraftOnSend, snapshot.attachments && { accept: snapshot.attachments.accept, release: snapshot.attachments.release, pictures: Boolean(snapshot.attachments.pictures) }, snapshot.sources, snapshot.voice, snapshot.submitKeys, snapshot.draft, snapshot.held]);
 
 function outcomeOf(value: BridgedOutcome, check: (key: number) => Promise<ComposerCalls["check"][1]>): ComposerOutcome {
   return !value || typeof value !== "object" ? { state: "failed", message: "" }
@@ -251,7 +251,11 @@ function buildReceiverOptions(
   const now = () => readSnapshot() ? (last = readSnapshot()!) : last;
   const mapControl = (item: ComposerSnapshot["controls"][number]): ComposerControl => item.kind === "select" ? { ...item, change: (value: string) => act(mine, "control", item.id, value) }
     : item.kind === "toggle" ? { ...item, change: (on: boolean) => act(mine, "control", item.id, on ? "on" : "off") } : { ...item, run: () => act(mine, "control", item.id) };
+  const held: NonNullable<ComposerDraftAdapter["held"]> = {
+    read: () => call(mine, "held-read", undefined).then(value => list(value).map(one => { const { id, text: words } = record(one); return { id: text(id), text: text(words) }; })),
+    keep: message => call(mine, "held-keep", message), drop: id => call(mine, "held-drop", id) };
   const draft = drafts.get(mine) ?? {
+    get held() { return now().held ? held : undefined; },
     get serializesWrites() { return now().draft === "owner" ? true as const : undefined; },
     read: (signal: AbortSignal) => call(mine, "draft-read", undefined, signal).then(value => typeof value === "string" ? value : ""),
     write: (value: string) => call(mine, "draft-write", value), sent: () => call(mine, "draft-sent", undefined) };

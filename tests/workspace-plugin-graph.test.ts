@@ -134,7 +134,7 @@ test("Coding fixed output reaches Diff through the production default binding wi
     const saved = coding!.services!.processItems!.record({ artifact_id: "fixed-coding", version: 1, artifact_type_id: "workspace.run-changeset.v1", schema_version: 1,
       content: { kind: "inline", payload: { scope: "run-frozen", run_id: "run", applied: true, coverage: "text-reviews", origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" }, files: [{ path: "a.ts", kind: "modified", added_lines: 1, removed_lines: 1,
         review: { review_id: "review", before_text: "original\r\n", after_text: "fixed\n", decision: "approved", execution: "applied" } }] } } });
-    coding!.services!.outputs!.select({ port: "changeset", reference: { version_uuid: saved.artifact.version_uuid }, expected_reference: null });
+    coding!.services!.outputs!.select({ port: "changeset", reference: { version_uuid: saved.artifact.version_uuid } });
     await settled();
     await platform.wiring.drain();
     platform.wiring.selectInputGroup(DIFF_PLUGIN_ID, "change-set");

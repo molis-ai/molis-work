@@ -171,6 +171,7 @@
     "form.question.copy-of": "Changed elsewhere",
     "form.question.down": "Move down",
     "form.question.remove": "Remove question",
+    "form.question.removed": "Deleted “{title}”",
     "form.question.required": "Required",
     "form.question.title-placeholder": "Question",
     "form.question.title-required": "{title} (required)",

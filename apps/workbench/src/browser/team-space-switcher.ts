@@ -293,9 +293,9 @@ export function teamMemoryPanel(teamId: string, name: string, readOnly: boolean,
         if (!row.reviewedBy) item.append(button("workbench.team-memory.review", () => write("review", { id: row.id })));
         item.append(button("workbench.settings-memory.edit", async () => {
           edit = { id: row.id, controller: new AbortController() };
-          const value = await openPageDialog({ title: t("workbench.settings-memory.edit") }, { initial: row.text, signal: AbortSignal.any([signal, edit.controller.signal]) });
+          const value = await openPageDialog({ title: t("workbench.settings-memory.edit") }, { initial: row.text, multiline: true, signal: AbortSignal.any([signal, edit.controller.signal]) });
           edit = undefined;
-          if (typeof value === "string" && value.trim()) await write("edit", { id: row.id, text: value.trim() });
+          if (typeof value === "string" && value.trim() && value !== row.text) await write("edit", { id: row.id, text: value.trim() });
         }));
         item.append(button("workbench.team-memory.unpublish", () => write("unpublish", { id: row.id })));
       }

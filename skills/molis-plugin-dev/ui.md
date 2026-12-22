@@ -32,7 +32,7 @@ On the main surface, reuse the first result, or initialize a list/work area on `
 
 A side view uses `host.invokeAction` for its own authorized reads, as in the notes checklist. Settings receive their own initial data. Keep the frame's installation, project and permissions under host control.
 
-Studio’s sandbox preview provides `host.root`, sandbox actions and limited refresh events. It lacks `host.view`, `host.mount` and `host.scope`. Check initial data, grants and lifecycle on an installed copy in an isolated Home.
+Studio’s sandbox preview mounts the page on the same frame host as an installed copy, with the draft’s sandbox as its only data. Language files, `host.view`, `host.mount`, `host.scope`, `host.invokeAction`, `host.onRefresh`, `host.drafts` and `host.showToast` behave as installed. The preview opens the stage. It has no shell, other plugins, connections, files, clipboard, links or model calls, and says so when a page asks for one. Check those, settings and side views, and grants on an installed copy in an isolated Home.
 
 ## Settings pages
 

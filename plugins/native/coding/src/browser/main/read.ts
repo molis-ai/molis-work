@@ -9,6 +9,7 @@ import type { Page } from "./page.js";
 import { readCheckpoints, readRecovery } from "./goals.js";
 import type { SessionData, RunView, QueuedRound } from "./shapes.js";
 import { liveRound } from "../live-round.js";
+import { shows } from "../input-receipts.js";
 
 /** Reads the open session: the newest rounds in full, unchanged ones by their fingerprint. Null when the page moved on meanwhile. */
 async function readSession(page: Page, id: string, ticket: number, fresh: boolean): Promise<SessionData | null> {
@@ -60,23 +61,26 @@ function adoptHeader(page: Page, id: string, data: SessionData) {
 }
 
 /**
- * Settings saved elsewhere (the bottom Assistant, another window) are taken over unless this page holds a change of its own
- * not saved yet; otherwise its next save would quietly put the old choice back.
+ * What the session has saved for its next round (settings, tools, methods, materials, character) is taken over but for this page's own
+ * unsaved changes (browser/draft.ts, `nextRoundChoices`); the first read puts the settings on the composer.
  */
-function adoptConfiguration(page: Page, id: string, data: SessionData, fresh: boolean) {
-  const { s } = page, saved = jsonComparisonText(data.configuration ?? null), adopted = s.adoptedConfigurations.get(id);
-  if (!s.configurations.has(id)) {
-    s.configurations.set(id, data.configuration ?? undefined);
-  } else if (adopted !== undefined && saved !== adopted && jsonComparisonText(s.configurations.get(id) ?? null) === adopted) {
-    s.configurations.set(id, data.configuration ?? undefined);
-    if (!fresh) {
+function adoptChoices(page: Page, id: string, data: SessionData, fresh: boolean, asOf: number) {
+  const { s } = page, before = s.configurations.get(id);
+  const taken = page.refs.draft.adoptChoices(id, {
+    action_tools: data.action_tools || [], character: data.character ?? null, character_skill_ids: data.character_skill_ids, configuration: data.configuration ?? undefined,
+    materials: data.materials || [], mcp_sources: data.mcp_sources || [], mcp_tools: data.mcp_tools || [], skills: data.skills || [],
+  }, asOf);
+  // Older than a save of this page's: read once more, so nothing changed elsewhere meanwhile is missed.
+  if (!taken) s.readAgain = true;
+  if (jsonComparisonText(s.characterSelections.get(id) ?? null) === jsonComparisonText(data.character ?? null)) s.characterTitles.set(id, data.character_title || "");
+  page.refs.inputEditor.observe(id, data);
+  if (!fresh) {
+    if (s.configurations.get(id) !== before) {
       page.refs.hooks.applyConfiguration(page);
       controls(page);
     }
+    return;
   }
-  // In step with what is saved: from here a difference is someone else's change. Out of step: this page's own change is still on its way.
-  if (adopted === undefined || jsonComparisonText(s.configurations.get(id) ?? null) === saved) s.adoptedConfigurations.set(id, saved);
-  if (!fresh) return;
   if (!s.configurations.get(id)) {
     const first = s.state.models[0];
     s.intent = "discuss";
@@ -90,27 +94,11 @@ function adoptConfiguration(page: Page, id: string, data: SessionData, fresh: bo
   }
 }
 
-/** The session's own choices (tools, methods, materials, character) are taken from the first read and kept by the page after. */
-function adoptSelections(page: Page, id: string, data: SessionData) {
-  const { s } = page;
-  if (!s.mcpSourceSelections.has(id)) s.mcpSourceSelections.set(id, data.mcp_sources || []);
-  if (!s.mcpSelections.has(id)) s.mcpSelections.set(id, data.mcp_tools || []);
-  if (!s.actionSelections.has(id)) s.actionSelections.set(id, data.action_tools || []);
-  if (!s.materialSelections.has(id)) s.materialSelections.set(id, data.materials || []);
-  if (!s.characterSelections.has(id)) {
-    s.characterSelections.set(id, data.character ?? null);
-    s.characterTitles.set(id, data.character_title || "");
-    if (data.character_skill_ids !== undefined) s.characterSkills.set(id, data.character_skill_ids);
-  }
-  if (!s.methodSelections.has(id)) s.methodSelections.set(id, data.skills || []);
-  page.refs.inputEditor.observe(id, data);
-}
-
 /** The composer's draft belongs to the session on show; a fresh read of another session starts its conversation over. */
 function claimDraft(page: Page, id: string, data: SessionData, fresh: boolean) {
   const { s, turns } = page, { draft } = page.refs;
   if (!fresh && draft.owns(id)) return;
-  draft.claim(id, data.draft);
+  draft.claim(id, data.draft, data.held_drafts, input => shows(input, data.runs, data.session.queued_inputs));
   // The composer is this session's from here (until then it held the words of the one before, closed): what the last one's
   // send or draft read brings back later lands only on that one.
   page.refs.hooks.mountComposer(page, id);
@@ -196,7 +184,7 @@ export async function readCurrent(page: Page, fresh = false): Promise<ReadEnd> {
 
 async function readOpen(page: Page, fresh: boolean): Promise<ReadEnd> {
   const { lifetime, s } = page;
-  const id = s.current, ticket = s.generation;
+  const id = s.current, ticket = s.generation, asOf = page.refs.draft.choicesAsOf(id);
   s.loading = true; s.readAgain = false;
   let end: ReadEnd = "gone";
   try {
@@ -205,8 +193,7 @@ async function readOpen(page: Page, fresh: boolean): Promise<ReadEnd> {
     const data = { ...read, runs: withLive(page, read.runs) };
     adoptRuns(page, id, data);
     adoptHeader(page, id, data);
-    adoptConfiguration(page, id, data, fresh);
-    adoptSelections(page, id, data);
+    adoptChoices(page, id, data, fresh, asOf);
     claimDraft(page, id, data, fresh);
     drawSession(page, id, data, fresh);
     // The session came, its rounds could not be read: that is a read to try again, never a session without them.

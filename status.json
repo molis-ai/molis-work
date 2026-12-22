@@ -1,6 +1,6 @@
 {
   "revision": "698aa41f8c2856e205d0b650304b621f4984c4f6",
-  "generatedAt": "2026-12-22T05:34:37Z",
+  "generatedAt": "2026-12-22T05:52:57Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -6563,8 +6563,8 @@
       "batch": "115",
       "title": "联网开关、命令隔离与依赖下载",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -10183,7 +10183,7 @@
     },
     {
       "number": 3670,
-      "title": "工作台外壳改版：正文靠底色分主次，底部一层渐变，右侧栏细线浮卡"
+      "title": "工作台外壳改版：整个窗口一片底，只有右侧栏是浮卡，分屏用短线"
     },
     {
       "number": 3671,
@@ -10264,6 +10264,10 @@
     {
       "number": 3692,
       "title": "fix(plugin-sdk): persist published-kind copy receipts in SQLite"
+    },
+    {
+      "number": 3693,
+      "title": "fix(storage): 磁盘写入失败时照实报原因，手写事务收到共用实现"
     }
   ]
 }

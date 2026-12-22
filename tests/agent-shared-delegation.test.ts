@@ -533,3 +533,40 @@ for (const scenario of ["collaborate", "replaced", "parallel", "early", "moved",
   assert.ok(last.queued_inputs?.some(one => one.input_id === receipt.input_id && one.text === note));
   assert.ok(requests.requests.every(request => !JSON.stringify(request).includes(note)));
 });
+
+// The person stops the only sub-task a Coding conversation waits for. Nothing came back, so nothing needs proving: the
+// conversation goes on by itself, and never refuses the person's next message.
+test("stopping the only background child leaves the Coding conversation usable", { timeout: 90_000 }, async t => {
+  const plugin = builtinPluginUuid("coding");
+  const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git"), plugin], pluginManifests: [codingManifest], host: { completeText: undefined } });
+  const { web } = await serveTestHost(t, { home: f.home, host: f.host });
+  let opened = false, delegated = false;
+  await recordingTextModel(t, f.home, async body => {
+    const tools = (body.tools as Array<{ name: string }> | undefined)?.map(tool => tool.name) ?? [];
+    if (!tools.includes("delegate-work")) return "Check public API";
+    if (!opened) { opened = true; return reply({ name: "board-open", input: { id: "api-review", title: "API review", onFailure: "block-for-human" } }); }
+    if (delegated) return "I assigned the API review.";
+    delegated = true;
+    const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/)?.[0];
+    return reply({ name: "delegate-work", input: { subagent: { character, tools: ["read"], instruction: "MODULE_STOPPED", background: true, idempotencyKey: "only" } } });
+  }, f.withCatalog);
+  limit({ host: f.host }, 0);
+  await f.agent.ready;
+  const adapter = f.agent.agentHost.adapter("prologue");
+  const base = "/projects/" + f.projectId + "/api/plugins/" + plugin;
+  const { session } = await web.post<{ session: { session_id: string } }>(base + "/sessions", {});
+  const path = base + "/sessions/" + session.session_id;
+  const start = { workspace_id: f.workspaceId, intent: "collaborate", provider_id: "local-only", model_id: "fixture-model" };
+  const { run: { ref } } = await web.post<{ run: { ref: AgentRunRef } }>(path + "/runs", { task: "Check the module", ...start });
+  await t.waitFor(async () => { assert.equal((await adapter.read(ref)).phase, "completed"); assert.ok((await adapter.subagents!.list(ref))[0]?.queued); }, { timeout: 40_000 });
+  const child = (await adapter.subagents!.list(ref))[0]!;
+  await web.post(path + "/runs/" + ref.run_id + "/subagents/" + child.subagent_id, { action: "stop", request_id: randomUUID(), child_run: child.child_run });
+  await t.waitFor(async () => {
+    const runs = (await adapter.readSession(ref)).runs;
+    assert.equal(runs.length, 2, "the wait is taken up once");
+    assert.equal((await adapter.read(runs.at(-1)!)).phase, "completed");
+  }, { timeout: 30_000 });
+  // Refused only while the round that just ended is still being filed (coding.server.busy), never for the wait.
+  await t.waitFor(() => web.post(path + "/runs", { task: "Please check the docs instead", ...start }), { timeout: 20_000 });
+  await t.waitFor(async () => assert.equal((await adapter.readSession(ref)).runs.length, 3), { timeout: 20_000 });
+});

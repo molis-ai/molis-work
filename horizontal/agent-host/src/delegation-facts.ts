@@ -33,10 +33,23 @@ function exactDecimal(fact: string, value: number) {
   return whole!.length - first - 1 === Number(power) && digits.slice(first).replace(/0+$/, "") === mantissa!.replace(".", "");
 }
 
+/**
+ * Whether `text` says `fact` itself, not a slice of another number: 「250」 is not in 「1,250」, nor 「5」 in 「-5」 or 「5.2」. Only
+ * a veto (decision 90): a passage it lets through is still the person's words as they stand.
+ */
+function quoted(text: string, fact: string): boolean {
+  for (let at = text.indexOf(fact); at >= 0; at = text.indexOf(fact, at + 1)) {
+    const before = text.slice(Math.max(0, at - 2), at), after = text.slice(at + fact.length, at + fact.length + 2);
+    const cutStart = /^\d/.test(fact) && /(\d[.,]?|(^|\D)[-−])$/.test(before), cutEnd = /\d$/.test(fact) && /^[.,]?\d/.test(after);
+    if (!cutStart && !cutEnd) return true;
+  }
+  return false;
+}
+
 export function verifiedAnswer(pending: AgentPendingQuestion, facts: readonly string[], sources: readonly { key: string; text: string }[], unsupported: () => Error) {
   if (!pending.pending_revision || facts.length !== (pending.questions?.length ?? 1)) throw unsupported();
   const basis = facts.map(fact => {
-    const source = fact.trim() && sources.find(item => item.text.includes(fact));
+    const source = fact.trim() && sources.find(item => quoted(item.text, fact));
     if (!source) throw unsupported();
     return source.key;
   });

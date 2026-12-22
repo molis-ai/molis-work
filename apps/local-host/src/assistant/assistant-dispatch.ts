@@ -274,7 +274,6 @@ export class AssistantDispatch {
     let prepared: RoundMaterials | undefined;
     const assertDispatchCurrent = (purpose?: "stop-record") => {
       assignment?.check(purpose);
-      prepared?.assertResults?.();
       intent?.folder?.assertCurrent();
       requireSynchronous(base.assertBeforeDispatch?.(), "Final authority check must be synchronous");
       const current = this.store.get(this.actorId, work.work_id);
@@ -285,6 +284,9 @@ export class AssistantDispatch {
       this.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
       assertLifetime?.();
       assertDispatchCurrent();
+      // Handed-back results are checked until the round that carries them starts. After that they are part of what the round was
+      // told: putting the finished sub-task away, or going on with it, is no reason to end its delegating work's reply.
+      prepared?.assertResults?.();
       requireSynchronous(base.assertBeforeStart?.(), "Final authority check must be synchronous");
       requireSynchronous(assertBeforeStart?.(), "Final authority check must be synchronous"); assertSendCurrent(stillCurrent); handoff.assertCurrent();
     };
@@ -526,7 +528,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   handoff: MethodHandoff;
   refreshAuthority: () => Promise<AgentStartAuthority>;
   actionTools: (authority: AgentStartAuthority) => Promise<ReturnType<typeof agentActions>>;
-  /** The final dispatch check also covers the results these materials hand back. */
+  /** The final start check also covers the results these materials hand back. */
   prepared(materials: RoundMaterials): void;
   /** The runtime took the round: an explicit new Send to a delegated work adopts its fresh grant. */
   accepted(): void;
@@ -597,6 +599,8 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   catch (error) {
     clearPending();
     try { await adapter.control(handle.ref, { kind: "cancel" }); } catch (failure) { throw new AggregateError([error, failure], "Accepted stop still needs reconciliation"); }
+    // Nobody watches this run: it never became a round. The place it took goes back here.
+    if (work.delegated_by) link.delegations.capacity.forget(work.work_id);
     throw error;
   }
   deps.accepted();

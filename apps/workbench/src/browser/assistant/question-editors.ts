@@ -209,7 +209,8 @@ function mountQuestionCard(
   }
   return {
     card, flush, ready, run: round.run_id,
-    destroy() { stop(); client.destroy(); delete card.ix; delete card.ixKey; },
+    // The card can go while the person types (another sub-task came back): what is typed so far is saved first.
+    destroy() { if (timer) flush(); stop(); client.destroy(); delete card.ix; delete card.ixKey; },
   };
 }
 

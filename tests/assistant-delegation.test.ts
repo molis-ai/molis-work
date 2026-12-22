@@ -1156,6 +1156,65 @@ for (const reason of ["parent", "child", "unknown", "committed"] as const) test(
   } finally { await f.close(); }
 });
 
+// The person stops the work at the moment its queued part starts, or after a start whose outcome was lost. Either way the part
+// may already have run, which is no reason to refuse: the stop ends what runs, and the assignment is never sent a second time.
+for (const start of ["accepted", "lost"] as const) test(`a queued part that may have started never keeps its work from being stopped and put away (${start})`, { timeout: 60_000 }, async t => {
+  let calls = 0;
+  const f = await delegationFixture(t, [survey("甲"), () => reply(undefined, "排队中。")], async (_round, signal) => {
+    calls++;
+    return new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true }));
+  });
+  try {
+    delegationLimit(f, 0);
+    const parent = (await f.service.send({ text: "调研", request_id: "req-stop-start-" + start }, { project_ref: f.project })).work.work_id;
+    await until(async () => (await f.service.read(parent)).work.state === "completed" && f.store.pendingDelegations("web-user").length, "queued");
+    const queued = f.store.pendingDelegations("web-user")[0]!, child = queued.work_id;
+    if (start === "accepted") {
+      const stopping = Promise.withResolvers<unknown>();
+      const dispatch = f.service.dispatcher.dispatch;
+      t.mock.method(f.service.dispatcher, "dispatch", async (...args: Parameters<typeof dispatch>) => {
+        const result = await dispatch.apply(f.service.dispatcher, args);
+        if (args[0].work_id === child) {
+          stopping.resolve(f.service.control(parent, { kind: "stop" }));
+          await until(() => { try { f.store.permissionTransitions.assertWorkPermissionTransitionFree(child); return false; } catch { return true; } }, "the stop holds the work");
+        }
+        return result;
+      });
+      delegationLimit(f, 1);
+      await stopping.promise;
+    } else {
+      assert.ok(f.store.requests.claimRequest("web-user", "delegated-" + queued.pending_delegation!.node_id.replaceAll(".", "-"), child).claimed);
+      await f.restartHost();
+      await f.service.notices.attachSchedule();
+      await until(async () => (await f.service.read(child)).work.state === "needs-check", "an uncertain start is shown");
+      await f.service.control(parent, { kind: "stop" });
+    }
+    await until(async () => (await f.service.read(child)).work.state === "stopped", "the part is stopped");
+    assert.equal(f.store.get("web-user", child).pending_delegation, undefined);
+    delegationLimit(f, 2);
+    await f.service.archive(parent, true);
+    assert.equal(f.store.get("web-user", parent).archived, true);
+    assert.equal(calls, start === "accepted" ? calls : 0, "a lost start is not repeated");
+    assert.ok(calls <= 1);
+  } finally { await f.close(); }
+});
+
+test("putting a finished sub-task away does not end the reply that is reporting its result", { timeout: 60_000 }, async t => {
+  const reporting = Promise.withResolvers<void>(), archived = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [survey("甲"), () => reply(undefined, "已派出。"),
+    async () => { reporting.resolve(); await archived.promise; return reply({ name: "check-delegated-work", input: {} }); },
+    () => reply(undefined, "甲的结论可用。")], async () => reply(undefined, "甲的数据。"));
+  try {
+    const parent = (await f.service.send({ text: "调研", request_id: "req-archive-reported" }, { project_ref: f.project })).work.work_id;
+    await reporting.promise;
+    await f.service.archive((await f.service.read(parent)).delegated![0]!.work_id, true);
+    archived.resolve();
+    const view = await until(async () => { const now = await f.service.read(parent); return now.rounds.length === 2 && ["completed", "failed"].includes(now.work.state) ? now : undefined; }, "the report");
+    assert.equal(view.work.state, "completed");
+    assert.match(view.rounds[1]!.turns.map(turn => turn.text).join("\n"), /甲的结论可用/);
+  } finally { archived.resolve(); await f.close(); }
+});
+
 for (const stage of ["before-material", "unreadable", "after-material", "starting"] as const) test(`a child settles while the previous return is being prepared (${stage})`, { timeout: 30_000 }, async t => {
   const signals = Array.from({ length: stage === "before-material" ? 3 : 2 }, () => Promise.withResolvers<void>());
   const blocked = Promise.withResolvers<void>(), proceed = Promise.withResolvers<void>(), answer = Promise.withResolvers<void>();

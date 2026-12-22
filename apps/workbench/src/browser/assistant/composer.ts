@@ -1,3 +1,4 @@
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createImeGuard, stepOf, type ImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ComposerControl, ComposerDelivery, ComposerDraftAdapter, ComposerHandle, ComposerOptions, ComposerOutcome, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -199,9 +200,10 @@ export function createComposer(options: Options) {
       stop: () => {
         const work = getWork(), view = session.view;
         if (work?.executor.kind === "assistant" && !work.delegated_by) {
-          const reply_run_id = view?.work.work_id === work.work_id && view.rounds.at(-1)?.run_id;
-          if (!reply_run_id) { poll(); return Promise.resolve(); }
-          return control("stop", { reply_run_id });
+          const reply = view?.work.work_id === work.work_id && view.rounds.at(-1);
+          if (!reply) { poll(); return Promise.resolve(); }
+          // With a reply under way only that reply stops. Once it is over, what still runs or waits is the work itself.
+          if (!isTerminalAgentPhase(reply.phase)) return control("stop", { reply_run_id: reply.run_id });
         }
         return control("stop");
       },

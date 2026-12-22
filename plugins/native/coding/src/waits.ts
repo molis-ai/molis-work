@@ -66,7 +66,7 @@ export const wakeBodyOf = (view: CodingWaitView, last: Record<string, unknown>, 
     // An external check's note is the Host's display explanation. The SDK delivers the actual observation on wake.
     conditions: conditions.map(({ kind, ref, last }) => ({ kind, ref, status: last.status, ...(kind !== "external" && last.note ? { note: last.note } : {}) })) });
   // Starting a wait early changes its timing only. New picks in the composer are for the person's next send.
-  return view.wait.background_subtasks ? { ...body, background_wait_id: view.wait.wait_id, materials: [] } : body;
+  return view.wait.background_subtasks && !view.wait.background_stopped ? { ...body, background_wait_id: view.wait.wait_id, materials: [] } : body;
 };
 /**
  * The next round of a round that stopped on something (a wait, a question asked before a restart): started the way `last`

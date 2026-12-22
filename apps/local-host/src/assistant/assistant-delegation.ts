@@ -292,6 +292,8 @@ export class AssistantDelegations {
       return;
     }
     if (!work.taskboard_id) return;
+    // A question asked while the work was paused, or while a message to it was on its way, has nobody to answer it until now.
+    for (const child of this.ports.store.delegatedBy(this.ports.actorId, work)) if (!child.pending_delegation && !child.delegated_by?.taken_back_at) this.asked(child);
     const graphs = await this.#graphs();
     graphs.onReady(ready => { if (ready.taskboard_id === work.taskboard_id) void this.#continued(ready); }, work.taskboard_id)();
   }
@@ -334,6 +336,8 @@ export class AssistantDelegations {
 
   async asksParent(work: StoredWork) {
     const parent = this.parentOf(work);
+    // A work the person paused or stopped does not go on by itself: its sub-task's question is the person's to hear about.
+    if (parent?.continuation_hold === "paused" || parent?.continuation_hold === "stopped") return false;
     return Boolean(parent && !parent.archived && await delegatedQuestion(this.ports, await this.ports.host(), parent, work));
   }
 
@@ -412,9 +416,9 @@ export class AssistantDelegations {
     }
   }
 
-  /** The results the work's latest round read with `check-delegated-work`; a round that did not end well took nothing up. */
+  /** The results the Assistant's latest run read with `check-delegated-work`; one that did not end well took nothing up. */
   #readItself(parent: StoredWork, latest: AgentRunView | null): string[] {
-    if (latest?.phase !== "completed" || latest.ref.run_id !== this.ports.store.rounds(parent.work_id).at(-1)?.run_id) return [];
+    if (latest?.phase !== "completed" || !this.ports.store.rounds(parent.work_id).some(round => round.run_id === latest.ref.run_id)) return [];
     return latest.activity.flatMap(entry => entry.read_delegated_runs ?? []);
   }
 

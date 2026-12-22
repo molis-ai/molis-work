@@ -43,6 +43,8 @@ export interface AgentCollaborationWait {
   reason: string;
   /** The runtime armed this wait for a delegated task to finish or ask a question. Its reason contains internal references. */
   background_subtasks?: readonly AgentSubagentReturn[];
+  /** Every sub-task it waited for was stopped: nothing came back, so going on claims no result and needs no proof of one. */
+  background_stopped?: true;
   mode: "all" | "any";
   until: "success" | "settled";
   on_failure: "block" | "continue";

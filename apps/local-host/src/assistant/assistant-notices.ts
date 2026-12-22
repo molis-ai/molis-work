@@ -58,7 +58,8 @@ export class AssistantNotices {
     // A delegated work reports to the work that asked for it; only what the person must decide reaches them directly.
     if (work.delegated_by && !assistantAsksPerson(state)) return;
     if (work.delegated_by && state === "waiting-input") {
-      void this.link.delegations.asksParent(work).then(handled => {
+      // Not knowing whether the delegating work can answer is no reason to keep the question from the person.
+      void this.link.delegations.asksParent(work).catch(() => false).then(handled => {
         if (!handled && !this.lifetime.aborted && this.store.observed.of(this.actorId, work.work_id) === state
           && this.store.rounds(work.work_id).at(-1)?.run_id === round) raise("needs-decision", "workbench.assistant-notice.waiting-input");
       }).catch(() => undefined);

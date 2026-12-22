@@ -3032,9 +3032,7 @@ test("本机图片只收 png jpeg gif webp，过大的文件不读", () => {
   assert.equal(acceptedImageFile({ type: "image/svg+xml", size: 32 }), false);
   assert.equal(acceptedImageFile({ type: "image/png", size: 0 }), false);
   assert.equal(acceptedImageFile({ type: "", size: 32 }), false);
-  const prefix = "data:image/png;base64,".length;
-  const groups = Math.floor((1_500_000 - prefix) / 4);
-  const maxBytes = groups * 3;
+  const maxBytes = 32 * 1024 * 1024;
   assert.equal(acceptedImageFile({ type: "image/png", size: maxBytes }), true);
   assert.equal(acceptedImageFile({ type: "image/png", size: maxBytes + 1 }), false);
 });
@@ -3043,7 +3041,7 @@ test("剪贴板图片能嵌进文档，脚本和超大图不会", () => {
   const png = "data:image/png;base64,iVBORw0KGgo=";
   assert.equal(safePagesImageSrc(png), png);
   assert.equal(safePagesImageSrc("data:image/svg+xml;base64,PHN2Zw=="), "");
-  assert.equal(safePagesImageSrc(`data:image/png;base64,${"a".repeat(1_500_000)}`), "");
+  assert.equal(safePagesImageSrc(`data:image/png;base64,${"a".repeat(45_000_000)}`), "");
   assert.equal(safePagesImageSrc("javascript:alert(1)"), "");
 
   const empty = EditorState.create({
@@ -3097,6 +3095,23 @@ test("剪贴板图片能嵌进文档，脚本和超大图不会", () => {
   const dom = pagesSchema.nodes.image.spec.toDOM?.(dirty) as [string, Record<string, string>];
   assert.equal(dom[0], "div");
   assert.equal(dom[1].src, undefined);
+});
+
+test("粘贴一段图文，图片和文字都留下，次序不变", () => {
+  const empty = EditorState.create({ schema: pagesSchema, doc: pagesSchema.node("doc", null, [pagesSchema.node("paragraph")]) });
+  const src = "https://cdn.example/plan.png", img = { tag: "img", src, children: [] };
+  const kinds = (nodes: Parameters<typeof pasteHtml>[1]) => {
+    const doc = empty.apply(pasteHtml(empty, nodes)!).doc, found: string[] = [];
+    doc.check();
+    doc.descendants(node => { if (node.type.name === "image") found.push(String(node.attrs.src)); else if (node.isText) found.push(node.text!); });
+    return found;
+  };
+  assert.deepEqual(kinds([{ tag: "p", children: ["前"] }, img, { tag: "p", children: ["后"] }]), ["前", src, "后"]);
+  assert.deepEqual(kinds([{ tag: "p", children: ["前", { tag: "a", href: "https://molis.ai", children: [img] }, "后"] }]), ["前", src, "后"]);
+  assert.deepEqual(kinds([{ tag: "ul", children: [{ tag: "li", children: ["条目", img] }] }]), ["条目", src]);
+  assert.deepEqual(kinds([{ tag: "table", children: [{ tag: "tr", children: [{ tag: "td", children: [{ tag: "p", children: ["格一"] }, { tag: "p", children: ["格二"] }, img] }] }] }]), ["格一", "格二"], "a table cell holds text only");
+  assert.deepEqual(kinds([{ tag: "p", children: ["\n ", { tag: "b", children: ["a"] }, " ", { tag: "i", children: ["b"] }, " ", img, "\n"] }]), ["a", " ", "b", src], "the words of one line keep the space between them");
+  assert.deepEqual(kinds([{ tag: "p", children: ["前", { tag: "img", children: [] }, "后"] }]), kinds([{ tag: "p", children: ["前", "后"] }]), "an emoji or a picture nothing can show does not break its line");
 });
 
 test("图片宽度只收像素，拉到整行就恢复满宽", () => {

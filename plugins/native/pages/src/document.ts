@@ -1,6 +1,7 @@
 import { compareTexts, defineErrorCodes, isRecord, mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import type { StampedItem } from "@molis-ai/molis-work-plugin-sdk";
 import type { PagesBody } from "./contract.js";
+import { withoutPictureData } from "./picture-refs.js";
 import { EMPTY_PAGES_BODY, readPagesText as localized } from "./schema-attrs.js";
 import { isDeepStrictEqual } from "node:util";
 import { pagesSchema } from "./schema.js";
@@ -95,20 +96,21 @@ function withoutNestedIdentity(blocks: readonly unknown[]): readonly unknown[] {
 }
 
 /**
- * How much a body holds, against `MAX_BODY_CHARS`: its JSON, less the top-level blocks' `id` and `copy_of` (roadmap item 75).
+ * How much a body holds, against `MAX_BODY_CHARS`: its JSON, less the pictures carried whole in it (each has its own limit) and the
+ * top-level blocks' `id` and `copy_of` (roadmap item 75).
  * The store gives every block an id, so a body that fit when it was written still fits when it is read back.
  */
 export function pagesBodyChars(body: PagesBody): number {
+  const { room_checkpoint: _checkpoint, ...measured } = withoutPictureData(body);
   let identity = 0;
-  for (const block of Array.isArray(body.content) ? body.content : []) {
+  for (const block of Array.isArray(measured.content) ? measured.content : []) {
     const attrs = block && typeof block === "object" ? (block as { attrs?: Record<string, unknown> }).attrs : undefined;
     if (!attrs || typeof attrs !== "object" || (!("id" in attrs) && !("copy_of" in attrs))) continue;
     const { id: _id, copy_of: _copy, ...kept } = attrs;
     const { attrs: _attrs, ...rest } = block as Record<string, unknown>;
     identity += JSON.stringify(block).length - JSON.stringify(Object.keys(kept).length ? { ...rest, attrs: kept } : rest).length;
   }
-  const { room_checkpoint: _checkpoint, ...content } = body;
-  return JSON.stringify(content).length - identity;
+  return JSON.stringify(measured).length - identity;
 }
 
 export function assertPagesBodySize(body: PagesBody): void {

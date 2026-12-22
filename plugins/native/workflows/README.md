@@ -5,7 +5,8 @@ A workflow is an ordered list of steps. The person starts it once and it goes on
 | Step | What it does | What it hands on |
 | --- | --- | --- |
 | `ability` | Runs one catalog action, its input filled from fixed values and earlier results | The action's output |
-| `ai` | Has the text model write from chosen results (`prompts/workflows.write.md`) | `title`, `text` |
+| `ai`, `how: "write"` | Has the text model write from chosen results (`prompts/workflows.write.md`), in the way of the role it names | `title`, `text`, and each further part the person named |
+| `ai`, `how: "work"` | Hands the request to the Assistant or a role of the person's: a conversation that works with its own tools | `text`, its answer |
 | `judge` | Goes on or ends the run, by a published judgment rule or a plain comparison | `choice`, `passed` |
 | `review` | Waits for the person to read, and change, a text | `text` as they left it |
 
@@ -22,7 +23,8 @@ A workflow is an ordered list of steps. The person starts it once and it goes on
 - **Steps run as the person or client that started the run**, through `actions:delegate`, checked again before every step. The plugin's own identity runs nothing.
 - **A run goes on in the background** (`services.background.start`) from `runs.start`, `runs.answer` and `runs.send`. Each declares `background_job`, and `runs.get` declares `job_report`, so a run started in a conversation is on that conversation's task board under its own name, with its steps below it.
 - **Nothing is sent without the person** ([S-irreversible-callers](../../../docs/system/security-invariants/S-irreversible-callers.md)). An `external_send` step saves what it would send and waits. `runs.send` needs the platform's protected decision over exactly those words, and lets one call through (`trusted_send`). Deletions cannot be steps.
-- **What may have happened is not repeated.** `attempted_at` is saved before an action that changes or sends something. If it is still there with nothing carrying the run on, the step is `checking` and the person says what happened. A run cut off anywhere else is `held` and can be tried again. This is read from the saved run each time; there is no sweep at start.
+- **Work with tools is a conversation** (`assistant.handed.*`), one per attempt. The run keeps its id, waits when it waits, goes on with what it answers, and stops it when the run is stopped. What the role wants to change or send is asked in that conversation.
+- **What may have happened is not repeated.** `attempted_at` is saved before an action that changes or sends something. If it is still there with nothing carrying the run on, the step is `checking` and the person says what happened. A step under way when the person stops the run is `checking` too. A run cut off anywhere else is `held` and can be tried again. This is read from the saved run each time; there is no sweep at start.
 - **A draft saves unfinished.** `get` answers `gaps`, what keeps each step from running as it stands; `runs.start` refuses while there is one.
 - **The last save of a workflow wins** and hands back what stood before. A run is saved only over the run it was computed from (`updated_at`).
 - **A run keeps the steps it started with.** Editing the workflow does not change it.

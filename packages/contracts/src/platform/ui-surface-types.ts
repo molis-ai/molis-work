@@ -125,8 +125,8 @@ export interface UiLetterDraft {
 export interface UiLetterOutcome { readonly status: "sent"; readonly letter: UiLetterDraft }
 /** The letter card on a page (S-plugin-letter-card). */
 export interface UiLetterCard {
-  /** Puts words in until the person has written in the card; from then on the letter is theirs and this changes nothing. */
-  update(draft: Partial<UiLetterDraft>): void;
+  /** Puts words in until the person has written in the card; from then on the letter is theirs and this changes nothing. Whom it goes to is said once, at the start. */
+  update(draft: Pick<UiLetterDraft, "subject" | "text">): void;
   /**
    * Settles once the letter is sent. Rejects with an `AbortError` when the card goes away before the person pressed Send. When it goes away while
    * the letter is on its way, this still settles: sent, or rejected with an ordinary error when nobody confirmed it.
@@ -137,6 +137,8 @@ export interface UiLetterOptions {
   readonly signal?: AbortSignal;
   /** What the person has on the letter after each change of theirs, for the page to keep when the card goes away. */
   onEdit?(draft: UiLetterDraft): void;
+  /** `true` when the person pressed Send and the letter is on its way, `false` when it did not go out or nobody confirmed it. */
+  onSending?(sending: boolean): void;
 }
 
 // ── ui-returns.ts ──

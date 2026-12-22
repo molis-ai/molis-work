@@ -242,14 +242,17 @@ function todoMaterial(page: TodoPage, item: TodoItem) {
   };
 }
 
-/** An address half written is not sent yet: the field says so itself, and the rest of the wait is saved. */
-const addressPatch = (field: HTMLInputElement) => field.validity.valid ? { contact: field.value.trim() ? { channel: "email", address: field.value.trim() } : null } : {};
+/**
+ * The address goes along only when it was changed here: with another name and no word about the address, the old one was not theirs.
+ * One half written is not sent yet: the field says so itself, and the rest of the wait is saved.
+ */
+const addressPatch = (field: HTMLInputElement, saved: string) => field.validity.valid && field.value.trim() !== saved ? { contact: field.value.trim() ? { channel: "email", address: field.value.trim() } : null } : {};
 
 function patchFromEditor(page: TodoPage): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
   for (const name of page.state.dirtyKeys) {
     if (name === "waiting") patch.waiting = { who: page.field("waiting.who").value.trim(), what: page.field("waiting.what").value.trim(), follow_up_on: page.field("waiting.follow_up_on").value || null,
-      ...addressPatch(page.field("waiting.address") as HTMLInputElement), ...(page.field("waiting.since").value ? { since: page.field("waiting.since").value } : {}) };
+      ...addressPatch(page.field("waiting.address") as HTMLInputElement, page.state.selected?.waiting?.contact?.address ?? ""), ...(page.field("waiting.since").value ? { since: page.field("waiting.since").value } : {}) };
     else if (name === "important") patch.important = (page.field("important") as HTMLInputElement).checked;
     else if (name === "remind_at") patch.remind_at = fromLocalInput(page.field("remind_at").value);
     else if (name === "title" || name === "notes") patch[name] = page.field(name).value;
@@ -301,6 +304,8 @@ function flushDetail(page: TodoPage, title: HTMLInputElement | HTMLTextAreaEleme
         }
         next[name] = item[name];
       }
+      const address = page.field("waiting.address") as HTMLInputElement;
+      if (!state.dirtyKeys.has("waiting") && address.validity.valid) address.value = item.waiting?.contact?.address ?? "";
       if (!state.dirtyKeys.has("title") && !state.dirtyKeys.has("notes")) next.revision = item.revision;
       state.read = next; el.heading.textContent = item.title;
       paintOtherEdits(page); page.paintDraft(); page.detailHint("");

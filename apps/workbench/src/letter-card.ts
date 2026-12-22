@@ -16,7 +16,14 @@ export interface LetterCardView {
   readonly services: readonly { readonly service_id: string; readonly title: string }[];
   /** The service whose account has to be signed in again, or allowed to send, before this letter can go out. */
   readonly repair?: string;
+  /** Every address the letter goes to. More than one is counted on Send itself, so none goes unseen. */
+  readonly recipients: readonly string[];
 }
+
+/** The addresses written in the field, one by one. */
+export const letterRecipients = (to: string): string[] => to.split(/[,;\n]/u).map(address => address.trim()).filter(Boolean);
+/** The shape of an address with nothing in it that is drawn as something else (a direction mark, a zero-width sign). */
+export const isLetterAddress = (address: string): boolean => /^[^\s\p{C}@<>,;]+@[^\s\p{C}@<>,;]+$/u.test(address);
 type Say = (key: string, values?: Record<string, string | number>) => string;
 
 const button = (step: string, label: string, primary = false, disabled = false) =>
@@ -32,7 +39,7 @@ export function letterCardFoot(t: Say, view: LetterCardView): string {
   const said = view.note || t(stage === "asking" ? "workbench.letter-card.finding-mailbox" : stage === "none" ? "workbench.letter-card.no-mailbox" : sending ? "workbench.letter-card.sending" : "workbench.letter-card.cannot-recall");
   const steps = stage === "none" ? services.map((service, index) => button(`connect:${service.service_id}`, t("workbench.letter-card.connect-service", { name: service.title }), index === 0)).join("")
     : (repair ? button(`connect:${repair}`, t("workbench.letter-card.reconnect-service", { name: services.find(service => service.service_id === repair)?.title ?? repair }), true) : "")
-      + button("send", t(stage === "failed" || stage === "unsure" ? "workbench.letter-card.send-again" : "workbench.letter-card.send"), stage !== "unsure" && !repair, stage === "asking" || sending);
+      + button("send", stage === "failed" || stage === "unsure" ? t("workbench.letter-card.send-again") : view.recipients.length > 1 ? t("workbench.letter-card.send-many", { count: view.recipients.length }) : t("workbench.letter-card.send"), stage !== "unsure" && !repair, stage === "asking" || sending);
   return `${from}<p class="letter-area__note${stage === "failed" || stage === "unsure" ? " is-error" : ""}" role="status" data-letter-note>${escape(said)}</p>
     <div class="letter-area__acts">${steps}${button("copy", t("workbench.letter-card.copy"), false, sending)}</div>`;
 }
@@ -40,7 +47,7 @@ export function letterCardFoot(t: Say, view: LetterCardView): string {
 /** The whole card. The letter's own words are put into the fields by the caller, never into markup. */
 export const letterCardHtml = (t: Say, view: LetterCardView): string => view.stage === "sent"
   ? `<p class="letter-area__line" role="status" tabindex="-1" data-framed-area-head data-framed-area-foot>${escape(view.note)}</p>`
-  : `<header class="letter-area__head" data-framed-area-head><label for="letter-to">${escape(t("workbench.letter-card.to"))}</label><input id="letter-to" class="letter-area__field" type="email" multiple autocomplete="off" spellcheck="false" data-mw-plain-input data-letter="to" placeholder="${escape(t("workbench.letter-card.to-placeholder"))}"></header>
+  : `<header class="letter-area__head" data-framed-area-head><label for="letter-to">${escape(t("workbench.letter-card.to"))}</label><textarea id="letter-to" class="letter-area__field letter-area__to" rows="1" inputmode="email" autocomplete="off" spellcheck="false" data-mw-plain-input data-letter="to" placeholder="${escape(t("workbench.letter-card.to-placeholder"))}"></textarea></header>
     <div class="letter-area__body" data-framed-scroll><input class="letter-area__field letter-area__subject" data-mw-plain-input data-letter="subject" aria-label="${escape(t("workbench.letter-card.subject"))}" placeholder="${escape(t("workbench.letter-card.subject"))}">
       <textarea class="letter-area__field letter-area__text" data-mw-plain-input data-letter="text" aria-label="${escape(t("workbench.letter-card.text"))}" placeholder="${escape(t("workbench.letter-card.text-placeholder"))}"></textarea></div>
     <footer class="letter-area__foot" data-framed-area-foot data-letter-foot>${letterCardFoot(t, view)}</footer>`;

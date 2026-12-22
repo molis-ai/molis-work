@@ -1,9 +1,7 @@
 import { todoErrors, type TodoFields } from "./action-schema.js";
 import type { TodoContact, TodoStatus, TodoWaiting, TodoWaitingPerson } from "./contract.js";
+import { isMailAddress } from "./shared.js";
 import type { ViewItem } from "./views.js";
-
-/** The shape of an address, so that a name or a note is never written to; whether it exists only its mail server knows. */
-export const isMailAddress = (value: string): boolean => /^[^\s@<>,;]+@[^\s@<>,;]+$/u.test(value);
 
 /** An address as a contact; an empty one is no contact. */
 export function mailContact(value: string): TodoContact | null {

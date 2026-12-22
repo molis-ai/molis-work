@@ -7,7 +7,7 @@ import { fencedMaterialText, planPromptMaterials, type PromptCall } from "@molis
 import { type TodoCandidate, type TodoItem, type TodoMaterialFailure } from "./contract.js";
 import { isTodoDate, isTodoTime, localDate } from "./action-schema.js";
 import { resolveTodoDate, todoDateExpression, wallClock, writtenStamps, type TodoDateExpression } from "./date-reading.js";
-import { isMailAddress } from "./waiting.js";
+import { isMailAddress } from "./shared.js";
 
 /**
  * A note on a candidate in Todo's words (`todo.organize.*`), in the language of the person organizing; the phrase quoted in it is the

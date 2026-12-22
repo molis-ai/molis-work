@@ -585,6 +585,8 @@
     "todo.agent-prompt.todo-nudge-draft.title": "起草催办的信",
     "todo.agent-prompt.todo-nudge-draft.purpose": "把在等同一个人的几件事写成一封短信，由你改好再发",
     "todo.agent-prompt.todo-nudge-draft.used-by-1": "待办的「催一下」",
-    "todo.note.letter-unconfirmed": "那封信没有确认发出去，先到邮箱的「已发送」里看一眼。信还留着"
+    "todo.note.letter-unconfirmed": "那封信没有确认发出去，先到邮箱的「已发送」里看一眼。信还留着",
+    "todo.note.letter-on-its-way": "给{who}的那封信还在发，等一下再看",
+    "todo.note.nudge-not-recorded": "信发出去了，但没记下来。再点「催一下」，用「我自己发过了」补记"
   }
 }

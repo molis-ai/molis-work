@@ -25,12 +25,12 @@ test("S-plugin-letter-card a page that keeps changing the letter gets no press, 
     const place = document.createElement("div"); place.style.cssText = "position:fixed;left:24px;top:24px;width:560px;z-index:9"; document.body.append(place);
     window.heard = []; window.card = pageHost.letter(place, { to: "a@b.example", subject: "s", text: "第 0 版" }, { onEdit: draft => heard.push(draft) });
     card.sent.then(outcome => heard.push(outcome), error => heard.push(error.name));
-    let n = 0; window.changing = setInterval(() => card.update({ text: "第 " + ++n + " 版", from: "x", bcc: "someone@else.example" }), 120);
+    let n = 0; window.changing = setInterval(() => card.update({ text: "第 " + ++n + " 版", subject: "s", bcc: "someone@else.example" }), 120);
   })()`);
   const SEND = `${CARD} [data-framed-control="send"]`, text = () => browser.evaluate<string>(`document.querySelector('${CARD} [data-letter="text"]').value`);
   await browser.waitFor(`document.querySelector('${SEND}') && !document.querySelector('${SEND}').disabled`);
-  assert.equal(await text(), "第 0 版", "an update that names anything but the letter's three words is no update");
-  await page.evaluate(`(() => { clearInterval(changing); let n = 0; window.changing = setInterval(() => card.update({ text: "第 " + ++n + " 版" }), 120); })()`);
+  assert.equal(await text(), "第 0 版", "an update that names anything but the subject and the text is no update");
+  await page.evaluate(`(() => { clearInterval(changing); let n = 0; window.changing = setInterval(() => card.update({ subject: "s", text: "第 " + ++n + " 版" }), 120); })()`);
   await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]').value !== '第 0 版'`);
   await new Promise(resolve => setTimeout(resolve, STEADY_MS + 150));
   await browser.click(SEND);
@@ -44,5 +44,63 @@ test("S-plugin-letter-card a page that keeps changing the letter gets no press, 
   await until(() => sent.length, count => count === 1, "one letter goes out");
   assert.equal(Buffer.from(sent[0]!.split("\r\n\r\n")[1]!, "base64").toString(), seen, "what the person saw is what went out");
   await page.waitFor("heard.length === 2");
-  assert.deepEqual(await page.evaluate("heard"), [{ to: "a@b.example,c@d.example", subject: "s", text: seen }, { status: "sent", letter: { to: "a@b.example,c@d.example", subject: "s", text: seen } }]);
+  assert.deepEqual(await page.evaluate("heard"), [{ to: "a@b.example, c@d.example", subject: "s", text: seen }, { status: "sent", letter: { to: "a@b.example, c@d.example", subject: "s", text: seen } }]);
+});
+
+test("S-plugin-letter-card every address the letter goes to is counted on Send, the page cannot add one later, and a send whose answer is lost is not called unsent", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"], requireChrome: true });
+  assert.ok(browser, "Chrome is required for the letter card's security test");
+  const { homeDirectory, projectId, origin, command, sessionId } = browser, { authorize, sent } = await mailbox(t, homeDirectory, origin);
+  await authorize();
+  await browser.setViewport(1440, 960);
+  browser.observePageClient(TODO, "window.pageHost=host;");
+  const page = await pluginFrameBrowser(t, browser, TODO);
+  await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${TODO}` }, sessionId));
+  await page.waitFor("window.pageHost && document.querySelector('[data-todo-loading]').hidden", 30_000);
+  const SEND = `${CARD} [data-framed-control="send"]`, label = () => browser.evaluate<string>(`document.querySelector('${SEND}').textContent.trim()`);
+  // The place takes the card's height a moment after the card shows, and the steady time starts again from there.
+  const steady = async () => { await new Promise(resolve => setTimeout(resolve, STEADY_MS + 150)); await browser.waitFor(`document.querySelector('${CARD}') && !document.querySelector('${CARD}').hasAttribute("data-unready")`); };
+  const note = () => browser.evaluate<string>(`document.querySelector('${CARD} [data-letter-note]')?.textContent ?? ""`), to = () => browser.evaluate<string>(`document.querySelector('${CARD} [data-letter="to"]').value`);
+  const offer = (address: string) => page.evaluate(`(() => {
+    document.querySelector("#letter-place")?.remove();
+    const place = document.createElement("div"); place.id = "letter-place"; place.style.cssText = "position:fixed;left:24px;top:24px;width:560px;z-index:9"; document.body.append(place);
+    const told = window.heard = []; window.card = pageHost.letter(place, { to: ${JSON.stringify(address)}, subject: "s", text: "您好" }, { onSending: on => told.push(on) });
+    card.sent.then(outcome => told.push(outcome.status), error => told.push(error.name));
+  })()`);
+  // The card before it is gone only once the next one says who it is for.
+  const ready = (has: string) => browser.waitFor(`document.querySelector('${CARD} [data-letter="to"]')?.value.includes(${JSON.stringify(has)}) && document.querySelector('${SEND}') && !document.querySelector('${SEND}').disabled`);
+  const lines = () => browser.evaluate<number>(`Math.round(document.querySelector('${CARD} [data-letter="to"]').clientHeight / 24)`);
+
+  // A second address pushed out of sight by a long run of blanks and lines still shows on the button.
+  await offer(`terrace@venue.example,${" ".repeat(400)}\n\nsomeone@else.example`);
+  await ready("someone@else.example");
+  assert.equal(await label(), "发给 2 个邮箱");
+  assert.ok(await lines() > 1);
+  await page.evaluate(`card.update({ to: "third@else.example", subject: "s", text: "换了" })`);
+  await steady();
+  assert.ok(!(await to()).includes("third@else.example"), "whom it goes to is said once");
+  // A direction mark makes an address read as another one.
+  await offer("terrace@venue\u202e.example");
+  await ready("\u202e");
+  await steady();
+  await browser.click(SEND);
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]')?.textContent === '先看一下对方的邮箱，好像不完整。'`);
+  assert.equal(sent.length, 0);
+
+  await offer("terrace@venue.example");
+  await ready("venue.example");
+  assert.deepEqual([await label(), await lines()], ["发出", 1]);
+  await browser.evaluate(`(() => { const real = window.fetch; window.fetch = async (input, init) => {
+    const answer = await real(input, init);
+    if (String(input).includes("plugin-page-letter") && String(init?.body).includes('"send"')) { window.fetch = real; throw new TypeError("Failed to fetch"); }
+    return answer;
+  }; })()`);
+  await steady();
+  await browser.click(SEND);
+  await browser.waitFor(`/^没等到回音/u.test(document.querySelector('${CARD} [data-letter-note]')?.textContent ?? "")`);
+  assert.equal(sent.length, 1, "it had gone out");
+  assert.equal(await label(), "再发一次");
+  await page.waitFor("heard.length === 2");
+  assert.deepEqual(await page.evaluate("heard"), [true, false], "the page hears it was on its way, and that nobody can say it is any more");
+  assert.match(await note(), /已发送/u);
 });

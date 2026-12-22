@@ -15514,6 +15514,13 @@
     "workbench.letter-card.outcome-unknown": "No answer came back, so it may or may not have gone out. Check Sent in your mailbox before sending again.",
     "workbench.letter-card.sent": "Sent to {to}",
     "workbench.letter-card.reconnect-service": "Sign in to {name} again",
-    "workbench.letter-card.board-title": "A letter (drawn by the platform)"
+    "workbench.letter-card.board-title": "A letter (drawn by the platform)",
+    "workbench.letter-card.send-many": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Send to {count} address",
+        "other": "Send to {count} addresses"
+      }
+    }
   }
 }

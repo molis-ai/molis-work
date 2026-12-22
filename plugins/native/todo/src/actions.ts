@@ -25,8 +25,8 @@ export const todoPublication = definePublishedKind<PublishedTodo>({
 });
 const publishedTodo = ({ title, notes, status, important, waiting, repeat, planned_date, due_date, due_time }: PublishedTodo): PublishedTodo =>
   ({ title, notes, status, important, waiting, repeat, planned_date, due_date, due_time });
-/** What a caller sends for a wait or a repeat this library already holds: when they were nudged and the rule's place in its series are not theirs to say. */
-const asInput = ({ waiting, repeat, ...rest }: PublishedTodo) => ({ ...rest, repeat: repeat?.rule ?? null,
+/** What a new to-do takes from a published one. When they were nudged stays behind; the repeat goes along whole, apart from this. */
+const asInput = ({ waiting, repeat: _repeat, ...rest }: PublishedTodo) => ({ ...rest,
   waiting: waiting && { who: waiting.who, what: waiting.what, contact: waiting.contact, since: waiting.since, follow_up_on: waiting.follow_up_on } });
 
 const subjectReader = defineSubjectContextAction("todo.item.subject.read", TODO_SUBJECT_KIND, "task", ["todo:read"]);
@@ -186,7 +186,7 @@ const described = <I, O>(def: ActionDefinition<I, O>, description: string): Acti
 export const todoActions = {
   list: define<TodoListResult>()("items.list", "列出待办", "List to-dos in this personal space or project. Use today for today’s work, waiting for work pending others, unscheduled for unplanned items, upcoming for deadlines within seven days, all for active items, closed for done or cancelled items, and search across active and closed items. Continue with next_cursor.", "query",
     object({ ...pageFields, view: viewSchema, query: text, archived: { type: "boolean" }, today: date,
-      person: { ...text, description: "With view waiting, only what this person is waited on for: a key from people." } }, []),
+      person: { ...text, description: "Only what this person is waited on for: a key from people. Lists the waiting view when no view is given." } }, []),
     object({ today: date, ...pageOutput(listedSchema).properties, total: { type: "integer" }, people: array(personSchema), counts: object(Object.fromEntries(["today", "waiting", "unscheduled", "upcoming", "all", "closed"].map(key => [key, { type: "integer", minimum: 0 }]))) })),
   get: define<{ item: TodoItem; flags: TodoFlag[]; history: Page<TodoChange>; related: Pick<TodoItem, "id" | "status">[]; backlinks: { item_id: string; title: string; relation: string | null }[] }>()("items.get", "读取待办", "Read a to-do with its reminder markers, linked items and their status, backlinks, and a page of its change history.", "query",
     object({ id, ...pageFields }, ["id"]), object({ item: itemSchema, flags: array(flagSchema), history: object({ ...pageOutput(changeSchema).properties, total: { type: "integer" } }), related: array(object({ id, status })), backlinks: array(object({ item_id: id, title: text, relation: nullable(relation) })) })),
@@ -269,7 +269,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     snapshot: (itemId, caller) => read(store => publishedTodo(store.get(itemId, todoAccess(caller)))),
     preview: todo => ({ media_type: "text/plain", text: [todo.title, todo.notes, todo.status, todo.important ? "★" : "", todo.due_date, todo.due_time, todo.planned_date, todo.waiting?.who, todo.waiting?.what, todo.waiting?.follow_up_on, todo.repeat && recurrenceText(todo.repeat.rule)].filter(Boolean).join("\n") }),
     save: (snapshot, caller, copyId) => write(caller, store => {
-      const { item } = store.create({ ...asInput(snapshot), request_id: "publish:" + copyId }, todoAccess(caller));
+      const { item } = store.create({ ...asInput(snapshot), request_id: "publish:" + copyId }, todoAccess(caller), null, snapshot.repeat);
       return { surface: TODO_PLUGIN_ID, id: item.id, title: item.title };
     }),
   });
@@ -280,7 +280,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
       return [{ rows: items.map(item => ({ id: item.id, title: item.title, kind: TODO_SUBJECT_KIND, ...(item.status === "doing" ? { state: "running" as const } : {}) })) }];
     })),
     bindActionHandler(todoActions.list, (input, caller) => read(store => {
-      const day = today(input.today), { persons, ...page } = store.listPage(todoAccess(caller), input.archived ? "archived" : input.view ?? "today", input.query ?? "", day, input, input.person);
+      const day = today(input.today), { persons, ...page } = store.listPage(todoAccess(caller), input.archived ? "archived" : input.view ?? (input.person === undefined ? "today" : "waiting"), input.query ?? "", day, input, input.person);
       return { ...page, today: day, items: page.items.map((entry, index) => ({ ...entry, flags: todoFlags(entry, day), person: persons[index]?.key ?? null })),
         people: [...new Map(persons.flatMap(person => person ? [[person.key, person] as const] : [])).values()] };
     })),

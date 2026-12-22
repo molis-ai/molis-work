@@ -229,9 +229,9 @@ export function renderConnectionNeedSection(readText: Say): string {
 
 /** The letter card (S-plugin-letter-card) as the shell draws it: ready to send, no mailbox yet, and a send nobody confirmed. The letter is sample data; nothing is sent. */
 export function renderLetterCardSection(readText: Say): string {
-  const account = { label: "hello@riverside.example" }, view = (stage: LetterCardView["stage"], more: Partial<LetterCardView> = {}): LetterCardView => ({ stage, note: "", accounts: [account], chosen: 0, services: [{ service_id: "gmail", title: "Gmail" }], ...more });
+  const account = { label: "hello@riverside.example" }, view = (stage: LetterCardView["stage"], more: Partial<LetterCardView> = {}): LetterCardView => ({ stage, note: "", accounts: [account], chosen: 0, recipients: ["terrace@venue.example"], services: [{ service_id: "gmail", title: "Gmail" }], ...more });
   const card = (entry: LetterCardView) => `<div class="mw-platform-area letter-area" data-letter-specimen="${entry.stage}" style="width:360px;height:${LETTER_CARD_HEIGHTS.narrow}px">${letterCardHtml(readText, entry)
-    .replaceAll('id="letter-to"', "").replaceAll('for="letter-to"', "").replace('data-letter="to"', 'data-letter="to" value="terrace@venue.example"')}</div>`;
+    .replaceAll('id="letter-to"', "").replaceAll('for="letter-to"', "").replace(/(data-letter="to"[^>]*>)/u, "$1terrace@venue.example")}</div>`;
   return `<section class="mw-catalog__section" id="letter-card" data-primitive="letter-card"><h2>${escapeHtml(uiText.text("workbench.letter-card.board-title"))}</h2>
     <div class="mw-cn-board__stage">${card(view("ready"))}${card(view("none", { accounts: [] }))}${card(view("unsure", { note: uiText.text("workbench.letter-card.outcome-unknown") }))}</div></section>`;
 }

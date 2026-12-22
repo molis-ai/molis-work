@@ -43,7 +43,7 @@ function shaped<T>(schema: object, value: unknown): value is T {
 }
 const validWaiting = (value: unknown) => value === null || (shaped<TodoWaiting>(waitingSchema, value) && isTodoDate(value.since)
   && (value.follow_up_on === null || isTodoDate(value.follow_up_on)) && (value.nudged_at === null || isTodoInstant(value.nudged_at)));
-const validRepeat = (value: unknown) => value === null || (shaped<TodoRepeat>(repeatSchema, value) && isTodoDate(value.start) && isTodoDate(value.on)
+export const validRepeat = (value: unknown): value is TodoRepeat | null => value === null || (shaped<TodoRepeat>(repeatSchema, value) && isTodoDate(value.start) && isTodoDate(value.on)
   && recurrenceProblem(value.rule, value.start) === null);
 const optional = (value: unknown, check: (value: unknown) => boolean) => value === null || check(value);
 const stamp = isIsoTimestamp;

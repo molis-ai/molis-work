@@ -14363,6 +14363,7 @@
     "workbench.letter-card.outcome-unknown": "応答がなく、送信できたか分かりません。再送信の前に、メールの「送信済み」を確認してください。",
     "workbench.letter-card.sent": "{to} に送信しました",
     "workbench.letter-card.reconnect-service": "{name} に再ログイン",
-    "workbench.letter-card.board-title": "手紙（プラットフォームが表示）"
+    "workbench.letter-card.board-title": "手紙（プラットフォームが表示）",
+    "workbench.letter-card.send-many": "{count} 件の宛先に送信"
   }
 }

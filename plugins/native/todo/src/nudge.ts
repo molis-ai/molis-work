@@ -19,7 +19,7 @@ const recordInput = object({ ids: idsInput, follow_up_on: { ...nullable({ ...dat
   address: { ...text, title: "Email address it was sent to", description: "Kept as the contact of these to-dos. Omit it when it was not an email." } }, ["ids", "follow_up_on"]);
 
 export type TodoNudgeDraft = InferActionInput<typeof draftOutput>;
-export interface TodoNudged { readonly items: TodoItem[]; readonly batch_id: string }
+export interface TodoNudged { readonly items: TodoItem[]; readonly batch_id: string | null }
 
 export const todoNudgeActions = {
   draft: createActionDefinition<InferActionInput<typeof draftInput>, TodoNudgeDraft>("todo.nudge.draft", "query", {
@@ -28,18 +28,20 @@ export const todoNudgeActions = {
     input_schema: draftInput, output_schema: draftOutput,
   }),
   record: createActionDefinition<InferActionInput<typeof recordInput>, TodoNudged>("todo.nudge.record", "local_write", {
-    title: "记下催过了", description: "Record that someone was just nudged about these waiting to-dos and when to follow up. Use only after the message was really sent. It sends nothing itself.",
+    title: "记下催过了", description: "Record that someone was just nudged about these waiting to-dos and when to follow up. Use only after the message was really sent. It sends nothing itself. To-dos that stopped waiting meanwhile are left as they are; batch_id is null when none was waiting.",
     scope: "project", audiences: ["user", "agent"], permissions: ["todo:read", "todo:write"], subject_kinds: [],
-    input_schema: recordInput, output_schema: object({ items: array(itemSchema), batch_id: id }), invalidates: [], undo: { capability_id: "todo.changes.revert", input: { batch_id: "batch_id" } },
+    input_schema: recordInput, output_schema: object({ items: array(itemSchema), batch_id: nullable(id) }), invalidates: [], undo: { capability_id: "todo.changes.revert", input: { batch_id: "batch_id" } },
   }),
 };
 
 const days = (from: string, to: string) => Math.max(0, Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000));
 
+const stillWaits = (item: TodoItem | null): boolean => item?.status === "waiting" && !item.archived_at && item.waiting !== null;
+
 function waited(store: TodoStore, ids: readonly string[], access: TodoAccess): TodoItem[] {
   return ids.map(itemId => {
     const item = store.get(itemId, access);
-    if (item.status !== "waiting" || item.archived_at || !item.waiting) throw todoErrors.invalid("This to-do is not waiting on anyone", { key: "todo.error.not-waiting", args: { title: item.title } });
+    if (!stillWaits(item)) throw todoErrors.invalid("This to-do is not waiting on anyone", { key: "todo.error.not-waiting", args: { title: item.title } });
     return item;
   });
 }
@@ -72,9 +74,9 @@ export function createTodoNudgeHandlers(ports: Pick<TodoStores, "read" | "write"
       return { subject: subject.replace(/\s+/gu, " ").trim(), letter: letter.trim() };
     }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
     bindActionHandler(todoNudgeActions.record, (input, caller) => ports.write(caller, store => {
-      const access = ports.access(caller);
-      waited(store, input.ids, access);
-      return store.nudged(input.ids, { follow_up_on: input.follow_up_on, address: input.address }, access);
+      // The letter has gone out by now: what was finished or deleted meanwhile must not keep the rest from being written down.
+      const ids = input.ids.filter(itemId => stillWaits(store.find(itemId)));
+      return store.nudged(ids, { follow_up_on: input.follow_up_on, address: input.address }, ports.access(caller));
     })),
   ];
 }

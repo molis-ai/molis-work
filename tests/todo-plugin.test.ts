@@ -106,7 +106,7 @@ test("Wave 2C Todo page.flush commits confirmed save and does not re-dirty when 
   const word = pageText("zh", "todo");
   const node = (value = "") => {
     const el = {
-      value, textContent: "", innerHTML: "", className: "", hidden: false, checked: false,
+      value, textContent: "", innerHTML: "", className: "", hidden: false, checked: false, validity: { valid: true },
       dataset: {} as Record<string, string>, style: {} as Record<string, string>, selectionStart: 0, selectionEnd: 0,
       ownerDocument: { createElement: () => node() },
       setSelectionRange() {}, setAttribute() {}, removeAttribute() {}, toggleAttribute() {},

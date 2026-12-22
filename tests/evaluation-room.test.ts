@@ -136,6 +136,18 @@ test("63-2a: a round the model failed is no answer to score: the Host's own clas
     (error: unknown) => error instanceof EvaluationBenchFailure && error.reason === "model_unavailable" && /model-failed/u.test(error.message));
 });
 
+test("a round that outgrew the model's window is the Assistant's own stop: it is scored, and says why", { timeout: 120_000 }, async t => {
+  const full = createServer((_request, response) => { response.writeHead(413, { "content-type": "application/json" }); response.end(JSON.stringify({ error: { type: "request_too_large", message: "too large" } })); });
+  await new Promise<void>(resolve => full.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => { full.closeAllConnections(); full.close(() => resolve()); }));
+  const address = full.address() as AddressInfo, given = await model(t);
+  const room = isolatedEvalHome();
+  t.after(() => room.remove());
+  const done = await answerInRoom(room.home, sample, { ...given, provider: { ...given.provider, base_url: `http://127.0.0.1:${address.port}` } });
+  assert.equal(done.answer.ended, "failed");
+  assert.deepEqual(done.answer.stopped, { category: "model-failed", model_failure: "context_overflow" });
+});
+
 test("S-evaluation-isolation 8: RoomHost blocks outbound connectors.web_search.query even though effect is read, while allowing recorded answers", { timeout: 120_000 }, async t => {
   assert.equal(webSearchActions.query.action.external, true, "connectors.web_search.query must declare external: true");
   let outboundHttps = 0;

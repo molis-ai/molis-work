@@ -2300,6 +2300,7 @@
     "workbench.settings-evaluation.ended-asked": "アシスタントが質問して止まりました。質問するまでの内容で判定しています。",
     "workbench.settings-evaluation.ended-timed-out": "1 問の制限時間内に終わりませんでした。そこまでの内容で判定しています。",
     "workbench.settings-evaluation.ended-failed": "アシスタントの作業が途中でエラーになり止まりました。そこまでの内容で判定しています。",
+    "workbench.settings-evaluation.ended-too-long": "会話の内容がモデルが一度に読める長さを超えたため、アシスタントは止まりました。そこまでの内容で判定しています。",
     "workbench.settings-evaluation.no-steps": "道具を使わずに答えました。",
     "workbench.settings-evaluation.from-records": "{count}件の作業記録で判定",
     "workbench.settings-evaluation.step-failed": "失敗",

@@ -2348,6 +2348,7 @@
     "workbench.settings-evaluation.ended-asked": "The Assistant stopped to ask a question; the answer is judged on what it did before asking.",
     "workbench.settings-evaluation.ended-timed-out": "It ran out of the time a question has; the answer is judged on what it had done.",
     "workbench.settings-evaluation.ended-failed": "The Assistant's work failed partway; the answer is judged on what it had done.",
+    "workbench.settings-evaluation.ended-too-long": "The conversation outgrew what the model can read at once, so the Assistant stopped; the answer is judged on what it had done.",
     "workbench.settings-evaluation.no-steps": "It answered without using a tool.",
     "workbench.settings-evaluation.from-records": "Judged on {count} work records",
     "workbench.settings-evaluation.step-failed": "Did not work",

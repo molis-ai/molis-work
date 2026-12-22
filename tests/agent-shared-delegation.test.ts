@@ -562,11 +562,11 @@ test("stopping the only background child leaves the Coding conversation usable",
   const child = (await adapter.subagents!.list(ref))[0]!;
   await web.post(path + "/runs/" + ref.run_id + "/subagents/" + child.subagent_id, { action: "stop", request_id: randomUUID(), child_run: child.child_run });
   await t.waitFor(async () => {
-    const runs = (await adapter.readSession(ref)).runs;
+    const runs = (await adapter.readSession({ runtime_id: "prologue", session_id: ref.session_id })).runs;
     assert.equal(runs.length, 2, "the wait is taken up once");
     assert.equal((await adapter.read(runs.at(-1)!)).phase, "completed");
   }, { timeout: 30_000 });
   // Refused only while the round that just ended is still being filed (coding.server.busy), never for the wait.
   await t.waitFor(() => web.post(path + "/runs", { task: "Please check the docs instead", ...start }), { timeout: 20_000 });
-  await t.waitFor(async () => assert.equal((await adapter.readSession(ref)).runs.length, 3), { timeout: 20_000 });
+  await t.waitFor(async () => assert.equal((await adapter.readSession({ runtime_id: "prologue", session_id: ref.session_id })).runs.length, 3), { timeout: 20_000 });
 });

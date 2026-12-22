@@ -1,6 +1,6 @@
 {
   "revision": "7606ed2b6e895bb27174bfee73a4b4ee8516d56a",
-  "generatedAt": "2026-12-22T04:42:12Z",
+  "generatedAt": "2026-12-22T04:50:18Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -10214,6 +10214,14 @@
     {
       "number": 3676,
       "title": "fix(feed): keep UXP-09 undo toast across same-list epoch bumps during stepOut"
+    },
+    {
+      "number": 3678,
+      "title": "fix(sessions): offer close-without-saving escape when organize draft flush fails offline"
+    },
+    {
+      "number": 3679,
+      "title": "fix(model-settings): enforce expected_connection_updated_at CAS on Fetch models and invalidate modelCheckRevision on enabled model changes"
     }
   ]
 }

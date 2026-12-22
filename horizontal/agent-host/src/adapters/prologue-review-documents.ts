@@ -257,7 +257,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       // A command's one automatic answer: the person's lasting allow of this exact plan, or the efficient workspace tier while the
       // Host reports a working system sandbox (`runtime.capabilities`), which bounds what the command can write and reach. A write into the
       // round's own folder is answered by that folder's 「可读写」 switch (spec §5.9 item 38).
-      const rule = permission?.lasting || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
+      const rule = permission?.lasting || permission?.download || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
       const automatic = !facts && action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent }
         || rule && { ...rule, activate: rule.assertCurrent }
         // Never an exact command without a working sandbox, even one kept for this Work before the sandbox went (D-28).

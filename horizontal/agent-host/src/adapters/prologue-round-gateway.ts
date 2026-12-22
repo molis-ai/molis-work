@@ -74,9 +74,19 @@ export function roundGateway(
   }, refusedInTool, work);
   state.actionReviews.set(input.session_id, reviews);
   // While the person has the network off, an action that would reach it is refused before anyone is asked to approve it, and again where it is sent.
-  const networkOff = (view: ActionView | undefined) => !deps.network.open(input.session_id) && (!view || actionReachesNetwork(view));
+  // An action that must call another reaches what that one reaches; one that cannot be read is taken to reach out.
+  const reaches = async (client: AgentActionClient, view: ActionView | undefined, seen = new Set<string>()): Promise<boolean> => {
+    if (!view || actionReachesNetwork(view)) return true;
+    for (const required of view.action.required_actions ?? []) {
+      const key = `${required.provider_id}:${required.capability_id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (await reaches(client, await exactBoundActionView(client, required), seen)) return true;
+    }
+    return false;
+  };
   const networked = <Client extends AgentActionClient>(client: Client): Client => ({ ...client, invoke: async (...call: Parameters<AgentActionClient["invoke"]>) => {
-    if (!deps.network.open(input.session_id) && networkOff(await exactBoundActionView(client, call[0]))) deps.network.assertOpen(input.session_id);
+    if (!deps.network.open(input.session_id) && await reaches(client, await exactBoundActionView(client, call[0]))) deps.network.assertOpen(input.session_id);
     return client.invoke(...call);
   } });
   /** The catalog action a tool call names: one tool per frozen action, or the gateway's tools with the identity in their input. */
@@ -107,7 +117,7 @@ export function roundGateway(
     });
   }, feedback, input);
   const gatewayTools = bare || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions, refusedInTool, results);
-  const extensionContext = { runtime, state, signal: actionController.signal, options: deps.options, input, bare };
+  const extensionContext = { runtime, state, signal: actionController.signal, options: deps.options, input, bare, networkOpen: () => deps.network.open(input.session_id) };
   const hasExtensionTools = !bare && extensions.some(extension => extension.contributesTools(extensionContext));
   // Fixed tools can retry only this round's own queries. No directory or other changes are offered.
   const execution = input.provenance?.frozen.execution;
@@ -144,7 +154,8 @@ export function roundGateway(
             requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
           }
           const called = deps.network.open(sessionId) ? undefined : await calledAction(context.toolName, context.input);
-          if (called && networkOff(called)) {
+          const caller = client ?? actions?.client;
+          if (called && caller && await reaches(caller, called)) {
             await recordRefusal(context.origin, { reason: "not-authorized", code: "actions.forbidden" });
             return { kind: "deny" as const, why: feedback("networkOff") };
           }

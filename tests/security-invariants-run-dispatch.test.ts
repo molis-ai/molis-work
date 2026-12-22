@@ -222,7 +222,7 @@ type GuardControl = NonNullable<ReturnType<GuardStore["getStore"]>>;
 async function commandBoundary(t: TestContext) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "molis-node-dispatch-")));
   const guards: GuardStore = new AsyncLocalStorage<GuardControl>();
-  const host = createNodeHost({ storageRoot: join(root, "runtime"), beforeCommandDispatch: createCommandDispatchGuard(guards) });
+  const host = createNodeHost({ storageRoot: join(root, "runtime"), beforeCommandDispatch: createCommandDispatchGuard(guards, () => {}) });
   await host.declareSandbox({ posture: "workspace-write" });
   const { ref: rootRef } = await host.authorizeRoot({ path: root });
   t.after(async () => {

@@ -80,8 +80,17 @@ export function commandFileRules(command: CommandPlanFacts, file: CommandFile | 
   return rules;
 }
 
-/** Options that may stand before the subcommand and take the next argument as their value (`-w` takes one in npm and none in pnpm). */
-const VALUE_OPTIONS: ReadonlySet<string> = new Set(["--filter", "-F", "--dir", "-C", "--prefix", "--workspace", "-w", "--cwd", "--directory", "--project"]);
+/**
+ * The options that may stand before each program's subcommand: `value` ones take the next argument whatever it is, `flags` take none. Anything
+ * else before the subcommand, `--name=value` included, is asked: a value read as the subcommand would let a publish through.
+ */
+const LEADING: Readonly<Record<string, { readonly value?: readonly string[]; readonly flags?: readonly string[] }>> = {
+  npm: { value: ["--prefix", "--workspace", "-w"], flags: ["--workspaces", "--silent"] },
+  pnpm: { value: ["--filter", "-F", "--dir", "-C"], flags: ["--workspace-root", "-w", "--recursive", "-r"] },
+  yarn: { value: ["--cwd"] },
+  uv: { value: ["--directory", "--project"] },
+  poetry: { value: ["--directory", "-C", "--project", "-P"] },
+};
 
 /** Package managers' own commands that fetch what a project declares or is asked to add; none of them uploads, signs in or publishes. */
 const DOWNLOADS: Readonly<Record<string, readonly (readonly string[])[]>> = {
@@ -110,12 +119,13 @@ export function downloadsDependencies(command: Pick<CommandPlanFacts, "executabl
   if (paths !== undefined && !(Array.isArray(paths) && paths.length === 0)) return false;
   const forms = Object.hasOwn(DOWNLOADS, command.executable) ? DOWNLOADS[command.executable]! : undefined;
   if (!forms) return false;
-  const starts = (at: number) => forms.some(form => form.every((word, index) => command.argv[at + index] === word));
+  const { value = [], flags = [] } = Object.hasOwn(LEADING, command.executable) ? LEADING[command.executable]! : {};
   let at = 0;
-  while (at < command.argv.length && !starts(at)) {
-    const option = command.argv[at]!;
-    if (!option.startsWith("-")) return false;
-    at += VALUE_OPTIONS.has(option) && !starts(at + 1) ? 2 : 1;
+  for (let option = command.argv[at]; option !== undefined; option = command.argv[at]) {
+    if (flags.includes(option)) at += 1;
+    // A value that looks like an option is one: the program would read it so, and leave this option without a value.
+    else if (value.includes(option) && command.argv[at + 1]?.startsWith("-") === false) at += 2;
+    else break;
   }
-  return at < command.argv.length;
+  return forms.some(form => form.every((word, index) => command.argv[at + index] === word));
 }

@@ -27,6 +27,13 @@ export interface RoundNetwork {
   commandHosts(root: ExactRef<"authorized-root">): readonly string[];
   /** Refuses a command or MCP call that needs the network while it is off, with what the model should do instead. */
   toolVerdict(context: HookContext): HookVerdict;
+  /**
+   * The last check before a command starts, after any approval: without a sandbox nothing keeps it off the network, so none starts for a
+   * conversation that is offline by now. With one, the relay refuses its connections instead.
+   */
+  assertCommand(root: ExactRef<"authorized-root"> | null): void;
+  /** Whether a message from one session to another would have an online conversation work for an offline one. An answer to its own request may go. */
+  leavesOffline(from: string, to: string): boolean;
   /** Runs one tool attempt as its round's, so a conversation opened while it works is known to be opened by it. */
   readonly attempt: RunToolAttempt;
   /**
@@ -37,7 +44,8 @@ export interface RoundNetwork {
   close(): void;
 }
 
-interface Running { readonly root: string; stop(): Promise<unknown> }
+/** A command under way that can reach the network, and the session whose turn started it: known for as long as it runs, past that turn too. */
+interface Running { readonly root: string; readonly session: string | undefined; stop(): Promise<unknown> }
 
 export interface NetworkCommands {
   /** The Host with its commands followed, so those using the network can be stopped. */
@@ -45,8 +53,14 @@ export interface NetworkCommands {
   running(): readonly Running[];
 }
 
+/** The session whose running turn works in this root; each turn is authorized one of its own. */
+function sessionAt(state: Pick<RoundState, "runRoots" | "runSessions">, rootId: string): string | undefined {
+  for (const [run, root] of state.runRoots) if (root.id === rootId) return state.runSessions.get(run);
+  return undefined;
+}
+
 /** Follow the commands that can reach the network: those granted it, and every one on a computer whose sandbox cannot keep them off it. */
-export function followNetworkCommands(node: NodeHost, sandboxed: () => boolean): NetworkCommands {
+export function followNetworkCommands(node: NodeHost, sandboxed: () => boolean, state: Pick<RoundState, "runRoots" | "runSessions">): NetworkCommands {
   const held = new Set<Running>();
   const reaches = (grants: { readonly network?: boolean } | undefined) => grants?.network === true || !sandboxed();
   return {
@@ -54,14 +68,14 @@ export function followNetworkCommands(node: NodeHost, sandboxed: () => boolean):
       async runCommand(request, onProgress) {
         const { commandId } = request;
         if (!commandId || !reaches(request.grants)) return node.runCommand(request, onProgress);
-        const entry: Running = { root: request.rootRef.id, stop: () => node.cancelCommand(commandId) };
+        const entry: Running = { root: request.rootRef.id, session: sessionAt(state, request.rootRef.id), stop: () => node.cancelCommand(commandId) };
         held.add(entry);
         try { return await node.runCommand(request, onProgress); } finally { held.delete(entry); }
       },
       async startBackgroundCommand(request) {
-        const started = await node.startBackgroundCommand(request);
+        const session = sessionAt(state, request.rootRef.id), started = await node.startBackgroundCommand(request);
         if (reaches(request.grants)) {
-          const entry: Running = { root: request.rootRef.id, stop: () => node.cancelCommand(started.commandId) };
+          const entry: Running = { root: request.rootRef.id, session, stop: () => node.cancelCommand(started.commandId) };
           held.add(entry);
           void node.waitBackgroundCommand(started.commandId).catch(() => undefined).finally(() => { held.delete(entry); });
         }
@@ -96,14 +110,14 @@ export function createRoundNetwork(deps: {
     const conversation = conversationOf(sessionId);
     return conversation !== undefined && !conversation.network_off && permissions.agentNetworkOpen(conversation.owner.project_id);
   };
-  const sessionAt = (rootId: string) => {
-    for (const [run, root] of state.runRoots) if (root.id === rootId) return state.runSessions.get(run);
-    return undefined;
+  // A command kept running past its turn still answers to the conversation that started it.
+  const openAt = (rootId: string) => {
+    const session = sessionAt(state, rootId) ?? deps.commands.running().find(command => command.root === rootId)?.session;
+    return session !== undefined && open(session);
   };
-  const openAt = (rootId: string) => { const session = sessionAt(rootId); return session !== undefined && open(session); };
   /** Stop what is using the network where it is now off. A command that already ended has nothing to stop. */
   const stopClosed = async () => {
-    await Promise.all(deps.commands.running().filter(command => !openAt(command.root)).map(command => command.stop()));
+    await Promise.all(deps.commands.running().filter(command => command.session === undefined || !open(command.session)).map(command => command.stop()));
   };
   const offRevoked = permissions.onRevoked((event, waitUntil) => {
     if (event.capability !== "trust:agent-network") return;
@@ -134,6 +148,11 @@ export function createRoundNetwork(deps: {
       if (COMMAND_TOOLS.has(name) && !deps.sandboxed()) return { kind: "deny", why: toolReply(GATEWAY_FEEDBACK.commandsNeedNetworkOff, select) };
       return { kind: "allow" };
     },
+    assertCommand(root) {
+      const session = root && !deps.sandboxed() ? sessionAt(state, root.id) : undefined;
+      if (session !== undefined) this.assertOpen(session);
+    },
+    leavesOffline: (from, to) => !open(from) && open(to),
     attempt: (attempt, run) => askedBy.run({ session: state.runSessions.get(attempt.run_id) }, () => deps.toolAttempt ? deps.toolAttempt(attempt, run) : run()),
     startsOffline(projectId) {
       const asked = askedBy.getStore();

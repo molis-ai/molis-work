@@ -135,7 +135,7 @@ interface GrantState {
 
 const keyOf = (scopeKey: string, subjectKey: string, capability: string) => `${scopeKey}\u0000${subjectKey}\u0000${capability}`;
 const conversationKey = (key: string, conversationId: string) => `${key}\u0000${conversationId}`;
-const keptOff = (capability: string) => capability.startsWith("local:") || capability.startsWith(capabilities.service("")) || capability.startsWith(capabilities.action(""));
+const keptOff = (capability: string) => capability === capabilities.workspaceAuto || capability === capabilities.agentNetwork || capability.startsWith("local:") || capability.startsWith(capabilities.service("")) || capability.startsWith(capabilities.action(""));
 /** Durable revocation/tombstone state (`S-work-delegations`, `S-77`): direct `revoke()` transitions `allow` in-place to `deny` and never hard-deletes a `deny`. */
 const preserveDeny = (capability: string) => capability.startsWith("delegation:") || capability.startsWith("plugin:consent:");
 const forbidden = (floor: string, message: string, text_key: string) => new ActionError("actions.forbidden", message, { text_key, details: { floor } });

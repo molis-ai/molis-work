@@ -87,7 +87,7 @@ export const connectorManagementActions: {
   // connectors.cli.connect, and writes the check record. A remote check is counted the same way rather than split by input.
   check: { capability_id: "connectors.connection.check", operation: "command", action: { ...managementActionMetadata,
     title: "检查服务连接", description: "Check the selected connection's actual account or MCP handshake and capabilities. Refresh the capability catalog without business calls or writes. On failure keep the original task and connection. Do not switch accounts.",
-    kind: "operation", effect: "exec", scheduling: "concurrent", permissions: [CONNECTOR_MANAGEMENT_READ],
+    kind: "operation", effect: "exec", external: true, scheduling: "concurrent", permissions: [CONNECTOR_MANAGEMENT_READ],
     input_schema: connectionInput, output_schema: output } },
   control: { capability_id: "connectors.connection.control", operation: "command", action: { ...managementActionMetadata,
     title: "启用或停用连接", description: "Enable or disable the exact connection. Disabling retains its settings and credentials. Recheck after enabling before using it. Removal is a separate action, connectors.connection.remove.",
@@ -235,7 +235,7 @@ const setupExecuteErrors = defineErrorCodes("connector.setup.execute", { invalid
 export const connectorSetupExecuteAction: ActionDefinition<InferActionInput<typeof authorizationInput>> = {
   capability_id: "connectors.setup.execute", operation: "command", action: {
     title: "执行已准备的免凭据 MCP 接入", description: "Connect and discover capabilities for an explicitly approved credential-free HTTP or SSE plan prepared in this session. Accept only the authorization request ID. Return the original form if personal input is required. Continue the original task separately after success. Do not run business tools or take over a local process.",
-    scope: "home", audiences: ["user", "agent", "mcp"], space: "home", subject_kinds: ["connector"], kind: "operation", effect: "local_write", permissions: ["connectors:management:write"], scheduling: "concurrent",
+    scope: "home", audiences: ["user", "agent", "mcp"], space: "home", subject_kinds: ["connector"], kind: "operation", effect: "local_write", external: true, permissions: ["connectors:management:write"], scheduling: "concurrent",
     input_schema: authorizationInput, output_schema: { type: "object" },
   },
 };

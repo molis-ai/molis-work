@@ -579,14 +579,18 @@ test("115-2: an efficient workspace by default answers a sandboxed command until
 test("115-2: the efficient workspace downloads dependencies by itself and asks about every other networked command", async () => {
   const { queue, permissions, ask, command } = harness({ permissions: testPermissionService() });
   const networked = (executable: string, args: string[], paths: { path: string; access: "read" | "write" }[] = []) => ({ ...command(args), command: executable, grants: { paths, network: true } });
-  const downloads: [string, string[]][] = [["npm", ["install"]], ["npm", ["ci", "--ignore-scripts"]], ["pnpm", ["--filter", "web", "add", "zod"]], ["pnpm", ["-w", "add", "zod"]],
+  const downloads: [string, string[]][] = [["npm", ["install"]], ["npm", ["ci", "--ignore-scripts"]], ["pnpm", ["--filter", "web", "add", "zod"]], ["pnpm", ["-w", "add", "zod"]], ["npm", ["--prefix", "web", "install"]], ["pnpm", ["-C", "web", "-r", "install"]],
     ["python3", ["-m", "pip", "install", "requests"]], ["cargo", ["fetch"]], ["go", ["mod", "download"]]];
   for (const [index, [executable, args]] of downloads.entries()) {
     await ask(`download-${index}`, "s1", networked(executable, args));
     assert.equal(queue.receipt(`download-${index}`)!.status, "approved", `${executable} ${args.join(" ")}`);
   }
   const asked: [string, string[]][] = [["npm", ["publish"]], ["npm", ["login"]], ["npm", ["run", "install"]], ["npm", ["exec", "install"]], ["pnpm", ["dlx", "add"]], ["git", ["push"]],
-    ["curl", ["https://example.com"]], ["sh", ["-c", "npm install"]], ["./npm", ["install"]], ["node", ["install"]], ["npm", []]];
+    ["curl", ["https://example.com"]], ["sh", ["-c", "npm install"]], ["./npm", ["install"]], ["node", ["install"]], ["npm", []],
+    // The word that looks like a download is an option's value, or something runs before it.
+    ["npm", ["--tag", "install", "publish"]], ["npm", ["--prefix", "install", "publish"]], ["npm", ["--loglevel", "ci", "login"]], ["npm", ["-w", "add", "publish"]], ["npm", ["--prefix", "--tag", "install"]],
+    ["pnpm", ["--filter", "add", "publish"]], ["pnpm", ["--dir", "add", "exec", "curl"]], ["pnpm", ["--config.x=1", "install"]],
+    ["python3", ["-cimport os", "-m", "pip", "install"]], ["bun", ["--eval=1", "install"]]];
   for (const [index, [executable, args]] of asked.entries()) {
     await ask(`asked-${index}`, "s1", networked(executable, args));
     assert.equal(queue.receipt(`asked-${index}`)!.status, "pending", `${executable} ${args.join(" ")}`);
@@ -601,6 +605,20 @@ test("115-2: the efficient workspace downloads dependencies by itself and asks a
   await permissions.setProjectTrustTier(PERSON, BOARD, "cautious");
   await ask("cautious", "s1", networked("npm", ["install"]));
   assert.equal(queue.receipt("cautious")!.status, "pending", "the cautious tier asks about a download too");
+});
+
+test("115-2: in the efficient workspace a real round's dependency install runs without a card, and its publish is asked", { skip: process.platform !== "darwin" && "needs the macOS system sandbox", timeout: 60_000 }, async t => {
+  const f = await commandRounds(t), project = f.owner.project_id, networked = (...argv: string[]) => ({ executable: "npm", argv, grants: { network: true } });
+  await f.permissions.setProjectTrustTier({ ...PERSON, project_id: project }, project, "workspace-auto");
+  // Nothing to fetch: what counts is who is asked, not the registry's answer.
+  await writeFile(join(f.directory, "package.json"), JSON.stringify({ name: "fixture", version: "1.0.0", private: true }));
+  const { review, view } = await f.next(await f.start("Install", [networked("install", "--no-audit", "--no-fund")]));
+  assert.equal(review, undefined, "the person is not asked");
+  assert.equal(view?.phase, "completed", view?.stop_reason);
+  await f.queue.refresh(project);
+  const source = f.queue.receipt(f.queue.list(project)[0]!.review_id)?.source;
+  assert.ok(source?.kind === "policy" && source.owner === "agent.workspace-tier", JSON.stringify(source));
+  assert.ok((await f.next(await f.start("Publish", [networked("--tag", "install", "publish")]))).review, "a publish is");
 });
 
 // 115-2: 「同类命令」. The rule comes from the plan and the real file, never from the card; only that one file may change.

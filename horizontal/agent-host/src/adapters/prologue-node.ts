@@ -78,7 +78,7 @@ function createNodeConversationBoards(options: PrologueNodeAdapterOptions, host:
 }
 
 /** Messages between sessions, waits and background commands, and the rounds' step boards. */
-function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, state: RoundState, boards: ConversationBoards) {
+function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, state: RoundState, boards: ConversationBoards, leavesOffline: RoundNetwork["leavesOffline"]) {
   /** Tell a session's main round that is running now; false when it has none. */
   const steerSession = async (sessionId: string, text: string) => {
     const run = state.liveSessions.get(sessionId), active = run ? state.activeRuns.get(run) : undefined;
@@ -110,6 +110,7 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
     },
     async load(sessionId) { await index.read(sessionId).catch(() => undefined); },
     selectPrompt: runId => state.activeRuns.get(runId)?.selectPrompt,
+    leavesOffline,
     assertAuthority(runId) {
       const active = state.activeRuns.get(runId);
       if (active) active.assertAuthority();
@@ -327,7 +328,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
     // A single call checks the target of each model send it makes (104-1); an Agent round or a probe sets no check.
     beforeModelDispatch: attempt => attempt && dispatchGuards.getStore()?.approveModelAttempt?.(attempt),
-    beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards),
+    beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards, root => network?.assertCommand(root)),
     // A model call that got no response at all (the connection dropped) is sent again under the retry policy, rather
     // than ending the round: the person's decision (2026-09-27), knowing a dropped request may be billed twice.
     retryUnansweredModelCalls: true,
@@ -336,7 +337,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   let runtime: Awaited<ReturnType<typeof createNodeRuntime>>;
   type ModelHandle = Awaited<ReturnType<NodeHost["prepareModelNetwork"]>>;
   const modelIdleByHandle = new WeakMap<ModelHandle, number | undefined>();
-  const networkCommands = followNetworkCommands(node, () => runtime.capabilities.sandbox === "present");
+  const networkCommands = followNetworkCommands(node, () => runtime.capabilities.sandbox === "present", state);
   const dispatchedHost: NodeHost = {
     ...node,
     ...networkCommands.host,
@@ -547,7 +548,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const workGraphs = createWorkGraphs(runtime, index, conversationBoards);
   // A part's round that ended while the Host stopped before its step's end was written: its step ends now (§6.0n).
   await workGraphs.reconcile();
-  const { messages, waitsPort, stepBoards } = createNodeCoordination(runtime, index, state, conversationBoards);
+  const { messages, waitsPort, stepBoards } = createNodeCoordination(runtime, index, state, conversationBoards, roundNetwork.leavesOffline);
   const closeMessages = onFailureClose(() => messages.close());
   const closeStepBoards = onFailureClose(() => stepBoards.close());
   const reviews = { runtime, host, state, index, options, surfaces, conversationBoards, decisions };

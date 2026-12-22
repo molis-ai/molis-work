@@ -63,6 +63,8 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     return response('Parent received child report; acceptance pending.');
   });
   let queue=new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) });
+  const released: string[] = [], release = queue.releaseRun.bind(queue);
+  queue.releaseRun = runId => { released.push(runId); release(runId); };
   const make=()=>createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'98181599-4bed-4249-83a5-9f3ac7b4f734',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   let adapter=await make();
@@ -85,7 +87,8 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
       await new Promise(resolve=>setTimeout(resolve,10));
     }
     assert.equal(view.phase,'completed',view.stop_reason);assert.equal(childCalls,2);
-    const before=await adapter.subagents!.list(handle.ref);assert.equal(before.length,1);assert.equal(before[0].state,'completed');assert.match(before[0].result!,/ACTUAL CHILD FILE/);
+    const before=await adapter.subagents!.list(handle.ref);assert.equal(before.length,1);assert.equal(before[0].state,'completed');
+    assert.ok(released.includes(before[0].child_run!.run_id), "what the finished child was allowed is let go of");assert.match(before[0].result!,/ACTUAL CHILD FILE/);
     assert.match(before[0].task,/READ_CHILD_SAMPLE/);assert.ok(before[0].activity?.some(item=>item.name==='read'&&item.state==='completed'));
     assert.match(before[0].result!,/REPORT_END$/);assert.equal(parentCalls,4);assert.equal(before[0].usage?.tokens.input,60);
     assert.ok(before[0].host_tools?.includes('read-file'));assert.equal(before[0].host_tools?.includes('write'),false);

@@ -1,13 +1,16 @@
 // S-agent-network (115-2, decision 106): while the person has the network off for a project or a conversation, none of its AI work reaches out.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { ActionError, actionReachesNetwork, LOCAL_PERSON_ACTOR_ID, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentNetworkState } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { createRoundNetwork, createRoundState, followNetworkCommands } from "@molis-ai/molis-work-service-agent-host/testing";
 import { get as httpGet } from "node:http";
-import { agentNetworkActions, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { agentNetworkActions, connectorCliActions, connectorLocalActions, connectorSetupExecuteAction, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -81,7 +84,7 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
   const node = { runCommand: ({ commandId }: { commandId: string }) => new Promise(resolve => { ending.set(commandId, () => resolve({})); }),
     startBackgroundCommand: async () => ({ commandId: "background" }), waitBackgroundCommand: () => new Promise(() => {}),
     cancelCommand: async (id: string) => { cancelled.push(id); ending.get(id)?.(); return true; } };
-  const commands = followNetworkCommands(node as never, () => sandboxed);
+  const commands = followNetworkCommands(node as never, () => sandboxed, state);
   const network = createRoundNetwork({ permissions, state, commands, sandboxed: () => sandboxed,
     index: { peek: (id: string) => saved.get(id), update: async (id: string, change: (value: any) => void) => { change(saved.get(id)); } } as never });
   const run = (id: string, commandId: string, network?: boolean) => commands.host.runCommand({ commandId, rootRef: root(`root-${id}`), ...(network ? { grants: { network } } : {}) } as never);
@@ -109,8 +112,19 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
   assert.equal(tool("other", "run-command", { executable: "node" }), "deny");
   await permissions.setAgentNetwork(person(PROJECT), PROJECT, true);
   await commands.host.startBackgroundCommand({ rootRef: root("root-other") } as never);
+  // The turn that started it ended; the command still answers to its own conversation, and to no other's switch.
+  state.runRoots.delete("run-other");
+  assert.deepEqual(network.commandHosts(root("root-other")), DEVELOPMENT_PACKAGE_HOSTS);
+  await network.setConversation("talk", false);
+  assert.ok(!cancelled.includes("background"), "another conversation going offline leaves it running");
   await network.setConversation("other", false);
   assert.ok(cancelled.includes("background"));
+  // Allowed before the switch and started now: the last check before the process stops it. Only where no sandbox holds the command back.
+  assert.throws(() => network.assertCommand(root("root-talk")), { text_key: "workbench.agent-network.error.off" });
+  assert.throws(() => network.assertCommand(root("root-child")), { text_key: "workbench.agent-network.error.off" });
+  network.assertCommand(null);
+  sandboxed = true;
+  network.assertCommand(root("root-talk"));
   ending.get("talk-local")!();
   await Promise.all(running);
   network.close();
@@ -143,6 +157,59 @@ test("a conversation that an offline conversation's work opens starts offline; o
   assert.equal(await handOn(session), "on");
 });
 
+test("an approval given before the switch does not send an MCP call after it", async () => {
+  const { createMcpRequestGuard } = await import("../horizontal/agent-host/dist/adapters/prologue-mcp-dispatch.js");
+  let open = true;
+  const control = { beforeEffect: async () => {}, assertCurrent() {} }, transport = { source: "s", connection: "c", control, kind: "stdio" as const };
+  const held = { ...control, transport, tool: "search", trusted_read: false, args: {} };
+  const guard = createMcpRequestGuard(transport, { getStore: () => ({ ...control, mcp: { maintenance: transport, tool: () => held, read: () => transport,
+    assertNetwork() { if (!open) throw new ActionError("agent.review_not_permitted", "Network is off", { text_key: "workbench.agent-network.error.off" }); } } }) } as never);
+  const call = { method: "tools/call", tool: { name: "search", arguments: {} } } as never;
+  const sending = await guard.authorizeRequest(call);
+  sending!.assertCurrent();
+  open = false;
+  assert.throws(() => sending!.assertCurrent(), { code: "EFFECT_NOT_AUTHORIZED" }, "refused at the last check before it is sent");
+  await assert.rejects(async () => guard.authorizeRequest(call), { code: "EFFECT_NOT_AUTHORIZED" });
+  await assert.rejects(async () => guard.authorizeRequest({ method: "resources/read" } as never), { code: "EFFECT_NOT_AUTHORIZED" });
+  await guard.authorizeRequest({ method: "ping" } as never);
+});
+
+test("an offline conversation cannot have an online one work for it, and may answer what it was asked", async () => {
+  const { createSessionMessages } = await import("../horizontal/agent-host/dist/adapters/prologue-messages.js");
+  let handler!: (context: unknown) => Promise<{ kind: string; why?: string }>;
+  const asked = { ref: { id: "letter" }, from: { id: "online" }, kind: "request" };
+  const messages = createSessionMessages({ hooks: { register: (entry: { handler: typeof handler }) => { handler = entry.handler; }, unregister() {} }, delivery: { list: () => [asked], subscribe: () => () => {} } } as never,
+    { load: async () => {}, selectPrompt: () => undefined, overlapping: async () => ["offline-too", "online"], leavesOffline: (_from: string, to: string) => to.startsWith("online") } as never);
+  const send = (input: object) => handler({ toolName: "session-send", input, origin: { session: "offline" } });
+  for (const input of [{ to: "online", kind: "request" }, { to: "online", kind: "reply" }, { to: "online-other", kind: "reply", inReplyTo: "letter" }, { to: "overlapping", kind: "notice" }, { recipients: ["online"], kind: "notice" }]) {
+    const verdict = await send(input);
+    assert.equal(verdict.kind, "deny", JSON.stringify(input));
+    assert.match(verdict.why ?? "", /turned the network off for this conversation/);
+  }
+  assert.equal((await send({ to: "offline-too", kind: "request" })).kind, "allow");
+  assert.equal((await send({ to: "online", kind: "reply", inReplyTo: "letter" })).kind, "allow");
+  void messages;
+});
+
+test("with the network off a missing language server is not downloaded", async t => {
+  const { prepareRoundExtensions, DEFAULT_ROUND_EXTENSIONS } = await import("../horizontal/agent-host/dist/adapters/prologue-round-extension.js");
+  const root = await realpath(await mkdtemp(join(tmpdir(), "agent-network-lsp-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, "a.ts"), "export const greet = 1;\n");
+  const sought = async (open: boolean) => {
+    const names: string[] = [];
+    const extension = prepareRoundExtensions(DEFAULT_ROUND_EXTENSIONS, { runtime: {}, state: {}, bare: false, packScope: "pack", networkOpen: () => open,
+      options: { codeIntelligence: { servers: [{ extensions: [".ts"], command: "missing-language-server", languageId: "typescript", install: { package: "missing-language-server", version: "1.0.0", bin: "missing-language-server" } }],
+        findProgram: (name: string) => { names.push(name); return null; }, toolsRoot: join(root, "tools"), downloadsAllowed: true, registry: "https://registry.example.test" } },
+      input: { root_path: root, character: { tools: ["find-symbol"] } } } as never);
+    const [find] = Object.values(extension.tools[0]!.apply({ tools: [], executors: {} }).executors);
+    try { await Promise.resolve(find!({ args: { path: "a.ts", symbol: "greet" } } as never)).catch(() => undefined); } finally { await extension.close(); }
+    return names;
+  };
+  assert.deepEqual(await sought(false), ["missing-language-server"], "offline: only the server itself is looked for");
+  assert.ok((await sought(true)).includes("npm"), "online: the download the person allowed goes on");
+});
+
 test("with the network off an action that reaches out is refused before review and at dispatch, and local ones go on", async () => {
   const { roundGateway } = await import("../horizontal/agent-host/dist/adapters/prologue-round-gateway.js");
   const view = (capability_id: string, action: object, kind = "system"): ActionView => ({ capability_id, operation: "query", availability: { available: true }, provider: { provider_id: "owner", kind, title: "Owner" },
@@ -151,8 +218,14 @@ test("with the network off an action that reaches out is refused before review a
   const local = view("notes", { permissions: ["notes:read", "connectors:management:read"] });
   for (const each of reaching) assert.equal(actionReachesNetwork(each), true, each.capability_id);
   assert.equal(actionReachesNetwork(local), false);
+  // Connecting a service reaches it (or starts the program that does); preparing the request for the person does not.
+  const connector = ({ action }: { action: object }) => actionReachesNetwork({ provider: { kind: "system" }, action } as never);
+  for (const each of [connectorSetupExecuteAction, connectorCliActions.connect, connectorLocalActions.execute]) assert.equal(connector(each), true, each.capability_id);
+  assert.equal(connector(connectorCliActions.prepare), false);
+  // It must call one that reaches out, so it does too.
+  const nested = view("nested", { required_actions: [{ capability_id: "notes", provider_id: "owner" }, { capability_id: "search", provider_id: "owner" }] });
 
-  const called: string[] = [], views = [...reaching, local], state = createRoundState(), run = "run-1", session_id = "talk";
+  const called: string[] = [], views = [...reaching, local, nested], state = createRoundState(), run = "run-1", session_id = "talk";
   const client = { discover: async () => views, discoverOne: async (ref: { capability_id: string }) => views.find(each => each.capability_id === ref.capability_id),
     invoke: async (ref: { capability_id: string }) => { called.push(ref.capability_id); return { ok: true }; } };
   let open = true, hook!: (input: unknown) => Promise<{ kind: string; why?: string }>;
@@ -168,7 +241,7 @@ test("with the network off an action that reaches out is refused before review a
   open = false;
   // Allowed a moment ago and sent now: the dispatch asks again.
   await assert.rejects(async () => invoke("search", "a"), /agent\.review_not_permitted/);
-  for (const each of reaching.filter(item => item.action.effect === "read")) {
+  for (const each of [...reaching.filter(item => item.action.effect === "read"), nested]) {
     const verdict = await ask(each.capability_id, `off-${each.capability_id}`);
     assert.equal(verdict.kind, "deny", each.capability_id);
     assert.match(verdict.why ?? "", /turned the network off/);

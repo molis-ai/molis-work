@@ -18,6 +18,8 @@ export interface RoundExtensionPrepareContext {
   /** The round was given nothing to act on (pure inference): no extension adds a tool to it. */
   readonly bare: boolean;
   readonly packScope: string | undefined;
+  /** Whether the conversation's work may reach the network now. */
+  readonly networkOpen: () => boolean;
   readonly signal?: AbortSignal;
 }
 
@@ -88,7 +90,7 @@ const codeIntelligenceRoundExtension: RoundExtension = {
         ...(codeServers.toolsRoot === undefined ? {} : {
           tools: {
             root: codeServers.toolsRoot,
-            allow: () => codeServers.downloadsAllowed === true,
+            allow: () => codeServers.downloadsAllowed === true && context.networkOpen(),
             ...(codeServers.registry === undefined ? {} : { registry: codeServers.registry }),
           },
         }),

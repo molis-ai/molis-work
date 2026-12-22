@@ -335,7 +335,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     return exactPermissions.values();
   };
   try {
-    const mcp = input.mcp_tools?.length || input.mcp_sources?.length ? roundMcp(runtime, deps.mcpLibrary, index.owner, input) : undefined;
+    const mcp = input.mcp_tools?.length || input.mcp_sources?.length ? roundMcp(runtime, deps.mcpLibrary, index.owner, input, deps.network) : undefined;
     // The Skills the round picks for itself get a share of this model's window as their text budget (D-15), not a fixed count.
     const windowTokens = input.provenance.frozen.model_context?.window_tokens;
     if (windowTokens) for (const client of new Set([input.action_gateway?.client, input.actions?.client])) client?.budgetSkills?.(skillAutoChars(windowTokens));

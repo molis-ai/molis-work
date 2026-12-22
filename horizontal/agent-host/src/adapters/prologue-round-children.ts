@@ -88,6 +88,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
         queueMicrotask(() => { unsubEnded?.(); });
       }
       state.activeRuns.delete(observed.run.ref.id);
+      deps.options.reviewQueue?.releaseRun(observed.run.ref.id);
       if (state.liveSessions.get(observed.childSession.ref.id) === observed.run.ref.id) state.liveSessions.delete(observed.childSession.ref.id);
       state.runRefs.delete(observed.run.ref.id);
       state.runRoots.delete(observed.run.ref.id);

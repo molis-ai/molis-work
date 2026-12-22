@@ -1,5 +1,5 @@
 import type { SelectPrompt } from "../model-dispatch.js";
-import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
+import { GATEWAY_FEEDBACK, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { SESSION_HANDOFF, hostNote } from "../run-prompts.js";
 import type { DeliveryAcknowledgment, Envelope, EnvelopeDetail, ExactRef, Runtime } from "@prologue/sdk";
@@ -29,6 +29,8 @@ interface MessageSessions {
   /** Synchronously recheck that the originating run's caller/plugin is still authorized before `session-send` (`C-09`). */
   assertAuthority?(runId: string): void;
   selectPrompt(runId: string): SelectPrompt | undefined;
+  /** Whether a message between these two would have an online conversation work for an offline one (`RoundNetwork.leavesOffline`). */
+  leavesOffline?(from: string, to: string): boolean;
 }
 
 function sameMessageOwner(a: MessageSessionOwner, b: MessageSessionOwner): boolean {
@@ -78,18 +80,27 @@ function prepareSessionSend(runtime: Runtime, sessions: MessageSessions, hook: s
         return deny(toolReply(TOOL_PROMPTS.authorityLost, select));
       }
     }
-    const input = context.input as { to?: unknown; recipients?: unknown; kind?: unknown } | undefined;
-    await sessions.load(context.origin.session);
+    const input = context.input as { to?: unknown; recipients?: unknown; inReplyTo?: unknown } | undefined;
+    const from = context.origin.session;
+    // An answer to a letter this session got goes back whatever the switches say; its asker chose to ask here.
+    const answers = (to: string) => typeof input?.inReplyTo === "string" && runtime.delivery.list({ to: { kind: "session", id: from, revision: 1 } as ExactRef<"session"> })
+      .some(envelope => envelope.ref.id === input.inReplyTo && envelope.from.id === to);
+    const offline = (to: string) => sessions.leavesOffline?.(from, to) === true && !answers(to);
+    await sessions.load(from);
     if (input?.to === "overlapping" || Array.isArray(input?.recipients)) {
       const named = input.to === "overlapping" ? await sessions.overlapping(context.origin.session) : (input.recipients as unknown[]).map(String);
       if (!named.length) return deny(toolReply(TOOL_PROMPTS.noOverlap, select));
       if (named.length > MAX_BROADCAST) return deny(fillPrompt(toolReply(TOOL_PROMPTS.recipients, select), { limit: MAX_BROADCAST }));
       for (const one of named) await sessions.load(one);
+      if (named.some(offline)) return deny(toolReply(GATEWAY_FEEDBACK.messageOffline, select));
       const { to: _to, ...rest } = input;
       return input.to === "overlapping" ? { kind: "rewrite", input: { ...rest, recipients: named }, why: "Sessions with overlapping scope" } : { kind: "allow" };
     }
     if (input?.to === context.origin.session) return deny(toolReply(TOOL_PROMPTS.self, select));
-    if (typeof input?.to === "string") await sessions.load(input.to);
+    if (typeof input?.to === "string") {
+      await sessions.load(input.to);
+      if (offline(input.to)) return deny(toolReply(GATEWAY_FEEDBACK.messageOffline, select));
+    }
     return { kind: "allow" };
   } });
 }

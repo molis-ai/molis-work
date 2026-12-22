@@ -100,7 +100,8 @@ function open(request: MakeRequest): void {
   let said = page?.text ?? "", rows: Row[] = [], several = false, drafting: AbortController | undefined, read: Drafted | undefined;
   let destinations: Destination[] = [], off: { plugin: string; intake: string; name: string }[] = [], chosenOff: typeof off[number] | undefined;
   let fallback: ContextualDraft["fallback"], failure = "", saving = false, seek: Seek | undefined;
-  let wrote = request.wrote, made = false;
+  // `mine`: the person has changed something here since the words were last read, so an answer that splits them comes too late.
+  let wrote = request.wrote, made = false, mine = false;
 
   const close = (back: "selection" | "focus" | false = "selection") => {
     if (signal.aborted) return;
@@ -123,11 +124,8 @@ function open(request: MakeRequest): void {
     fallback = out.fallback;
     const next = drafts(out);
     if (fallback) return;
-    if (several || rows.length !== 1) {
-      if (rows.every(row => row.keep && !row.touched.size)) rows = next.map(rowOf);
-      return;
-    }
-    rows = [reread(rows[0]!, next[0]!, wrote)];
+    if (rows.length === 1 && next.length === 1) rows = [reread(rows[0]!, next[0]!, wrote)];
+    else if (!mine) rows = next.map(rowOf);
   }
 
   const stop = () => { drafting?.abort(); drafting = read = undefined; };
@@ -161,7 +159,7 @@ function open(request: MakeRequest): void {
   async function draft() {
     if (rows.length === 1) wrote = also(wrote, wroteIn(rows[0]!));
     const turn = begin(), id = newRequestId();
-    rows = []; draw();
+    rows = []; mine = false; draw();
     try {
       // Both start now. The person's own words are there at once; what the model says comes on top of them.
       const written = api.draft(ask({ as_written: true }, id), turn.signal), answer = api.draft(ask({ complete: true }, id), turn.signal);
@@ -265,7 +263,7 @@ function open(request: MakeRequest): void {
     look({ label: uiText.text("workbench.make.find-any"), hint: "", query: "", ask: (query, stop) => api.references([item.item_kind!], query, stop), take(target) {
       // The model may have answered meanwhile: the row that stands there now.
       const row = rows[at];
-      if (row) { row.values[item.field] = target.subject.id; row.names[item.field] = target.title; row.touched.add(item.field); }
+      if (row) { row.values[item.field] = target.subject.id; row.names[item.field] = target.title; row.touched.add(item.field); mine = true; }
       seek = undefined; draw(); aim();
     } });
   }
@@ -480,6 +478,7 @@ function open(request: MakeRequest): void {
     }
     const row = rows[Number(control.dataset.row)];
     if (!row) return;
+    mine = true;
     if (control.dataset.keep !== undefined) row.keep = control.checked;
     else if (control.dataset.field) { row.values[control.dataset.field] = control.value; row.touched.add(control.dataset.field); if (row.moved === control.dataset.field) row.moved = undefined; restand(control, row, row.draft.form.find(item => item.field === control.dataset.field)!); }
     panel.querySelector("footer")!.innerHTML = foot();

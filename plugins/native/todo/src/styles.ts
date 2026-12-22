@@ -7,7 +7,7 @@ export const TODO_STYLES = `
   body.immersive-workbench .plugin-stage-shell[data-todo=workbench] > .todo-list.plugin-stage-list { --todo-pad: max(24px, calc((100% - 874px) / 2)); padding-inline: var(--todo-pad); }
   .todo-chrome { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; min-width: 0; }
   .todo-heading { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 24px; font-weight: var(--weight-title, 600); line-height: 1.3; }
-  .todo-heading > span { color: var(--muted); font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .todo-heading > span { color: var(--muted); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; }
   .todo-chrome > .todo-views { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
   .todo-chrome .todo-views { display: flex; flex-wrap: wrap; gap: 2px; max-width: 100%; }
   .todo-chrome .todo-views .mw-toggle { flex: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }

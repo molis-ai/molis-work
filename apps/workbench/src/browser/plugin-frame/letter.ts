@@ -37,9 +37,12 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
   const send = (kind: string, id: number, more: object = {}) => { if (scope.alive) port.postMessage({ type: "letter-" + kind, id, ...more } as LetterDown); };
   const ask = <T>(body: Record<string, unknown>) => molisWorkRequest<T>(route("/api/host/plugin-page-letter"), { body, headers: { "x-molis-context-page": pageId }, scope });
   const field = (own: Entry, name: string) => own.area.surface?.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-letter="${name}"]`) ?? null;
-  // Every address shows: the field grows with them, and past three lines it scrolls while Send still counts them.
-  const grow = (own: Entry) => { const to = field(own, "to"); if (to) { to.style.height = "auto"; to.style.height = `${Math.min(72, to.scrollHeight)}px`; } };
-  const fill = (own: Entry) => { for (const name of FIELDS) { const input = field(own, name); if (input && input.value !== own.draft[name]) input.value = own.draft[name]; } grow(own); };
+  const fill = (own: Entry) => {
+    for (const name of FIELDS) { const input = field(own, name); if (input && input.value !== own.draft[name]) input.value = own.draft[name]; }
+    // Every address shows: the field grows with them, and past three lines it scrolls while Send still counts them.
+    const to = field(own, "to");
+    if (to) window.molisFit?.(to as HTMLTextAreaElement);
+  };
   const foot = (own: Entry) => {
     const part = own.area.surface?.querySelector<HTMLElement>("[data-letter-foot]");
     if (!part) return;
@@ -125,17 +128,13 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
         const before = own.recipients.length;
         // An address the person corrects is not yet a letter of theirs: the draft may still come.
         if (name !== "to") own.written = Boolean(own.draft.subject || own.draft.text);
-        else { own.recipients = letterRecipients(own.draft.to); grow(own); }
+        else own.recipients = letterRecipients(own.draft.to);
         if (own.stage !== "failed" && own.stage !== "unsure" && (own.note || before !== own.recipients.length)) say(own, own.stage);
         send("edit", own.id, { draft: own.draft });
       });
       surface.innerHTML = letterCardHtml(t, own);
       fill(own);
       foot(own);
-      // How many lines the addresses take depends on the card's width, which comes after the card and changes with the window.
-      const width = new ResizeObserver(() => grow(own));
-      width.observe(surface);
-      return () => width.disconnect();
     } });
     const own: Entry = entry = { id: message.id, area, heights, draft, stage: "asking", note: "", accounts: [], chosen: 0, services: [], recipients: letterRecipients(draft.to), written: false, changedAt: performance.now() };
     send("shown", own.id);

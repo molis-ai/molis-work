@@ -79,7 +79,7 @@ export const CONNECTION_NEED_AREA_STYLES = `
  */
 export const LETTER_AREA_STYLES = `
 .letter-area{gap:8px;padding:12px 14px}
-body .letter-area.mw-platform-area .letter-area__field:is(input,textarea){box-sizing:border-box;display:block;width:100%;min-width:0;margin:0;padding:0;border:0;outline:0;border-radius:0;background:transparent;box-shadow:none;color:var(--ink);font:inherit;font-size:14px;line-height:24px}
+body .letter-area.mw-platform-area .letter-area__field:is(input,textarea){box-sizing:border-box;display:block;width:100%;min-width:0;margin:0;padding:0;border:0;outline:0;border-radius:0;background:transparent;box-shadow:none;color:var(--ink);font:inherit;font-size:15px;line-height:24px}
 .letter-area .letter-area__field::placeholder{color:var(--muted);font-weight:400}
 .letter-area__head{display:flex;align-items:flex-start;gap:8px;min-width:0;min-height:28px;line-height:24px;color:var(--muted);font-size:13px}.letter-area__head>label{flex:none}
 .letter-area__head:focus-within{box-shadow:0 1px 0 var(--accent)}
@@ -88,7 +88,7 @@ body .letter-area.mw-platform-area .letter-area__field:is(input,textarea){box-si
 .letter-area .letter-area__subject{font-weight:500}
 body .letter-area.mw-platform-area .letter-area__text:is(textarea){height:100%;min-height:72px;resize:none;line-height:1.75}
 .letter-area__foot{display:grid;gap:6px;min-width:0}
-body .letter-area.mw-platform-area .letter-area__to:is(textarea){height:24px;max-height:72px;min-height:0;overflow:auto;resize:none;overflow-wrap:anywhere}
+body .letter-area.mw-platform-area .letter-area__to:is(textarea){min-height:24px;max-height:72px;overflow-wrap:anywhere}
 .letter-area__from{display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;color:var(--ink-soft);font-size:12px;text-overflow:ellipsis;white-space:nowrap}.letter-area__from>.mw-select{flex:1;min-width:0}
 .letter-area__note{margin:0;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}
 .letter-area__note.is-error{color:color-mix(in srgb,var(--red) 78%,var(--ink))}

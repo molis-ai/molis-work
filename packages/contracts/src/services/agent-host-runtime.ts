@@ -37,7 +37,7 @@ export type AgentBoardHolder =
   | { readonly kind: "session"; readonly relation: "conversation"; readonly session_id: string; readonly plugin_id?: string }
   | { readonly kind: "role"; readonly character_id: string }
   | { readonly kind: "person"; readonly actor_id: string }
-  | ({ readonly kind: "external" } & AgentFollowedSession);
+  | ({ readonly kind: "external"; /** Where the session is shown. */ readonly open: { readonly surface: string; readonly id: string } } & AgentFollowedSession);
 
 /**
  * The current attempt at a task: the session and round doing it, and what that round did for it, in order, as the runtime's own

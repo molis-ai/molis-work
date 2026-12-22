@@ -125,7 +125,7 @@ export async function openTask(page: Page, id: string): Promise<void> {
   const { s } = page, task = tasksOf(page).find(one => one.id === id), session = s.current;
   if (!task || !boardVerified(page)) return;
   // A session of another tool is on the platform's page for those; the board only says where it stands.
-  if (task.holder?.kind === "external") { page.host.openItem("sessions", task.holder.session_key, task.title.length <= UI_ITEM_TITLE_LIMIT ? task.title : undefined); return; }
+  if (task.holder?.kind === "external") { page.host.openItem(task.holder.open.surface, task.holder.open.id, task.title.length <= UI_ITEM_TITLE_LIMIT ? task.title : undefined); return; }
   const { holder, attempt } = task, child = childIdOf(task);
   const parentOf = () => s.subagentGroups.find(group => group.children.some(one => one.subagent_id === child))?.run_id;
   if (child) {

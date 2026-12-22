@@ -148,7 +148,7 @@ function hostBoard(say: CatalogSay): string {
     { id: "page", generation: 1, title: say("workbench.catalog-board.ws.task-page"), title_from: ai, state: "running", started_at_ms: now - 60_000,
       holder: { kind: "session", relation: "conversation", session_id: "coding", plugin_id: "coding" }, attempt: attempt("coding") },
     // A session of another tool the person follows here (115-6), whose tool cannot say whether it is running.
-    { id: "layout", generation: 1, title: say("workbench.catalog-board.ws.task-external"), title_from: "host", state: "unknown", holder: { kind: "external", entry_id: "codex", session_key: "xs_sample" } },
+    { id: "layout", generation: 1, title: say("workbench.catalog-board.ws.task-external"), title_from: "host", state: "unknown", holder: { kind: "external", entry_id: "codex", session_key: "xs_sample", open: { surface: "sessions", id: "xs_sample" } } },
     { id: "send", generation: 1, title: say("workbench.catalog-board.ws.task-send"), title_from: ai, state: "queued", after: ["reminder", "page"] },
   ] };
   const worker = (holder: AgentBoardHolder): TaskWorker | undefined => holder.kind === "external" ? { icon: "terminal" } : holder.kind !== "session" ? undefined

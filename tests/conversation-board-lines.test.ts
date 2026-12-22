@@ -51,7 +51,7 @@ test("a board the AI wrote nothing on still says who holds each task, where it s
 });
 
 test("a session of another tool has no attempt here, yet its line leads to it, and says when nobody can tell whether it runs", () => {
-  const holder = { kind: "external", entry_id: "codex", session_key: "xs_1" } as const, task = { id: "ext", generation: 1, title: "核对手机布局", title_from: "host", holder } as const;
+  const holder = { kind: "external", entry_id: "codex", session_key: "xs_1", open: { surface: "sessions", id: "xs_1" } } as const, task = { id: "ext", generation: 1, title: "核对手机布局", title_from: "host", holder } as const;
   const line = (state: "held" | "unknown") => conversationTaskLines({ session_id: "talk", version: 1, tasks: [{ ...task, state }] }, { words, worker, now: NOW })[0]!;
   assert.deepEqual([line("held").note, line("held").opens], ["停着", true]);
   assert.deepEqual([line("unknown").note, line("unknown").opens], ["看不出在不在跑", true]);

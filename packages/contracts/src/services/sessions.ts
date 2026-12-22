@@ -57,7 +57,7 @@ export const EXTERNAL_SESSION_SUBJECT_KIND = "external_session";
 /** The kind's name where the search and its reader show it. */
 const EXTERNAL_SESSION_SUBJECT_TITLE = "External session";
 /** Where a found session opens. S-5 定了入口后改（contract-design §12 第 39 行）. */
-const EXTERNAL_SESSION_SURFACE = "sessions";
+export const EXTERNAL_SESSION_SURFACE = "sessions";
 
 /** `xs_` and the first 32 hex digits of the SHA-256 of the identity's canonical JSON: the same session gets the same key on every scan. */
 export const EXTERNAL_SESSION_KEY_PATTERN = "^xs_[0-9a-f]{32}$";

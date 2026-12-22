@@ -1,5 +1,6 @@
 import type { Runtime } from "@prologue/sdk";
 import type { AgentBoardHolder, AgentBoardTask, AgentBoardTaskState, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
 import { followedOf, followedState } from "./prologue-followed-cell.js";
 import { followedSessionsPort } from "./prologue-followed-sessions.js";
@@ -43,7 +44,7 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
     const who = node.assignee;
     if (!who) return undefined;
     const followed = followedOf(node);
-    if (followed) return { kind: "external", ...followed };
+    if (followed) return { kind: "external", ...followed, open: { surface: EXTERNAL_SESSION_SURFACE, id: followed.session_key } };
     if (who.kind === "human") return { kind: "person", actor_id: who.id };
     if (who.kind === "character") return { kind: "role", character_id: who.id };
     const other = others.get(who.id);

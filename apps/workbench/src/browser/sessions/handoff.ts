@@ -6,7 +6,7 @@ import type {
 import { escapeHtml, icon, renderButton, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { toastFailure } from "../browser-utils.js";
 import { FAILURES } from "./control.js";
-import { currentProjectId, sessionsApi } from "./detail-view.js";
+import { currentProjectId, SESSIONS_SURFACE, sessionsApi } from "./detail-view.js";
 
 const uiText = globalThis.t;
 type Label = Parameters<typeof uiText>[0];
@@ -160,7 +160,7 @@ export function createSessionHandoff({ paneEl, detailEl, control, refresh, stop,
     if (at.target?.kind === "session") { openSession(at.target.id, at.task); return; }
     if (!at.target) return;
     // Its work is in the project it was started in; the same session there leads on to it.
-    if (!here(at)) { location.assign(`${at.project_id ? `/projects/${encodeURIComponent(at.project_id)}` : ""}/?${new URLSearchParams({ openPlugin: "sessions", openItem: at.session_key })}`); return; }
+    if (!here(at)) { location.assign(`${at.project_id ? `/projects/${encodeURIComponent(at.project_id)}` : ""}/?${new URLSearchParams({ openPlugin: SESSIONS_SURFACE, openItem: at.session_key })}`); return; }
     const { executor } = at.to.kind === "plugin" ? await sessionsApi.work(at.target.id, at.project_id) : { executor: null };
     if (executor?.kind === "plugin" && executor.session_id) openItem(executor.plugin_id, executor.session_id, at.task);
     else document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: at.target.id } }));

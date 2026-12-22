@@ -296,7 +296,7 @@ export function taskRecords(options: TaskRecordOptions) {
   const openTask = (id: string, from?: HTMLElement) => {
     const task = find(id), view = session.view;
     if (!task || !view || !verified(session.board)) return;
-    if (task.holder?.kind === "external" && host.openItem) { host.openItem("sessions", task.holder.session_key, task.title); return; }
+    if (task.holder?.kind === "external" && host.openItem) { host.openItem(task.holder.open.surface, task.holder.open.id, task.title); return; }
     const key = taskKeyOf(task);
     select(key, { ...links.get(key), key, id, title: task.title, binding: taskBinding(task), child: childOf(task, view), origin: from });
   };

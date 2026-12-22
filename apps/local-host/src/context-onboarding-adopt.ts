@@ -326,7 +326,6 @@ export async function importAdoptedMaterialsAndSummary(options: {
   const keepDocuments = (input: OnboardingDocumentsInput) => options.documents.client.invoke(options.documents.action, input, control);
   const handed: { version: ArtifactReference; title: string }[] = [];
   const refs = adoptedReferences(journey);
-  if (!journey.summary) refs.forEach((ref, index) => { ref.label = "S" + (index + 1); });
   journey.artifact_references = refs.flatMap(ref => ref.artifact ? [ref.artifact] : []);
   for (const ref of refs) {
     // A material from an external session is that session's in the project, whichever round read it: the same text comes back as the

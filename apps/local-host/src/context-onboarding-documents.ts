@@ -415,21 +415,24 @@ export function mergeSourceIncrementally(previous: ContextSource | undefined, ne
 export function deduplicateSelectedReferences(selectedSources: readonly ContextSource[]): ContextReference[] {
   const seenContent = new Map<string, ContextReference>();
   const unique: ContextReference[] = [];
-  for (const source of selectedSources) {
-    for (const ref of source.references ?? []) {
-      // Identical transcripts from distinct selected sessions still have different owners and message positions.
-      const contentDigest = `${ref.text.sha256}:${ref.secret_mode ?? ""}:${ref.session_positions ? ref.session_key : ""}`;
-      const first = seenContent.get(contentDigest);
-      if (first) {
-        ref.duplicate_of = first.path;
-        ref.label = first.label;
-      } else {
-        delete ref.duplicate_of;
-        const labeled = { ...ref, label: "S" + (unique.length + 1) };
-        ref.label = labeled.label;
-        seenContent.set(contentDigest, labeled);
-        unique.push(labeled);
-      }
+  // A label is how the round's conversation and its documents name a material: once given it stays with that material, whatever is added.
+  const all = selectedSources.flatMap(source => source.references ?? []);
+  let last = all.reduce((most, ref) => Math.max(most, Number(ref.label.slice(1)) || 0), 0);
+  const given = new Set<string>();
+  for (const ref of all) {
+    // Identical transcripts from distinct selected sessions still have different owners and message positions.
+    const contentDigest = `${ref.text.sha256}:${ref.secret_mode ?? ""}:${ref.session_positions ? ref.session_key : ""}`;
+    const first = seenContent.get(contentDigest);
+    if (first) {
+      ref.duplicate_of = first.path;
+      ref.label = first.label;
+    } else {
+      delete ref.duplicate_of;
+      if (!ref.label || given.has(ref.label)) ref.label = "S" + ++last;
+      given.add(ref.label);
+      const labeled = { ...ref };
+      seenContent.set(contentDigest, labeled);
+      unique.push(labeled);
     }
   }
   return unique;

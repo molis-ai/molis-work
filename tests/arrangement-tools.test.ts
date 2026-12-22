@@ -8,7 +8,7 @@ import { ARRANGEMENT_PROVIDER_ID, arrangementActions as tools } from "@molis-ai/
 import { blueprintActions as scenes } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { hostWithProject, states } from "./fixtures/scene-adoption.js";
-import { selectMaterials } from "./fixtures/arrangement-materials.js";
+import { selectMaterials } from "./fixtures/arrangement.js";
 
 // 118-2: the arranging tools reach the rounds of an arranging conversation and nobody else, and what they save is an ordinary scene draft.
 

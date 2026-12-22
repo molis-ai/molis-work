@@ -262,6 +262,7 @@ export async function decideContextSecret(
   if (journey.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
   if (journey.adoption || journey.phase === "complete") throw contextOnboardingErrors.invalid("Cannot change sources during or after adoption", { key: "common.error.invalid" });
   commitHeldSecretDecision(journey, sKey, decision, staged);
+  if (!wasReading) deduplicateSelectedReferences(journey.sources.filter(source => source.selected));
   withContextJourneys(home, store => store.save(journey));
   // A material read before the decision joins the round as it is; one decided while the round was being read is read with the rest.
   return wasReading ? startContextJourney(home, id, ports) : readContextJourney(home, id);

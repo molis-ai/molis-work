@@ -1,6 +1,6 @@
 import { definePlatformPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { PrologueInferenceError, type PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
-import { homeBinding } from "./home-tables.js";
+import { homeBinding } from "@molis-ai/molis-work-host-base";
 import { resolveConfiguredHome } from "./product-home.js";
 
 /** References the existing Home owner. This registry never constructs a Runtime. */

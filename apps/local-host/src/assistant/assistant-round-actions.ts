@@ -13,7 +13,7 @@ import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from 
 import type { StoredWork } from "./assistant-store.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { type WebLocale, dateTimeLocale } from "../web-locale.js";
-import { CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID } from "../connectors/store.js";
+import { CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID } from "@molis-ai/molis-work-service-connectors";
 import { assistantErrors } from "./assistant-errors.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";

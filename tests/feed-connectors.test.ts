@@ -10,7 +10,7 @@ import test from "node:test";
 
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 import { createGithubProvider, createGmailIntegrationPlugin, createGmailProvider, createRssIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
-import { connectorReadFailure } from "../apps/local-host/dist/connectors/access.js";
+import { connectorReadFailure } from "@molis-ai/molis-work-service-connectors/testing";
 import type { IntegrationProviderItem as ConnectorIngestItem, IntegrationProviderPort as ConnectorPort, IntegrationProviderSyncResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 type ConnectorSyncFailure = Extract<IntegrationProviderSyncResult, { ok: false }>;
 type ConnectorSyncSuccess = Extract<IntegrationProviderSyncResult, { ok: true }>;

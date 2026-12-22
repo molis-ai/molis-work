@@ -18,7 +18,8 @@ import { resolvePrologueInference } from "../apps/local-host/dist/prologue-infer
 import { UNMARKED_IMAGES, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { hostCompleteText, type HostCompleteText, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
-import { recordInstallConsent, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import { lingguangActions, LINGGUANG_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-lingguang";
 import { feedInformationPlanAction } from "@molis-ai/molis-work-plugin-feed";

@@ -8,7 +8,10 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
-import { LOCALE_COOKIE, MolisWorkLocalHost, ModelProviderStore, recordProjectEnabledConsentAtHome, withConnectorConnections, ensureSystemAgentService, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import {
+  ensureSystemAgentService, LOCALE_COOKIE, ModelProviderStore, MolisWorkLocalHost, recordProjectEnabledConsentAtHome, workspaceRefFor,
+} from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { LocalSqliteStorage, createFileSecretStore, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cogniaModelResponse } from "./cognia-model-response.js";

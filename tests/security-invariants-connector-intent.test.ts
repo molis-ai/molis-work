@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { request as httpRequest } from "node:http";
 import test from "node:test";
-import { assistantConnectionCheckers, MolisWorkLocalHost, connectorSetupAction, connectorManagementActions, connectorRecordActions, CONNECTOR_RECORDS_READ, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { assistantConnectionCheckers, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import {
+  CONNECTOR_RECORDS_READ, connectorManagementActions, connectorRecordActions, connectorSetupAction, withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";

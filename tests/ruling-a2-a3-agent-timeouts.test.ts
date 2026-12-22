@@ -10,14 +10,9 @@ import test, { type TestContext } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import {
-  bindPrologueInference,
-  hostTextGeneration,
-  memoryExtractor,
-  memoryRuntimePolicy,
-  prologueMemoryBackend,
-  withConnectorConnections,
-  type MemoryRuntimePolicyOwner,
+  bindPrologueInference, hostTextGeneration, memoryExtractor, memoryRuntimePolicy, type MemoryRuntimePolicyOwner, prologueMemoryBackend,
 } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   createPrologueNodeAdapter,

@@ -1,4 +1,4 @@
-import { homeBinding } from "./home-tables.js";
+import { homeBinding } from "@molis-ai/molis-work-host-base";
 import type { HostObservation } from "./observation-host.js";
 
 /** The running observation layer of each Home in this process: what happens to a Home's data reaches it through its Home, not the Host object. */

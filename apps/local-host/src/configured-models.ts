@@ -10,7 +10,7 @@ import { LocalSqliteStorage, createFileSecretStore, peekSealedEntry, runWithMoli
 import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
 import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
 import { assertCurrentCatalog, assertOwnedCatalog } from "./catalog-schema.js";
-import { withConnectorConnections, type ConnectorConnectionStore } from "./connectors/store.js";
+import { type ConnectorConnectionStore, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ModelProviderStore, type ModelSecretPort, type ModelSecretTarget } from "./model-provider-store.js";
 
 // ---- Configured text & TypeSafe model catalog ----

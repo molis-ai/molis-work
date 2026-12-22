@@ -3,7 +3,13 @@ import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
-import { connectorMethodsOf } from "../apps/local-host/dist/agent-connector-ports.js";
+import {
+  checkCandidateKey, completeApiOAuth, connectorAccountControl, connectorMethodsOf, createPluginConnectionsPort, inspectApiConnection, resolveApiConnection,
+  startApiOAuth, withConnectorConnections, withConnectorProtocols,
+} from "@molis-ai/molis-work-service-connectors";
+import {
+  apiOAuthContext, connectorProtocolSecrets, oauthRefreshGuard, pluginBindingScope, readConnectorAccount, resolveApiOAuthToken,
+} from "@molis-ai/molis-work-service-connectors/testing";
 import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
 import { installHostUiText } from "../apps/local-host/dist/ui-text-provider.js";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,11 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createServer } from "node:http";
-import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, apiOAuthContext } from "../apps/local-host/dist/connectors/oauth.js";
-import { checkCandidateKey, inspectApiConnection, resolveApiConnection } from "../apps/local-host/dist/connectors/access.js";
-import { connectorAccountControl, oauthRefreshGuard } from "../apps/local-host/dist/connectors/oauth.js";
-import { connectorProtocolSecrets, createPluginConnectionsPort, handleConnectorApiMethodsHttp, onPlatformChange, readConnectorAccount, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
+import { handleConnectorApiMethodsHttp, onPlatformChange } from "@molis-ai/molis-work-app-local-host";
 import { createCatalogProvider, catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
 import { handleConnectorConnectionsHttp } from "../apps/local-host/dist/web-connector-connections.js";
 

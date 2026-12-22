@@ -1,8 +1,10 @@
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImMessage, ImSearchPage, ImThread } from "@molis-ai/molis-work-contracts/services/im";
 import type { DiscussionObjectBridge } from "../../project-position.js";
+import { createAttachedCheck, type Drafts } from "./drafts.js";
+import type { Sender } from "./outgoing.js";
 import type { Reading } from "./reading.js";
-import { el, imApi, projectId, type DiscussionState, type Drafts, type Room } from "./room.js";
+import { el, errorText, imApi, projectId, type DiscussionState, type Room } from "./room.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 
 export type DiscussionObjects = (container: HTMLElement) => DiscussionObjectBridge | undefined;
@@ -11,6 +13,7 @@ type MessageAction = (message: ImMessage) => void;
 interface StreamActions {
   paintAll(): void;
   setError(message: DiscussionState["error"]): void;
+  saveAttached(): void;
   reread(): Promise<void>;
   selectTarget(threadId: string): Promise<void>;
   hold: Reading["hold"];
@@ -96,7 +99,7 @@ function renderMessageRow(
 
 export function paintStream(
   state: DiscussionState,
-  { paintAll, setError, reread, selectTarget, hold }: StreamActions,
+  { paintAll, setError, saveAttached, reread, selectTarget, hold }: StreamActions,
   scrollEl: HTMLElement | null,
   emptyEl: HTMLElement | null,
 ) {
@@ -109,7 +112,14 @@ export function paintStream(
   // An empty conversation is said to be empty only once it has been read.
   if (emptyEl) emptyEl.hidden = !state.loaded || state.messages.length > 0 || Boolean(state.error);
   const onQuote = (msg: ImMessage) => {
-    state.quote = { id: msg.id, author: msg.author?.display_name || "", body: msg.body || "" };
+    state.quote = {
+      id: msg.id,
+      sequence: msg.sequence,
+      state: "read",
+      author: msg.author?.display_name || "",
+      body: msg.body || "",
+    };
+    saveAttached();
     paintAll();
     const input =
       scrollEl.closest("[data-discussion-dock]")?.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]") ||
@@ -253,28 +263,36 @@ function paintSourceAndQuote(state: DiscussionState, prefix: "" | "dock-"): void
   if (quoteBar && quoteCopy) {
     quoteBar.hidden = !state.quote;
     if (state.quote)
-      quoteCopy.textContent = globalThis.t.text("workbench.discussion.quoting", {
-        author: state.quote.author,
-        text: state.quote.body,
-      });
+      quoteCopy.textContent =
+        state.quote.state === "read"
+          ? globalThis.t.text("workbench.discussion.quoting", { author: state.quote.author, text: state.quote.body })
+          : state.quote.state === "gone"
+            ? globalThis.t.text("workbench.discussion.message-unavailable")
+            : globalThis.t.text("workbench.discussion.quote-loading");
   }
 }
 
-function paintSubjectChips(state: DiscussionState, saveSubjects: () => void, paintAll: () => void): void {
+function paintSubjectChips(state: DiscussionState, saveAttached: () => void, paintAll: () => void): void {
   for (const bar of document.querySelectorAll<HTMLElement>("[data-discussion-subjects], [data-im-draft-objects]")) {
     bar.replaceChildren(
       ...state.subjects.map((subject, index) => {
-        const chip = el("span", "mw-disc-chip");
+        const chip = el("span", "mw-disc-chip"),
+          seen = state.checked.get(subject.kind + ":" + subject.id),
+          label =
+            seen ||
+            (seen === undefined
+              ? globalThis.t.text("workbench.discussion.object-checking")
+              : globalThis.t.text("workbench.discussion.object-unavailable"));
         chip.innerHTML = renderButton({
-          label: globalThis.t.text("workbench.discussion.remove-object", { name: subject.label }),
+          label: globalThis.t.text("workbench.discussion.remove-object", { name: label }),
           variant: "ghost",
           iconOnly: true,
           icon: "x",
         });
-        chip.prepend(el("span", "", subject.label));
+        chip.prepend(el("span", "", label));
         chip.querySelector("button")!.addEventListener("click", () => {
           state.subjects.splice(index, 1);
-          saveSubjects();
+          saveAttached();
           paintAll();
         });
         return chip;
@@ -282,6 +300,81 @@ function paintSubjectChips(state: DiscussionState, saveSubjects: () => void, pai
     );
     bar.hidden = state.subjects.length === 0;
   }
+}
+
+/** A line above the box with what can be done about it, and the words it is about. */
+function noticeRow(line: string, text: string, actions: [label: string, run: (button: HTMLButtonElement) => void][]) {
+  const row = el("div", "mw-disc-notice"),
+    acts = el("div", "mw-disc-notice-acts");
+  row.append(el("span", "", line));
+  if (text) row.append(el("p", "mw-disc-notice-text", text));
+  for (const [label, run] of actions) {
+    const button = el("button", "mw-btn mw-btn--ghost mw-btn--sm", label);
+    button.type = "button";
+    button.addEventListener("click", () => run(button));
+    acts.append(button);
+  }
+  if (actions.length) row.append(acts);
+  return row;
+}
+const copyAction = (text: () => string): [string, (button: HTMLButtonElement) => void] => [
+  globalThis.t.text("common.control.copy"),
+  (button) => {
+    const say = (words: string) => {
+      button.textContent = words;
+    };
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(text()))
+      .then(
+        () => say(globalThis.t.text("common.request-client.copied")),
+        () => say(globalThis.t.text("common.request-client.could-not-copy")),
+      );
+  },
+];
+
+function outgoingRow(settle: Sender["settle"]): HTMLElement | null {
+  const entry = settle.current();
+  if (!entry) {
+    const returned = settle.returned();
+    return returned
+      ? noticeRow(
+          globalThis.t.text("workbench.discussion.not-sent") + (returned.cause ? " " + errorText(returned.cause) : ""),
+          "",
+          [],
+        )
+      : null;
+  }
+  const { text } = entry.draft,
+    reason = entry.cause ? " " + errorText(entry.cause) : "";
+  if (entry.state === "confirmed") return noticeRow(globalThis.t.text("workbench.discussion.checked-sent"), "", []);
+  if (entry.asking || entry.state === "sending") {
+    if (!entry.slow && entry.state === "sending") return null;
+    return noticeRow(
+      entry.state === "unsure"
+        ? globalThis.t.text("workbench.discussion.checking")
+        : globalThis.t.text("workbench.discussion.sending"),
+      text,
+      [],
+    );
+  }
+  const refused = entry.state === "refused";
+  return noticeRow(
+    (refused
+      ? globalThis.t.text("workbench.discussion.not-sent")
+      : globalThis.t.text("workbench.discussion.unconfirmed")) + reason,
+    text,
+    [
+      [
+        refused ? globalThis.t.text("common.control.retry") : globalThis.t.text("workbench.discussion.check-send"),
+        () => void settle.again(),
+      ],
+      copyAction(() => text),
+      [
+        refused ? globalThis.t.text("workbench.discussion.discard") : globalThis.t.text("workbench.discussion.stop-checking"),
+        settle.dismiss,
+      ],
+    ],
+  );
 }
 
 // Amber pending approval card ("轮到你") ALWAYS keeps the page's sole mw-btn--primary over discussion Send.
@@ -307,13 +400,15 @@ function syncPrimaryYield(): void {
 interface ViewActions {
   reread(): Promise<void>;
   selectTarget(threadId: string): Promise<void>;
+  roomPath(): string;
+  settle(): Sender["settle"];
 }
 
 /** The bottom and the right side render one conversation. `reading.ts` keeps the one place the person is at in it. */
 export function createView(
   state: DiscussionState,
-  { draftKey, readDraft, saveSubjects }: Drafts,
-  { reread, selectTarget }: ViewActions,
+  drafts: Drafts,
+  { reread, selectTarget, roomPath, settle }: ViewActions,
   reading: Reading,
   discussionObjects?: DiscussionObjects,
 ) {
@@ -379,14 +474,36 @@ export function createView(
         globalThis.t.text("workbench.discussion.topic-untitled")
       : globalThis.t.text("workbench.discussion.main-title");
 
-  const paintDraft = () => {
-    const dockInput = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
-    if (dockInput && dockInput.dataset.draftFor !== draftKey()) {
-      dockInput.value = readDraft().text;
-      dockInput.dataset.draftFor = draftKey();
-      dockInput.toggleAttribute("data-draft-kept", true);
+  const paintNotices = () => {
+    for (const place of document.querySelectorAll<HTMLElement>("[data-discussion-notices]")) {
+      const rows = [
+        outgoingRow(settle()),
+        drafts.onlyHere() || settle().onlyHere()
+          ? noticeRow(globalThis.t.text("workbench.discussion.draft-only-here"), "", [
+              [globalThis.t.text("common.control.retry"), settle().saveAgain],
+              copyAction(() => (drafts.onlyHere() ? drafts.text() : settle().current()?.draft.text) || ""),
+            ])
+          : null,
+      ].filter((row) => row !== null);
+      place.replaceChildren(...rows);
+      place.hidden = !rows.length;
     }
-    paintSubjectChips(state, saveSubjects, paintAll);
+  };
+  const paintAttached = () => {
+    paintSourceAndQuote(state, "");
+    paintSourceAndQuote(state, "dock-");
+    paintSubjectChips(state, drafts.saveAttached, paintAttached);
+  };
+  const checkAttached = createAttachedCheck(
+    state,
+    roomPath,
+    async (query) => (state.room ? anyBridge()?.search(state.room.id, query, new AbortController().signal) : undefined),
+    paintAttached,
+  );
+  const paintDraft = () => {
+    drafts.showInDock();
+    paintAttached();
+    paintNotices();
   };
   const paintAll = () => {
     const needsName = Boolean(state.booted && !state.member);
@@ -394,7 +511,14 @@ export function createView(
       "[data-discussion-name-gate], [data-discussion-dock-name-gate]",
     ))
       gate.hidden = !needsName;
-    const actions: StreamActions = { paintAll, setError, reread, selectTarget, hold: reading.hold };
+    const actions: StreamActions = {
+      paintAll,
+      setError,
+      saveAttached: drafts.saveAttached,
+      reread,
+      selectTarget,
+      hold: reading.hold,
+    };
     paintStream(
       state,
       actions,
@@ -404,7 +528,6 @@ export function createView(
     paintTopics();
     const membersEl = document.querySelector<HTMLElement>("[data-discussion-members]");
     if (membersEl) membersEl.replaceChildren(...state.members.map((m) => el("li", "", m.display_name)));
-    paintSourceAndQuote(state, "");
     const dockTitle = document.querySelector<HTMLElement>("[data-discussion-dock-title]"),
       dockMeta = document.querySelector<HTMLElement>("[data-discussion-dock-meta]");
     if (dockTitle) dockTitle.textContent = activeTitle();
@@ -418,7 +541,6 @@ export function createView(
       document.querySelector<HTMLElement>("[data-discussion-dock-messages]"),
       document.querySelector<HTMLElement>("[data-discussion-dock-empty]"),
     );
-    paintSourceAndQuote(state, "dock-");
     paintDraft();
     paintStatusBars(state);
     const bottomContainer = document.querySelector<HTMLElement>("[data-discussion-bottom]"),
@@ -440,6 +562,8 @@ export function createView(
   return {
     paintAll,
     paintDraft,
+    paintNotices,
+    checkAttached,
     paintTopics,
     emitState,
     setError,
@@ -536,7 +660,7 @@ export function bindSearch(
 
 export function bindObjectDialog(
   state: DiscussionState,
-  saveSubjects: () => void,
+  saveAttached: () => void,
   view: DiscussionView,
   ensureReady: Room["ensureReady"],
 ): void {
@@ -567,9 +691,10 @@ export function bindObjectDialog(
               const btn = el("button", "mw-disc-topic-item", item.label || item.id);
               btn.type = "button";
               btn.addEventListener("click", () => {
+                state.checked.set(item.kind + ":" + item.id, item.label || item.id);
                 if (!state.subjects.some((s) => s.kind === item.kind && s.id === item.id)) {
                   state.subjects.push({ kind: item.kind, id: item.id, label: item.label || item.id });
-                  saveSubjects();
+                  saveAttached();
                 }
                 if (objectDialog.open) objectDialog.close();
                 view.paintAll();

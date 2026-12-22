@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions-source.js";
 import { builtinIntegrationDeclarations } from "../apps/local-host/src/integration-registry.ts";
 import { oauthHost } from "./fixtures/connector-oauth-home.js";
 import { connectorControl } from "./fixtures/connector-control.js";
@@ -8,14 +9,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, apiOAuthContext } from "../apps/local-host/src/connectors/oauth.ts";
+import { completeApiOAuth, startApiOAuth } from "@molis-ai/molis-work-service-connectors";
+import {
+  apiOAuthContext, connectorProtocolSecrets, oauthAuthorizationUrl, oauthClientAuth, oauthEndpoint, oauthMethodOption, oauthScope, oauthSecretRequired,
+  resolveApiOAuthToken, resolveOAuthSettings,
+} from "@molis-ai/molis-work-service-connectors/testing";
 import type { PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { CATALOG_OAUTH_METHODS } from "@molis-ai/molis-work-integration-catalog";
 import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { gmailIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { API_OAUTH_PROVIDERS, apiOAuthProvider } from "../apps/local-host/cloudflare/providers.ts";
-import { oauthAuthorizationUrl, oauthClientAuth, oauthEndpoint, oauthMethodOption, oauthScope, oauthSecretRequired, resolveOAuthSettings } from "../apps/local-host/src/connectors/oauth.ts";
-import { connectorProtocolSecrets } from "../apps/local-host/src/connectors/store.ts";
 import { createOAuthBroker, type BrokerEnv } from "../apps/local-host/cloudflare/worker.ts";
 import { connectorDefinition, connectorText } from "./fixtures/connector-text.js";
 

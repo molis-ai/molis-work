@@ -8,6 +8,7 @@
 // connection made to it. The listener speaks no TLS, so a request that is let through fails its handshake there; that is the
 // control that the counter sees a connection when one is made. The redirect tests (A-54, T-06) need answers, so a TLS site stands in
 // for a.example and b.example there and records every request it got: a hop that is refused never shows up in it.
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import type { LookupAddress } from "node:dns";
 import { execFileSync } from "node:child_process";
@@ -20,7 +21,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { createGzip, gzipSync } from "node:zlib";
 import test, { type TestContext } from "node:test";
-import { publicOAuthFetch } from "@molis-ai/molis-work-app-local-host";
+import { publicOAuthFetch } from "@molis-ai/molis-work-service-connectors/testing";
 import { sendPublicHttps, sendPublicHttpsResponse, type PublicHttpsFailure, type PublicLookup } from "@molis-ai/molis-work-host-base";
 
 /**

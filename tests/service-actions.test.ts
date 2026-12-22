@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { join } from "node:path";
-import { activateConnectorConnection, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import {
+  activateConnectorConnection, ApiOAuthError, completeApiOAuth, createPluginConnectionsPort, rememberCandidateCheck, startApiOAuth, withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
+import { pluginBindingScope, readConnectorConnectionView, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { createPluginConnectionsPort, sourceAccountRequests, readConnectorConnectionView, rememberCandidateCheck } from "../apps/local-host/dist/connectors/access.js";
-import { ApiOAuthError, startApiOAuth, completeApiOAuth } from "../apps/local-host/dist/connectors/oauth.js";
-import { pluginBindingScope } from "../apps/local-host/dist/connectors/store.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";

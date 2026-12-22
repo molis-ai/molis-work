@@ -35,16 +35,9 @@ import {
 } from "@molis-ai/molis-work-service-agent-host";
 import { modelCredentialMetadata, openConfiguredModels } from "./configured-models.js";
 import {
-  connectionSwitchErrors,
-  lastConnectorCheck,
-  refusalCode,
-  rememberConnectorCheck,
-  shownState,
-  switchTarget,
-  withConnectorConnections,
-  withConnectorObservations,
-  type ConnectorConnectionStore,
-} from "./connectors/store.js";
+  connectionSwitchErrors, type ConnectorConnectionStore, lastConnectorCheck, refusalCode, rememberConnectorCheck, shownState, switchTarget,
+  withConnectorConnections, withConnectorObservations,
+} from "@molis-ai/molis-work-service-connectors";
 import { modelProviderTemplate, modelTemplateChoices, modelTemplateName, type ModelProviderInput } from "./model-provider-store.js";
 import { testConfiguredModel } from "./model-provider-test.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";

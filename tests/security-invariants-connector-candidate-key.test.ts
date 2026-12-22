@@ -1,11 +1,14 @@
-import { uninstallConnectionServices } from "../apps/local-host/dist/connectors/oauth.js";
+import {
+  CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, connectorManagementActions, connectorSetupAction, uninstallConnectionServices,
+  withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
 import { startService, tokenCard } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, connectorManagementActions, connectorSetupAction, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";

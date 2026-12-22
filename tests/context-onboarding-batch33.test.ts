@@ -7,12 +7,8 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
-import {
-  classifyContextModelFailure,
-  MolisWorkLocalHost,
-  waitContextJourney,
-  withConnectorConnections,
-} from "@molis-ai/molis-work-app-local-host";
+import { classifyContextModelFailure, MolisWorkLocalHost, waitContextJourney } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";

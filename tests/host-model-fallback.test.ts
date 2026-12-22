@@ -31,12 +31,13 @@ const status = (code: number, retryAfterSeconds = 0): Reply => response => {
 
 /** A local model server that records each request's key and the tools it offered, and answers as told. */
 async function modelServer(t: TestContext, reply: () => Reply) {
-  const keys: (string | undefined)[] = [], tools: string[][] = [];
+  const keys: (string | undefined)[] = [], tools: string[][] = [], bodies: Record<string, unknown>[] = [];
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     keys.push(request.headers.authorization);
     const chunks: Buffer[] = [];
     request.on("data", chunk => chunks.push(chunk)).on("end", () => {
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as { tools?: { function?: { name?: string } }[] };
+      bodies.push(body);
       tools.push((body.tools ?? []).map(tool => tool.function?.name ?? ""));
       reply()(response);
     });
@@ -44,7 +45,7 @@ async function modelServer(t: TestContext, reply: () => Reply) {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => { server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())); });
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  return { keys, tools, origin: `http://127.0.0.1:${address.port}`, endpoint: `http://127.0.0.1:${address.port}/v1` };
+  return { keys, tools, bodies, origin: `http://127.0.0.1:${address.port}`, endpoint: `http://127.0.0.1:${address.port}/v1` };
 }
 
 /** A Home whose default text model is `a-primary` at one server and whose other model `b-backup` sits at another. */
@@ -81,7 +82,7 @@ async function twoModels(t: TestContext, primaryReply: () => Reply, backupReply:
     try { new AssistantStore(db).preferences.set(LOCAL_PERSON_ACTOR_ID, "model_fallback", JSON.stringify({})); }
     finally { db.close(); }
   };
-  const setModel = (id: string, fields: { vision?: boolean; context_tokens?: number; max_output_tokens?: number }) =>
+  const setModel = (id: string, fields: { vision?: boolean; context_tokens?: number; max_output_tokens?: number; thinking_off?: boolean }) =>
     withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
       const provider = catalog.models.get(id)!;
       catalog.models.upsert({ ...provider, models: provider.models.map(model => ({ ...model, ...fields })) });
@@ -106,6 +107,30 @@ test("a call that names no model goes on to the confirmed backup once the defaul
   // The answer rests on the backup: its connection moved since, so the answer is not committed.
   await models.moveBackup("http://127.0.0.1:9/v1");
   assert.throws(() => result.validateResult(), { code: "actions.configuration_changed" });
+});
+
+test("thinking off reaches a marked model on every try and in both ways a call is sent, and never the backup", { timeout: 30_000 }, async t => {
+  let busy = false;
+  const models = await twoModels(t, () => busy ? status(429) : answer("from default"));
+  const thinkingOf = (bodies: Record<string, unknown>[]) => bodies.splice(0).map(body => body.thinking);
+  await models.generate()("say hello");
+  assert.deepEqual(thinkingOf(models.primary.bodies), [undefined], "an unmarked model is sent no field");
+  await models.setModel("a-primary", { thinking_off: true });
+  await models.generate()("say hello");
+  await models.generate()("pick one", { structured: { schema: { type: "object", properties: { choice: { type: "string" } }, required: ["choice"] } } });
+  await models.generate()("summarize", { text_materials: [{ material_id: "note-1", title: "Note", text: "Read me.", delivery: "on-demand" }] });
+  assert.deepEqual(thinkingOf(models.primary.bodies), [{ type: "disabled" }, { type: "disabled" }, { type: "disabled" }]);
+  busy = true;
+  models.confirm(models.backup.origin);
+  assert.equal((await models.generate()("say hello")).value, "from backup");
+  assert.deepEqual(thinkingOf(models.primary.bodies), [{ type: "disabled" }, { type: "disabled" }, { type: "disabled" }]);
+  assert.deepEqual(thinkingOf(models.backup.bodies), [undefined]);
+  busy = false;
+  await withMolisWorkProjectCatalog({ homeDirectory: models.home }, catalog => {
+    catalog.models.upsert({ ...catalog.models.get("a-primary")!, thinking: "adaptive" });
+  });
+  await models.generate()("say hello");
+  assert.deepEqual(thinkingOf(models.primary.bodies), [undefined], "turned on, the model is not told to stop");
 });
 
 test("the backup keeps its own prompt cache basis when it speaks a different protocol", async t => {

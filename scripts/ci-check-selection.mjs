@@ -12,7 +12,7 @@ const GATE_RULE_TEST_INPUTS = [
   "tests/affected-tests.test.ts", "tests/fixtures/ci-workflow.ts",
 ];
 const ACCOUNT_LOGIN_INPUTS = [
-  ".github/", "horizontal/account/", "apps/desktop/", "apps/local-host/", "apps/workbench/",
+  ".github/", "horizontal/account/", "horizontal/installer/", "horizontal/connectors/", "apps/desktop/", "apps/local-host/", "apps/workbench/",
   "packages/contracts/", "packages/kernel/", "packages/storage/", "packages/sync-journal/", "packages/host-base/", "packages/test-kit/", "packages/design-system/", "packages/ui-host/",
   "packages/plugin-runtime/", "packages/plugin-sdk/", "modules/sync-replication/",
   "scripts/account-", "scripts/central-account.test.mjs", "scripts/ci-test-selection.mjs", "scripts/ci-check-selection.mjs",

@@ -118,7 +118,7 @@ All of these are steps of `pnpm boundary:check`, with no baseline and no excepti
 | `plugin-builtin-imports.mjs` | `child_process` in `plugins/native/{git,coding,diff}`; `fs`, `fs/promises` and `module` in `plugins/native/git` (with or without `node:`), via `import`, `export … from`, `import()`, `require`, `process.getBuiltinModule`, or a computed specifier. Processes go through the platform's restricted execution service, files through private storage, `scratch()` and reviewed writes (109-2) | `tests/plugin-builtin-imports-boundary.test.mjs` |
 | `plugin-package-integrity.mjs` | A plugin under `plugins/` or `examples/` that ships a `manifest.json` that does not parse, has no UUID `plugin_uuid`, no `entrypoints`, is missing from `package.json` `files`, or disagrees with the `plugin_uuid` literal in `src/index.ts` | `tests/package-boundary-must-contain.test.mjs` |
 | `action-contract-cycle.mjs` | The public action contract inside a static runtime import cycle (AC-07) | `tests/package-boundary-must-contain.test.mjs` |
-| `source-import-cycle.mjs` | A circle of files in `apps/local-host/src` that load each other (`62-4B-2b`) | `tests/source-import-cycle.test.mjs` |
+| `source-import-cycle.mjs` | A circle of files that load each other, in `apps/local-host/src` or in a package split out of it (`62-4B-2`) | `tests/source-import-cycle.test.mjs` |
 
 ## On-demand tools in this folder
 

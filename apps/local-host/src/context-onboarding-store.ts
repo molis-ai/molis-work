@@ -4,17 +4,20 @@ import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path";
 import { Transform, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { rollbackPreservingError, withHomeDatabase, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type openHomeSqliteDatabase, type PartitionLibrary } from "@molis-ai/molis-work-storage";
+import { rollbackPreservingError, scopedMolisWorkHome, withHomeDatabase, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type openHomeSqliteDatabase, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, platformErrorKind, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { OnboardingDocumentsResult, OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
-import { readErrorWord, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
+import { activeLocale, defaultPlatformLocale, pageLocale, platformLanguage, readErrorWord, readWorkbenchRef, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { defineErrorCodes } from "@molis-ai/molis-work-plugin-sdk";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, matchLocale, SHARED_OWNER, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { syncIntegrationRegistry } from "./integration-registry.js";
+import { pluginIdText, workbenchPlatformText } from "./ui-text-provider.js";
 
 /**
  * What the onboarding summary raises itself when the model's answer cannot be used. The failure screen sorts these by code
@@ -86,8 +89,8 @@ export interface ContextSkippedReasons {
  * One file of a source: staged in the journey by digest (an upload, a folder read), or bytes the Host itself read for this pass
  * (pasted web text, mail) that are staged before reading, or the reason it was not read. Bytes never reach the journey's row.
  */
-export interface ImportFile { path: string; staged?: string; bytes?: Buffer; reason?: string; failure?: ContextFailure; session_positions?: StagedText }
-export interface ContextReadIssue { path: string; failure: ContextFailure; reason?: string }
+export interface ImportFile { path: string; staged?: string; bytes?: Buffer; reason?: string; reason_ref?: OwnedTextRef; failure?: ContextFailure; session_positions?: StagedText }
+export interface ContextReadIssue { path: string; failure: ContextFailure; reason?: string; reason_ref?: OwnedTextRef }
 export interface ContextFileMetadata { path: string; size: number; modified_ms: number; identity: string }
 /** A read material: its text and its original are staged in the journey, named here by digest. */
 export interface ContextReference {
@@ -233,15 +236,34 @@ export async function timedCall<T>(timing: CallTiming, call: () => Promise<T>): 
   return result;
 }
 
+function ownedReasonText(ref: OwnedTextRef | undefined, home?: string): string | null {
+  if (!ref) return null;
+  if ("literal" in ref) return ref.literal;
+  const locale = activeLocale() ?? pageLocale() ?? defaultPlatformLocale();
+  if (ref.owner === workbenchPlatformText.owner || ref.key.startsWith(`${SHARED_OWNER}.`)) {
+    return readWorkbenchRef(ref, locale);
+  }
+  const effectiveHome = home ?? scopedMolisWorkHome();
+  const reader = pluginIdText(ref.owner, effectiveHome) ?? syncIntegrationRegistry(effectiveHome)?.localeReader(ref.owner) ?? null;
+  if (!reader) return null;
+  const target = matchLocale(locale, reader.available, reader.default);
+  const packs = [...new Set([reader.default, target])].flatMap(tag => reader.pack(tag) ?? []);
+  const pack = reader.pack(target) ?? reader.pack(reader.default);
+  if (!packs.length || !pack || !Object.hasOwn(pack.messages, ref.key)) return null;
+  return createTextReader({ locale: target, packs, intlLocale: tag => platformLanguage(tag)?.intl }).text(ref);
+}
+
 /** The page still receives strings. Only this projection supplies them, after the saved checkpoint was read. */
-export function presentContextJourney(journey: ContextJourney): ContextJourney {
+export function presentContextJourney(journey: ContextJourney, home?: string): ContextJourney {
   const words = (failure: ContextFailure) => resolveActionErrorText(failure) ?? readErrorWord("common.error.internal");
-  const issues = (items: ContextReadIssue[]) => items.map(item => ({ ...item, reason: item.reason ?? words(item.failure) }));
+  const reasonOf = (item: { reason_ref?: OwnedTextRef; reason?: string; failure: ContextFailure }) =>
+    ownedReasonText(item.reason_ref, home) ?? item.reason ?? words(item.failure);
+  const issues = (items: ContextReadIssue[]) => items.map(item => ({ ...item, reason: reasonOf(item) }));
   return { ...journey, error: journey.failure ? words(journey.failure) : null,
     sources: journey.sources.map(source => ({ ...source,
       ...(source.failure && { error: words(source.failure) }),
       ...(source.files?.some(file => file.failure) && {
-        files: source.files.map(file => file.failure ? { ...file, reason: file.reason ?? words(file.failure) } : file),
+        files: source.files.map(file => file.failure ? { ...file, reason: reasonOf({ ...file, failure: file.failure }) } : file),
       }),
       ...(source.issues && { issues: issues(source.issues) }),
       ...(source.reading && { reading: { ...source.reading, issues: issues(source.reading.issues) } }),

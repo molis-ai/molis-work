@@ -41,11 +41,11 @@ export function materialSourceKey(material: Pick<TodoOrganizeMaterial, "subject"
 
 function formatBatchNote(entry: TodoBatchNoteEntry): string {
   const ref = batchNoteRef(entry, entry.kind === "material_unreadable" ? (tryUiText("todo.batch.material-fallback", { n: entry.index }) ?? `Material ${entry.index}`) : undefined);
-  const args = Object.fromEntries((ref.args ?? []).map(arg => [arg.name, "text" in arg ? arg.text : ""]));
+  const args = Object.fromEntries((ref.args ?? []).map(arg => [arg.name, "number" in arg ? arg.number : "text" in arg ? arg.text : ""]));
   switch (ref.key) {
-    case "todo.batch.note.ignored-again": return tryUiText("todo.batch.note.ignored-again", args) ?? `${args.count} previously ignored items were omitted`;
-    case "todo.batch.note.handled-again": return tryUiText("todo.batch.note.handled-again", args) ?? `${args.count} items already in your to-dos were omitted`;
-    case "todo.batch.note.unread-replies": return tryUiText("todo.batch.note.unread-replies", args) ?? `${args.count} replies could not be structured into items and are kept below`;
+    case "todo.batch.note.ignored-again": return tryUiText("todo.batch.note.ignored-again", args) ?? (args.count === 1 ? "1 previously ignored item was omitted" : `${args.count} previously ignored items were omitted`);
+    case "todo.batch.note.handled-again": return tryUiText("todo.batch.note.handled-again", args) ?? (args.count === 1 ? "1 item already in your to-dos was omitted" : `${args.count} items already in your to-dos were omitted`);
+    case "todo.batch.note.unread-replies": return tryUiText("todo.batch.note.unread-replies", args) ?? (args.count === 1 ? "1 reply could not be structured into items and is kept below" : `${args.count} replies could not be structured into items and are kept below`);
     case "todo.batch.note.material-failed-note": return tryUiText("todo.batch.note.material-failed-note", args) ?? `Could not read “${args.title}”: ${args.note}`;
     case "todo.batch.note.material-failed": return tryUiText("todo.batch.note.material-failed", args) ?? `Could not read “${args.title}”`;
     case "todo.batch.note.material-truncated-note": return tryUiText("todo.batch.note.material-truncated-note", args) ?? `Only read part of “${args.title}”: ${args.note}`;

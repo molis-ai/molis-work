@@ -64,7 +64,7 @@ export const gmailRecentMail: RecentMailReader = {
       const header = (name: string) => payload.headers?.find(h => h.name.toLowerCase() === name)?.value ?? "";
       const body = messageText(payload).trim();
       if (!body) {
-        files.push({ path: `${item.id}.md`, reason: gmailSays("gmail.mail.no-body") });
+        files.push({ path: `${item.id}.md`, reason: gmailSays("gmail.mail.no-body"), reason_ref: { key: "gmail.mail.no-body" } });
         continue;
       }
       const origin = `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(label)}#all/${item.id}`;

@@ -135,8 +135,8 @@ export async function prepareContextDocument(
 ): Promise<PreparedContextDocumentResult> {
   signal?.throwIfAborted();
   try {
-    if (file.failure) return { issue: { path: file.path, failure: file.failure, ...(file.reason ? { reason: file.reason } : {}) } };
-    if (file.reason || (file.staged === undefined && file.bytes === undefined)) throw contextOnboardingErrors.invalid("Missing input file", { key: "workbench.context-onboarding.couldn-t-read-file" });
+    if (file.failure) return { issue: { path: file.path, failure: file.failure, ...(file.reason_ref ? { reason_ref: file.reason_ref } : file.reason ? { reason: file.reason } : {}) } };
+    if (file.reason_ref || file.reason || (file.staged === undefined && file.bytes === undefined)) throw contextOnboardingErrors.invalid("Missing input file", { key: "workbench.context-onboarding.couldn-t-read-file" });
     const original = file.bytes ? await stageContextUpload(home, journeyId, file.bytes, beforePublish) : null;
     const sha256 = original?.sha256 ?? file.staged!;
     const bytes = file.bytes ?? await readStagedFile(home, journeyId, sha256), filename = file.path.split("/").at(-1)!;

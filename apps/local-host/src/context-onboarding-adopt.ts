@@ -173,7 +173,7 @@ export async function readContextMaterials(home: string, journey: ContextJourney
       let saved = Date.now();
       for (const file of input.files.slice(reading.done)) {
         signal.throwIfAborted();
-        const prevRef = !file.bytes && !file.failure && !file.reason ? reusedByPath.get(file.path) : undefined;
+        const prevRef = !file.bytes && !file.failure && !file.reason && !file.reason_ref ? reusedByPath.get(file.path) : undefined;
         const canReuse = prevRef
           && (!file.staged || prevRef.original.sha256 === file.staged)
           && await hasStagedText(home, journey.id, prevRef.text);

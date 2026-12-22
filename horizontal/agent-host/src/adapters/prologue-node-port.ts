@@ -363,9 +363,10 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
   ]);
   /** Cancel every active wait across `S1..Sk` synchronously (both board-step and session-scoped waits). */
   const cancelConversationWaits = async (chain: readonly SessionIndex[]) => {
+    const reason = tryUiText("workbench.agent-host.board.closed-cancelled") ?? "This conversation ended and unfinished work was cancelled";
     for (const entry of chain) {
       for (const wait of deps.runtime.waits.list({ session: entry.ref.id, states: ["waiting"] })) {
-        await deps.runtime.waits.cancel(wait.ref.id, "这段对话已结束").catch((error: unknown) => {
+        await deps.runtime.waits.cancel(wait.ref.id, reason).catch((error: unknown) => {
           const code = (error as { code?: string })?.code ?? "";
           if (SETTLED_WAIT_CODES.has(code) && deps.runtime.waits.get(wait.ref.id)?.state !== "waiting") return;
           throw error;

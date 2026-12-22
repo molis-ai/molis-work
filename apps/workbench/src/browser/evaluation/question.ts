@@ -11,6 +11,7 @@ import type {
   EvaluationSampleView,
   EvaluationSetId,
   EvaluationStep,
+  EvaluationUnknownReason,
   EvaluationVerdict,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { installAnchoredMenu } from "@molis-ai/molis-work-design-system/browser";
@@ -250,19 +251,35 @@ function stepLine(step: EvaluationStep): string {
   return `<div class="ev-step">${mark(stepVerdict(step))}<div><div>${esc(what)}</div>${note ? `<div class="ev-low ev-small">${esc(note)}</div>` : ""}</div></div>`;
 }
 
+const UNKNOWN_REASON_KEYS = {
+  coverage_gap_expired: "workbench.settings-evaluation.unknown-reason.coverage-gap-expired",
+  coverage_gap_paused: "workbench.settings-evaluation.unknown-reason.coverage-gap-paused",
+  coverage_gap_purged: "workbench.settings-evaluation.unknown-reason.coverage-gap-purged",
+  coverage_gap_lost: "workbench.settings-evaluation.unknown-reason.coverage-gap-lost",
+  no_matching_records: "workbench.settings-evaluation.unknown-reason.no-matching-records",
+  evidence_missing: "workbench.settings-evaluation.unknown-reason.evidence-missing",
+  unexposed: "workbench.settings-evaluation.unknown-reason.unexposed",
+  window_incomplete: "workbench.settings-evaluation.unknown-reason.window-incomplete",
+  awaiting_human_review: "workbench.settings-evaluation.unknown-reason.awaiting-human-review",
+  judge_unavailable: "workbench.evaluation.error.model-unavailable",
+  judge_unsettled: "workbench.settings-evaluation.unknown-reason.judge-unsettled",
+  not_answered: "workbench.settings-evaluation.unknown-reason.not-answered",
+} as const satisfies Record<EvaluationUnknownReason, string>;
+
 function expectationNotes(result: EvaluationExpectationResult): string {
-  const reasons = result.unknown_reasons ?? [], failure = result.judge_failure?.trim() ?? "", rationale = result.rationale?.trim() ?? "";
-  if (result.effective_verdict === "passed" && !failure && !reasons.length) return "";
+  const reasons = result.unknown_reasons ?? [], rationale = result.rationale?.trim() ?? "";
+  if (result.effective_verdict === "passed" && !reasons.length) return "";
   const parts: string[] = [];
   if (reasons.includes("judge_unavailable")) {
-    parts.push(`<div class="ev-low ev-small" data-ev-unknown-reason="judge_unavailable">${esc(globalThis.t.text("workbench.evaluation.error.model-unavailable"))}</div>`);
+    parts.push(`<div class="ev-low ev-small" data-ev-unknown-reason="judge_unavailable">${esc(globalThis.t.text(UNKNOWN_REASON_KEYS.judge_unavailable))}</div>`);
   }
   if (rationale) parts.push(`<div class="ev-low ev-small" data-ev-rationale>${esc(rationale)}</div>`);
   const otherReasons = reasons.filter(reason => reason !== "judge_unavailable");
   if (otherReasons.length && !rationale) {
-    parts.push(`<div class="ev-low ev-small" data-ev-unknown-reason="${esc(otherReasons.join(","))}">${esc(globalThis.format.list.text(otherReasons))}</div>`);
+    for (const reason of otherReasons) {
+      parts.push(`<div class="ev-low ev-small" data-ev-unknown-reason="${esc(reason)}">${esc(globalThis.t.text(UNKNOWN_REASON_KEYS[reason]))}</div>`);
+    }
   }
-  if (failure) parts.push(`<div class="ev-low ev-xs" data-ev-judge-failure>${esc(failure)}</div>`);
   return parts.join("");
 }
 
@@ -279,7 +296,7 @@ function judged(run: EvaluationRunView, sample: EvaluationSampleView | undefined
           ? `<div class="ev-low ev-small" data-ev-quote>${esc(readText("common.punctuation.quoted", { value: quote }))}</div>` : ""}</div></div>`;
       });
       const hasFailedPoint = result.judge.points.some(point => point.verdict === "not_met");
-      const showSummaryNotes = result.effective_verdict === "unknown" || Boolean(result.judge_failure?.trim())
+      const showSummaryNotes = result.effective_verdict === "unknown"
         || (result.unknown_reasons?.length ?? 0) > 0 || (result.effective_verdict === "failed" && !hasFailedPoint);
       const notes = showSummaryNotes ? expectationNotes(result) : "";
       return notes ? [...pointRows, `<div class="ev-step">${mark(result.effective_verdict)}<div>${notes}</div></div>`] : pointRows;

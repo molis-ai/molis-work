@@ -4,6 +4,8 @@
   "locale": "zh",
   "messages": {
     "shelf.admit.empty-folder": "这个文件夹里没有文件。",
+    "shelf.error.folder-not-file": "「{name}」是文件夹，请改放里面的文件。",
+    "shelf.error.reference-only": "只保存了本机原件的位置，置物架上没有可读取的副本。",
     "shelf.recipe.extract-text.choice.auto": "自动识别",
     "shelf.directory.name": "Shelf",
     "shelf.directory.summary": "把文件放上来处理副本，原件不动。",

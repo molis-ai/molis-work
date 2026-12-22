@@ -4,6 +4,8 @@
   "locale": "ja",
   "messages": {
     "shelf.admit.empty-folder": "このフォルダにはファイルがありません。",
+    "shelf.error.folder-not-file": "{name} はフォルダです。中のファイルを入れてください。",
+    "shelf.error.reference-only": "この端末にある元のファイルの場所だけが保存されています。Shelf には読み込めるコピーがありません。",
     "shelf.recipe.extract-text.choice.auto": "自動検出",
     "shelf.directory.name": "Shelf",
     "shelf.directory.summary": "ファイルをここに置いてコピー上で処理します。元のファイルは変更しません。",

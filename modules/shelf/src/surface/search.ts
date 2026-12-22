@@ -255,8 +255,8 @@ export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promis
         return { ...fileContentOf({ subject, revision: searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]), title: item.name, media_type: shelfMedia(item), text: "" }),
           sensitive: item.sensitive === true };
       }
-      if (item.kind === "folder") throw shelfErrors.invalid_file("A folder is not one file", { key: "workbench.shelf.error.folder-not-file", args: { name: item.name } });
-      if (item.reference_only) throw shelfErrors.missing_output("Reference-only item has no local copy", { key: "workbench.shelf.error.reference-only" });
+      if (item.kind === "folder") throw shelfErrors.invalid_file("A folder is not one file", { key: "shelf.error.folder-not-file", args: { name: item.name } });
+      if (item.reference_only) throw shelfErrors.missing_output("Reference-only item has no local copy", { key: "shelf.error.reference-only" });
       const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]);
       const { bytes } = readFile(item.item_id), page = item.kind === "url" || item.kind === "website";
       const file = { subject, revision, title: item.name, media_type: page && !media.startsWith("text/") ? "text/plain" : media };

@@ -4,6 +4,8 @@
   "locale": "en",
   "messages": {
     "shelf.admit.empty-folder": "This folder is empty.",
+    "shelf.error.folder-not-file": "{name} is a folder. Drop the files in it instead.",
+    "shelf.error.reference-only": "Only the location of the original on this device was saved. There’s no copy in Shelf to read.",
     "shelf.recipe.extract-text.choice.auto": "Detect automatically",
     "shelf.directory.name": "Shelf",
     "shelf.directory.summary": "Work on copies of your files and keep the originals intact.",

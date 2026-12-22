@@ -23,9 +23,11 @@ export function installNudge(page: TodoPage): void {
     const letter = letters.get(person.key) ?? { subject: "", text: "", address: person.contact?.address ?? "", follow: inDays(today, 2), left: new Set<string>(), typed: false };
     letters.set(person.key, letter);
     page.openSide("nudge", { title: uiText.text("todo.nudge.title"), back: `[data-todo-nudge="${CSS.escape(person.key)}"]` }, (body, signal) => {
-      const follows: [string, string][] = [[inDays(today, 1), "todo.nudge.follow-tomorrow"], [inDays(today, 2), "todo.nudge.follow-two-days"], [inDays(today, 7), "todo.nudge.follow-week"], ["", "todo.nudge.follow-never"]];
-      const follow = renderSelect({ size: "sm", attrs: { "data-nudge-follow": true }, optionsHtml: follows.map(([day, key]) =>
-        `<option value="${day}"${day === letter.follow ? " selected" : ""}>${escapeHtml(day ? uiText.text(key, { date: dateArg(day, "month-day") }) : uiText.text(key))}</option>`).join("") });
+      const on = (days: number) => ({ date: dateArg(inDays(today, days), "month-day") });
+      const follows: [string, string][] = [[inDays(today, 1), uiText.text("todo.nudge.follow-tomorrow", on(1))], [inDays(today, 2), uiText.text("todo.nudge.follow-two-days", on(2))],
+        [inDays(today, 7), uiText.text("todo.nudge.follow-week", on(7))], ["", uiText.text("todo.nudge.follow-never")]];
+      const follow = renderSelect({ size: "sm", attrs: { "data-nudge-follow": true }, optionsHtml: follows.map(([day, label]) =>
+        `<option value="${day}"${day === letter.follow ? " selected" : ""}>${escapeHtml(label)}</option>`).join("") });
       body.innerHTML = `${items.length > 1 ? `<div class="todo-nudge-items" role="group" aria-label="${escapeHtml(uiText.text("todo.nudge.items-label"))}">${items.map(item =>
           `<button type="button" class="todo-nudge-item" data-nudge-item="${escapeHtml(item.id)}">${icon("check")}<span>${escapeHtml(item.title)}</span></button>`).join("")}</div>` : ""}
         <div data-nudge-note aria-live="polite"></div>

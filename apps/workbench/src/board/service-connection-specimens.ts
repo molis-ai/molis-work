@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import type { UiConnectionNeedTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText, escapeHtml, renderAlert, renderButton, renderCheckbox, renderChoice, renderField, renderRadioGroup, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  CONNECTION_NEED_AREA_STYLES, CONNECTION_NEED_HEIGHTS, PACKAGE_INSTALL_AREA_STYLES, SERVICE_CONNECTION_PART_STYLES,
-  connectionNeedHtml, packageInstallHeight, packageInstallHtml, renderConnectionCard, renderConnectionItem,
+  CONNECTION_NEED_AREA_STYLES, CONNECTION_NEED_HEIGHTS, LETTER_AREA_STYLES, LETTER_CARD_HEIGHTS, PACKAGE_INSTALL_AREA_STYLES, SERVICE_CONNECTION_PART_STYLES,
+  connectionNeedHtml, letterCardHtml, packageInstallHeight, packageInstallHtml, renderConnectionCard, renderConnectionItem,
   renderConnectionProgress, renderConnectionUseMatrix, renderConnectorMark,
-  type ConnectionNeedView, type ConnectionProgressState, type PackageInstallPermission, type PackageInstallSheet, type PackageInstallView,
+  type ConnectionNeedView, type ConnectionProgressState, type LetterCardView, type PackageInstallPermission, type PackageInstallSheet, type PackageInstallView,
 } from "@molis-ai/molis-work-app-workbench/board-parts";
 
 const USE_WORD = {
@@ -227,8 +227,17 @@ export function renderConnectionNeedSection(readText: Say): string {
   </section>`;
 }
 
+/** The letter card (S-plugin-letter-card) as the shell draws it: ready to send, no mailbox yet, and a send nobody confirmed. The letter is sample data; nothing is sent. */
+export function renderLetterCardSection(readText: Say): string {
+  const account = { label: "hello@riverside.example" }, view = (stage: LetterCardView["stage"], more: Partial<LetterCardView> = {}): LetterCardView => ({ stage, note: "", accounts: [account], chosen: 0, services: [{ service_id: "gmail", title: "Gmail" }], ...more });
+  const card = (entry: LetterCardView) => `<div class="mw-platform-area letter-area" data-letter-specimen="${entry.stage}" style="width:360px;height:${LETTER_CARD_HEIGHTS.narrow}px">${letterCardHtml(readText, entry)
+    .replaceAll('id="letter-to"', "").replaceAll('for="letter-to"', "").replace('data-letter="to"', 'data-letter="to" value="terrace@venue.example"')}</div>`;
+  return `<section class="mw-catalog__section" id="letter-card" data-primitive="letter-card"><h2>${escapeHtml(uiText.text("workbench.letter-card.board-title"))}</h2>
+    <div class="mw-cn-board__stage">${card(view("ready"))}${card(view("none", { accounts: [] }))}${card(view("unsure", { note: uiText.text("workbench.letter-card.outcome-unknown") }))}</div></section>`;
+}
+
 /** The board's layout for the section; the card's own styles are the shell's. */
-export const CONNECTION_NEED_SECTION_STYLES = CONNECTION_NEED_AREA_STYLES
+export const CONNECTION_NEED_SECTION_STYLES = CONNECTION_NEED_AREA_STYLES + LETTER_AREA_STYLES
   + `.mw-cn-board__stage{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px;max-width:100%;overflow-x:auto;padding:16px;border-radius:var(--r-card);background:var(--paper);box-shadow:inset 0 0 0 1px var(--line)}`
   + `.mw-cn-board__stage>.mw-platform-area{flex:none}`;
 

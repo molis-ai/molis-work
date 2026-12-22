@@ -6,7 +6,7 @@ import type { FrameScope, LetterDown, LetterUp, Translate } from "./types.js";
 
 const UNAVAILABLE = "Unavailable";
 const FIELDS = ["to", "subject", "text"] as const;
-interface Mailbox { readonly capability_id: string; readonly provider_id: string; readonly account: string; readonly label: string }
+interface Mailbox { readonly capability_id: string; readonly provider_id: string; readonly service_id: string; readonly account: string; readonly label: string }
 
 /** Only the three words of a letter, as text; anything else in the message makes it no letter. */
 function letterWords(value: unknown, whole: boolean): Partial<UiLetterDraft> | null {
@@ -18,7 +18,7 @@ function letterWords(value: unknown, whole: boolean): Partial<UiLetterDraft> | n
 interface Entry {
   readonly id: number; readonly area: FramedArea; readonly heights: { narrow: number; wide: number };
   draft: UiLetterDraft; stage: LetterStage; note: string; failure?: unknown; accounts: readonly Mailbox[]; chosen: number;
-  services: readonly { service_id: string; title: string }[]; written: boolean; changedAt: number;
+  services: readonly { service_id: string; title: string }[]; repair?: string; written: boolean; changedAt: number;
 }
 
 /**
@@ -41,7 +41,7 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
     if (held) part.querySelector<HTMLElement>(`[data-framed-control="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
     for (const name of FIELDS) { const input = field(own, name); if (input) input.readOnly = own.stage === "sending"; }
   };
-  const say = (own: Entry, stage: LetterStage, note = "", failure?: unknown) => { Object.assign(own, { stage, note, failure }); if (entry === own) foot(own); };
+  const say = (own: Entry, stage: LetterStage, note = "", failure?: unknown) => { Object.assign(own, { stage, note, failure }); if (stage !== "failed") own.repair = undefined; if (entry === own) foot(own); };
   const close = (error?: string) => {
     if (!entry) return;
     const own = entry;
@@ -77,7 +77,9 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
     } catch (error) {
       if (entry !== own) return;
       // No answer after the letter left is not a failure: sending again could send it twice, so the person looks first.
-      const unsure = (error as { code?: string }).code === "actions.outcome_unknown" || (error as { status?: number }).status === undefined;
+      const { code } = error as { code?: string };
+      const unsure = code === "actions.outcome_unknown" || (error as { status?: number }).status === undefined;
+      own.repair = code === "service.scope_required" || code === "service.reauth_required" ? mailbox.service_id : undefined;
       say(own, unsure ? "unsure" : "failed", t(unsure ? "workbench.letter-card.outcome-unknown" : "workbench.letter-card.not-sent"), unsure ? undefined : error);
     }
   };

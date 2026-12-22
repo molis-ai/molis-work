@@ -22,6 +22,14 @@ import { retro } from "./retro.mts";
 import type { OrganizeSample } from "./sample.mts";
 import { scoreSample, tally, type SampleScore } from "./score.mts";
 
+/** The samples were written in mid-December 2026. Everyone who measures does so on the same evening, or "by Friday" would mean another thing each week. */
+const MEASURED_ON = "2026-12-22T22:30:00+08:00";
+const RealDate = Date, shift = RealDate.parse(MEASURED_ON) - RealDate.now();
+globalThis.Date = class extends RealDate {
+  constructor(...parts: []) { if (parts.length) super(...parts); else super(RealDate.now() + shift); }
+  static override now(): number { return RealDate.now() + shift; }
+} as DateConstructor;
+
 const { values } = parseArgs({ options: { model: { type: "string" }, "base-url": { type: "string" }, "api-format": { type: "string", default: "anthropic-messages" },
   method: { type: "string", default: "basic" }, kind: { type: "string" }, purpose: { type: "string" }, id: { type: "string" }, "at-once": { type: "string", default: "6" }, "max-output": { type: "string", default: "32000" }, json: { type: "string" } } });
 const apiKey = process.env.MOLIS_EVAL_API_KEY;
@@ -72,7 +80,7 @@ const { result } = await withIsolatedEvaluationHome({}, async home => {
 });
 
 const scores = [...result].sort((a, b) => a.sample_id.localeCompare(b.sample_id)), kindOf = new Map(samples.map(sample => [sample.id, sample.kind]));
-const report = { model: values.model, method: values.method, at: new Date().toISOString(), all: tally(scores),
+const report = { model: values.model, method: values.method, at: new RealDate().toISOString(), all: tally(scores),
   by_kind: Object.fromEntries(["minutes", "mail", "retro"].map(kind => [kind, tally(scores.filter(score => kindOf.get(score.sample_id) === kind))])),
   not_organized: scores.filter(score => score.error).map(score => ({ sample_id: score.sample_id, error: score.error })), scores };
 const line = (name: string, value: ReturnType<typeof tally>) => `${name.padEnd(8)} ${value.found}/${value.expected} found (${(value.recall * 100).toFixed(1)}%), ${value.false_alarms} false alarms (precision ${(value.precision * 100).toFixed(1)}%)  ${JSON.stringify(value.wrong)}`;

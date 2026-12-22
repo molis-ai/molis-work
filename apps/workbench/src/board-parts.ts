@@ -19,5 +19,6 @@ export { assistantTextHtml } from "./scripts/client/assistant-island.js";
 export { type ConnectionProgressState, renderConnectionCard, renderConnectionItem, renderConnectionProgress, renderConnectionUseMatrix, SERVICE_CONNECTION_PART_STYLES } from "./service-connection-parts.js";
 export { renderConnectorMark } from "./settings-connectors.js";
 export { renderPersonalMenuItems, createWorkbenchSettingsNavigation } from "./settings-navigation.js";
-export { CONNECTION_NEED_AREA_STYLES, PACKAGE_INSTALL_AREA_STYLES, PLATFORM_AREA_STYLES } from "./styles/platform-area.js";
+export { CONNECTION_NEED_AREA_STYLES, LETTER_AREA_STYLES, PACKAGE_INSTALL_AREA_STYLES, PLATFORM_AREA_STYLES } from "./styles/platform-area.js";
+export { LETTER_CARD_HEIGHTS, letterCardHtml, type LetterCardView } from "./letter-card.js";
 export { type LineEventState, type LineEventView, type LineOwnerView, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup, renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting, renderStackCard, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine, workState, type TaskRowView } from "./work-line-parts.js";

@@ -1,3 +1,4 @@
+export type { TodoCandidate, TodoItem } from "./contract.js";
 export { TODO_UI_CONTRIBUTION_ID, todoUiContribution } from "./ui.js";
 export { TODO_STYLES } from "./styles.js";
 export { createTodoPlugin } from "./plugin.js";

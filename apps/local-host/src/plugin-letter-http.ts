@@ -36,7 +36,7 @@ export async function pageLetter(context: WebRequestContext, reference: LocalHos
     const accounts = await Promise.all(senders.map(async ({ capability_id, provider, action }) => {
       const { service_id, methods } = action.account!;
       return (await client.invoke(connectorAccountActions.list, { service_id, methods: [...methods] }))
-        .map(({ account, label }) => ({ capability_id, provider_id: provider.provider_id, account, label }));
+        .map(({ account, label }) => ({ capability_id, provider_id: provider.provider_id, service_id, account, label }));
     }));
     return { accounts: accounts.flat(), services: [...new Set(services)].map(service_id => ({ service_id, title: titles.get(service_id) ?? service_id })) };
   }

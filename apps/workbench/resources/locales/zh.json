@@ -14488,6 +14488,8 @@
     "workbench.letter-card.mailboxes-unread": "没读出能用的邮箱，再点一次试试。",
     "workbench.letter-card.not-sent": "没发出去，信原样留着。",
     "workbench.letter-card.outcome-unknown": "没等到回音，不知道发没发出去。先到邮箱的「已发送」里看一眼，再决定要不要重发。",
-    "workbench.letter-card.sent": "发出了，发给 {to}"
+    "workbench.letter-card.sent": "发出了，发给 {to}",
+    "workbench.letter-card.reconnect-service": "去 {name} 重新授权",
+    "workbench.letter-card.board-title": "一封信（平台画的卡）"
   }
 }

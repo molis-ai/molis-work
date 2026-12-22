@@ -15489,6 +15489,8 @@
     "workbench.letter-card.mailboxes-unread": "Could not read your mailboxes. Press again to retry.",
     "workbench.letter-card.not-sent": "Not sent. The letter is unchanged.",
     "workbench.letter-card.outcome-unknown": "No answer came back, so it may or may not have gone out. Check Sent in your mailbox before sending again.",
-    "workbench.letter-card.sent": "Sent to {to}"
+    "workbench.letter-card.sent": "Sent to {to}",
+    "workbench.letter-card.reconnect-service": "Sign in to {name} again",
+    "workbench.letter-card.board-title": "A letter (drawn by the platform)"
   }
 }

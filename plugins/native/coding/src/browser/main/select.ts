@@ -321,12 +321,19 @@ function entryNodes(page: Page, block: HTMLElement, run: RunView, all: readonly 
   return ordered;
 }
 
+/** Index immediately after `at`, stepping past any expand toggle attached to that turn (`data-coding-msg-more`). */
+function afterTurn(ordered: readonly HTMLElement[], at: number): number {
+  let next = at + 1;
+  while (ordered[next]?.hasAttribute("data-coding-msg-more")) next++;
+  return next;
+}
+
 /** What the round was prepared with sits right under the task, folded to one line once the answer starts (prep-fold.ts). */
 function placePrep(page: Page, block: HTMLElement, run: RunView, ordered: HTMLElement[], last: boolean) {
   const fold = runPrep(page, block, run, last);
   if (!fold) return;
   const userIdx = ordered.findIndex(node => node.dataset.kind === "user");
-  ordered.splice(userIdx >= 0 ? userIdx + 1 : 0, 0, fold);
+  ordered.splice(userIdx >= 0 ? afterTurn(ordered, userIdx) : 0, 0, fold);
 }
 
 /** One quiet line of the round that leads to a record of it; kept while it says the same. */
@@ -354,7 +361,8 @@ function placeCards(page: Page, block: HTMLElement, run: RunView, all: readonly 
   const { s } = page, entry = stand.laterOnSameGraph ? undefined : stand.entry;
   placePrep(page, block, run, ordered, run === all.at(-1));
   const title = entry?.plan?.content.title ?? "", problem = entry?.error || entry?.board_error || "";
-  const under = Math.max(ordered.findIndex(node => node.dataset.kind === "user"), ordered.findIndex(node => node.hasAttribute("data-coding-prep"))) + 1;
+  const anchor = Math.max(ordered.findIndex(node => node.dataset.kind === "user"), ordered.findIndex(node => node.hasAttribute("data-coding-prep")));
+  const under = anchor >= 0 ? afterTurn(ordered, anchor) : 0;
   placeLine(block, ordered, "data-coding-round-plan", under, !entry ? [] : problem ? [problem] : [uiText.text("coding.records.plan"), lineLink(title, { codingPlanRecord: run.ref.run_id, title })], problem || title);
   const unread = s.subagentGroups.find(found => found.run_id === run.ref.run_id)?.error || "";
   placeLine(block, ordered, "data-coding-subtasks-unread", ordered.length, unread ? [unread] : [], unread);

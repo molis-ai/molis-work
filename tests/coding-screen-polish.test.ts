@@ -1,4 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { buildSync } from "esbuild";
 import { renderCodingDirectory as drawCodingDirectory, renderCodingContent as drawCodingWorkbench, type CodingUiModel } from "../plugins/native/coding/dist/page/page-content.js";
 import test from "node:test";
 import {
@@ -328,4 +333,583 @@ test("M26: untitled sessions render localized titles from Coding's trilingual di
       assert.ok(html.includes(expected), `${locale} directory renders localized untitled label`);
     });
   }
+});
+
+interface MiniEl {
+  tagName: string;
+  className: string;
+  innerHTML: string;
+  textContent: string;
+  hidden: boolean;
+  open: boolean;
+  type: string;
+  title: string;
+  disabled: boolean;
+  parentElement: MiniEl | null;
+  parentNode: MiniEl | null;
+  children: MiniEl[];
+  childNodes: MiniEl[];
+  content?: MiniEl;
+  dataset: Record<string, string | undefined>;
+  attrs: Map<string, string>;
+  readonly ownerDocument: Document;
+  readonly isConnected: boolean;
+  readonly firstElementChild: MiniEl | null;
+  readonly lastElementChild: MiniEl | null;
+  readonly nextElementSibling: MiniEl | null;
+  readonly classList: { add(...names: string[]): void; remove(...names: string[]): void; toggle(name: string, force?: boolean): boolean; contains(name: string): boolean };
+  hasAttribute(name: string): boolean;
+  getAttribute(name: string): string | null;
+  setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
+  toggleAttribute(name: string, force?: boolean): boolean;
+  addEventListener(): void;
+  insertAdjacentHTML(position: string, html: string): void;
+  append(...nodes: Array<MiniEl | string>): void;
+  prepend(...nodes: Array<MiniEl | string>): void;
+  after(...nodes: Array<MiniEl | string>): void;
+  insertBefore(node: MiniEl, before: MiniEl | null): MiniEl;
+  replaceChildren(...nodes: Array<MiniEl | string>): void;
+  remove(): void;
+  querySelector(selector: string): MiniEl | null;
+  querySelectorAll(selector: string): MiniEl[];
+  getBoundingClientRect(): { top: number; bottom: number; height: number };
+}
+
+function makeMiniDom() {
+  class MiniElement {}
+  const attrNameForDatasetKey = (key: string) => "data-" + key.replace(/[A-Z]/g, ch => "-" + ch.toLowerCase());
+  const datasetKeyForAttr = (attr: string) => attr.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+  const matchesSimple = (node: MiniEl, selector: string): boolean => {
+    const trimmed = selector.trim();
+    if (trimmed.startsWith(":is(") && trimmed.endsWith(")")) {
+      return trimmed.slice(4, -1).split(",").some(part => matchesSimple(node, part));
+    }
+    if (trimmed.startsWith(".")) return node.classList.contains(trimmed.slice(1));
+    const attrEq = /^\[([^=\]]+)=(?:"([^"]*)"|([^\]]*))\]$/.exec(trimmed);
+    if (attrEq) return node.getAttribute(attrEq[1]!) === (attrEq[2] ?? attrEq[3] ?? "");
+    const attrOnly = /^\[([^\]]+)\]$/.exec(trimmed);
+    if (attrOnly) return node.hasAttribute(attrOnly[1]!);
+    return node.tagName.toLowerCase() === trimmed.toLowerCase();
+  };
+  const createEl = (tag: string): MiniEl => {
+    const attrs = new Map<string, string>();
+    const classes = new Set<string>();
+    const children: MiniEl[] = [];
+    const detach = (child: MiniEl) => {
+      if (child.parentElement) {
+        const idx = child.parentElement.children.indexOf(child);
+        if (idx >= 0) child.parentElement.children.splice(idx, 1);
+      }
+      child.parentElement = null;
+      child.parentNode = null;
+    };
+    const dataset = new Proxy<Record<string, string | undefined>>({}, {
+      get(_target, prop) {
+        if (typeof prop !== "string") return undefined;
+        return attrs.get(attrNameForDatasetKey(prop));
+      },
+      set(_target, prop, value) {
+        if (typeof prop !== "string") return true;
+        if (value === undefined) attrs.delete(attrNameForDatasetKey(prop));
+        else attrs.set(attrNameForDatasetKey(prop), String(value));
+        return true;
+      },
+      deleteProperty(_target, prop) {
+        if (typeof prop !== "string") return true;
+        attrs.delete(attrNameForDatasetKey(prop));
+        return true;
+      },
+      ownKeys() {
+        return [...attrs.keys()].filter(name => name.startsWith("data-")).map(datasetKeyForAttr);
+      },
+      getOwnPropertyDescriptor(_target, prop) {
+        if (typeof prop !== "string") return undefined;
+        const val = attrs.get(attrNameForDatasetKey(prop));
+        return val === undefined ? undefined : { configurable: true, enumerable: true, value: val };
+      },
+    });
+    const node: MiniEl = {
+      tagName: tag.toUpperCase(),
+      get className() { return [...classes].join(" "); },
+      set className(value: string) {
+        classes.clear();
+        for (const item of String(value || "").split(/\s+/).filter(Boolean)) classes.add(item);
+      },
+      innerHTML: "",
+      textContent: "",
+      hidden: false,
+      open: false,
+      type: "",
+      title: "",
+      disabled: false,
+      parentElement: null,
+      parentNode: null,
+      children,
+      childNodes: children,
+      ...(tag.toLowerCase() === "template" ? { content: undefined as MiniEl | undefined } : {}),
+      dataset,
+      attrs,
+      get ownerDocument() { return globalThis.document; },
+      get isConnected() {
+        let cur: MiniEl | null = node;
+        while (cur.parentElement) cur = cur.parentElement;
+        return cur === root;
+      },
+      get firstElementChild() { return children[0] ?? null; },
+      get lastElementChild() { return children.at(-1) ?? null; },
+      get nextElementSibling() {
+        if (!node.parentElement) return null;
+        const idx = node.parentElement.children.indexOf(node);
+        return idx >= 0 ? (node.parentElement.children[idx + 1] ?? null) : null;
+      },
+      classList: {
+        add(...names: string[]) { for (const n of names) if (n) classes.add(n); },
+        remove(...names: string[]) { for (const n of names) classes.delete(n); },
+        toggle(name: string, force?: boolean) {
+          const next = force === undefined ? !classes.has(name) : force;
+          if (next) classes.add(name); else classes.delete(name);
+          return next;
+        },
+        contains(name: string) { return classes.has(name); },
+      },
+      hasAttribute(name) { return attrs.has(name); },
+      getAttribute(name) { return attrs.get(name) ?? null; },
+      setAttribute(name, value) { attrs.set(name, String(value)); },
+      removeAttribute(name) { attrs.delete(name); },
+      toggleAttribute(name, force) {
+        const next = force === undefined ? !attrs.has(name) : force;
+        if (next) attrs.set(name, ""); else attrs.delete(name);
+        return next;
+      },
+      addEventListener() {},
+      insertAdjacentHTML(_position, html) { node.innerHTML += html; },
+      append(...nodes) {
+        for (const item of nodes) {
+          if (typeof item === "string") { node.textContent += item; continue; }
+          detach(item);
+          item.parentElement = item.parentNode = node;
+          children.push(item);
+        }
+      },
+      prepend(...nodes) {
+        const elems = nodes.filter((item): item is MiniEl => typeof item !== "string");
+        for (let i = elems.length - 1; i >= 0; i -= 1) {
+          const item = elems[i]!;
+          detach(item);
+          item.parentElement = item.parentNode = node;
+          children.unshift(item);
+        }
+      },
+      after(...nodes) {
+        const parent = node.parentElement;
+        if (!parent) return;
+        let idx = parent.children.indexOf(node);
+        if (idx < 0) return;
+        for (const item of nodes) {
+          if (typeof item === "string") continue;
+          detach(item);
+          item.parentElement = item.parentNode = parent;
+          idx += 1;
+          parent.children.splice(idx, 0, item);
+        }
+      },
+      insertBefore(item, before) {
+        detach(item);
+        item.parentElement = item.parentNode = node;
+        if (!before) { children.push(item); return item; }
+        const idx = children.indexOf(before);
+        if (idx < 0) children.push(item); else children.splice(idx, 0, item);
+        return item;
+      },
+      replaceChildren(...nodes) {
+        for (const child of [...children]) detach(child);
+        node.textContent = "";
+        node.append(...nodes);
+      },
+      remove() { detach(node); },
+      querySelector(selector) { return node.querySelectorAll(selector)[0] ?? null; },
+      querySelectorAll(selector) {
+        const parts = selector.split(",").map(s => s.trim()).filter(Boolean);
+        const directOnly = parts.every(s => s.startsWith(":scope > "));
+        const normalized = parts.map(s => s.replace(/^:scope > /, ""));
+        const found: MiniEl[] = [];
+        const walk = (list: MiniEl[], deep: boolean) => {
+          for (const child of list) {
+            if (normalized.some(part => matchesSimple(child, part))) found.push(child);
+            if (deep) walk(child.children, true);
+          }
+        };
+        walk(children, !directOnly);
+        return found;
+      },
+      getBoundingClientRect() { return { top: 0, bottom: 0, height: 0 }; },
+    };
+    Object.setPrototypeOf(node, MiniElement.prototype);
+    if (tag.toLowerCase() === "template") node.content = createEl("fragment");
+    return node;
+  };
+  const root = createEl("div");
+  return { root, createEl, MiniElement };
+}
+
+interface CodingBrowserBundle {
+  installTextForTest: typeof import("@molis-ai/molis-work-plugin-sdk/ui").installTextForTest;
+  refreshRunPrep: (page: unknown) => void;
+  codingHistoryFolds: (onInteract: () => void) => { observe(box: unknown): void; unobserve(box: unknown): void; reset(): void };
+  drawRun: (page: unknown, block: unknown, run: unknown, all: readonly unknown[]) => void;
+  turnNode: (page: unknown, block: unknown, turn: unknown, run: unknown, all: readonly unknown[]) => HTMLElement;
+  mountCodingComposer: (page: unknown, id: string) => void;
+}
+
+let cachedCodingBrowser: Promise<CodingBrowserBundle> | undefined;
+function loadCodingBrowser(): Promise<CodingBrowserBundle> {
+  if (!cachedCodingBrowser) {
+    cachedCodingBrowser = (async () => {
+      const dir = mkdtempSync(join(tmpdir(), "coding-screen-polish-"));
+      process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
+      const bundlePath = join(dir, "coding-browser.mjs");
+      const bundled = buildSync({
+        stdin: {
+          resolveDir: join(process.cwd(), "plugins/native/coding/src/browser/main"),
+          contents: [
+            'export { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";',
+            'export { refreshRunPrep } from "./prep-fold.ts";',
+            'export { codingHistoryFolds } from "./results-index.ts";',
+            'export { drawRun } from "./select.ts";',
+            'export { turnNode } from "./run-turn.ts";',
+            'export { mountCodingComposer } from "./composer-mount.ts";',
+          ].join("\n"),
+        },
+        bundle: true,
+        format: "esm",
+        platform: "browser",
+        write: false,
+      });
+      writeFileSync(bundlePath, bundled.outputFiles[0]!.text);
+      return await import(pathToFileURL(bundlePath).href) as CodingBrowserBundle;
+    })();
+  }
+  return cachedCodingBrowser;
+}
+
+test("CUI-06: placePrep, placeCards, and refreshRunPrep keep [data-coding-msg-more] attached to its user turn", async t => {
+  const { installTextForTest, drawRun, refreshRunPrep } = await loadCodingBrowser();
+  const prevDocument = globalThis.document;
+  const prevCss = globalThis.CSS;
+  const prevHtmlEl = globalThis.HTMLElement;
+  const { root, createEl, MiniElement } = makeMiniDom();
+  globalThis.document = {
+    createElement: (tag: string) => createEl(tag),
+    createTextNode: (text: string) => text,
+    hidden: false,
+  } as unknown as Document;
+  globalThis.CSS = { escape: (value: string) => value } as unknown as typeof CSS;
+  globalThis.HTMLElement = MiniElement as unknown as typeof HTMLElement;
+  const restoreText = installTextForTest({ locale: "zh", packs: chinesePagePacks("coding") });
+  t.after(() => {
+    restoreText();
+    globalThis.document = prevDocument;
+    globalThis.CSS = prevCss;
+    globalThis.HTMLElement = prevHtmlEl;
+  });
+
+  const turns = createEl("div");
+  root.append(turns);
+  const block = createEl("section");
+  block.dataset.run = "run-1";
+  turns.append(block);
+
+  const userTurn = createEl("article");
+  userTurn.className = "coding-turn";
+  userTurn.dataset.turn = "t-user";
+  userTurn.dataset.kind = "user";
+  const moreBtn = createEl("button");
+  moreBtn.className = "coding-msg-more";
+  moreBtn.dataset.codingMsgMore = "t-user";
+  block.append(userTurn, moreBtn);
+
+  const run = {
+    ref: { run_id: "run-1" },
+    phase: "completed",
+    turns: [{ turn_id: "t-user", kind: "user", text: "Long prompt" }],
+    activity: [],
+    awaiting_input: [],
+    frozen: { text_materials: [], image_materials: [], code_intelligence: { problem: "config missing", languages: [] } },
+    skill_picks: [],
+  };
+
+  const page = {
+    turns,
+    host: { receipts: { line: () => null, tray: () => null } },
+    s: {
+      current: "session-1",
+      allRuns: [run],
+      lastRun: run,
+      planEntries: [{ run_id: "run-1", plan: { content: { title: "Plan A" } } }],
+      subagentGroups: [],
+      queuedInputs: [],
+      recovery: false,
+      checkpointBusy: false,
+      renderedText: new WeakMap([[userTurn as unknown as HTMLElement, "Long prompt"]]),
+      freshRuns: new Set(),
+      freshSentText: new Set(),
+      state: {
+        environment_readiness: null,
+      },
+    },
+    refs: {
+      renderCards: () => null,
+      timeline: { renderFooter: () => {} },
+      citations: { refresh: () => {}, list: () => null, markers: () => {} },
+      hooks: { renderQuestions: () => {} },
+      inputReceipts: { act: () => ({}), bubble: () => null },
+      writerDirectories: { renderTurn: () => false },
+      growCode: () => false,
+      historyFolds: { observe: () => {}, unobserve: () => {}, reset: () => {} },
+    },
+  };
+
+  // 1. drawRun (placePrep + placeCards): [userTurn, moreBtn, prepFold, roundPlan].
+  drawRun(page, block, run, [run]);
+  const prepAfterDraw = block.querySelector(":scope > [data-coding-prep]");
+  const planAfterDraw = block.querySelector(":scope > [data-coding-round-plan]");
+  assert.ok(prepAfterDraw, "prep fold is rendered");
+  assert.ok(planAfterDraw, "round plan line is rendered");
+  assert.equal(userTurn.nextElementSibling, moreBtn, "placePrep must not split userTurn from its expand button");
+  assert.equal(moreBtn.nextElementSibling, prepAfterDraw, "prep fold sits immediately after the expand button");
+  assert.equal(prepAfterDraw!.nextElementSibling, planAfterDraw, "round plan line sits after prep fold");
+
+  // 2. drawRun with no prep fold: placeCards must still place round plan after [data-coding-msg-more].
+  prepAfterDraw!.remove();
+  const runNoPrep = { ...run, frozen: { text_materials: [], image_materials: [] }, skill_picks: undefined };
+  drawRun(page, block, runNoPrep, [runNoPrep]);
+  const planWithoutPrep = block.querySelector(":scope > [data-coding-round-plan]");
+  assert.ok(planWithoutPrep);
+  assert.equal(userTurn.nextElementSibling, moreBtn, "placeCards must not split userTurn from its expand button when prep fold is absent");
+  assert.equal(moreBtn.nextElementSibling, planWithoutPrep);
+
+  // 3. refreshRunPrep inserting a newly available prep fold: must also insert after [data-coding-msg-more].
+  planWithoutPrep!.remove();
+  page.s.lastRun = run;
+  page.s.allRuns = [run];
+  refreshRunPrep(page);
+  const prepAfterRefresh = block.querySelector(":scope > [data-coding-prep]");
+  assert.ok(prepAfterRefresh, "refreshRunPrep inserts prep fold");
+  assert.equal(userTurn.nextElementSibling, moreBtn, "refreshRunPrep must not split userTurn from its expand button");
+  assert.equal(moreBtn.nextElementSibling, prepAfterRefresh);
+});
+
+test("CUI-06: codingHistoryFolds removes box from watching on unobserve/re-render so turnNode re-observes tall historical turns", async t => {
+  const { installTextForTest, codingHistoryFolds, turnNode } = await loadCodingBrowser();
+  const prevDocument = globalThis.document;
+  const prevWindow = globalThis.window;
+  const prevCss = globalThis.CSS;
+  const prevRO = globalThis.ResizeObserver;
+  const prevHtmlEl = globalThis.HTMLElement;
+  const { root, createEl, MiniElement } = makeMiniDom();
+  const observed: HTMLElement[] = [];
+  const unobserved: HTMLElement[] = [];
+  let roCallback: ((entries: Array<{ target: HTMLElement; borderBoxSize: Array<{ blockSize: number }> }>) => void) | null = null;
+  class FakeResizeObserver {
+    constructor(cb: NonNullable<typeof roCallback>) { roCallback = cb; }
+    observe(target: HTMLElement) { observed.push(target); }
+    unobserve(target: HTMLElement) { unobserved.push(target); }
+    disconnect() { observed.length = 0; }
+  }
+  globalThis.document = {
+    createElement: (tag: string) => createEl(tag),
+    createTextNode: (text: string) => text,
+    hidden: false,
+  } as unknown as Document;
+  globalThis.window = {} as unknown as Window & typeof globalThis;
+  globalThis.CSS = { escape: (value: string) => value } as unknown as typeof CSS;
+  globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+  globalThis.HTMLElement = MiniElement as unknown as typeof HTMLElement;
+  const restoreText = installTextForTest({ locale: "zh", packs: chinesePagePacks("coding") });
+  t.after(() => {
+    restoreText();
+    globalThis.document = prevDocument;
+    globalThis.window = prevWindow;
+    globalThis.CSS = prevCss;
+    globalThis.ResizeObserver = prevRO;
+    globalThis.HTMLElement = prevHtmlEl;
+  });
+
+  const historyFolds = codingHistoryFolds(() => {});
+  const turns = createEl("div");
+  const block = createEl("section");
+  turns.append(block);
+  root.append(turns);
+
+  const makeRun = (text: string, titleDraft?: string) => ({
+    ref: { run_id: "run-hist" },
+    phase: "completed",
+    turns: [{ turn_id: "t-hist", kind: "user", text }],
+    round: titleDraft === undefined ? undefined : { title_draft_reply: titleDraft, title_draft_truncated: false },
+    activity: [],
+    awaiting_input: [],
+    frozen: { text_materials: [], image_materials: [] },
+    skill_picks: [],
+  });
+
+  const page = {
+    turns,
+    host: { receipts: { line: () => null } },
+    s: {
+      current: "session-1",
+      renderedText: new WeakMap<HTMLElement, string>(),
+      freshRuns: new Set<string>(),
+      freshSentText: new Set<string>(),
+    },
+    refs: {
+      inputReceipts: { act: () => ({}) },
+      writerDirectories: { renderTurn: () => false },
+      growCode: () => false,
+      citations: { markers: () => {} },
+      historyFolds,
+    },
+  };
+
+  // First draw of a historical user turn clears stale fold state (unobserve) and observes it once.
+  const run1 = makeRun("First version of tall message");
+  const node = turnNode(page, block, run1.turns[0]!, run1, [run1]);
+  block.append(node as unknown as MiniEl);
+  assert.equal(observed.length, 1);
+  assert.equal(unobserved.length, 1);
+
+  // Same renderKey does not re-observe.
+  turnNode(page, block, run1.turns[0]!, run1, [run1]);
+  assert.equal(observed.length, 1);
+
+  // Disconnecting and firing ResizeObserver drops it from watching so re-observing works.
+  (node as unknown as MiniEl).remove();
+  roCallback!([{ target: node, borderBoxSize: [{ blockSize: 420 }] }]);
+  assert.equal(unobserved.length, 2);
+  block.append(node as unknown as MiniEl);
+  historyFolds.observe(node);
+  assert.equal(observed.length, 2, "disconnected box removed from watching can be observed again");
+
+  // Changing renderKey (e.g. title_draft_reply arriving) clears previous fold state, calls unobserve, and re-observes.
+  const run2 = makeRun("First version of tall message", "Draft title reply");
+  turnNode(page, block, run2.turns[0]!, run2, [run2]);
+  assert.equal(unobserved.length, 3, "re-render calls unobserve on historical user turn");
+  assert.equal(observed.length, 3, "re-render removes node from watching and re-observes it for re-folding");
+});
+
+test("RC-02: unknown-send check() guards s.current !== id before and after await readCurrent(page)", async t => {
+  const { installTextForTest, mountCodingComposer } = await loadCodingBrowser();
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const { root, createEl } = makeMiniDom();
+  let capturedSubmit: ((input: { text: string; materials: unknown[]; delivery?: string }, signal: AbortSignal, ack: () => void) => Promise<{ state: string; check?: () => Promise<"sent" | "not-sent" | "unknown"> }>) | undefined;
+  globalThis.window = {
+    molisComposer: (_el: unknown, opts: { submit: typeof capturedSubmit }) => {
+      capturedSubmit = opts.submit;
+      return { refresh() {}, hold() {}, setRunning() {} };
+    },
+  } as unknown as Window & typeof globalThis;
+  globalThis.document = {
+    createElement: (tag: string) => createEl(tag),
+    hidden: false,
+  } as unknown as Document;
+  t.after(() => {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+  });
+
+  let apiCalls = 0;
+  let settledCalls = 0;
+  let releaseRead: (() => void) | null = null;
+  const page = {
+    root,
+    input: createEl("textarea"),
+    readText: (key: string) => key,
+    q: () => root,
+    host: {
+      openItem() {},
+      api: async () => {
+        apiCalls += 1;
+        await new Promise<void>(resolve => { releaseRead = resolve; });
+        return { session: { session_id: "session-a", submitting: false }, runs: [] };
+      },
+    },
+    lifetime: { alive: true, signal: new AbortController().signal, own() {}, listen() {}, whenVisible() {}, onVisible() {}, timeout() { return 0; }, clearTimeout() {} },
+    s: {
+      current: "session-a",
+      generation: 1,
+      loading: false,
+      readAgain: false,
+      reading: Promise.resolve("read" as "read" | "failed" | "gone"),
+      windowRuns: [],
+      earlierRuns: [],
+      olderViews: new Map(),
+      olderPlanEntries: [],
+      olderSubagents: [],
+      offsets: new Map(),
+      allRuns: [],
+      lastData: { session: { submitting: false } },
+      sessionOnShow: true,
+      sending: false,
+      composerSending: false,
+      composerDrawn: "",
+      intent: "edit",
+      intents: [{ value: "edit", label: "Edit" }],
+      lastRun: { ref: { run_id: "run-1" }, phase: "running", frozen: { instructions: { trusted: true, files: [] } } },
+      state: { sessions: [], models: [], workspaces: [] },
+      materialSelections: new Map(),
+      characterSelections: new Map(),
+      actionSelections: new Map(),
+      mcpSelections: new Map(),
+      mcpSourceSelections: new Map(),
+      methodSelections: new Map(),
+      configurations: new Map(),
+      adoptedConfigurations: new Map(),
+      statuses: new Map(),
+      follow: { resume() {}, release() {}, restore() {} },
+    },
+    refs: {
+      composerModels: { value: () => "m", current: () => null, sighted: () => "", summary: () => "", controls() {} },
+      draft: { flush: async () => {}, adapter: () => ({}), owns: () => true, claim() {} },
+      inputReceipts: {
+        steer: async () => { throw Object.assign(new Error("dropped"), { code: "ui_host.outcome_unknown" }); },
+        inDoubt: () => true,
+        consumeNotSent: () => false,
+        settled: () => { settledCalls += 1; return "not-sent" as const; },
+        observe() {},
+        reconcile: () => "unknown" as const,
+      },
+      commandsUi: { run: async () => {} },
+      mentions: async () => [],
+      controls: () => {},
+      composer: { refresh() {}, hold() {}, setRunning() {} },
+      nextRound: () => {},
+    },
+  };
+
+  const restoreText = installTextForTest({ locale: "zh", packs: chinesePagePacks("coding") });
+  t.after(restoreText);
+  mountCodingComposer(page, "session-a");
+  assert.ok(capturedSubmit);
+  const outcome = await capturedSubmit!({ text: "ping", materials: [], delivery: "next-boundary" }, new AbortController().signal, () => {});
+  assert.equal(outcome.state, "unknown");
+  assert.equal(typeof outcome.check, "function");
+
+  // Guard BEFORE await readCurrent(page): switched away to session-b -> must return "unknown" without reading session-b.
+  page.s.current = "session-b";
+  assert.equal(await outcome.check!(), "unknown");
+  assert.equal(apiCalls, 0, "check() must not call readCurrent when s.current !== id");
+  assert.equal(settledCalls, 0, "check() must not settle session-a from session-b");
+
+  // Guard AFTER await readCurrent(page): starts on session-a, switches to session-b while readCurrent is in-flight.
+  page.s.current = "session-a";
+  page.s.loading = true;
+  let resolveReading!: (value: "read" | "failed" | "gone") => void;
+  page.s.reading = new Promise(resolve => { resolveReading = resolve; });
+  const pending = outcome.check!();
+  page.s.current = "session-b";
+  resolveReading("read");
+  assert.equal(await pending, "unknown", "check() must return unknown if s.current changed during readCurrent");
+  assert.equal(settledCalls, 0, "check() must not settle against session-b's submitting flag");
+  void releaseRead;
 });

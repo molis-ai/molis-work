@@ -367,6 +367,11 @@ test("119-2: one passage becomes several: the model lists them, and without one 
   const loose = fake(() => ({ items: [{ notes: "领工作牌", due_date: "2026-10-16" }] }));
   const [only] = await draftSeveral({ target: { ...at, input_schema: { ...SCHEMA, required: [] } }, material: material({ text }), request_id: "r" }, parts, ports(loose.generate), live);
   assert.deepEqual([only!.input.notes, only!.input.due_date], ["领工作牌", "2026-10-16"]);
+  const dated = await draftSeveral({ target: { ...at, input_schema: { ...SCHEMA, required: ["due_date"] } }, material: material({ text }), request_id: "r" }, parts, ports(loose.generate), live);
+  assert.deepEqual([dated[0]!.input.notes, dated[0]!.form.map(item => item.field)], ["领工作牌", ["notes", "title", "due_date"]], "a date alone is no words: the words lead");
+  // Nothing but blanks is no list: the lines stay as they were written, and it says the model gave nothing usable.
+  const blank = await draftSeveral({ target: at, material: material({ text }), request_id: "r" }, parts, ports(fake(() => ({ items: [{ title: "" }, {}] })).generate), live);
+  assert.deepEqual(blank.map(item => [item.input.title, item.fallback?.reason]), [["领工作牌", "invalid"], ["两位同事去东门", "invalid"]]);
   const plain = await draftSeveral({ target: at, material: material({ text }), request_id: "r" }, parts, ports(), live);
   assert.deepEqual(plain.map(item => [item.input.title, item.input.notes, item.input.request_id, item.fallback?.reason]),
     [["领工作牌", undefined, "r:1", "unconfigured"], ["两位同事去东门", undefined, "r:2", "unconfigured"]], "the provider's reading names the request it was asked under; each of several still gets its own");

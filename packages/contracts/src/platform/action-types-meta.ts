@@ -230,6 +230,7 @@ export interface SubjectOfferChoice {
 }
 const offerId = { type: "string", minLength: 1 } as const;
 export const ACTION_SUBJECT_SCHEMA = { type: "object", properties: { kind: offerId, id: offerId }, required: ["kind", "id"] } as const;
+export const ENTITY_REF_SCHEMA = { type: "object", properties: { owner: offerId, ...ACTION_SUBJECT_SCHEMA.properties }, required: ["owner", "kind", "id"] } as const;
 export const ACTION_REFERENCE_SCHEMA = { type: "object", properties: { capability_id: offerId, provider_id: offerId }, required: ["capability_id"] } as const;
 export const SUBJECT_OFFERS_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, request_id: offerId }, required: ["subject", "request_id"] } as const;
 export const SUBJECT_OFFER_SCHEMA = { type: "object", properties: { offer_id: offerId, title: offerId, action: ACTION_REFERENCE_SCHEMA, input: {} }, required: ["offer_id", "title", "action", "input"] } as const;
@@ -478,6 +479,13 @@ export interface ActionPersonEntry {
 
 /** What an object is called everywhere: the kind its owner declares and the owner's own id for it. */
 export interface ActionSubject { kind: string; id: string }
+
+/**
+ * One object of any plugin, for whoever keeps it outside its owner (a workflow step, a hand-over). `owner` is the plugin's `plugin_uuid`, or the
+ * `provider_id` of a system provider: never an installation's id, so the reference still names the object after its plugin is reinstalled.
+ * It grants nothing; every read and change goes through the owner's own actions with the caller's authority.
+ */
+export interface EntityRef extends ActionSubject { owner: string }
 
 // ── action-undo.ts ──
 

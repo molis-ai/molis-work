@@ -382,6 +382,15 @@ function backgroundJobProblems(key: string, operation: unknown, a: ActionBody): 
   if (job.deadline_ms !== undefined && (typeof job.deadline_ms !== "number" || !Number.isSafeInteger(job.deadline_ms) || job.deadline_ms <= 0)) {
     return [`Action ${key} background_job.deadline_ms must be a positive integer in milliseconds`];
   }
+  if (job.title !== undefined && !isOutputPath(job.title) || job.steps !== undefined && !isOutputPath(job.steps)) {
+    return [`Action ${key} background_job.title and steps must be dot paths into the status query's output`];
+  }
+  if (job.waiting !== undefined && (!states(job.waiting) || [...job.done as string[], ...job.failed as string[]].some(state => (job.waiting as string[]).includes(state)))) {
+    return [`Action ${key} background_job.waiting must list states that are neither done nor failed`];
+  }
+  if (job.open !== undefined && (!isRecord(job.open) || !isId(job.open.surface) || !isOutputPath(job.open.id))) {
+    return [`Action ${key} background_job.open must name the owner's surface and a dot path to the id it opens`];
+  }
   return [];
 }
 

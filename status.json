@@ -1,11 +1,11 @@
 {
   "revision": "e3218144feb7aa66d385f739cad66252ec0b04cb",
-  "generatedAt": "2026-12-22T11:17:05Z",
+  "generatedAt": "2026-12-22T11:43:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 6,
-    "next": 3,
-    "ready": 9,
+    "active": 7,
+    "next": 4,
+    "ready": 8,
     "design": 1,
     "check": 0,
     "paused": 1
@@ -14,6 +14,7 @@
     "active": [
       "115-2",
       "115-6",
+      "119-3",
       "125-4",
       "132-2",
       "133-1",
@@ -22,6 +23,7 @@
     "next": [
       "115-2A",
       "117-10",
+      "119-5",
       "132-3"
     ],
     "ready": [
@@ -29,7 +31,6 @@
       "116-2",
       "117-3",
       "118-2",
-      "119-3",
       "119-4",
       "120-2",
       "124-3",
@@ -6729,17 +6730,20 @@
       "batch": "119",
       "title": "置物架轮盘与快捷键",
       "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
+      "condition": "",
+      "group": "active",
       "prs": [
-        "3677"
+        "3677",
+        "3712"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "3712"
+      ],
       "parts": [],
-      "who": "",
-      "note": "拆除 Shelf 旧作业引擎；投放轮盘、全局快捷键与放入上限待后续 PR",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3712 lane/119-3-wheel-hotkeys。此前拆除 Shelf 旧作业引擎；投放轮盘、全局快捷键与放入上限待后续 PR",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7860,7 +7864,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 119-3",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

@@ -919,7 +919,7 @@ async function mountDatasetClient(
     CustomEvent: class { constructor(public type: string, init?: { detail?: unknown }) { this.detail = init?.detail; } detail: unknown; },
     Event: class { constructor(public type: string) {} },
     CSS: { escape: (v: string) => v },
-    IntersectionObserver: class { observe() {} disconnect() {} },
+    Option: class extends DatasetDomNode { constructor(text = "", value = text) { super("option"); this.textContent = text; this.value = value; } },
     URL, URLSearchParams, AbortController, AbortSignal, DOMException, TextEncoder, crypto: globalThis.crypto,
     Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math, Date,
     // Keep autosave debounce fast without any >=500ms sleep.
@@ -991,8 +991,8 @@ test("P1-68: save failure does not trap the user on back, switch, new or delete"
         savePosts.push(path);
         if (failSave) {
           throw Object.assign(new Error(zhWords("dataset.error.too-large")), {
-            code: "dataset.too_large", status: 413, callId: "dataset-save-413",
-            body: { code: "dataset.too_large", error: zhWords("dataset.error.too-large"), call_id: "dataset-save-413" },
+            code: "actions.input_too_large", status: 413, callId: "dataset-save-413",
+            body: { code: "actions.input_too_large", error: zhWords("dataset.error.too-large"), call_id: "dataset-save-413" },
           });
         }
       }
@@ -1265,6 +1265,50 @@ test("W2-18-DATASET-01/02: a file import finishes before the next press, respect
   await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "held response finishes");
   assert.equal(workspace.hidden, true, "editor invalidation during import response must not reopen stale table");
   assert.deepEqual(f.readStored(f.b.id), f.b);
+});
+
+test("123-2: a save that finds another writer's change takes away only the row the person removed, never one that moved up onto the page", { timeout: 45_000 }, async t => {
+  const answers: Array<{ entered: () => void; release: Promise<void> }> = [];
+  const saves: Array<{ removed_rows?: string[] }> = [];
+  let targetId = "";
+  const f = await mountDatasetClient(t, {
+    intercept: async (url, init, next) => {
+      const path = new URL(url, "http://localhost").pathname;
+      if (init.method === "POST" && path.endsWith(`/datasets/${targetId}`)) saves.push(init.body as { removed_rows?: string[] });
+      const result = await next();
+      // The page is read again after a save that was not alone: that answer is held while the person types on.
+      if (init.method !== "POST" && saves.length && path.endsWith(`/datasets/${targetId}/rows`)) { const held = answers.shift(); if (held) { held.entered(); await held.release; } }
+      return result;
+    },
+  });
+  const elsewhere = <T,>(run: (store: ReturnType<typeof openDatasetStore>) => T): T => {
+    const store = openDatasetStore(f.testHome.home, f.project.project_id);
+    try { return run(store); } finally { store.close(); }
+  };
+  const table = elsewhere(store => store.importCsv(f.a.id, "名称\n" + Array.from({ length: 60 }, (_, i) => `第 ${i + 1} 行`).join("\n")));
+  targetId = table.id;
+  const column = table.columns[0]!.id, idle = () => f.bench.getAttribute("aria-busy") === "false";
+  const drawnRows = () => f.bench.querySelectorAll("[data-dataset-row]"), saved = () => f.bench.querySelector("[data-dataset-editor-status]")!.dataset.mwState === "saved";
+  f.bench.querySelector(`[data-dataset-id="${table.id}"]`)!.click();
+  await f.wait(() => idle() && drawnRows().length === 50, "the first page of rows");
+  elsewhere(store => store.edit(table.id, { read_version: table.version, rows: [{ id: table.rows[55]!.id, cells: { [column]: "别处改的" } }] }));
+
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  t.after(() => release.resolve());
+  answers.push({ entered: entered.resolve, release: release.promise });
+  drawnRows()[0]!.querySelector("[data-row-remove]")!.click();
+  await entered.promise;
+  const cell = drawnRows()[3]!.querySelector("[data-cell]")!;
+  cell.value = "边存边改";
+  cell.dispatchEvent({ type: "input" });
+  release.resolve();
+  await f.wait(() => saves.length >= 2 && saved(), "the second save");
+
+  const kept = elsewhere(store => store.get(table.id));
+  assert.deepEqual(kept.rows.map(row => row.cells[column]), table.rows.slice(1).map((row, i) => i === 3 ? "边存边改" : i === 54 ? "别处改的" : row.cells[column]));
+  assert.deepEqual(saves.flatMap(save => save.removed_rows ?? []), [table.rows[0]!.id]);
+  assert.equal(drawnRows().at(-1)!.dataset.rowId, table.rows[50]!.id, "the row that moved up is on the page");
+  assert.match(f.bench.querySelector("[data-dataset-range]")!.textContent, /59/u, "the pager counts what is there now");
 });
 
 test("PR-41 / P0-31: Dataset generateAi invokes reply.validateResult inside write before adding a column", async t => {

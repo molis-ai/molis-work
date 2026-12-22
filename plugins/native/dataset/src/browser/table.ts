@@ -304,6 +304,7 @@ export function removeRow(page: DatasetPage, open: Dataset, button: Element): vo
   const { s } = page;
   const row = button.closest<HTMLElement>("[data-dataset-row]");
   if (!row) return;
+  if (row.dataset.rowId) s.removedRows.add(row.dataset.rowId);
   row.remove();
   s.selected = { ...open, ...page.readDraft() };
   page.renderTable(s.selected);

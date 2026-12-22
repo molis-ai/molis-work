@@ -1,6 +1,6 @@
 {
   "revision": "eb6973a226910fd2949f40fdd91f23172df4f52f",
-  "generatedAt": "2026-12-22T07:01:08Z",
+  "generatedAt": "2026-12-22T07:14:59Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -10257,6 +10257,10 @@
     {
       "number": 3696,
       "title": "test: 五个测试文件共用占住端口的助手，修掉 EADDRINUSE 偶发失败"
+    },
+    {
+      "number": 3697,
+      "title": "平台收敛 · Feed 按错误类别判断失败，不再在错误码里找单词"
     }
   ]
 }

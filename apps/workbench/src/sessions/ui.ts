@@ -131,6 +131,7 @@ const SESSIONS_BODY_STYLES = `
 .sessions-reader-footer{justify-content:flex-end;margin:26px -6px 0}
 .sessions-control{display:flex;align-items:center;gap:8px;margin-inline-start:8px;font-size:12.5px;min-height:32px}
 .sessions-control:empty,.sessions-tail:empty{display:none}
+.sessions-control>[role="status"]{display:inline-flex;align-items:center}
 .sessions-tail{display:grid;gap:14px;margin-top:22px}
 .sessions-receipt{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin:-8px 0 0;font-size:12px;color:var(--muted)}
 .sessions-tail-note{margin:0;font-size:13px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere}

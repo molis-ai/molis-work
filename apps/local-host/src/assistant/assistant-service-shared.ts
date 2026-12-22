@@ -127,6 +127,8 @@ export interface AssistantCaller {
   reply_locale?: WebLocale;
   /** Set by the discussion controller, never read from HTTP input. */
   thread_request?: string;
+  /** The arrangement a new work belongs to (118-2). Set by the arranging entry, never read from HTTP input. */
+  arrangement?: string;
   /**
    * The comment's document and thread as their owner read them for this reply, recorded with the round. Set by the discussion controller,
    * never read from HTTP input: it is not text a page brings, so a Send's material budget does not count it, and the round gets it whole
@@ -143,7 +145,7 @@ export interface AssistantCaller {
 export type AssistantSendCaller = Omit<AssistantCaller, "project_ref"> & { project_ref?: LocalHostProjectReference; schedule_label?: string };
 
 /** Internal round controls carry no authority to select an account. */
-export type AssistantRoundControl = Pick<AssistantCaller, "beforeStart" | "assertBeforeStart" | "reply_locale">;
+export type AssistantRoundControl = Pick<AssistantCaller, "beforeStart" | "assertBeforeStart" | "reply_locale" | "arrangement">;
 
 export const sessionRef = (work: StoredWork): AgentSessionRef => ({ session_id: work.session_id!, runtime_id: RUNTIME });
 
@@ -317,8 +319,8 @@ export function sentOriginal(input: AssistantSendInput, offered: Omit<HostOffere
 
 /** The project's side panel is the person's work surface: the Assistant's own conversation may use it; a work delegated in the
  * background, a reply in a thread and a report never drive it. The Host attaches it only where this says so (`sidePanel`). */
-export function roundGetsSidePanel(work: Pick<StoredWork, "delegated_by" | "reply_target">, reportOnly: boolean | undefined): boolean {
-  return !(work.delegated_by || work.reply_target || reportOnly);
+export function roundGetsSidePanel(work: Pick<StoredWork, "delegated_by" | "reply_target" | "arrangement">, reportOnly: boolean | undefined): boolean {
+  return !(work.delegated_by || work.reply_target || work.arrangement || reportOnly);
 }
 
 /**

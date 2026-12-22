@@ -1,4 +1,4 @@
-import { constants } from "node:fs";
+import { constants, existsSync } from "node:fs";
 import { lstat, mkdir, open, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -11,7 +11,7 @@ import {
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { assertPluginLocales, assertPluginPackagePath, parsePluginPackage, pluginLocaleFilePaths } from "@molis-ai/molis-work-plugin-runtime";
 import {
-  codePackageFiles, completeContentPackagePayload, contentPackageDraft, manifestAdvisories,
+  blueprintFilePath, codePackageFiles, completeContentPackagePayload, contentPackageDraft, manifestAdvisories,
   parsePluginManifest, parsePluginPackageManifest, skillFromFolder, type ManifestAdvisory,
 } from "@molis-ai/molis-work-plugin-sdk";
 import type { TranslationIssue } from "@molis-ai/molis-work-translation-check";
@@ -434,6 +434,8 @@ export interface PackContentOptions {
   summary?: string;
   summaryText?: PluginManifest["summary_text"];
   localeSource?: { directory: string; declaration: PluginLocalesDeclaration };
+  /** The folder holding `blueprint.json`, when the package carries a scene. It then needs no Skill of its own. */
+  blueprintFrom?: string;
 }
 
 /** The file beside `skills/` that writes a content pack's publishing choices. */
@@ -487,9 +489,25 @@ export async function contentPayloadFromFolder(directory: string, options: PackC
  * The same package before anyone publishes it: its declaration without a publisher and its files without `manifest.json`, the two
  * things whoever signs it writes (`completeContentPackagePayload`). The locale files it declares are packed with it.
  */
-export async function contentDraftFromFolder(directory: string, options: PackContentOptions): Promise<ContentPackageDraft> {
+export async function contentDraftFromFolder(directory: string | undefined, options: PackContentOptions): Promise<ContentPackageDraft> {
   return (await prepareContentDraft(directory, options, "pack")).draft;
 }
+
+/** The scene beside `pack-content.json`: `blueprint.json`, and `blueprint.<locale>.json` for each declared language that has its own. */
+async function packedBlueprint(directory: string, locales: PluginLocalesDeclaration | undefined) {
+  const read = await packageFileReader(directory), files: [string, Uint8Array][] = [[blueprintFilePath(), await read(blueprintFilePath())]], translated: string[] = [];
+  for (const locale of locales?.available ?? []) {
+    const path = blueprintFilePath(locale);
+    if (locale === locales!.default || !existsSync(join(directory, path))) continue;
+    translated.push(locale);
+    files.push([path, await read(path)]);
+  }
+  return { locales: translated, files };
+}
+
+/** The pack's `skills/` folder, or none in a pack that carries only a scene. */
+const skillsDirectoryOf = async (directory: string, options: PackContentOptions): Promise<string | undefined> =>
+  options.blueprintFrom && !existsSync(join(directory, "skills")) ? undefined : assertSkillsDirectory(directory);
 
 /** Verifies `<projectDirectory>/<name>` is a real directory inside `realpath(projectDirectory)` and refuses symlinks. */
 async function assertSkillsDirectory(projectDirectory: string, name = "skills"): Promise<string> {
@@ -502,16 +520,16 @@ async function assertSkillsDirectory(projectDirectory: string, name = "skills"):
   return candidate;
 }
 
-async function prepareContentDraft(directory: string, options: PackContentOptions, mode: "pack" | "install") {
-  await assertDirectory(directory, directory);
-  const root = await realpath(directory), budget = { files: 0, bytes: 0 }, skills = [];
-  for (const name of (await readdir(root)).sort()) {
-    const path = join(root, name), stat = await lstat(path);
+async function prepareContentDraft(directory: string | undefined, options: PackContentOptions, mode: "pack" | "install") {
+  if (directory) await assertDirectory(directory, directory);
+  const root = directory && await realpath(directory), budget = { files: 0, bytes: 0 }, skills = [];
+  for (const name of root ? (await readdir(root)).sort() : []) {
+    const path = join(root!, name), stat = await lstat(path);
     if (stat.isSymbolicLink()) throw symlinkError(name);
     if (!stat.isDirectory()) continue;
     skills.push(skillFromFolder(await folderFiles(path, budget)));
   }
-  if (!skills.length) throw pluginErrors.package_invalid("No skill folders found", { key: "workbench.plugin-cli.error.no-skills" });
+  if (!skills.length && !options.blueprintFrom) throw pluginErrors.package_invalid("No skill folders found", { key: "workbench.plugin-cli.error.no-skills" });
   // Only read to check the locale declaration: a draft carries no publisher, so any well-formed one does.
   const publisher = { publisher_id: options.publisherId };
   const localeSource = options.localeSource;
@@ -520,7 +538,7 @@ async function prepareContentDraft(directory: string, options: PackContentOption
     ...(options.nameText !== undefined ? { name_text: options.nameText } : {}), ...(options.summary ? { summary: options.summary } : {}),
     ...(options.summaryText !== undefined ? { summary_text: options.summaryText } : {}),
     ...(localeSource ? { locales: localeSource.declaration } : {}), scope: options.scope ?? "project",
-    skills,
+    skills, ...(options.blueprintFrom ? { blueprint: await packedBlueprint(options.blueprintFrom, localeSource?.declaration) } : {}),
   });
   if (!localeSource) return { draft, localeNotes: [] };
   const manifest = parsePluginManifest({ ...draft.manifest, publisher });
@@ -570,6 +588,7 @@ function parseBundledPackOptions(raw: unknown, directory: string): PackContentOp
     ...(fields.summary_text !== undefined ? { summaryText: fields.summary_text as PackContentOptions["summaryText"] } : {}),
     ...(summary ? { summary } : {}), ...(fields.scope !== undefined ? { scope: fields.scope as "project" | "home" } : {}),
     ...(fields.locales !== undefined ? { localeSource: { directory, declaration: fields.locales as PluginLocalesDeclaration } } : {}),
+    ...(existsSync(join(directory, blueprintFilePath())) ? { blueprintFrom: directory } : {}),
   };
 }
 
@@ -624,7 +643,7 @@ export async function packSystemPack(directory: string, outputDirectory: string,
   const raw = await readBundledPackJson(directory);
   const options = parseBundledPackOptions(raw, directory), system = parseSystemPackChoice(raw);
   if (!system) throw pluginErrors.package_invalid("System skill pack has no system options", { key: "workbench.plugin-cli.error.system-required", args: { file: BUNDLED_PACK_OPTIONS_FILE, field: "system" } });
-  const draft = await contentDraftFromFolder(await assertSkillsDirectory(directory), options);
+  const draft = await contentDraftFromFolder(await skillsDirectoryOf(directory, options), options);
   completeContentPackagePayload(draft, { publisher_id: options.publisherId });
   if (system.skill_default_states) {
     const known = new Set(((draft.manifest.methods as Array<{ skill_id: string }> | undefined) ?? []).map(method => method.skill_id));
@@ -646,7 +665,7 @@ export async function bundleContentProject(directory: string): Promise<PluginPac
 
 export async function prepareContentProject(directory: string, mode: "pack" | "install") {
   const options = await readBundledPackOptions(directory);
-  const { draft, localeNotes } = await prepareContentDraft(await assertSkillsDirectory(directory), options, mode);
+  const { draft, localeNotes } = await prepareContentDraft(await skillsDirectoryOf(directory, options), options, mode);
   const payload = completeContentPackagePayload(draft, { publisher_id: options.publisherId });
   return { bundle: parsePluginPackage({ payload }), localeNotes };
 }

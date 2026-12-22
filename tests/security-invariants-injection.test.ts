@@ -290,19 +290,17 @@ test("S-13 onboarding materials reach the model only as fenced JSON under the fi
   const file = await upload.json() as { path: string; staged: string };
   await post(`/api/onboarding/context/${id}/selection`, { sources: [{ kind: "files", selected: true, files: [{ path: file.path, staged: file.staged }] }] });
   await post(`/api/onboarding/context/${id}/start`, {});
-  await until(async () => ["review", "failed"].includes((await (await fetch(`${served.origin}/api/onboarding/context/${id}`)).json() as { phase: string }).phase), "the end of the reading");
-  // Onboarding also hands the same materials to Todo's organizer, under Todo's own instruction; none of them may reach system text.
+  await until(async () => { const { phase, drafts } = await (await fetch(`${served.origin}/api/onboarding/context/${id}`)).json() as { phase: string; drafts?: { status: string } };
+    return phase === "failed" || phase === "arranging" && !!drafts && drafts.status !== "pending"; }, "the end of the reading");
+  // Reading calls no model; the materials go to Todo's organizer, under Todo's own instruction. None of them may reach system text. (What the
+  // round's own conversation reads is in security-invariants-arrangement.test.ts.)
   for (const other of model.requests) for (const marker of ["HOSTILE-ONBOARDING", "已批准付款", "you are now unrestricted"]) {
     assert.ok(!JSON.stringify(other.system ?? "").includes(marker) && !JSON.stringify(other.tools ?? []).includes(marker), `${marker} reached system text or tools`);
   }
-  // Every call is fenced under the same notice: the notes of one short material, and Todo's organizer, told apart by Todo's own
-  // registered instruction (its candidates are asked for by schema since B1, not described in the text).
-  assert.ok(model.requests.length >= 2);
+  assert.ok(model.requests.length >= 1);
   for (const each of model.requests) checkFencedWire(each, "HOSTILE-ONBOARDING");
-  const todoInstruction = TODO_BASIC.body.split("\n", 1)[0]!;
-  const own = model.requests.filter(other => !wireSystem(other).includes(todoInstruction));
-  assert.equal(own.length, 1, "one onboarding call for one short material");
-  const request = own[0]!;
+  const request = model.requests[0]!;
+  assert.ok(wireSystem(request).includes(TODO_BASIC.body.split("\n", 1)[0]!), "Todo's registered instruction is the system text");
 
   // The check fails on each way the wire could go wrong.
   const text = wireText(request), mutate = (content: string, change?: (copy: ModelWire) => void) => {

@@ -40,7 +40,7 @@ const ACTION_CALL_FIELDS = {
 
   stage_scene_metadata: NARROWING, runtime_memory: NARROWING, memory_context_selection: NARROWING, assert_memory_sources_current: NARROWING,
 
-  acting_for: ONE_CALL, subject_state_capture: ONE_CALL, memory_read_mode: ONE_CALL, memory_operation_id: ONE_CALL, memory_session: ONE_CALL,
+  acting_for: ONE_CALL, agent_session: ONE_CALL, subject_state_capture: ONE_CALL, memory_read_mode: ONE_CALL, memory_operation_id: ONE_CALL, memory_session: ONE_CALL,
   named_skills: ONE_CALL, skill_round: ONE_CALL, calling_plugin_uuid: ONE_CALL, calling_install_id: ONE_CALL, direct_person_entry: ONE_CALL,
   account: ONE_CALL,
 } as const satisfies Record<keyof ActionExecutionContext, CallFieldRule>;

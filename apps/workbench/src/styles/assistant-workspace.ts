@@ -296,6 +296,8 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   .assistant-terminal-view .xterm { outline:none; box-shadow:none }
   .assistant-terminal-split { padding:16px 8px 16px 24px }
   @media (max-width:760px) { [data-assistant-terminal-split],[data-terminal-split] { display:none!important } }
+  /* The narrowest head has room for its tabs or this key, not both: the terminal has a tab of its own there, and the conversation has the key. */
+  @media (max-width:400px) { ${PANEL} .assistant-head[data-record-tabs] [data-assistant-terminal] { display:none } }
   .assistant-terminal-ask { flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:13px; line-height:1.5 }
   .assistant-terminal-ask[hidden] { display:none }
   .assistant-terminal-ask p { margin:0 }
@@ -306,7 +308,7 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   .assistant-terminal-read { display:inline-flex; align-items:center; gap:6px; min-height:28px; padding:0; border:0; background:none; color:inherit; font:inherit; text-align:start; cursor:pointer }
   .assistant-terminal-read:hover { color:var(--ink) }
   .assistant-terminal-note svg { width:14px; height:14px }
-  .assistant-terminal-read > :last-child { transition:transform var(--dur-fast) var(--ease-quint) }
+  .assistant-terminal-read > :last-child { transition:transform var(--dur-hover) var(--ease-quint) }
   .assistant-terminal-read[aria-expanded=false] > :last-child { transform:rotate(-90deg) }
   .assistant-terminal-lines { margin:4px 0 0; max-height:280px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font-family:var(--font-mono); font-size:12px; line-height:1.7; color:var(--ink-soft) }
   .assistant-board-glance { min-width:0; max-width:100% }

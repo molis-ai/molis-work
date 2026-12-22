@@ -1,3 +1,4 @@
+import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
@@ -88,7 +89,7 @@ test("SYS-15-S7: settings stop Schedule here, keep what is set, and give it back
   const { item } = await client.invoke(person, scheduleActions.create, { title: "Morning brief", instructions: "Summarize supplied facts", repeat: { rule: { unit: "day", every: 1 }, start: "2026-12-01", time: "08:30", time_zone: null } }) as { item: ScheduleItem };
   const installs = async () => f.host.withProject(project.reference, runtime => pluginInstallRecords(runtime.store.db).list().find(record => record.plugin_id === SCHEDULE_PLUGIN_ID)!);
   const before = await installs(), path = `/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`;
-  const entries = () => runningPartitionPlatformServices(f.home)!.due.entries({ partition_id: project.project_id }).items.filter(entry => entry.plugin_id === SCHEDULE_PLUGIN_ID).map(entry => entry.due_at);
+  const entries = () => runningPartitionPlatformServices(f.home)!.due.entries({ partition_id: project.project_id }).items.filter(entry => entry.plugin_id === SCHEDULE_PLUGIN_ID && entry.entry_key !== OVERVIEW_REFRESH_ENTRY_KEY).map(entry => entry.due_at);
   assert.deepEqual(entries(), [item.next_at]);
   const offered = async () => (await client.discover(person)).some(view => view.provider.plugin_id === SCHEDULE_PLUGIN_ID && view.availability.available);
   await f.web.delete(path, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(f.web, project.project_id) });

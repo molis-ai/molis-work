@@ -11,7 +11,7 @@ Use the closest example as a guide to the pattern you need. The judgment rule be
 | Structured project tracker + Schedule reviews + links | Risk | Partition SQLite, `InferActionInput` + `bindActionHandler`, `pageCursor`, `actions:delegate`, `srcdoc` overview + full/side record |
 | Lightweight tasks + quick capture + AI organize | Todo | Rapid inline creation, optional AI organize keeping partial results |
 | Rich documents / tables / forms / slides | Pages, Dataset, Form and Slides | Last-write-wins / 3-way merge / cell merge, `formDraft` flush, artifact export |
-| Things done at a time, once or repeating | Schedule | `services.due.register` / `.repeat` + `PluginDefinition.onDue` (no timer of its own, no offline backfill), `assistant.scheduled.run` for an unattended conversation |
+| Things done at a time, once or repeating | Schedule | `services.due.register` / `.repeat` + `PluginDefinition.onDue` (no timer of its own, no offline backfill), `assistant.scheduled.run` for an unattended conversation (declare `agent:run`; `assistant.scheduled.read` answers only about the ones the plugin opened) |
 | Workspace code / VCS / diff | Coding, Git and Diff | Restricted platform execution service (no direct `child_process`), reviewed writes |
 | Service readers, actions & OAuth | Service integrations | `pollingSource`, `control.account.request`, declarative OAuth/MCP |
 

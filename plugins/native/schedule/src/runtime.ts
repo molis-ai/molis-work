@@ -100,11 +100,11 @@ export class ScheduleRuntime {
 
   /**
    * The platform's reserved refresh (`OVERVIEW_REFRESH_ENTRY_KEY`), kept for just after the first thing Schedule would otherwise not hear of:
-   * a time nobody was running for, or a run that was cut off. Anything that happens before then moves it on. A run under way says itself how it ended.
+   * a time nobody was running for, or a run that was cut off. Anything that happens before then moves it on.
    */
   #keepRefresh(): void {
     const next = this.db.get(`SELECT min(due_at) AS at FROM ${OVERVIEW_TABLE} WHERE kind = 'scheduled_run'`)?.at;
-    const waits = [...(next ? [String(next)] : []), ...unfinishedRuns(this.db).filter(run => !this.#underWay(run)).map(run => run.started_at)].map(at => Date.parse(at));
+    const waits = [...(next ? [Date.parse(String(next))] : []), ...unfinishedRuns(this.db).map(run => this.#underWay(run) ? this.now() : Date.parse(run.started_at))];
     const at = waits.length ? new Date(Math.min(...waits) + RUN_MISSED_GRACE_MS + MARGIN_MS).toISOString() : null;
     if (at === this.#refreshAt) return;
     if (at === null) this.services.due!.cancel(OVERVIEW_REFRESH_ENTRY_KEY);

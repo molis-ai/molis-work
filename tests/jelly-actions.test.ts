@@ -1577,4 +1577,7 @@ test("125-4 several entries are changed together or not at all, a repeating one 
   await assert.rejects(f.bound.invoke(a.changeEntries, { entries: [one.id], change: "move" }), { code: "jelly.invalid" });
   await f.bound.invoke(a.changeEntries, { entries: [one.id, two.id], change: "move", start_date: day(25) });
   assert.deepEqual((await listed()).filter(row => row[1] === day(25)).map(row => row[0]).sort(), ["One", "Two"]);
+  await f.bound.invoke(a.changeEntries, { entries: [one.id, `${series!.id}@${day(14)}`], change: "complete" });
+  const more = await f.bound.invoke(a.changeEntries, { entries: [one.id, two.id, `${series!.id}@${day(14)}`, `${series!.id}@${day(21)}`], change: "complete" });
+  assert.equal(more.changed, 2, "those already done are not counted");
 });

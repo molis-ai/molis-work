@@ -5,6 +5,7 @@ import {
   actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, COMMON_ACTION_FIELD_KEYS,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionCardView, type ActionCard } from "@molis-ai/molis-work-plugin-sdk";
+import { recurrenceTimingSchema } from "@molis-ai/molis-work-plugin-sdk";
 import { formatMessage, installTextForTest, listArg, recurrenceValueText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 test("a field's declared choices read by their labels: oneOf titles keep punctuation, descriptions never define labels", () => {
@@ -155,6 +156,10 @@ test("Assistant rule and repeat choices compile under strict validation and show
     const restore = installTextForTest({ locale, packs: [shippedPagePack("workbench", locale)] });
     try {
       assert.equal(recurrenceValueText(repeat, reminder.repeat), weekly, "a repeat rule is said in words, not field by field");
+      const timing = { rule: { unit: "day", every: 1 }, start: "2026-01-01", time: "09:00", time_zone: null }, plain = recurrenceValueText(recurrenceTimingSchema, timing)!;
+      const elsewhere = recurrenceValueText(recurrenceTimingSchema, { ...timing, time_zone: "America/Los_Angeles" })!, later = recurrenceValueText(recurrenceTimingSchema, { ...timing, start: "2999-06-01" })!;
+      assert.ok(elsewhere.startsWith(plain) && elsewhere.length > plain.length, `a fixed zone is confirmed as one: ${elsewhere}`);
+      assert.ok(later.startsWith(plain) && later.includes("2999") && !plain.includes("2026"), `a start still ahead is confirmed: ${later}`);
       const shown = actionCardView({ card_id: "c", revision: 1, title: "t", summary: "s", provider: "Assistant", capability_title: "Schedule", effect: "local_write", reference: { capability_id: "assistant.followups.add", provider_id: "system.assistant" },
         input: reminder, input_schema: follow, editable: ["repeat"], missing: [], status: "ready", created_at: "", updated_at: "" } as never).fields.filter(field => field.key.startsWith("repeat"));
       assert.deepEqual(shown.map(field => [field.key, field.value, field.editable]), [["repeat", weekly, false]]);

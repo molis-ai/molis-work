@@ -5,6 +5,13 @@ import type { DueEntryRecord } from "@molis-ai/molis-work-contracts/services/sch
 import type { PlatformDueOwner } from "../../apps/local-host/dist/partition-platform-services.js";
 import { DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 
+/** A running clock for a time kept by the minute: `toMinute` moves it to just before the next one, which it answers, so that a test need not wait up to a minute. */
+export function minuteClock() {
+  let ahead = 0;
+  const now = () => new Date(Date.now() + ahead);
+  return { now, toMinute(before = 1_200): Date { const minute = Math.ceil((now().getTime() + before) / 60_000) * 60_000; ahead = minute - before - Date.now(); return new Date(minute); } };
+}
+
 /**
  * The platform's due registry and timer for one platform owner, as the Host gives them to the Assistant, in a Home of the test's. `fire`
  * is one round of the timer; with `live` it runs by itself, as in the Host.

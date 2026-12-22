@@ -30,6 +30,8 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
     open: async (_input: Record<string, unknown>): Promise<void> => {},
     operation: async (input: unknown, _execution: ActionExecutionContext): Promise<unknown> => input,
     owner: "running" as "running" | "stopped" | "uninstalled",
+    /** The owner's installation; another one is a replacement. */
+    install: "owner-install",
     modelReady: true,
     /** Whether the caller may still act: thrown right before a write. */
     authority: () => {},
@@ -53,7 +55,7 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
     if (definition.capability_id === "schedule.times.wake") return call(definition, input, { audience: "plugin", principal: { kind: "plugin", plugin_uuid: SCHEDULE_PLUGIN_ID } });
     throw new ActionError("actions.missing", `No stand-in for ${definition.capability_id}`, { text_key: "common.error.unavailable" });
   };
-  const installations = () => [{ install_id: "owner-install", plugin_id: OWNER, name: "定时笔记", state: world.owner }];
+  const installations = () => [{ install_id: world.install, plugin_id: OWNER, name: "定时笔记", state: world.owner }];
   const services = {
     database: { ...read, transaction: async (beforeEffect: () => Promise<void>, run: (tx: unknown) => unknown) => {
       await beforeEffect();

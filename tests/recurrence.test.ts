@@ -75,6 +75,15 @@ test("a clock time keeps its hour across daylight saving, and one the clock skip
   assert.equal(clockInstant("2027-04-04", "02:15", "Australia/Lord_Howe"), "2027-04-03T15:45:00.000Z", "a half-hour change");
 });
 
+test("a time with no zone of its own follows this computer's, also after the computer moved", t => {
+  const kept = process.env.TZ;
+  t.after(() => { if (kept === undefined) delete process.env.TZ; else process.env.TZ = kept; });
+  process.env.TZ = "Asia/Tokyo";
+  assert.equal(clockInstant("2026-12-17", "09:00", null), "2026-12-17T00:00:00.000Z");
+  process.env.TZ = "America/New_York";
+  assert.equal(clockInstant("2026-12-17", "09:00", null), "2026-12-17T14:00:00.000Z");
+});
+
 test("the next time is strictly after the moment asked about, and there is none once the rule has ended", () => {
   const timing = { rule: { unit: "day", every: 1, count: 2 }, start: "2026-12-17", time: "09:00", time_zone: "Asia/Shanghai" } as const;
   const first = Date.parse("2026-12-17T01:00:00.000Z");

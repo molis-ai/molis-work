@@ -182,3 +182,116 @@ test("125-4b what comes next is written for the Home's list and the directory, s
   await bench.call(scheduleActions.update, { task_id: later.id, title: "改了名" });
   assert.deepEqual(rows(), [["改了名", "2026-12-14T15:00:00.000Z"]]);
 });
+
+for (const cut of ["pause", "cancel", "disable", "replace"] as const) test(`125-4b C-08 an operation cut off by ${cut} is unknown: no notice, no replay, and its later times wait`, async t => {
+  const bench = await scheduleBench(t), { scheduleId } = await bench.schedule({ repeat: daily("23:00"), inbox: true });
+  const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
+  let calls = 0;
+  bench.world.operation = async (_input, execution) => { calls += 1; await execution.beforeEffect(); entered.resolve(); await released.promise; execution.assert_authority_current?.(); return "late answer"; };
+  const wake = bench.at("2026-12-14T15:00:00.000Z");
+  await entered.promise;
+  if (cut === "pause") await bench.call(scheduleActions.setEnabled, { id: scheduleId, enabled: false });
+  if (cut === "cancel") await bench.call(scheduledOperationActions.cancel, { scheduleId }, bench.asOwner);
+  if (cut === "disable") bench.world.owner = "stopped";
+  if (cut === "replace") bench.world.install = "owner-again";
+  released.resolve();
+  await wake;
+  assert.deepEqual([calls, bench.inbox], [1, []]);
+  if (cut === "cancel") return assert.equal((await bench.list()).items.length, 0);
+  assert.deepEqual([(await bench.item(scheduleId)).state, (await bench.item(scheduleId)).runs[0]!.state], ["review", "unknown"]);
+  bench.world.owner = "running";
+  await bench.at("2026-12-15T15:00:00.000Z");
+  assert.deepEqual([calls, bench.inbox], [1, []], "never replayed on its own");
+});
+
+test("125-4b a retry the person chose is not lost: refused while its plugin is off, unknown again if it goes before its turn or is paused", async t => {
+  const bench = await scheduleBench(t), { scheduleId } = await bench.schedule({ at: "2026-12-14T23:00:00+08:00" }), due_at = "2026-12-14T15:00:00.000Z";
+  const recover = (decision: string) => bench.call(scheduleActions.recover, { operation_id: scheduleId, decision, due_at }), state = async () => { const item = await bench.item(scheduleId); return [item.state, item.runs[0]!.state]; };
+  bench.world.operation = async () => { throw new ActionError("actions.outcome_unknown", "Lost the answer", { text_key: "" }); };
+  await bench.at(due_at);
+  bench.world.owner = "stopped";
+  await assert.rejects(recover("retry"), refused("schedule.plugin_unavailable", "schedule.error.plugin-not-running"));
+  assert.deepEqual(await state(), ["review", "unknown"], "nothing changed");
+  bench.world.owner = "running";
+  await recover("retry");
+  assert.deepEqual(await state(), ["ended", "running"], "it waits to be tried");
+  bench.world.owner = "stopped";
+  await bench.at("2026-12-14T15:01:00.000Z");
+  await bench.at("2026-12-14T15:12:00.000Z");
+  assert.deepEqual(await state(), ["review", "unknown"], "its plugin went first: the person is asked again");
+  bench.world.owner = "running";
+  let calls = 0;
+  bench.world.operation = async () => { calls += 1; return "done"; };
+  await recover("retry");
+  await bench.call(scheduleActions.setEnabled, { id: scheduleId, enabled: false });
+  await bench.at("2026-12-14T15:13:00.000Z");
+  assert.deepEqual([calls, await state()], [0, ["review", "unknown"]], "paused, it is not tried");
+  await recover("retry");
+  await bench.at("2026-12-14T15:14:00.000Z");
+  assert.deepEqual([calls, (await state())[1]], [1, "succeeded"]);
+});
+
+test("125-4b only a person of this project decides about an unknown run, and only Schedule takes its own times", async t => {
+  const bench = await scheduleBench(t), { scheduleId } = await bench.schedule({ repeat: daily("23:00") }), task = await bench.create({ repeat: daily("23:00") });
+  bench.world.operation = async () => { throw new ActionError("actions.outcome_unknown", "Lost the answer", { text_key: "" }); };
+  await bench.at("2026-12-14T15:00:00.000Z");
+  const input = { operation_id: scheduleId, decision: "skip" };
+  assert.ok(!scheduleActions.recover.action.audiences.includes("plugin"));
+  await assert.rejects(bench.call(scheduleActions.recover, input, { project_id: "another" }), refused("actions.scope_mismatch", "common.error.forbidden"));
+  bench.world.authority = () => { throw new ActionError("actions.forbidden", "Withdrawn", { text_key: "common.error.forbidden" }); };
+  await assert.rejects(bench.call(scheduleActions.recover, input), refused("actions.forbidden", "common.error.forbidden"));
+  bench.world.authority = () => {};
+  assert.equal((await bench.item(scheduleId)).state, "review");
+  const wake = { capability_id: "schedule.times.wake" }, time = { entry_key: `task:${task.id}`, due_at: "2026-12-15T15:00:00.000Z" };
+  for (const principal of [{ kind: "plugin", plugin_uuid: OWNER }, { kind: "human", entry: "workbench" }] as const)
+    await assert.rejects(bench.call(wake, time, { audience: "plugin", principal }), refused("actions.forbidden", "common.error.forbidden"));
+  assert.equal(bench.works.size, 1);
+});
+
+test("125-4b the last time of a rule that ends is carried out, whatever else is written before its turn", async t => {
+  const bench = await scheduleBench(t), last = { ...daily("23:00"), rule: { unit: "day", every: 1, until: "2026-12-14" } };
+  const first = await bench.create({ title: "一", repeat: last }), second = await bench.create({ title: "二", repeat: last });
+  bench.set("2026-12-14T15:03:00.000Z");
+  await bench.start();
+  await bench.at("2026-12-14T15:03:00.000Z");
+  assert.deepEqual([bench.works.size, bench.entries()], [2, []]);
+  for (const { id } of [first, second]) assert.deepEqual([(await bench.item(id)).state, (await bench.item(id)).runs.length], ["ended", 1]);
+});
+
+test("125-4b a run cut off while its conversation opens is asked for again under the same request, and said to be interrupted after the grace", async t => {
+  const bench = await scheduleBench(t), task = await bench.create({ at: "2026-12-14T23:00:00+08:00" }), gone = new AbortController();
+  const requests: unknown[] = [];
+  bench.world.open = async input => { requests.push(input.request_id); gone.abort(); };
+  await assert.rejects(bench.call(scheduleActions.run, { id: task.id }, { signal: gone.signal, beforeEffect: async () => { gone.signal.throwIfAborted(); } }), { name: "AbortError" });
+  assert.deepEqual([bench.works.size, (await bench.item(task.id)).runs[0]!.state], [1, "running"]);
+  await bench.at("2026-12-14T02:01:00.000Z");
+  assert.deepEqual([bench.works.size, requests.length, (await bench.item(task.id)).runs[0]!.work_id], [1, 1, "work-1"], "the conversation already opened, not a second one");
+  const other = await bench.create({ title: "另一件", at: "2026-12-15T23:00:00+08:00" }), stop = new AbortController();
+  bench.world.open = async () => { stop.abort(); throw new Error("gone"); };
+  await assert.rejects(bench.call(scheduleActions.run, { id: other.id }, { signal: stop.signal }), { name: "AbortError" });
+  await bench.at("2026-12-14T02:13:00.000Z");
+  const over = (await bench.item(other.id)).runs[0]!;
+  assert.deepEqual([over.state, over.problem], ["failed", { text_key: "schedule.run.interrupted" }]);
+});
+
+test("125-4b turned off or changed just before its time, it is let go or carried out as it stands now", async t => {
+  const bench = await scheduleBench(t), off = await bench.create({ title: "停", at: "2026-12-14T23:00:00+08:00" }), changed = await bench.create({ title: "改", at: "2026-12-14T23:00:00+08:00" });
+  let once = true;
+  bench.world.authority = () => {
+    if (!once) return;
+    once = false;
+    bench.db.prepare("UPDATE schedule_tasks SET enabled = 0 WHERE task_id = ?").run(off.id);
+    bench.db.prepare("UPDATE schedule_tasks SET instructions = '新的说法' WHERE task_id = ?").run(changed.id);
+  };
+  await bench.at("2026-12-14T15:00:00.000Z");
+  assert.deepEqual([...bench.works.values()].map(work => work.input.text), ["新的说法"]);
+});
+
+test("125-4b a time nobody was running for leaves the Home's list on the next one", async t => {
+  const bench = await scheduleBench(t);
+  await bench.create({ title: "每晚", repeat: daily("23:00") });
+  const rows = () => bench.db.prepare("SELECT due_at FROM molis_overview_rows WHERE kind = 'scheduled_run'").all().map(row => row.due_at);
+  assert.deepEqual(rows(), ["2026-12-14T15:00:00.000Z"]);
+  await bench.at("2026-12-15T02:00:00.000Z");
+  assert.deepEqual([rows(), bench.works.size], [["2026-12-15T15:00:00.000Z"], 0]);
+});

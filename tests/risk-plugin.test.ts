@@ -484,7 +484,9 @@ test("RISK-08 a review that found nothing new, one that failed, one at work and 
   const quiet = toRiskReview({ ...base, runs: [run("succeeded", "没有变化。")] });
   assert.deepEqual([quiet.state, quiet.result, quiet.failed, quiet.work_id], ["done", { text: "没有变化。", at }, false, "w1"]);
   const failed = toRiskReview({ ...base, runs: [run("failed")] });
-  assert.deepEqual([failed.state, failed.result, failed.failed], ["done", null, true]);
+  assert.deepEqual([failed.state, failed.result, failed.failed, failed.problem], ["done", null, true, null]);
+  const problem = { text_key: "common.error.model-required" };
+  assert.deepEqual(toRiskReview({ ...base, runs: [{ ...run("failed"), problem }] }).problem, problem, "why it did not run is kept for the page");
   assert.equal(toRiskReview({ ...base, runs: [run("running")] }).state, "running");
   const later = "2026-11-08T01:00:00.000Z";
   assert.equal(toRiskReview({ ...base, run_at: later, next_at: later, state: "on", runs: [run("failed")] }).state, "scheduled");
@@ -882,7 +884,7 @@ test("Wave 2C Risk UI (C-08): closing a risk with a scheduled review prompts dan
   };
   let reviewAnswer: { state: "ok" | "unavailable"; review: RiskReview | null } = {
     state: "ok",
-    review: { task_id: "t1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "复查进展", last_run_at: null, result: null, failed: false, work_id: null },
+    review: { task_id: "t1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "复查进展", last_run_at: null, result: null, failed: false, problem: null, work_id: null },
   };
   let confirmResult = false;
   const confirmCalls: Array<{ title: string; body: string; confirmLabel: string; cancelLabel: string; tone?: string }> = [];
@@ -1164,7 +1166,7 @@ test("Risk isolates linkSlots, searchTimer, searchSeq and drafts per mounted ins
 test("91B-2 Risk UI: a review round that ends while its risk is open is marked once, where its answer stands", async () => {
   const record = (risk_id: string) => ({ risk: { risk_id, title: risk_id, statement: "stmt", impact: "high", likelihood: "medium", treatment: "", owner_name: null,
     status: "mitigating", closed_at: null, revision: 1, created_by: "owner", created_at: "2026-10-16T00:00:00.000Z", updated_at: "2026-10-16T00:00:00.000Z" }, links: [], events: [] });
-  const waiting: RiskReview = { task_id: "t1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "", last_run_at: null, result: null, failed: false, work_id: null };
+  const waiting: RiskReview = { task_id: "t1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "", last_run_at: null, result: null, failed: false, problem: null, work_id: null };
   const ended = (at: string): RiskReview => ({ ...waiting, state: "done", last_run_at: at, result: { text: "Nothing new", at } });
   let review: RiskReview = waiting;
   class El {

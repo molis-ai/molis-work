@@ -33,6 +33,7 @@ async function open(t: TestContext, options: { locale?: "zh" | "en" | "ja"; sett
     page.command("Page.navigate", { url: `${f.origin}/locale?lang=${options.locale ?? "zh"}&next=${encodeURIComponent(`/projects/${encodeURIComponent(project.project_id)}/`)}` }),
   ]);
   await page.wait("globalThis.molisVoicePort && globalThis.molisComposerProgram && document.querySelector('[data-assistant-composer] [data-composer-voice]')");
+  assert.equal(await page.evaluate("globalThis.molisVoicePort.settings().then(now => typeof now.availability.available)"), "boolean", "the page's own port reaches the Host from a project's page");
   await page.evaluate(`(() => {
     ${options.introduced === false ? "localStorage.removeItem('molis:voice-introduced')" : "localStorage.setItem('molis:voice-introduced', '1')"};
     const voice = globalThis.voice = { settings: ${JSON.stringify(options.settings ?? READY)}, chosen: [], sent: [], open: 0 };
@@ -206,4 +207,14 @@ test("VOICE-09: the words go where the caret was when the recording began, not w
   await c.tell({ type: "text", text: "丙" });
   await c.page.wait("!document.querySelector('.mw-voice')");
   assert.equal(await c.text(), "甲乙丙");
+});
+
+test("VOICE-10: while the person speaks the bar is one row with what they can do next", { timeout: 120_000 }, async t => {
+  const c = await open(t); if (!c) return;
+  const height = () => c.page.evaluate<number>("document.querySelector('[data-assistant-composer] .mw-composer__box').getBoundingClientRect().height"), rest = await height();
+  await c.record();
+  const shown = await c.page.evaluate<string[]>("[...document.querySelectorAll('.work-line-slot button')].filter(one => one.checkVisibility({ visibilityProperty: true })).map(one => one.dataset.voiceAct ?? (one.dataset.workState === undefined ? one.className : 'state'))");
+  assert.deepEqual(shown, ["cancel", "finish", "state"]);
+  assert.equal(await height(), rest, "the bar keeps its one row");
+  await c.shot("bar-recording");
 });

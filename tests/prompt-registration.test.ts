@@ -78,6 +78,10 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
     sites: ["generate -> resolvePrologueInference", "generate -> .generateImages"],
     reason: "Host 生图模型传输端口，转发用户或插件的生图请求",
   },
+  "apps/local-host/src/voice/voice-transcription.ts": {
+    sites: ["transcribe -> resolvePrologueInference"],
+    reason: "语音转写的传输端口，只发送本人的录音，不带任何提示词",
+  },
   "apps/local-host/src/typesafe-prologue.ts": {
     sites: ["createPrologueTypeSafeProvider -> .evaluateTypeSafe"],
     reason: "TypeSafe 判断服务提供方工厂，调用方题面由 TYPESAFE_CALLERS 单独审计",

@@ -182,7 +182,7 @@ test("119-2 over HTTP: with no judgment service connected the person's default t
   const sent: { prompt: string; structured?: { schema: { properties: Record<string, { enum: string[] }> } } }[] = [];
   let pick: string = counter.key;
   const unexpected = async (): Promise<never> => { throw new Error("unexpected model call"); };
-  const inference = { completeText: unexpected, generateImages: unexpected, probeModel: unexpected, evaluateTypeSafe: unexpected,
+  const inference = { completeText: unexpected, generateImages: unexpected, transcribe: unexpected, probeModel: unexpected, evaluateTypeSafe: unexpected,
     completeTextResult: async (input: { prompt: string; model: string; structured?: never; beforeDispatch?(): void | Promise<void>; onReceipt?(receipt: unknown): void }) => {
       await input.beforeDispatch?.();
       sent.push(input);
@@ -228,7 +228,7 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   const asked: Record<string, unknown>[] = [];
   const credentials: (string | null)[] = [];
   const unexpected = async (): Promise<never> => { throw new Error("unexpected model call"); };
-  const inference: PrologueInferenceClient = { completeText: unexpected, completeTextResult: unexpected, generateImages: unexpected, probeModel: unexpected,
+  const inference: PrologueInferenceClient = { completeText: unexpected, completeTextResult: unexpected, generateImages: unexpected, transcribe: unexpected, probeModel: unexpected,
     evaluateTypeSafe: async input => { credentials.push(await input.resolveCredential(input.credential_ref)); await input.beforeDispatch?.(); asked.push(input.questions); return { answers: { next: { choice: counter.key, probabilities: { [counter.key]: 0.6 }, confidence: 0.7 }, surface: { choice: "none" } } }; } };
   const unbind = bindPrologueInference(home, inference);
   const actions = { discover: async () => views, invoke: async () => ({ offers: [] }) };

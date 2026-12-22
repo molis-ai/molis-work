@@ -122,7 +122,7 @@ test("S-voice-input: a recording goes to a service only at the address the perso
   await second.until("recording");
   second.send({ type: "finish" });
   await arrived();
-  const listed = await c.f.web.get<{ entries: { owner: string; id: string; expected: string; scope: string[] }[] }>("/api/settings/authorizations");
+  const listed = await (await c.f.request("/api/settings/authorizations")).json() as { entries: { owner: string; id: string; expected: string; scope: string[] }[] };
   const row = listed.entries.find(entry => entry.owner === "voice-transcription");
   assert.deepEqual(row?.scope, [studio.origin]);
   await c.f.web.post("/api/settings/authorizations", { owner: row!.owner, id: row!.id, expected: row!.expected, kind: "revoke" });

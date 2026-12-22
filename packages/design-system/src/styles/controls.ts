@@ -480,7 +480,7 @@ const VOICE_STYLES = `
   .mw-voice__note { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; text-align: end; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mw-voice__note[data-ending] { color: var(--tone-attention); }
   .mw-voice__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .mw-voice--row > .mw-voice__acts, .mw-voice--strip[data-voice=row] > .mw-voice__acts { flex: none; flex-wrap: nowrap; gap: 2px; margin-inline-start: auto; }
+  .mw-voice--row > .mw-voice__acts, .mw-voice--strip[data-voice=row] > .mw-voice__acts { flex: none; flex-wrap: nowrap; gap: 6px; margin-inline-start: auto; }
   .mw-voice--card, .mw-voice--strip { border-radius: var(--r-card, 12px); background: var(--popover, var(--paper)); box-shadow: 0 0 0 1px var(--line), var(--lift-2); }
   .mw-voice--card { position: absolute; z-index: 6; right: 0; bottom: calc(100% + 6px); box-sizing: border-box; width: min(328px, 100%); padding: 12px; animation: craft-rise-from-bar var(--dur-move) var(--ease-quint); }
   .mw-voice--strip { position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: min(420px, calc(100vw - 16px)); padding: 8px 10px; border: 0; }
@@ -488,12 +488,11 @@ const VOICE_STYLES = `
   .mw-voice__title { display: block; font-size: 14px; font-weight: 650; }
   .mw-voice p { margin: 4px 0 12px; color: var(--ink-soft); text-wrap: pretty; overflow-wrap: anywhere; }
   .mw-voice .mw-menu { width: 100%; min-width: 0; margin-block-start: 6px; padding: 0; border: 0; box-shadow: none; background: transparent; animation: none; }
+  /* While the person speaks there is one row, with the two things they can do next. */
   .mw-composer__box[data-dictating] {
-    grid-template-columns: minmax(0, 1fr) auto; align-items: center;
-    > :is(.mw-composer__text, .mw-composer__files, .mw-composer__restore, .mw-composer__status) { display: none; }
-    > .mw-voice--row { grid-column: 1; padding-inline-start: 14px; }
-    > .mw-composer__foot { grid-column: 2; padding-inline-start: 4px; }
-    .mw-composer__start, [data-composer-voice], [data-composer-stop], [data-composer-pause], [data-compose-menu-toggle] { display: none; }
+    align-items: center;
+    > :not(.mw-voice--row) { display: none; }
+    > .mw-voice--row { min-height: 44px; padding-inline: 14px 8px; }
   }
   /* The microphone waits while the line above says how the last recording is doing. */
   .mw-composer:has(.mw-voice--line) [data-composer-voice] { display: none; }

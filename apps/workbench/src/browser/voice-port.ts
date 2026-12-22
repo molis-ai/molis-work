@@ -4,11 +4,10 @@ import type { VoicePort } from "@molis-ai/molis-work-design-system/voice-port";
 
 /** Voice input as the Workbench's own page reaches it (120-2). Plugin frames have no such port and no session to open the connection with. */
 const request = () => (globalThis as unknown as { molisWorkRequest: UiRequestCall }).molisWorkRequest;
-const route = (path: string) => (document.body.dataset.routePrefix || "") + path;
 
 const port: VoicePort = {
-  settings: () => request()<VoiceSettings>(route("/api/voice/settings"), { method: "GET" }),
-  choose: service => request()<VoiceSettings>(route("/api/voice/settings"), { body: { service } }),
+  settings: () => request()<VoiceSettings>("/api/voice/settings", { method: "GET" }),
+  choose: service => request()<VoiceSettings>("/api/voice/settings", { body: { service } }),
   open(tell, gone) {
     const socket = new WebSocket(location.origin.replace(/^http/u, "ws") + VOICE_SOCKET_PATH);
     let over = false;
@@ -18,6 +17,6 @@ const port: VoicePort = {
     socket.addEventListener("close", () => { if (!over) { over = true; gone(); } });
     return { send, close() { over = true; socket.close(); } };
   },
-  openModelSettings: () => location.assign(route("/settings/models")),
+  openModelSettings: () => location.assign("/settings/models"),
 };
 export function installVoicePort(): void { (globalThis as { molisVoicePort?: VoicePort }).molisVoicePort = port; }

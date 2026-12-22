@@ -33,7 +33,7 @@ export type VoiceAct = "begin" | "services" | `service:${number}` | "agree" | "d
 export const VOICE_BARS = 18;
 
 const act = (name: VoiceAct, label: string, look: { variant?: "primary" | "ghost" } = {}) =>
-  renderButton({ label, size: "sm", ...(look.variant ? { variant: look.variant } : {}), attrs: { "data-voice-act": name } });
+  renderButton({ label, size: "sm", variant: look.variant ?? "secondary", attrs: { "data-voice-act": name } });
 
 const clock = (seconds: number) => [Math.floor(seconds / 60), Math.floor(seconds % 60)].map(part => String(part).padStart(2, "0")).join(":");
 const routeName = (route: VoiceRoute) => route.kind === "device" ? t.text("common.voice.device") : t.text("common.voice.remote");
@@ -68,7 +68,7 @@ export function paintVoiceLevel(row: Element, view: Extract<VoiceView, { kind: "
 /** The line above the words: the recording is being turned into text, was not, or its text waits for the person. */
 export function renderVoiceLine(view: Extract<VoiceView, { kind: "transcribing" | "failed" | "ready" }>): string {
   const discard = act("cancel", t.text("common.voice.discard"), { variant: "ghost" });
-  if (view.kind === "transcribing") return `<span class="mw-voice__state" role="status">${t("common.voice.transcribing")}</span>${act("cancel", t.text("common.control.cancel"), { variant: "ghost" })}`;
+  if (view.kind === "transcribing") return `<span class="mw-voice__state" role="status">${t("common.voice.transcribing")}</span>${act("cancel", t.text("common.control.cancel"))}`;
   if (view.kind === "ready") return `<span class="mw-voice__state" role="status">${escapeHtml(view.text)}</span>${act("insert", t.text("common.voice.insert"))}${discard}`;
   return `<span class="mw-voice__state" role="alert">${escapeHtml(view.message)}${view.retry ? ` ${t("common.voice.kept")}` : ""}</span>${view.retry ? act("retry", t.text("common.control.retry")) + discard : act("dismiss", t.text("common.control.close"), { variant: "ghost" })}`;
 }

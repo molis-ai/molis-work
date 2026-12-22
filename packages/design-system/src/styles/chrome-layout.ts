@@ -353,7 +353,7 @@ export const CAPSULE_COMPOSER_STYLES = `
   /* Pages and the subtask composer use separate circles for each action. */
   ${IN} .mw-composer__end > .mw-btn-group { gap: var(--capsule-gap); }
   .mw-capsule__state, .work-line-slot .work-expand,
-  ${BOX} :is([data-composer-more], [data-composer-add], [data-composer-send], [data-compose-menu-toggle], [data-composer-stop]) {
+  ${BOX} :is([data-composer-more], [data-composer-add], [data-composer-voice], [data-composer-send], [data-compose-menu-toggle], [data-composer-stop]) {
     ${BAR_CIRCLE}
     --joined-radius: 50%; --r-control: 50%;
     min-width: var(--capsule-h); min-height: var(--capsule-h); font-size: 12px;
@@ -368,12 +368,18 @@ export const CAPSULE_COMPOSER_STYLES = `
   /* Conversation titles stay in the header. Give the words a little more room beside the clock. */
   ${ASSISTANT}[data-rest] > .mw-composer__box > .mw-composer__text { padding-inline: 12px; }
   .work-line-slot:has([data-composer-tools-in-add]) .work-expand,
-  ${ASSISTANT} > .mw-composer__box [data-composer-add] {
+  ${ASSISTANT} > .mw-composer__box :is([data-composer-add], [data-composer-voice]) {
     background: transparent; box-shadow: none;
     &:is(:hover, [aria-expanded="true"]):not(:disabled) { background: var(--control-fill-hover); color: var(--ink); box-shadow: none; }
   }
-  ${ASSISTANT} > .mw-composer__box [data-composer-add] > svg { width: 20px; height: 20px; }
+  ${ASSISTANT} > .mw-composer__box :is([data-composer-add], [data-composer-voice]) > svg { width: 20px; height: 20px; }
   ${ASSISTANT} .mw-composer__start .mw-compose__menu:has([data-composer-control]) { right: 0; left: auto; }
+  ${BOX} > .mw-voice--line { padding: 2px 8px 4px; }
+  ${BOX}[data-dictating] {
+    > .mw-voice--row { grid-area: 7 / 2 / 8 / -1; min-height: var(--capsule-h); padding-inline: 12px 4px; }
+    > .mw-composer__foot { display: none; }
+  }
+  .work-line-slot:has(.mw-composer__box[data-dictating]) .work-keys { display: none; }
   /* A single raised action with two hit targets. Keep the menu anchored to the composer. */
   ${ASSISTANT} .mw-composer__end {
     --send-width: 53px; --delivery-width: 34px; --send-inset: 16px;

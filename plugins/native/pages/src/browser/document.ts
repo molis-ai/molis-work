@@ -425,6 +425,7 @@ export async function save(page: PagesPage): Promise<PagesRecord | null> {
 
 /** A save nobody waits for. Why it was refused stays on the note line until one goes through. */
 export function saveQuietly(page: PagesPage) {
+  if (page.lifetime?.signal?.aborted) return;
   void save(page).catch((error) => {
     const note = noteFailure(page, error, uiText.text("pages.error.save"));
     if (note) note.dataset.autosaveFailure = "true";
@@ -433,7 +434,7 @@ export function saveQuietly(page: PagesPage) {
 
 /** A goal choice flushes typing immediately, so its response acknowledges the same draft. */
 export function queueSave(page: PagesPage, goalId?: string) {
-  if (page.unshowable || page.roomReadOnly) return;
+  if (page.lifetime?.signal?.aborted || page.unshowable || page.roomReadOnly) return;
   if (goalId !== undefined) page.pendingGoalId = goalId;
   page.editRev += 1;
   page.dirty = true;
@@ -621,7 +622,7 @@ export function bindDocument(page: PagesPage) {
   window.addEventListener?.("molis:placement-flush", (event) => {
     const detail = (event as CustomEvent<{ mode?: string; object?: { kind?: string; id: string }; settle?: unknown[] } | undefined>).detail || {};
     if (detail.mode === "move" && detail.object?.kind === "pages_document") detail.settle?.push(saveOpen(page, detail.object.id));
-  });
+  }, page.lifetime?.signal ? { signal: page.lifetime.signal } : undefined);
   saveOnDraftFlush(
     document,
     () => (page.sel && (page.saveTimer || page.dirty) && !page.unshowable && !page.roomReadOnly ? persist(page) : null),

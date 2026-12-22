@@ -31,6 +31,7 @@ interface PagesLandingPort {
   /** Shows the document as it is now stored. */
   readonly refresh: (id: string) => Promise<unknown>;
   readonly translate: (text: string) => string;
+  readonly signal?: AbortSignal;
 }
 
 interface Reported { readonly key: string; readonly doc: Node | null; readonly from: number; readonly to: number }
@@ -58,11 +59,12 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
       surroundings: { heading_path: headingPath(doc, from), before: wholeEnds(doc.textBetween(Math.max(0, from - AROUND), from, "\n")), after: wholeEnds(doc.textBetween(to, Math.min(doc.content.size, to + AROUND), "\n")) } });
   };
 
+  const opts = port.signal ? { signal: port.signal } : undefined;
   // Focusing the same caret can switch the active pane without a selection transaction.
   port.bench.addEventListener("focusin", event => {
     const view = port.view();
     if (view && event.target === view.dom && view.hasFocus()) report(true);
-  });
+  }, opts);
 
   let pop: HTMLElement | null = null;
   const close = () => { pop?.remove(); pop = null; };
@@ -109,27 +111,36 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
     if (!chosen?.landing || typeof chosen.run !== "function" || chosen.landing.plugin_id !== PLUGIN_ID || !view || !open || chosen.landing.object.id !== open.id) return;
     event.preventDefault();
     void preview(chosen, view, open.id);
-  });
-  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && pop) close(); });
+  }, opts);
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && pop) close(); }, opts);
   let flashing = false;
+  let flashTimer: ReturnType<typeof setTimeout> | undefined;
+  let clearFlash = () => {};
+  const stopFlash = () => {
+    if (flashTimer !== undefined) { clearTimeout(flashTimer); flashTimer = undefined; }
+    clearFlash();
+    clearFlash = () => {};
+    flashing = false;
+  };
+  port.signal?.addEventListener("abort", () => { close(); stopFlash(); }, { once: true });
   port.bench.addEventListener("molis:surface-landing-flash", () => {
     const view = port.view(), { key, from, to } = shown;
     if (flashing || !view || !key || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     flashing = true;
-    let clear = () => {};
+    clearFlash = () => {};
     if (from === to) {
       const at = view.coordsAtPos(Math.min(from, view.state.doc.content.size)), line = document.createElement("span");
       line.className = "pages-landing-flash";
       line.style.cssText = `left:${at.left - 1}px;top:${at.top}px;height:${at.bottom - at.top}px`;
       document.body.append(line);
-      clear = () => line.remove();
+      clearFlash = () => line.remove();
     } else if (CSS.highlights) {
       const range = document.createRange(), start = view.domAtPos(from), end = view.domAtPos(to);
       range.setStart(start.node, start.offset); range.setEnd(end.node, end.offset);
       CSS.highlights.set("pages-landing", new Highlight(range));
-      clear = () => CSS.highlights.delete("pages-landing");
+      clearFlash = () => CSS.highlights.delete("pages-landing");
     }
-    setTimeout(() => { clear(); flashing = false; }, 640);
-  });
+    flashTimer = setTimeout(stopFlash, 640);
+  }, opts);
   return { report };
 }

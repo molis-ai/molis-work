@@ -1,8 +1,6 @@
-import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
 import {
   type ActionCallContext,
   type ActionDefinition,
@@ -25,7 +23,7 @@ import {
   loadNodePty,
   resolveLocalExecutable,
 } from "@molis-ai/molis-work-service-runtime-host";
-import { hostLog, readWorkbenchText, resolveActionErrorText, untilAborted } from "@molis-ai/molis-work-host-base";
+import { hostLog, readWorkbenchText, resolveActionErrorText, runProgram, untilAborted } from "@molis-ai/molis-work-host-base";
 import type { RegisteredConnectionService } from "../integration-declarations.js";
 import { homeIntegrationRegistry } from "../integration-registry.js";
 import { liveObservation } from "../observation-live.js";
@@ -152,7 +150,6 @@ export async function cliIdentity(spec: PluginCliMethodDeclaration, raw: string,
 // Official CLI connections, login PTY, and local MCP setup actions
 // ---------------------------------------------------------------------------
 
-const execute = promisify(execFile);
 interface CliConfiguration extends ConnectorProtocolConfiguration { protocol: "cli"; fingerprint: string; binary: string }
 
 export class ConnectorCliError extends ActionError {
@@ -221,13 +218,20 @@ export interface CliAvailability {
 
 const MODULE_MISSING = 3;
 
+/** What one of the CLI's declared commands printed. A non-zero exit is an error that carries its code. */
+async function cliOutput(spec: CliCall["spec"], binary: string, argv: readonly string[], output_limit: number, signal?: AbortSignal): Promise<string> {
+  const { exit_code, stdout } = await runProgram({ program: binary, argv, cwd: homedir(), env: cliEnvironment(spec), output_limit, signal });
+  if (exit_code !== 0) throw Object.assign(new Error("CLI command failed"), { code: exit_code });
+  return stdout.toString("utf8");
+}
+
 async function probeCli({ service, spec, current }: CliCall, signal: AbortSignal): Promise<CliAvailability> {
   const binary = await program(spec), base = cliAvailability(service);
   current(); signal.throwIfAborted();
   if (!binary) return base;
   try {
-    // R8 L5-16: execFile buffers the third-party version command's output in host memory.
-    const output = clean((await execute(binary, [...spec.version], { signal, maxBuffer: 64_000, cwd: homedir(), env: cliEnvironment(spec) })).stdout);
+    // R8 L5-16: the Host buffers the third-party version command's output in host memory.
+    const output = clean(await cliOutput(spec, binary, spec.version, 64_000, signal));
     const version = output.split(/\r?\n/u).map(line => line.trim()).find(Boolean)?.slice(0, 80);
     return { ...base, state: "ready", ...(version ? { version } : {}) };
   } catch (error) {
@@ -280,10 +284,10 @@ async function run({ spec, current }: CliCall, args: readonly string[], signal?:
   const binary = await program(spec);
   current(); signal?.throwIfAborted();
   if (!binary) throw new ConnectorCliError("CLI executable not found", { key: "workbench.connectors.error.cli-install", args: { program: spec.binary } });
-  const result = await execute(binary, [...args], { signal, maxBuffer: 512_000, cwd: homedir(), env: cliEnvironment(spec) })
+  const output = await cliOutput(spec, binary, args, 512_000, signal)
     .catch(() => { signal?.throwIfAborted(); throw new ConnectorCliError("CLI account read failed", { key: "workbench.connectors.error.cli-read", args: { program: spec.binary } }); });
   current(); signal?.throwIfAborted();
-  return result.stdout;
+  return output;
 }
 
 function cliApiFetch(call: CliCall): typeof fetch {
@@ -300,7 +304,7 @@ function cliApiFetch(call: CliCall): typeof fetch {
     try {
       const binary = await program(spec);
       current();
-      if (binary) output = (await execute(binary, args, { signal: init?.signal ?? undefined, maxBuffer: 3 * 1024 * 1024, cwd: homedir(), env: cliEnvironment(spec) })).stdout;
+      if (binary) output = await cliOutput(spec, binary, args, 3 * 1024 * 1024, init?.signal ?? undefined);
     } catch { init?.signal?.throwIfAborted(); }
     current();
     const result = record(readData(output, call)), data = record(result.data);

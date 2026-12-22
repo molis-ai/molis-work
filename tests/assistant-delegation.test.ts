@@ -851,6 +851,32 @@ test("native slot: mixed step gate still surfaces the pending question after res
   } finally { ask.resolve(); await f.close(); }
 });
 
+for (const restart of [false, true]) {
+  test("native slot: a question still open when the person writes goes with their round, then to them " + (restart ? "after a restart" : "live"), { timeout: 60_000 }, async t => {
+    const ask = Promise.withResolvers<void>();
+    const f = await delegationFixture(t, [sdkSurvey(() => f.parentBodies.at(-1)!, "region"), () => reply(undefined, "正在核对。"), () => reply(undefined, "需要确认地区。")],
+      async () => { await ask.promise; return reply({ name: "ask-user", input: { purpose: "information", why: "核对哪个地区？" } }); }, surveyChild);
+    try {
+      const { work } = await f.service.send({ text: "核对乙", request_id: "native-person-" + restart }, { project_ref: f.project });
+      const id = work.work_id, read = () => f.service.read(id);
+      await until(async () => (await read()).rounds[0]?.phase === "completed", "parent finished");
+      f.store.update("web-user", id, null, { ask_each_step: true });
+      ask.resolve();
+      // Held at the step gate: no round of the Host's has taken the question to the parent.
+      await until(() => f.store.get("web-user", id).step_gate, "question at the step gate");
+      if (restart) { await f.restartHost(); await f.service.notices.attachSchedule(); }
+      assert.equal((await read()).rounds.at(-1)!.awaiting_input.length, 0, "the parent has not had its turn");
+      await f.service.send({ text: "怎么样了？", work_id: id, request_id: "native-person-asks-" + restart }, {});
+      const shown = await until(async () => (await read()).rounds[1]?.awaiting_input[0], "the person sees the question");
+      assert.equal(f.parentBodies.length, 3);
+      assert.ok(f.parentBodies[2]!.includes("核对哪个地区"), "their round took it to the parent");
+      assert.equal(shown.prompt, "核对哪个地区？");
+      const question = await f.service.sdkSubtasks.questionForPerson(id, shown.delegated_from!.run_id, shown.pending_id, shown.pending_revision!);
+      assert.equal(question.pending.pending_id, shown.pending_id, "and may answer it");
+    } finally { ask.resolve(); await f.close(); }
+  });
+}
+
 for (const fact of [false, true]) {
   test("native slot: mixed question or result wakes the parent while a Work sibling is held " + fact, { timeout: 60_000 }, async t => {
     const slow = Promise.withResolvers<void>(), fast = Promise.withResolvers<void>();
@@ -1792,6 +1818,11 @@ test("a question asked while the next round is being prepared reaches the parent
     await sent;
     const shown = await until(async () => (await f.service.read(id)).rounds.at(-1)?.awaiting_input[0], "the parent had its turn, so the person is asked");
     assert.equal(shown.delegated_from?.work_id, child);
+    const round = f.store.rounds(id)[1]!, { asked_at } = (await f.service.read(child)).rounds.at(-1)!.awaiting_input[0]!.information!;
+    assert.ok(round.started_at < asked_at, "asked after the round's start time was taken");
+    // Heard again, as after a restart: the board looks once more, and there is nothing left to hand over.
+    await f.restartHost();
+    await f.service.notices.attachSchedule();
     await new Promise(resolve => setTimeout(resolve, 300));
     assert.deepEqual(f.parentBodies.map(questionsIn), [[], [], ["调研地区是哪里？"]], "handed over once");
     assert.equal(f.store.rounds(id).length, 2);

@@ -503,7 +503,9 @@ export class AssistantSdkSubtasks {
 
   /** Only the original direct parent's session may see a pending fact request. */
   async questions(work: StoredWork) {
-    if (!work.session_id || work.archived || work.delegated_by || work.executor.kind !== "assistant" || work.continuation_hold) return [];
+    // `input` is the person's own message on its way: its round is the parent's turn with the question.
+    if (!work.session_id || work.archived || work.delegated_by || work.executor.kind !== "assistant"
+      || work.continuation_hold === "paused" || work.continuation_hold === "stopped") return [];
     const adapter = (await this.ports.host()).adapter("prologue"), port = adapter.subagents;
     const candidates = port?.questionCandidates?.(work.session_id);
     if (!candidates?.length || !port?.conversation || !port.assertCurrent) return [];

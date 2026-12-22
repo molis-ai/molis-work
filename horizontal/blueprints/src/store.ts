@@ -219,6 +219,11 @@ export class AdoptionStore {
     });
   }
 
+  /** The same person's draft kept outside every project; null when that is not where it is. */
+  draftOutside({ actor_id }: Scope, draftId: string): BlueprintDraftResult["draft"] | null {
+    const kept = this.access(db => db.prepare("SELECT 1 FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS NULL").get(draftId, actor_id));
+    return kept ? this.draft({ actor_id, project_id: null }, draftId) : null;
+  }
   draft(scope: Scope, draftId: string): BlueprintDraftResult["draft"] {
     return this.access(db => {
       const row = draftRow(db, scope, draftId);

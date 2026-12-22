@@ -90,6 +90,8 @@ test("118-2 a folder and one sentence become a project the person adopted: read 
   const projects = () => h.withCatalog({ homeDirectory: h.directory }, catalog => catalog.listProjects().map(project => project.display_name));
   assert.ok(!(await projects()).includes("河岸放映会"), "a proposal makes no project");
 
+  const own = await h.ok(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/blueprints/preview`, { source: proposal!.source, target: { kind: "current_project" }, part_ids: [pages, todo] }) as unknown as { parts: { decision: string }[] };
+  assert.deepEqual(own.parts.map(part => part.decision), ["create", "create"], "the same proposal can go into the person's own space instead");
   const caller = await h.host.localPersonContext(), person = bindActionClient(h.host.homeActionClient(), () => caller);
   const part_ids = [pages, todo, "role-1"];
   const preview = await person.invoke(scenes.preview, { source: proposal!.source, target: { kind: "new_project", display_name: proposal!.title }, part_ids });

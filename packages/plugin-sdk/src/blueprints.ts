@@ -198,7 +198,7 @@ function inspect(value: unknown, options: RoleTemplateInspectionOptions, transla
     inspectIds(step.part_ids, `${path}.part_ids`, problems);
   }
   inspectExample(blueprint.example_task, inspection);
-  if (problems.length === 0) inspectReferences(value as Blueprint, problems);
+  if (problems.length === 0) inspectReferences(value as Blueprint, inspection);
   return problems;
 }
 
@@ -324,7 +324,7 @@ function inspectIds(value: unknown, path: string, problems: PluginDeclarationPro
   }
 }
 
-function inspectReferences(blueprint: Blueprint, problems: PluginDeclarationProblem[]): void {
+function inspectReferences(blueprint: Blueprint, { options, problems }: Inspection): void {
   const parts = new Map<string, Blueprint["parts"][number]>();
   for (const [index, part] of blueprint.parts.entries()) {
     if (parts.has(part.part_id)) problems.push({ path: `$.parts[${index}].part_id`, reason: "部分标识重复" });
@@ -351,7 +351,8 @@ function inspectReferences(blueprint: Blueprint, problems: PluginDeclarationProb
   const { step_ids, result } = blueprint.example_task;
   inspectIdReferences(step_ids, "$.example_task.step_ids", steps, problems);
   const resultKind = parts.get(result.part_id)?.proposal.kind;
-  if (resultKind !== "plugin" && resultKind !== "content") {
+  // A draft for a space the person has may only add a role; what a package hands out has to show where its first result appears.
+  if (resultKind !== "plugin" && resultKind !== "content" && !(options.source === "draft" && resultKind === "role")) {
     problems.push({ path: "$.example_task.result.part_id", reason: "结果必须指向存在的 plugin 或 content 部分" });
   } else if (!step_ids.some(id => steps.get(id)?.part_ids.includes(result.part_id))) {
     problems.push({ path: "$.example_task.result.part_id", reason: "示范任务所选步骤必须引用结果部分" });

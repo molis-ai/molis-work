@@ -179,7 +179,7 @@ export function createFlow(host: FlowHost) {
     const picked = pack(), at = proposal();
     if (!picked && !at) throw new Error(say("workbench.arrange.plan.gone"));
     const source = picked?.source ?? at!.source;
-    const part_ids = picked?.part_ids ?? (source.kind === "draft" ? (await api<{ draft: { blueprint: { parts: { part_id: string }[] } } }>("/api/blueprints/draft?id=" + encodeURIComponent(source.draft_id))).draft.blueprint.parts.map(part => part.part_id) : []);
+    const part_ids = picked?.part_ids ?? (source.kind === "draft" ? (await api<{ draft: { blueprint: { parts: { part_id: string }[] } } }>((selection.existing() ? scenes() : "/api/blueprints/") + "draft?id=" + encodeURIComponent(source.draft_id))).draft.blueprint.parts.map(part => part.part_id) : []);
     preview = await api<BlueprintAdoptionPreviewResult>(scenes() + "preview", { source, target: targetOf(), part_ids });
     applyRequest = crypto.randomUUID();
   }

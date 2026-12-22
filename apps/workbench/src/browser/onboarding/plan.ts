@@ -108,7 +108,7 @@ function shortfalls(host: PlanHost, preview: BlueprintAdoptionPreviewResult): st
 
 export function planView(host: PlanHost): Step {
   const { page, selection } = host, journey = selection.journey!, preview = host.preview(), { state } = host.adopting(), before = state === "idle" ? historyOf(host) : "", failure = errorLine(page.error ? failureText(page.error) : "");
-  if (!preview) return { id: "plan", view: "plan-loading", back: !!page.error, left: before + spoken(esc(say("workbench.arrange.plan.preparing")), "", failure), actions: page.error ? primary(say("workbench.arrange.talk.again"), "plan-again") : "" };
+  if (!preview) return { id: "plan", view: "plan-loading", back: !!page.error, left: before + spoken(esc(say(page.error ? "workbench.arrange.plan.failed" : "workbench.arrange.plan.preparing")), "", failure), actions: page.error ? primary(say("workbench.arrange.talk.again"), "plan-again") : "" };
   if (state === "undone") return { id: "plan", view: "undone", left: spoken(esc(say("workbench.arrange.adopt.undone")), "", failure), actions: primary(say("workbench.arrange.adopt.back"), "land") };
   const tidy = page.tidy, short = state === "done" ? shortfalls(host, preview) : [], busy = state === "scene" || state === "materials";
   const heading = state === "idle" ? say(tidy ? "workbench.arrange.plan.tidy" : "workbench.arrange.plan.here") : state === "failed" ? say("workbench.arrange.adopt.stopped") : busy ? say(tidy ? "workbench.arrange.adopt.changing" : "workbench.arrange.adopt.setting")
@@ -130,10 +130,10 @@ function tidyText(host: PlanHost, preview: BlueprintAdoptionPreviewResult): stri
   const away = partsOf(preview, "plugin").filter(part => part.proposal.put_away && possible(part)), added = preview.parts.filter(part => possible(part) && !(part.proposal.kind === "plugin" && part.proposal.put_away));
   const gone = new Set(away.map(part => part.proposal.plugin_uuid)), stay = [...(space?.plugins ?? []).filter(plugin => !gone.has(plugin.plugin_uuid)).map(plugin => plugin.name), ...(space?.roles ?? [])];
   const name = (part: BlueprintPreviewPart) => named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : part.proposal.kind === "role" ? part.proposal.template.title : undefined);
-  const change = (part: BlueprintPreviewPart, on: string, off: string) => `${esc(name(part))} ${token(choices.left.has(part.part_id) ? off : on, { "data-part": part.part_id, id: "ob-part-" + part.part_id, title: say("workbench.arrange.press-to-change") })}`;
+  const change = (part: BlueprintPreviewPart, off: string) => token(choices.left.has(part.part_id) ? off : name(part), { "data-part": part.part_id, id: "ob-part-" + part.part_id, title: say("workbench.arrange.press-to-change") });
   const gaps = host.selection.journey!.arrangement?.proposal?.gaps ?? [];
-  return `<div class="ob-plan"${host.adopting().state === "idle" ? "" : " inert"}>${added.length ? `<p><b>${esc(say("workbench.arrange.tidy.add"))}</b> ${added.map(part => change(part, say("workbench.arrange.tidy.adding"), say("workbench.arrange.tidy.not-adding"))).join(" · ")}</p>` : ""}${
-    away.length ? `<p><b>${esc(say("workbench.arrange.tidy.away"))}</b> ${away.map(part => change(part, say("workbench.arrange.tidy.put-away"), say("workbench.arrange.tidy.keep"))).join(" · ")}</p>` : ""}${
+  return `<div class="ob-plan"${host.adopting().state === "idle" ? "" : " inert"}>${added.length ? `<p><b>${esc(say("workbench.arrange.tidy.add"))}</b> ${added.map(part => change(part, say("workbench.arrange.tidy.not-adding", { name: name(part) }))).join(" · ")}</p>` : ""}${
+    away.length ? `<p><b>${esc(say("workbench.arrange.tidy.away"))}</b> ${away.map(part => change(part, say("workbench.arrange.tidy.keep", { name: name(part) }))).join(" · ")}</p>` : ""}${
     stay.length ? `<p><b>${esc(say("workbench.arrange.tidy.stay"))}</b> ${esc(list(stay))}</p>` : ""}${gaps.length ? `<p class="ob-quiet">${gaps.map(esc).join("<br>")}</p>` : ""}</div>`;
 }
 

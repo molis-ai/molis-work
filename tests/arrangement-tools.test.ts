@@ -17,7 +17,7 @@ import { selectMaterials } from "./fixtures/arrangement.js";
 // 118-2: the arranging tools reach the rounds of an arranging conversation and nobody else, and what they save is an ordinary scene draft.
 
 const todo = builtinPluginUuid("todo"), pages = builtinPluginUuid("pages");
-const ids = Object.values(tools).map(tool => tool.capability_id).sort();
+const ids = Object.values(tools).map(tool => tool.capability_id).sort().filter(id => id !== tools.tidy.capability_id);
 type Served = Awaited<ReturnType<typeof hostWithProject>>;
 
 /** An open arrangement for this project and the conversation that belongs to it, as the arranging entry makes them. */
@@ -51,6 +51,7 @@ test("118-2 an arranging conversation sees the arranging tools and nothing else;
   const plain = await roundOf(all, ordinary), offered = (await plain.discover()).map(view => view.capability_id);
   assert.ok(offered.length > 50, "an ordinary conversation keeps its own actions");
   assert.deepEqual(offered.filter(id => ids.includes(id)), []);
+  assert.ok(offered.includes(tools.tidy.capability_id), "it can offer the way to the tidy-up page, and only that");
   await assert.rejects(call(plain, tools.state, {}), code("assistant.action_revoked"), "naming the tool does not open it either");
 
   // The person's page, an outside client and a plugin's own Agent: none is in an arranging conversation, whatever it writes in its call.
@@ -170,6 +171,15 @@ test("118-2 tidying a project puts plugins away with their data left in place, a
   assert.deepEqual((await all.open()).sort(), [...before].sort());
   const kept = await (await person()).invoke(pagesActions.get, { id: document.id } as never) as { document: { title: string } };
   assert.equal(kept.document.title, "入场指引", "what the plugin keeps was never touched");
+});
+
+test("118-2 a proposal that only adds a role to a project the person has can be adopted", async t => {
+  const all = await served(t), round = await roundOf(all, all.work);
+  const proposed = await call(round, tools.propose, { understanding: "还差一个写复盘的人", title: "河岸放映会", plugins: [], roles: [{ title: "复盘", instructions: "写复盘。" }], first_task: "写一份复盘" });
+  const preview = await all.user.invoke(scenes.preview, { source: proposed.proposal.source, target: { kind: "current_project" }, part_ids: ["role-1"] });
+  assert.deepEqual(preview.parts.map(part => part.decision), ["create"]);
+  const applied = await all.user.invoke(scenes.apply, { preview_id: preview.preview_id, part_ids: ["role-1"], request_id: "one-role" });
+  assert.deepEqual(states(applied.steps), { "role-1": "created" });
 });
 
 test("118-2 a scene a package carries cannot put a plugin away", () => {

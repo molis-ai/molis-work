@@ -136,4 +136,9 @@ export const arrangementActions = {
   undo: arrangementAction<{ change_id: string }, { proposal: ArrangementProposal | null }>("arrangement.proposal.undo", "Take back the proposed arrangement",
     "Take back the latest proposed arrangement and return to the one before it, if there was one.", "command", objectSchema({ change_id: token }),
     objectSchema({ proposal: { oneOf: [proposal, nullValue] } }), { audiences: ["agent", "user"] }),
+  /** An ordinary conversation's one way here: it tidies nothing itself, and offers the person the page that does. */
+  tidy: arrangementAction<Record<string, never>, { opened: true }>("arrangement.tidy.open", "Open the tidy-up page",
+    "Open the page where the person tidies up this project: what is open now, a list of changes to look over, and one undo for all of it. When they ask to tidy, reorganize or slim down the project's plugins, roles or setup, offer this with suggest-action instead of changing those yourself.",
+    "query", none, objectSchema({ opened: { const: true } }), { audiences: ["agent", "user"], agent_session: undefined,
+      result_view: { summary: "整理页已打开", link: { label: "打开整理", href_template: "/onboarding?mode=new-project&project={project_id}&tidy" } } }),
 };

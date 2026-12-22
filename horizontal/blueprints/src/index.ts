@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assertDirectLocalPerson } from "@molis-ai/molis-work-plugin-sdk";
 import { BLUEPRINTS_PROVIDER_ID, blueprintActions, blueprintsErrors, type BlueprintAdoptionTarget, type BlueprintDraftResult, type BlueprintDraftSaveInput, type BlueprintLibraryInput, type BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
@@ -94,7 +95,8 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
       assertAdopter(caller);
       if (input.target.kind === "current_project" && !caller.project_id) throw new ActionError("actions.project_required", "Blueprint preview requires a project", { text_key: "workbench.blueprints.error.target-project-required" });
       const { source } = input;
-      const scene = source.kind === "draft" ? store.draft(caller, source.draft_id)
+      // What was drafted outside every project may land in the person's own space as well as in a project it makes.
+      const scene = source.kind === "draft" ? caller.project_id === PERSONAL_SPACE_PROJECT_ID && store.draftOutside(caller, source.draft_id) || store.draft(caller, source.draft_id)
         : host.packs(caller).find(pack => pack.source.kind === "package" && pack.source.plugin_id === source.plugin_id);
       if (!scene) throw blueprintsErrors.part_unsupported("Scene package is not on this computer", { key: "workbench.blueprints.error.package-unavailable" });
       const access = await host.access(caller, input.target.kind === "current_project" ? caller.project_id : null, input.target);

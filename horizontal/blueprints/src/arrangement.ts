@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { randomUUID } from "node:crypto";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -132,7 +133,12 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
       host.keepProposal(record, proposal);
       return { proposal };
     }),
+    bindActionHandler(a.tidy, (_input, caller) => {
+      assertCurrent(caller);
+      if (!caller.project_id || caller.project_id === PERSONAL_SPACE_PROJECT_ID) throw new ActionError("actions.project_required", "Only a project can be tidied up", { text_key: "common.error.project-required" });
+      return { opened: true as const };
+    }),
   ];
   return { provider: { provider_id: ARRANGEMENT_PROVIDER_ID, kind: "system", title: "Arranging a space", title_text: { owner: "workbench", key: "workbench.provider.arrangement" } },
-    definitions: [a.state, a.scenes, a.material, a.propose, a.undo], handlers };
+    definitions: [a.state, a.scenes, a.material, a.propose, a.undo, a.tidy], handlers };
 }

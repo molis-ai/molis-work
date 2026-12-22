@@ -117,9 +117,9 @@ export function bindActions(host: ActionHost) {
     else if (data.wish) { selection.journey!.wish = data.wish; void run(() => flow.begin()); }
     else if (data.group) { toggleGroup(host, data.group); void run(() => saves.save()); }
     else if (data.secret) void run(() => flow.decideSecret(data.secret!, data.decision as "strip" | "exclude"));
-    else if (data.mailDays) void run(() => change(() => { const mail = source("mail"); invalidateSource(mail); mail.days = mail.days === 7 ? 30 : 7; }));
-    else if (data.mailAccount) void run(() => change(() => { const mail = source("mail"), all = sources.mailConnections(mail); invalidateSource(mail); mail.connection_id = all[(all.findIndex(one => one.connection_id === mail.connection_id) + 1) % all.length]!.connection_id; }));
-    else if (data.folderDays) void run(async () => {
+    else if ("mailDays" in data) void run(() => change(() => { const mail = source("mail"); invalidateSource(mail); mail.days = mail.days === 7 ? 30 : 7; }));
+    else if ("mailAccount" in data) void run(() => change(() => { const mail = source("mail"), all = sources.mailConnections(mail); invalidateSource(mail); mail.connection_id = all[(all.findIndex(one => one.connection_id === mail.connection_id) + 1) % all.length]!.connection_id; }));
+    else if ("folderDays" in data) void run(async () => {
       const ranges = [7, 30, 90, 0], places = selection.picked().filter(directory), next = ranges[(ranges.indexOf(places[0]?.days ?? 30) + 1) % ranges.length]!;
       for (const place of places) { place.days = next; invalidateSource(place); delete place.metadata; place.excluded = []; await directories.metadata(place); }
       await saves.save();
@@ -138,9 +138,9 @@ export function bindActions(host: ActionHost) {
     }
     else if (data.part) { if (choices.left.has(data.part)) choices.left.delete(data.part); else choices.left.add(data.part); render(button.id); }
     else if (data.draft) { const kept = new Set(keptDrafts(host)); if (!kept.delete(data.draft)) kept.add(data.draft); choices.drafts = kept; render(button.id); }
-    else if (data.where) void run(() => flow.where());
-    else if (data.documentsNext) { const all = selection.config.document_takers!; choices.documents = all[(Math.max(0, all.findIndex(one => one.plugin_id === choices.documents)) + 1) % all.length]!.plugin_id; render(); }
-    else if (data.takeNext) { const all = ["", ...selection.journey!.takers!.map(one => one.plugin_id)], now = choices.take ?? ""; choices.take = all[(all.indexOf(now) + 1) % all.length]!; render(); }
+    else if ("where" in data) void run(() => flow.where());
+    else if ("documentsNext" in data) { const all = selection.config.document_takers!; choices.documents = all[(Math.max(0, all.findIndex(one => one.plugin_id === choices.documents)) + 1) % all.length]!.plugin_id; render(); }
+    else if ("takeNext" in data) { const all = ["", ...selection.journey!.takers!.map(one => one.plugin_id)], now = choices.take ?? ""; choices.take = all[(all.indexOf(now) + 1) % all.length]!; render(); }
     else return false;
     return true;
   }

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, assistantStateUnknown, assistantUnderWay, requiredHandoffFact, type AssistantHandoffChoice, type AssistantHandoffFact, type AssistantHandoffPreview, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentHandoffWrite, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentBoardTaskState, type AgentHandoffWrite, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { inAssistantWorkEffect, stopOriginalRun } from "./assistant-work-permissions.js";
@@ -13,6 +13,8 @@ import { RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.j
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 const changed = () => assistantErrors.stale("Review the latest handoff facts", { key: "workbench.handoff.changed" });
+
+const OPEN_STEP: ReadonlySet<AgentBoardTaskState> = new Set(["queued", "running", "waiting", "held", "checking"]);
 
 const busy = () => assistantErrors.busy("The source session has not settled", { key: "workbench.handoff.busy" });
 
@@ -39,8 +41,8 @@ function handoffReviews(view: AssistantWorkView) {
     .sort((left, right) => left.review_id.localeCompare(right.review_id));
 }
 
-/** Use only attributed inputs, answered questions, effects and the current structured task list. No generated history digest. */
-export function handoffFacts(view: AssistantWorkView, originals: ReadonlySet<string>, unknown: readonly string[]): AssistantHandoffFact[] {
+/** Use only attributed inputs, answered questions, effects and the unfinished steps of the conversation's board. No generated history digest. */
+export function handoffFacts(view: AssistantWorkView, originals: ReadonlySet<string>, unknown: readonly string[], open: readonly string[]): AssistantHandoffFact[] {
   const facts: AssistantHandoffFact[] = [];
   const corrections = new Map<string, AssistantHandoffFact>();
   const put = (kind: AssistantHandoffFact["kind"], text: string) => {
@@ -75,11 +77,8 @@ export function handoffFacts(view: AssistantWorkView, originals: ReadonlySet<str
   for (const review of handoffReviews(view)) facts.push({ kind: "approval", text: review.summary });
   // Two different writes can have the very same title. Only SDK dispatches need a check.
   for (const text of unknown) facts.push({ kind: "unknown", text });
-  // A correction invalidates the old plan. Only a later round's current, still open steps can be carried.
-  const latest = view.rounds.at(-1);
-  if (latest && !latest.turns.some(turn => turn.steer?.about && turn.steer.state !== "withdrawn")) {
-    for (const step of latest.steps ?? []) if (step.state === "pending" || step.state === "in-progress") put("todo", step.text);
-  }
+  // A correction invalidates the old plan: what is open after it is carried only once a later round has gone over it.
+  if (!view.rounds.at(-1)?.turns.some(turn => turn.steer?.about && turn.steer.state !== "withdrawn")) for (const step of open) put("todo", step);
   return [...corrections.values(), ...facts];
 }
 
@@ -150,7 +149,10 @@ export class AssistantHandoff {
     const prior = new Map(work.handoff?.checks.map(check => [check.effect_id, check.title]));
     const writes = await lifecycle.handoffWrites(sessionRef(work));
     const checks = writes.map(write => ({ effect_id: write.effect_id, title: prior.get(write.effect_id) ?? operationTitle(host, view, write) }));
-    const facts = handoffFacts(view, originals, checks.map(check => check.title));
+    const board = await host.adapter(RUNTIME).conversationBoard?.read(sessionRef(work));
+    // The steps the AI wrote down itself; a sub-task's are its own conversation's to finish.
+    const open = board?.tasks.filter(task => task.title_from === "ai" && !task.parent && OPEN_STEP.has(task.state)).map(task => task.title) ?? [];
+    const facts = handoffFacts(view, originals, checks.map(check => check.title), open);
     const state = view.work.state;
     const last = view.rounds.at(-1), children = view.sdk_subtasks;
     const reviews = view.reviews.map(({ review_id, version }) => ({ review_id, version }));

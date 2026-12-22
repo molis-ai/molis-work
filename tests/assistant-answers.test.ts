@@ -722,8 +722,7 @@ test("handoff keeps the latest correction to each ledger input and requires only
     provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "Send reminder" } } }));
   const view = await until(async () => { const live = await service.read(id); return live.reviews.length ? live : undefined; }, "live review");
   view.handoff = [{ kind: "approval", text: "Old reminder" }, { kind: "unknown", text: "Old mail" }];
-  view.rounds[0]!.steps = [{ id: "edit", text: "Edit the guide", state: "pending" }];
-  const facts = handoffFacts(view, new Set([run_id!]), ["Venue mail"]);
+  const facts = handoffFacts(view, new Set([run_id!]), ["Venue mail"], ["Edit the guide"]);
   const preview = { revision: "test", busy: false, facts };
   assert.deepEqual(facts, [
     { kind: "correction", text: "Use Sunday" }, { kind: "correction", text: "Only check, no edits" },
@@ -733,7 +732,7 @@ test("handoff keeps the latest correction to each ledger input and requires only
   for (const index of [0, 1, 5, 6]) assert.throws(() => selectHandoff(preview, { revision: "test", omit: [index] }), { code: "assistant.invalid" });
   assert.deepEqual(selectHandoff(preview, { revision: "test", omit: [2, 3, 4] }).map(f => f.kind), ["correction", "correction", "approval", "unknown"]);
   assert.deepEqual(selectHandoff(preview, { revision: "test", omit: [] }), facts);
-  const sameTitle = handoffFacts(view, new Set([run_id!]), ["Venue mail", "Venue mail"]);
+  const sameTitle = handoffFacts(view, new Set([run_id!]), ["Venue mail", "Venue mail"], []);
   assert.deepEqual(sameTitle.filter(item => item.kind === "unknown"), [
     { kind: "unknown", text: "Venue mail" }, { kind: "unknown", text: "Venue mail" },
   ]);
@@ -808,11 +807,11 @@ test("handoff declines a held Host step without starting it or turning off ask_e
   assert.equal(requests.length, 1);
 });
 
-test("handoff includes the actual answer and only the latest open steps", { timeout: 30_000 }, async t => {
+test("handoff includes the actual answer and the steps still open on the conversation's board", { timeout: 30_000 }, async t => {
   const { service, project, completed } = await assistantJourney(t, [
     () => reply({ name: "ask-user", input: { why: "Which entrance?" } }),
-    () => reply({ name: "update-todo", input: { items: [{ text: "Replace the guide" }] } }), () => reply(),
-    () => reply({ name: "update-todo", input: { items: [{ text: "Check English" }] } }), () => reply(),
+    () => reply({ name: "board-plan", input: { nodes: [{ id: "guide", title: "Replace the guide", dependsOn: [] }, { id: "english", title: "Check English", dependsOn: [] }] } }), () => reply(),
+    () => reply({ name: "board-open", input: { node: "guide" } }), () => reply(),
   ]);
   const caller = { project_ref: project };
   const sent = await service.send({ text: "Prepare the programme", request_id: "gate-before" }, caller);

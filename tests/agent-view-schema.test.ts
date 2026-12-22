@@ -35,7 +35,6 @@ const run = (): AgentRunView => ({
   step_board: { taskboard_id: "board-one", plan: 1, version: 3, terminal: false, nodes: [{ id: "n1", state: "running", title: "Read",
     reports: [{ note: "Started", at_ms: 1, by: { kind: "handover", label: "改派" } }], owner: { kind: "subtask", label: "子任务「Read」", title: "Read", subagent_id: "s1" } }] },
   memory_recalled: { method: "pinned", injected: [{ memory_id: "mem-1", version: 1 }], omitted: [], unavailable: [], selected: [], retrievals: [], contexts: [] },
-  todo: [{ id: "td1", text: "Read a.ts", state: "in-progress" }],
   turn_changes: [{ turn: 0, sequence: 1, at: null, files: [{ path: "a.ts", byte_length: 10, digest: "d", checkpoint_id: "cp1" }] }],
   retry_wait: { until: "2026-10-25T10:01:00.000Z", reason: "rate-limited", attempt: 2 }, model_switch: { requested: "model-b" },
   offers: [{ offer_id: "o1", title: "加入计划", summary: "Adds one step", offered_at: "2026-10-25T10:00:02.000Z", action_digest: "x",

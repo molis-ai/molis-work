@@ -81,7 +81,6 @@ type Listed = { activity: AgentActivityKind; writes: boolean; description: strin
 
 const CONVERSATION: Record<(typeof CONVERSATION_HOST_TOOLS)[number], Listed> = {
   "ask-user": { activity: "ask", writes: false, description: "Ask the person a question and wait for the answer." },
-  "update-todo": { activity: "todo", writes: false, description: "Keep this round's own todo list." },
   "find-tools": { activity: "tool-lookup", writes: false, description: "Look up the full schema of a tool offered by name only." },
   "context-remaining": { activity: "context", writes: false, description: "See how much context room this round has left." },
   // The conversation's own board is the AI's to keep (the user's 12-01 plan): it opens, adds and revises cells itself.
@@ -156,6 +155,7 @@ export const RUNTIME_TOOLS_NOT_OFFERED: ReadonlyArray<{ runtime_name: string; wh
   ...["hand-off", "session-list", "session-create", "session-fork", "session-wait", "session-archive", "session-inject"].map(runtime_name => ({ runtime_name,
     why: "Sessions are the plugin's to open and close; a round only messages another one (session-send)." })),
   { runtime_name: "leave-plan", why: "Plan mode is a role's own round: the person confirms the plan and a new round carries it out." },
+  { runtime_name: "update-todo", why: "Steps are kept on the conversation's board (board-plan, board-revise), where the person and later rounds see them." },
   { runtime_name: "command-input", why: "A background command takes no typed input from the model." },
   { runtime_name: "sleep", why: "A round waits on something (board-wait, await-commands), never on time alone." },
   { runtime_name: "apply_patch", why: "Not offered yet: whether a round edits by patch or by write/edit is settled by the Coding comparison (115-14, decision 98)." },

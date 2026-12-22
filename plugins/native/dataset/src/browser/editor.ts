@@ -2,7 +2,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createSaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
-import type { DatasetEditedCell } from "../contract.js";
+import type { DatasetEditedCell, DatasetTable } from "../contract.js";
 import { appendMoreButton, datasetUrl, uiText } from "./page.js";
 import type { Column, Dataset, DatasetPage, Draft, Row, Version } from "./types.js";
 
@@ -11,6 +11,9 @@ type Table = { readonly columns: readonly Column[]; readonly rows: readonly Row[
 type Sent = Pick<Draft, "title" | "description"> & Table;
 const cellOf = (row: Row | undefined, columnId: string) => row?.cells?.[columnId] ?? "";
 const sameRow = (a: Row, b: Row) => Object.keys({ ...a.cells, ...b.cells }).every(column => cellOf(a, column) === cellOf(b, column));
+
+/** Whether the Host may have stored a save that failed: no answer came back, or one that says nothing either way. */
+const unanswered = (error: unknown) => (error as { recovery?: unknown } | null)?.recovery === "check_result";
 
 /** The columns on the page that differ from the ones in `before`, and the rows new since then: the person's edits (by id). */
 const editedIds = (before: Table, after: Table) => {
@@ -107,27 +110,41 @@ function createSaver(page: DatasetPage) {
       if (seq !== s.editorSeq) return null;
       const savingId = s.selected.id;
       const revision = s.editRev;
-      const draft = page.readDraft(), read = s.read ?? s.selected;
+      const draft = page.readDraft(), read = s.read ?? s.selected, place = s.place, query = s.query;
       try {
         // Sent with the version this page read, the columns and rows changed since and the cells typed in: what another writer added or
         // changed meanwhile stays. A field goes only when the person changed it, so a page that read earlier does not put back another's.
         const changed = Object.fromEntries((["title", "description"] as const).filter(field => draft[field] !== read[field]).map(field => [field, draft[field]]));
         const edited = editedIds(read, draft), cells = editedCells(read, draft);
         const touched = new Set([...edited, ...cells.map(cell => cell.row_id)]);
-        const payload = await page.request<{ dataset: Dataset }>("POST", datasetUrl(page, savingId), {
+        const kept = new Set(draft.rows.map(row => row.id)), removed = read.rows.filter(row => !kept.has(row.id)).map(row => row.id);
+        const payload = await page.request<{ dataset: DatasetTable; rows: readonly Row[] }>("POST", datasetUrl(page, savingId), {
           ...changed, read_version: read.version, edited, edited_cells: cells,
           columns: itemsForSave(read.columns, draft.columns, touched),
-          rows: itemsForSave(read.rows, draft.rows, touched),
+          rows: draft.rows.filter(row => touched.has(row.id)),
+          removed_rows: removed,
         });
         scope.assertCurrent();
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
         s.savedRev = revision;
-        page.bringIn(payload.dataset, read, draft);
+        s.unconfirmed = false;
+        const stored = new Map(payload.rows.map(row => [row.id, row]));
+        const rows = draft.rows.map(row => stored.get(row.id) ?? row);
+        const at = { ...read.at, row_count: read.at.row_count + draft.rows.length - read.rows.length };
+        // This save alone moved the table on, so the page already shows it. Otherwise another writer did too, and the page is read again; until
+        // that works the version read stays, so the next save still keeps what the other one wrote.
+        const saved = payload.dataset.version === read.version + 1 ? { ...payload.dataset, rows, at }
+          : await page.readRows(savingId, place, query).catch(() => ({ ...payload.dataset, rows, at, version: read.version }));
+        scope.assertCurrent();
+        if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
+        page.bringIn(saved, read, draft);
+        void page.loadTotals();
         if (s.saveNote) page.showNote("");
       } catch (error) {
         if (scope.alive && seq === s.editorSeq && s.selected?.id === savingId) {
           if (s.editRev > revision) continue;
           s.saveError = error;
+          s.unconfirmed = unanswered(error);
         }
         throw error;
       }
@@ -188,6 +205,8 @@ export function installEditor(page: DatasetPage): void {
 
   page.unsaved = () => Boolean(s.saveError || s.editRev > s.savedRev);
   page.showSaveFailure = (error) => {
+    // The save line says this one, with the way to look it up.
+    if (unanswered(error)) return;
     page.showFailure(error, uiText.text("dataset.save.failed"));
     s.saveNote = true;
   };
@@ -199,11 +218,29 @@ export function installEditor(page: DatasetPage): void {
   const saveWatcher = createSaveWatcher({
     line: el.statusEl,
     words: { unsaved: uiText.text("dataset.save.unsaved"), saving: uiText.text("dataset.save.saving"), saved: uiText.text("dataset.save.saved"),
-      failed: uiText.text("dataset.save.failed"), retry: uiText.text("dataset.save.retry") },
+      get failed() { return uiText.text(s.unconfirmed ? "dataset.save.unconfirmed" : "dataset.save.failed"); },
+      get retry() { return uiText.text(s.unconfirmed ? "dataset.save.check" : "dataset.save.retry"); } },
     save: () => saver.store(),
-    retry: () => void saver.save().catch(page.showSaveFailure),
+    retry: () => void (s.unconfirmed ? page.checkSave() : saver.save()).catch(page.showSaveFailure),
   });
-  const watchSave = () => { s.autosave = saveWatcher.watch(); };
+  page.checkSave = async () => {
+    const table = s.selected, epoch = s.editorSeq;
+    if (!table || !s.read) return;
+    const draft = page.readDraft(), read = s.read, now = await page.readRows(table.id, s.place, s.query);
+    if (!scope.alive || epoch !== s.editorSeq || s.selected?.id !== table.id) return;
+    // Everything typed is there already: it was stored, and only its answer was lost.
+    const same = now.title === draft.title.trim() && now.description === draft.description && drawn(now) === drawn({ columns: draft.columns, rows: draft.rows });
+    if (same && drawn(page.readDraft()) === drawn(draft)) {
+      s.savedRev = s.editRev;
+      s.saveError = null;
+      s.unconfirmed = false;
+      page.bringIn(now, read, draft);
+      watchSave();
+      void page.loadTotals();
+      page.host.showToast(uiText.text("dataset.save.checked"));
+    } else await saver.save();
+  };
+  const watchSave = () => { s.unconfirmed = false; s.autosave = saveWatcher.watch(); };
 
   page.fillEditor = async (record) => {
     scope.assertCurrent();
@@ -213,7 +250,13 @@ export function installEditor(page: DatasetPage): void {
     s.saveRun = null;
     page.showNote("", false);
     s.editorSeq++;
-    if (s.selected?.id !== record.id) versions.reset();
+    if (s.selected?.id !== record.id) {
+      versions.reset();
+      s.totals = null;
+      s.grouped = false;
+    }
+    el.filterInput.value = s.query = "";
+    s.place = {};
     el.bench.setAttribute("data-expanded", "true");
     el.openError.hidden = true;
     el.workspace.hidden = false;
@@ -223,6 +266,7 @@ export function installEditor(page: DatasetPage): void {
     watchSave();
     page.remember(record, true);
     fit();
+    void page.loadTotals();
     await versions.load(record.id);
   };
 

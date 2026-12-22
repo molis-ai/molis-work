@@ -51,8 +51,11 @@ const elementsOf = (bench: HTMLElement): Elements => {
     filterEmpty: optional("[data-dataset-filter-empty]"),
     filterInput: required(bench, "[data-dataset-filter]"),
     toolbar: optional("[data-dataset-toolbar]"),
-    columnName: optional("[data-dataset-column-name]"),
-    columnType: optional("[data-dataset-column-type]"),
+    viewSwitch: required(bench, "[data-dataset-views]"),
+    groupBy: required(bench, "[data-dataset-group-by]"),
+    groupsEl: required(bench, "[data-dataset-groups]"),
+    pager: required(bench, "[data-dataset-pager]"),
+    rowsEmpty: required(bench, "[data-dataset-rows-empty]"),
     aiPrompt: required(bench, "[data-dataset-ai-prompt]"),
     csvInput: required(bench, "[data-dataset-csv]"),
     note: optional("[data-dataset-note]"),
@@ -67,7 +70,7 @@ const elementsOf = (bench: HTMLElement): Elements => {
 
 const initialState = (): DatasetState => ({
   records: [], selected: null, read: null, saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, autosave: null, saveNote: false,
-  aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, listSeq: 0, renderedRowIds: new Set(), rowWindow: 0, windowFor: "", columnAsks: new Map(),
+  aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, listSeq: 0, place: {}, query: "", pageSeq: 0, totals: null, grouped: false, unconfirmed: false, columnAsks: new Map(),
 });
 
 const notInstalled = (name: string) => () => { throw new Error(`Dataset page: ${name} is not installed`); };
@@ -117,9 +120,10 @@ export function createPage(host: DatasetHost, scope: Scope, bench: HTMLElement):
     },
     publishContext: notInstalled("publishContext"), paintStatus: notInstalled("paintStatus"),
     columnsFromDom: notInstalled("columnsFromDom"), rowsFromDom: notInstalled("rowsFromDom"), readDraft: notInstalled("readDraft"),
-    renderTable: notInstalled("renderTable"), showMoreRows: notInstalled("showMoreRows"), renderVersions: notInstalled("renderVersions"), loadVersions: notInstalled("loadVersions"),
+    renderTable: notInstalled("renderTable"), showView: notInstalled("showView"), renderTotals: notInstalled("renderTotals"), renderVersions: notInstalled("renderVersions"), loadVersions: notInstalled("loadVersions"),
     renderList: notInstalled("renderList"), markSelected: notInstalled("markSelected"), remember: notInstalled("remember"),
     loadList: notInstalled("loadList"), listFailed: notInstalled("listFailed"),
+    readRows: notInstalled("readRows"), turnTo: notInstalled("turnTo"), loadTotals: notInstalled("loadTotals"), checkSave: notInstalled("checkSave"),
     fillEditor: notInstalled("fillEditor"), closeEditor: notInstalled("closeEditor"), save: notInstalled("save"), queueSave: notInstalled("queueSave"),
     bringIn: notInstalled("bringIn"), unsaved: notInstalled("unsaved"), showSaveFailure: notInstalled("showSaveFailure"), choose: notInstalled("choose"),
   };

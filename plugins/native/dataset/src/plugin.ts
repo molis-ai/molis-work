@@ -38,11 +38,14 @@ function datasetRoutes(context: PluginStartContext) {
   const { route, id, identified, page } = createPluginRouteBinder(context, { projectScoped: true });
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const paged = (request: PluginRouteRequest) => ({ cursor: null, ...page(request) });
+  const asked = (request: PluginRouteRequest, name: string) => { const value = request.query[name]; return value ? { [name]: value } : {}; };
   return [
     route(datasetActions.list, "dataset.list", paged),
     route(datasetActions.create, "dataset.create", fields),
     route(datasetActions.get, "dataset.get", id),
-    route(datasetActions.update, "dataset.update", identified),
+    route(datasetActions.edit, "dataset.edit", identified),
+    route(datasetActions.rows, "dataset.rows", request => ({ ...id(request), ...paged(request), ...asked(request, "query"), ...(request.query.last === "true" ? { last: true } : {}) })),
+    route(datasetActions.summary, "dataset.summary", request => ({ ...id(request), ...paged(request), ...asked(request, "group_by") })),
     route(datasetActions.delete, "dataset.delete", identified),
     route(datasetActions.promote, "dataset.promote", identified),
     route(datasetActions.generate, "dataset.generate", identified),

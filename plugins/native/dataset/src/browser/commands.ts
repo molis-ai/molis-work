@@ -4,9 +4,10 @@ import { DATASET_TABLE_BODY_BYTES, datasetContent } from "../contract.js";
 import { datasetDisplayTitle } from "../display-title.js";
 import { datasetUrl, uiText } from "./page.js";
 import * as grid from "./table.js";
-import type { Dataset, DatasetPage, Failure } from "./types.js";
+import type { Dataset, DatasetPage, Failure, Place } from "./types.js";
+import type { DatasetRecord } from "../contract.js";
 
-type Reply = { dataset: Dataset };
+type Reply = { dataset: DatasetRecord };
 
 /** The import route takes the table bound the Manifest declares: a larger request is refused before anything is written. */
 const bodyBytes = (body: unknown) => new TextEncoder().encode(JSON.stringify(body)).byteLength;
@@ -38,10 +39,10 @@ async function reload(page: DatasetPage): Promise<void> {
   if (page.unsaved() && !await page.ask(uiText.text("dataset.dialog.reload-confirm"), uiText.text("dataset.action.reload"))) return;
   if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
   const id = s.selected.id, edits = s.editRev;
-  const payload = await page.request<Reply>("GET", datasetUrl(page, id));
+  const table = await page.readRows(id);
   // Typed on, or moved to another table, while it was being read: that stays.
   if (!page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id || s.editRev !== edits) return;
-  await page.fillEditor(payload.dataset);
+  await page.fillEditor(table);
   await page.loadList();
 }
 
@@ -52,14 +53,14 @@ async function createTable(page: DatasetPage): Promise<void> {
   await page.loadList();
   // Typed on in the table still open while the new one was made: that is stored before it gives way.
   if (page.s.editRev !== left && !await leaveEditing(page)) return;
-  await page.fillEditor(payload.dataset);
+  await page.fillEditor(await page.readRows(payload.dataset.id));
   page.placed({ verb: "created", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id: payload.dataset.id } });
 }
 
 async function openTable(page: DatasetPage, id: string, signal?: AbortSignal, quiet = false): Promise<void> {
   const seq = page.s.editorSeq;
-  let payload: Reply;
-  try { payload = await page.request<Reply>("GET", datasetUrl(page, id), undefined, signal); }
+  let table: Dataset;
+  try { table = await page.readRows(id, {}, "", signal); }
   catch (error) {
     page.scope.assertCurrent(signal);
     const status = statusOf(error);
@@ -73,7 +74,7 @@ async function openTable(page: DatasetPage, id: string, signal?: AbortSignal, qu
   // The table now open stays editable while the other one is read, so it is stored and left only once that one is here.
   if (page.s.editorSeq !== seq || !await leaveEditing(page)) return;
   page.scope.assertCurrent(signal);
-  if (page.s.editorSeq === seq) await page.fillEditor(payload.dataset);
+  if (page.s.editorSeq === seq) await page.fillEditor(table);
 }
 
 async function backToList(page: DatasetPage): Promise<void> {
@@ -129,20 +130,24 @@ async function generateColumn(page: DatasetPage, withModel: boolean): Promise<vo
     page.showNote("");
     // Edits made while the column was being named go first. The Host keeps both, so that save can already bring the column.
     if (s.saveRun || page.unsaved()) await page.save().catch(page.showSaveFailure);
-    if (s.read?.id === table.id && payload.dataset.version > s.read.version) page.bringIn(payload.dataset);
+    if (s.read?.id === table.id && payload.dataset.version > s.read.version) {
+      const latest = await page.readRows(table.id, s.place, s.query);
+      if (s.selected?.id === table.id && latest.version > s.read.version) page.bringIn(latest);
+    }
     showNewColumns(page, table);
   }
   await page.loadList();
 }
 
-async function replaceWithCsv(page: DatasetPage, id: string, current: () => boolean, readBody: () => Promise<{ csv: string } | null>): Promise<Reply | null> {
+async function replaceWithCsv(page: DatasetPage, id: string, current: () => boolean, readBody: () => Promise<{ csv: string } | null>): Promise<Dataset | null> {
   if (!await page.ask(uiText.text("dataset.import.confirm"), uiText.text("dataset.import.action")) || !current()) return null;
   return page.replacing(async () => {
     await page.save();
     if (!current()) return null;
     const body = await readBody();
     if (!body || !current()) return null;
-    return page.request<Reply>("POST", datasetUrl(page, id, "/import-csv"), body);
+    await page.request<Reply>("POST", datasetUrl(page, id, "/import-csv"), body);
+    return page.readRows(id);
   });
 }
 
@@ -150,12 +155,12 @@ async function importPasted(page: DatasetPage): Promise<void> {
   const { el, s } = page;
   const seq = s.editorSeq, id = s.selected!.id, csv = el.csvInput.value;
   const current = () => page.scope.alive && seq === s.editorSeq;
-  const payload = await replaceWithCsv(page, id, current, async () => ({ csv }));
-  if (!payload || !current() || s.selected?.id !== id) return;
-  await page.fillEditor(payload.dataset);
+  const table = await replaceWithCsv(page, id, current, async () => ({ csv }));
+  if (!table || !current() || s.selected?.id !== id) return;
+  await page.fillEditor(table);
   page.scope.assertCurrent();
   if (el.csvInput.value === csv) el.csvInput.value = "";
-  page.showNote(uiText.text("dataset.import.done", { count: payload.dataset.rows.length }));
+  page.showNote(uiText.text("dataset.import.done", { count: table.row_count }));
   await page.loadList();
 }
 
@@ -178,20 +183,20 @@ async function importFile(page: DatasetPage, input: HTMLInputElement, file: File
   try {
     // JSON encoding only adds bytes, so a file already over the bound is refused before it is read into memory.
     assertTableSize(file.size);
-    const payload = await replaceWithCsv(page, id, current, async () => {
+    const table = await replaceWithCsv(page, id, current, async () => {
       const body = { csv: (await file.text()).replace(/^\uFEFF/, "") };
       if (!current()) return null;
       assertTableSize(bodyBytes(body));
       return body;
     });
-    if (!payload || !current()) return;
-    const filling = page.fillEditor(payload.dataset);
+    if (!table || !current()) return;
+    const filling = page.fillEditor(table);
     seq = s.editorSeq;
     await filling;
     await page.loadList();
     if (s.selected?.id !== id || !page.scope.alive) return;
     input.value = "";
-    page.showNote(uiText.text("dataset.import.done", { count: payload.dataset.rows.length }), false);
+    page.showNote(uiText.text("dataset.import.done", { count: table.row_count }), false);
   } catch (error) {
     if (!current()) return;
     if ((error as Failure).code === "dataset.conflict") s.saveError = error;
@@ -220,14 +225,16 @@ async function exportCsv(page: DatasetPage): Promise<void> {
     if (!isCurrent()) return;
     const name = title + ".csv";
     await download(page, name, "\ufeff" + (payload.csv || ""), "text/csv;charset=utf-8");
-    page.placed({ verb: "exported", title, file: { name, format: uiText.text("dataset.export.csv-format", { count: (target.rows || []).length }) } });
+    page.placed({ verb: "exported", title, file: { name, format: uiText.text("dataset.export.csv-format", { count: target.row_count }) } });
   });
 }
 
 async function exportJson(page: DatasetPage): Promise<void> {
-  await exportTable(page, async (target, title) => {
+  await exportTable(page, async (target, title, isCurrent) => {
+    const { dataset } = await page.request<Reply>("GET", datasetUrl(page, target.id));
+    if (!isCurrent()) return;
     const name = title + ".json";
-    await download(page, name, JSON.stringify(datasetContent(target), null, 2), "application/json");
+    await download(page, name, JSON.stringify(datasetContent(dataset), null, 2), "application/json");
     page.placed({ verb: "exported", title, file: { name, format: uiText.text("dataset.export.json-format") } });
   });
 }
@@ -254,13 +261,14 @@ async function rollBack(page: DatasetPage, versionId: string | undefined): Promi
   if (!await page.ask(uiText.text("dataset.dialog.rollback-confirm"), uiText.text("dataset.version.rollback"))) return;
   if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
   const id = s.selected.id;
-  const payload = await page.replacing(async () => {
+  const table = await page.replacing(async () => {
     await page.save();
     if (!page.scope.alive || seq !== s.editorSeq) return null;
-    return page.request<Reply>("POST", datasetUrl(page, id, "/rollback"), { version_id: versionId });
+    await page.request<Reply>("POST", datasetUrl(page, id, "/rollback"), { version_id: versionId });
+    return page.readRows(id);
   });
-  if (!payload || !page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id) return;
-  await page.fillEditor(payload.dataset);
+  if (!table || !page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id) return;
+  await page.fillEditor(table);
   page.showNote(uiText.text("dataset.version.rolled-back"));
   await page.loadList();
 }
@@ -277,6 +285,20 @@ async function deleteTable(page: DatasetPage): Promise<void> {
   })) return;
   if (same()) page.closeEditor();
   if (page.scope.alive) await page.loadList();
+}
+
+/** Another page of rows starts at its top. */
+async function turn(page: DatasetPage, place: Place): Promise<void> {
+  if (await page.turnTo(place)) page.el.tableEl.closest(".dataset-table-wrap")?.scrollTo({ top: 0 });
+}
+
+/** The figures cover what is typed, so that is stored first. */
+async function showView(page: DatasetPage, grouped: boolean): Promise<void> {
+  await page.save();
+  if (!page.scope.alive || !page.s.selected) return;
+  page.s.grouped = grouped;
+  page.showView();
+  await page.loadTotals();
 }
 
 /**
@@ -301,8 +323,10 @@ const COMMANDS: readonly Command[] = [
   withOpen("[data-dataset-artifact]", pinFixed),
   always("[data-dataset-back]", backToList),
   withOpen("[data-dataset-add-column]", (page, _found, open) => grid.addColumn(page, open), "here"),
-  withOpen("[data-dataset-add-row]", (page, _found, open) => grid.addRow(page, open), "here"),
-  withOpen("[data-dataset-more-rows]", (page) => page.showMoreRows(), "here"),
+  withOpen("[data-dataset-add-row]", (page) => grid.addRow(page)),
+  withOpen("[data-dataset-previous]", (page, _found, open) => turn(page, { cursor: open.at.previous_cursor })),
+  withOpen("[data-dataset-next]", (page, _found, open) => turn(page, { cursor: open.at.next_cursor })),
+  withOpen("[data-dataset-view]", (page, found) => showView(page, found.dataset.datasetView === "groups")),
   withOpen("[data-dataset-paste-open]", grid.openPaste, "here"),
   withOpen("[data-column-remove]", (page, found, open) => grid.removeColumn(page, open, found), "here"),
   withOpen("[data-row-remove]", (page, found, open) => grid.removeRow(page, open, found), "here"),
@@ -386,18 +410,25 @@ export function installCommands(page: DatasetPage): void {
   const { el, s, scope } = page;
   const { bench } = el;
   const options = { signal: scope.signal };
+  let finding: ReturnType<typeof setTimeout> | undefined;
+  scope.own(() => clearTimeout(finding));
   installChoosing(page);
+  el.tableEl.addEventListener("keydown", event => grid.onCellKey(page, event), options);
   bench.addEventListener("click", (event) => void onClick(page, event), options);
   bench.addEventListener("input", (event) => {
     const target = event.target as Element;
-    if (target === el.filterInput && s.selected) {
-      s.selected = { ...s.selected, ...page.readDraft() };
-      page.renderTable(s.selected, { fromTop: true });
+    if (target === el.filterInput) {
+      clearTimeout(finding);
+      finding = setTimeout(() => {
+        const query = el.filterInput.value.trim();
+        if (scope.alive && s.selected && query !== s.query) void page.turnTo({}, query).catch(page.showSaveFailure);
+      }, 200);
       return;
     }
     if (target.closest("[data-dataset-kept]") && s.selected) page.queueSave();
   }, options);
   bench.addEventListener("change", (event) => {
+    if (event.target === el.groupBy) return void page.loadTotals();
     if (!s.selected || !(event.target as Element).closest("[data-column-type]")) return;
     s.selected = { ...s.selected, ...page.readDraft() };
     page.renderTable(s.selected);

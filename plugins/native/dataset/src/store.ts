@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, collectPagesSync, defineErrorCodes, finishMappedPage, isRecord, mergeUnseenItems, pageWindow, sha256Json, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, collectPagesSync, finishMappedPage, isRecord, mergeUnseenItems, pageWindow, sha256Json, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
@@ -10,25 +10,17 @@ import type {
   DatasetRecord,
   DatasetRow,
   DatasetRowInput,
+  DatasetGroup,
+  DatasetRowsPage,
   DatasetSummary,
+  DatasetTable,
+  DatasetTotal,
   DatasetVersionRecord,
 } from "./contract.js";
-import type { DatasetCreate, DatasetEditedCell, DatasetUpdate } from "./actions.js";
-import { DATASET_TABLE_BODY_BYTES, datasetContent, datasetSaveBodyBytes } from "./contract.js";
-
-/**
- * Dataset's own error codes, every one `dataset.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status
- * (SDK `actionHttpStatus`), so Dataset keeps no status table of its own. Every status is the one Dataset's own route answered before.
- */
-export const datasetErrors = defineErrorCodes("dataset", {
-  invalid: "invalid",
-  not_found: "not_found",
-  /** The record changed since the caller read it. */
-  conflict: "conflict",
-  /** The table would be larger than its save route takes, so it could not be saved again; refused before anything is written. */
-  too_large: "too_large",
-  unavailable: "conflict",
-});
+import type { DatasetAppend, DatasetCreate, DatasetEdit, DatasetEditedCell, DatasetUpdate } from "./actions.js";
+import { datasetSnapshot } from "./contract.js";
+import { datasetErrors } from "./errors.js";
+import { DatasetRows, gather, type NewRow } from "./rows.js";
 
 export const pageFields = PAGE_REQUEST_PROPERTIES;
 
@@ -44,13 +36,8 @@ function allPages<T>(read: (page: PageRequest) => Page<T>, signal?: AbortSignal)
   return collectPagesSync(cursor => read({ cursor: cursor ?? null }), signal ? { signal } : undefined);
 }
 
-function appendMapEntry<K, V>(map: Map<K, V[]>, key: K, value: V): void {
-  const list = map.get(key);
-  if (list) list.push(value);
-  else map.set(key, [value]);
-}
-
 function clearDatasetChildren(db: DatasetSql, id: string): void {
+  db.run("DELETE FROM dataset_rows WHERE dataset_id = ?", [id]);
   db.run("DELETE FROM dataset_versions WHERE dataset_id = ?", [id]);
   db.run("DELETE FROM dataset_source_bindings WHERE dataset_id = ?", [id]);
 }
@@ -66,7 +53,6 @@ type DatasetRowDb = {
   description: string;
   status: string;
   columns_json: string;
-  rows_json: string;
   created_at: string;
   updated_at: string;
   version: number;
@@ -90,7 +76,11 @@ export interface DatasetStores {
 
 /** One partition's tables: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */
 export class DatasetStore {
-  constructor(private readonly db: DatasetSql, readonly partition: string, private readonly atomically: <T>(run: () => T) => T = run => run(), private readonly release: () => void = () => {}) {}
+  private readonly records: DatasetRows;
+
+  constructor(private readonly db: DatasetSql, readonly partition: string, private readonly atomically: <T>(run: () => T) => T = run => run(), private readonly release: () => void = () => {}) {
+    this.records = new DatasetRows(db);
+  }
 
   close(): void {
     this.release();
@@ -103,9 +93,9 @@ export class DatasetStore {
 
   listPage(page: PageRequest): Page<DatasetSummary> {
     const { size, after } = pageWindow(page, 50, ["string", "string", "string"], failDatasetPage);
-    const rows = this.rows<Omit<DatasetRowDb, "columns_json" | "rows_json"> & { column_count: number; row_count: number }>(`SELECT id, title, description, status,
-      created_at, updated_at, version,
-      json_array_length(columns_json) AS column_count, json_array_length(rows_json) AS row_count
+    const rows = this.rows<Omit<DatasetRowDb, "columns_json"> & { column_count: number; row_count: number }>(`SELECT id, title, description, status,
+      created_at, updated_at, version, json_array_length(columns_json) AS column_count,
+      (SELECT COUNT(*) FROM dataset_rows WHERE dataset_rows.dataset_id = datasets.id) AS row_count
       FROM datasets ${after ? "WHERE updated_at < ? OR (updated_at = ? AND (title COLLATE NOCASE, id) > (?, ?))" : ""}
       ORDER BY updated_at DESC, title COLLATE NOCASE, id LIMIT ?`,
       after ? [after[0], after[0], after[1], after[2], size + 1] : [size + 1]);
@@ -117,9 +107,27 @@ export class DatasetStore {
   }
 
   get(id: string): DatasetRecord {
+    const { row_count: _count, ...table } = this.table(id);
+    return { ...table, rows: this.records.all(id, table.columns) };
+  }
+
+  /** The table without its rows. */
+  table(id: string): DatasetTable {
     const row = this.rows("SELECT * FROM datasets WHERE id = ?", [id])[0];
     if (!row) throw datasetErrors.not_found("Dataset not found", { key: "dataset.error.not-found" });
-    return fromRow(row, this.partition);
+    return { ...recordBase(row, this.partition), columns: JSON.parse(row.columns_json) as DatasetColumn[], row_count: this.records.count(id) };
+  }
+
+  rowPage(id: string, request: PageRequest & { readonly query?: string; readonly last?: boolean }): DatasetRowsPage & { dataset: DatasetTable } {
+    const dataset = this.table(id);
+    return { dataset, ...this.records.page(id, dataset.columns, request) };
+  }
+
+  /** What the number columns add up to, over the whole table and, with `group_by`, for the rows that say the same in that column. */
+  summary(id: string, { group_by, ...request }: PageRequest & { readonly group_by?: string }): { version: number; row_count: number; totals: DatasetTotal[]; groups: Page<DatasetGroup> | null } {
+    const { columns, version, row_count } = this.table(id);
+    if (group_by !== undefined && !columns.some(column => column.id === group_by)) throw noColumn(group_by);
+    return { version, row_count, totals: this.records.totals(id, columns), groups: group_by === undefined ? null : this.records.groups(id, columns, group_by, request) };
   }
 
   create(input: DatasetCreate): DatasetRecord {
@@ -140,24 +148,77 @@ export class DatasetStore {
     return record;
   }
 
+  /** Saves whole lists: the columns and the rows as they should be. A few cells or rows go through `edit`, which leaves the rest unread. */
   update(id: string, patch: Omit<DatasetUpdate, "id">): DatasetRecord {
-    const current = this.get(id);
-    const version = current.version + 1;
-    const edited = patch.edited || patch.edited_cells ? new Set([...patch.edited ?? [], ...(patch.edited_cells ?? []).map(cell => cell.row_id)]) : undefined;
-    const columns = patch.columns !== undefined ? mergeColumns(current.columns, patch.columns, patch.read_version, edited, version) : current.columns;
-    const rows = mergeRows(current.rows, patch.rows, columns, patch.read_version, edited, patch.edited_cells, version);
-    const next: DatasetRecord = {
-      ...current,
-      title: patch.title !== undefined ? patch.title.trim() : current.title,
-      description: patch.description !== undefined ? patch.description : current.description,
-      status: columns.length > 0 ? "ready" : "draft",
-      columns,
-      rows,
-      updated_at: new Date().toISOString(),
-      version,
-    };
-    this.write(next, false);
-    return next;
+    return this.atomically(() => {
+      const current = this.get(id);
+      const version = current.version + 1;
+      const edited = patch.edited || patch.edited_cells ? new Set([...patch.edited ?? [], ...(patch.edited_cells ?? []).map(cell => cell.row_id)]) : undefined;
+      const columns = patch.columns !== undefined ? mergeColumns(current.columns, patch.columns, patch.read_version, edited, version) : current.columns;
+      const rows = mergeRows(current.rows, patch.rows, columns, patch.read_version, edited, patch.edited_cells, version);
+      this.write({
+        ...current,
+        title: patch.title !== undefined ? patch.title.trim() : current.title,
+        description: patch.description !== undefined ? patch.description : current.description,
+        status: columns.length > 0 ? "ready" : "draft",
+        columns,
+        updated_at: new Date().toISOString(),
+        version,
+      }, false);
+      this.records.replace(id, columns, rows);
+      return this.get(id);
+    });
+  }
+
+  /**
+   * Saves only what changed since the version read: the cells typed in, the rows added and removed, and a field or the columns when they
+   * changed. The rows not named stay as they are, whoever wrote them; a cell another writer also changed takes this edit.
+   */
+  edit(id: string, patch: Omit<DatasetEdit, "id">): { dataset: DatasetTable; rows: DatasetRow[] } {
+    return this.atomically(() => {
+      const current = this.table(id), version = current.version + 1;
+      const columns = patch.columns !== undefined ? mergeColumns(current.columns, patch.columns, patch.read_version, patch.edited && new Set(patch.edited), version) : current.columns;
+      const sent = (patch.rows ?? []).map(row => ({ ...row, id: row.id || crypto.randomUUID() })), ids = sent.map(row => row.id);
+      if (new Set(ids).size !== ids.length) throw invalidInput("Two dataset rows share an id");
+      const rows = sent.length ? mergeRows(this.records.some(id, current.columns, ids), sent, columns, patch.read_version, new Set(ids), patch.edited_cells, version) : [];
+      this.write({ ...current, title: patch.title !== undefined ? patch.title.trim() : current.title, description: patch.description ?? current.description,
+        status: columns.length > 0 ? "ready" : "draft", columns, updated_at: new Date().toISOString(), version }, false);
+      this.records.remove(id, (patch.removed_rows ?? []).filter(row => !ids.includes(row)));
+      this.records.patch(id, columns, rows);
+      if (current.columns.some(column => !columns.some(kept => kept.id === column.id))) {
+        // A removed column takes its cells with it, in every row.
+        const held = this.records.all(id, [...columns, ...current.columns.filter(column => !columns.some(kept => kept.id === column.id))]);
+        this.records.replace(id, columns, stampItems(held, held.map(row => ({ ...row, cells: Object.fromEntries(columns.map(column => [column.id, row.cells[column.id] ?? ""])) })), version, sameRow));
+      }
+      return { dataset: this.table(id), rows: this.records.some(id, columns, ids) };
+    });
+  }
+
+  /** Adds rows at the end, reading none of the ones there. A cell names its column by id or by name; an item (`key`) already in the table is left out. */
+  append(id: string, input: Pick<DatasetAppend, "rows">): { dataset: DatasetTable; row_ids: string[]; skipped: number } {
+    return this.atomically(() => {
+      const table = this.table(id), named = columnFinder(table.columns);
+      const rows = input.rows.map(row => ({ id: crypto.randomUUID(), cells: Object.fromEntries(Object.entries(row.cells).map(([name, value]) => [named(name), value])),
+        ...(row.key === undefined ? {} : { source_item_key: row.key }) }));
+      const { dataset, row_ids } = this.add(table, table.columns, rows, new Set());
+      return { dataset, row_ids, skipped: rows.length - row_ids.length };
+    });
+  }
+
+  /** `held` names items the table has without saying so on the row. */
+  private add(table: DatasetTable, columns: readonly DatasetColumn[], rows: readonly NewRow[], held: ReadonlySet<string>): { dataset: DatasetTable; row_ids: string[] } {
+    const known = new Set([...held, ...this.records.heldItems(table.id, rows.flatMap(row => row.source_item_key ?? []))]);
+    const fresh = rows.filter(({ source_item_key: key }) => {
+      if (key === undefined) return true;
+      if (known.has(key)) return false;
+      known.add(key);
+      return true;
+    });
+    if (!fresh.length && columns === table.columns) return { dataset: table, row_ids: [] };
+    const version = table.version + 1;
+    this.write({ ...table, status: columns.length > 0 ? "ready" : "draft", columns: stampItems(table.columns, columns, version, sameColumn), updated_at: new Date().toISOString(), version }, false);
+    this.records.patch(table.id, columns, fresh.map(row => ({ ...row, added_at_version: version, changed_at_version: version })));
+    return { dataset: this.table(table.id), row_ids: fresh.map(row => row.id) };
   }
 
   /** One table as the record placement carries to another partition (`placement.export`), with its rollback snapshots. The platform handles fixed versions separately. */
@@ -198,7 +259,8 @@ export class DatasetStore {
       }
       this.db.run("DELETE FROM dataset_versions WHERE dataset_id = ?", [targetId]);
       this.write({ id: targetId, project_id: this.partition, title: carried.title, description: carried.description, status: columns.length > 0 ? "ready" : "draft",
-        columns, rows, created_at: carried.created_at, updated_at: carried.updated_at, version: carried.version }, true);
+        columns, created_at: carried.created_at, updated_at: carried.updated_at, version: carried.version }, true);
+      this.records.replace(targetId, columns, rows);
       for (const saved of carried.versions) {
         const snapshot = { ...saved.snapshot, id: targetId, project_id: this.partition };
         this.db.run("INSERT INTO dataset_versions (id, dataset_id, note, snapshot_json, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -229,19 +291,15 @@ export class DatasetStore {
       const binding = this.db.get(`SELECT dataset_source_bindings.dataset_id FROM dataset_source_bindings
         JOIN datasets ON datasets.id = dataset_source_bindings.dataset_id
         WHERE source_key = ?`, [sourceKey]);
-      const existing = binding
-        ? this.get(String(binding.dataset_id))
-        : this.create({ title });
-      const { columns, rows } = mergeAppendedCsvIntoDataset(existing, parsed, table !== null);
-      const dataset = rows.length === existing.rows.length && columns.length === existing.columns.length
-        ? existing
-        : this.update(existing.id, { columns, rows });
+      const existing = this.table(binding ? String(binding.dataset_id) : this.create({ title }).id);
+      const { columns, rows, keyColumn } = appendedCsv(existing.columns, parsed, table !== null);
+      const { dataset } = this.add(existing, columns, rows, keyColumn ? this.records.unmarkedItems(existing.id, keyColumn) : new Set());
       const now = new Date().toISOString();
       this.db.run(`INSERT INTO dataset_source_bindings (source_key, dataset_id, created_at, updated_at)
         VALUES (?, ?, ?, ?) ON CONFLICT(source_key)
         DO UPDATE SET dataset_id = excluded.dataset_id, updated_at = excluded.updated_at`,
         [sourceKey, dataset.id, now, now]);
-      return dataset;
+      return this.get(dataset.id);
     });
   }
 
@@ -296,18 +354,13 @@ export class DatasetStore {
   importCsv(id: string, csv: string): DatasetRecord {
     const parsed = parseCsv(csv);
     if (parsed.columns.length === 0) throw datasetErrors.invalid("The CSV import has no header", { key: "dataset.error.csv-header-required" });
-    const current = this.get(id);
-    const columns = normalizeColumns(parsed.columns);
-    const rows = normalizeRows(parsed.rows, columns);
-    // Measured as the page will save it, against the save route's own bound: a table that could not be saved is not imported.
-    if (datasetSaveBodyBytes({ ...current, columns, rows }) > DATASET_TABLE_BODY_BYTES) throw datasetErrors.too_large("The imported dataset would exceed the save limit", { key: "dataset.error.too-large" });
-    return this.update(id, { columns, rows });
+    return this.update(id, parsed);
   }
 
   saveVersion(id: string, note?: string): DatasetVersionRecord {
     return this.atomically(() => {
     // A snapshot keeps the table's content: the merge stamps belong to the live table, and a rollback stamps what it puts back.
-    const snapshot = datasetContent(this.get(id));
+    const snapshot = datasetSnapshot(this.get(id));
     const record: DatasetVersionRecord = {
       id: crypto.randomUUID(),
       dataset_id: id,
@@ -352,16 +405,15 @@ export class DatasetStore {
     return this.db.all(sql, parameters) as unknown as Row[];
   }
 
-  private write(record: DatasetRecord, insert: boolean): void {
+  /** The table's own record; its rows are written by `records`. */
+  private write(record: Omit<DatasetTable, "row_count">, insert: boolean): void {
     if (insert) {
-      this.db.run("INSERT INTO datasets (id, title, description, status, columns_json, rows_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [record.id, record.title, record.description, record.status,
-          JSON.stringify(record.columns), JSON.stringify(record.rows), record.created_at, record.updated_at, record.version]);
+      this.db.run("INSERT INTO datasets (id, title, description, status, columns_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [record.id, record.title, record.description, record.status, JSON.stringify(record.columns), record.created_at, record.updated_at, record.version]);
       return;
     }
-    const result = this.db.run("UPDATE datasets SET title = ?, description = ?, status = ?, columns_json = ?, rows_json = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?",
-      [record.title, record.description, record.status, JSON.stringify(record.columns), JSON.stringify(record.rows),
-        record.updated_at, record.version, record.id, record.version - 1]);
+    const result = this.db.run("UPDATE datasets SET title = ?, description = ?, status = ?, columns_json = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?",
+      [record.title, record.description, record.status, JSON.stringify(record.columns), record.updated_at, record.version, record.id, record.version - 1]);
     if (result.changes !== 1) throw datasetErrors.conflict("The dataset changed before the update", { key: "dataset.error.changed-before-save" });
   }
 }
@@ -379,14 +431,28 @@ function parseKeyedTable(body: string) {
   return rowsFromTable(header, rows, keys.map(key => "key-" + createHash("sha256").update(key).digest("hex")));
 }
 
-function mergeAppendedCsvIntoDataset(existing: DatasetRecord, parsed: { columns: DatasetColumn[]; rows: DatasetRow[] }, keyed: boolean) {
-  const columns = [...existing.columns];
+const noColumn = (name: string) => datasetErrors.invalid("The table has no such column", { key: "dataset.error.no-column", args: { name } });
+
+/** A caller names a column by its id, or by its name when only one column has it. */
+function columnFinder(columns: readonly DatasetColumn[]): (name: string) => string {
+  const ids = new Set(columns.map(column => column.id)), byName = gather(columns, column => column.name);
+  return name => {
+    if (ids.has(name)) return name;
+    const [found, another] = byName.get(name.trim()) ?? [];
+    if (!found) throw noColumn(name);
+    if (another) throw datasetErrors.invalid("Several columns have this name; use the column id", { key: "dataset.error.same-name-columns", args: { name } });
+    return found.id;
+  };
+}
+
+/** The columns a table has once a delivery's are matched with its own, and the delivery's rows under them. Rows carry the `request_id` they came with. */
+function appendedCsv(existing: readonly DatasetColumn[], parsed: { columns: DatasetColumn[]; rows: DatasetRow[] }, keyed: boolean): { columns: readonly DatasetColumn[]; rows: NewRow[]; keyColumn?: string } {
+  const added: DatasetColumn[] = [];
   const identity = (column: DatasetColumn) => keyed ? column.id : column.name.trim();
-  const existingByKey = new Map<string, DatasetColumn[]>();
-  for (const column of existing.columns) appendMapEntry(existingByKey, identity(column), column);
+  const existingByKey = gather(existing, identity);
   const isRequestId = (column: DatasetColumn) => keyed ? column.id === parsed.columns[0]?.id : column.name.trim().toLowerCase() === "request_id";
   const incomingKey = parsed.columns.find(isRequestId);
-  const existingKey = existing.columns.find(isRequestId);
+  const existingKey = existing.find(isRequestId);
   const targetByIncomingId = new Map<string, string>();
   for (const incoming of parsed.columns) {
     const matches = existingByKey.get(identity(incoming));
@@ -399,20 +465,13 @@ function mergeAppendedCsvIntoDataset(existing: DatasetRecord, parsed: { columns:
     }
     const id = keyed ? incoming.id : crypto.randomUUID();
     targetByIncomingId.set(incoming.id, id);
-    columns.push({ ...incoming, id, order: columns.length + 1 });
+    added.push({ ...incoming, id, order: existing.length + added.length + 1 });
   }
-
-  const keys = new Set(existingKey ? existing.rows.map(row => (row.cells[existingKey.id] ?? "").trim()) : []);
-  const rows = [...existing.rows];
-  for (const row of parsed.rows) {
+  const rows = parsed.rows.map((row): NewRow => {
     const key = incomingKey ? (row.cells[incomingKey.id] ?? "").trim() : "";
-    if (key && keys.has(key)) continue;
-    if (key) keys.add(key);
-    const cells = Object.fromEntries(columns.map(column => [column.id, ""]));
-    for (const [incomingId, targetId] of targetByIncomingId) cells[targetId] = row.cells[incomingId] ?? "";
-    rows.push({ id: row.id, cells });
-  }
-  return { columns, rows };
+    return { id: row.id, cells: Object.fromEntries([...targetByIncomingId].map(([from, to]) => [to, row.cells[from] ?? ""])), ...(key ? { source_item_key: key } : {}) };
+  });
+  return { columns: added.length ? [...existing, ...added] : existing, rows, ...(existingKey ? { keyColumn: existingKey.id } : {}) };
 }
 
 export function parseCsv(text: string): { columns: DatasetColumn[]; rows: DatasetRow[] } {
@@ -521,7 +580,7 @@ function csvRecords(text: string): string[][] {
   return records;
 }
 
-function recordBase(row: Omit<DatasetRowDb, "columns_json" | "rows_json">, partition: string): Omit<DatasetRecord, "columns" | "rows"> {
+function recordBase(row: Omit<DatasetRowDb, "columns_json">, partition: string): Omit<DatasetRecord, "columns" | "rows"> {
   return {
     id: row.id,
     project_id: partition,
@@ -534,17 +593,12 @@ function recordBase(row: Omit<DatasetRowDb, "columns_json" | "rows_json">, parti
   };
 }
 
-function fromRow(row: DatasetRowDb, partition: string): DatasetRecord {
-  return {
-    ...recordBase(row, partition),
-    columns: JSON.parse(row.columns_json) as DatasetColumn[],
-    rows: JSON.parse(row.rows_json) as DatasetRow[],
-  };
-}
-
 const stamp = (key: "added_at_version" | "changed_at_version", value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? { [key]: value as number } : {};
 /** A carried or stored item keeps its stamps; a save restamps through `stampItems`. */
 const stamps = (item: DatasetColumnInput | DatasetRowInput) => ({ ...stamp("added_at_version", item.added_at_version), ...stamp("changed_at_version", item.changed_at_version) });
+
+/** Which item a carried, restored or stored row came from stays with it. */
+const itemKey = (row: DatasetRowInput) => typeof row.source_item_key === "string" && row.source_item_key ? { source_item_key: row.source_item_key } : {};
 
 function normalizeColumns(value: readonly DatasetColumnInput[]): DatasetColumn[] {
   if (!Array.isArray(value)) throw invalidInput("Dataset columns must be an array");
@@ -589,13 +643,12 @@ function mergeRows(current: readonly DatasetRow[], input: readonly DatasetRowInp
   let rows: readonly DatasetRow[] = current;
   if (input !== undefined) {
     if (!Array.isArray(input)) throw invalidInput("Dataset rows must be an array");
-    const body = input.map((row: DatasetRowInput) => ({ id: row.id || crypto.randomUUID(), cells: Object.fromEntries(Object.entries(row.cells ?? {}).map(([key, value]) => [key, String(value ?? "")])), ...stamps(row) }));
+    const body = input.map((row: DatasetRowInput) => ({ id: row.id || crypto.randomUUID(), cells: Object.fromEntries(Object.entries(row.cells ?? {}).map(([key, value]) => [key, String(value ?? "")])), ...stamps(row), ...itemKey(row) }));
     const fresh = body.filter((_, index) => !input[index]?.id).map(row => row.id);
-    const cellsOf = new Map<string, string[]>();
-    for (const cell of editedCells ?? []) appendMapEntry(cellsOf, cell.row_id, cell.column_id);
+    const cellsOf = gather(editedCells ?? [], cell => cell.row_id);
     const combine = (theirs: DatasetRow, mine: DatasetRow): DatasetRow => {
       const changed = cellsOf.get(mine.id);
-      const own = changed ? Object.fromEntries(changed.filter(key => key in mine.cells).map(key => [key, mine.cells[key]!])) : mine.cells;
+      const own = changed ? Object.fromEntries(changed.filter(({ column_id }) => column_id in mine.cells).map(({ column_id }) => [column_id, mine.cells[column_id]!])) : mine.cells;
       return { ...mine, cells: { ...theirs.cells, ...own } };
     };
     rows = mergeUnseenItems({ server: current, body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameRow, bothChanged: combine }).items;
@@ -618,7 +671,7 @@ function normalizeRows(rows: readonly DatasetRowInput[], columns: readonly Datas
   return rows.map((row: DatasetRowInput) => ({
     id: row.id || crypto.randomUUID(),
     cells: Object.fromEntries(columns.map((column) => [column.id, String(row.cells?.[column.id] ?? "")])),
-    ...stamps(row),
+    added_at_version: 0, changed_at_version: 0, ...stamps(row), ...itemKey(row),
   }));
 }
 

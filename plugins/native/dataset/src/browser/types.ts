@@ -1,10 +1,18 @@
-import type { DatasetColumn, DatasetRecord, DatasetRow, DatasetSummary, DatasetVersionRecord } from "../contract.js";
+import type { DatasetColumn, DatasetGroup, DatasetRow, DatasetRowsPage, DatasetSummary, DatasetTable, DatasetTotal, DatasetVersionRecord } from "../contract.js";
 import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { UiClientScope as Scope, UiClientTranslate as Translate, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 
 export type { Scope, Translate };
-export type Dataset = DatasetRecord;
+/** The open table as the page holds it: its columns, one page of its rows and where that page stands. The other rows stay with the Host. */
+export interface Dataset extends DatasetTable {
+  readonly rows: readonly Row[];
+  readonly at: Pick<DatasetRowsPage, "start" | "row_count" | "next_cursor" | "previous_cursor">;
+}
+/** Which page of rows: the one after a cursor, the last one, or else the first. */
+export interface Place { readonly cursor?: string | null; readonly last?: boolean }
+/** What the number columns add up to, over the whole table and for the rows gathered by one column. */
+export interface Totals { readonly row_count: number; readonly totals: readonly DatasetTotal[]; readonly groups: { readonly items: readonly DatasetGroup[]; readonly next_cursor: string | null } | null }
 export type Summary = DatasetSummary;
 export type Column = DatasetColumn;
 export type Row = DatasetRow;
@@ -42,8 +50,11 @@ export interface Elements {
   readonly filterEmpty: HTMLElement | null;
   readonly filterInput: HTMLInputElement;
   readonly toolbar: HTMLElement | null;
-  readonly columnName: HTMLInputElement | null;
-  readonly columnType: HTMLSelectElement | null;
+  readonly viewSwitch: HTMLElement;
+  readonly groupBy: HTMLSelectElement;
+  readonly groupsEl: HTMLTableElement;
+  readonly pager: HTMLElement;
+  readonly rowsEmpty: HTMLElement;
   readonly aiPrompt: HTMLInputElement;
   readonly csvInput: HTMLTextAreaElement;
   readonly note: HTMLElement | null;
@@ -77,11 +88,16 @@ export interface DatasetState {
   /** Counts the editors opened and closed, so an answer that arrives after the editor changed is dropped. */
   editorSeq: number;
   listSeq: number;
-  /** The rows the last drawing put on screen: a drawn row gone from the screen was removed, a row not drawn is kept as it was. */
-  renderedRowIds: Set<string>;
-  /** How many of the rows the filter lets through are drawn, and the table that count is for. */
-  rowWindow: number;
-  windowFor: string;
+  /** The page of rows on screen, and what the filter was when it was read. */
+  place: Place;
+  query: string;
+  /** Counts the pages asked for: the last one asked for is the one shown. */
+  pageSeq: number;
+  /** The figures under the table, and the column its rows are gathered by while they are shown that way. */
+  totals: Totals | null;
+  grouped: boolean;
+  /** The save that failed got no answer: whether it was stored is looked up before anything is sent again. */
+  unconfirmed: boolean;
   /** The columns asked for and not answered yet, each with its one-time key: the same ask sent again carries the same key until its column is added. */
   readonly columnAsks: Map<string, string>;
 }
@@ -118,8 +134,9 @@ export interface DatasetPage {
   columnsFromDom(): Column[];
   rowsFromDom(): Row[];
   readDraft(): Draft;
-  renderTable(record: Dataset, options?: { readonly fromTop?: boolean }): void;
-  showMoreRows(): void;
+  renderTable(record: Dataset): void;
+  showView(): void;
+  renderTotals(): void;
   renderVersions(versions: readonly Version[], append: boolean): void;
   loadVersions(id: string, signal?: AbortSignal, more?: boolean): Promise<void>;
   // Installed by the list part.
@@ -128,6 +145,11 @@ export interface DatasetPage {
   remember(record: Dataset, redraw: boolean): void;
   loadList(signal?: AbortSignal, more?: boolean): Promise<void>;
   listFailed(error: unknown): void;
+  // Installed by the rows part.
+  readRows(id: string, place?: Place, query?: string, signal?: AbortSignal): Promise<Dataset>;
+  /** Stores what is typed, then shows another page of rows; the page on screen stays when it cannot be stored. False when it did not come to that. */
+  turnTo(place: Place, query?: string): Promise<boolean>;
+  loadTotals(more?: boolean): Promise<void>;
   // Installed by the editor part.
   fillEditor(record: Dataset): Promise<void>;
   closeEditor(): void;
@@ -136,6 +158,8 @@ export interface DatasetPage {
   unsaved(): boolean;
   save(): Promise<Dataset | null>;
   showSaveFailure(error: unknown): void;
+  /** Looks up whether a save that got no answer was stored, and sends it again only when it was not. */
+  checkSave(): Promise<void>;
   queueSave(): void;
   // Installed by the commands: opens the table the person chose, in place of one still being read.
   choose(id: string, quiet?: boolean): void;

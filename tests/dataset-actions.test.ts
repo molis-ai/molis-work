@@ -13,7 +13,7 @@ import { createUiFailureView, createUiRequest } from "@molis-ai/molis-work-ui-ho
 import { createDatasetActionHandlers, datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
-import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
+import { datasetContent, type DatasetRow, type DatasetRowsPage, type DatasetTable } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { installHostUiText, withConnectorConnections, type HostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
@@ -556,20 +556,21 @@ test("F-plugins-rest-w2-08: Dataset CSV import route accepts valid 1-2 MB CSV pa
   assert.equal(imported.dataset.rows.length, 1_400);
 });
 
-test("B2-G5-M1: a CSV that fits the import but whose table would not fit its save is refused on the spot and the table is left as it was", async t => {
+test("B2-G5-M1: a CSV that fits the import is taken however long its table, and one cell of it is saved on its own", async t => {
   const { createProject, web } = await openTestHome(t, { host: { completeText: null }, catalogPolicy: true });
   const project = await createProject("Dataset oversize import", [builtinPluginUuid("dataset")]);
   const base = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets`;
   const created = await web.post<{ dataset: { id: string; version: number } }>(base, { title: "大表", columns: [{ name: "原列" }], rows: [{ cells: {} }] });
-  const before = await web.get<{ dataset: { version: number; columns: unknown[]; rows: unknown[] } }>(`${base}/${encodeURIComponent(created.dataset.id)}`);
-  // A CSV of about 3.3 MB with short cells: well under the import's 8 MB body, but every saved row and cell carries an id, so the table it becomes (about 9.7 MB) is larger than 8 MB.
-  const cell = "x".repeat(10);
+  // A CSV of about 3.3 MB with short cells: with an id on every row and cell the whole table is about 9.7 MB, more than one request takes.
+  const cell = "x".repeat(10), path = `${base}/${encodeURIComponent(created.dataset.id)}`;
   const csv = "a,b,c,d,e\n" + Array.from({ length: 60_000 }, () => [cell, cell, cell, cell, cell].join(",")).join("\n");
   assert.ok(Buffer.byteLength(csv) > 3_000_000 && Buffer.byteLength(csv) < 4_000_000);
-  await assert.rejects(web.post(`${base}/${encodeURIComponent(created.dataset.id)}/import-csv`, { csv }),
-    { status: 413, code: "dataset.too_large" });
-  const after = await web.get<{ dataset: { version: number; columns: unknown[]; rows: unknown[] } }>(`${base}/${encodeURIComponent(created.dataset.id)}`);
-  assert.deepEqual(after.dataset, before.dataset);
+  await web.post(path + "/import-csv", { csv });
+  const last = await web.get<DatasetRowsPage & { dataset: DatasetTable }>(path + "/rows?last=true&page_size=50");
+  assert.deepEqual([last.start, last.row_count, last.items.length, last.next_cursor], [59_950, 60_000, 50, null]);
+  const row = last.items.at(-1)!, column = last.dataset.columns[4]!.id;
+  const saved = await web.post<{ dataset: DatasetTable; rows: DatasetRow[] }>(path, { read_version: last.dataset.version, edited_cells: [{ row_id: row.id, column_id: column }], rows: [{ id: row.id, cells: { [column]: "改" } }] });
+  assert.deepEqual([saved.dataset.row_count, saved.dataset.version, saved.rows.map(item => item.cells[column])], [60_000, last.dataset.version + 1, ["改"]]);
 });
 
 // --- Non-Chrome harness for the shipped Dataset module (F-plugins-rest-w2-13, W2-18-DATASET-01/02) ---

@@ -161,7 +161,7 @@ function createReceiptStore(
 }
 
 export function createSend(options: Options) {
-  const { inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming, renderer, poll } = options;
+  const { said, inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming, renderer, poll } = options;
   const page = crypto.randomUUID();
   const receipts = createReceiptStore(options, page);
   const detached = (intent: Intent) => !!intent.work && !!intent.owner && drafts.draftAdapters.get(intent.work) !== intent.owner;

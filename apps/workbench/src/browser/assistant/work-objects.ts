@@ -126,7 +126,7 @@ function bindRecordEvents(
 function bindBoardEvents(
   column: HTMLElement, pane: HTMLElement, ring: HTMLElement, glance: HTMLElement, rows: HTMLElement,
   signal: AbortSignal, show: () => void, retry: () => void, pick: (tab: string) => void, terminal: TerminalPane,
-  draw: () => void, unfold: (node: HTMLElement, open: boolean) => void, openTask: (id: string, from: HTMLElement) => void,
+  unfold: (node: HTMLElement, open: boolean) => void, openTask: (id: string, from: HTMLElement) => void,
 ) {
   const click = (event: Event) => {
     const node = (event.target as Element).closest<HTMLElement>("button");
@@ -438,7 +438,7 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
       if (target instanceof HTMLElement) target.focus({ preventScroll: true });
     }
   };
-  bindBoardEvents(column, pane, ring, glance, rows, signal, show, retry, tab => { terminal.setFront(tab === "terminal"); if (tab !== "terminal") information = tab === "info"; draw(); }, terminal, draw, unfold, records.openTask);
+  bindBoardEvents(column, pane, ring, glance, rows, signal, show, retry, tab => { terminal.setFront(tab === "terminal"); if (tab !== "terminal") information = tab === "info"; draw(); }, terminal, unfold, records.openTask);
   /** Where the terminal stands now: a tab beside the conversation, or one in its place. Its running screen only moves. */
   const placeTerminal = (shown: boolean) => {
     const beside = shown && layout.spacious();
@@ -456,9 +456,8 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
     panel.toggleAttribute("data-with-terminal", shown);
     const split = island.querySelector<HTMLElement>("[data-assistant-terminal-split]");
     if (split) split.hidden = !front || beside || window.innerWidth <= 760;
-    if (front && !layout.sideOpen() && beside) layout.setSide(true);
-    // The column is as wide as what stands in it: laid out again once, when that changes.
-    if (wide !== (front && beside)) { wide = front && beside; layout.paintLayout(); }
+    // The column is as wide as what stands in it: laid out again once, when that changes, and opened if the terminal is to be seen there.
+    if (wide !== (front && beside)) { wide = front && beside; if (wide && !layout.sideOpen()) layout.setSide(true); else layout.paintLayout(); }
     return front && beside;
   };
   const drawColumn = (tasks: boolean, front: boolean) => {

@@ -1,7 +1,8 @@
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import xtermCss from "@xterm/xterm/css/xterm.css";
-import type { UiPageTerminal, UiTerminalMountOptions, UiTerminalView } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageTerminal, UiTerminalView } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { PageTerminalOptions } from "./terminal/index.js";
 
 const LIGHT = {
   background: "#ffffff",
@@ -53,9 +54,7 @@ const DARK = {
 };
 export const terminalPalette = () => document.documentElement.dataset.resolvedTerminalTheme === "light" ? LIGHT : DARK;
 
-/** A terminal that stands on the page it is in: the page's own ink on no ground of its own, following the page's theme. */
-export interface PageTerminalOptions extends UiTerminalMountOptions { readonly plain?: true }
-
+/** The page's own ink on no ground of its own, following the page's theme (`PageTerminalOptions.plain`). */
 function plainPalette(element: HTMLElement) {
   const ink = getComputedStyle(element).color, paper = getComputedStyle(document.documentElement).getPropertyValue("--paper").trim() || "#ffffff";
   return { ...(document.documentElement.dataset.resolvedTheme === "dark" ? DARK : LIGHT), background: "rgba(0, 0, 0, 0)", foreground: ink, cursor: ink, cursorAccent: paper };

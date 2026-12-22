@@ -1,6 +1,6 @@
 import type { AssistantMaterial, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { UiPageTerminal, UiTerminalView } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { PageTerminalOptions } from "../../terminal-view.js";
+import type { PageTerminalOptions } from "../../terminal/index.js";
 import { el, workApiPath } from "./stage.js";
 import { workUrl } from "./work-stream.js";
 import type { createSideKit } from "./side-kit.js";

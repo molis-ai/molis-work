@@ -122,8 +122,11 @@ pub(crate) fn show(card: Card) {
     let panel = panel(mtm, &content, &card.title);
     if let Some(screen) = working_screen(mtm) {
         let lowest = SHOWN.with_borrow(|all| {
-            let bottoms = all.iter().map(|shown| shown.panel.frame().origin.y);
-            bottoms.reduce(f64::min)
+            all.iter()
+                .map(|shown| shown.panel.frame().origin)
+                .filter(|corner| contains(screen.frame(), *corner))
+                .map(|corner| corner.y)
+                .reduce(f64::min)
         });
         panel.setFrameOrigin(corner(screen.visibleFrame(), content.frame().size, lowest));
     }
@@ -186,7 +189,7 @@ pub(crate) fn contains(frame: NSRect, point: NSPoint) -> bool {
         && point.y <= frame.origin.y + frame.size.height
 }
 
-/// The top right corner of the usable screen, below the menu bar and below the lowest card already there.
+/// The top right corner of the usable screen, below the menu bar and below the lowest card already on that screen.
 fn corner(visible: NSRect, size: NSSize, lowest: Option<f64>) -> NSPoint {
     let top = visible.origin.y + visible.size.height - MARGIN;
     NSPoint::new(

@@ -123,8 +123,9 @@ export function createPageMessages(options: Options) {
     const source = tidySource(detail.source);
     const count = appendOpenMaterials(tray, detail, source, tidyMessage);
     if (count) tray.sel = null; materials.paintMats();
-    // The message box reads them like any file given to it. Cancelling says it has them; only this window itself can hand one over.
-    if (Array.isArray(detail.files) && detail.files.length && composer.addFiles(detail.files)) event.preventDefault();
+    // The message box reads files like any given to it; only this window itself can hand one over. Cancelling says it has what came.
+    const attached = Array.isArray(detail.files) && detail.files.length > 0 && composer.addFiles(detail.files);
+    if (count || attached) event.preventDefault();
     if (count && source?.surface !== "knowledge") requestTransfer({ to: { kind: "assistant-composer" }, count });
     if (detail.open !== false) setPanel(true);
     if (detail.open !== false && (document.activeElement === before || document.activeElement === document.body) && (!info.detailsPane || info.detailsPane.hidden || !info.detailsPane.contains(document.activeElement))) typeableOrCap(input, session.signal);

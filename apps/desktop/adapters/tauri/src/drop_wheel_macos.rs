@@ -47,6 +47,8 @@ static CATCHER: AtomicBool = AtomicBool::new(false);
 static FADE_GEN: AtomicU64 = AtomicU64::new(0);
 // Zero follows macOS until the web surface supplies its resolved theme.
 static THEME: AtomicU64 = AtomicU64::new(0);
+// The page counts in CSS pixels, the screen in points; this is how many points one pixel is (the bits of an `f64`).
+static PAGE_ZOOM: AtomicU64 = AtomicU64::new(1.0_f64.to_bits());
 
 struct Host {
     session: Mutex<DropWheelSession>,
@@ -238,6 +240,14 @@ pub fn set_shelf_surface(panel: Option<PanelBox>, language: Option<&str>, theme:
     if let Some(theme) = theme {
         THEME.store(if theme == "dark" { 2 } else { 1 }, Ordering::SeqCst);
     }
+}
+
+pub fn note_page_zoom(zoom: f64) {
+    PAGE_ZOOM.store(zoom.to_bits(), Ordering::SeqCst);
+}
+
+fn page_zoom() -> f64 {
+    f64::from_bits(PAGE_ZOOM.load(Ordering::SeqCst))
 }
 
 pub fn refresh_labels() {
@@ -526,6 +536,11 @@ fn deliver(
     from: Option<Point>,
 ) {
     let dropped = staged.is_empty();
+    // Without the workbench on screen (it is still starting, or could not) there is no message box: keep the drop.
+    let destination = match destination {
+        Destination::Assistant if !workbench_open(app) => Destination::Shelf,
+        destination => destination,
+    };
     if destination == Destination::Assistant && dropped && !cargo.has_file() {
         if let Some(words) = cargo.words() {
             // Words need no copy: they go straight into the message box.
@@ -551,8 +566,10 @@ fn deliver(
         Destination::Shelf if !dropped => {}
         Destination::Shelf => on_main(app, move |app| show_kept(app, ids, problem)),
         Destination::Assistant => {
-            // The Shelf is how the shell hands a file's bytes to the page. A copy made only for that leaves it again.
-            let items = serde_json::json!({ "item_ids": ids, "transit": dropped });
+            // The Shelf is how the shell hands a file's bytes to the page. A copy made only for that leaves it again, except a
+            // picture dragged as bytes: the Shelf then has the only one there is.
+            let transit = dropped && cargo.image.is_none();
+            let items = serde_json::json!({ "item_ids": ids, "transit": transit });
             on_main(app, move |app| {
                 tell_assistant(app, &items);
                 if let Some(problem) = problem {
@@ -619,6 +636,12 @@ fn take_back(app: &AppHandle, ids: &[String]) {
     if let Some(problem) = failed {
         on_main(app, move |_| show_failure(problem));
     }
+}
+
+fn workbench_open(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .and_then(|window| window.url().ok())
+        .is_some_and(|url| crate::host_port::is_host_url(&url))
 }
 
 /// Opens Molis with the drop in the message box. Nothing is sent: the person says what to do with it.
@@ -824,35 +847,51 @@ fn area_under(mouse: Point) -> Option<Area> {
     })
 }
 
-/// The main window's content on screen (its bottom-left corner, width and height), when the person can see it.
-fn main_content(app: &AppHandle) -> Option<(Point, f64, f64)> {
+/// The main window, when it is on screen at all; another app's window may still cover it.
+fn main_window(app: &AppHandle) -> Option<Retained<NSWindow>> {
     let window = app.get_webview_window("main")?;
     if !window.is_visible().unwrap_or(false) {
         return None;
     }
-    let ptr = window.ns_window().ok().filter(|ptr| !ptr.is_null())?;
-    let ns = unsafe { &*(ptr as *const NSWindow) };
-    if !ns.isVisible() || ns.isMiniaturized() {
-        return None;
-    }
-    let content = ns.contentRectForFrameRect(ns.frame());
-    Some((
+    let ptr = window.ns_window().ok()?;
+    let ns = unsafe { Retained::retain(ptr.cast::<NSWindow>()) }?;
+    (ns.isVisible() && !ns.isMiniaturized()).then_some(ns)
+}
+
+/// The window's content on screen: its bottom-left corner, width and height.
+fn content_box(window: &NSWindow) -> (Point, f64, f64) {
+    let content = window.contentRectForFrameRect(window.frame());
+    (
         Point::new(content.origin.x, content.origin.y),
         content.size.width,
         content.size.height,
-    ))
+    )
 }
 
+/// Whether a drop here lands on the open Shelf: inside its box, with nothing of another app in front of it.
 fn over_shelf_panel(app: &AppHandle, mouse: Point) -> bool {
-    shelf_panel()
-        .zip(main_content(app))
-        .is_some_and(|(panel, content)| drop_wheel::over_reported_panel(mouse, panel, content))
+    let (Some(panel), Some(mtm)) = (shelf_panel(), MainThreadMarker::new()) else {
+        return false;
+    };
+    let Some(window) = main_window(app) else {
+        return false;
+    };
+    drop_wheel::over_reported_panel(mouse, panel.on_screen(page_zoom()), content_box(&window))
+        && NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(
+            NSPoint::new(mouse.x, mouse.y),
+            0,
+            mtm,
+        ) == window.windowNumber()
 }
 
 /// A point on screen as the page counts it, from the top-left of the window's content; the page holds it to its own edges.
 fn content_point(app: &AppHandle, mouse: Point) -> Option<Point> {
-    let (corner, _, height) = main_content(app)?;
-    Some(Point::new(mouse.x - corner.x, corner.y + height - mouse.y))
+    let (corner, _, height) = content_box(&*main_window(app)?);
+    let zoom = page_zoom();
+    Some(Point::new(
+        (mouse.x - corner.x) / zoom,
+        (corner.y + height - mouse.y) / zoom,
+    ))
 }
 
 /// The scale of the display under the pointer and the height of the primary one, which the tray's rectangle is measured from.

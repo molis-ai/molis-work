@@ -200,6 +200,18 @@ pub struct PanelBox {
     pub height: f64,
 }
 
+impl PanelBox {
+    /// The same box in screen points, for a page shown at `zoom`.
+    pub fn on_screen(self, zoom: f64) -> Self {
+        Self {
+            x: self.x * zoom,
+            y: self.y * zoom,
+            width: self.width * zoom,
+            height: self.height * zoom,
+        }
+    }
+}
+
 /// The reported box, if it is one (finite, at or after the content's origin, with area).
 pub fn reported_panel(panel: Option<PanelBox>) -> Option<PanelBox> {
     let panel = panel?;
@@ -443,6 +455,23 @@ mod tests {
             !over_reported_panel(Point::new(1100.0, 819.0), SHELF_TAB, content),
             "the title bar above it"
         );
+        // At 125% the same box reaches further right and down; the page still counts it in its own pixels.
+        let zoomed = PanelBox {
+            x: 720.0,
+            y: 25.6,
+            width: 288.0,
+            height: 560.0,
+        };
+        assert!(!over_reported_panel(
+            Point::new(1300.0, 400.0),
+            zoomed,
+            content
+        ));
+        assert!(over_reported_panel(
+            Point::new(1300.0, 400.0),
+            zoomed.on_screen(1.25),
+            content
+        ));
         // A box wider or taller than the content is never hit, wherever the mouse is.
         let wide = PanelBox {
             width: 1000.0,

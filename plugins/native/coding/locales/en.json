@@ -1150,11 +1150,29 @@
     "coding.queued.cancelled": "Waiting canceled; this turn didn’t start.",
     "coding.queued.command": "This session is on hold waiting for {title}; the command keeps running in the background and it carries on once there is a result.",
     "coding.queued.command-cancelled": "No longer waiting; the background command is still running and can be stopped under Background commands.",
+    "coding.queued.go-on": "Continue without waiting",
     "coding.queued.reply": "This session is on hold waiting for {title}; it carries on by itself when the reply arrives (or that turn ends).",
     "coding.queued.reply-cancelled": "No longer waiting for the reply; the request was withdrawn.",
     "coding.queued.run": "The next turn is waiting for {title} to end, then starts by itself.",
     "coding.queued.start": "Start now",
     "coding.queued.started": "This turn has started; new writes and commands still need your review.",
+    "coding.queued.stop-subtasks": "Stop sub-tasks",
+    "coding.queued.subtasks": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} sub-task is still going in the background; this session carries on by itself once there is a result.",
+        "other": "{count} sub-tasks are still going in the background; this session carries on by itself once there is a result."
+      }
+    },
+    "coding.queued.subtasks-next": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} sub-task is still going in the background; its result is read with your next message.",
+        "other": "{count} sub-tasks are still going in the background; their results are read with your next message."
+      }
+    },
+    "coding.queued.subtasks-result": "Waiting for results from background sub-tasks; this session carries on by itself once there is one.",
+    "coding.queued.subtasks-stopped": "The background sub-tasks were stopped.",
     "coding.quote": "“{title}”",
     "coding.receiver.detail": "Coding session",
     "coding.recovery.check-failed": "Check failed.",
@@ -1545,6 +1563,13 @@
     "coding.server.stop-before-archive": "Finish or stop the current run before archiving the session",
     "coding.server.submitting": "the session is taking in a task",
     "coding.server.subtask-elsewhere": "That sub-task isn’t in this run",
+    "coding.server.subtasks-not-stopped": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} sub-task couldn’t be stopped and is still going; stop it on its own under Sub-tasks.",
+        "other": "{count} sub-tasks couldn’t be stopped and are still going; stop them one by one under Sub-tasks."
+      }
+    },
     "coding.server.subtasks-unreadable": "The sub-tasks’ state can’t be read",
     "coding.server.wait-choose": "Choose to start now or cancel the wait",
     "coding.server.wait-round-open": "A turn of this session hasn’t ended; plan the wait once it has",
@@ -2397,7 +2422,7 @@
     "coding.action.runs-control.title": "Control coding turn",
     "coding.action.runs-control.description": "Answer questions, send or withdraw follow-ups, pause, resume, or stop an active turn, or switch its model for the next call",
     "coding.action.runs-queued.title": "Start now or cancel queued turn",
-    "coding.action.runs-queued.description": "For a queued session, start the next turn right away under your control or cancel the queued wait",
+    "coding.action.runs-queued.description": "For a queued session, start the next turn right away under your control or cancel the queued wait. For any session, stop every sub-task it left going",
     "coding.action.reports-read.title": "Read run report",
     "coding.action.reports-read.description": "Read a turn’s saved report, or generate a preview from its record if none has been saved",
     "coding.action.reports-save.title": "Save run report",

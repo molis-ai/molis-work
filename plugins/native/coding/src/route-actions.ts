@@ -255,9 +255,9 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
       codingRunControlInput, [], LOCAL), {
     toInput: request => controlInput({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
   // Starting a parked round now keeps its follower, a job only a checked command may keep (PG-038).
-  "coding.queued-round": entry(define<unknown>()("runs.queued", "现在开始或放弃等待", "For a queued session, start the next turn right away under your control or cancel the queued wait.",
+  "coding.queued-round": entry(define<unknown>()("runs.queued", "现在开始或放弃等待", "For a queued session, start the next turn right away under your control or cancel the queued wait. For any session, stop every sub-task it left going.",
       "local_write",
-      closed({ ...session, wait_id: id, action: { enum: ["start", "cancel"] } }), ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"), {
+      closed({ ...session, wait_id: id, action: { enum: ["start", "cancel", "stop-subtasks"] } }, ["session_id", "action"]), ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
   "coding.read-report": entry(define<unknown>()("reports.read", "读取执行报告", "Read a turn's saved report, or generate a preview from its record if none has been saved.",
       "query",

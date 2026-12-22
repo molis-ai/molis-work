@@ -206,7 +206,9 @@ export async function runControl(body: Record<string, unknown>, models: () => Pr
     ...(typeof body.about === "string" ? { about: body.about } : {}) } };
   }
   if (body.kind === "withdraw") return { kind: "withdraw", input_id: text(body.input_id, "coding.field.supplement-ref") };
-  if (body.kind === "stop" || body.kind === "pause" || body.kind === "resume") return { kind: body.kind };
+  // The person stops this reply. Sub-tasks it left in the background go on, and each can be stopped on its own (the user, 2026-12-22).
+  if (body.kind === "stop") return { kind: "stop", reply_only: true };
+  if (body.kind === "pause" || body.kind === "resume") return { kind: body.kind };
   if (body.kind === "switch-model") {
     const model = (await models()).find(entry => entry.provider_id === body.provider_id && entry.model_id === body.model_id);
     if (!model) throw new ActionError("actions.model_required", "Switch target is not an available model", { text_key: "common.error.model-required" });

@@ -57,7 +57,7 @@ async function prepare(fixture: Pick<Awaited<ReturnType<typeof platform>>, "clie
 /** One write through each service. `wait` is the plugin's own, never the caller's `beforeEffect`. */
 async function write(services: PluginHostServices, target: Target, name: string, wait: () => Promise<void>): Promise<void> {
   const content = { kind: "inline" as const, payload: { name } };
-  if (target === "database") { await services.database!.transaction(wait, tx => tx.run("INSERT INTO notes (text) VALUES (?)", [name])); return; }
+  if (target === "database") { await services.database!.transaction(tx => tx.run("INSERT INTO notes (text) VALUES (?)", [name]), { before: wait }); return; }
   await wait();
   if (target === "storage") services.storage!.set(name, "written");
   else if (target === "fix") await services.fixedVersions!.fix(fixed(name));
@@ -76,7 +76,7 @@ function probe() {
       properties: { target: { type: "string", enum: [...TARGETS] }, name: { type: "string" } } }, output_schema: { type: "boolean" } };
   const define = (operation: string, title: string): ActionDefinition<{ target: Target; name: string }, boolean> => ({
     capability_id: `${ID}.${operation}`, operation: "command", action: { ...shape, title, description: title, kind: "operation", effect: "local_write" } });
-  const writeAction = define("write", "等测试放行后写一项"), leave = define("leave", "返回之后再写一项"), announce = define("announce", "发一个事件就返回"), output = define("output", "更新输出端口就返回");
+  const writeAction = define("write", "等测试放行后写一项"), bare = define("bare", "等测试放行后写一项，什么检查都不传"), leave = define("leave", "返回之后再写一项"), announce = define("announce", "发一个事件就返回"), output = define("output", "更新输出端口就返回");
   const keep: ActionDefinition<{ name: string }, string> = { capability_id: `${ID}.keep`, operation: "command", action: { ...shape, title: "固定一版就返回",
     description: "固定一版就返回", kind: "operation", effect: "local_write", input_schema: { type: "object", required: ["name"], properties: { name: { type: "string" } } },
     output_schema: { type: "string" } } };
@@ -85,7 +85,7 @@ function probe() {
     permissions: ["storage:private", READ, WRITE, "artifact:read", "artifact:write"].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [] }, artifacts: { produces: [preview.type], consumes: [{ artifact_type_id: preview.type.artifact_type_id, schema_version: 1 }] },
     process_items: { produces: [{ artifact_type_id: ITEM, schema_version: 1 }], consumes: [] },
-    ui: { contributions: [] }, actions: [writeAction, leave, announce, output, keep, preview.definition],
+    ui: { contributions: [] }, actions: [writeAction, bare, leave, announce, output, keep, preview.definition],
     events: { publishes: [{ event_type_id: ANNOUNCED, type_version: 1 }, { event_type_id: WRITTEN, type_version: 1 }], subscribes: [] },
     ports: { inputs: [], outputs: [{ port: "item", artifact_type_id: ITEM, schema_version: 1 },
       { port: "fixed", artifact_type_id: preview.type.artifact_type_id, schema_version: 1 }] },
@@ -111,6 +111,14 @@ function probe() {
         const { target, name } = input as { target: Target; name: string };
         try { await write(context.services!, target, name, held); return true; } finally { gate.done.resolve(); }
       } },
+      // What a plugin's write looks like: it hands the service no check at all.
+      { ...bare, handle: async (_caller, input) => {
+        const { target, name } = input as { target: Target; name: string };
+        await held();
+        if (target === "database") await context.services!.database!.transaction(tx => tx.run("INSERT INTO notes (text) VALUES (?)", [name]));
+        else await write(context.services!, target, name, async () => {});
+        return true;
+      } },
       { ...leave, handle: (caller, input) => {
         alterView(caller);
         const { target, name } = input as { target: Target; name: string };
@@ -130,7 +138,7 @@ function probe() {
       preview.handler,
     ] };
   } };
-  return { definition, writeAction, leave, announce, output, keep, gate, services: () => services ?? assert.fail("the probe has not started"),
+  return { definition, writeAction, bare, leave, announce, output, keep, gate, services: () => services ?? assert.fail("the probe has not started"),
     reset() { gate.corrupt = false; gate.entered = deferred(); gate.release = deferred(); gate.done = deferred(); gate.left = undefined; } };
 }
 
@@ -213,10 +221,12 @@ async function platform(t: TestContext) {
 /** The original caller. `replace` is what a caller whose authority moved to another provider reports (an MCP tool that changed, for one). */
 function caller() {
   const abort = new AbortController();
-  let refusal: ActionError | undefined;
+  let refusal: ActionError | undefined, remote: ActionError | undefined;
   const context: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...CALLER_PERMISSIONS], signal: abort.signal,
-    assert_authority_current: () => { if (refusal) throw refusal; } };
+    assert_authority_current: () => { if (refusal) throw refusal; }, validate_authority: async () => { if (remote) throw remote; } };
   return { context, cancel: () => abort.abort(), revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked", { text_key: "" }); },
+    // Authority only an asynchronous check can ask about: a grant kept elsewhere, a discussion's members.
+    revokeRemotely: () => { remote = new ActionError("actions.forbidden", "the remote grant was revoked", { text_key: "" }); },
     replace: () => { refusal = new ActionError("actions.provider_changed", "the caller's provider changed", { text_key: "" }); } };
 }
 
@@ -243,6 +253,22 @@ for (const target of TARGETS) {
     assert.equal(written(target, `${target}-current`), true, "a current caller writes");
     // The version records the original caller as who fixed it, not the platform's own actor.
     if (target === "fix") assert.deepEqual(plugin.services().fixedVersions!.list(NOTE, `${target}-current`).map(version => version.fixed_by), ["owner"]);
+  });
+}
+
+for (const target of ["database", "fix"] as const) {
+  test(`S-18 ${target}: the service waits for the caller's own asynchronous check; a plugin that hands it none still writes nothing once that check refuses`, async t => {
+    const fixture = await platform(t), { client, plugin, written } = fixture, call = caller(), name = `${target}-remote`;
+    const pending = client.invoke(call.context, plugin.bare, { target, name }).then(() => "written", (error: unknown) => error);
+    await plugin.gate.entered.promise;
+    call.revokeRemotely();
+    plugin.gate.release.resolve();
+    const outcome = await pending;
+    assert.equal((outcome as { code?: string }).code, "actions.forbidden", String(outcome));
+    assert.equal(written(target, name), false, "nothing is written after the remote grant ended");
+    plugin.reset(); plugin.gate.release.resolve();
+    assert.equal(await client.invoke(caller().context, plugin.bare, { target, name: `${target}-kept` }), true);
+    assert.equal(written(target, `${target}-kept`), true, "a current caller writes");
   });
 }
 

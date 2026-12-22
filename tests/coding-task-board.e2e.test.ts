@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
-import { CODING_BOX, CODING_COMPOSER, CODING_SEND, codingType } from "./fixtures/coding-composer.js";
+import { CODING_BOX, CODING_COMPOSER, CODING_SEND, CODING_STOP, codingType } from "./fixtures/coding-composer.js";
 import { openConversation, TASK_COLUMN as column } from "./fixtures/coding-conversation.js";
 import type { CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -69,6 +69,42 @@ for (const narrow of [false, true]) test("a queued Coding subtask opens from the
   if (!narrow) await side.waitFor(`!document.querySelector(${JSON.stringify(queued)})`, 30_000);
   assert.equal((await read()).status, 200);
   assert.equal(calls, 0);
+});
+
+for (const waits of [true, false]) test("stopping the reply leaves its sub-task going and says so; the person stops it there, and nothing starts again, waited for=" + waits, { timeout: 150_000 }, async t => {
+  const held = Promise.withResolvers<void>(), writing = Promise.withResolvers<void>();
+  t.after(() => { held.resolve(); writing.resolve(); });
+  // The runtime waits for a sub-task handed out under an open step; without one its result is read with the person's next message.
+  let opened = !waits, dispatched = false, replies = 0;
+  const { page, frame, read, work } = await openConversation(t, async request => {
+    if (!request.tools?.some(tool => tool.name === "delegate-work")) { await held.promise; return cogniaModelResponse("The checklist has three steps."); }
+    if (!opened) { opened = true; return cogniaScriptedResponse({ name: "board-open", input: { id: "checklist", title: "Release checklist", onFailure: "block-for-human" } }); }
+    if (dispatched) { replies++; await writing.promise; return cogniaModelResponse("I assigned the checklist."); }
+    dispatched = true;
+    return cogniaScriptedResponse({ name: "delegate-work", input: { subagent: { instruction: "Count the steps of the release checklist",
+      character: JSON.stringify(request.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0], tools: ["read"], idempotencyKey: "release-checklist", background: true } } });
+  });
+  const { side } = await work("Ask a subtask to count the steps of the release checklist.");
+  await side.waitFor("document.querySelector('[data-coding-tasks] [data-task][data-state=running]')", 30_000);
+  const line = "document.querySelector('[data-coding-queued]')", shown = line + ".checkVisibility()";
+  assert.equal(await frame.evaluate(shown), false, "nothing waits while the reply is written");
+  await page.wait(`document.querySelector(${JSON.stringify(CODING_STOP)})?.checkVisibility()`, { timeoutMs: 30_000 });
+  await page.evaluate(`document.querySelector(${JSON.stringify(CODING_STOP)}).click()`);
+  await frame.waitFor(`${shown} && ${line}.querySelector('p').textContent.includes('1')`, 30_000);
+  assert.equal(await frame.evaluate(line + ".querySelectorAll('button').length"), waits ? 2 : 1);
+  assert.equal(await side.evaluate("!!document.querySelector('[data-coding-tasks] [data-task][data-state=running]')"), true, "the sub-task goes on");
+  for (const width of [1440, 390]) {
+    await page.viewport(width, 900);
+    await frame.waitFor(`(() => { const box = ${line}.getBoundingClientRect(); return [...${line}.querySelectorAll('button')].every(button => {
+      const at = button.getBoundingClientRect(); return at.width > 0 && at.left >= box.left && at.right <= box.right + 1 && at.bottom <= box.bottom + 1; }); })()`);
+  }
+  await page.viewport(1440, 900);
+  await frame.evaluate(`[...${line}.querySelectorAll('button')].at(-1).click()`, undefined, "person");
+  await frame.waitFor(`!${shown}`, 30_000);
+  await side.waitFor("!document.querySelector('[data-coding-tasks] [data-task][data-state=running]')", 30_000);
+  assert.equal((await read()).body.runs.length, 1, "stopping the sub-task started no reply");
+  assert.equal(replies, 1);
+  await page.wait(`document.querySelector(${JSON.stringify(CODING_BOX)}).disabled === false`, { timeoutMs: 30_000 });
 });
 
 test("the same finished reply follows its child from queue to running to completion without a reload", { timeout: 120_000 }, async t => {

@@ -78,11 +78,12 @@ const recoveryOutput = { type: "object", required: ["session_id", "blockers", "r
 const questionValue = { anyOf: [{ type: "string" }, { type: "number" }, { type: "null" }, { type: "array", items: { type: "object", required: ["kind", "id", "label"],
   properties: { kind: entryId, id: entryId, label: { type: "string" } } } }] } as const;
 const runControl = { oneOf: [
-  { type: "object", required: ["kind"], properties: { kind: { enum: ["pause", "resume", "stop", "cancel"] } } },
+  { type: "object", required: ["kind"], properties: { kind: { enum: ["pause", "resume", "cancel"] } } },
   { type: "object", required: ["kind", "provider_id", "model_id"], properties: { kind: { const: "switch-model" }, provider_id: entryId, model_id: entryId } },
   { type: "object", required: ["kind", "pending_id"], properties: { kind: { const: "answer" }, pending_id: entryId, pending_revision: { type: "integer", minimum: 0 },
     text: { type: "string" }, answers: { type: "array", items: { type: "object", required: ["question"], properties: {
       question: { type: "integer", minimum: 0 }, indexes: { type: "array", items: { type: "integer", minimum: 0 } }, other: { type: "string" }, value: questionValue } } } } },
+  { type: "object", required: ["kind"], properties: { kind: { const: "stop" }, reply_only: { const: true } } },
 ] } as const;
 /**
  * A session and its rounds as a plugin reads and starts them (R8 batch 3, §9.3): the top level of each view listed in full. A nested

@@ -3,7 +3,7 @@ import { t as uiText, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle, showFailure, el } from "../dom.js";
 import { SESSION_WINDOW, SESSION_PAGE } from "../../words.js";
 import { jsonComparisonText } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { controls, showReviews, api, sessionPath, status, holdPlace } from "./helpers.js";
+import { controls, showReviews, api, sessionPath, status, holdPlace, roundActive } from "./helpers.js";
 import { renderDirectory, followWorkspace } from "./workspace.js";
 import type { Page } from "./page.js";
 import { readCheckpoints, readRecovery } from "./goals.js";
@@ -415,31 +415,43 @@ export function renderPriority(page: Page, id: string, on: boolean) {
   if (tick) tick.innerHTML = on ? icon("check") : "";
 }
 
-/** What a queued round waits for, in words. */
-function waitingNote(_page: Page, queued: QueuedRound): string {
-  return queued.note || (queued.waiting_for === "reply" ? uiText.text("coding.queued.reply", { title: queued.after_title }) : queued.waiting_for === "command" ? uiText.text("coding.queued.command", { title: queued.after_title }) : uiText.text("coding.queued.run", { title: queued.after_title }));
+/** The sub-tasks on show that still run or wait for a slot. */
+const goingSubtasks = (page: Page): number => page.s.subagentGroups.flatMap(group => group.children)
+  .filter(child => child.state === "running" || child.queue_unconfirmed).length;
+
+/** What a queued round waits for, in words; `going` counts the sub-tasks that go on without a reply under way. */
+function waitingNote(queued: QueuedRound | null, going: number): string {
+  if (!queued) return uiText.text("coding.queued.subtasks-next", { count: going });
+  if (queued.note) return queued.note;
+  if (queued.waiting_for === "subtasks") return going ? uiText.text("coding.queued.subtasks", { count: going }) : uiText.text("coding.queued.subtasks-result");
+  return queued.waiting_for === "reply" ? uiText.text("coding.queued.reply", { title: queued.after_title }) : queued.waiting_for === "command" ? uiText.text("coding.queued.command", { title: queued.after_title }) : uiText.text("coding.queued.run", { title: queued.after_title });
 }
 
-/** What was said after the person started the round now or gave the wait up. */
-function doneNote(_page: Page, queued: QueuedRound, action: "start" | "cancel"): string {
+type QueuedAction = "start" | "cancel" | "stop-subtasks";
+
+/** What was said after the person started the round now, gave the wait up or stopped the sub-tasks. */
+function doneNote(queued: QueuedRound | null, action: QueuedAction): string {
   if (action === "start") return uiText.text("coding.queued.started");
-  return queued.waiting_for === "reply" ? uiText.text("coding.queued.reply-cancelled") : queued.waiting_for === "command" ? uiText.text("coding.queued.command-cancelled") : uiText.text("coding.queued.cancelled");
+  if (action === "stop-subtasks") return uiText.text("coding.queued.subtasks-stopped");
+  return queued?.waiting_for === "reply" ? uiText.text("coding.queued.reply-cancelled") : queued?.waiting_for === "command" ? uiText.text("coding.queued.command-cancelled") : uiText.text("coding.queued.cancelled");
 }
 
-/** One button of a queued round: it starts the round now, or gives up the wait. */
-function queuedAction(page: Page, id: string, queued: QueuedRound, label: string, action: "start" | "cancel"): HTMLButtonElement {
-  const { lifetime, s } = page, button = el("button", label, "mw-btn " + (action === "start" ? "mw-btn--primary" : "mw-btn--ghost"));
+/** One button of the line: it starts the queued round now, gives up the wait, or stops the sub-tasks. */
+function queuedAction(page: Page, id: string, queued: QueuedRound | null, label: string, action: QueuedAction, look = ""): HTMLButtonElement {
+  const { lifetime, s } = page, button = el("button", label, "mw-btn" + look);
   button.type = "button";
   lifetime.listen(button, "click", async () => {
     button.disabled = true;
     try {
-      await api(page, sessionPath(id) + "/queued", "POST", { action, wait_id: queued.wait_id });
-      status(page, doneNote(page, queued, action));
+      await api(page, sessionPath(id) + "/queued", "POST", { action, ...(queued ? { wait_id: queued.wait_id } : {}) });
+      status(page, doneNote(queued, action));
       s.queuedKey = "";
       await page.refs.hooks.refreshState(page);
       await readCurrent(page);
     } catch (error) {
       status(page, { error });
+      // Some may have stopped: what is left is read again, and each keeps its own stop button.
+      if (action === "stop-subtasks") await readCurrent(page);
     } finally {
       button.disabled = false;
     }
@@ -447,15 +459,22 @@ function queuedAction(page: Page, id: string, queued: QueuedRound, label: string
   return button;
 }
 
-/** A round waiting for another session: what it waits for, and starting it now or giving the wait up. */
-export function renderQueued(page: Page, id: string, queued: QueuedRound | null | undefined) {
-  const { q, s } = page, box = q("[data-coding-queued]"), next = JSON.stringify([id, queued]);
+/**
+ * A round waiting for another session, a command or its own sub-tasks: what it waits for, and starting it now or giving the wait up.
+ * Sub-tasks go on after the person stops the reply: while any does, this says so, waited for or not, and stops them. Beside a round
+ * under way they have their own line, and nothing here would start.
+ */
+export function renderQueued(page: Page, id: string, waiting: QueuedRound | null | undefined) {
+  const { q, s } = page, box = q("[data-coding-queued]"), active = roundActive(page);
+  const queued = waiting && !(active && waiting.waiting_for === "subtasks") ? waiting : null;
+  const going = active || queued && queued.waiting_for !== "subtasks" ? 0 : goingSubtasks(page), next = JSON.stringify([id, queued, going]);
   if (next === s.queuedKey) return;
   s.queuedKey = next;
-  box.hidden = !queued;
+  box.hidden = !queued && !going;
   box.replaceChildren();
-  if (!queued) return;
+  if (box.hidden) return;
   const actions = el("div", "", "coding-queued-actions");
-  actions.append(queuedAction(page, id, queued, uiText.text("coding.queued.cancel"), "cancel"), queuedAction(page, id, queued, uiText.text("coding.queued.start"), "start"));
-  box.append(el("p", waitingNote(page, queued)), actions);
+  if (queued && !going) actions.append(queuedAction(page, id, queued, uiText.text("coding.queued.cancel"), "cancel", " mw-btn--ghost"), queuedAction(page, id, queued, uiText.text("coding.queued.start"), "start", " mw-btn--primary"));
+  else actions.append(...(queued ? [queuedAction(page, id, queued, uiText.text("coding.queued.go-on"), "start", " mw-btn--ghost")] : []), queuedAction(page, id, queued, uiText.text("coding.queued.stop-subtasks"), "stop-subtasks"));
+  box.append(el("p", waitingNote(queued, going)), actions);
 }

@@ -1,6 +1,6 @@
 import type { PluginUiClient, PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, sameCarriedRecord, type ActionDefinition, type ActionExecutionContext, type DeepReadonly, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, sameCarriedRecord, type ActionDefinition, type DeepReadonly, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineErrorCodes, finishMappedPage, isIsoTimestamp, isRecord, mergeUnseenItems, pageWindow, sha256Json, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_PAGE_SIZE, isValidCalendarDate, QUESTION_TYPES, SUBMISSION_SOURCES, usesOptions, type ResultAnalysis } from "./pagination.js";
@@ -80,23 +80,20 @@ export function refreshMetadata<I, O>(definition: ActionDefinition<I, O>, metada
   return { ...definition, action: { ...definition.action, ...metadata } };
 }
 
-export function notify(stores: FormStores, caller: ActionExecutionContext, id: string, topics: readonly InvalidateTopic[] = indexedTopics): void {
-  if (!stores.ui || caller.signal?.aborted) return;
-  // The notice comes after the commit: once the caller's access has ended it is skipped, and the write and its result stand.
-  try {
-    caller.assert_authority_current?.();
-    stores.ui.invalidate({ topics, subjects: [{ kind: "form", id }] });
-  } catch { /* No notice for a caller whose access ended. */ }
+export function notify(stores: FormStores, id: string, topics: readonly InvalidateTopic[] = indexedTopics): void {
+  // The notice comes after the commit: once the caller's access has ended the Host refuses it, and the write and its result stand.
+  try { stores.ui?.invalidate({ topics, subjects: [{ kind: "form", id }] }); }
+  catch { /* No notice for a caller whose access ended. */ }
 }
 
 export const formTitle = (record: { readonly title: string }): string => record.title || t.text("form.untitled");
 
 /** Each of these commands affects one root object. Only a successful commit publishes the recorded change. */
 export function notifyingWrite(stores: FormStores, topics: readonly InvalidateTopic[] = indexedTopics): FormStores["write"] {
-  return async (caller, run) => {
+  return async run => {
     let changedId: string | undefined;
-    const result = await stores.write(caller, store => run(withRecording(store, id => { changedId = id; })));
-    if (changedId !== undefined) notify(stores, caller, changedId, topics);
+    const result = await stores.write(store => run(withRecording(store, id => { changedId = id; })));
+    if (changedId !== undefined) notify(stores, changedId, topics);
     return result;
   };
 }
@@ -156,7 +153,7 @@ export type FormSqlValue = string | number | null;
 export interface FormStores {
   readonly ui?: Pick<PluginUiClient, "invalidate">;
   read<T>(run: (store: FormStore) => T): T;
-  write<T>(caller: ActionExecutionContext, run: (store: FormStore) => T): Promise<T>;
+  write<T>(run: (store: FormStore) => T): Promise<T>;
 }
 
 const formPageWindow = (request: PageRequest) => pageWindow(request, DEFAULT_PAGE_SIZE, ["string", "string"], reason => {

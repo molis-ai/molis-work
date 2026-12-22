@@ -16,7 +16,7 @@ export async function writePartitionOverviewRows(home: string, projectId: string
   mkdirSync(scope.root, { recursive: true });
   const library = openPartitionPluginDatabase(scope, home, manifest, () => {}, { install_id: installId, installation_generation: "1" });
   try {
-    await library.client.transaction(async () => {}, tx => write(overviewRows(tx)));
+    await library.client.transaction(tx => write(overviewRows(tx)));
   } finally {
     library.close();
   }

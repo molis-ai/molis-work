@@ -480,8 +480,8 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
      * work's root step, as its rounds stand there while the work goes on (hand-outs and their waits hang on it). A root
      * held for the person goes back to ready: the person starting a round is their decision, recorded as theirs.
      */
-    async binding(session: string, actor: string): Promise<{ board: string; node?: string; requestKey?: string }> {
-      const at = await boards.bindingFor(session);
+    async binding(session: string, actor: string, wait?: string): Promise<{ board: string; node?: string; requestKey?: string }> {
+      const at = await boards.bindingFor(session, wait);
       if (at.node || !(await isWorkGraph(at.board))) return at;
       const ref = boardRef(at.board), step = runtime.boards.get(ref).nodes.find(node => node.id === ROOT && !node.parent);
       if (!step) return at;
@@ -625,6 +625,16 @@ function onlyStopped(runtime: Runtime, wait: StepWait): boolean {
   return children.length > 0 && children.every(child => child.state === "cancelled");
 }
 
+/**
+ * The round a wait goes on from. The runtime names none on the wait for sub-tasks a stopped reply left running (its recovery must not
+ * retire that wait with the reply); the step's own record of who was working on it says which round that was.
+ */
+function waitingRound(runtime: Runtime, wait: StepWait): string | undefined {
+  if (wait.run || wait.by !== "agent") return wait.run?.id;
+  return boardNode(runtime, wait.scope.board, wait.scope.node)?.attempts
+    .filter(attempt => attempt.session.id === wait.session.id && attempt.run && attempt.startedAtMs <= wait.createdAtMs).at(-1)?.run?.id;
+}
+
 const waitView = async (runtime: Runtime, sessions: WaitSessions, wait: StepWait): Promise<AgentCollaborationWait> => {
   const conditions: AgentCollaborationCondition[] = [];
   for (const [index, condition] of wait.on.entries()) {
@@ -634,8 +644,8 @@ const waitView = async (runtime: Runtime, sessions: WaitSessions, wait: StepWait
   }
   // Automatic child waits listen for both questions and results. A model's
   // explicit board-wait has no question condition. Keep its reason verbatim.
-  const background = wait.by === "agent" && wait.on.length > 0 && wait.on.every(one => one.kind === "node" && one.asks !== undefined);
-  return { wait_id: wait.ref.id, session_id: wait.session.id, ...(background ? { background_subtasks: returnedChildren(runtime, wait), ...(onlyStopped(runtime, wait) ? { background_stopped: true as const } : {}) } : {}), ...(wait.run ? { run_id: wait.run.id } : {}), taskboard_id: wait.scope.board, node_id: wait.scope.node,
+  const round = waitingRound(runtime, wait), background = wait.by === "agent" && wait.on.length > 0 && wait.on.every(one => one.kind === "node" && one.asks !== undefined);
+  return { wait_id: wait.ref.id, session_id: wait.session.id, ...(background ? { background_subtasks: returnedChildren(runtime, wait), ...(onlyStopped(runtime, wait) ? { background_stopped: true as const } : {}) } : {}), ...(round ? { run_id: round } : {}), taskboard_id: wait.scope.board, node_id: wait.scope.node,
     by: wait.by, reason: wait.reason, mode: wait.mode, until: wait.until, on_failure: wait.onFailure, ...(wait.deadlineMs === undefined ? {} : { deadline_at: iso(wait.deadlineMs) }), conditions, state: wait.state,
     ...(wait.continued ? { continued: true as const } : {}), created_at: iso(wait.createdAtMs), ...(wait.settledAtMs === undefined ? {} : { settled_at: iso(wait.settledAtMs) }),
     ...(wait.note === undefined ? {} : { note: wait.note }) };
@@ -664,23 +674,25 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
    */
   const stillHeld = (wait: StepWait, continuation: AgentContinuationView) => HELD.includes(continuation.state) && HELD.includes(nodeOf(wait.scope.board, wait.scope.node)?.state ?? "");
   /**
-   * A session's wait that still matters: the open one, or the latest whose continuation was not taken up or given up. A
-   * wait that ends its step (a job a work follows, §6.0o) is not one: nothing goes on in the session from it.
+   * A session's wait that still matters: the open one, or the latest whose continuation was not taken up or given up. Two rounds
+   * may each have left one: one that is over and goes on by itself comes first, the oldest of them, so what came back never waits
+   * for the other. `waitId` asks for that one alone. A wait that ends its step (a job a work follows, §6.0o) is not one: nothing goes on in the session from it.
    */
-  const sessionView = async (sessionId: string): Promise<AgentCollaborationSessionView> => {
-    const held = [...runtime.waits.list({ session: sessionId })].filter(isStepWait).filter(wait => wait.afterwards !== "end-step").sort((a, b) => b.createdAtMs - a.createdAtMs);
-    for (const wait of held) {
+  const sessionView = async (sessionId: string, waitId?: string): Promise<AgentCollaborationSessionView> => {
+    const held = [...runtime.waits.list({ session: sessionId })].filter(isStepWait).filter(wait => wait.afterwards !== "end-step" && (waitId === undefined || wait.ref.id === waitId)).sort((a, b) => b.createdAtMs - a.createdAtMs);
+    const open = held.flatMap(wait => {
       const continuation = continuationOf(wait);
-      if (wait.state === "waiting" || continuation && !["started", "cancelled"].includes(continuation.state) && (!HELD.includes(continuation.state) || stillHeld(wait, continuation))) {
-        return { session_id: sessionId, wait: await waitView(runtime, sessions, wait), ...(continuation ? { continuation } : {}) };
-      }
-    }
-    return { session_id: sessionId };
+      return wait.state === "waiting" || continuation && !["started", "cancelled"].includes(continuation.state) && (!HELD.includes(continuation.state) || stillHeld(wait, continuation))
+        ? [{ wait, continuation }] : [];
+    });
+    const due = open.filter(({ continuation }) => continuation?.state === "claimed" || continuation?.state === "eligible" && continuation.auto);
+    const next = due.at(-1) ?? open[0];
+    return next ? { session_id: sessionId, wait: await waitView(runtime, sessions, next.wait), ...(next.continuation ? { continuation: next.continuation } : {}) } : { session_id: sessionId };
   };
-  const read = async (project: string, sessionId?: string): Promise<AgentCollaborationSessionView[]> => {
+  const read = async (project: string, sessionId?: string, waitId?: string): Promise<AgentCollaborationSessionView[]> => {
     const ids = sessionId ? [sessionId] : [...new Set(runtime.waits.list().map(wait => wait.session.id))];
     const out: AgentCollaborationSessionView[] = [];
-    for (const id of ids) if (await inProject(project, id)) out.push(await sessionView(id));
+    for (const id of ids) if (await inProject(project, id)) out.push(await sessionView(id, waitId));
     return out;
   };
   const owned = async (project: string, waitId: string) => {

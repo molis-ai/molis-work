@@ -41,11 +41,11 @@ export interface FormTables {
   status(formId: string, caller: ActionExecutionContext): Promise<FormTableStatus>;
   link(formId: string, target: Pick<FormTable, "provider_id" | "item_id"> | null, automatic: boolean, caller: ActionExecutionContext): Promise<void>;
   /** A new table of every answer so far. The form's first one is also where the next answers can go; one already chosen stays chosen. */
-  make(formId: string, input: { provider_id: string; title: string; request_id?: string }, caller: ActionExecutionContext): Promise<{ table: FormTable; kind: string; added: number }>;
+  make(formId: string, input: { provider_id: string; title: string; request_id?: string }): Promise<{ table: FormTable; kind: string; added: number }>;
   /** Puts in the answers the table lacks, each once however often this runs. */
-  fill(formId: string, caller: ActionExecutionContext): Promise<{ added: number }>;
+  fill(formId: string): Promise<{ added: number }>;
   /** After an answer is in: the ones waiting go to the table when the person asked for that. An answer is never lost or refused for the table's sake. */
-  follow(formId: string, caller: ActionExecutionContext): Promise<void>;
+  follow(formId: string): Promise<void>;
 }
 
 /** The table's plugin is asked as the person who asked this one, so a table they may not write stays as it is. */
@@ -59,19 +59,18 @@ export function createFormTables(stores: FormStores, directory: PluginActionDire
   };
   const put = async (station: TableStation, item_id: string, form: FormRecord, submissions: readonly FormSubmissionRecord[], whole = false) =>
     submissions.length ? (await directory!.invoke<WorkflowAppendResult>(actionReferenceOf(station.append), { item_id, ...appendedRows(form, submissions, whole) })).added : 0;
-  const recorded = async (formId: string, caller: ActionExecutionContext, run: (store: FormStore) => void) => {
-    await caller.beforeEffect();
-    await write(caller, run);
-    notify(stores, caller, formId, ["self"]);
+  const recorded = async (formId: string, run: (store: FormStore) => void) => {
+    await write(run);
+    notify(stores, formId, ["self"]);
   };
-  const fill = async (formId: string, caller: ActionExecutionContext) => {
+  const fill = async (formId: string) => {
     const { form, link, submissions } = read(store => store.waitingAnswers(formId));
     if (!link) throw formErrors.table_unavailable("The form has no table", { key: "form.error.table-none" });
     if (!submissions.length) return { added: 0 };
     const station = (await stations()).find(item => item.provider_id === link.provider_id);
     if (!station) throw formErrors.table_unavailable("The table's plugin cannot be asked now", { key: "form.table.stopped" });
     const added = await put(station, link.item_id, form, submissions);
-    await recorded(formId, caller, store => store.answersInTable(formId, link, submissions.map(submission => submission.id)));
+    await recorded(formId, store => store.answersInTable(formId, link, submissions.map(submission => submission.id)));
     return { added };
   };
   return {
@@ -107,24 +106,24 @@ export function createFormTables(stores: FormStores, directory: PluginActionDire
         if (!table) throw formErrors.table_unavailable("The chosen table is not here", { key: "form.table.missing" });
         next = { ...target, title: table.title, automatic };
       }
-      await recorded(formId, caller, store => store.linkTable(formId, next));
-      if (next?.automatic) await this.follow(formId, caller);
+      await recorded(formId, store => store.linkTable(formId, next));
+      if (next?.automatic) await this.follow(formId);
     },
-    async make(formId, { provider_id, title, request_id }, caller) {
+    async make(formId, { provider_id, title, request_id }) {
       const { form, submissions } = read(store => ({ form: store.get(formId), submissions: store.listSubmissions(formId) }));
       const station = (await stations()).find(item => item.provider_id === provider_id);
       if (!station?.create) throw formErrors.table_unavailable("The chosen plugin cannot make a table now", { key: "form.table.stopped" });
       const made = await directory!.invoke<WorkflowItemRef>(actionReferenceOf(station.create), { title, ...(request_id ? { request_id } : {}) });
       const table = { provider_id, item_id: made.subject.id, title: made.title }, added = await put(station, table.item_id, form, submissions, true);
-      await recorded(formId, caller, store => {
+      await recorded(formId, store => {
         if (store.tableLink(formId)) return;
         store.linkTable(formId, { ...table, automatic: false });
         store.answersInTable(formId, table, submissions.map(submission => submission.id));
       });
       return { table, kind: made.subject.kind, added };
     },
-    async follow(formId, caller) {
-      try { if (read(store => store.tableLink(formId)?.automatic)) await fill(formId, caller); }
+    async follow(formId) {
+      try { if (read(store => store.tableLink(formId)?.automatic)) await fill(formId); }
       catch { /* The answer is in. The results page says how many wait for the table and offers to put them in. */ }
     },
   };

@@ -401,7 +401,7 @@ export interface InboxActionPorts {
   listEntries(request: PageRequest): Page<InboxActionEntry> & { partial?: boolean };
   entry(key: string): InboxActionEntry | undefined;
   stageSubjects?(entries: readonly InboxActionEntry[], caller: ActionExecutionContext): Promise<readonly InboxStageSubject[]>;
-  setStatus(entryKey: string, status: AttentionStatus, caller: ActionExecutionContext, seenRevision?: number): InboxActionEntry | Promise<InboxActionEntry>;
+  setStatus(entryKey: string, status: AttentionStatus, seenRevision?: number): InboxActionEntry | Promise<InboxActionEntry>;
   pagesResults?(caller: ActionCallContext): readonly InboxPagesResult[] | Promise<readonly InboxPagesResult[]>;
   preparePages?(input: SubjectOffersInput, caller: ActionCallContext): Promise<InboxPagesInput | null>;
   generatePages?(input: InboxPagesInput, caller: ActionExecutionContext): Promise<InboxGeneratedPages>;
@@ -463,7 +463,7 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
       return { offers };
     }),
     bindActionHandler(inboxActions.list, input => ports.listEntries(input)),
-    bindActionHandler(inboxActions.setStatus, async (input, caller) => ({ entry: await ports.setStatus(input.entry_key, input.status, caller, input.seen_revision) })),
+    bindActionHandler(inboxActions.setStatus, async input => ({ entry: await ports.setStatus(input.entry_key, input.status, input.seen_revision) })),
     whenEnabled(inboxActions.pagesResults, async (input, caller) => {
       const rows = await ports.pagesResults!(caller);
       const keys = input.entry_keys && new Set(input.entry_keys);

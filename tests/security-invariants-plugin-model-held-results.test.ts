@@ -174,7 +174,7 @@ test("PR-41 / P0-31: real-Host pluginDatabaseClient rejects SQLite writes after 
             // Intentionally never calls reply.validateResult(); pluginDatabaseClient must still refuse!
             state.stale = true;
             try {
-              await dbClient.transaction(async () => {}, tx => {
+              await dbClient.transaction(tx => {
                 tx.run("INSERT INTO items (id) VALUES (?)", ["stale-row"]);
               });
             } catch (error) {

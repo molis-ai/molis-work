@@ -70,9 +70,11 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
       && (holder.relation === "subtask" ? child.session.id === holder.session_id : !latest && holder.relation === "self"));
     const returned = bound && holder?.kind === "session" && holder.relation === "self" && bound;
     const queued = bound && bound.queued && bound;
+    // A stopped sub-task gives its step back as "running" to the conversation; until that takes it up, nobody is doing it.
+    const stopped = returned && returned.state === "cancelled" && !latest && node.state === "running";
     return {
       id: node.id, generation: node.generation, title: node.title, title_from: node.addedIn?.modelCall ? "ai" : "host",
-      state: followedOf(node) ? followedState(node)! : queued ? (unconfirmed?.has(queued) ? "checking" : "queued") : stateOf(node),
+      state: followedOf(node) ? followedState(node)! : queued ? (unconfirmed?.has(queued) ? "checking" : "queued") : stopped ? "held" : stateOf(node),
       ...(node.parent && node.parent !== root?.id ? { parent: node.parent } : {}),
       ...(node.dependsOn.length ? { after: [...node.dependsOn] } : {}),
       ...(holder ? { holder } : {}),

@@ -68,25 +68,25 @@ export default {
       return { job_id: id, state: confirmed || ['done', 'failed'].includes(r.state) ? r.state : '待核对', last_state: r.state, execution_id: r.execution_id, cancelled };
     };
     async function work(control, input) {
-      await db.transaction(() => control.beforeEffect(), tx => {
+      await db.transaction(tx => {
         tx.run("UPDATE jobs SET state='running', runs=runs+1 WHERE job_id=?", [input.job_id]);
         tx.run('INSERT INTO starts(job_id) VALUES (?)', [input.job_id]);
       });
       if (input.mode === 'hold') while (storage.get('release:' + input.job_id) === null) await wait(50);
-      await db.transaction(() => control.beforeEffect(), tx => {
+      await db.transaction(tx => {
         tx.run('INSERT INTO results(id,text) VALUES (?,?)', [input.job_id + ':a', 'first']);
         if (input.mode === 'commit-fail') tx.run('INSERT INTO results(id,text,parent) VALUES (?,?,42)', [input.job_id + ':b', 'second']);
         else tx.run('INSERT INTO results(id,text) VALUES (?,?)', [input.job_id + ':b', 'second']);
       });
       await ownerFiles.write(async writer => { await control.beforeEffect(); writer.writeFile('data/' + input.job_id + '.txt', new TextEncoder().encode('done'), 'create'); });
-      await db.transaction(() => control.beforeEffect(), tx => tx.run("UPDATE jobs SET state='done' WHERE job_id=?", [input.job_id]));
+      await db.transaction(tx => tx.run("UPDATE jobs SET state='done' WHERE job_id=?", [input.job_id]));
       return true;
     }
     return { views: [], actions: [
       { capability_id: A.list, version: 1, handle: () => db.all('SELECT * FROM jobs ORDER BY job_id') },
       { capability_id: A.launch, version: 1, async handle(caller, input) {
         const cmd = JSON.parse(input.text);
-        await db.transaction(() => caller.beforeEffect(), tx => tx.run('INSERT INTO jobs(job_id,state) VALUES (?,?)', [cmd.job_id, 'pending']));
+        await db.transaction(tx => tx.run('INSERT INTO jobs(job_id,state) VALUES (?,?)', [cmd.job_id, 'pending']));
         if (cmd.mode === 'pending') return row(cmd.job_id, true);
         const execution_id = 'run-' + (++seq) + '-' + Date.now().toString(36);
         const handle = await background.start(control => work(control, { job_id: cmd.job_id, mode: cmd.mode ?? 'fast' }));
@@ -95,7 +95,7 @@ export default {
         handle.result.then(forget, forget);
         // 'race': the run finishes before the launcher records its acceptance, which is one conditional update and so keeps 'done'.
         if (cmd.mode === 'race') await handle.result;
-        await db.transaction(() => caller.beforeEffect(), tx =>
+        await db.transaction(tx =>
           tx.run("UPDATE jobs SET state=CASE WHEN state='pending' THEN 'accepted' ELSE state END, execution_id=? WHERE job_id=?", [execution_id, cmd.job_id]));
         return row(cmd.job_id, true);
       } },

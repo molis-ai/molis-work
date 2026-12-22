@@ -7,7 +7,7 @@ import { PLUGIN_EVIDENCE_COLLECT_PERMISSION, type PluginEvidenceClient, type Plu
 import { attentionContentDigest, AttentionDispositions, type AttentionSqliteDatabase } from "./attention-dispositions.js";
 import { contextEdgeQueryKeys, type ContextLedgerDatabase, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { ruleFunctionKey } from "@molis-ai/molis-work-module-judgment-rules";
-import { assertCapturedPluginActionCurrent, currentPluginAction, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, pluginInvocationReadOnly, type PluginRuntimeDatabase, pluginSceneEffectPassed } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, awaitPluginEffect, currentPluginAction, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, pluginInvocationReadOnly, type PluginRuntimeDatabase, pluginSceneEffectPassed } from "@molis-ai/molis-work-plugin-runtime";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { createEvidenceContentStore, type EvidenceContentStore, type EvidenceHolder, type EvidenceLedger, openEvidenceLedger, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { attentionChanged } from "./attention-reader.js";
@@ -128,7 +128,8 @@ export function pluginAttentionFor(manifest: PluginManifest, context: PluginStar
       const scope = gate.write(PLUGIN_ATTENTION_WRITE_PERMISSION);
       if (!Number.isSafeInteger(seenRevision) || seenRevision < 1) throw new ActionError("actions.input_invalid", "Attention revision must be a positive integer", { text_key: "common.error.invalid" });
       // A call stopped, revoked or cancelled while it waited writes nothing (S-18): its `beforeEffect`, then the same checks again.
-      if ("definition" in scope) { await scope.caller.beforeEffect(); gate.write(PLUGIN_ATTENTION_WRITE_PERMISSION); }
+      await awaitPluginEffect();
+      gate.write(PLUGIN_ATTENTION_WRITE_PERMISSION);
       const reader = attentionReader(main, home, projectId);
       const current = reader.get(entry);
       if (current.status === status) return current;
@@ -235,8 +236,8 @@ export function pluginEvidenceFor(context: PluginStartContext, partitionId: stri
     const scope = currentPluginInvocation();
     if (!scope) return;
     if (pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "Read-only call cannot hold or collect evidence", { text_key: "common.error.forbidden" });
-    if ("definition" in scope) await scope.caller.beforeEffect();
-    else if ("scene" in scope && !pluginSceneEffectPassed(scope)) throw new ActionError("actions.forbidden", "Scene write preceded beforeEffect", { text_key: "common.error.forbidden" });
+    await awaitPluginEffect();
+    if ("scene" in scope && !pluginSceneEffectPassed(scope)) throw new ActionError("actions.forbidden", "Scene write preceded beforeEffect", { text_key: "common.error.forbidden" });
     assertActive();
     context.requireGrant(PLUGIN_EVIDENCE_COLLECT_PERMISSION);
     assertCapturedPluginActionCurrent(scope, context);

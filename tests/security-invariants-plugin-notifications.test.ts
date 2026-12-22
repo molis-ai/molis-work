@@ -105,8 +105,8 @@ test("SLIM-20-L1o the real sender preserves plugin-owned notification fields and
 test("SYS-15-N1: a Runtime notification commits after its business record and deduplicates by sender key", async t => {
   const f = fixture(t), a = await f.start("notifier");
   let first: Awaited<ReturnType<NonNullable<typeof a.notifications>["send"]>> | undefined, second: Awaited<ReturnType<NonNullable<typeof a.notifications>["send"]>> | undefined;
-  await a.invoke(async caller => {
-    await a.database.transaction(caller.beforeEffect, tx => { tx.run("INSERT INTO notifier_notes VALUES ('kept')"); });
+  await a.invoke(async () => {
+    await a.database.transaction(tx => { tx.run("INSERT INTO notifier_notes VALUES ('kept')"); });
     first = await a.notifications!.send(notice);
     second = await a.notifications!.send(notice);
   });
@@ -121,17 +121,17 @@ test("SYS-15-N1: a Runtime notification commits after its business record and de
 
 test("SYS-15-N1: rollback, async writes and cancellation leave neither notification nor business record", async t => {
   const f = fixture(t), a = await f.start("notifier");
-  await a.invoke(async caller => {
-    await assert.rejects(a.database.transaction(caller.beforeEffect, tx => {
+  await a.invoke(async () => {
+    await assert.rejects(a.database.transaction(tx => {
       tx.run("INSERT INTO notifier_notes VALUES ('rollback')"); throw new Error("rollback");
     }), /rollback/);
-    await assert.rejects(a.database.transaction(caller.beforeEffect, async tx => {
+    await assert.rejects(a.database.transaction(async tx => {
       tx.run("INSERT INTO notifier_notes VALUES ('async')");
     }), { code: "actions.async_required", message: "Plugin database transactions must be synchronous" });
   });
   const controller = new AbortController();
-  await assert.rejects(a.invoke(async caller => {
-    await a.database.transaction(caller.beforeEffect, tx => {
+  await assert.rejects(a.invoke(async () => {
+    await a.database.transaction(tx => {
       tx.run("INSERT INTO notifier_notes VALUES ('cancelled')"); controller.abort();
     });
     await a.notifications!.send(notice);

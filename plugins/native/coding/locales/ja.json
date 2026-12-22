@@ -1139,11 +1139,27 @@
     "coding.queued.cancelled": "待機をキャンセルしました。このターンは開始されていません。",
     "coding.queued.command": "このセッションは {title} の完了を待っています。コマンドはバックグラウンドで続行され、結果が出次第自動で再開します。",
     "coding.queued.command-cancelled": "待機を解除しました。バックグラウンドコマンドは引き続き実行中です。停止する場合は「バックグラウンドコマンド」から操作してください。",
+    "coding.queued.go-on": "待たずに続行",
     "coding.queued.reply": "このセッションは {title} からの返答を待っています。返答が届くか相手のターンが終了すると自動で再開します。",
     "coding.queued.reply-cancelled": "返答の待機を解除し、リクエストを取り下げました。",
     "coding.queued.run": "次のターンは {title} の終了を待っており、終了後に自動で開始します。",
     "coding.queued.start": "今すぐ開始",
     "coding.queued.started": "このターンを開始しました。新しい書き込みやコマンドには引き続きレビューが必要です。",
+    "coding.queued.stop-subtasks": "サブタスクを停止",
+    "coding.queued.subtasks": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "バックグラウンドで{count}件のサブタスクが続行中です。結果が出次第、自動で再開します。"
+      }
+    },
+    "coding.queued.subtasks-next": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "バックグラウンドで{count}件のサブタスクが続行中です。結果は次のメッセージと一緒に読み込まれます。"
+      }
+    },
+    "coding.queued.subtasks-result": "バックグラウンドのサブタスクの結果を待っています。結果が出次第、自動で再開します。",
+    "coding.queued.subtasks-stopped": "バックグラウンドのサブタスクを停止しました。",
     "coding.quote": "「{title}」",
     "coding.receiver.detail": "Coding セッション",
     "coding.recovery.check-failed": "確認に失敗しました。",
@@ -1532,6 +1548,12 @@
     "coding.server.stop-before-archive": "セッションをアーカイブする前に、現在の実行を完了または停止してください。",
     "coding.server.submitting": "セッションがタスクを受け付け中です",
     "coding.server.subtask-elsewhere": "このサブタスクはこの実行に属していません。",
+    "coding.server.subtasks-not-stopped": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{count}件のサブタスクを停止できず、続行中です。「サブタスク」から個別に停止してください。"
+      }
+    },
     "coding.server.subtasks-unreadable": "サブタスクの状態を読み取れません。",
     "coding.server.wait-choose": "「今すぐ開始」または「待機をキャンセル」を選択してください。",
     "coding.server.wait-round-open": "このセッションに未終了のターンがあるため、終了後に待機を設定してください。",
@@ -2309,7 +2331,7 @@
     "coding.action.runs-control.title": "コーディングターンを制御",
     "coding.action.runs-control.description": "質問への回答、追加指示の送信・取り消し、進行中ターンの一時停止・再開・停止、次回呼び出しからのモデル切り替えを行います",
     "coding.action.runs-queued.title": "待機中ターンを開始または中止",
-    "coding.action.runs-queued.description": "待機中のセッションについて、すぐに次のターンを開始するか、待機を中止します",
+    "coding.action.runs-queued.description": "待機中のセッションについて、すぐに次のターンを開始するか、待機を中止します。バックグラウンドに残ったサブタスクをすべて停止することもできます",
     "coding.action.reports-read.title": "実行レポートを読み取り",
     "coding.action.reports-read.description": "ターンの保存済みレポートを読み取ります。保存済み版がない場合は記録からプレビューを生成します",
     "coding.action.reports-save.title": "実行レポートを保存",

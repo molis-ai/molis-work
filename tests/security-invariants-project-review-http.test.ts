@@ -38,7 +38,7 @@ function notePlugin() {
       input_schema: { type: "object", properties: { id: { type: "string" }, version: { type: "number" }, text: { type: "string" } },
         required: ["id", "version", "text"] } } }, async (caller, input: { id: string; version: number; text: string }) => {
     await wait?.();
-    return ports(caller.project_id).transaction(() => caller.beforeEffect(), tx => {
+    return ports(caller.project_id).transaction(tx => {
       const changes = tx.run("UPDATE review_notes SET accepted=? WHERE id=? AND revision=? AND accepted IS NULL",
         [input.text, input.id, input.version]).changes;
       if (changes !== 1 && changes !== 1n) throw new ActionError("actions.conflict", "Original note changed", { text_key: "" });
@@ -308,7 +308,7 @@ function signedNotesReview() {
   view.request.summary = row.body;
   view.commands.accept = { id: row.id, revision: row.revision, accepted: row.body };
   return view;`,
-      "fixture.notes.accept": `await services.database.transaction(() => caller.beforeEffect(), tx => {
+      "fixture.notes.accept": `await services.database.transaction(tx => {
     tx.run("INSERT INTO fixture_review_audit VALUES (?)", [input.id]);
     const { changes } = tx.run("UPDATE fixture_review_notes SET accepted=? WHERE id=? AND revision=? AND accepted IS NULL", [input.accepted, input.id, input.revision]);
     if (Number(changes) !== 1) throw new Error("The note changed");

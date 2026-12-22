@@ -139,7 +139,7 @@ test("124-2: a connection made with a registered app signs in again with that ap
     const { connectionId } = first.done, revision = () => withConnectorConnections(home, store => store.require(connectionId), "required").updated_at;
     const again = await signIn({ connectionId, expectedRevision: revision() });
     assert.deepEqual([again.app, again.done.connectionId], ["venue-app", connectionId]);
-    assert.equal((await host.callMcpConnectionTool(home, connectionId, "free_dates", {})).content.length, 1);
+    assert.deepEqual((await host.callMcpConnectionTool(home, connectionId, "free_dates", {})).content, [{ type: "text", text: "Saturday" }]);
   }));
 
 test("S-mcp-session-pool: a withdrawal that lands while the connection is still being opened stops the handshake at its next request", async () => {

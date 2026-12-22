@@ -26,9 +26,8 @@ import { normalizeShelfSettings, shortcutOutputName } from "./settings.js";
 
 /** What a run was asked to do, settled before it gets a row. */
 interface JobPlan {
-  spec: { recipe: ShelfRecipeId; requires_agent: boolean };
+  spec: { recipe: ShelfRecipeId; requires_agent: boolean; accepts: readonly ShelfItemRecord["kind"][] };
   shortcut: ShelfShortcutAction | undefined;
-  actionName: string;
   outputName: string;
   items: StoredItem[];
   optionId: string | null;
@@ -38,7 +37,7 @@ interface JobPlan {
 /** A run under way: its `running` row is in the catalog, and it reads the copies the shelf already keeps. */
 interface StartedJob {
   running: ShelfJobRecord;
-  /** What each material was when the run started; an edit keeps a new version beside it and never changes this one. */
+  /** What each material was when the run started. An edit in Molis Work files a new version beside it and leaves this one as it is. */
   sources: readonly StoredItem[];
 }
 
@@ -66,6 +65,17 @@ function assertRunning(catalog: Pick<CatalogFile, "jobs">, jobId: string): void 
 
 const localActor = (kind: StoredItem["kind"]): string => kind === "pdf" ? "pdfkit" : kind === "image" ? "vision" : "local";
 
+/** Whether this run may read this material. Asked when the run is planned and again as it starts: the check of the originals waits in between. */
+function assertUsable(item: StoredItem, spec: JobPlan["spec"], shortcut: ShelfShortcutAction | undefined): void {
+  if (item.group !== "material" || item.hidden) throw shelfErrors.item_not_found("Selected item is not a visible material", { key: "shelf.panes.choose-a-material" });
+  if (item.sensitive) throw shelfErrors.forbidden("Sensitive material cannot be processed automatically", { key: "workbench.shelf.error.sensitive-processing" }, { floor: "C-03" });
+  if (item.reference_only) throw shelfErrors.invalid("Job needs a copy of the referenced file", { key: "workbench.shelf.error.reference-job" });
+  if (!spec.accepts.includes(item.kind)) {
+    if (shortcut) throw shelfErrors.recipe_unavailable("Shortcut does not accept the selected material", { key: "workbench.shelf.error.shortcut-unsupported", args: { name: shortcut.name } });
+    throw shelfErrors.recipe_unavailable(`${spec.recipe} does not accept ${item.kind}`, { key: "shelf.recipe.unsupported-kind" });
+  }
+}
+
 /** Every check before the run: nothing is written until the request is known to be one this shelf can run. */
 function planJob(input: ShelfRunJobInput, access: CatalogAccess, ports: { materials: ShelfMaterialPorts; ai?: ShelfAiPorts }): JobPlan {
   const catalog = access.read();
@@ -81,15 +91,7 @@ function planJob(input: ShelfRunJobInput, access: CatalogAccess, ports: { materi
   const itemIds = input.item_ids?.length ? [...input.item_ids] : input.item_id ? [input.item_id] : [];
   if (!itemIds.length) throw shelfErrors.empty_selection("No material selected", { key: "shelf.panes.choose-a-material" });
   const items = itemIds.map((id) => requireItem(catalog, id));
-  for (const item of items) {
-    if (item.group !== "material" || item.hidden) throw shelfErrors.item_not_found("Selected item is not a visible material", { key: "shelf.panes.choose-a-material" });
-    if (item.sensitive) throw shelfErrors.forbidden("Sensitive material cannot be processed automatically", { key: "workbench.shelf.error.sensitive-processing" }, { floor: "C-03" });
-    if (item.reference_only) throw shelfErrors.invalid("Job needs a copy of the referenced file", { key: "workbench.shelf.error.reference-job" });
-    if (!spec.accepts.includes(item.kind)) {
-      if (shortcut) throw shelfErrors.recipe_unavailable("Shortcut does not accept the selected material", { key: "workbench.shelf.error.shortcut-unsupported", args: { name: shortcut.name } });
-      throw shelfErrors.recipe_unavailable(`${spec.recipe} does not accept ${item.kind}`, { key: "shelf.recipe.unsupported-kind" });
-    }
-  }
+  for (const item of items) assertUsable(item, spec, shortcut);
   if (items.length < spec.minimum_count) throw shelfErrors.recipe_unavailable(`${spec.recipe} requires at least ${spec.minimum_count} materials`, { key: "shelf.bar.combine-needs-at-least-two" });
   const ai = spec.requires_agent ? ports.ai?.status(settings.model_selection) ?? noAi : noAi;
   if (spec.requires_agent && (!ai.available || !ai.selected)) throw actionErrorFromAvailability(ai.available ? noAi : ai);
@@ -101,7 +103,7 @@ function planJob(input: ShelfRunJobInput, access: CatalogAccess, ports: { materi
   const outputName = spec.recipe === "shortcut" ? shortcutOutputName(items[0].name, spec.label)
     : spec.recipe === "extract_text" ? resultNameForExtract(items[0].kind)
     : spec.recipe === "extract_structure" && optionId !== "json" ? "extracted.md" : spec.output_file;
-  return { spec, shortcut, actionName: spec.recipe === "shortcut" ? spec.label : spec.label.key, outputName, items, optionId, ai };
+  return { spec, shortcut, outputName, items, optionId, ai };
 }
 
 /** Files the `running` row and, in the same write, pins the version each material has at that moment (`paths`). */
@@ -120,8 +122,9 @@ async function startJob(access: CatalogAccess, plan: JobPlan, jobId: string, run
     control?.assertCurrent?.();
     const catalog = access.from(writer);
     const sources = items.map(item => ({ ...requireItem(catalog, item.item_id) }));
-    for (const { relative_path } of sources) {
-      if (!writer.stat(relative_path)) throw shelfErrors.missing_output("Shelf copy is missing", { key: "workbench.shelf.error.copy-missing" });
+    for (const source of sources) {
+      assertUsable(source, spec, plan.shortcut);
+      if (!writer.stat(source.relative_path)) throw shelfErrors.missing_output("Shelf copy is missing", { key: "workbench.shelf.error.copy-missing" });
     }
     run.paths = sources.map(item => item.relative_path);
     catalog.jobs.unshift(running);
@@ -167,16 +170,16 @@ async function generateWithAi(run: RunContext): Promise<string> {
 
 /** Files the deliverable as a shelf copy of its own, or the row that says why there is none. */
 function fileResult(writer: PluginOwnerFilesWriter, catalog: CatalogFile, options: {
-  bytes: Buffer | null; outputName: string; jobId: string; sourceItemIds: readonly string[];
+  resultId: string; bytes: Buffer | null; outputName: string; jobId: string; sourceItemIds: readonly string[];
   status: "done" | "failed"; failureReason?: ShelfJobRecord["error"]; coverage?: readonly string[];
 }): ShelfItemRecord {
-  const { bytes } = options;
+  const { bytes, resultId } = options;
   const taken = catalog.items.filter((item) => item.group === "result").map((item) => item.name);
   const name = uniqueName(options.outputName, (candidate) => taken.includes(candidate));
-  const resultId = newId("item");
   const kind = resultKind(name);
   const relative = bytes ? `files/${resultId}/${diskName(name)}` : "";
-  if (bytes) writer.writeFile(relative, bytes, "create");
+  // The same id and bytes on a second attempt: it lands on the file the first one left.
+  if (bytes) writer.replaceFileAtomic(relative, bytes);
   const digest = bytes ? sha256(bytes) : "";
   const result: StoredItem = {
     item_id: resultId, group: "result", kind, name, relative_path: relative, mime: resultMime(name),
@@ -191,7 +194,7 @@ function fileResult(writer: PluginOwnerFilesWriter, catalog: CatalogFile, option
 }
 
 /** The result and the finished row are one write, checked again inside it: a write waits its turn, so a cancel may land first. */
-function commitSuccess(run: RunContext, output: string): Promise<ShelfJobOutcome> {
+function commitSuccess(run: RunContext, output: string, resultId: string): Promise<ShelfJobOutcome> {
   const { access, plan, started: { running }, lifetime, state } = run;
   return access.files.write((writer) => {
     lifetime.assertActive();
@@ -199,7 +202,7 @@ function commitSuccess(run: RunContext, output: string): Promise<ShelfJobOutcome
     const catalog = access.from(writer);
     assertRunning(catalog, running.job_id);
     const result = fileResult(writer, catalog, {
-      bytes: Buffer.from(output), outputName: plan.outputName, jobId: running.job_id,
+      resultId, bytes: Buffer.from(output), outputName: plan.outputName, jobId: running.job_id,
       sourceItemIds: running.item_ids, status: "done", coverage: state.coverage,
     });
     const finished: ShelfJobRecord = {
@@ -232,7 +235,7 @@ async function recordFailure(run: RunContext, error: unknown): Promise<never> {
     assertRunning(catalog, running.job_id);
     catalog.jobs = catalog.jobs.map((job) => job.job_id === running.job_id ? closed : job);
     if (!cancelled) {
-      fileResult(writer, catalog, { bytes: null, outputName: plan.outputName, jobId: running.job_id, sourceItemIds: running.item_ids, status: "failed", failureReason: reason });
+      fileResult(writer, catalog, { resultId: newId("item"), bytes: null, outputName: plan.outputName, jobId: running.job_id, sourceItemIds: running.item_ids, status: "failed", failureReason: reason });
     }
     saveCatalog(writer, catalog);
   });
@@ -269,12 +272,13 @@ export async function runShelfJob(
     try {
       await beforeEffect();
       const output = plan.spec.requires_agent ? await generateWithAi(run) : await extractLocally(run);
+      const resultId = newId("item");
       try {
-        return await commitSuccess(run, output);
+        return await commitSuccess(run, output, resultId);
       } catch {
-        // The answer is paid for and nothing of it was filed: file it once more before giving it up.
+        // The answer is paid for and has no row yet: file it once more before giving it up.
         await beforeEffect();
-        return await commitSuccess(run, output);
+        return await commitSuccess(run, output, resultId);
       }
     } catch (error) {
       await beforeEffect();

@@ -13,6 +13,7 @@ import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { BASELINE_SKIN, INTERACTION_TEXTURE_STYLES, renderSkinScope } from "@molis-ai/molis-work-design-system";
 import {
+  openShelfService,
   CLIPBOARD_LIMIT,
   SAMPLE_PDF_TEXT,
   isShelfFailure,
@@ -43,6 +44,7 @@ import {
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
+import type { PluginOwnerFilesClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 import { pluginPackageText } from "@molis-ai/molis-work-app-local-host";
@@ -347,7 +349,7 @@ test("writeCopy edits the shelf copy and leaves the original file hash untouched
   });
 });
 
-test("hide keeps the copy; delete removes the copy and job folder, not the original", async () => {
+test("hide keeps the copy; delete removes the copy, not the original", async () => {
   await withHome(async (home) => {
     const store = openTestShelfStore(home, { extract: extractMaterial });
     const originPath = join(home, "keep-me.md");
@@ -837,6 +839,42 @@ test("C-08 a run goes on reading the version it started from: an edit and the co
     assert.equal(store.readFile(item.item_id).bytes.toString("utf8"), "edited meanwhile");
     await store.collectGarbage();
     assert.equal(existsSync(join(shelfRoot, item.relative_path)), false, "and reclaims it once the run is over");
+  });
+});
+
+test("an answer already paid for is filed on a second attempt when the catalog could not be saved, once and without a leftover", async () => {
+  await withHome(async (home) => {
+    const files = openTestShelfFiles(home);
+    let failing = false;
+    const flaky: PluginOwnerFilesClient = { ...files, write: run => files.write(writer => run({ ...writer, replaceFileAtomic(relative, bytes) {
+      if (failing && relative === "catalog.json") { failing = false; throw new Error("disk full"); }
+      writer.replaceFileAtomic(relative, bytes);
+    } })) };
+    let calls = 0;
+    const store = openShelfService(flaky.rootPath(), flaky, {}, shelfTestAi(async () => { calls += 1; failing = true; return { text: "paid answer", execution: shelfTestReceipt }; }));
+    const item = await store.admit({ filename: "notes.md", bytes: Buffer.from("material"), mime: "text/markdown" });
+    const { job, result } = await store.runJob({ recipe: "summarize", item_id: item.item_id });
+    assert.equal(failing, false, "the first save did fail");
+    assert.equal(job.status, "succeeded"); assert.equal(calls, 1);
+    assert.deepEqual(store.snapshot().results.map(row => row.item_id), [result!.item_id]);
+    assert.equal(store.readFile(result!.item_id).bytes.toString("utf8"), "paid answer");
+    assert.deepEqual(readdirSync(join(home, "plugin-files", "system.shelf", "files")).sort(), [item.item_id, result!.item_id].sort());
+  });
+});
+
+test("a material hidden while the originals are compared is not read by the run that was about to start", async () => {
+  await withHome(async (home) => {
+    const comparing = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    let calls = 0;
+    const store = openTestShelfStore(home, { readOriginal: async () => {
+      comparing.resolve(); await release.promise;
+      throw Object.assign(new Error("none"), { code: "material.original.not_registered" });
+    } }, shelfTestAi(async () => { calls += 1; return { text: "never", execution: shelfTestReceipt }; }));
+    const item = await store.admit({ filename: "notes.md", bytes: Buffer.from("material"), mime: "text/markdown" });
+    const refused = assert.rejects(store.runJob({ recipe: "summarize", item_id: item.item_id }), { code: "shelf.item_not_found" });
+    await comparing.promise; await store.hide(item.item_id); release.resolve();
+    await refused;
+    assert.equal(calls, 0); assert.equal(store.snapshot().running_jobs.length, 0);
   });
 });
 

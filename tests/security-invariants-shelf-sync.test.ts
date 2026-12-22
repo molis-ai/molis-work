@@ -192,6 +192,21 @@ test('sync file capability enforces declared paths, link refusal, separate grant
  assert.equal(readFileSync(join(f.root,'files/kept.txt'),'utf8'),'kept');
 });
 
+test('S-shelf-true-delete a synced shelf keeps the version a run is reading, however old, and reclaims it once the run is over',async t=>{
+ const f=fixture(t),started=Promise.withResolvers<void>(),release=Promise.withResolvers<void>();
+ const ai=shelfTestAi(async()=>{started.resolve();await release.promise;return {text:'summary',execution:shelfTestReceipt};});
+ const s=openShelfService(testShelfRoot(f.home),openTestShelfFiles(f.home),{},ai,f.options);
+ const item=await s.admit({filename:'old.md',bytes:Buffer.from('as it was')}),first=join(s.root,item.relative_path);
+ const aged=new Date(Date.now()-172800000);utimesSync(first,aged,aged);
+ const running=s.runJob({recipe:'summarize',item_id:item.item_id});await started.promise;
+ await s.writeCopy(item.item_id,'edited meanwhile');
+ f.open().replica().maintain!();
+ assert.equal(existsSync(first),true,'another opening of the same shelf sees the run too');
+ release.resolve();assert.equal((await running).job.status,'succeeded');
+ f.open().replica().maintain!();
+ assert.equal(existsSync(first),false);
+});
+
 test('S-shelf-true-delete C-08 deleting an edited material removes all versions and leaves no copy a run made; sync GC reclaims orphaned files without following links or bypassing revocation',async t=>{
  const f=fixture(t);
  const ai=shelfTestAi();

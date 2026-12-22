@@ -36,10 +36,7 @@ export type ShelfAiStatus = ({ readonly available: true; readonly reason: null }
   /** `vision` is the person's mark in model settings: true it reads pictures, false it does not, absent when not marked (decision 51 ③). */
   readonly choices: readonly (ShelfModelSelection & { readonly label: string; readonly vision?: boolean })[];
 };
-/**
- * Sources are the job's frozen copies, built by the store and never accepted from an Action input: `root` is their folder in
- * Shelf's own files, read through `files`.
- */
+/** Sources are the shelf's own copies, named by the store and never accepted from an Action input; `files` reads them. */
 export interface ShelfAiPorts {
   status(selection?: ShelfModelSelection | null): ShelfAiStatus;
   generate(input: {

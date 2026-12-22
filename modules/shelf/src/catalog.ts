@@ -56,8 +56,8 @@ export const SHELF_CATALOG_FILE = {
 };
 
 /** File authority and the sync CAS protect the same catalog; the expected document is never refreshed for an old edit. */
-function createShelfFilesCatalog(files: PluginOwnerFilesClient, sync?: ShelfSyncOptions, idle?: (catalog: CatalogFile, key: string) => void, root?: string) {
-  const document = sync ? createShelfCatalog(sync, idle, root) : undefined;
+function createShelfFilesCatalog(files: PluginOwnerFilesClient, root: string, sync?: ShelfSyncOptions, idle?: (catalog: CatalogFile, key: string) => void) {
+  const document = sync ? createShelfCatalog(sync, root, idle) : undefined;
   const observed = new WeakMap<CatalogFile, string>();
   return {
     replica: document?.replica,
@@ -126,7 +126,7 @@ export function createCatalogAccess(
   idle?: (catalog: CatalogFile, key: string) => void,
 ): CatalogAccess {
   const isSynced = Boolean(sync);
-  const document = createShelfFilesCatalog(files, sync, idle, root);
+  const document = createShelfFilesCatalog(files, root, sync, idle);
   const from = (reader: PluginOwnerFilesReader): CatalogFile => {
     const value = document.read(reader);
     catalogWriters.set(value, document.save);

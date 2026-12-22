@@ -139,7 +139,7 @@ function assertSyncIdle(catalog: CatalogFile, key: string, root: string): void {
 }
 
 export function openShelfReplica(root: string, sync: ShelfSyncOptions) {
-  const catalog = createShelfCatalog(sync, (value, key) => assertSyncIdle(value, key, root), root);
+  const catalog = createShelfCatalog(sync, root, (value, key) => assertSyncIdle(value, key, root));
   if (!catalog.replica) throw shelfErrors.invalid("No Shelf replica for this Home", { key: "common.error.invalid" });
   return shelfHomeReplica(catalog.replica, catalog.collect);
 }

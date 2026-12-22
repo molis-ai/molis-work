@@ -64,7 +64,7 @@ async function prepareSources(
       return;
     }
     totalBytes += stat.byte_length;
-    if (stat.byte_length > 32 * 1024 * 1024 || totalBytes > 128 * 1024 * 1024) throw shelfErrors.too_large("Shelf copys exceed the file or batch size limit", { key: "workbench.shelf.error.file-too-large", args: { limit: 32 } });
+    if (stat.byte_length > 32 * 1024 * 1024 || totalBytes > 128 * 1024 * 1024) throw shelfErrors.too_large("Shelf copies exceed the file or batch size limit", { key: "workbench.shelf.error.file-too-large", args: { limit: 32 } });
     const format = materialFormatOf(relative);
     if (kind === "image" || format?.extractor === "image" || mime?.startsWith("image/")) {
       if (!originalImageTypes.includes(format?.mime ?? "") && !originalImageTypes.includes(mime ?? "")) throw shelfErrors.image_unsupported("Unsupported input image format", { key: "common.error.invalid" });

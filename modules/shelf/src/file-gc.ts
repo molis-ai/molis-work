@@ -24,8 +24,8 @@ interface ShelfGcFrame { relative: string; after: string | null }
 type ListingCursor<E extends { name: string }> = { entries: readonly E[]; index: number };
 
 /** What the shelf still reads: each row's current copy and the displaced ones it keeps, and what a run under way started from. */
-function pathsToKeep(catalog: CatalogFile, root?: string): string[] {
-  return [...catalog.items.flatMap(item => [item.relative_path, ...(item.retained_paths ?? [])]), ...(root ? pathsInUse(root) : [])].filter(Boolean);
+function pathsToKeep(catalog: CatalogFile, root: string): string[] {
+  return [...catalog.items.flatMap(item => [item.relative_path, ...(item.retained_paths ?? [])]), ...pathsInUse(root)].filter(Boolean);
 }
 
 function isUnsafeOwnerFileError(error: unknown): boolean {
@@ -77,7 +77,12 @@ export function createLocalShelfCollector(
   };
 
   return (writer: PluginOwnerFilesWriter, read: (writer: PluginOwnerFilesWriter) => CatalogFile): ShelfGarbageCollectionResult => {
-    const catalog = read(writer), items = new Set(catalog.items.map(item => item.item_id)), keepPaths = pathsToKeep(catalog, root);
+    const catalog = read(writer), items = new Set(catalog.items.map(item => item.item_id));
+    const keep = new Map<string, string[]>();
+    for (const relative of pathsToKeep(catalog, root)) {
+      const itemId = relative.split("/")[1]!, paths = keep.get(itemId);
+      if (paths) paths.push(relative); else keep.set(itemId, [relative]);
+    }
     if (!frames.length) frames = [{ relative: "", after: null }];
 
     let removed = 0, visited = 0;
@@ -110,7 +115,8 @@ export function createLocalShelfCollector(
           continue;
         }
         // Inside a retained `files/<item_id>/...` directory: keep the active path and displaced edits (and its ancestors/folder children).
-        if (!items.has(frame.relative.split("/")[0]!)) { frames.pop(); break; }
+        const itemId = frame.relative.split("/")[0]!, keepPaths = keep.get(itemId) ?? [];
+        if (!items.has(itemId)) { frames.pop(); break; }
         const candidate = `${current}/${entry.name}`;
         if (keepPaths.some(keepPath => candidate === keepPath || candidate.startsWith(`${keepPath}/`))) continue;
         if (keepPaths.some(keepPath => keepPath.startsWith(`${candidate}/`))) {
@@ -134,7 +140,7 @@ export function createShelfFileCollector(
   storage: SyncDocumentStorage,
   read: () => CatalogFile,
   authorize: () => void,
-  root?: string,
+  root: string,
 ): () => number {
   // Ephemeral traversal position only. Restart safely scans again; no open directory handles or business changes.
   let frames: ShelfGcFrame[] = [];

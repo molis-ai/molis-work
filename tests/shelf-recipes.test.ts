@@ -58,7 +58,8 @@ test("every AI recipe preserves source identity, reads the shelf's own copies, a
       assert.deepEqual(out.job.execution, shelfTestReceipt);
       assert.equal(out.job.option_id, choice.id);
       const output = recipe.recipe === "extract_structure" && choice.id !== "json" ? "extracted.md" : recipe.output_file;
-      assert.ok(out.result!.relative_path!.endsWith(extname(output)));
+      const stem = output.slice(0, -extname(output).length);
+      assert.ok(out.result!.name.startsWith(stem) && out.result!.name.endsWith(extname(output)), `${out.result!.name} is ${output}, numbered when the name is taken`);
       assert.ok(out.result!.name.endsWith(choice.id === "json" ? ".json" : ".md"));
       assert.ok(out.result!.source_item_ids.includes(one.item_id));
     }

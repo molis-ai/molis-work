@@ -24,7 +24,7 @@ export type PendingOwnerStatus = Extract<BlueprintApplyStep, { state: "pending_v
 type LostStep = "revision_changed" | "owner_unavailable";
 type AppliedStatus = Extract<BlueprintApplyStep, { state: "applied" }>["current"];
 
-export interface PluginPlan { kind: "plugin"; plugin_uuid: string; before: string[]; opened?: string[] }
+export interface PluginPlan { kind: "plugin"; plugin_uuid: string; before: string[]; opened?: string[]; put_away?: true; closed?: string[] }
 export interface SkillPlan { kind: "skill"; layer: BlueprintPart["layer"]; install_id: string; skill_id: string; state: SkillState; previous: SkillState | "inherit" }
 export interface RolePlan { kind: "role"; layer: BlueprintPart["layer"]; origin: BlueprintPartOrigin; template: ProposalOf<"role">["template"]; role?: PersonalCharacterRef | ProjectCharacterMemberRef }
 export interface ContentPlan { kind: "content"; type: string; body: JsonValue; origin: BlueprintPartOrigin; owner: ContentBinding; selection: ContentAdoptionSelection; subject?: ActionSubject }
@@ -129,7 +129,10 @@ async function planEach<K extends Kind>(parts: readonly PlannablePart[], kind: K
 
 const members = { get: from(partitionPluginActions.get, PROJECT_WORKSPACE_PROVIDER_ID), set: from(partitionPluginActions.set, PROJECT_WORKSPACE_PROVIDER_ID) };
 
-/** Opening a plugin in the space. Only what this adoption opened is closed again; what was open already stays. */
+/**
+ * Opening a plugin in the space, or putting one away. Undo closes only what this adoption opened and opens only what it put away; what was
+ * open or closed already stays. Putting away takes the plugin out of the space's directory and touches nothing it keeps.
+ */
 export function pluginOwner({ access, personal, unmade }: PartScope): PartOwner<PluginPlan, ReadonlySet<string>> {
   const action = exact(members.set);
   const open = async () => (await access.invoke(members.get, {})).plugins;
@@ -137,9 +140,15 @@ export function pluginOwner({ access, personal, unmade }: PartScope): PartOwner<
   return {
     async plan(parts) {
       const installed = access.installedPlugins(), before = personal || unmade ? [] : await open();
-      return planEach(parts, "plugin", (_part, { plugin_uuid, name }) => {
+      return planEach(parts, "plugin", (_part, { plugin_uuid, name, put_away }) => {
         if (personal) return { decision: "skip", reason: "scope_mismatch" };
         const plugin = installed.get(plugin_uuid), at = { kind: "plugin", id: plugin_uuid };
+        if (put_away) {
+          // Nothing to put away where it is not open, installed or not.
+          const isOpen = before.includes(plugin_uuid), title = plugin?.title ?? ("literal" in name ? name : undefined);
+          return { decision: isOpen ? "update" : "reuse", ...title && { title }, candidates: [candidate(action, present(isOpen), at)],
+            ...(!unmade && { plan: { kind: "plugin", plugin_uuid, before, put_away } }) };
+        }
         if (!plugin) return { decision: "skip", reason: "not_installed", ..."literal" in name && { title: name } };
         // Only the person turns it back on: a scene neither does that nor claims the plugin is in use.
         if (plugin.switched_off) return { decision: "skip", reason: "owner_disabled", title: plugin.title };
@@ -149,14 +158,23 @@ export function pluginOwner({ access, personal, unmade }: PartScope): PartOwner<
       });
     },
     async write(plan) {
-      const after = await access.invoke(members.set, { changes: [{ plugin_id: plan.plugin_uuid, enabled: true }] });
-      plan.opened = after.plugins.filter(id => !plan.before.includes(id));
+      const after = await access.invoke(members.set, { changes: [{ plugin_id: plan.plugin_uuid, enabled: !plan.put_away }] });
+      if (plan.put_away) plan.closed = plan.before.filter(id => !after.plugins.includes(id));
+      else plan.opened = after.plugins.filter(id => !plan.before.includes(id));
       return { receipt: { action, subject: subject(plan), revision: after.revision }, outcome: "modified" };
     },
     async observe() { const now = new Set(await open()); return () => now; },
-    lost: (plan, now) => !now ? "owner_unavailable" : now.has(plan.plugin_uuid) ? undefined : "revision_changed",
-    since: (plan, now) => !now ? "owner_unavailable" : now.has(plan.plugin_uuid) ? undefined : "changed",
+    lost: (plan, now) => !now ? "owner_unavailable" : now.has(plan.plugin_uuid) !== !!plan.put_away ? undefined : "revision_changed",
+    since: (plan, now) => !now ? "owner_unavailable" : now.has(plan.plugin_uuid) !== !!plan.put_away ? undefined : "changed",
     async undo({ plan, step, shared, checkpoint }) {
+      if (plan.put_away) {
+        const now = await open(), own = (plan.closed ?? [plan.plugin_uuid]).filter(id => !now.includes(id) && plan.before.includes(id));
+        if (!own.includes(plan.plugin_uuid)) return skipped(step.part_id, "revision_changed");
+        if (shared()) return skipped(step.part_id, "shared");
+        await checkpoint();
+        const after = await access.invoke(members.set, { changes: own.map(plugin_id => ({ plugin_id, enabled: true })) });
+        return { part_id: step.part_id, state: "restored", receipt: { action, subject: subject(plan), revision: after.revision } };
+      }
       const now = await open(), own = (plan.opened ?? [plan.plugin_uuid]).filter(id => now.includes(id) && !plan.before.includes(id));
       if (!own.includes(plan.plugin_uuid)) return skipped(step.part_id, "revision_changed");
       if (shared()) return skipped(step.part_id, "shared");
@@ -362,7 +380,7 @@ export function contentOwner({ access, origin, opening, choices }: PartScope, as
 
 /** What two scenes adopted is the same thing, whoever adopted it first. Settings compare their own layers (`AdoptionStore.sharedSetting`). */
 export function sameThing(left: StepPlan, right: StepPlan): boolean {
-  if (left.kind === "plugin" && right.kind === "plugin") return left.plugin_uuid === right.plugin_uuid;
+  if (left.kind === "plugin" && right.kind === "plugin") return left.plugin_uuid === right.plugin_uuid && left.put_away === right.put_away;
   if (left.kind === "skill" && right.kind === "skill") return left.layer === right.layer && left.install_id === right.install_id && left.skill_id === right.skill_id && left.state === right.state;
   if (left.kind === "role" && right.kind === "role") return left.role !== undefined && same(left.role, right.role);
   return left.kind === "content" && right.kind === "content" && left.subject !== undefined && left.owner.provider_id === right.owner.provider_id && same(left.subject, right.subject);

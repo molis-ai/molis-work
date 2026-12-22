@@ -37,6 +37,8 @@ export interface ArrangementProposal {
   understanding: string;
   title: string;
   first_task: string;
+  /** The open plugins this proposal takes out of the space's directory; what they keep stays. Empty for a project not made yet. */
+  put_away: string[];
   unknown_plugins: string[];
   /** What the plugins on this computer cannot do for this purpose, in the Assistant's words. */
   gaps: string[];
@@ -69,6 +71,7 @@ export interface ArrangementProposeInput {
   understanding: string;
   title: string;
   plugins: string[];
+  put_away?: string[];
   roles?: ArrangementRoleProposal[];
   first_task: string;
   gaps?: string[];
@@ -81,7 +84,7 @@ const tokens = { type: "array", items: token } as const;
 const nullValue = { type: "null" } as const;
 const plugin = objectSchema({ plugin_uuid: token, name: token, summary: token }, ["plugin_uuid", "name"]);
 const proposal = objectSchema({
-  source: BLUEPRINT_SOURCE_SCHEMA, understanding: token, title: token, first_task: token, unknown_plugins: tokens, gaps: tokens,
+  source: BLUEPRINT_SOURCE_SCHEMA, understanding: token, title: token, first_task: token, put_away: tokens, unknown_plugins: tokens, gaps: tokens,
 });
 const none = objectSchema({});
 
@@ -105,6 +108,7 @@ const proposeInput = inputSchemaFor<ArrangementProposeInput>()(objectSchema({
   understanding: { ...token, description: "One sentence naming what this looks like, for the person to confirm or correct." },
   title: { ...token, description: "A short name for the space." },
   plugins: { ...tokens, uniqueItems: true, description: "plugin_uuid values from available_plugins, most useful first." },
+  put_away: { ...tokens, uniqueItems: true, description: "For a space that already exists: plugin_uuid values from space.plugins to take out of its directory. What they keep stays." },
   roles: { type: "array", items: objectSchema({ title: token, instructions: token }) },
   first_task: { ...token, description: "The first thing to do there, as a request the person could send." },
   gaps: { ...tokens, description: "What none of the available plugins can do for this purpose." },

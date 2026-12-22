@@ -222,7 +222,8 @@ function inspectProposal(value: unknown, path: string, inspection: Inspection): 
   }
   switch (value.kind) {
     case "plugin":
-      inspectFields(value, path, ["kind", "plugin_uuid", "name"], problems);
+      inspectFields(value, path, ["kind", "plugin_uuid", "name", "put_away"], problems);
+      if (value.put_away !== undefined && (value.put_away !== true || inspection.options.source !== "draft")) problems.push({ path: `${path}.put_away`, reason: "只有为某个空间拟的草稿能把插件收起来" });
       if (!isPluginUuid(value.plugin_uuid)) problems.push({ path: `${path}.plugin_uuid`, reason: "plugin_uuid 必须是插件 UUID" });
       inspectText(value.name, `${path}.name`, inspection);
       break;

@@ -6,8 +6,12 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type A
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ARRANGEMENT_PROVIDER_ID, arrangementActions as tools } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { blueprintActions as scenes } from "@molis-ai/molis-work-contracts/services/blueprints";
+import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import type { BlueprintProposal } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
+import { inspectBlueprint } from "@molis-ai/molis-work-plugin-sdk";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { hostWithProject, states } from "./fixtures/scene-adoption.js";
+import { hostWithProject, plugin, scene, states } from "./fixtures/scene-adoption.js";
 import { selectMaterials } from "./fixtures/arrangement.js";
 
 // 118-2: the arranging tools reach the rounds of an arranging conversation and nobody else, and what they save is an ordinary scene draft.
@@ -140,4 +144,36 @@ test("118-2 an external session the project's AI may not read is neither listed 
   assert.ok(!JSON.stringify(state).includes("昨晚的会话"));
   await assert.rejects(call(round, tools.material, { label: "S2" }), code("arrangement.material_missing"));
   assert.equal((await call(round, tools.material, { label: "S1" })).text, "公开", "the rest stays readable");
+});
+
+test("118-2 tidying a project puts plugins away with their data left in place, and undoing it brings back exactly those", async t => {
+  const all = await served(t), round = await roundOf(all, all.work);
+  await all.user.invoke(partitionPluginActions.set, { changes: [pages, todo].map(plugin_id => ({ plugin_id, enabled: true })) });
+  const before = await all.open();
+  // The page's own grant names the actions of the plugins open when it was made.
+  const person = async () => { const caller = await all.host.localPersonContext(all.project.reference); return bindActionClient(all.host.actionClient(all.project.reference), () => caller); };
+  const { document } = await (await person()).invoke(pagesActions.create, { title: "入场指引", body_markdown: "东门入场" } as never) as { document: { id: string } };
+  const absent = "9b0f3c1e-52a4-4d0b-8c55-0c6a1f7e2d11";
+  const proposed = await call(round, tools.propose, { understanding: "放映结束了，要收尾", title: "河岸放映会", plugins: [], put_away: [pages, absent], first_task: "写一份复盘" });
+  assert.deepEqual([proposed.proposal.put_away, proposed.unknown_plugins], [[pages], [absent]], "only what is open can be put away");
+  assert.deepEqual(await all.open(), before, "nothing changes before the person accepts");
+
+  const part_ids = [`away-${pages}`];
+  const preview = await all.user.invoke(scenes.preview, { source: proposed.proposal.source, target: { kind: "current_project" }, part_ids });
+  assert.deepEqual(preview.parts.map(part => part.decision), ["update"]);
+  const applied = await all.user.invoke(scenes.apply, { preview_id: preview.preview_id, part_ids, request_id: "tidy" });
+  assert.deepEqual(states(applied.steps), { [part_ids[0]!]: "modified" });
+  assert.deepEqual((await all.open()).sort(), before.filter(id => id !== pages).sort(), "the rest is untouched");
+
+  const undone = await all.user.invoke(scenes.revert, { adoption_id: applied.adoption_id, request_id: "undo-tidy" });
+  assert.deepEqual(states(undone.undo.steps), { [part_ids[0]!]: "restored" });
+  assert.deepEqual((await all.open()).sort(), [...before].sort());
+  const kept = await (await person()).invoke(pagesActions.get, { id: document.id } as never) as { document: { title: string } };
+  assert.equal(kept.document.title, "入场指引", "what the plugin keeps was never touched");
+});
+
+test("118-2 a scene a package carries cannot put a plugin away", () => {
+  const away = scene({ pages: { ...plugin(pages), put_away: true } as BlueprintProposal });
+  assert.deepEqual(inspectBlueprint(away, { source: "draft" }), []);
+  assert.ok(inspectBlueprint(away, { source: "package", owner: { owner: pages, prefix: "pages." } as never }).some(problem => problem.path.endsWith(".put_away")));
 });

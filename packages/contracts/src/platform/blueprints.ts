@@ -25,7 +25,9 @@ export interface BlueprintPart {
 
 export type BlueprintProposal =
   /** A plugin the space opens, by its `plugin_uuid` alone; `name` says which one is missing where it is not installed. */
-  | { kind: "plugin"; plugin_uuid: string; name: TextRef }
+  | { kind: "plugin"; plugin_uuid: string; name: TextRef;
+      /** The space puts this plugin away instead: out of its directory, with everything it keeps left as it is. Only a draft made for a space that has it. */
+      put_away?: true }
   | { kind: "skill"; skill: { pack: string; skill_id: string }; state: "auto" | "manual" }
   | { kind: "role"; template: RoleTemplate }
   | { kind: "setting"; key: string; value: JsonValue }

@@ -45,7 +45,7 @@ const words = (ref: Blueprint["title"]) => "literal" in ref ? ref.literal : ref.
 
 function sceneRow({ source, blueprint }: SceneSnapshot): ArrangementScene {
   const of = <K extends BlueprintPart["proposal"]["kind"]>(kind: K) => blueprint.parts.flatMap(({ proposal }) =>
-    proposal.kind === kind ? [proposal as Extract<BlueprintPart["proposal"], { kind: K }>] : []);
+    proposal.kind === kind && !("put_away" in proposal) ? [proposal as Extract<BlueprintPart["proposal"], { kind: K }>] : []);
   return { source, title: words(blueprint.title), work: words(blueprint.purpose.work), plugins: of("plugin").map(part => words(part.name)),
     roles: of("role").map(part => words(part.template.title)), first_task: words(blueprint.example_task.input) };
 }
@@ -54,7 +54,7 @@ function sceneRow({ source, blueprint }: SceneSnapshot): ArrangementScene {
  * The Assistant's proposal as an ordinary scene draft, so it is previewed, adopted, undone and saved as every scene is. Plugins are matched
  * by `plugin_uuid` alone against those on this computer; one that is not there is reported, never written.
  */
-function sceneOf(input: ArrangementProposeInput, plugins: ReadonlyMap<string, ArrangementPlugin>): Blueprint {
+function sceneOf(input: ArrangementProposeInput, plugins: ReadonlyMap<string, ArrangementPlugin>, putAway: readonly ArrangementPlugin[]): Blueprint {
   const project = { required: false, layer: "project" } as const;
   const parts: BlueprintPart[] = [
     ...input.plugins.flatMap(id => {
@@ -64,6 +64,8 @@ function sceneOf(input: ArrangementProposeInput, plugins: ReadonlyMap<string, Ar
     ...(input.roles ?? []).map((role, index) => ({ part_id: `role-${index + 1}`, ...project,
       proposal: { kind: "role" as const, template: { title: said(role.title.trim()), instructions: role.instructions } } })),
   ];
+  parts.push(...putAway.map((plugin): BlueprintPart => ({ part_id: `away-${plugin.plugin_uuid}`, ...project,
+    proposal: { kind: "plugin", plugin_uuid: plugin.plugin_uuid, name: said(plugin.name), put_away: true } })));
   const first = parts[0];
   if (!first) throw new ActionError("actions.input_invalid", "None of the proposed plugins is on this computer. Choose plugin_uuid values from available_plugins.", { text_key: "common.error.invalid" });
   const task = said(input.first_task), step = "start";
@@ -104,13 +106,17 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
     }),
     bindActionHandler(a.propose, async (input, caller) => {
       const plugins = new Map(host.plugins().map(plugin => [plugin.plugin_uuid, plugin]));
-      const blueprint = sceneOf(input, plugins);
+      // Only what the space has open can be put away, and never something the same proposal opens.
+      const asked = input.put_away ?? [], open = asked.length ? (await host.space(caller, host.current(caller)))?.plugins ?? [] : [];
+      const away = open.filter(plugin => asked.includes(plugin.plugin_uuid) && !input.plugins.includes(plugin.plugin_uuid));
+      const blueprint = sceneOf(input, plugins, away);
       await caller.beforeEffect(); assertCurrent(caller);
       const record = host.current(caller), previous = record.proposal?.source;
       const { draft, previous: before } = store.saveDraft({ actor_id: caller.actor_id, project_id: record.project_id },
         { blueprint, ...(previous?.kind === "draft" ? { draft_id: previous.draft_id } : {}) }, caller.locale ?? host.locale());
       const proposal: ArrangementProposal = { source: draft.source, understanding: input.understanding, title: input.title, first_task: input.first_task,
-        unknown_plugins: input.plugins.filter(id => !plugins.has(id)), gaps: input.gaps ?? [] };
+        put_away: away.map(plugin => plugin.plugin_uuid),
+        unknown_plugins: [...input.plugins.filter(id => !plugins.has(id)), ...asked.filter(id => !open.some(plugin => plugin.plugin_uuid === id))], gaps: input.gaps ?? [] };
       const change_id = randomUUID();
       host.keepProposal(record, proposal, { change_id, proposal: record.proposal, blueprint: before?.blueprint ?? null });
       return { change_id, unknown_plugins: proposal.unknown_plugins, proposal };

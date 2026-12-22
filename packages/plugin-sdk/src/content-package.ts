@@ -12,7 +12,8 @@ import { blueprintFilePath, inspectBlueprintLocales } from "./blueprints.js";
 import { isRecord, compareCodeUnits } from "./json-value.js";
 import { pluginTextOwner } from "./ui/text-lookup.js";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { materialTypeOf, type MaterialSource, type MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
+import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
+import { materialTypeOf, type MaterialBytes, type MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
 import { createHash } from "node:crypto";
 
 /** Files a code package can ship. The CLI reads the declared assets, Studio selects them from a build, and the Host checks the payload. */
@@ -184,7 +185,7 @@ const errors = /* @__PURE__ */ defineErrorCodes("material", {
 });
 
 /** Decode a canonical base64 upload of a kind the Host extractor reads (`materialTypeOf`); this never reads a path or starts extraction. */
-export function decodeMaterialUpload(upload: MaterialUpload): MaterialSource {
+export function decodeMaterialUpload(upload: MaterialUpload): MaterialBytes {
   const name = upload?.file_name;
   if (typeof name !== "string" || !name.length || Buffer.byteLength(name) > 255 || /[\\/\x00-\x1F\x7F]/.test(name) || [".", ".."].includes(name)) {
     throw errors.invalid_filename("Invalid upload filename", { key: "common.error.invalid-filename" });
@@ -200,6 +201,11 @@ export function decodeMaterialUpload(upload: MaterialUpload): MaterialSource {
     throw errors.invalid_data("Empty or noncanonical base64 upload", { key: "common.error.empty-upload-data" });
   }
   return { file_name: name, bytes };
+}
+
+/** Bytes already in memory as the handle `services.materials.extract` takes; a kept asset or an own file has a handle of its own. */
+export function blobFromBytes(bytes: Uint8Array): BlobSource {
+  return { info: { size: bytes.byteLength }, async *stream() { yield bytes; } };
 }
 
 // A Skills folder made into a content package (specs/skill-packs/contract-design.md §3, §4.1, §6): what CLI `pack` packs for a Skill pack

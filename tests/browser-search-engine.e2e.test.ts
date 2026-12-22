@@ -1,4 +1,4 @@
-import "./fixtures/host-text-tools.js";
+import "./fixtures/host-provisions.js";
 import { openSideTool } from "./fixtures/workbench-bar.js";
 import assert from "node:assert/strict";
 import test from "node:test";

@@ -22,7 +22,7 @@ import { localizeActionErrorResponse, runWithRegisteredText, webManagementAuthen
 import { authorizationOwnerTitles, invokeAuthorizationManagement, type AuthorizationManagementPorts } from "./authorization-management.js";
 import { authorizationSettingsControl, webEffectControl } from "./authorization-settings-control.js";
 import { commandSandbox, commandSandboxConsent, commandTierCall, storedCommandTier, type CommandTier } from "./board-permission.js";
-import { reviewProjectFor, type ComputerRoundHolder } from "./computer/computer-policy.js";
+import { reviewProjectFor, type ComputerRoundHolder } from "@molis-ai/molis-work-service-computer";
 import { entryUserAction } from "./entry-user-action.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";

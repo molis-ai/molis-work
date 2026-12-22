@@ -155,6 +155,7 @@ export const WORKSPACE_PACKAGES = [
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-service-browser",
+      "@molis-ai/molis-work-service-computer",
       "@molis-ai/molis-work-module-sync-replication",
       "@molis-ai/molis-work-service-prompts",
       "@molis-ai/molis-work-service-code-intelligence",
@@ -414,6 +415,17 @@ export const WORKSPACE_PACKAGES = [
     extraDependencies: {
       "@prologue/sdk": "file:../../vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz"
     }
+  }),
+  // 62-4B-2e: computer use (the desk, its driver and rounds, records, application tiers and the checks around an action); its HTTP routes,
+  // socket, assembly, settings grants, record file source and the model-backed risk assessor stay with the Host, the native helper in
+  // apps/local-host/native/computer.
+  entry("horizontal/computer", "@molis-ai/molis-work-contracts/services/computer", {
+    maturity: "production",
+    extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-host-base",
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-storage"
+    ]
   }),
   // 62-4B-2e: the browser the Host drives (Chrome over the DevTools protocol, its pages and search engines, reading and operating a page);
   // its HTTP routes, socket and the person's site decisions stay with the Host.

@@ -388,6 +388,34 @@ test("S-fixed-versions FXV-09 a blob handle and its reader refuse overlapping ca
   assert.deepEqual(await a.definition.borrow(), refused);
 });
 
+test("SEC: a file handle a plugin hands back reads only inside the call it was given in, not in another call of it nor through another plugin", async () => {
+  const code = `let saved;
+    export default {
+      async direct(open, take) { return await take(open()); },
+      async hold(open, park) { saved = open(); await park(saved); return "done"; },
+      async hand(take) { return await take(saved); },
+      async use(handle) { try { await handle.bytes(); return "read"; } catch (error) { return error.code; } },
+    };`;
+  const a = await load(code), b = await load(code);
+  const content = Buffer.from("the Host's own file");
+  const open = () => ({ info: { size: content.length }, async *stream() { yield content; }, async bytes() { return content; } });
+  const take = async (handle: ReturnType<typeof open>) => {
+    try { return Buffer.from(await handle.bytes()).toString(); } catch (error) { return (error as { code?: string }).code ?? (error as Error).name; }
+  };
+  assert.equal(await a.definition.direct(open, take), "the Host's own file");
+  assert.equal(await a.definition.direct(open, (handle: unknown) => b.definition.use(handle)), "extension_host.call_refused", "another plugin called from inside that call");
+  const parked = Promise.withResolvers<unknown>(), resume = Promise.withResolvers<void>();
+  const held = a.definition.hold(open, (handle: unknown) => { parked.resolve(handle); return resume.promise; }) as Promise<string>;
+  try {
+    const handle = await Promise.race([parked.promise, held.then(() => assert.fail("the call never parked"))]);
+    assert.equal(await a.definition.hand(take), "extension_host.call_refused", "another call of the same plugin");
+    assert.equal(await b.definition.use(handle), "extension_host.call_refused", "another plugin the Host passed it on to");
+    assert.equal(await take(handle as ReturnType<typeof open>), "extension_host.call_refused", "the Host outside that call");
+  } finally { resume.resolve(); }
+  assert.equal(await held, "done");
+  assert.equal(await a.definition.hand(take), "TypeError", "after the call it stands for nothing");
+});
+
 test("SEC: a plugin posting a call of its own making reaches no Host function", async () => {
   let calls = 0;
   const { definition } = await load(`import { parentPort } from "node:worker_threads";

@@ -25,7 +25,6 @@ export type RawMaterialTextExtraction = Omit<MaterialExtraction, "coverage"> & {
  * The native helper (Swift) names its refusals in the same words, so what they report is looked up here by reason (`materialFailure`).
  */
 export const materialErrors = defineErrorCodes("material", {
-  cancelled: "cancelled",
   empty: "invalid",
   empty_pdf: "invalid",
   encoding: "invalid",

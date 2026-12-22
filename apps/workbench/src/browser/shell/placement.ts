@@ -12,6 +12,7 @@ import {
   addTargetInput,
   bindToTarget,
   domNode,
+  keepPersonally,
   moveOrCopy,
   namedVerb,
   titledNode,
@@ -63,7 +64,9 @@ async function handlePlacementResult(env: PlacementCtx, detail: PlacementResultD
     const file = detail.file || {};
     card(
       readText("workbench.placement.exported-named", { name: file.name || detail.title || "" }),
-      (file.format ? file.format + " · " : "") + readText("workbench.placement.file-browser-s-downloads"),
+      [(file.format ? file.format + " · " : "") + readText("workbench.placement.file-browser-s-downloads"), detail.note]
+        .filter(Boolean)
+        .join(" · "),
       [],
       "done",
     );
@@ -132,6 +135,29 @@ async function handlePlacementResult(env: PlacementCtx, detail: PlacementResultD
   if (went) requestTransfer({ to: went });
 }
 
+/**
+ * Whether a move goes to the personal space without asking where (S-30; the person agreed to this one case on 2026-12-21). Only for an
+ * object of the plugin whose page was pressed, which its frame's own port names (`plugin_id`), that is in the project on show now, and
+ * only there, where nobody but the person reads. Anything else keeps the dialog.
+ */
+export function goesStraightToPersonal(
+  detail: { action?: unknown; to_project_id?: unknown; plugin_id?: unknown },
+  view: Pick<PlacementDescription, "object" | "plugin" | "can">,
+  here: string | null,
+): boolean {
+  return (
+    detail.action === "move" &&
+    detail.to_project_id === PERSONAL_SPACE_PROJECT_ID &&
+    typeof detail.plugin_id === "string" &&
+    detail.plugin_id !== "" &&
+    view.plugin?.plugin_id === detail.plugin_id &&
+    here !== null &&
+    view.object.project_id === here &&
+    here !== PERSONAL_SPACE_PROJECT_ID &&
+    view.can.move
+  );
+}
+
 function bindPlacementWindowEvents(env: PlacementCtx) {
   const { t: readText, here, api, desc: describe, dirty: invalidate, draw: repaint, open: openObject, card } = env;
   window.addEventListener("molis:placement-result", (event) => {
@@ -147,7 +173,13 @@ function bindPlacementWindowEvents(env: PlacementCtx) {
         card(readText("workbench.placement.can-t-read-right-now"), view.reason || "", [], "error");
         return;
       }
-      if (detail.action === "use-in-project") await env.use(view);
+      if (goesStraightToPersonal(detail, view, here()))
+        await keepPersonally(env, view, typeof detail.note === "string" ? detail.note : undefined);
+      else if (detail.action === "publish") {
+        const publish = env.pub(view);
+        if (publish) publish();
+        else card(readText("workbench.placement.couldn-t-do-that-right-now"), "", [], "error");
+      } else if (detail.action === "use-in-project") await env.use(view);
       else if (detail.action === "move" || detail.action === "copy") await env.move(view, detail.action);
     } catch (error) {
       card(readText("workbench.placement.couldn-t-do-that-right-now"), error, [], "error");

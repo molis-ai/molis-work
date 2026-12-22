@@ -135,7 +135,7 @@ test("the floating directory fades one glass layer and only fresh text and direc
 
 // VUX-27: an edge that fades is the one shared overflow fade, shown only where there is more; no surface keeps a fixed
 // gradient mask of its own (Workflows' chain had one, faded even when the chain fit). An icon drawn as a mask is not a fade.
-// The guard's expected change (decision 104 ②): the sheet that reaches the bottom bar fades into the same ground just above
+// The guard's expected change (decisions 104 ② and 110 ③): the sheet that reaches the bottom bar melts into the ground above
 // it, its paper and what is on it, and only while it reaches the bar (`data-at-foot`, or the one page that fills the stage).
 const FOOT_FADE = /^html body\.immersive-workbench:not\(\.arrival-page\) \.immersive-workspace\[data-workspace\]>\.immersive-plugin-stage :is\(\.tab-pane\[data-at-foot\]>\.tab-pane-body,\.tab-workspace-exclusive\)(?:::before|>\*)$/;
 test("a gradient mask is only the shared overflow fade", () => {

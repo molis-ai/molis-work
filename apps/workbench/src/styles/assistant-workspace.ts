@@ -3,8 +3,7 @@ export const ASSISTANT_WORKSPACE_STYLES = `
 html body.immersive-workbench[data-assistant-max] {
   --conversation-top:var(--workbench-titlebar-bottom,var(--desktop-titlebar-height,var(--arrival-titlebar-h,48px)));
   --conversation-width:clamp(190px,20vw,260px);
-  & [data-assistant-directory=open] { --conversation-start:var(--conversation-width); background:var(--paper) }
-  & [data-assistant-directory=open] [data-assistant-island] .assistant-panel[data-max] .assistant-main { border-radius:0 18px 18px 0; clip-path:inset(-60px -60px -60px 0) }
+  & [data-assistant-directory=open] { --conversation-start:var(--conversation-width) }
   & :is(.arrival-stage,[data-plugin-stage],.side-panel-divider,.tree-resizer,.titlebar-layout) { visibility:hidden }
   & .workbench-header.immersive-titlebar>.titlebar-layout { display:none }
   & .workbench-bar[data-work-bar] .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools) { opacity:1; visibility:visible }
@@ -14,7 +13,7 @@ html body.immersive-workbench[data-assistant-max] {
   & :is([data-assistant-chrome],.assistant-directory) .assistant-glyph-icon { display:grid; place-items:center; flex:none }
   & :is([data-assistant-chrome],.assistant-directory) svg { width:15px; height:15px }
   & .immersive-titlebar [data-assistant-info-toggle] { margin-inline-start:auto }
-  & .assistant-workspace-tab { width:auto; padding:0 9px; gap:8px; margin-inline:4px; font:inherit; font-size:13px; font-weight:600; color:var(--ink); background:var(--paper); box-shadow:var(--lift-1) }
+  & .assistant-workspace-tab { width:auto; padding:0 9px; gap:8px; margin-inline:4px; font:inherit; font-size:13px; font-weight:600; color:var(--ink); background:var(--paper) }
   & .assistant-workspace-tab .assistant-glyph-icon:last-child svg { width:12px; height:12px; color:var(--muted) }
   & .workbench-header.immersive-titlebar>.tab-strip[data-titlebar-tabs] { flex:0 1 auto }
   & .workbench-header.immersive-titlebar:has(>.tab-strip)>.desktop-titlebar-drag { flex:1 1 0 }
@@ -58,7 +57,7 @@ html body.immersive-workbench[data-assistant-max] {
     position:fixed; inset:var(--conversation-top) var(--frame-gap,10px) var(--dock-h) var(--conversation-start,10px);
     width:auto; height:auto; min-height:0; max-height:none; animation:none;
     & .assistant-body { min-width:0; grid-template-rows:minmax(0,1fr) }
-    & .assistant-main { border-radius:18px; background:var(--paper); box-shadow:var(--sheet-shadow) }
+    & .assistant-main { border-radius:14px; background:var(--paper); box-shadow:none }
     & .assistant-head { height:56px; padding-inline:22px 14px }
     & .assistant-head-title { font-size:17px; line-height:24px }
     & .assistant-thread { padding:10px max(24px,calc((100% - 728px)/2)) 24px; gap:16px }
@@ -72,10 +71,10 @@ html body.immersive-workbench[data-assistant-max] {
     & .assistant-side[data-info=info]:not([data-details]) .info-pane { flex:none; padding:0; margin:0; gap:10px; overflow:visible }
     /* Keep decisions first. Completed work and place summaries follow the conversation's sources and context. */
     & .info-pane > :is(.work-place-card,.assistant-event-card:has([data-card-ask][data-tone=done])) { order:1 }
-    & .assistant-side:is([data-details],:not([data-info=info])) { background:var(--paper); border-radius:16px; padding:12px; box-shadow:var(--sheet-shadow); overflow:hidden }
+    & .assistant-side:is([data-details],:not([data-info=info])) { background:var(--paper); border-radius:14px; padding:12px; box-shadow:var(--sheet-shadow); overflow:hidden }
     & .assistant-side[data-info=info]:not([data-details])>.info-tabs { margin:0 2px }
     & .info-tabs:not(:has([data-info-tab]:not([data-info-tab=info]):not([hidden]))), &[data-personal-thread] .info-tabs { display:none }
-    & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) { flex:none; padding:8px 16px 14px; background:var(--paper); box-shadow:var(--sheet-shadow); border-radius:16px }
+    & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) { flex:none; padding:8px 16px 14px; background:var(--paper); box-shadow:var(--sheet-shadow); border-radius:14px }
     & .assistant-side .assistant-board { max-height:min(52dvh,520px); overflow:auto; scrollbar-width:thin }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-head { box-shadow:none; padding:8px 0; min-height:36px; gap:8px; align-items:center; cursor:pointer }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-title { font-size:13px; font-weight:600 }

@@ -133,7 +133,7 @@ export const CODING_STYLES = `
 .coding-session-list { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
 .coding-session-row { margin-bottom:1px; }
 .coding-session-time { font-variant-numeric:tabular-nums; }
-.coding-stage { height:100%; min-height:0; display:grid; grid-template-columns:minmax(0,1fr); background:var(--paper); }
+.coding-stage { height:100%; min-height:0; display:grid; grid-template-columns:minmax(0,1fr); }
 [data-coding-results=true] .coding-stage { grid-template-columns:minmax(0,1fr) 320px; }
 /* The bar's input grows over the page's foot while there is more than a line in it: the conversation and what asks stay above it. */
 .coding-dialogue { position:relative; box-sizing:border-box; min-width:0; padding-bottom:var(--mw-bar-over,0px); }

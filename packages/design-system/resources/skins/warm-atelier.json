@@ -14,7 +14,7 @@
     "revision": 1
   },
   "light": {
-    "page": "#fffdf8",
+    "page": "#f6f2ea",
     "paper": "#fffdf8",
     "surface-soft": "#fbf9f6",
     "rail": "#f2eee7",
@@ -39,6 +39,7 @@
     "shadow-color": "#261f16",
     "edge-highlight": {"rgba": [255, 255, 255, 0.96]},
     "surface-shadow": {"shadow": [{"x": 0, "y": 0, "blur": 0, "spread": 0.5, "color": {"rgba": [38, 31, 22, 0.07]}}, {"x": 0, "y": 1, "blur": 1, "color": {"rgba": [38, 31, 22, 0.025]}}, {"x": 0, "y": 3, "blur": 6, "spread": -2, "color": {"rgba": [38, 31, 22, 0.035]}}, {"x": 0, "y": 10, "blur": 22, "spread": -6, "color": {"rgba": [38, 31, 22, 0.05]}}, {"x": 0, "y": 26, "blur": 52, "spread": -14, "color": {"rgba": [38, 31, 22, 0.085]}}, {"x": 0, "y": 0, "blur": 44, "color": {"rgba": [38, 31, 22, 0.03]}}]},
+    "sheet-shadow": {"shadow": [{"x": 0, "y": 0, "blur": 0, "spread": 1, "color": {"rgba": [38, 31, 22, 0.1]}}, {"x": 0, "y": 1, "blur": 2, "color": {"rgba": [38, 31, 22, 0.03]}}, {"x": 0, "y": 12, "blur": 24, "spread": -16, "color": {"rgba": [38, 31, 22, 0.18]}}]},
     "shadow-soft": {"shadow": [{"x": 0, "y": 0, "blur": 0, "spread": 0.5, "color": {"rgba": [38, 31, 22, 0.1]}}, {"x": 0, "y": 1, "blur": 2, "color": {"rgba": [38, 31, 22, 0.05]}}, {"x": 0, "y": 4, "blur": 10, "spread": -3, "color": {"rgba": [38, 31, 22, 0.1]}}]},
     "shadow-raised": {"shadow": [{"x": 0, "y": 0, "blur": 0, "spread": 0.5, "color": {"rgba": [38, 31, 22, 0.15]}}, {"x": 0, "y": 1, "blur": 2, "color": {"rgba": [38, 31, 22, 0.05]}}, {"x": 0, "y": 8, "blur": 20, "spread": -6, "color": {"rgba": [38, 31, 22, 0.09]}}, {"x": 0, "y": 22, "blur": 44, "spread": -18, "color": {"rgba": [38, 31, 22, 0.16]}}]},
     "shadow": {"shadow": [{"x": 0, "y": 0, "blur": 0, "spread": 0.5, "color": {"rgba": [38, 31, 22, 0.12]}}, {"x": 0, "y": 2, "blur": 5, "color": {"rgba": [38, 31, 22, 0.04]}}, {"x": 0, "y": 12, "blur": 28, "spread": -8, "color": {"rgba": [38, 31, 22, 0.11]}}, {"x": 0, "y": 36, "blur": 80, "spread": -20, "color": {"rgba": [38, 31, 22, 0.24]}}]},

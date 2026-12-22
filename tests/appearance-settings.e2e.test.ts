@@ -69,8 +69,8 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
   await issue.until(`d.documentElement.dataset.uiSkin === '${folio}'`);
   assert.equal(await issue.frame.frameId(), originalFrame);
   assert.equal(await issue.ask("$('[data-issue-composer] [name=description]').value"), "保留这段 Issue 草稿");
-  assert.equal(await b.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--page').trim()"), "#fffdf8");
-  assert.equal(await b.evaluate(`getComputedStyle(${proof}.querySelector('.mw-look-proof__canvas')).getPropertyValue('--page').trim()`), "#fffdf8", "the specimen draws the look in use");
+  assert.equal(await b.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--page').trim()"), "#f5f2e8");
+  assert.equal(await b.evaluate(`getComputedStyle(${proof}.querySelector('.mw-look-proof__canvas')).getPropertyValue('--page').trim()`), "#f5f2e8", "the specimen draws the look in use");
   assert.match(await issue.ask<string>("getComputedStyle(d.documentElement).getPropertyValue('--font')"), /Nunito Variable/u);
   assert.ok(requests.some(path => path === "/assets/folio-nunito-latin.woff2"));
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(candidate)}).getAttribute('aria-pressed')`), "true");

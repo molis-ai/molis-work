@@ -373,8 +373,8 @@ export const SETTINGS_DOCUMENT_STYLES = `
   /* One card per section; the last hairline inside it is tucked under the card's own edge. The last thing shown, that is: a message
      kept hidden at the end of the card (an error that has not happened) or a template is not it. The rule weighs what
      a plain last-child rule weighed, so a page's own margin on its last block still wins as it did. */
-  .mw-settings-section__rows { min-width: 0; padding: 0 16px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-card, 12px); background: var(--paper); }
-  :root[data-resolved-theme="dark"] .mw-settings-section__rows { box-shadow: inset 0 1px 0 var(--edge-highlight); }
+  /* A group is its rows: the title, the space and the hairlines between rows hold it (decision 110 ⑥). The side padding is the focus ring's room. */
+  .mw-settings-section__rows { min-width: 0; margin-inline: -4px; padding: 0 4px; overflow: hidden; }
   .mw-settings-section__rows > :not([hidden], template, :empty):where(:not(:has(~ :not([hidden], template, :empty)))) { margin-bottom: -1px; }
   .mw-settings-section__note { margin: 0; padding: 16px 0; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.5; }
   /* What a card holds that is not a row (a form, a group under its own small heading): ruled off like a row, on the note's padding. */

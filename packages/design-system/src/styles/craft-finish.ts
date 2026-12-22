@@ -3,12 +3,12 @@ import { BAR_ZONE_STYLES } from "./bar-zones.js";
 
 /** Pure Studio finish: the last layer of every Molis Work page (module name kept from the craft pass).
  *
- * One spatial idea runs through it (decision 101). In light the whole window is one white ground and
- * the work is a sheet held up by several faint shadows: areas are told apart by space and light, never
- * by a line or a grey desk. In dark the ground is darker than the sheet, because a shadow hardly shows
- * there. Global navigation and the unified conversation live in the resident bar under the sheet.
+ * One spatial idea runs through it (decisions 101 and 110). In both themes the window is one ground and
+ * the work is a sheet one step lighter: that step is its whole edge, with no line and no shadow. Only a
+ * block of the right column adds a hairline and a faint drop. Global navigation and the unified
+ * conversation live in the resident bar under the sheet.
  *
- * There are four heights and a skin writes all of them: the sheet (--sheet-shadow), a small piece on it
+ * There are four heights and a skin writes all of them: a block beside the sheet (--sheet-shadow), a small piece on it
  * such as the current tab (--lift-1), what is being written or decided (--lift-2), and what floats
  * (--lift-3). A raised thing never also draws an outline. Ink is the primary action and the selected
  * choice; the accent marks focus, links and progress; amber waits for the person.
@@ -898,8 +898,6 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   /* A surface rises a few pixels the first time it appears (is-arriving, once); shown again it only cross-fades. */
   ${WORKBENCH} .tab-pane-body > [data-work-surface]:not([hidden]), ${WORKBENCH} .tab-workspace-exclusive > :not([hidden]) { animation: craft-fade-in var(--dur-hover) var(--ease-quint) both; }
   ${WORKBENCH} .tab-pane-body > [data-work-surface].is-arriving:not([hidden]), ${WORKBENCH} .tab-workspace-exclusive > .is-arriving:not([hidden]) { animation: craft-rise var(--dur-arrive) var(--ease-quint) both; }
-  /* The ring behind a restored frame stays visible until the browser composites its content. */
-  ${WORKBENCH} .tab-pane-body > [data-work-surface]:has(> [data-ui-client-ring]) { --craft-fade-from: .4; }
 
   /* Opening a project: the sheet and the bar settle in. Once per page. */
   ${SHELL}.is-craft-opening .immersive-plugin-stage { animation: craft-sheet-open 640ms var(--ease-quint) both 130ms; }

@@ -7,7 +7,7 @@ const F = "body.immersive-workbench .feed-workbench.plugin-stage-shell[data-feed
 export const FEED_STYLES = `
 ${F} {
   display: grid; grid-template-columns: clamp(300px, 30%, 360px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
-  container: feed-workbench / size; height: 100%; padding: 0; gap: 0; background: var(--paper); overflow: hidden;
+  container: feed-workbench / size; height: 100%; padding: 0; gap: 0; overflow: hidden;
 }
 .feed-workbench [hidden] { display: none !important; }
 /* Focus ring */
@@ -125,7 +125,7 @@ ${F} > .feed-reader-idle h2 { margin: 8px 0 0; font-size: 15px; font-weight: var
 ${F} > .feed-reader-idle p { margin: 0; max-width: 32em; font-size: 13px; line-height: 1.75; }
 ${F}[data-expanded="true"] > .feed-reader-idle,
 ${F}:is([data-feed-view="settings"], [data-feed-view="rules"], [data-feed-view="add"]) > .feed-reader-idle { display: none; }
-${F} > .feed-stage-workspace { grid-column: 2; grid-row: 1; position: relative; inset: auto; width: auto; height: 100%; min-height: 0; border: 0; background: var(--paper); }
+${F} > .feed-stage-workspace { grid-column: 2; grid-row: 1; position: relative; inset: auto; width: auto; height: 100%; min-height: 0; border: 0; background: none; }
 ${F} .feed-stage-detail { position: relative; display: flex; flex-direction: column; min-height: 0; flex: 1; overflow: hidden; }
 ${F} .feed-stage-detail > .feed-reader-bar[data-stage-back-only] {
   position: relative; inset: auto; z-index: 4; flex: none; display: flex; align-items: center; gap: 12px;
@@ -187,7 +187,7 @@ ${F} .feed-stage-detail:has(> [data-feed-item-slot][hidden]) { flex: none; }
 ${F} .feed-stage-workspace > .feed-reader-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 32px; text-align: center; }
 
 /* Adding a source, a source's settings and its capture rules take the reading side. */
-${F} > .feed-setup-panel { grid-column: 2; grid-row: 1; position: relative; inset: auto; width: 100%; height: 100%; min-height: 0; padding: 0; background: var(--paper); overflow: hidden; }
+${F} > .feed-setup-panel { grid-column: 2; grid-row: 1; position: relative; inset: auto; width: 100%; height: 100%; min-height: 0; padding: 0; overflow: hidden; }
 ${F}:is([data-feed-view="settings"], [data-feed-view="rules"], [data-feed-view="add"]) > .feed-stage-workspace { display: none; }
 .feed-setup-panel .feed-task-dialog-shell { width:100%; height:100%; display:flex; flex-direction:column; min-height:0; }
 /* The title, the body and the footer share one axis, the form measure (spec §2.2 同轴): each is padded to the same centred column. */
@@ -196,7 +196,7 @@ ${F}:is([data-feed-view="settings"], [data-feed-view="rules"], [data-feed-view="
 .feed-setup-panel .mw-form__header h2 { margin:0; font-weight: var(--weight-title, 600); font-size:17px; }
 .feed-setup-panel .mw-form__header p { margin:8px 0 0; font-size:12px; line-height:1.6; color:var(--muted); }
 .feed-setup-panel .mw-form__body { display:block; padding:12px var(--feed-form-inline) 48px; flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
-.feed-setup-panel .mw-form__footer { flex:none; display:flex; justify-content:flex-end; gap:8px; padding:12px var(--feed-form-inline); border:0; background:var(--paper); }
+.feed-setup-panel .mw-form__footer { flex:none; display:flex; justify-content:flex-end; gap:8px; padding:12px var(--feed-form-inline); border:0; }
 .feed-setup-panel label { display:flex; flex-direction:column; gap:8px; margin:16px 0; font-size:12px; color:var(--ink-soft); }
 .feed-setup-panel :is(input:not([type=checkbox]),textarea) { box-sizing:border-box; width:100%; min-height:36px; padding:8px 12px; background:var(--paper); border:1px solid var(--line-strong); border-radius:6px; color:var(--ink); font:inherit; font-size:13px; }
 .feed-setup-panel input[readonly] { background:var(--rail); color:var(--muted); }
@@ -252,7 +252,7 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
 @container feed-workbench (max-width: 820px) {
   ${F} > :is(.feed-column, .feed-stage-workspace, .feed-setup-panel) { grid-column: 1 / -1; }
   /* Alone in the pane, the column is the page itself. */
-  ${F} > .feed-column { background: var(--paper); }
+  ${F} > .feed-column { background: none; }
   ${F} > .feed-reader-idle { display: none; }
   ${F}[data-expanded="true"] > .feed-column,
   ${F}:is([data-feed-view="settings"], [data-feed-view="rules"], [data-feed-view="add"]) > .feed-column { display: none; }
@@ -374,7 +374,7 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
 .feed-connector-card details { padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--line) 64%, transparent); display: grid; gap: 8px; }
 .feed-connector-card summary { color: var(--muted); font-size: 11px; cursor: pointer; }
 .feed-source-progress { position: sticky; bottom: 0; margin: 0; padding: 8px 12px; border-radius: 8px; font-size: 11px; color: var(--blue-dark); background: color-mix(in srgb, var(--blue) 10%, var(--paper)); }
-.source-workbench { width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain; background: var(--paper); }
+.source-workbench { width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain; }
 .source-workbench:not([hidden]) { display: block; }
 /* A source's own page: one column on the form measure, the header and every settings section on the same axis. */
 .source-detail { width: min(100% - 64px, var(--measure-form, 760px)); margin: 0 auto; padding: 32px 0 72px; }

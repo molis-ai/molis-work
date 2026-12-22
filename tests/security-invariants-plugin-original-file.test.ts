@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { readOriginalFile, registerOriginalFile, releaseOriginalFile } from "@molis-ai/molis-work-service-materials";
-import { ORIGINAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-service-materials/testing";
+import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import { projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
 import { holdServicesAsGranted, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { localOriginalProbe } from "./fixtures/materials-local-original.js";
@@ -210,7 +210,7 @@ test("S-45 reading re-resolves the path first: a symlink put in its place, a mov
   cases.push(["parent", "material.original.path_changed", () => { renameSync(join(env.files, "parent"), join(env.files, "parent-moved")); symlinkSync(join(env.files, "secret"), join(env.files, "parent")); }, "a symlink put where a folder on the way was"]);
   cases.push(["removed", "material.original.missing", () => unlinkSync(removed), "the file removed"]);
   cases.push(["folder", "material.original.not_file", () => { unlinkSync(folder); mkdirSync(folder); writeFileSync(join(folder, "x"), "listed?"); }, "a folder at the same path"]);
-  cases.push(["grown", "material.original.too_large", () => truncateSync(grown, ORIGINAL_FILE_MAX_BYTES + 1), "a file past the cap"]);
+  cases.push(["grown", "material.original.too_large", () => truncateSync(grown, MATERIAL_FILE_MAX_BYTES + 1), "a file past the cap"]);
   const before = (path: string) => readdirSync(path).sort().join(",");
   const listing = before(env.files);
   for (const [key, code, change, name] of cases) {
@@ -220,14 +220,14 @@ test("S-45 reading re-resolves the path first: a symlink put in its place, a mov
   }
   assert.equal(readFileSync(secret, "utf8"), "someone else's secret", "the file the link points to was never written");
   assert.equal(readFileSync(lookalike, "utf8"), "a file of the same name elsewhere");
-  assert.equal(statSync(grown).size, ORIGINAL_FILE_MAX_BYTES + 1);
+  assert.equal(statSync(grown).size, MATERIAL_FILE_MAX_BYTES + 1);
   assert.equal(before(join(env.files, "parent-moved")), "inner.txt");
   assert.notEqual(before(env.files), listing, "(the test changed the folder itself)");
   // The request may lower the cap, never raise it; a limit that is not a whole number of bytes is not a limit.
   const small = env.file("small.txt", "0123456789");
   await importFile(env, probe, "small", small);
   await assert.rejects(env.read(probe, "small", 4), { code: "material.original.too_large" });
-  await assert.rejects(env.read(probe, "small", ORIGINAL_FILE_MAX_BYTES + 1), { code: "material.original.invalid_limit" });
+  await assert.rejects(env.read(probe, "small", MATERIAL_FILE_MAX_BYTES + 1), { code: "material.original.invalid_limit" });
   for (const max of [0, -1]) await assert.rejects(env.read(probe, "small", max), { code: "material.original.invalid_limit" }, String(max));
   assert.equal((await env.read(probe, "small", 10)).text, "0123456789");
 });

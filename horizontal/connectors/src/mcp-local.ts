@@ -294,8 +294,8 @@ export function watchMcpStdioDispatch(transport: Transport, current: () => McpDi
 
 /** Persist canonical paths, so a later symlink change cannot redirect a previously selected launch. */
 export function validateLocalMcpLaunch(input: LocalMcpLaunch): LocalMcpLaunch {
-  if (!isAbsolute(input.executable) || !isAbsolute(input.cwd) || input.args.length > 64 || input.args.some(arg => typeof arg !== "string" || arg.length > 8192 || arg.includes("\0"))) throw localMcpInvalid();
-  if (input.environment_names.length > 32 || new Set(input.environment_names).size !== input.environment_names.length || input.environment_names.some(name => !/^[A-Z_][A-Z0-9_]{0,99}$/u.test(name) || platformEnvironment.has(name))) throw localMcpInvalid();
+  if (!isAbsolute(input.executable) || !isAbsolute(input.cwd) || input.args.some(arg => typeof arg !== "string" || arg.includes("\0"))) throw localMcpInvalid();
+  if (new Set(input.environment_names).size !== input.environment_names.length || input.environment_names.some(name => !/^[A-Z_][A-Z0-9_]{0,99}$/u.test(name) || platformEnvironment.has(name))) throw localMcpInvalid();
   const startupCode = input.environment_names.find(isStartupCodeVariable);
   if (startupCode) throw startupCodeVariableRefused(startupCode);
   if (input.environment_names.some(name => runtimeFamilyEnvironment.test(name))) throw localMcpInvalid();

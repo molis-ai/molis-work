@@ -16,7 +16,7 @@ const TAB_KEY = { allow: (finding: { a: string }) => finding.a.startsWith("butto
 const PANEL = "document.querySelector('.mw-make')", CARD = "document.querySelector('.placement-toast')";
 
 test("selected words open what will be made, with what it needs; made on one press, moved, split, added to a document and taken back", { timeout: 180_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { projectPlugins: ["pages", "todo", "inbox"] });
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { projectPlugins: ["pages", "todo", "inbox", "feed"] });
   if (!browser) return;
   const { origin, projectId, homeDirectory, navigate, command, sessionId, waitFor, evaluate, setViewport } = browser;
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);

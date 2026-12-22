@@ -2,7 +2,7 @@ import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platfo
 import type { ConnectionServiceCategory } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { DEFAULT_CONNECTION_SERVICE_CATEGORY } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { bindPresentationOverviewHandler, bindSearchEntriesHandler, actionErrorKind, workflowStartPage, subjectContextPage, passageDraft } from "@molis-ai/molis-work-plugin-sdk";
-import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesAction, defineWorkEventsAction, assertWorkEventWindow, searchRevisionOf, searchText, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, defineFragmentOffersAction, FRAGMENT_ANY_OBJECT, type ActionCallContext, type FragmentActionOffer, type FragmentOffersInput,
+import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesAction, defineWorkEventsAction, assertWorkEventWindow, searchRevisionOf, searchText, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, defineFragmentOffersAction, FRAGMENT_ANY_OBJECT, type ActionAvailability, type ActionCallContext, type FragmentActionOffer, type FragmentOffersInput,
   type ActionExecutionContext, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowItemRef, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -84,6 +84,8 @@ export interface InboxContentPorts {
   readSubject?(subject: ActionSubject, caller: ActionCallContext, owner?: string): Promise<ActionSubjectContext>;
   readFeed(id: string, caller: ActionCallContext): Promise<WorkflowPayload>;
   receiveFeed(input: WorkflowReceiveInput, caller: ActionCallContext): Promise<WorkflowItemRef>;
+  /** Whether Feed is there to hold what is put in: without it 「放进 Inbox」 is not offered, instead of failing once it is chosen. */
+  receiveAvailability(): ActionAvailability;
   /** The item's entry, open and judged: Feed adds it, or reopens the one that was done or dismissed (`feed.items.admit`); who added it is Feed's reading of the caller. */
   admit(itemId: string, caller: ActionExecutionContext): Promise<{ owner_plugin_uuid: string; entry_id: string }>;
 }
@@ -145,7 +147,7 @@ export function createInboxContentHandlers(ports: InboxContentPorts) {
     const entry = await ports.admit(itemId, caller);
     return { subject: { kind: "inbox_entry", id: attentionEntryKey(entry) }, title: input.title };
   };
-  return [createInboxHomeEventsHandler(ports), bindActionHandler(inboxCaptureActions.capture, receive),
+  return [createInboxHomeEventsHandler(ports), bindActionHandler(inboxCaptureActions.capture, receive, { availability: () => ports.receiveAvailability() }),
     bindActionHandler(inboxCaptureActions.offers, input => ({ offers: prepareInboxIntakeOffers(input) })), ...bindWorkflowContentHandlers(inboxContentActions, {
     list: async (request, caller) => {
       const entries = openEntries(ports), { items, sources } = await briefsOf(ports, caller, entries);

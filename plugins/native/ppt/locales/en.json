@@ -308,6 +308,7 @@
     "ppt.chart.detached": "This chart isn’t connected to a table, so its figures won’t change. To update it, choose the data again.",
     "ppt.chart.detached-refresh": "This chart isn’t connected to a table and can’t be refreshed. Choose the data again.",
     "ppt.final.changed": "The presentation was just changed elsewhere. It’s shown below as it is now. Check it again, then finalize.",
-    "ppt.slide.visual-gone": "The picture or chart on “{title}” was removed elsewhere. Your text is all still here."
+    "ppt.slide.visual-gone": "The picture or chart on “{title}” was removed elsewhere. Your text is all still here.",
+    "ppt.error.seen-changed": "The presentation changed after it was read. Read it again, then finalize."
   }
 }

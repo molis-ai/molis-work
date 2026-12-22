@@ -21,9 +21,11 @@ interface Picker {
   readonly part: <T extends HTMLElement>(selector: string) => T;
   readonly signal: AbortSignal;
   readonly submit: HTMLButtonElement;
-  /** Runs what the button does, once at a time; a refusal is said in the window, and the window stays with what was chosen. */
-  send(work: () => Promise<void>): Promise<void>;
+  /** Runs what the button does, once at a time; a refusal is said in the window, and the window stays with what was chosen, as it does on "stay". */
+  send(work: () => Promise<void | "stay">): Promise<void>;
   fail(error: unknown, words?: string): void;
+  /** Says in the window what the page itself found wrong. */
+  refuse(words: string): "stay";
   /** Takes back what was said to have gone wrong, when something else is tried. */
   clear(): void;
   settle(): void;
@@ -44,11 +46,12 @@ function openPicker(page: PptPage, name: string, ready: () => boolean): Picker |
       error.hidden = false;
       molisWorkRequest.show(error, reason, words);
     },
+    refuse(words) { error.hidden = false; error.textContent = words; return "stay"; },
     clear() { error.hidden = true; },
     async send(work) {
       if (sending || !ready()) return;
       sending = true; error.hidden = true; settle();
-      try { await work(); box.close(); }
+      try { if (await work() !== "stay") box.close(); }
       catch (reason) { picker.fail(reason); }
       finally { sending = false; settle(); }
     } };
@@ -130,9 +133,9 @@ export async function openPicturePicker(page: PptPage): Promise<void> {
   if (!picker) return;
   const { part, signal } = picker, select = part<HTMLSelectElement>("[data-ppt-picture-document]"), list = part("[data-ppt-picture-list]"), note = part("[data-ppt-picture-note]"), file = part<HTMLInputElement>("[data-ppt-picture-file]");
   const say = (text: string) => { note.textContent = text; note.hidden = !text; };
-  const put = async (blob: Blob, alt: string) => {
+  const put = async (blob: Blob, alt: string): Promise<void | "stay"> => {
     let data_base64: string;
-    try { data_base64 = await prepared(blob); } catch { throw Object.assign(new Error("Unsupported picture"), { code: "ppt.invalid", text_key: "ppt.image.unsupported" }); }
+    try { data_base64 = await prepared(blob); } catch { return picker.refuse(uiText.text("ppt.image.unsupported")); }
     await page.change(url => page.request<Reply>("POST", url + "/images", { slide_id, data_base64, alt }));
     page.land(page.el.previewEl.querySelector(".is-current .ppt-picture"));
   };
@@ -304,6 +307,8 @@ export function openFinal(page: PptPage, pin: (seen: number) => Promise<void>): 
   const show = (first: string) => {
     const deck = page.open(), charts = deck.slides.flatMap(({ id, chart }) => chart ? [{ id, chart }] : []), old = charts.filter(({ id }) => page.s.chartStates.get(id) === "changed").length;
     seen = page.s.read?.version ?? deck.version;
+    // A deck that lost its charts meanwhile can still be finalized; there are just no figures to speak of.
+    part("h2").textContent = uiText.text(charts.length ? "ppt.final.heading" : "ppt.fixed.save");
     note.textContent = [first, old ? uiText.text("ppt.final.old", { count: old }) : ""].filter(Boolean).join(" ");
     note.hidden = !note.textContent;
     part("[data-ppt-final-charts]").replaceChildren(...charts.map(({ chart }) => {
@@ -321,8 +326,9 @@ export function openFinal(page: PptPage, pin: (seen: number) => Promise<void>): 
       catch (error) {
         if ((error as Failure).code !== "ppt.seen_changed") throw error;
         await page.refresh({ trigger: "manual", signal: picker.signal });
-        show("");
-        throw error;
+        if (!page.s.selected) return picker.refuse(uiText.text("ppt.error.not-found"));
+        show(uiText.text("ppt.final.changed"));
+        return "stay";
       }
     });
   };

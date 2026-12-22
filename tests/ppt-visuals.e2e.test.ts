@@ -58,13 +58,13 @@ async function slides(t: test.TestContext) {
   const press = async (key: string) => { for (const kind of ["rawKeyDown", "keyUp"]) await frame.frameCommand("Input.dispatchKeyEvent", { type: kind, key, code: key, windowsVirtualKeyCode: 27 }); };
   const saved = () => frame.waitFor("document.querySelector('[data-ppt-editor-status]').textContent.includes('已保存')");
   const add = (path: string, body: object) => web.post<{ presentation: { slides: { id: string; image?: { width: number; height: number } }[]; version: number } }>(api(PPT, `/ppt/${presentation.id}${path}`), body);
-  return { ...b, picture, saved, add, frame, signUp, deck, open, text, choose, shot, type, press };
+  return { ...b, deckId: presentation.id, picture, saved, add, frame, signUp, deck, open, text, choose, shot, type, press };
 }
 
 test("a chart keeps its figures when the table changes, says so, and takes the new ones on 「刷新最新数据」; the final version keeps what was shown", { timeout: 240_000 }, async t => {
   const b = await slides(t);
   if (!b) return;
-  const { frame, signUp, deck, open, text, choose, shot, type } = b;
+  const { frame, signUp, deck, open, text, choose, shot, type, add } = b;
   await open();
   await frame.click("[data-ppt-slide-title]");
   await type("周六各场");
@@ -100,6 +100,11 @@ test("a chart keeps its figures when the table changes, says so, and takes the n
   assert.equal((await deck()).slides[0]!.chart!.total, "241");
   await frame.click("[data-ppt-artifact-bar]");
   await frame.waitFor("document.querySelector('[data-ppt-final-dialog]').open && document.querySelector('[data-ppt-final-note]').hidden");
+  // Changed elsewhere while the window is open: it shows the deck as it is now and asks again, instead of keeping what was not seen.
+  await add("", { title: "放映介绍（改）" });
+  await frame.click("[data-ppt-final-dialog] [type=submit]");
+  await frame.waitFor("document.querySelector('[data-ppt-final-note]').checkVisibility() && document.querySelector('[data-ppt-title]').value === '放映介绍（改）' && !document.querySelector('[data-ppt-final-dialog] [type=submit]').disabled");
+  assert.deepEqual([await text("[data-ppt-final-note]"), await frame.evaluate("document.querySelector('[data-ppt-final-dialog]').open")], ["演示稿刚在别处改过。下面已经是最新的样子，请再看一眼后确认。", true]);
   await frame.click("[data-ppt-final-dialog] [type=submit]");
   await b.waitFor("document.body.innerText.includes('第 1 版')", 20_000);
   await frame.waitFor("!document.querySelector('[data-ppt-final-dialog]').open");
@@ -167,9 +172,13 @@ test("a deck of many pictures draws its slides once; a photo from this computer 
   for (const { id } of presentation.slides) await add("/images", { slide_id: id, data_base64: picture.split(",")[1], alt: "" });
   await open();
   await frame.waitFor(`[...document.querySelectorAll(".ppt-card .ppt-picture")].filter(image => image.naturalWidth === 640).length === ${count}`, 20_000);
-  // Reading them once more, as when the deck is opened, draws the cards once, however many pictures arrive after that.
+  // From another deck back to this one: its pictures are read anew, and the cards are drawn once however many arrive after that.
+  const { presentation: other } = await b.web.post<{ presentation: { id: string } }>(`/projects/${b.projectId}/api/plugins/${PPT}/ppt`, { title: "另一份" });
+  const select = async (id: string) => { await frame.waitFor(`document.querySelector('[data-ppt-id="${id}"]')`); await frame.evaluate(`document.querySelector('[data-ppt-id="${id}"]').click()`); };
+  await select(other.id);
+  await frame.waitFor("document.querySelector('[data-ppt-title]').value === '另一份'");
   await frame.evaluate("(() => { window.drawn = 0; new MutationObserver(all => { window.drawn += all.filter(({ addedNodes }) => [...addedNodes].some(node => node.classList?.contains('ppt-preview-item'))).length; }).observe(document.querySelector('[data-ppt-preview]'), { childList: true }); })()");
-  await frame.click("[data-ppt-reload]").catch(() => frame.click("details:has([data-ppt-reload]) > summary").then(() => frame.click("[data-ppt-reload]")));
+  await select(b.deckId);
   await frame.waitFor(`window.drawn > 0 && [...document.querySelectorAll(".ppt-card .ppt-picture")].filter(image => image.naturalWidth === 640).length === ${count}`);
   assert.ok(await frame.evaluate<number>("window.drawn") <= count * 2, "each drawing puts every card in once");
 
@@ -183,6 +192,14 @@ test("a deck of many pictures draws its slides once; a photo from this computer 
   await frame.waitFor("!document.querySelector('[data-ppt-picture-dialog]').open");
   const photo = (await deck()).slides[0]!.image as unknown as { width: number; height: number };
   assert.deepEqual([photo.width, photo.height], [400, 640], "as tall as it is seen");
+
+  // Someone else replaces the picture while the person writes on the slide: the words go in, and the new picture is not undone.
+  await add("/images", { slide_id: "s0", data_base64: picture.split(",")[1], alt: "别处换的" });
+  await frame.click("[data-ppt-slide-notes]");
+  await type("备注");
+  await saved();
+  const merged = (await deck()).slides as unknown as { notes: string; image?: { alt: string } }[];
+  assert.deepEqual(merged.filter(slide => slide.notes === "备注").map(slide => slide.image?.alt), ["别处换的"]);
 
   await frame.click("[data-ppt-chart-pick]");
   await frame.waitFor("document.querySelector('[data-ppt-chart-preview] svg')");

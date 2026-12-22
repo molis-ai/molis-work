@@ -57,6 +57,7 @@ test("a picture is kept with its deck once, stays through edits that do not name
   assert.equal(renamed.slides[0]!.image!.alt, "河岸");
   assert.equal(store.update(deck.id, { slides: [{ id: slide, title: "封面", bullets: ["东门"], notes: "", image: { id: image.id, alt: "river " } }] }).slides[0]!.image!.alt, "river ", "what is being typed is not trimmed");
   const replaced = store.addPicture(deck.id, slide, PNG, "新图");
+  assert.deepEqual(store.update(deck.id, { slides: [{ id: slide, title: "封面", bullets: ["东门"], notes: "", image: { id: image.id, alt: "旧图的说明" } }] }).slides[0]!.image, replaced.slides[0]!.image, "words for a picture that was replaced do not take the new one off");
   assert.deepEqual(pictures().map(row => row.id), [replaced.slides[0]!.image!.id], "the replaced picture's bytes are gone");
   store.update(deck.id, { slides: [{ id: slide, title: "封面", bullets: [], notes: "", image: null }] });
   assert.deepEqual([store.get(deck.id).slides[0]!.image, pictures()], [undefined, []]);
@@ -200,7 +201,7 @@ test("a chart adds up its table in code, keeps its figures while the table chang
   assert.deepEqual([continued.slides[0]!.chart!.source.table, await states(client, continued.id)], [undefined, ["detached"]]);
   assert.equal((await client.invoke(pptActions.refreshCharts, { id: continued.id })).presentation.version, continued.version, "there is nothing to read it from again");
   await assert.rejects(client.invoke(pptActions.refreshCharts, { id: continued.id, slide_id: continued.slides[0]!.id }), { code: "ppt.chart_source_missing", text_key: "ppt.chart.detached-refresh" });
-  await assert.rejects(client.invoke(pptActions.promote, { id: deck.id, read_version: presentation.version }), { code: "ppt.seen_changed", text_key: "ppt.final.changed" }, "a version of figures the person did not see is not fixed");
+  await assert.rejects(client.invoke(pptActions.promote, { id: deck.id, read_version: presentation.version }), { code: "ppt.seen_changed", text_key: "ppt.error.seen-changed" }, "a version of figures the person did not see is not fixed");
 
   // The column, then the table, go: the figures stay, and the reason is one a person can act on.
   await client.invoke(datasetActions.edit, { id, read_version: dataset.version + 1, columns: dataset.columns.filter(column => column.id !== key("场次")) });

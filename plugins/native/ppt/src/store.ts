@@ -442,12 +442,12 @@ const visuals = (image: PptImage | null | undefined, chart: PptChart | null | un
 
 /**
  * A save keeps a slide's picture and chart unless it takes them off, and may rename them. The figures are never taken from a save: a chart
- * shows only what was read from its table. A picture another writer took off meanwhile has no bytes left and stays off.
+ * shows only what was read from its table. A picture another writer replaced or took off meanwhile has no bytes left: the slide shows what it has now.
  */
 function keptVisuals(slide: PptSlideInput, prior: PptSlide | undefined, images: ReadonlyMap<string, PptImage>): Visuals {
   const known = slide.image && images.get(slide.image.id);
   // Kept exactly as written, a space at the end included: the page is still being typed in when it saves.
-  return visuals(slide.image === undefined ? prior?.image : known && { ...known, alt: slide.image?.alt ?? known.alt },
+  return visuals(slide.image === null ? null : known ? { ...known, alt: slide.image?.alt ?? known.alt } : prior?.image,
     slide.chart === undefined ? prior?.chart : slide.chart && prior?.chart && { ...prior.chart, title: slide.chart.title ?? prior.chart.title });
 }
 

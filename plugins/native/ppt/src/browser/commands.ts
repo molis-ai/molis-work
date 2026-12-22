@@ -77,6 +77,8 @@ async function backToList(page: PptPage): Promise<void> {
 async function finalize(page: PptPage): Promise<void> {
   if (!page.open().slides.some(({ chart }) => chart)) return pinFixed(page);
   await page.save();
+  // Asked first, so the window can say that a table has newer figures.
+  await page.checkCharts();
   if (page.s.selected) openFinal(page, seen => pinFixed(page, seen));
 }
 
@@ -99,6 +101,8 @@ async function refreshChart(page: PptPage): Promise<void> {
   await page.change(url => page.request<Reply>("POST", url + "/charts/refresh", { slide_id }));
   page.land(page.el.previewEl.querySelector(".is-current .ppt-chart"));
   await page.checkCharts();
+  // The button pressed has done its work and is gone: the focus stays with the chart.
+  if (!document.activeElement || document.activeElement === document.body) page.el.visualsEl.querySelector<HTMLElement>("[data-ppt-chart-title]")?.focus({ preventScroll: true });
 }
 
 /** A pin leaves the editor’s read version and any changes made while it ran untouched. */

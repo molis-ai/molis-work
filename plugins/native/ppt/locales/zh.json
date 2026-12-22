@@ -266,6 +266,7 @@
     "ppt.chart.detached": "这张图表没有连着数据表，数字不会再变。想要更新，可以重新选数据。",
     "ppt.chart.detached-refresh": "这张图表没有连着数据表，不能刷新。请重新选数据。",
     "ppt.final.changed": "演示稿刚在别处改过。下面已经是最新的样子，请再看一眼后确认。",
-    "ppt.slide.visual-gone": "《{title}》的图片或图表在别处被移除了，你写的文字都在。"
+    "ppt.slide.visual-gone": "《{title}》的图片或图表在别处被移除了，你写的文字都在。",
+    "ppt.error.seen-changed": "演示稿在读取之后又改过。请重新读取后再定稿。"
   }
 }

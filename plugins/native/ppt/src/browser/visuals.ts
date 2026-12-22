@@ -100,17 +100,22 @@ function imagePart(page: PptPage, slide: Slide): HTMLElement {
 function chartPart(page: PptPage, slide: Slide): HTMLElement {
   const part = createElement("div", "ppt-visual"), { chart } = slide;
   if (!chart) { part.append(button(uiText.text("ppt.chart.insert"), "pptChartPick", "database")); return part; }
-  const state = page.s.chartStates.get(slide.id), row = createElement("div", "ppt-visual-row");
+  const row = createElement("div", "ppt-visual-row");
   row.append(field(uiText.text("ppt.chart.title"), "pptChartTitle", chart.title),
     iconButton(uiText.text("ppt.chart.replace"), "pptChartPick", "database"), iconButton(uiText.text("ppt.chart.remove"), "pptChartRemove", "x"));
+  part.append(row, createElement("p", "ppt-chart-origin", chartOrigin(chart)), chartLine(chart, page.s.chartStates.get(slide.id)));
+  return part;
+}
+
+/** Whether the figures are still the table's, and what can be done when they are not. */
+function chartLine(chart: PptChart, state: PptChartState | undefined): HTMLElement {
   const line = createElement("div", "ppt-chart-status"), said = createElement("p", "", chartStatus(chart, state));
   line.dataset.pptChartState = state ?? "";
   said.setAttribute("role", "status");
   line.append(said);
   if (state === "changed") line.append(button(uiText.text("ppt.chart.refresh"), "pptChartRefresh", "refresh", "mw-btn--primary mw-btn--sm"));
   if (state === "unread") line.append(button(uiText.text("ppt.chart.check"), "pptChartCheck", "refresh", "mw-btn--secondary mw-btn--sm"));
-  part.append(row, createElement("p", "ppt-chart-origin", chartOrigin(chart)), line);
-  return part;
+  return line;
 }
 
 /** The picture and chart of a slide: what the person sees of them while writing, their bytes, and whether the figures are still the table's. */
@@ -168,7 +173,8 @@ export function installVisuals(page: PptPage): void {
     if (JSON.stringify([...before]) === JSON.stringify([...states]) || !s.selected) return;
     page.renderSlideList(s.selected);
     const slide = page.currentSlide();
-    if (slide?.chart && before.get(slide.id) !== states.get(slide.id)) page.paintVisuals(page.slidesFromEditor().find(({ id }) => id === slide.id));
+    // Only the line that says it: the title beside it may be being typed in.
+    if (slide?.chart && before.get(slide.id) !== states.get(slide.id)) el.visualsEl.querySelector("[data-ppt-chart-state]")?.replaceWith(chartLine(slide.chart, states.get(slide.id)));
   };
   let running: { readonly of: Ppt; readonly done: Promise<void> } | null = null;
   const check = async (asked: Ppt): Promise<void> => {

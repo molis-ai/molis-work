@@ -356,7 +356,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     if (!fixed) throw pptErrors.unavailable("Cannot pin a presentation without the fixed version service", { key: "ppt.error.fixed-unavailable" });
     await caller.beforeEffect();
     const { presentation, content } = ports.read(store => ({ presentation: store.get(targetId), content: store.fixed(targetId) }));
-    if (seen !== undefined && presentation.version !== seen) throw pptErrors.seen_changed("The deck changed after the caller read it", { key: "ppt.final.changed" });
+    if (seen !== undefined && presentation.version !== seen) throw pptErrors.seen_changed("The deck changed after the caller read it", { key: "ppt.error.seen-changed" });
     const { version: pinned, created } = await fixed.fix({ object_kind: PPT_SUBJECT_KIND, object_id: targetId, source_revision: String(presentation.version),
       artifact_type_id: PPT_ARTIFACT_TYPE_ID, schema_version: PPT_ARTIFACT_SCHEMA_VERSION,
       title: presentation.title, content: { json: content } });

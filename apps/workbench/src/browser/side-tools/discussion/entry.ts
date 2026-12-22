@@ -70,7 +70,7 @@ function createBindings(
   { sendMessage }: Sender,
 ) {
   const { paintAll, setError, emitState } = view;
-  const { ensureReady, refreshRoom, selectTarget } = room;
+  const { ensureReady, reread, selectTarget } = room;
 
   return function bindDom() {
     for (const prefix of ["", "dock-"])
@@ -149,7 +149,7 @@ function createBindings(
           if (state.room?.id !== room) return;
           newTopicForm.reset();
           newTopicForm.hidden = true;
-          await refreshRoom();
+          await reread();
           if (res.thread?.id && state.room?.id === room) await selectTarget(res.thread.id);
         } catch (error) {
           if (state.room?.id === room) setError({ cause: error });
@@ -205,7 +205,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     state,
     drafts,
     {
-      refreshRoom: () => room.refreshRoom(),
+      reread: () => room.reread(),
       selectTarget: (id) => room.selectTarget(id),
     },
     reading,

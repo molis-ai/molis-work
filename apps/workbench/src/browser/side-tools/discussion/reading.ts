@@ -128,7 +128,7 @@ function createReadPositions(state: DiscussionState, changed: () => void) {
   return { position, refresh, send, advance, reset };
 }
 
-export interface ReadingActions {
+interface ReadingActions {
   /** The unread state of a conversation changed. */
   changed(): void;
   loadOlder(): Promise<void>;
@@ -151,7 +151,8 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     mark: number | null = null, // messages after this were unread when the person arrived
     finished = true, // everything marked has been read
     set = -1, // where this code last put the stream, to tell the person's own scrolling apart
-    covered = false;
+    covered = false,
+    moves = 0; // how many times the person scrolled somewhere themselves
   const positions = createReadPositions(state, () => {
     count();
     actions.changed();
@@ -166,14 +167,12 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
   /** The loaded messages run up to the newest one, not a stretch of history. */
   const atLatest = () => state.before === null && !state.stale;
   const others = (message: ImMessage) => message.author?.id !== state.member?.id;
-  /** Someone else's messages the person has not reached. A long history they never opened has no "since last time". */
+  /** Someone else's messages the person has not reached; none are claimed before the service has said where they were. */
   const unread = (after = positions.position()): ImMessage[] =>
-    state.older && state.positions?.[state.target.threadId] === undefined && !after
-      ? []
-      : state.messages.filter((message) => message.sequence > after && others(message));
+    state.positions ? state.messages.filter((message) => message.sequence > after && others(message)) : [];
   /** In the open conversation the messages themselves say how many are unread; elsewhere the service does. */
   const count = () => {
-    if (state.loaded && atLatest())
+    if (state.loaded && state.positions && atLatest())
       state.unread = { ...state.unread, [state.target.threadId]: unread().length };
   };
 
@@ -199,10 +198,26 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     const box = row.getBoundingClientRect(),
       wanted = place.offset - place.passed * box.height,
       delta = box.top - stream.getBoundingClientRect().top - wanted;
-    if (Math.abs(delta) >= 1) owner(stream)?.restore(stream.scrollTop + delta);
-    owner(stream)?.release();
+    if (Math.abs(delta) >= 1) {
+      owner(stream)?.restore(stream.scrollTop + delta);
+      owner(stream)?.release();
+    }
     set = stream.scrollTop;
     return true;
+  };
+  const toBottom = (stream: HTMLElement) => stream.scrollHeight - stream.scrollTop - stream.clientHeight;
+  /** Keep the line being read where it is while the rows around it change. Call the result once they have. */
+  const hold = (stream: HTMLElement) => {
+    if (stream !== shown || owner(stream)?.state !== "detached") return () => {};
+    // With nothing left below, the person is at the end however they got there, unless they are selecting words.
+    if (!found && atLatest() && toBottom(stream) <= 1 && getSelection()?.isCollapsed !== false) {
+      owner(stream)?.resume();
+      return () => {};
+    }
+    const place = measure(stream);
+    return () => {
+      if (place) put(stream, place);
+    };
   };
 
   const drawDivider = (stream: HTMLElement) => {
@@ -243,7 +258,8 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     const stream = shown,
       button = stream && streams.get(stream);
     if (!stream || !button) return;
-    button.hidden = !state.messages.length || (atLatest() && owner(stream)?.state !== "detached");
+    button.hidden =
+      !state.messages.length || (atLatest() && (owner(stream)?.state !== "detached" || toBottom(stream) <= 1));
     const text = unreadBelow(stream)
       ? globalThis.t.text("workbench.discussion.unread-count", { count: unread().length })
       : globalThis.t.text("workbench.discussion.back-latest");
@@ -279,7 +295,8 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     if (row) {
       owner(stream)?.release();
       row.scrollIntoView({ block: "center" });
-    } else if (toEnd || !((here && put(stream, here)) || landUnread(stream))) {
+    } else if (!toEnd && here && put(stream, here)) owner(stream)?.release();
+    else if (toEnd || !landUnread(stream)) {
       owner(stream)?.resume();
       stream.scrollTop = stream.scrollHeight;
     }
@@ -288,9 +305,9 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     here = owner(stream)?.state === "detached" ? measure(stream) : null;
   };
 
-  const isCovered = (row: HTMLElement, stream: HTMLElement) => {
+  const isCovered = (row: HTMLElement, stream: HTMLElement, top: number) => {
     const box = row.getBoundingClientRect(),
-      hit = document.elementFromPoint(box.left + box.width / 2, box.bottom - 2);
+      hit = document.elementFromPoint(box.left + box.width / 2, Math.max(box.bottom - 2, top + 1));
     return !hit || !stream.contains(hit);
   };
   /** Move the read position to the last message in view, unless that would skip over one the person never saw. */
@@ -302,19 +319,22 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     const rows = rowsOf(stream),
       view = stream.getBoundingClientRect(),
       first = firstBelow(rows, view.top);
+    const read = positions.position();
     let last = first - 1;
-    while (last + 1 < rows.length && rows[last + 1]!.getBoundingClientRect().bottom <= view.bottom + 1) last++;
+    covered = false;
+    while (last + 1 < rows.length && rows[last + 1]!.getBoundingClientRect().bottom <= view.bottom + 1) {
+      covered = state.messages[last + 1]!.sequence > read && isCovered(rows[last + 1]!, stream, view.top);
+      if (covered) break;
+      last++;
+    }
     const message = state.messages[last],
-      read = positions.position(),
-      atEnd = !found && atLatest() && last === rows.length - 1 && owner(stream)?.state === "following";
+      atEnd = !found && atLatest() && last === rows.length - 1;
     if (atEnd) toEnd = false;
     if (!message || message.sequence <= read) return;
     if (!atEnd) {
       const missed = state.messages.findIndex((item) => item.sequence > read && others(item));
       if ((missed >= 0 && missed < first) || (state.older && state.messages[0]!.sequence > read)) return;
     }
-    covered = isCovered(rows[last]!, stream);
-    if (covered) return;
     positions.advance(message);
     remark(false);
     count();
@@ -331,6 +351,11 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
   const settle = () => {
     const stream = state.loaded ? visible() : null,
       now = conversationKey(state);
+    for (const row of stream ? rowsOf(stream) : [])
+      if (!measured.has(row)) {
+        measured.add(row);
+        sizes.observe(row);
+      }
     if (!stream) {
       shown = null;
       mark = null;
@@ -342,7 +367,9 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     else {
       const following = owner(stream)?.state === "following";
       remark(!following || document.visibilityState === "hidden");
+      const keep = hold(stream);
       drawDivider(stream);
+      keep();
       if (following && atLatest() && document.visibilityState !== "hidden") {
         // More came at once than fits (a reconnect, a very long message): start at the first instead of passing it by.
         if (!toEnd && unreadHeight(stream) > stream.clientHeight) {
@@ -357,18 +384,11 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     look(stream);
   };
 
-  /** Keep the line being read where it is while the rows around it change. Call the result once they have. */
-  const hold = (stream: HTMLElement) => {
-    const place = stream === shown && owner(stream)?.state === "detached" ? measure(stream) : null;
-    return () => {
-      if (place) put(stream, place);
-    };
-  };
-
   const scrolled = (stream: HTMLElement) => {
     if (stream !== shown || key !== conversationKey(state)) return;
     if (Math.abs(stream.scrollTop - set) >= 1) {
       set = -1;
+      moves++;
       found = "";
       if (owner(stream)?.state === "detached") toEnd = false;
       here = owner(stream)?.state === "detached" ? measure(stream) : null;
@@ -384,10 +404,21 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     toEnd = true;
     save(conversationKey(state), null);
     if (shown && atLatest()) {
+      if (toBottom(shown) <= 1) toEnd = false;
       owner(shown)?.toLatest();
-      set = -1;
+      set = shown.scrollTop;
     }
   };
+  // A card, an image or a translation changes a row's height after it was drawn. The browser's own anchoring is off here
+  // (this module owns every shift, see `micro-rules.ts`), so the line being read is put back before the frame is shown.
+  const measured = new WeakSet<HTMLElement>();
+  const sizes = new ResizeObserver(() => {
+    if (!shown || key !== conversationKey(state)) return;
+    if (owner(shown)?.state === "following") owner(shown)?.pin();
+    // While a row has the focus, the card that grows keeps that row in place itself (`project-position.ts`).
+    else if (here && !shown.contains(document.activeElement)) put(shown, here);
+    paintLatest();
+  });
   const watch = (stream: HTMLElement | null, latest: HTMLElement | null) => {
     if (!stream || streams.has(stream)) return;
     streams.set(stream, latest);
@@ -405,8 +436,6 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
         remark(true);
         drawDivider(stream);
         landUnread(stream);
-        here = measure(stream);
-        save(key, here);
       } else end();
     });
   };
@@ -424,6 +453,11 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     hold,
     settle,
     end,
+    /** Whether the person is still where they were when this was called; they may read on while a send is out. */
+    staying: () => {
+      const from = moves;
+      return () => from === moves;
+    },
     count,
     refresh: async () => {
       await positions.refresh();
@@ -435,7 +469,8 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       const target = state.target.threadId,
         place = saved(conversationKey(state));
       if (place) return place.sequence;
-      return (state.unread[target] ?? true) ? (state.positions?.[target] ?? null) : null;
+      // Someone who has never opened it starts at the first message there is.
+      return state.positions && (state.unread[target] ?? true) ? (state.positions[target] ?? 0) : null;
     },
     /** The messages were replaced: place the person again, at `id` when they were taken to one. */
     arrive: (id = "") => {

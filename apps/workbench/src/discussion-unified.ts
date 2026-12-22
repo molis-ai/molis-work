@@ -153,7 +153,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-source-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-bottom:1px solid var(--line);background:var(--surface);font-size:var(--type-note-size,12px);color:var(--ink-soft)}
 .mw-disc-source-bar[hidden]{display:none}
 .mw-disc-source-copy{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mw-disc-scroll{flex:1 1 auto;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.mw-disc-scroll{overflow-anchor:none;flex:1 1 auto;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .mw-disc-empty{margin:auto 0;text-align:center;color:var(--muted);font-size:var(--type-note-size,12px)}
 .mw-disc-empty[hidden]{display:none}
 .mw-disc-msg{overflow-wrap:anywhere;display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:var(--r-row,8px);border:1px solid transparent;transition:background-color var(--dur-hover) var(--ease-out),border-color var(--dur-hover) var(--ease-out)}

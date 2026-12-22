@@ -536,6 +536,7 @@ test("IM-03 only messages the person could see count as read, from the first unr
   const held = await view(page, side);
   assert.equal(held.first, reading.first);
   near(held.offset, reading.offset, "the line being read does not move");
+  assert.ok(await page.evaluate(`document.querySelector('${side} > [data-discussion-unread]').getBoundingClientRect().top > document.querySelector('${side}').getBoundingClientRect().bottom`));
   assert.match(await page.evaluate<string>("document.querySelector('[data-discussion-dock-latest]').textContent"), /3/);
   await page.click(fold);
   await page.wait(`!document.querySelector('${side}').checkVisibility()`);
@@ -561,6 +562,7 @@ test("IM-03 only messages the person could see count as read, from the first unr
 test("IM-02 the bottom and the right side are one conversation: same place, one place to write, and the assistant keeps its own draft", { timeout: 120_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page);
   await page.viewport(1440, 900);
+  await page.fill(bottomInput, "for the assistant");
   const [firstId] = kim.say(numbered("message with enough words to wrap in the narrow column on the right side", 40));
   await page.evaluate("molisWorkDiscussion.openInSide()");
   await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 40`);
@@ -582,7 +584,7 @@ test("IM-02 the bottom and the right side are one conversation: same place, one 
   const moved = await view(page, bottom);
   await page.evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'discussion' } }))");
   await page.wait(`document.querySelector('${side}').checkVisibility() && document.querySelector('[data-assistant-island]').dataset.receiver !== 'discussion'`);
-  await page.wait(`document.querySelector('${railInput}').value === 'half a sentence' && document.querySelector('${bottomInput}').value === ''`);
+  await page.wait(`document.querySelector('${railInput}').value === 'half a sentence' && document.querySelector('${bottomInput}').value === 'for the assistant'`);
   await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.equal((await view(page, side)).first, moved.first, "and the right side takes over from the bottom");
 
@@ -600,6 +602,8 @@ test("IM-03 a long absence opens at the first unread message, and earlier histor
   const old = kim.say(numbered("old", 70));
   await page.evaluate("molisWorkDiscussion.openInSide()");
   await page.wait(`document.querySelector('${side}').lastElementChild.textContent.includes('old 70')`);
+  assert.equal((await view(page, side)).first, "old 1", "someone who has never read here starts at the first message, however far back");
+  await page.click("[data-discussion-dock-latest]");
   await readsTo(kim, old.at(-1)!, "read to the end");
   await page.click(fold);
   await page.wait(`!document.querySelector('${side}').checkVisibility()`);
@@ -620,17 +624,16 @@ test("IM-03 a long absence opens at the first unread message, and earlier histor
     return imRequest(path, options);
   }, globalThis.imRequest = globalThis.molisWorkRequest)`);
   const count = await page.evaluate<number>(`document.querySelectorAll('${side} > [data-message]').length`);
-  if (count < 200) {
-    await page.wait(`document.querySelector('${side}').scrollTop > 0`);
-    await wheel(page, side, -20_000);
-    await page.wait(`!!globalThis.held && document.querySelector('${side}').scrollTop === 0`);
-    const { first } = await view(page, side);
-    const height = () => page.evaluate<number>(`[...document.querySelectorAll('${side} > [data-message]')].find(node => node.querySelector('.mw-disc-msg-body').textContent === '${first}').getBoundingClientRect().top - document.querySelector('${side}').getBoundingClientRect().top`);
-    const before = await height();
-    await page.evaluate("held.resolve()");
-    await page.wait(`document.querySelectorAll('${side} > [data-message]').length > ${count}`);
-    near(await height(), before, "earlier messages join above the line in view");
-  }
+  assert.ok(count < 200, "history before the last visit waits until it is asked for");
+  await page.wait(`document.querySelector('${side}').scrollTop > 0`);
+  await wheel(page, side, -20_000);
+  await page.wait(`!!globalThis.held && document.querySelector('${side}').scrollTop === 0`);
+  const { first } = await view(page, side);
+  const height = () => page.evaluate<number>(`[...document.querySelectorAll('${side} > [data-message]')].find(node => node.querySelector('.mw-disc-msg-body').textContent === '${first}').getBoundingClientRect().top - document.querySelector('${side}').getBoundingClientRect().top`);
+  const before = await height();
+  await page.evaluate("held.resolve()");
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length > ${count}`);
+  near(await height(), before, "earlier messages join above the line in view");
 });
 
 test("IM-03 IM-12 answers that arrive late or for another project neither bring back unread messages nor show in the project now open", { timeout: 120_000 }, async t => {
@@ -645,6 +648,8 @@ test("IM-03 IM-12 answers that arrive late or for another project neither bring 
   kim.say(["one"]);
   await page.evaluate("molisWorkDiscussion.openInSide()");
   await page.wait("!!globalThis.late");
+  const thread = await page.evaluate<string>("imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Topic',body:'mine'}}).then(r => r.thread.id)");
+  kim.say(["in the topic"], thread);
   const [two] = kim.say(["two"]);
   await page.evaluate("molisWorkDiscussion.openInSide()");
   await page.wait(`document.querySelector('${side}').lastElementChild.textContent.includes('two')`);
@@ -652,6 +657,7 @@ test("IM-03 IM-12 answers that arrive late or for another project neither bring 
   await page.wait("molisWorkDiscussion.unread()[''] === 0");
   await readsTo(kim, two!, "the message seen while the answer was out is recorded too");
   assert.equal(await page.evaluate("molisWorkDiscussion.unread()['']"), 0);
+  assert.ok(await page.evaluate(`molisWorkDiscussion.unread()['${thread}']`), "the older answer does not say the topic has nothing new");
 
   // Access withdrawn: what it let the person read leaves the page, their own words stay, and a retry connects again.
   await page.fill(railInput, "still mine");
@@ -681,4 +687,103 @@ test("IM-03 IM-12 answers that arrive late or for another project neither bring 
   await page.wait("globalThis.oldReturned");
   await page.wait("document.querySelector('[data-discussion-dock-empty]').checkVisibility()");
   assert.equal(await page.evaluate(`document.querySelectorAll('${side} > [data-message]').length`), 0);
+});
+
+test("IM-03 earlier history that failed to load can be asked for again, also after a refresh took the message away", { timeout: 120_000 }, async t => {
+  const page = await discussion(t);
+  await page.viewport(1440, 900);
+  await page.evaluate(`(async () => { for (let n = 1; n <= 80; n++) await imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'mine ' + n}}); })()`);
+  await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    if (path.includes('&before=') && !globalThis.online) { globalThis.refused = (globalThis.refused ?? 0) + 1; throw Error('offline'); }
+    return imRequest(path, options);
+  }, imRequest);
+  molisWorkDiscussion.openInSide()`);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 50 && document.querySelector('${side}').scrollTop > 0`);
+  await wheel(page, side, -20_000);
+  await page.wait("document.querySelector('[data-discussion-dock-status] button')?.checkVisibility()");
+  await wheel(page, side, 300);
+  assert.equal(await page.evaluate("refused"), 1, "it does not keep asking by itself");
+  await page.evaluate("globalThis.online = true; molisWorkDiscussion.openInSide()");
+  await page.wait("!document.querySelector('[data-discussion-dock-status] button')");
+  await wheel(page, side, -20_000);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 80`);
+});
+
+test("IM-03 the line being read stays put while the page is redrawn around it, and a covered, hidden or looked-up message is not read", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  const said = kim.say(numbered("line", 60));
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(`document.querySelector('${side} > [data-discussion-unread]')?.checkVisibility()`);
+  // Read on until the unread line is well above the view, then let refreshes and a growing row above redraw the page.
+  await wheel(page, side, 500);
+  await wheel(page, side, 500);
+  const before = await view(page, side);
+  await readsTo(kim, before.lastId, "read as far as the view went");
+  for (let n = 0; n < 3; n++) await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.evaluate(`document.querySelector('${side} > [data-message]').style.minHeight = '240px'; new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+  const after = await view(page, side);
+  assert.equal(after.first, before.first);
+  near(after.offset, before.offset, "nothing drawn above moves the line in view");
+
+  // A sheet over the discussion: scrolling under it reads nothing. Taking it away and touching the page does.
+  const read = kim.position();
+  await page.evaluate(`(() => { const box = document.querySelector('${side}').getBoundingClientRect(), sheet = document.createElement('div');
+    sheet.id = 'sheet'; sheet.style.cssText = 'position:fixed;z-index:9999;left:' + box.left + 'px;top:' + box.top + 'px;width:' + box.width + 'px;height:' + box.height + 'px';
+    document.body.append(sheet); document.querySelector('${side}').scrollTop += 300; })()`);
+  await page.evaluate("new Promise(resolve => setTimeout(resolve, 200))");
+  assert.equal(kim.position(), read, "covered messages are not read");
+  await page.evaluate("document.querySelector('#sheet').remove(); document.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }))");
+  await readsTo(kim, (await view(page, side)).lastId, "read once they can be seen");
+
+  // A message found by search near the end is a visit. What lies between stays unread.
+  const reached = kim.position();
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.fill("[data-discussion-dock-search]", "line 50");
+  await page.wait("document.querySelectorAll('[data-discussion-dock-search-results] button').length === 1");
+  await page.click("[data-discussion-dock-search-results] button");
+  await page.wait(`document.querySelector('${side} > [data-highlight=true]')?.dataset.message === '${said[49]}'`);
+  await page.evaluate("new Promise(resolve => setTimeout(resolve, 200))");
+  assert.equal(kim.position(), reached, "a search hit does not skip over unread messages");
+
+  // Behind another browser tab nothing is read; coming back starts where the person stopped.
+  await page.click("[data-discussion-dock-latest]");
+  await readsTo(kim, said.at(-1)!, "at the end");
+  await page.evaluate("Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange'))");
+  const away = kim.say(numbered("away", 20));
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.evaluate("new Promise(resolve => setTimeout(resolve, 200))");
+  assert.equal(kim.position(), kim.sequence(said.at(-1)!), "a hidden page reads nothing");
+  await page.evaluate("delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'))");
+  await page.wait(`document.querySelector('${side} > [data-discussion-unread]')?.nextElementSibling.dataset.message === '${away[0]}'`);
+  const back = await view(page, side);
+  await readsTo(kim, back.lastId, "and then only what is in view");
+  assert.ok(kim.position() < kim.sequence(away.at(-1)!));
+});
+
+test("IM-03 a message sent while reading back goes to the end once it is in, and one that failed leaves the person where they were", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  const said = kim.say(numbered("line", 30));
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(`document.querySelector('${side} > [data-discussion-unread]')?.checkVisibility()`);
+  await wheel(page, side, 300);
+  const place = await view(page, side);
+  await readsTo(kim, place.lastId, "read so far");
+  await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    if (path === roomPath + '/messages' && options?.body && !globalThis.online) throw Error('offline');
+    return imRequest(path, options);
+  }, imRequest)`);
+  await page.fill(railInput, "my answer");
+  await page.click("[data-discussion-dock-send]");
+  await page.wait("document.querySelector('[data-discussion-dock-status]').textContent !== ''");
+  const kept = await view(page, side);
+  assert.equal(kept.first, place.first);
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "my answer");
+  assert.ok(kim.position() < kim.sequence(said.at(-1)!), "nothing in between was passed over");
+
+  await page.evaluate("globalThis.online = true");
+  await page.click("[data-discussion-dock-send]");
+  await page.wait(`document.querySelector('${side}').lastElementChild.textContent.includes('my answer') && molisWorkDiscussion.unread()[''] === 0`);
+  assert.equal((await view(page, side)).last, "my answer");
 });

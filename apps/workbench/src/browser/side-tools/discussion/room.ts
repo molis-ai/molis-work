@@ -29,6 +29,8 @@ export interface DiscussionState {
   loaded: boolean;
   /** Earlier messages exist before the first one here. */
   older: boolean;
+  /** They could not be read, and wait for a retry or the next successful read. */
+  olderFailed: boolean;
   /** Where a stretch of history ends; null when the stretch runs up to the newest message. */
   before: number | null;
   /** The next read replaces the stretch instead of extending it. */
@@ -59,6 +61,7 @@ export function createState(): DiscussionState {
     messages: [],
     loaded: false,
     older: false,
+    olderFailed: false,
     before: null,
     stale: false,
     locate: "",
@@ -195,6 +198,7 @@ function forgetRoom(state: DiscussionState): void {
   state.stale = false;
   state.loaded = false;
   state.older = false;
+  state.olderFailed = false;
   state.locate = "";
   state.messages = [];
   state.sourceMessage = null;
@@ -246,6 +250,8 @@ function openRoomEventStream(roomId: string, scheduleRefresh: () => void): { clo
   return src;
 }
 
+const accessEnded = (error: unknown) =>
+  [401, 403].includes((error as { status?: number } | null)?.status ?? 0);
 const pageReader = (path: string) => (before: number | null) =>
   imApi<ImMessagePage>(
     path + "/messages?limit=50" + (before === null ? "" : "&before=" + encodeURIComponent(before)),
@@ -317,6 +323,7 @@ async function fetchRoomMessages(
     state.loaded = true;
     state.error = missing ? globalThis.t.text("workbench.discussion.message-unavailable") : "";
     state.retryRefresh = null;
+    state.olderFailed = false;
     state.sourceMessage = threadState?.context?.at(-1) || null;
     if (replace || locate) reading.arrive(missing ? "" : locate);
     reading.count();
@@ -404,7 +411,7 @@ export function createRoom(
   let refreshTimer: ReturnType<typeof setTimeout> | undefined,
     refreshInFlight = false,
     refreshPending = false;
-  let olderRead = ""; // the conversation whose earlier messages are being read, or could not be
+  let olderLoading = ""; // the conversation whose earlier messages are being read
 
   const closeEvents = () => {
     if (refreshTimer) {
@@ -431,20 +438,23 @@ export function createRoom(
   const loadOlder = async () => {
     const first = state.messages[0],
       key = conversationKey(state);
-    if (!first || !state.room || !state.older || olderRead === key) return;
-    olderRead = key;
+    if (!first || !state.room || !state.older || state.olderFailed || olderLoading === key) return;
+    olderLoading = key;
     const current = () => key === conversationKey(state) && state.messages[0]?.id === first.id;
     try {
       const page = await pageReader(roomPath())(first.sequence);
-      olderRead = "";
+      if (olderLoading === key) olderLoading = "";
       if (!current()) return;
       state.messages = [...page.messages, ...state.messages];
       state.older = page.has_more && page.messages.length > 0;
       paintAll();
     } catch (error) {
+      if (olderLoading === key) olderLoading = "";
       if (!current()) return;
+      if (accessEnded(error)) return readFailed(error);
+      state.olderFailed = true;
       setError({ cause: error }, () => {
-        olderRead = "";
+        state.olderFailed = false;
         setError("");
         void loadOlder();
       });
@@ -458,7 +468,7 @@ export function createRoom(
   };
   const readFailed = (error: unknown) => {
     // Access ended: what it let the person see goes with it, and the next try connects again.
-    if ([401, 403].includes((error as { status?: number } | null)?.status ?? 0)) {
+    if (accessEnded(error)) {
       forgetRoom(state);
       reading.reset();
     }
@@ -476,6 +486,8 @@ export function createRoom(
     state.threads = info.threads || [];
     await refreshMessages();
   };
+  /** After a write that landed: its own failure is a failed read, not a failed write. */
+  const reread = () => refreshRoom().catch(readFailed);
   const scheduleRefresh = () => {
     if (refreshTimer || !state.room) return;
     refreshTimer = setTimeout(() => {
@@ -551,7 +563,7 @@ export function createRoom(
       state.loaded = false;
       state.older = false;
       state.sourceMessage = null;
-      olderRead = "";
+      state.olderFailed = false;
       paintAll();
     }
     try {
@@ -567,14 +579,15 @@ export function createRoom(
     const key = draftKey(),
       loading = refreshMessages(),
       request = state.seq;
-    void loading.catch(() => {
-      if (key === draftKey() && request === state.seq)
-        setError(globalThis.t.text("workbench.discussion.sent-refresh-failed"), reloadAfterSend);
+    void loading.catch((error) => {
+      if (key !== draftKey() || request !== state.seq) return;
+      if (accessEnded(error)) readFailed(error);
+      else setError(globalThis.t.text("workbench.discussion.sent-refresh-failed"), reloadAfterSend);
     });
   };
   return {
     roomPath,
-    refreshRoom,
+    reread,
     refreshMessages,
     readFailed,
     loadOlder,
@@ -656,7 +669,7 @@ export function createSender(
     } catch {
       /* in-memory id still shared */
     }
-    if (state.before === null) reading.end();
+    const staying = reading.staying();
     entry.pending = (async (): Promise<SendResult> => {
       try {
         await imApi(roomPath() + "/messages", { ...payload, client_id: entry.id });
@@ -691,10 +704,11 @@ export function createSender(
         if (target === state.target) {
           setError("");
           state.locate = "";
-          if (state.before !== null) {
+          // Their message is in: take them to it, unless they have gone on reading somewhere else meanwhile.
+          if (staying()) {
             reading.end();
+            state.stale ||= state.before !== null;
             state.before = null;
-            state.stale = true;
           }
         }
         paintAll();

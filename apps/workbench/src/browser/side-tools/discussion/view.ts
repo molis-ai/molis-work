@@ -11,7 +11,7 @@ type MessageAction = (message: ImMessage) => void;
 interface StreamActions {
   paintAll(): void;
   setError(message: DiscussionState["error"]): void;
-  refreshRoom(): Promise<void>;
+  reread(): Promise<void>;
   selectTarget(threadId: string): Promise<void>;
   hold: Reading["hold"];
 }
@@ -96,7 +96,7 @@ function renderMessageRow(
 
 export function paintStream(
   state: DiscussionState,
-  { paintAll, setError, refreshRoom, selectTarget, hold }: StreamActions,
+  { paintAll, setError, reread, selectTarget, hold }: StreamActions,
   scrollEl: HTMLElement | null,
   emptyEl: HTMLElement | null,
 ) {
@@ -135,7 +135,7 @@ export function paintStream(
         source_message_id: msg.id,
       });
       if (state.room?.id !== room) return;
-      await refreshRoom();
+      await reread();
       if (res.thread?.id && state.room?.id === room) await selectTarget(res.thread.id);
     } catch (error) {
       if (state.room?.id === room) setError({ cause: error });
@@ -157,21 +157,20 @@ export function paintStream(
           message_id: msg.id,
         },
       );
-      if (state.room?.id === room) await refreshRoom();
+      if (state.room?.id === room) await reread();
     } catch (error) {
       if (state.room?.id === room) setError({ cause: error });
     }
   };
   const keep = new Set(state.messages.map((msg) => msg.id));
   for (const [id, node] of existing) if (!keep.has(id)) node.remove();
-  // The unread line stands between messages; put it back after they are in order.
-  scrollEl.querySelector(":scope > [data-discussion-unread]")?.remove();
   let prev = emptyEl?.parentElement === scrollEl ? emptyEl : null;
   for (const msg of state.messages) {
     const old = existing.get(msg.id);
     const node = old || renderMessageRow(msg, onQuote, onTopic, onShare);
-    // Earlier messages go in above; the rows already here are not moved.
-    if (!old || node.previousElementSibling !== prev) {
+    // Earlier messages go in above; the rows already here, and the unread line between them, are not moved.
+    const above = node.previousElementSibling;
+    if (!old || (above?.matches("[data-discussion-unread]") ? above.previousElementSibling : above) !== prev) {
       if (prev) prev.after(node);
       else scrollEl.prepend(node);
     }
@@ -306,15 +305,15 @@ function syncPrimaryYield(): void {
 }
 
 interface ViewActions {
-  refreshRoom(): Promise<void>;
+  reread(): Promise<void>;
   selectTarget(threadId: string): Promise<void>;
 }
 
-/** The bottom composer and the dock render one conversation, with independent focus and scroll. */
+/** The bottom and the right side render one conversation. `reading.ts` keeps the one place the person is at in it. */
 export function createView(
   state: DiscussionState,
   { draftKey, readDraft, saveSubjects }: Drafts,
-  { refreshRoom, selectTarget }: ViewActions,
+  { reread, selectTarget }: ViewActions,
   reading: Reading,
   discussionObjects?: DiscussionObjects,
 ) {
@@ -386,7 +385,7 @@ export function createView(
       "[data-discussion-name-gate], [data-discussion-dock-name-gate]",
     ))
       gate.hidden = !needsName;
-    const actions: StreamActions = { paintAll, setError, refreshRoom, selectTarget, hold: reading.hold };
+    const actions: StreamActions = { paintAll, setError, reread, selectTarget, hold: reading.hold };
     paintStream(
       state,
       actions,
@@ -438,7 +437,6 @@ export function createView(
   return {
     paintAll,
     paintTopics,
-    visibleInSide,
     emitState,
     setError,
     syncPrimaryYield,

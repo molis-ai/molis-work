@@ -1,6 +1,6 @@
 {
   "revision": "698aa41f8c2856e205d0b650304b621f4984c4f6",
-  "generatedAt": "2026-12-22T05:29:16Z",
+  "generatedAt": "2026-12-22T05:34:37Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -10252,6 +10252,18 @@
     {
       "number": 3689,
       "title": "fix(assistant): close C-03 bypasses on workspace_folder knowledge picks, symlinked snapshots, and unlinked credential roots"
+    },
+    {
+      "number": 3690,
+      "title": "fix(lingguang): serialize leave paths with page work and guard open confirm dialog"
+    },
+    {
+      "number": 3691,
+      "title": "fix(runtime): harden delegation coalescing, step pause, SDK exports, and gates"
+    },
+    {
+      "number": 3692,
+      "title": "fix(plugin-sdk): persist published-kind copy receipts in SQLite"
     }
   ]
 }

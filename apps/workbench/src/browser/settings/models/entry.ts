@@ -454,8 +454,19 @@ function handleRefused(view: ModelView, failure: unknown) {
   view.showFailure(error);
 }
 
-async function fetchModelList(view: ModelView, provider: string) {
+function expectedConnectionUpdatedAt(view: ModelView, detail: HTMLElement | null): string | undefined {
   const { find, noKey, credential } = view.fields;
+  const cred = credential();
+  if (noKey() || ("api_key" in cred && cred.api_key)) return undefined;
+  const select = find<HTMLSelectElement>("[data-model-connection]");
+  return select?.value
+    ? select.selectedOptions[0]?.dataset.connectionUpdated || undefined
+    : detail?.dataset.modelConnectionUpdated || undefined;
+}
+
+async function fetchModelList(view: ModelView, detail: HTMLElement | null, provider: string) {
+  const { find, noKey, credential } = view.fields;
+  const expectedConnection = expectedConnectionUpdatedAt(view, detail);
   view.begin();
   view.status(globalThis.t.text("workbench.settings-models.asking-service-its-models"));
   const { models = [] } = await mutate<{ models?: { model_id: string; display_name?: string }[] }>(
@@ -465,6 +476,7 @@ async function fetchModelList(view: ModelView, provider: string) {
       api_format: find<HTMLSelectElement>("[data-model-api-format]").value,
       auth_mode: noKey() ? "none" : "key",
       ...credential(),
+      ...(expectedConnection ? { expected_connection_updated_at: expectedConnection } : {}),
     },
   );
   const picker = find("[data-model-picker]");
@@ -491,7 +503,7 @@ async function fetchModelList(view: ModelView, provider: string) {
 }
 
 async function saveModelProvider(view: ModelView, detail: HTMLElement, provider: string, query: string, checking: boolean) {
-  const { find, noKey, credential, snapshotProvider, invalidField } = view.fields;
+  const { find, snapshotProvider, invalidField } = view.fields;
   const wrong = invalidField();
   if (wrong) {
     view.status(wrong[1], true);
@@ -506,13 +518,7 @@ async function saveModelProvider(view: ModelView, detail: HTMLElement, provider:
   view.status(globalThis.t.text(checking ? "workbench.settings-models.checking-connection-then-saving" : "workbench.settings-models.saving"));
   if (checking) view.progress(1, "running");
   else if (detail.hasAttribute("data-model-draft")) find("[data-model-check-progress]").hidden = true;
-  const cred = credential();
-  const select = find<HTMLSelectElement>("[data-model-connection]");
-  const expectedConnection = noKey() || ("api_key" in cred && cred.api_key)
-    ? undefined
-    : select?.value
-      ? select.selectedOptions[0]?.dataset.connectionUpdated || undefined
-      : detail.dataset.modelConnectionUpdated || undefined;
+  const expectedConnection = expectedConnectionUpdatedAt(view, detail);
   const saved = await mutate<SavedProvider>(encodeURIComponent(provider), {
     ...snapshotProvider(),
     expected_updated_at: detail.dataset.modelUpdated || undefined,
@@ -571,7 +577,7 @@ async function handleModelClick(view: ModelView, button: HTMLButtonElement) {
   } else if (button.matches("[data-model-pick]")) {
     view.pick(button.dataset.modelPick!);
   } else if (button.matches("[data-model-fetch]")) {
-    await fetchModelList(view, provider);
+    await fetchModelList(view, detail, provider);
   } else if (button.matches("[data-model-provider-remove]")) {
     const restore = JSON.parse(detail.dataset.modelRestore!) as Record<string, unknown>;
     view.begin();

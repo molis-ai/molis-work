@@ -4,6 +4,7 @@
 import { resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
 import { connectorUsagesSwitchAction, modelProviderSwitch, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { pluginBindingScope, type ConnectorConnectionStore } from "@molis-ai/molis-work-app-local-host";
@@ -275,4 +276,86 @@ test("3C #3 GET /api/settings/models and SSR expose connection_updated_at; rotat
   assert.equal(p.pin(), newSite.origin);
   const postMoveRevision = h.store(s => s.require(p.connection_id, "model-api").updated_at);
   assert.equal(moved.provider.connection_updated_at, postMoveRevision);
+});
+
+test("3C #3 POST /api/settings/models/:id/models enforces expected_connection_updated_at CAS against rotated keys", { timeout: 60_000 }, async t => {
+  const h = await followHome(t);
+  const rotatedKey = "fixture-list-rotated-key-9876543210";
+  const oldSite = await h.site();
+  const listRequests: Array<{ url: string; offeredKey: string }> = [];
+  const listServer = createServer((req, res) => {
+    listRequests.push({
+      url: req.url ?? "",
+      offeredKey: String(req.headers.authorization ?? "").replace(/^Bearer /, ""),
+    });
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ data: [{ id: "listed-model-a" }] }));
+  });
+  await new Promise<void>(resolve => listServer.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => { listServer.close(() => resolve()); listServer.closeAllConnections(); }));
+  const listAddress = listServer.address();
+  assert.ok(listAddress && typeof listAddress === "object");
+  const newListBaseUrl = `http://127.0.0.1:${listAddress.port}/v1`;
+
+  const p = await savedProvider(h, "p", oldSite);
+  const listed = await h.home.web.get<{ providers: Array<{ provider_id: string; connection_updated_at?: string }> }>("/api/settings/models");
+  const initialRevision = listed.providers.find(row => row.provider_id === "p")?.connection_updated_at;
+  assert.ok(initialRevision, "initial connection_updated_at is exposed");
+
+  // Rotate the connection's key in another tab (/settings/connectors).
+  const rotated = await fetch(`${h.home.origin}/api/settings/connectors/connections/${encodeURIComponent(p.connection_id)}`, {
+    method: "PATCH",
+    headers: {
+      origin: h.home.origin,
+      "content-type": "application/json",
+      "x-molis-work-control-token": h.home.controlToken,
+      "x-molis-work-idempotency-key": randomUUID(),
+    },
+    body: JSON.stringify({ token: rotatedKey }),
+  });
+  assert.equal(rotated.status, 200, await rotated.text());
+  const rotatedRevision = h.store(s => s.require(p.connection_id, "model-api").updated_at);
+  assert.notEqual(rotatedRevision, initialRevision);
+
+  const keyChanged = (error: unknown) =>
+    isLocalHostHttpError(error) && error.status === 400 && error.code === "connector.connection.invalid"
+    && error.message === resolveActionErrorText({ text_key: "workbench.connectors.error.key-changed" }, "zh");
+
+  // Fetch models with stale expected_connection_updated_at is refused for both explicit connection_id and bound provider credential.
+  for (const extra of [{ connection_id: p.connection_id }, {}]) {
+    await assert.rejects(
+      h.list("p", {
+        base_url: newListBaseUrl,
+        api_format: "openai-chat-completions",
+        expected_connection_updated_at: initialRevision,
+        ...extra,
+      }),
+      keyChanged,
+      `stale expected_connection_updated_at must be refused (${JSON.stringify(extra)})`,
+    );
+  }
+  assert.equal(listRequests.length, 0, "rotated key must never be sent to the new base_url on stale Fetch models");
+  assert.equal(p.pin(), oldSite.origin, "pin stays unchanged after refused Fetch models");
+
+  // Malformed non-string expected_connection_updated_at is rejected as invalid list request.
+  await assert.rejects(
+    h.list("p", {
+      base_url: newListBaseUrl,
+      api_format: "openai-chat-completions",
+      connection_id: p.connection_id,
+      expected_connection_updated_at: 123,
+    }),
+    (error: unknown) => isLocalHostHttpError(error) && error.status === 400 && error.code === "model_provider.list_invalid",
+  );
+  assert.equal(listRequests.length, 0);
+
+  // Reloading the fresh connection_updated_at lets Fetch models proceed with the current rotated key.
+  const fetched = await h.list("p", {
+    base_url: newListBaseUrl,
+    api_format: "openai-chat-completions",
+    connection_id: p.connection_id,
+    expected_connection_updated_at: rotatedRevision,
+  }) as { models: Array<{ model_id: string }> };
+  assert.deepEqual(fetched.models.map(m => m.model_id), ["listed-model-a"]);
+  assert.deepEqual(listRequests, [{ url: "/v1/models", offeredKey: rotatedKey }]);
 });

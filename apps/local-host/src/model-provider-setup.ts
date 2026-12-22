@@ -55,13 +55,17 @@ function originOf(address: string): string | undefined {
 
 // ── Model provider health check observations ─────────────────────────────────────────────────────────────────────────
 
+function enabledModelIds(provider: Pick<ModelProviderRecord, "models">): string[] {
+  return [...new Set(provider.models.filter(model => model.enabled).map(model => model.model_id))].sort();
+}
+
 /**
- * The version of a provider a check speaks for: how it is reached (address, format and the two request modes), not its name or which
- * models are switched on, so renaming it or switching a model off does not make a verified provider look unchecked. A model switched on
- * is checked by the save itself (`planConnectionCheck`).
+ * The version of a provider a check speaks for: how it is reached (address, format, request modes) and its enabled model IDs,
+ * so plain-Saving a renamed or newly added enabled model invalidates the previous check instead of letting a later "Save and check"
+ * skip probing it. Renaming the provider or disabling a previously verified model preserves the existing check via `carryModelCheck`.
  */
 export function modelCheckRevision(provider: ModelProviderRecord): string {
-  const reached = [provider.base_url, provider.api_format, provider.thinking ?? "off", provider.prompt_cache];
+  const reached = [provider.base_url, provider.api_format, provider.thinking ?? "off", provider.prompt_cache, enabledModelIds(provider)];
   return createHash("sha256").update(JSON.stringify(reached)).digest("hex").slice(0, 16);
 }
 
@@ -89,6 +93,32 @@ export function rememberModelCheck(home: string, provider: ModelProviderRecord, 
   rememberConnectorCheck(home, target.connection_id, { at: new Date().toISOString(), revision: target.revision, outcome,
     authorization: outcome === "connected" ? "verified" : reason === "key_rejected" || reason === "permission_denied" ? "required" : "unknown",
     ...(reason ? { code: `model_provider.${reason}` } : {}), subject: { kind: "model-provider", id: provider.provider_id, revision: modelCheckRevision(provider) } });
+}
+
+/**
+ * Carries a verified provider check forward when a save only changes non-reachability fields or disables a subset of already-verified
+ * models, so turning a model off does not make a verified provider look unchecked while renaming or adding an enabled model invalidates
+ * `modelCheckRevision`.
+ */
+export function carryModelCheck(home: string, previous: ModelProviderRecord | null | undefined, next: ModelProviderRecord): void {
+  if (!previous || !previous.enabled || !next.enabled) return;
+  if (previous.base_url !== next.base_url || previous.api_format !== next.api_format
+    || previous.auth_mode !== next.auth_mode || previous.credential_ref !== next.credential_ref
+    || !sameThinkingMode(previous.thinking, next.thinking) || previous.prompt_cache !== next.prompt_cache) return;
+  const prevRevision = modelCheckRevision(previous), nextRevision = modelCheckRevision(next);
+  if (prevRevision === nextRevision) return;
+  const prevEnabled = new Set(enabledModelIds(previous)), nextEnabled = enabledModelIds(next);
+  if (nextEnabled.length === 0 || !nextEnabled.every(id => prevEnabled.has(id))) return;
+  const target = modelCheckTarget(home, next);
+  if (!target) return;
+  const existing = withConnectorObservations(home, store => store.read(target.connection_id).check, true);
+  if (!existing || existing.outcome !== "connected" || existing.revision !== target.revision
+    || existing.subject?.kind !== "model-provider" || existing.subject.id !== next.provider_id
+    || existing.subject.revision !== prevRevision) return;
+  rememberConnectorCheck(home, target.connection_id, {
+    ...existing,
+    subject: { kind: "model-provider", id: next.provider_id, revision: nextRevision },
+  });
 }
 
 function checkOf(provider: ModelProviderRecord, check: ConnectorCheckObservation | undefined, connectionRevision: string | undefined): ModelProviderCheck | undefined {
@@ -372,16 +402,27 @@ export function releasedModelKey(catalog: MolisWorkProjectCatalog, home: string 
 export interface ModelListAsk { base_url: string; api_format: ModelApiFormat; api_key: string }
 
 /** Read the form's fields; throws the words the page shows. */
-export function readModelListBody(body: Record<string, unknown>): { base_url: string; api_format: ModelApiFormat; api_key: string; connection_id: string; keyless: boolean } {
+export function readModelListBody(body: Record<string, unknown>): {
+  base_url: string;
+  api_format: ModelApiFormat;
+  api_key: string;
+  connection_id: string;
+  expected_connection_updated_at?: string;
+  keyless: boolean;
+} {
   const format = TEXT_MODEL_API_FORMATS.find(value => value === body.api_format);
   if (typeof body.base_url !== "string" || !format
     || (body.auth_mode !== undefined && body.auth_mode !== "key" && body.auth_mode !== "none")
     || (body.api_key !== undefined && typeof body.api_key !== "string")
-    || (body.connection_id !== undefined && typeof body.connection_id !== "string")) throw modelProviderSetupErrors.list_invalid("Invalid model list request", { key: "workbench.model-provider-list.provider-settings-not-valid-format" });
+    || (body.connection_id !== undefined && typeof body.connection_id !== "string")
+    || (body.expected_connection_updated_at !== undefined && typeof body.expected_connection_updated_at !== "string")) {
+    throw modelProviderSetupErrors.list_invalid("Invalid model list request", { key: "workbench.model-provider-list.provider-settings-not-valid-format" });
+  }
   return {
     base_url: body.base_url.trim(), api_format: format,
     api_key: typeof body.api_key === "string" ? body.api_key.trim() : "",
     connection_id: typeof body.connection_id === "string" ? body.connection_id.trim() : "",
+    ...(body.expected_connection_updated_at === undefined ? {} : { expected_connection_updated_at: body.expected_connection_updated_at }),
     keyless: body.auth_mode === "none",
   };
 }
@@ -389,7 +430,7 @@ export function readModelListBody(body: Record<string, unknown>): { base_url: st
 /** The key to ask with: the typed one, else the chosen connection's, else the saved provider's. Read-only. */
 export function modelListKey(catalog: MolisWorkProjectCatalog, home: string | undefined, providerId: string,
   form: ReturnType<typeof readModelListBody>): ModelListAsk {
-  const { base_url, api_format, api_key, connection_id, keyless } = form;
+  const { base_url, api_format, api_key, connection_id, expected_connection_updated_at, keyless } = form;
   if (keyless) return { base_url, api_format, api_key: "" };
   if (api_key && connection_id) throw modelProviderSetupErrors.list_invalid("Both a connection and a new key were supplied", { key: "workbench.model-provider-setup.choose-saved-connection-enter-new-api-key-not" });
   if (api_key) return { base_url, api_format, api_key };
@@ -401,6 +442,9 @@ export function modelListKey(catalog: MolisWorkProjectCatalog, home: string | un
     const connection = connection_id ? store.require(connection_id, "model-api")
       : saved ? store.list("model-api").find(row => row.credential_ref === saved) : undefined;
     if (!connection) return "";
+    if (expected_connection_updated_at !== undefined && connection.updated_at !== expected_connection_updated_at) {
+      throw connectorErrors["connector.connection.invalid"]("Connection changed before fetching provider models", { key: "workbench.connectors.error.key-changed" });
+    }
     if (store.state(connection) !== "connected") throw modelProviderSetupErrors.connection_unavailable("Selected connection unavailable", { key: "workbench.model-provider-setup.chosen-connection-unavailable" });
     assertModelKeyMayFollow(catalog, store, connection, providerId, base_url);
     return store.resolveToken(connection.connection_id, "model-api");

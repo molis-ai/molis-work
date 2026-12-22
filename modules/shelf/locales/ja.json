@@ -436,8 +436,6 @@
     "shelf.items.default-paste-title": "貼り付けたテキスト",
     "shelf.settings.default-action-name": "アクション",
     "shelf.jobs.isolation-agent": "選択した資料のみ送信（ターミナルやファイル書き込みツールは未使用）",
-    "shelf.jobs.isolation-local": "端末内で文字を抽出（モデルは未使用）",
-    "shelf.jobs.event-copied-input": "読み取り専用の input/ にコピーしました",
-    "shelf.jobs.event-wrote-output": "output/ に書き込みました"
+    "shelf.jobs.isolation-local": "端末内で文字を抽出（モデルは未使用）"
   }
 }

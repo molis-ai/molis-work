@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -28,15 +28,13 @@ async function withHome<T>(run: (home: string, root: string) => Promise<T>): Pro
   finally { rmSync(home, { recursive: true, force: true }); }
 }
 
-const linesOf = (bytes: string | Buffer): string[] => String(bytes).split("\n").filter(Boolean).map(line => (JSON.parse(line) as { message: string }).message);
-
-test("PG-026-S1-1 Shelf declares its catalog, copies and jobs, and nothing else", () => {
+test("PG-026-S1-1 Shelf declares its catalog and its copies, and nothing else", () => {
   assert.deepEqual(SHELF_OWNER_FILES.entries, [
-    { name: "catalog.json", kind: "file" }, { name: "files", kind: "directory" }, { name: "jobs", kind: "directory" },
+    { name: "catalog.json", kind: "file" }, { name: "files", kind: "directory" },
   ]);
 });
 
-test("PG-026-S1-7 a real job writes its events through the client, and the catalog keeps every row of work started together", async () => {
+test("PG-026-S1-7 the catalog keeps every row of work started together, and a run writes only its result", async () => {
   await withHome(async (home, root) => {
     const store = openTestShelfStore(home, {}, shelfTestAi());
     const [one, two] = await Promise.all([
@@ -53,10 +51,9 @@ test("PG-026-S1-7 a real job writes its events through the client, and the catal
     assert.equal(snapshot.clipboard.length, 2, "two clipboard rows added together are both kept");
     assert.equal(snapshot.results.length, 2, "two jobs finished together leave two results");
     assert.equal(snapshot.running_jobs.length, 0);
-    for (const outcome of [first, second]) {
-      const events = linesOf(readFileSync(join(root, "jobs", outcome.job.job_id, "events.jsonl"), "utf8"));
-      assert.deepEqual(events, ["Copied to read-only input/", "Wrote output/"]);
-    }
+    const items = [...snapshot.materials, first.result!, second.result!].map(item => item.item_id).sort();
+    assert.deepEqual(readdirSync(root).sort(), ["catalog.json", "files"]);
+    assert.deepEqual(readdirSync(join(root, "files")).sort(), items, "one folder for each row and none besides");
   });
 });
 

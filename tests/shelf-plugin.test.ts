@@ -1,8 +1,8 @@
 import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { extractMaterial } from "../apps/local-host/dist/material-extraction.js";
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
-import { existsSync, readFileSync } from "node:fs";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { setImmediate } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -129,10 +129,7 @@ test("empty shelf seeds a real extractable sample PDF and keeps origin hash", as
     assert.match(result?.preview_text ?? "", new RegExp(SAMPLE_PDF_TEXT));
     const copy = store.readFile(origin.item_id);
     assert.equal(hashBytes(copy.bytes), origin.origin_hash);
-    const jobRoot = join(home, "plugin-files", "system.shelf", "jobs", job.job_id);
-    assert.equal(existsSync(join(jobRoot, "input", origin.name)), true);
-    assert.equal(existsSync(join(jobRoot, "input", origin.name)), true);
-    assert.equal(existsSync(join(jobRoot, "output", "pdf.md")), true);
+    assert.deepEqual(readdirSync(join(home, "plugin-files", "system.shelf")).sort(), ["catalog.json", "files"], "a run keeps nothing beside the shelf's own copies");
     assert.equal((await store.snapshot()).results[0]?.name, "pdf.md");
   });
 });
@@ -367,14 +364,11 @@ test("hide keeps the copy; delete removes the copy and job folder, not the origi
       mime: "application/pdf",
     });
     const extracted = await store.runJob({ recipe: "extract_text", item_id: source.item_id });
-    const jobRoot = join(home, "plugin-files", "system.shelf", "jobs", extracted.job.job_id);
-    assert.equal(existsSync(jobRoot), true);
     await store.hide(extracted.result!.item_id);
     assert.equal((await store.snapshot()).results.some((entry) => entry.item_id === extracted.result!.item_id), false);
     assert.match(store.readFile(extracted.result!.item_id).bytes.toString("utf8"), /Keep the original where it is/);
     await store.deleteCopy(extracted.result!.item_id);
     assert.equal(existsSync(join(home, "plugin-files", "system.shelf", extracted.result!.relative_path)), false);
-    assert.equal(existsSync(jobRoot), false);
     assert.equal(readFileSync(copyPath, "utf8"), "# original stays\n");
     await store.hide(item.item_id);
     assert.equal((await store.snapshot()).materials.some((entry) => entry.item_id === item.item_id), false);
@@ -765,15 +759,18 @@ test("C-08 deleting an edited copy removes the entire files/<item_id> directory 
   });
 });
 
-test("C-08 deleting a material removes associated frozen jobs/*/input directories while keeping surviving results", async () => {
+/** Every file under the shelf whose bytes are exactly these. */
+function filesHolding(shelfRoot: string, bytes: Uint8Array): string[] {
+  return readdirSync(shelfRoot, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile())
+    .map(entry => join(entry.parentPath, entry.name)).filter(file => readFileSync(file).equals(bytes));
+}
+
+test("C-08 deleting a material leaves no copy of it anywhere: a run reads the shelf's own copy and makes none, and its results survive", async () => {
   await withHome(async (home) => {
     const store = openTestShelfStore(home, { extract: extractMaterial });
     const shelfRoot = join(home, "plugin-files", "system.shelf");
-    const sensitive = await store.admit({
-      filename: "private-doc.pdf",
-      bytes: createExtractablePdf("Confidential material payload."),
-      mime: "application/pdf",
-    });
+    const secret = createExtractablePdf("Confidential material payload.");
+    const sensitive = await store.admit({ filename: "private-doc.pdf", bytes: secret, mime: "application/pdf" });
     const companion = await store.admit({
       filename: "companion.pdf",
       bytes: createExtractablePdf("Companion material payload."),
@@ -781,51 +778,72 @@ test("C-08 deleting a material removes associated frozen jobs/*/input directorie
     });
     const single = await store.runJob({ recipe: "extract_text", item_id: sensitive.item_id });
     const multi = await store.runJob({ recipe: "extract_text", item_ids: [sensitive.item_id, companion.item_id] });
-    const singleJobDir = join(shelfRoot, "jobs", single.job.job_id);
-    const multiJobDir = join(shelfRoot, "jobs", multi.job.job_id);
-    assert.equal(existsSync(join(singleJobDir, "input", sensitive.name)), true);
-    assert.equal(existsSync(join(multiJobDir, "input", sensitive.name)), true);
+    assert.deepEqual(filesHolding(shelfRoot, secret), [join(shelfRoot, sensitive.relative_path)], "two runs made no second copy");
 
     await store.deleteCopy(sensitive.item_id);
     assert.equal(existsSync(join(shelfRoot, "files", sensitive.item_id)), false);
-    assert.equal(existsSync(singleJobDir), false, "single-material job directory must be removed with its frozen input");
-    assert.equal(existsSync(multiJobDir), false, "multi-material job directory referencing the deleted material must be removed");
+    assert.deepEqual(filesHolding(shelfRoot, secret), []);
     assert.match(store.readFile(single.result!.item_id).bytes.toString("utf8"), /Confidential material payload/);
     assert.match(store.readFile(multi.result!.item_id).bytes.toString("utf8"), /Companion material payload/);
     assert.equal(existsSync(join(shelfRoot, companion.relative_path)), true);
   });
 });
 
-test("C-08 cancelling a running job removes jobs/<job_id> and its frozen read-only inputs", async () => {
+test("C-08 cancelling a running job files nothing, and a late answer adds nothing", async () => {
   await withHome(async (home) => {
     const shelfRoot = join(home, "plugin-files", "system.shelf");
     let finish: ((value: { text: string; execution: typeof shelfTestReceipt }) => void) | undefined;
     const ai = shelfTestAi(() => new Promise((resolve) => { finish = resolve; }));
     const store = openTestShelfStore(home, { extract: extractMaterial }, ai);
     const item = await store.admit({ filename: "notes.md", bytes: Buffer.from("Material to cancel"), mime: "text/markdown" });
+    const before = readdirSync(join(shelfRoot, "files"));
     const pending = store.runJob({ recipe: "summarize", item_id: item.item_id });
     for (let i = 0; i < 100 && !finish; i += 1) await setImmediate();
     assert.ok(finish);
     const running = store.snapshot().running_jobs[0]!;
     assert.ok(running);
-    const jobDir = join(shelfRoot, "jobs", running.job_id);
-    assert.equal(existsSync(join(jobDir, "input", item.name)), true);
 
     const cancelled = await store.cancelJob(running.job_id);
     assert.equal(cancelled.status, "cancelled");
-    assert.equal(existsSync(jobDir), false, "cancelled job directory must be removed immediately");
     finish({ text: "late output", execution: shelfTestReceipt });
     await assert.rejects(pending, (error: unknown) => isShelfFailure(error) && error.code === "shelf.cancelled");
-    assert.equal(existsSync(jobDir), false);
+    assert.deepEqual(readdirSync(join(shelfRoot, "files")), before);
+    assert.equal(store.snapshot().results.length, 0);
+    await store.deleteCopy(item.item_id);
   });
 });
 
-test("C-08 local-mode bounded garbage collector reclaims orphaned files, obsolete versions, and orphaned/stale jobs against catalog", async () => {
+test("C-08 a run goes on reading the version it started from: an edit and the collector leave it alone until the run ends", async () => {
   await withHome(async (home) => {
     const shelfRoot = join(home, "plugin-files", "system.shelf");
-    let finishLive: ((value: { text: string; execution: typeof shelfTestReceipt }) => void) | undefined;
-    const ai = shelfTestAi(() => new Promise((resolve) => { finishLive = resolve; }));
-    const store = openTestShelfStore(home, { extract: extractMaterial }, ai);
+    const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    let seen = "";
+    const ai = shelfTestAi(async input => {
+      started.resolve(); await release.promise;
+      seen = Buffer.from(input.files.read(input.sources[0]!.relative_path)!).toString("utf8");
+      return { text: "summary", execution: shelfTestReceipt };
+    });
+    const store = openTestShelfStore(home, {}, ai);
+    const item = await store.admit({ filename: "draft.md", bytes: Buffer.from("as it was"), mime: "text/markdown" });
+    const pending = store.runJob({ recipe: "summarize", item_id: item.item_id });
+    await started.promise;
+    await store.writeCopy(item.item_id, "edited meanwhile", hashBytes(Buffer.from("as it was")));
+    await store.collectGarbage();
+    assert.equal(existsSync(join(shelfRoot, item.relative_path)), true, "the collector keeps what the run reads");
+    await assert.rejects(store.deleteCopy(item.item_id), { code: "shelf.busy" });
+    release.resolve();
+    assert.equal((await pending).job.status, "succeeded");
+    assert.equal(seen, "as it was");
+    assert.equal(store.readFile(item.item_id).bytes.toString("utf8"), "edited meanwhile");
+    await store.collectGarbage();
+    assert.equal(existsSync(join(shelfRoot, item.relative_path)), false, "and reclaims it once the run is over");
+  });
+});
+
+test("C-08 local-mode bounded garbage collector reclaims orphaned files and obsolete versions against catalog", async () => {
+  await withHome(async (home) => {
+    const shelfRoot = join(home, "plugin-files", "system.shelf");
+    const store = openTestShelfStore(home, { extract: extractMaterial });
 
     // 1. Retained edited item with obsolete original and earlier version.
     const edited = await store.admit({ filename: "edited.md", bytes: Buffer.from("old original"), mime: "text/markdown" });
@@ -836,56 +854,20 @@ test("C-08 local-mode bounded garbage collector reclaims orphaned files, obsolet
     assert.equal(existsSync(oldV2Path), true);
     await store.writeCopy(edited.item_id, "current v3", hashBytes(store.readFile(edited.item_id).bytes));
 
-    // 2. Retained completed job whose material and result both still exist.
+    // 2. A material and the result of a finished run, both still on the shelf.
     const pdf = await store.admit({ filename: "kept.pdf", bytes: createExtractablePdf("Kept pdf body"), mime: "application/pdf" });
     const completed = await store.runJob({ recipe: "extract_text", item_id: pdf.item_id });
-    const keptJobDir = join(shelfRoot, "jobs", completed.job.job_id);
 
-    // 3. Actively running job (must NOT be removed while live).
-    const livePending = store.runJob({ recipe: "summarize", item_id: edited.item_id });
-    for (let i = 0; i < 100 && !finishLive; i += 1) await setImmediate();
-    assert.ok(finishLive);
-    const liveJob = store.snapshot().running_jobs[0]!;
-    const liveJobDir = join(shelfRoot, "jobs", liveJob.job_id);
-
-    // 4. Seed orphaned files, orphaned/cancelled/stale/deleted-ref jobs, unknown dirs, and symlinked orphan.
+    // 3. Seed orphaned files, unknown dirs, and a symlinked orphan.
     const orphanItemDir = join(shelfRoot, "files", "item_orphan01_aaaaaaaa");
     const orphanVersionDir = join(orphanItemDir, "versions", "a".repeat(64));
     await mkdir(orphanVersionDir, { recursive: true });
     await writeFile(join(orphanItemDir, "old.md"), "orphan original");
     await writeFile(join(orphanVersionDir, "old.md"), "orphan version");
 
-    const orphanJobDir = join(shelfRoot, "jobs", "job_orphan01_aaaaaaaa", "input");
-    await mkdir(orphanJobDir, { recursive: true });
-    await writeFile(join(orphanJobDir, "frozen.txt"), "unreferenced job input");
-    await chmod(join(orphanJobDir, "frozen.txt"), 0o400);
-
-    const staleJobId = "job_stale001_bbbbbbbb";
-    const cancelledJobId = "job_cancel01_cccccccc";
-    const deletedRefJobId = "job_delref01_dddddddd";
-    for (const [id, content] of [[staleJobId, "withdrawn"], [cancelledJobId, "cancelled"], [deletedRefJobId, "deleted-ref"]] as const) {
-      const inputDir = join(shelfRoot, "jobs", id, "input");
-      await mkdir(inputDir, { recursive: true });
-      await writeFile(join(inputDir, "copy.txt"), content);
-      await chmod(join(inputDir, "copy.txt"), 0o400);
-    }
-
-    const catalogPath = join(shelfRoot, "catalog.json");
-    const rawCatalog = JSON.parse(readFileSync(catalogPath, "utf8")) as { jobs: Array<Record<string, unknown>> };
-    const templateJob = rawCatalog.jobs[0]!;
-    rawCatalog.jobs.push(
-      { ...templateJob, job_id: staleJobId, status: "running", result_item_id: null, finished_at: null },
-      { ...templateJob, job_id: cancelledJobId, status: "cancelled", result_item_id: null },
-      { ...templateJob, job_id: deletedRefJobId, status: "succeeded", item_id: "item_missing0_11111111", item_ids: ["item_missing0_11111111"], result_item_id: null },
-    );
-    await writeFile(catalogPath, JSON.stringify(rawCatalog));
-
     const unknownFiles = join(shelfRoot, "files", "unknown-owner", "keep.txt");
-    const unknownJobs = join(shelfRoot, "jobs", "unknown-owner", "keep.txt");
     await mkdir(join(shelfRoot, "files", "unknown-owner"), { recursive: true });
-    await mkdir(join(shelfRoot, "jobs", "unknown-owner"), { recursive: true });
     await writeFile(unknownFiles, "keep-files");
-    await writeFile(unknownJobs, "keep-jobs");
 
     const externalFile = join(home, "outside.txt");
     await writeFile(externalFile, "must-not-touch");
@@ -893,28 +875,19 @@ test("C-08 local-mode bounded garbage collector reclaims orphaned files, obsolet
     await mkdir(symlinkOrphanDir, { recursive: true });
     await symlink(externalFile, join(symlinkOrphanDir, "escape.txt"));
 
-    // Run local-mode bounded GC while liveJob is running.
     const pass = await store.collectGarbage();
     assert.equal(pass.done, true);
-    assert.ok(pass.removed >= 7, `expected at least 7 reclaimed entries, got ${pass.removed}`);
+    assert.ok(pass.removed >= 3, `expected at least 3 reclaimed entries, got ${pass.removed}`);
     assert.equal(existsSync(orphanItemDir), false);
     assert.equal(existsSync(oldOrigPath), false);
     assert.equal(existsSync(oldV2Dir), false);
     assert.equal(store.readFile(edited.item_id).bytes.toString("utf8"), "current v3");
-    assert.equal(existsSync(join(shelfRoot, "jobs", "job_orphan01_aaaaaaaa")), false);
-    assert.equal(existsSync(join(shelfRoot, "jobs", staleJobId)), false);
-    assert.equal(existsSync(join(shelfRoot, "jobs", cancelledJobId)), false);
-    assert.equal(existsSync(join(shelfRoot, "jobs", deletedRefJobId)), false);
-    assert.equal(existsSync(liveJobDir), true, "actively running job must remain intact");
-    assert.equal(existsSync(keptJobDir), true, "referenced completed job stays intact");
+    assert.equal(existsSync(join(shelfRoot, pdf.relative_path)), true);
+    assert.equal(existsSync(join(shelfRoot, completed.result!.relative_path!)), true);
     assert.equal(readFileSync(unknownFiles, "utf8"), "keep-files");
-    assert.equal(readFileSync(unknownJobs, "utf8"), "keep-jobs");
     assert.equal(readFileSync(externalFile, "utf8"), "must-not-touch", "symlink targets must never be modified or deleted");
 
-    finishLive({ text: "finished live job", execution: shelfTestReceipt });
-    await livePending;
-
-    // 5. Verify bounded cap (20 removals per pass) and cursor advancement across passes.
+    // 4. Verify bounded cap (20 removals per pass) and cursor advancement across passes.
     await rm(symlinkOrphanDir, { recursive: true, force: true });
     for (let i = 0; i < 25; i += 1) {
       const hex = i.toString(16).padStart(8, "0");
@@ -922,36 +895,27 @@ test("C-08 local-mode bounded garbage collector reclaims orphaned files, obsolet
       await mkdir(dir, { recursive: true });
       await writeFile(join(dir, "stale.txt"), `orphan ${i}`);
     }
-    const extraJobDir = join(shelfRoot, "jobs", "job_batch99_99999999");
-    await mkdir(extraJobDir, { recursive: true });
-    await writeFile(join(extraJobDir, "stale.txt"), "orphan job");
 
     const firstPass = await store.collectGarbage();
     assert.equal(firstPass.removed, 20);
     assert.equal(firstPass.done, false);
     const secondPass = await store.collectGarbage();
-    assert.equal(secondPass.removed, 6);
+    assert.equal(secondPass.removed, 5);
     assert.equal(secondPass.done, true);
-    assert.equal(existsSync(extraJobDir), false);
   });
 
-  // 6. Verify local startup (`initialize()`) automatically runs bounded GC without breaking empty/seeded behavior.
+  // 5. Verify local startup (`initialize()`) automatically runs bounded GC without breaking empty/seeded behavior.
   await withHome(async (home) => {
     const shelfRoot = join(home, "plugin-files", "system.shelf");
     const store = openTestShelfStore(home, { extract: extractMaterial });
     const sample = await store.admit({ filename: "alive.md", bytes: Buffer.from("keep me"), mime: "text/markdown" });
     const bootOrphanFile = join(shelfRoot, "files", "item_boot0001_12345678");
-    const bootOrphanJob = join(shelfRoot, "jobs", "job_boot0001_12345678", "input");
     await mkdir(bootOrphanFile, { recursive: true });
     await writeFile(join(bootOrphanFile, "old.txt"), "leftover");
-    await mkdir(bootOrphanJob, { recursive: true });
-    await writeFile(join(bootOrphanJob, "frozen.txt"), "leftover");
-    await chmod(join(bootOrphanJob, "frozen.txt"), 0o400);
 
     const reopened = openTestShelfStore(home, { extract: extractMaterial });
     await reopened.initialize();
     assert.equal(existsSync(bootOrphanFile), false);
-    assert.equal(existsSync(join(shelfRoot, "jobs", "job_boot0001_12345678")), false);
     assert.equal(reopened.readFile(sample.item_id).bytes.toString("utf8"), "keep me");
   });
 });
@@ -1010,8 +974,7 @@ test("P1-10 / data-15 Shelf removes 30/40/2000 shortcut caps, keeps >256 KiB UTF
         recipe: "translate",
         option_id: "zh",
         selection: { provider_id: "p1", model_id: "m1" },
-        root: "run",
-        sources: [{ relative_path: "note.txt", name: "note.txt", kind: "text", mime: "text/plain" }],
+        sources: [{ relative_path: "run/note.txt", name: "note.txt", kind: "text", mime: "text/plain" }],
         files: {
           read: (rel) => filesMap.get(rel) ?? null,
           open: (rel) => filesMap.has(rel) ? blobFromBytes(filesMap.get(rel)!) : null,
@@ -1087,8 +1050,7 @@ test("Wave 2C Shelf: writeCopy reverts B->A past stale expectedContentHash, enfo
         recipe: "summarize",
         option_id: null,
         selection: { provider_id: "p1", model_id: "m1" },
-        root: "run",
-        sources: [{ relative_path: "proposal.docx", name: "proposal.docx", kind: "file", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }],
+        sources: [{ relative_path: "run/proposal.docx", name: "proposal.docx", kind: "file", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }],
         files: {
           read: (rel) => filesMap.get(rel) ?? null,
           open: (rel) => filesMap.has(rel) ? blobFromBytes(filesMap.get(rel)!) : null,

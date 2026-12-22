@@ -44,7 +44,7 @@ export interface ShelfAiPorts {
   status(selection?: ShelfModelSelection | null): ShelfAiStatus;
   generate(input: {
     recipe: Exclude<ShelfRecipeId, "extract_text">; option_id: string | null; shortcut_prompt?: string;
-    selection: ShelfModelSelection; files: PluginOwnerFilesReader; root: string;
+    selection: ShelfModelSelection; files: PluginOwnerFilesReader;
     sources: readonly { relative_path: string; name: string; kind: ShelfItemKind; mime: string }[];
   }, control: ShelfExecutionControl): Promise<{ text: string; execution?: BoundedInferenceReceipt; coverage?: readonly string[] }>;
 }

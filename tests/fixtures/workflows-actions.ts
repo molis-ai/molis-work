@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
-import { ActionError, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionReference, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { createWorkflowsActionHandlers, workflowsManifest, WorkflowsStore, WORKFLOWS_DATABASE, type WorkflowRun, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 
@@ -78,4 +78,12 @@ export async function workflowChoices<T>(get: (cursor: string | null) => Promise
     cursor = page.next_cursor;
   } while (cursor !== null);
   return rows;
+}
+
+/** Hands text to a content station the way a step does: through the receiver it declares, under the delivery's own request. */
+export async function deliverTo(actions: BoundActionClient, station: string, payload: { title: string; body: string; url?: string | null; source?: string | null }, request_id: string): Promise<{ readonly item_id: string; readonly title: string }> {
+  const receive = (await actions.discover()).find(view => view.action.workflow_content?.id === station && view.action.workflow_content.role === "receive" && view.availability.available);
+  if (!receive) throw new Error(`No station receives as ${station}`);
+  const { subject, title } = await actions.invoke({ capability_id: receive.capability_id, provider_id: receive.provider.provider_id }, { ...payload, request_id }) as { subject: { id: string }; title: string };
+  return { item_id: subject.id, title };
 }

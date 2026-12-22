@@ -238,6 +238,35 @@ test("stopping a run stops the conversation doing its step; work lost from sight
   assert.deepEqual([(await s.call(w.run, { id: lost.run_id })).run.steps[0]!.output, works.length], [{ text: "接上了" }, 1]);
 });
 
+test("undoing a step takes back once what it did; two presses send one, and an answer nobody heard asks before sending again", async () => {
+  const s = world(), taken: string[] = [];
+  let hold: Promise<void> | undefined, fail = false;
+  const back = define<{ id: string }, { ok: boolean }>("ledger.rows.remove", "local_write", "拿掉", object({ id: text }), object({ ok: { type: "boolean" } }));
+  const put = define<{ title: string }, { id: string }>("ledger.rows.put", "local_write", "记一行", object({ title: text }), object({ id: text }));
+  const reversible = { ...put, action: { ...put.action, undo: { capability_id: back.capability_id, input: { id: "id" } } } } as unknown as typeof put;
+  s.service.registerProvider({ provider: { provider_id: "ledger", title: "账本", kind: "system" }, definitions: [reversible, back], handlers: [
+    bindActionHandler(reversible, async () => ({ id: "row-1" })),
+    bindActionHandler(back, async ({ id }) => { await hold; if (fail) throw new Error("no answer"); taken.push(id); return { ok: true }; })] });
+  const { workflow } = await s.call(w.create, { title: "", steps: [{ step_id: "step-put1", type: "ability", title: "记一行", group: "账本", action: { capability_id: put.capability_id, provider_id: "ledger" }, input: { title: { value: "一笔" } } }] });
+  const ran = async () => { const { run } = await s.call(w.start, { id: workflow.workflow_id }); await s.settled(); return run.run_id; };
+  const first = await ran(), go = Promise.withResolvers<void>();
+  hold = go.promise;
+  const presses = [s.call(w.undoStep, { id: first, step: "step-put1" }), s.call(w.undoStep, { id: first, step: "step-put1" })];
+  await Promise.race(presses.map(press => press.catch(() => undefined)));
+  go.resolve();
+  const settled = await Promise.allSettled(presses);
+  assert.deepEqual([settled.map(one => one.status).sort(), taken], [["fulfilled", "rejected"], ["row-1"]]);
+  assert.ok((await s.call(w.run, { id: first })).run.steps[0]!.undone_at);
+
+  const second = await ran();
+  fail = true;
+  await assert.rejects(s.call(w.undoStep, { id: second, step: "step-put1" }));
+  fail = false;
+  await assert.rejects(s.call(w.undoStep, { id: second, step: "step-put1" }), { code: "workflows.uncertain" });
+  assert.equal(taken.length, 1, "it is not sent again by itself");
+  assert.ok((await s.call(w.undoStep, { id: second, step: "step-put1", again: true })).run.steps[0]!.undone_at);
+});
+
 test("a review waits for the person, and what they changed is what goes on", async () => {
   const s = world(), look = "step-look1";
   const { workflow } = await s.call(w.create, { title: "", steps: [steps[0]!, AI(), { step_id: look, type: "review", uses: [{ step: WRITE, path: "text" }] },

@@ -66,7 +66,7 @@ function seed(home: string, projectId: string): void {
 
   const datasets = openDatasetStore(home, projectId); datasets.create({ title: "数据表" }); datasets.close();
   const ppt = openPptStore(home, projectId); ppt.create({ title: "演示稿" }); ppt.close();
-  const workflows = openWorkflowsStore(home, projectId); workflows.create({ title: "流程", chain: { stations: [], links: [] } }); workflows.close();
+  const workflows = openWorkflowsStore(home, projectId); workflows.create({ title: "流程", steps: [] }); workflows.close();
 
   // Todo keeps a library in each partition (batch 108): the project's todos are in the project's, the person's own in the personal space's.
   const todo = openTodoStore(home, undefined, projectId);

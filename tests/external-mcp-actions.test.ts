@@ -89,11 +89,9 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     // SDK's listing carries no annotations, so the tool says nothing about itself and counts as delete-class (S-irreversible-callers).
     assert.equal(view.action.effect, "destructive");
     const actions = bindActionClient(client, () => user);
-    assert.ok(!(await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }))).some(row => row.ref.capability_id === ref.capability_id), "the step list does not offer it");
-    await assert.rejects(actions.invoke(w.create, { title: "消息记成外部笔记", chain: { stations: [{ plugin: "feed" },
-      { plugin: "action", action: { ref, title: view.action.title, group: view.provider.title, mapping: { note: { from: "title" } } } }],
-      links: [{ kind: "function", title_template: "", body_template: "{body}", instructions: "" }] } }),
-      { code: "workflows.unavailable", text_key: "workflows.error.action-delete", text_args: { action: view.action.title } });
+    assert.ok(!(await workflowChoices(cursor => actions.invoke(w.abilities, { cursor }))).some(row => row.action.capability_id === ref.capability_id), "the step list does not offer it");
+    const { workflow } = await actions.invoke(w.create, { title: "记成外部笔记", steps: [{ step_id: "step-note1", type: "ability", action: ref, title: view.action.title, group: view.provider.title, input: { note: { value: "工作流交来的标题" } } }] });
+    await assert.rejects(actions.invoke(w.start, { id: workflow.workflow_id }), { code: "workflows.not_ready", text_key: "workflows.error.action-gone", text_args: { action: view.action.title } });
     const asWorkflow: ActionCallContext = { ...user, audience: "workflow", principal: simulatedPrincipal("workflow") };
     const blocked = (await client.discover(asWorkflow)).find(row => row.capability_id === ref.capability_id)?.availability;
     assert.ok(blocked && !blocked.available);

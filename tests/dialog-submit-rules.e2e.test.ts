@@ -116,7 +116,7 @@ async function setUp(t: TestContext) {
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=%2F` }, sessionId));
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.readyState === 'complete' && typeof globalThis.molisWorkControlHeaders === 'function'", 20_000);
-  // A title alone leaves Start disabled. Offer a real Pages document to the first station of a two-step workflow.
+  // A title alone is an empty workflow. Give one two steps, so the page draws what a person builds.
   const opened = await writeLongChinese(evaluate, projectId!, { runnableWorkflow: true });
   const pages = builtinPluginUuid("pages");
   const { folder } = await browser.web.post<{ folder: { id: string } }>(`/projects/${projectId}/api/plugins/${pages}/pages/folders`, { title: "目录交互验证" });

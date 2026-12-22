@@ -5,12 +5,12 @@ export const PLUGIN_STAGE_STYLES = /* @__PURE__ */ (() => `
   .immersive-plugin-stage > .plugin-stage-shell,
   .tab-pane-body > .plugin-stage-shell {
     position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: hidden;
-    padding: 0; background: var(--paper);
+    padding: 0;
   }
   .plugin-stage-shell [hidden] { display: none !important; }
   .plugin-stage-list {
     position: absolute; inset: 0; z-index: 0; overflow: auto; overscroll-behavior: contain;
-    padding: 60px 24px 32px; background: var(--paper);
+    padding: 60px 24px 32px;
     .mw-collection-fold {
       margin: 0 0 12px; border: 0;
       > summary {
@@ -73,7 +73,7 @@ export const PLUGIN_STAGE_STYLES = /* @__PURE__ */ (() => `
   .plugin-stage-fact { color: var(--ink-soft); }
   .plugin-stage-meta { color: var(--muted); }
   .plugin-stage-workspace {
-    position: relative; min-width: 0; min-height: 0; height: 100%; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; background: var(--paper);
+    position: relative; min-width: 0; min-height: 0; height: 100%; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column;
     > :is(.mw-detail, .mw-reference-detail) { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
   }
   .plugin-stage-workspace > .artifact-detail,
@@ -160,9 +160,9 @@ const STAGE_ENTRY_LAYER_STYLES = `
 
 /** Structured plugin-frame stage rules: drops outer-shell prefixes and shell-only artifact-detail rules with zero regex transforms (102-1). */
 export const PLUGIN_STAGE_LAYER_STYLES = /* @__PURE__ */ (() => STAGE_ENTRY_LAYER_STYLES + `
-  body > .plugin-stage-shell { position: absolute; inset: 0; overflow: hidden; padding: 0; background: var(--paper); }
+  body > .plugin-stage-shell { position: absolute; inset: 0; overflow: hidden; padding: 0; }
   .plugin-stage-shell [hidden] { display: none !important; }
-  .plugin-stage-list, .plugin-stage-workspace { overflow: auto; overscroll-behavior: contain; background: var(--paper); }
+  .plugin-stage-list, .plugin-stage-workspace { overflow: auto; overscroll-behavior: contain; }
   .plugin-stage-list {
     position: absolute; inset: 0; z-index: 0; padding: 60px 24px 32px;
     .mw-collection-fold {

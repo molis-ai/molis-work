@@ -75,10 +75,11 @@ export function frameDocument(root: HTMLElement, pack: FramePack, challenge: str
     .join("");
   // The workbench already fits the frame to the input column. An independent settings window owns its own gutters.
   const settingsInset = settingsSlot && document.body?.classList.contains("immersive-workbench") ? "0" : "clamp(24px,4vw,56px)";
-  // Until a restored page receives its visibility message, leave the workbench loading ring visible through the frame.
+  // A page stands on the window's ground, or on the embedded object or side card that holds its frame, and paints none of its own.
+  // While it loads, the workbench's ring shows through it.
   const baseCss = settingsSlot
     ? `html{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;color:var(--ink)}body{margin:0;width:100%;height:100%;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:36px ${settingsInset} 48px;background:transparent;color:var(--ink);container:plugin-stage / inline-size}@media(max-width:480px){body{padding-top:24px}}body>:is([data-work-surface],[data-ui-client-root]){position:relative;width:100%;max-width:760px;height:auto;min-width:0;margin-inline:0}body[hidden],body>:is([data-work-surface],[data-ui-client-root])[hidden]{display:none}`
-    : "html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--surface);color:var(--ink)}html:has(>body[hidden]),body[hidden]{background:transparent}body{container:plugin-stage / inline-size}body>:is([data-work-surface],[data-ui-client-root]){position:relative;width:100%;height:100%;min-width:0}body[hidden],body>:is([data-work-surface],[data-ui-client-root])[hidden]{display:none}";
+    : "html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;color:var(--ink)}body{container:plugin-stage / inline-size}body>:is([data-work-surface],[data-ui-client-root]){position:relative;width:100%;height:100%;min-width:0}body[hidden],body>:is([data-work-surface],[data-ui-client-root])[hidden]{display:none}";
   return '<!doctype html><html lang="' + escape(document.documentElement.lang) + '"' + attributes + '><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'
     + escape(policy) + '"><meta name="molis-work-frame-parent" content="' + escape(origin) + '"><meta name="molis-work-frame-mount" content="' + escape(challenge)
     + '"><link rel="stylesheet" href="' + origin + '/assets/molis-work-plugin-base.css">' + sheet + '<style>' + baseCss + '</style>' + featureLinks + headLinks + '</head><body class="' + (settingsSlot ? 'settings-page project-preferences-page' : 'immersive-workbench') + '">'

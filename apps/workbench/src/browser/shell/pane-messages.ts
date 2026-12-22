@@ -203,7 +203,7 @@ export function openedPluginRecord(surface: HTMLElement, selector: string, key: 
   }
 }
 
-/** A restored tab can paint one frame before the browser composites its iframe. Its static ring stays behind the opaque page. */
+/** The ring shows only while the page loads: a page paints no ground of its own, so nothing may stay behind it. */
 export function setSurfaceState(root: HTMLElement, state: "loading" | "ready" | "idle" | "failed"): void {
   const loading = state === "loading";
   root.dataset.uiClientState = state;
@@ -212,24 +212,18 @@ export function setSurfaceState(root: HTMLElement, state: "loading" | "ready" | 
   else root.removeAttribute("aria-busy");
 
   const existing = root.querySelector<HTMLElement>(":scope > [data-ui-client-ring]");
-  const behind =
-    state === "ready" && root.dataset.pluginSlot === "workbench.main" && root.hasAttribute("data-work-surface");
-  const icon = loading ? "running" : behind ? "doing" : undefined;
-  if (existing?.dataset.mwState === icon) return;
+  if (loading === Boolean(existing)) return;
   existing?.remove();
-  if (!icon) return;
-  // Mount a still ring directly. Changing a live ring's state would animate the transition behind the page.
+  if (!loading) return;
   const ring = root.ownerDocument.createElement("span");
-  ring.dataset.mwState = icon;
+  ring.dataset.mwState = "running";
   ring.dataset.uiClientRing = "";
   ring.setAttribute("aria-hidden", "true");
   ring.style.cssText =
     "position:absolute;inset:0;margin:auto;width:24px;height:24px;--ring-size:24px;pointer-events:none";
-  if (loading) {
-    ring.className = "mw-spinner";
-    // Composite just the moving 24px ring. Chromium otherwise allocates a backing store for the whole sheet.
-    ring.style.willChange = "transform";
-  }
+  ring.className = "mw-spinner";
+  // Composite just the moving 24px ring. Chromium otherwise allocates a backing store for the whole sheet.
+  ring.style.willChange = "transform";
   root.prepend(ring);
 }
 

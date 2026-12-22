@@ -1,11 +1,12 @@
 /**
- * The workbench's frame in the page (decisions 101 and 104; docs/design/whole-product): where the parts of the design system's
- * frame (packages/design-system/src/styles/workspace-frame.ts) stand, and the sheet between them.
+ * The workbench's frame in the page (decisions 101, 104 and 110; docs/design/whole-product): where the parts of the design system's
+ * frame (packages/design-system/src/styles/chrome-layout.ts) stand, and the page between them.
  *
- * The window is one white ground. The top strip says how pages are laid out; the bottom bar holds what is at hand. The work is a
- * sheet lifted off the ground by its shadow alone; the edge it shares with the bar has none — the sheet, its shadow and the words
- * on it fade in one narrow strip just above the bar, and nothing a plugin draws has to know. A split gives each pane a sheet of its
- * own. The margin directory and the work share a surface. The right column's blocks stand beside the sheet and the work gives way.
+ * The window is one ground without an edge, in both themes: the page, the directory, the tabs and the bar stand on it, and none of
+ * them has a line, a shadow or a tone of its own. What reaches the bar goes out over the same short stretch everywhere, so a split
+ * and the directory read as one fade across the window, and nothing a plugin draws has to know. Two pages side by side or one under
+ * the other are parted by space and one short line, the handle between them. Only the right column's blocks have a hairline round
+ * them and a shadow: they float over the ground and the work gives way.
  *
  * These rules come after every other sheet of the shell (page-assets.ts) and are the last word on where its parts stand.
  */
@@ -22,20 +23,22 @@ const EXPANDED = ".tab-workspace-panes[data-focused-only]>.is-focused";
 /** What carries a page: a pane's body, or the cover over the panes. */
 const SHEET_BODY = ":is(.tab-pane-body,.tab-workspace-exclusive)";
 const FOOT = ":is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)";
+/** What meets the bar goes out over its last stretch, the same everywhere: a page's words and the directory's. A phone, short of height, keeps it to 12px. */
+const FADE = "linear-gradient(#000 calc(100% - var(--out)),rgb(0 0 0/.95) calc(100% - var(--out)*.8),rgb(0 0 0/.8) calc(100% - var(--out)*.6),rgb(0 0 0/.5) calc(100% - var(--out)*.4),rgb(0 0 0/.18) calc(100% - var(--out)*.2),transparent)";
 const HOVER = "var(--dur-hover) var(--ease-quint)";
 const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const PHONE = "(max-width:760px)";
 
 const SHEET_0 = /* @__PURE__ */ (() => `
-${PAGE}{--frame-gap:10px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:var(--desktop-titlebar-height);--strip-safe:14px;--strip-keys:105px;--stage-start:var(--frame-gap);--stage-end:var(--frame-gap);--side-bottom:var(--bar-h);--tab-strip-h:0px;--foot-fade:8px;background:var(--page)}
-@media ${PHONE}{${PAGE}{--desktop-titlebar-height:48px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
+${PAGE}{--frame-gap:8px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:var(--frame-gap);--strip-safe:14px;--strip-keys:105px;--stage-start:0px;--stage-end:0px;--side-bottom:var(--bar-h);--tab-strip-h:0px;--out:40px;--page:var(--paper);background:var(--page)}
+@media ${PHONE}{${PAGE}{--out:12px;--desktop-titlebar-height:48px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
 
 ${NATIVE_PAGE}{--strip-safe:var(--desktop-window-safe-inline-start,88px)}
 html body[data-side-open=true].immersive-workbench:not(.arrival-page){--stage-end:calc(var(--side-panel-width,320px) + var(--frame-gap)*2)}
-${PAGE} [data-directory="open"]{--stage-start:var(--tree-width,228px);--frame-ground:var(--paper)}
-${PAGE} .immersive-workspace[data-workspace]{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:var(--desktop-titlebar-height) minmax(0,1fr);width:100%;height:100dvh;overflow:hidden;background:var(--frame-ground,var(--page))}
+${PAGE} [data-directory="open"]{--stage-start:var(--tree-width,228px)}
+${PAGE} .immersive-workspace[data-workspace]{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:var(--desktop-titlebar-height) minmax(0,1fr);width:100%;height:100dvh;overflow:hidden;background:var(--page)}
 ${TOP}{grid-column:1/-1;grid-row:1;position:relative;z-index:30;display:flex;align-items:center;gap:0;width:auto;height:auto;min-width:0;padding:0 14px 0 var(--strip-safe);border:0;background:none;box-shadow:none}
-${STAGE}{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;margin:0 var(--stage-end) 0 var(--frame-gap);border:0;border-radius:0;background:none;box-shadow:none;overflow:visible}
+${STAGE}{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;margin:0 var(--stage-end) 0 0;border:0;border-radius:0;background:none;box-shadow:none;overflow:visible}
 
 /* The top strip: the directory's switch and the way back, the tabs, ＋, and the split at the far end. */
 ${TOP}{
@@ -50,7 +53,7 @@ ${TOP}{
   &>.titlebar-layout{flex:none;display:flex}
   &>.tab-strip{flex:1 1 0;align-self:stretch}
 }
-/* A tab is quiet words; the current one, in the pane that has the focus, is a small pill of paper. */
+/* A tab is quiet words; the current one, in the pane that has the focus, is a small soft pill. */
 ${PAGE} .tab-strip{
   box-sizing:border-box;min-width:0;height:auto;min-height:0;padding:0;gap:2px;overflow:visible;background:none;border:0;
   &>.tab-scroll{flex:0 1 auto;align-self:stretch;align-items:center;box-sizing:border-box;width:auto;height:auto;min-width:0;gap:3px;padding:0 2px}
@@ -60,14 +63,14 @@ ${PAGE} .tab-strip{
   & .tab-item .tab-item-icon{width:15px;height:15px;color:currentColor}
   & .tab-item .tab-item-trigger{gap:7px}
   & .tab-home{flex:none}
-  & .tab-item[data-ear]{background:var(--paper);box-shadow:var(--lift-1);color:var(--ink);font-weight:560}
+  & .tab-item[data-ear]{background:var(--nav-active);box-shadow:none;color:var(--ink);font-weight:560}
   & .tab-item[data-ear]::after{display:none}
   &[data-unfocused] .tab-item[data-ear]{background:none;box-shadow:none;font-weight:500}
   & .tab-item .tab-item-close{width:17px;height:17px;margin-right:-5px;border-radius:5px}
   & .tab-add-button{flex:none;width:31px;height:31px;border-radius:9px;color:var(--muted)}
   & .tab-add-button:is(:hover,[aria-expanded="true"]){background:var(--nav-hover);color:var(--ink)}
   /* A cover (settings, the market) is a tab after the others, with its whole name and its close (POLISH-06). */
-  &>.tab-view-chip.is-exclusive{flex:none;display:inline-flex;align-items:center;gap:7px;height:33px;padding:0 6px 0 11px;border-radius:9px;background:var(--paper);box-shadow:var(--lift-1);color:var(--ink);font-size:13px;font-weight:560;cursor:default}
+  &>.tab-view-chip.is-exclusive{flex:none;display:inline-flex;align-items:center;gap:7px;height:33px;padding:0 6px 0 11px;border-radius:9px;background:var(--nav-active);color:var(--ink);font-size:13px;font-weight:560;cursor:default}
   &>.tab-view-chip.is-exclusive>svg{width:15px;height:15px}
   &>.tab-view-chip .tab-view-chip-close{display:grid;place-items:center;width:20px;height:20px;padding:0;border:0;border-radius:6px;background:none;color:var(--muted);cursor:pointer}
   &>.tab-view-chip .tab-view-chip-close:hover{background:var(--nav-active);color:var(--ink)}
@@ -75,58 +78,47 @@ ${PAGE} .tab-strip{
   &>.tab-strip-spacer{flex:1 1 0;align-self:stretch;min-width:0}
 }
 
-/* WebKit clips outer shadows on a masked box even with mask-clip:no-clip.
-   Fade the window colour in over the paper and its shadow, behind the page. The page keeps its own short fade. */
+/* The window is one ground without an edge: a page, the directory and the bar stand on it and nothing is drawn round them. Only a
+   block of the right column floats over it. */
 ${STAGE} :is(.tab-workspace,.tab-workspace-panes,.tab-pane){background:none;box-shadow:none;border:0;border-radius:0;overflow:visible}
-${STAGE} ${SHEET_BODY}{position:relative;isolation:isolate;overflow:visible;border-radius:18px;background:var(--paper);box-shadow:var(--sheet-shadow)}
+${STAGE} ${SHEET_BODY}{position:relative;isolation:isolate;overflow:visible;border-radius:0;background:var(--paper)}
 ${STAGE} .tab-workspace[data-exclusive]>.tab-workspace-exclusive{position:absolute;inset:0}
 /* The return control can wrap a kept question onto another line. Keep the settings' scroll edge
    above the measured dock so the last action is reachable without clearing the question. */
 ${STAGE} .tab-workspace:is([data-exclusive="settings"],[data-exclusive="project-settings"])>.tab-workspace-exclusive{--foot:var(--dock-h)}
-${STAGE} ${SHEET_BODY}>*{border-radius:18px;background:none}
-/* Only spread the fade into the space available for the shadow. Stop at a neighbouring page or the window edge. */
-${STAGE}{--foot-left:max(-60px,0px - var(--phone-sheet-inset,var(--stage-start)));--foot-right:max(-60px,0px - var(--phone-sheet-inset,var(--stage-end)))}
-${STAGE} .tab-workspace-panes:not([data-focused-only])>.tab-pane:not([data-at-start]){--foot-left:calc(0px - var(--tab-sash-gutter))}
-${STAGE} .tab-workspace-panes:not([data-focused-only])>.tab-pane:not([data-at-end]){--foot-right:calc(0px - var(--tab-sash-gutter))}
-${STAGE} ${FOOT}{border-radius:18px 18px 0 0;clip-path:inset(-60px var(--foot-right) 0 var(--foot-left))}
-${STAGE} ${FOOT}::before{content:"";position:absolute;z-index:-1;pointer-events:none;inset:auto var(--foot-right) 0 var(--foot-left);height:calc(var(--foot) + var(--foot-fade));background:var(--frame-ground,var(--page));mask-image:linear-gradient(transparent,#000 calc(var(--foot-fade) + 8px))}
-${STAGE} ${FOOT}>*{bottom:calc(var(--foot) - 4px);block-size:auto;border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--foot-fade)),transparent)}
-${STAGE} ${SHEET_BODY}${SHEET_BODY}>[data-page-dialog]{border-radius:0;mask-image:none}
-/* Split: each pane has its own strip and its body is the sheet; the space between two is the divider's. The strips at the top stand
-   in the top strip itself, each over its own sheet and clear of the keys at the two ends; what they leave empty still drags the window. */
+${STAGE} ${SHEET_BODY}>*{border-radius:0;background:none;mask-image:${FADE}}
+${SETTINGS}{background:none}
+${STAGE} ${FOOT}>*{bottom:var(--foot);block-size:auto}
+${STAGE} ${SHEET_BODY}${SHEET_BODY}>[data-page-dialog]{mask-image:none}
+/* Split: space parts two pages, and one short line half way along it, which is also what one takes hold of. The strips at the top stand
+   in the top strip itself, each over its own page and clear of the keys at the two ends; what they leave empty still drags the window. */
 ${STAGE}[data-split]{z-index:31;pointer-events:none}
 ${STAGE} .tab-workspace[data-split]:not([data-exclusive]) .tab-workspace-panes{margin-top:calc(var(--desktop-titlebar-height)*-1)}
 ${STAGE} .tab-workspace[data-split] :is(.tab-pane-body,.tab-sash,.tab-strip>*,.tab-scroll>*){pointer-events:auto}
 ${STAGE} .tab-workspace[data-split] :is(.tab-strip,.tab-scroll,.tab-group,.tab-group-pages){pointer-events:none}
 ${STAGE} .tab-workspace[data-split] .tab-item{pointer-events:auto}
-${PANE}>.tab-strip{flex:none;height:33px;margin:2px 0 8px;padding:0}
-${PANE}:is([data-at-top],${EXPANDED})>.tab-strip{height:var(--desktop-titlebar-height);margin:0}
-${PANE}:is([data-at-top][data-at-start],${EXPANDED})>.tab-strip{padding-inline-start:max(0px,calc(var(--strip-safe) + var(--strip-keys) - var(--stage-start)))}
-${PANE}:is([data-at-top][data-at-end],${EXPANDED})>.tab-strip{padding-inline-end:max(0px,calc(var(--strip-layout,53px) - var(--stage-end)))}
-${STAGE} .tab-workspace[data-split] .tab-sash::before{content:none}
-${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-split[data-direction="row"]>.tab-sash{height:calc(100% - var(--foot) + 4px)}
-${STAGE} .tab-workspace[data-split] .tab-sash-handle{width:4px;height:44px;border-radius:2px;background:var(--line-strong);box-shadow:none;opacity:0}
-${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash>.tab-sash-handle{width:44px;height:4px}
+${PANE}>.tab-strip{flex:none;height:46px;margin:0;padding:0 10px}
+${PANE}:is([data-at-top],${EXPANDED})>.tab-strip{height:var(--desktop-titlebar-height);padding:0}
+/* A tab's icon stands over the first words of its own page: 12px in, its own padding, and the scroller's 2px. */
+${PANE}[data-at-top]:not([data-at-start],${EXPANDED})>.tab-strip{padding-inline-start:10px}
+${PANE}:is([data-at-top][data-at-start],${EXPANDED})>.tab-strip{padding-inline-start:max(10px,calc(var(--strip-safe) + var(--strip-keys) - var(--stage-start)))}
+${PANE}:is([data-at-top][data-at-end],${EXPANDED})>.tab-strip{padding-inline-end:var(--strip-layout,53px)}
+${STAGE} .tab-workspace[data-split] .tab-sash::before{content:"";position:absolute;inset:calc(50% - 28px) calc(50% - .5px);width:auto;height:auto;border:0;border-radius:0;background:var(--line);opacity:1;transform:none}
+${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash::before{inset:calc(50% - .5px) calc(50% - 28px)}
+${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-split[data-direction="row"][data-at-foot]>.tab-sash{height:calc(100% - var(--foot))}
+${STAGE} .tab-workspace[data-split] .tab-sash-handle{width:3px;height:56px;border-radius:2px;background:var(--line-strong);box-shadow:none;opacity:0}
+${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash>.tab-sash-handle{width:56px;height:3px}
 ${STAGE} .tab-workspace[data-split] .tab-sash-handle>svg{display:none}
 ${STAGE} .tab-workspace[data-split] .tab-sash:is(:hover,:focus-visible,.is-dragging)>.tab-sash-handle{opacity:1}
 ${STAGE} .tab-workspace[data-split] .tab-sash.is-dragging>.tab-sash-handle{background:var(--accent)}
 .tab-menu-hint{margin:0;padding:6px 12px 8px;color:var(--muted);font-size:12px}
 
-/* The directory: words in the margin, no ground and no edge of their own. */
+/* The directory: words on the same ground as the page beside it, with nothing between the two; it goes out at the bar as the page does. */
 ${PAGE} .workbench-directory{grid-column:1;grid-row:2;z-index:5;display:none;flex-direction:column;box-sizing:border-box;width:var(--tree-width,228px);min-width:0;min-height:0;margin-bottom:var(--foot);background:none}
-${PAGE} .workbench-directory>*{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+${PAGE} .workbench-directory>*{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;mask-image:${FADE}}
 @media not (forced-colors:active){${PAGE} .workbench-directory>*{scrollbar-width:none}}
 ${PAGE} .workbench-directory>[hidden]{display:none}
 ${PAGE} [data-directory="open"]>.workbench-directory{display:flex}
-${PAGE} [data-directory="open"]>.immersive-plugin-stage{margin-left:0}
-/* Stop the shadow at the directory. Upper panes have no foot clip. Interior panes keep the sash gutter. */
-${PAGE} .immersive-workspace[data-directory="open"]>.immersive-plugin-stage{
-  --foot-left:0px;
-  & :is(.tab-pane[data-at-start]>.tab-pane-body,${EXPANDED}>.tab-pane-body,.tab-workspace-exclusive){
-    &, &>*{border-top-left-radius:0;border-bottom-left-radius:0}
-  }
-  & .tab-pane[data-at-start]:not([data-at-foot])>.tab-pane-body{clip-path:inset(-60px -60px -60px 0)}
-}
 ${PAGE} .tree-resizer{grid-column:1;grid-row:2;justify-self:end;display:none;width:10px;margin:0 -5px var(--foot) 0;z-index:6;background:none;cursor:col-resize}
 ${PAGE} [data-directory="open"]>.tree-resizer{display:block}
 ${PAGE} .tree-resizer::after{content:"";position:absolute;top:calc(50% - 14px);left:4px;width:3px;height:28px;border-radius:4px;background:var(--line-strong);opacity:0;transition:opacity ${HOVER}}
@@ -171,6 +163,16 @@ ${PAGE} [data-directory="over"]>.workbench-directory{display:flex}
   @keyframes directory-line{from{opacity:0;filter:blur(4px);transform:translateY(4px)}}
 }
 
+/* The right column is the one thing that floats: whole cards from the top of the window to the bar, a tone up in the dark. What scrolls
+   in a card goes out over the padding at its foot; a writing field or a plugin's own view keeps its foot whole. */
+@media (min-width:761px){
+  /* The maximized assistant keeps its own keys at the end of the strip, so a card opened over it starts under them. */
+  html body.immersive-workbench[data-assistant-max]:not(.arrival-page){--side-top:var(--desktop-titlebar-height)}
+  html body[data-side-open=true].immersive-workbench:not(.arrival-page,[data-assistant-max]) .workbench-header.immersive-titlebar{margin-right:calc(var(--stage-end) - var(--frame-gap))}
+  ${PAGE} .mw-side-column>.mw-side-block>.mw-side-block__body:not(:has(textarea,[contenteditable],iframe)){mask-image:linear-gradient(#000 calc(100% - 20px),transparent)}
+}
+/* The soft fills go up with the card, or they would be lost on it in the dark. */
+${PAGE} .mw-side-column>.mw-side-block{--paper:var(--popover);--rail:color-mix(in srgb,var(--ink) 5%,var(--popover));--wash:var(--rail)}
 /* The bottom bar stands on the same ground as the sheet's foot; only its parts take a press. */
 ${BAR}{position:fixed;z-index:40;inset:auto 0 0;display:block;width:auto;height:auto;min-height:0;margin:0;padding:0;border:0;background:none;box-shadow:none;pointer-events:none}
 ${BAR} :is(.mw-bar-circles,.mw-bar-tools,.work-line-slot,.bar-panel){pointer-events:auto}
@@ -347,9 +349,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${READING}.sessions-axis{padding-inline:16px}
   html body[data-side-open=true].immersive-workbench:not(.arrival-page) .immersive-workspace[data-workspace]>.immersive-plugin-stage{
     margin-bottom:calc(var(--bar-h) + var(--side-sheet-h) + 8px);
-    & ${FOOT}{border-radius:18px;clip-path:none}
-    & ${FOOT}::before{content:none}
-    & ${FOOT}>*{bottom:0;border-radius:18px;mask-image:none}
+    & ${FOOT}>*{bottom:0;mask-image:none}
   }
   ${BAR} .work-line-row{grid-template-columns:auto minmax(0,1fr);padding:6px var(--phone-input-inset) 12px}
   ${BAR} .mw-bar-circles{justify-self:start;margin:0 0 8px 4px}

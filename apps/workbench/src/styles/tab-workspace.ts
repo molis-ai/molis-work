@@ -151,7 +151,7 @@ const TAB_WORKSPACE_TAIL = `  html[data-native-desktop="true"] body.immersive-wo
     body.immersive-workbench .tab-group .tab-group-label { min-width: 44px; min-height: 44px; margin-block: 0; }
   }
 
-  /* Single-document CSS Grid split: each pane is a Grid item; split dividers overlay the exact 8px gutter without reparenting iframes. */
+  /* Single-document CSS Grid split: each pane is a Grid item; split dividers overlay the gutter between them without reparenting iframes. */
   /* Each pane is the stage its pages measure (B-16): a narrow split pane gets the narrow layout of its plugin-stage container queries. */
   body.immersive-workbench .tab-workspace-panes > .tab-pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; container: plugin-stage / inline-size; }
   body.immersive-workbench .tab-workspace-panes > .tab-split { display: block; position: absolute; pointer-events: none; z-index: 4; }

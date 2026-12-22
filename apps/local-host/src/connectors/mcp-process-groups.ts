@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { hostLog, processGroupRunning, signalProcessGroup } from "@molis-ai/molis-work-host-base";
 
 /**
  * The local MCP programs a Host of this Home has running, each as a process group of its own (POSIX). Each Host keeps its own ledger file
@@ -112,15 +112,8 @@ async function endIfOurs(row: McpProcessGroup): Promise<void> {
   catch { return; /* not running */ }
   const match = /^\s*(\d+)\s+(.*)$/su.exec(listed.trim());
   if (!match || Number(match[1]) !== row.pid || !isLeftoverLeader(row, match[2] ?? "")) return;
-  if (!signalGroup(row.pid, "SIGTERM")) return;
+  if (!signalProcessGroup(row.pid, "SIGTERM")) return;
   const deadline = Date.now() + PROCESS_GROUP_GRACE_MS;
-  while (Date.now() < deadline && groupRunning(row.pid)) await new Promise(resolve => setTimeout(resolve, 100).unref());
-  if (groupRunning(row.pid)) signalGroup(row.pid, "SIGKILL");
-}
-
-function groupRunning(pid: number): boolean {
-  try { process.kill(-pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
-}
-function signalGroup(pid: number, name: NodeJS.Signals): boolean {
-  try { process.kill(-pid, name); return true; } catch { return false; }
+  while (Date.now() < deadline && processGroupRunning(row.pid)) await new Promise(resolve => setTimeout(resolve, 100).unref());
+  if (processGroupRunning(row.pid)) signalProcessGroup(row.pid, "SIGKILL");
 }

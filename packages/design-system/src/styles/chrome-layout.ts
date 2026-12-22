@@ -148,7 +148,7 @@ export const BAR_CIRCLE = `
 
 /**
  * The parts of the workbench's frame (decision 101): the text directory, the right column, the circles, the input and the tools
- * at its foot. They are told apart by space and by the four heights a skin writes, never by a line or a grey ground.
+ * at its foot. The page stands on the window's one ground (decision 110); only a block of the right column has a hairline and a shadow.
  */
 export const WORKSPACE_FRAME_STYLES = `
   .mw-text-dir {
@@ -183,7 +183,7 @@ export const WORKSPACE_FRAME_STYLES = `
   .mw-text-dir__state[data-state="waiting"] { width: 6px; height: 6px; background: color-mix(in srgb, var(--hue-orange-fill) 62%, var(--amber)); }
   .mw-text-dir__state[data-state="running"] { border: 1.5px solid color-mix(in srgb, var(--accent) 24%, transparent); border-top-color: var(--accent); border-right-color: var(--accent); }
 
-  .mw-side-column { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+  .mw-side-column { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
   .mw-side-block {
     display: flex; flex-direction: column; flex: 0 1 auto; min-height: 46px; min-width: 0; overflow: hidden; border-radius: 16px; background: var(--paper); color: var(--ink); box-shadow: var(--sheet-shadow);
     &[data-fill]:not([data-folded]) { flex: 1 1 auto; }

@@ -18,6 +18,7 @@ import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import { ProjectRuntimeSettings } from "./project-database-schema.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { personalPromptCommands, projectPromptCommands } from "./configured-text-port.js";
+import { credentialPathForbidden, workspacePathForbidden } from "./workspace-path-permission.js";
 import { readWorkspaceFile, readWorkspaceWindow, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
 
 /** R8 C-03/C-04/C-06: only installed program code and OS libraries are mounted.
@@ -141,22 +142,6 @@ export interface ProjectCapabilityPorts {
   checkWorkspacePath?: WorkspacePathCheck;
 }
 
-const c03Forbidden = () => new ActionError("actions.forbidden", "Workspace path failed C-03", { text_key: "common.error.forbidden", details: { floor: "C-03" } });
-
-const upsPathForbidden = (decision: PermissionDecision) => {
-  if (decision.verdict === "deny" && decision.floorId === "C-03") return c03Forbidden();
-  if (decision.verdict === "deny") {
-    return new ActionError("actions.forbidden", "Caller cannot read this workspace path", {
-      text_key: "common.error.forbidden",
-      details: { floor: decision.floorId, reason: decision.reasonKey },
-    });
-  }
-  return new ActionError("actions.forbidden", "Caller cannot read this workspace path", {
-    text_key: "common.error.forbidden",
-    details: { verdict: decision.verdict },
-  });
-};
-
 /**
  * Enforces UPS workspace read authorization (`C-03` credential & path floor, explicit `dir:read` denials, disabled subjects,
  * and cross-space isolation) for all non-`isDirectHuman` callers (assistant, workflow, plugin, external MCP, delegated/scene calls,
@@ -174,11 +159,11 @@ export function workspacePathAuthorizer(
     if (checkWorkspacePath) {
       const decision = checkWorkspacePath({ projectId, workspaceId, folders, caller: effectiveCaller, resourcePath });
       if (decision) {
-        if (decision.verdict !== "allow") throw upsPathForbidden(decision);
+        if (decision.verdict !== "allow") throw workspacePathForbidden(decision);
         return;
       }
     }
-    if (isCredentialPath(resourcePath)) throw c03Forbidden();
+    if (isCredentialPath(resourcePath)) throw credentialPathForbidden();
   };
 }
 
@@ -193,7 +178,7 @@ function assertUnmadePathAllowed(
   if (isDirectHuman(effectiveCaller)) return;
   const segments = parseFilePath(rawPath, allowEmpty);
   const candidate = segments.length === 0 ? folder.canonical_path : path.resolve(folder.canonical_path, ...segments);
-  if (isCredentialPath(candidate)) throw c03Forbidden();
+  if (isCredentialPath(candidate)) throw credentialPathForbidden();
 }
 
 /** Reads in the project's folders by the same folder authority the workspace read action uses: a whole file or directory, or one window of a long text file. */

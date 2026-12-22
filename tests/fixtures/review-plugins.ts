@@ -9,6 +9,7 @@ import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-co
 import { LocalProjectDatabase, PluginHostExecutor, type MolisWorkLocalHost, type PluginReviewsHostPorts, hostDependencyCheck, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { runsOutsideSupervisors } from "./outside-supervisors.js";
 import { holdServicesAsGranted } from "./home-runtime.js";
+import { pluginHomeFor } from "../../apps/local-host/dist/home-side.js";
 
 /** Command actions a fixture plugin provides itself, with their handlers made from its started context (`services.reviews` is asked from inside one). */
 export interface ProvidedActions {
@@ -33,14 +34,19 @@ export function declaredReviews(name: string, permissions: PluginManifest["permi
   return kinds.length ? { reviews: { kinds } } : {};
 }
 
-export function reviewPlugins(host: MolisWorkLocalHost, reference: LocalHostProjectReference, databasePath: string, options: { reviewPorts?: () => PluginReviewsHostPorts | undefined } = {}) {
+export function reviewPlugins(host: MolisWorkLocalHost, reference: LocalHostProjectReference, databasePath: string, options: {
+  reviewPorts?: () => PluginReviewsHostPorts | undefined;
+  /** The Home the platform serves these plugins from, as the product's does; without it a service has no Home to ask about folders. */
+  home?: string;
+} = {}) {
   const store = new LocalProjectDatabase(databasePath);
   const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions: { registry: host.actionRegistry(reference),
     client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, project_id: reference.project_id },
     project_id: reference.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, ui: new UiHost(), dependencyCheck: hostDependencyCheck(host.client(reference)),
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
-    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), ...(options.reviewPorts ? { reviewPorts: options.reviewPorts } : {}) }),
+    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), ...(options.reviewPorts ? { reviewPorts: options.reviewPorts } : {}),
+    ...(options.home ? { home: pluginHomeFor(options.home) } : {}) }),
     // What a plugin may use is answered by the Host's permission service, as the product's Runtime asks it (perm-11b).
     { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id },
       servicePermits: servicePermission(() => host.permissions?.service, reference.project_id) });

@@ -10,7 +10,7 @@ import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstanc
 import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { checkedReference, pluginActionProvider, pluginActionView } from "./plugin-action-query.js";
-import { ACTIONS_DELEGATE_PERMISSION, setOffByPluginPage, snapshotDraftInput } from "./plugin-callers.js";
+import { ACTIONS_DELEGATE_PERMISSION, setOffByPluginPage } from "./plugin-callers.js";
 
 type DelegatingScope = NonNullable<ReturnType<typeof currentPluginAction>>;
 
@@ -464,8 +464,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
       if (existingPending) removePendingCheck(pool, existingPending);
       const owned = pool.peerSponsored.get(scope);
       if (owned) { owned.invocation.detach(owned.participant); owned.invocation.pruneAndAbortIfEmpty(scope.signal?.reason ?? defaultAbortError()); }
-      const request = snapshotDraftInput(ref, input);
-      const shared = createSharedInvocation(pool, context, manifest, options, grant, scope, request, control);
+      const shared = createSharedInvocation(pool, context, manifest, options, grant, scope, input, control);
       try {
         await shared.check();
         const pinned = { ...ref, provider_id: await pluginActionProvider(options.client, shared.caller, ref) };
@@ -478,7 +477,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
         shared.leader.retained = retained;
         await retained(); shared.source();
         shared.register(pinned);
-        const result = await options.client.invoke(shared.caller, pinned, request);
+        const result = await options.client.invoke(shared.caller, pinned, input);
         await shared.verifyPostAwait();
         return result as Output;
       } finally { shared.finish(); }
@@ -495,9 +494,9 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
       requireSynchronous(caller.assert_authority_current?.(pinned, view.action.permissions));
       assertActionInput(view.action.input_schema, input);
       if (!canShareScope(scope) || !pluginInvocationOpen(scope) || scope.signal?.aborted || pool.peerSponsored.has(scope)) return;
-      const request = snapshotDraftInput(ref, input), key = delegationKey(scope, pinned), delegating = AsyncLocalStorage.snapshot();
+      const key = delegationKey(scope, pinned), delegating = AsyncLocalStorage.snapshot();
       prunePendingChecks(pool);
-      const active = findMatchingActiveInvocation(pool, manifest.plugin_uuid, key, scope, request);
+      const active = findMatchingActiveInvocation(pool, manifest.plugin_uuid, key, scope, input);
       if (active && active.leaderScope !== scope) {
         const peerRetained = original.retainAuthority!([pinned], retain);
         await peerRetained();
@@ -507,7 +506,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
         }
         return;
       }
-      rememberPendingCheck(pool, key, { scope, delegating, pinned, request, retain });
+      rememberPendingCheck(pool, key, { scope, delegating, pinned, request: input, retain });
     },
   };
 }

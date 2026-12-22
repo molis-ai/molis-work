@@ -2333,6 +2333,8 @@
     "coding.action.plans-save.description": "計画ターンから計画を作成するか、編集後の計画を保存します",
     "coding.action.plans-confirm.title": "コーディング計画を確定",
     "coding.action.plans-confirm.description": "現在の計画を固定版として確定し、この計画に沿って実行できるようにします",
+    "coding.action.drafts-write.title": "Codingの下書きを作成",
+    "coding.action.drafts-write.description": "渡された資料から、コミットメッセージ、これまでのラウンドの要約、またはセッションのタイトルを下書きします",
     "coding.action.background-stop.title": "バックグラウンドコマンドを停止",
     "coding.action.background-stop.description": "セッション内で実行中のバックグラウンドコマンドを停止します。セッションパネルの停止と同じ操作です",
     "coding.action.presentation-values.title": "コーディングセッションの表示項目",
